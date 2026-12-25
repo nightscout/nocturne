@@ -15,7 +15,7 @@ public interface ICollectionLastModifiedReader
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="collection"/> is not one of those.</exception>
     Task<DateTime?> LastModifiedAsync(string collection, CancellationToken ct);
 
-    /// <summary>When what the profile reads serve last changed, for a conditional read.</summary>
+    /// <summary>When what the profile reads serve last changed: for the v1 conditional reads, and for the cursor a v3 search sends.</summary>
     Task<ProfileChange> ProfileChangeAsync(CancellationToken ct);
 }
 

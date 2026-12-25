@@ -59,7 +59,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
-    /// Parse V3 query parameters from the request, including limit, offset, fields, sort, filter, and the conditional parameters.
+    /// Parse V3 query parameters from the request, including limit, offset, fields, sort and filter.
     /// </summary>
     /// <returns>Parsed <see cref="V3QueryParameters"/> populated from the current request's query string.</returns>
     /// <exception cref="V3ParameterOutOfToleranceException">Thrown when limit is negative, matching Nightscout V3 behavior.</exception>
@@ -126,7 +126,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
             "fields",
             "now",
             "filter",
-            // Not Nightscout's: a search ignores them and sends the data. Read as a filter, no document would match.
+            // Not Nightscout's: a search ignores them and sends the data. Read as filters, they match no document.
             "if-modified-since",
             "if-none-match",
         };
