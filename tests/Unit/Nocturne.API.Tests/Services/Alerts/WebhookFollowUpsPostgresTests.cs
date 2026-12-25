@@ -15,6 +15,7 @@ using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
@@ -249,6 +250,28 @@ public sealed class WebhookFollowUpsPostgresTests(WebhookFollowUpsPostgresTests.
     }
 
     [Fact]
+    public async Task A_snooze_tells_nothing()
+    {
+        var alert = await AlertAsync(Asking());
+        var contexts = new SuppliedContextFactory(Context);
+        var tenant = SettableTenantAccessor.Resolved(_tenant);
+        var repository = new AlertRepository(contexts);
+        var snoozes = new AlertSnoozeService(
+            contexts, tenant, repository, StoredSupersession.Of(AlertSupersession.None), _broadcast.Object,
+            Mock.Of<IEngineAlarmRelay>(),
+            new AlertRenotifier(
+                tenant, repository, Mock.Of<IAlertRuleRepository>(), Mock.Of<IAlertDeliveryService>(),
+                Mock.Of<ISensorContextEnricher>(), Mock.Of<ICanonicalGlucoseService>(), TimeProvider.System,
+                NullLogger<AlertRenotifier>.Instance),
+            Handler(), Lifecycles.Engine(), TimeProvider.System, NullLogger<AlertSnoozeService>.Instance);
+
+        var outcome = await snoozes.SnoozeAsync(alert.Instance, 15, CancellationToken.None);
+
+        outcome.Result.Should().Be(SnoozeResult.Snoozed);
+        (await ToldAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Do_not_disturb_holds_neither_message()
     {
         var alert = await AlertAsync(Asking());
@@ -309,11 +332,16 @@ public sealed class WebhookFollowUpsPostgresTests(WebhookFollowUpsPostgresTests.
         (await ToldAsync()).Should().HaveCount(2);
         await AssertFinishedAsync(alert);
 
-        var unread = new WebhookFollowUps(
-            new ServiceCollection().AddScoped<ITenantAccessor, SettableTenantAccessor>().BuildServiceProvider()
-                .GetRequiredService<IServiceScopeFactory>(),
-            SettableTenantAccessor.Resolved(_tenant), TimeProvider.System, NullLogger<WebhookFollowUps>.Instance);
-        await FluentActions.Awaiting(() => unread.ResolvedAsync(alert.Excursion)).Should().NotThrowAsync();
+        var noDatabase = new ServiceCollection().AddScoped<ITenantAccessor, SettableTenantAccessor>().BuildServiceProvider();
+        var noScope = new ServiceCollection().BuildServiceProvider();
+        await noScope.DisposeAsync();
+        foreach (var broken in new[] { noDatabase, noScope })
+        {
+            var unread = new WebhookFollowUps(
+                new ScopesOf(broken), SettableTenantAccessor.Resolved(_tenant), TimeProvider.System,
+                NullLogger<WebhookFollowUps>.Instance);
+            await FluentActions.Awaiting(() => unread.ResolvedAsync(alert.Excursion)).Should().NotThrowAsync();
+        }
     }
 
     private async Task AssertFinishedAsync(Alert alert)
@@ -471,6 +499,11 @@ public sealed class WebhookFollowUpsPostgresTests(WebhookFollowUpsPostgresTests.
     {
         await Task.WhenAll(_followUps.Select(f => f.Sending)).WaitAsync(TimeSpan.FromSeconds(30));
         return [.. _receiver.Got];
+    }
+
+    private sealed class ScopesOf(IServiceProvider provider) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => provider.CreateScope();
     }
 
     private sealed record Told(string Url, string Raw, string? Signature, long Timestamp)

@@ -75,9 +75,9 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
 
 import ChannelsSection from "./ChannelsSection.svelte";
 import { CHANNEL_META } from "./channelMeta";
+import { defaultPayload, toChannelDef } from "./types";
 
 const FOLLOW_UPS = "Also send a message when the alert ends or is acknowledged";
-import { defaultPayload, toChannelDef } from "./types";
 
 /** Mirrors the server's UserSupplied destination modes. */
 const REQUIRES_DESTINATION = new Set<ChannelType>([

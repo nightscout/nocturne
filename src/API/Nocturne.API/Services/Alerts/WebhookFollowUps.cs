@@ -92,21 +92,24 @@ internal sealed class WebhookFollowUps(
         if (tenantAccessor.Context is not { } tenant)
             return;
 
-        var scope = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
+        AsyncServiceScope? scope = null;
         IReadOnlyList<Message> messages = [];
         try
         {
-            messages = await MessagesAsync(scope.ServiceProvider, tenant.TenantId, excursionIds, onlyOnce, describe);
+            scope = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
+            messages = await MessagesAsync(scope.Value.ServiceProvider, tenant.TenantId, excursionIds, onlyOnce, describe);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, CancellationToken.None))
         {
             logger.LogError(ex, "Could not tell the webhooks of {Count} alerts what became of them", excursionIds.Count);
         }
 
+        if (scope is not { } opened)
+            return;
         if (messages.Count == 0)
-            await scope.DisposeAsync();
+            await opened.DisposeAsync();
         else
-            Sending = SendAsync(scope, messages);
+            Sending = SendAsync(opened, messages);
     }
 
     private async Task<IReadOnlyList<Message>> MessagesAsync(

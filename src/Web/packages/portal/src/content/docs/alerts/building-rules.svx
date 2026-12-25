@@ -176,7 +176,7 @@ not show the message as a glucose alert.
 `GlucoseValue` is always in mg/dL. `GlucoseText` gives the same value as text with its unit, for
 example `3.4 mmol/L` or `61 mg/dL`. It uses the units of the member who added the
 webhook. If that member chose no units, or is not known, it uses the units of the
-site. It is `LOW` or `HIGH` when `OutsideSensorRange` is there, and it is absent
+site. If Nocturne cannot read the units, it uses mg/dL. It is `LOW` or `HIGH` when `OutsideSensorRange` is there, and it is absent
 when there is no value.
 
 `OutsideSensorRange` is there when glucose was past what the sensor can measure:
@@ -207,12 +207,14 @@ acknowledged** in the **Webhook** channel. It is off for each new channel. Keep 
 receiver treats each message as a new alert, for example because it calls a person.
 If you change the address, the switch turns off.
 
-- A channel gets these messages only for an alert that it received. `ExcursionId`
-  is the same as in the alert.
+- A channel gets these messages only for an alert that Nocturne recorded as
+  delivered. If the receiver answered the alert with an error or after more than 10 seconds, it gets
+  no message that the alert ended. `ExcursionId` is the same as in the alert.
 - A channel gets one `resolved` message for each alert, also when the alert was sent
   many times.
 - A snooze, a mute, a test and an **Info** alert that Nocturne acknowledges by itself
   send no `acknowledged` message.
+- A test and the end of a notice about a rule send no `resolved` message.
 - Do not disturb does not stop these messages.
 - Nocturne sends each of these messages one time. If the receiver does not answer, the message is
   lost. Messages can arrive in a different order.

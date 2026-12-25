@@ -65,39 +65,48 @@ Connect only the **true** output. A message with a wrong signature then stops he
 
 ### Turn the lamp on and off
 
+Use one workflow for each rule. A rule has only one open alert at a time, so the lamp then follows that alert.
+
 Add a **Code** node to the **true** output:
 
 ```js
 const { Kind, ExcursionId } = $("Webhook").first().json.body;
-if (Kind !== "excursion" && Kind !== "resolved") return [];
 
 // A test alert has no ID and no end, so do not remember it.
-if (ExcursionId === "00000000-0000-0000-0000-000000000000") {
+if (Kind === "excursion" && ExcursionId === "00000000-0000-0000-0000-000000000000") {
   return [{ json: { lampOn: true } }];
 }
 
 const memory = $getWorkflowStaticData("global");
-memory.open ??= {};
-if (Kind === "excursion") memory.open[ExcursionId] = true;
-if (Kind === "resolved") delete memory.open[ExcursionId];
-
-return [{ json: { lampOn: Object.keys(memory.open).length > 0 } }];
+if (Kind === "excursion") {
+  // A repeat can arrive after the message that the alert ended.
+  if (ExcursionId === memory.ended) return [];
+  memory.open = ExcursionId;
+  return [{ json: { lampOn: true } }];
+}
+if (Kind === "resolved") {
+  memory.ended = ExcursionId;
+  // This is the end of an earlier alert. A new alert is open.
+  if (memory.open && memory.open !== ExcursionId) return [];
+  return [{ json: { lampOn: false } }];
+}
+return [];
 ```
 
 The code reads `Kind` first. Only `excursion` is an alert. Nocturne also sends notices about a rule, and can add new kinds
 later. The code ignores each kind that it does not know.
 
-`ExcursionId` is the same in the alert and in the message that the alert ended. With it, the lamp stays on until all alerts
-that turned it on have ended. n8n keeps this memory only for a published workflow, not for a test.
+`ExcursionId` is the same in the alert and in the message that the alert ended. The code uses it to match the two. n8n keeps
+this memory only for a published workflow, not for a test run in the editor.
 
 Then add the node that controls your lamp, and use `{{ $json.lampOn }}` in it. Publish the workflow.
 
-To send the glucose in a text message, use `{{ $('Webhook').item.json.body.GlucoseText }}`. It has the unit in it, for example
-`3.4 mmol/L`, in the units of the member who added the webhook.
-[Webhook messages](/docs/alerts/building-rules#webhook-messages) lists all fields.
+Nocturne sends the message that an alert ended only one time. If n8n does not get it, the lamp stays on until you turn it off
+or until the next alert of the rule ends. A test of the rule also leaves the lamp on.
 
-A test of the rule turns the lamp on too, and sends no message that it ended. The lamp then stays on until you turn it off
-or until a real alert ends.
+To send the glucose in a text message, use `{{ $('Webhook').item.json.body.GlucoseText }}`. It has the unit in it, for example
+`3.4 mmol/L`, in the units of the member who added the webhook. A test alert has no glucose, so the field is absent.
+[Webhook messages](/docs/alerts/building-rules#webhook-messages) lists all fields.
 
 ## Read the latest glucose
 
