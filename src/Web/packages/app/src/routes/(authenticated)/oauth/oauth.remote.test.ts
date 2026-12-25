@@ -95,9 +95,9 @@ describe.each([
 });
 
 describe("looking up a device code", () => {
-  const refusal = { status: 404, message: "Not found" };
   /** The generated client throws the body of a declared error as it is, with no status. */
-  const declaredRefusal = {
+  const unknown = { error: "invalid_request", error_description: "Device code not found." };
+  const expired = {
     error: "expired_token",
     error_description: "Device code has expired. Please request a new one.",
   };
@@ -106,8 +106,8 @@ describe("looking up a device code", () => {
     ["an outage", { status: 503 }, 503],
     ["a network failure", new TypeError("fetch failed"), 503],
     ["a rate limit", { status: 429 }, 429],
-    ["a refused code", refusal, 400],
-    ["a refused code whose body has no status", declaredRefusal, 400],
+    ["an unknown code", unknown, 400],
+    ["an expired code", expired, 400],
   ])("answers %s with a status of its own", async (_name, failure, status) => {
     lookup.mockRejectedValue(failure);
 
@@ -124,8 +124,8 @@ describe("looking up a device code", () => {
       new TypeError("fetch failed"),
       "Nocturne could not check the code. Wait a minute and try again.",
     ],
-    [refusal, FALLBACK],
-    [declaredRefusal, FALLBACK],
+    [unknown, FALLBACK],
+    [expired, FALLBACK],
   ])("shows on the form what a failure means", async (failure, copy) => {
     lookup.mockRejectedValue(failure);
 

@@ -59,6 +59,7 @@ public class OAuthErrorShapeIntegrationTests(ApiIntegrationTestFixture fixture, 
     [InlineData("POST", "/api/oauth/device-approve", "user_code=&approved=true", "user_code")]
     [InlineData("POST", "/api/oauth/revoke", "token_type_hint=access_token", "token")]
     [InlineData("POST", "/api/oauth/introspect", "token_type_hint=access_token", "token")]
+    [InlineData("POST", "/api/oauth/introspect", "token=", "token")]
     [InlineData("GET", "/api/oauth/device-info", null, "user_code")]
     [InlineData("GET", "/api/oauth/device-info?user_code=", null, "user_code")]
     [InlineData("GET", "/api/oauth/client-info", null, "client_id")]
