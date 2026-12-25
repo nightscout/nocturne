@@ -286,17 +286,18 @@ public sealed class CurrentBasalReader(
         return basal;
     }
 
-    private static V4BasalStatus BasalOfRecord(TempBasal piece, double rate, List<TempBasal> records) =>
-        new()
+    private static V4BasalStatus BasalOfRecord(TempBasal piece, double rate, List<TempBasal> records)
+    {
+        var isExtendedBolus = piece.Origin == TempBasalOrigin.ExtendedBolus;
+        return new V4BasalStatus
         {
             Rate = ScaledRounding.Round(rate, RateDigits),
-            // An installed widget drops a whole summary that names an origin it does not know
-            Origin = piece.Origin == TempBasalOrigin.ExtendedBolus
-                ? BasalDeliveryOrigin.Manual
-                : piece.Origin.ToDeliveryOrigin(),
+            Origin = isExtendedBolus ? BasalDeliveryOrigin.Manual : piece.Origin.ToDeliveryOrigin(),
+            IsExtendedBolus = isExtendedBolus,
             StartMills = piece.RecordStartMills,
             EndMills = RecordOf(piece, records)?.EndMills,
         };
+    }
 
     private static string? ProfileAt(ProfileBasalSchedule schedule, long mills) =>
         schedule.Segments.FirstOrDefault(s => s.StartMills <= mills && s.EndMills > mills).ProfileName;

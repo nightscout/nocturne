@@ -380,7 +380,7 @@ public sealed class LiveSummary : IAsyncDisposable
             using var limit = new CancellationTokenSource(ReadLimit, _time);
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
             var raw = await _source.ReadSummaryAsync(attempt.Token).WaitAsync(attempt.Token);
-            var summary = JsonSerializer.Deserialize<V4SummaryResponse>(raw, JsonSerializerOptions.Web);
+            var summary = JsonSerializer.Deserialize<V4SummaryResponse>(raw, ServerJson.Options);
 
             // Every summary carries the server's time. A body without it is some other document, which would
             // otherwise pass for a summary with no reading.

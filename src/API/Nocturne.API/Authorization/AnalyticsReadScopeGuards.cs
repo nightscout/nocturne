@@ -368,6 +368,7 @@ internal static class WidgetSummaryReadScopeGuard
                 {
                     Rate = basal.Rate,
                     Origin = basal.Origin,
+                    IsExtendedBolus = basal.IsExtendedBolus,
                     StartMills = basal.StartMills,
                     EndMills = basal.EndMills,
                     HoldsUntilMills = basal.HoldsUntilMills,
