@@ -416,6 +416,30 @@ public class ClientDeviceServiceTests
         intents.Should().ContainSingle().Which.Intent.Should().Be("silenced");
     }
 
+    [Fact]
+    public async Task GetActiveIntentsAsync_reports_an_alert_a_superseding_rule_silenced_as_silenced()
+    {
+        using var ctx = CreateContext();
+        var (svc, deviceId, subject) = await CompanionWithExcursionAsync(ctx);
+        ctx.AlertExcursions.Single().SilencedAt = DateTime.UtcNow;
+        await ctx.SaveChangesAsync();
+
+        var intents = await svc.GetActiveIntentsAsync(deviceId, subject);
+
+        intents.Should().ContainSingle().Which.Intent.Should().Be("silenced");
+    }
+
+    [Fact]
+    public async Task GetActiveIntentsAsync_leaves_out_the_open_alert_of_a_rule_that_was_turned_off()
+    {
+        using var ctx = CreateContext();
+        var (svc, deviceId, subject) = await CompanionWithExcursionAsync(ctx);
+        ctx.AlertRules.Single().IsEnabled = false;
+        await ctx.SaveChangesAsync();
+
+        (await svc.GetActiveIntentsAsync(deviceId, subject)).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(1)]
