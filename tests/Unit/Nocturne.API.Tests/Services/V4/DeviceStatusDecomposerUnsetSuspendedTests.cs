@@ -585,8 +585,8 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     }
 
     /// <summary>
-    /// A delivering status within a quarter of an hour of the last suspended one says when the pump resumed. After a longer gap it
-    /// ends the suspension no later than an expiry would, and the end is marked as one.
+    /// A delivering status within a quarter of an hour of the last suspended one says when the pump resumed. After a
+    /// longer gap it ends the suspension no later than an expiry would, and the end is marked as one.
     /// </summary>
     [Theory]
     [InlineData("0 S0 | 0:15 D0:15", "0-0.25", false)]

@@ -84,9 +84,9 @@ internal sealed class PumpSuspensionFold
     /// </summary>
     /// <remarks>
     /// A loop sends a pump status every five minutes, so one can be lost and the next can come late. A longer limit would
-    /// withhold more basal that nobody knows was not delivered, up to its length. With an app that sends less often, a
-    /// suspension with a delivery in it can end too early: the direction <see cref="PumpSuspensions.Until"/> calls the
-    /// safe one.
+    /// withhold more basal that nobody knows was not delivered, up to its length. With an app that sends less often, readers
+    /// end a suspension at the first delivery in it, which can be hours too early: the direction
+    /// <see cref="PumpSuspensions.Until"/> calls the safe one.
     /// </remarks>
     public static readonly TimeSpan Confirmed = TimeSpan.FromMinutes(15);
 
