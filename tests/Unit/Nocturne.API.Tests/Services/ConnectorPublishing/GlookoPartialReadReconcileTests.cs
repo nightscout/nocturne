@@ -49,6 +49,9 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
     private double? _pumpBehind;
 
     private int _offset;
+
+    /// <summary>The hours at which every V2 basal feed also holds a deleted record.</summary>
+    private double[] _deleted = [];
     private readonly InMemoryConnectorStateStore _state = new();
 
     /// <summary>The amounts of each V3 bolus, or null for none beside its graph value.</summary>
@@ -129,6 +132,7 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
                 {
                     timestamp = Wall(hour), pumpTimestamp = _pumpBehind is { } behind ? Wall(hour - behind) : null, rate = 1, duration = 600,
                 })
+                .Concat(_deleted.Select(hour => (object?)new { timestamp = Wall(hour), rate = 3, duration = 60, softDeleted = true }))
                 .Concat(Unreadable(path)),
             ["lastPage"] = true,
             ["lastUpdatedAt"] = "2026-12-05T00:00:00.000Z",
@@ -223,6 +227,22 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
 
         (await SyncAsync(Api.Ssv2, ranged: false)).Success.Should().BeTrue();
         (await StartsAsync()).Should().Equal(Midnight.AddHours(9), Midnight.AddHours(10));
+    }
+
+    [Fact]
+    public async Task A_basal_put_in_place_of_a_deleted_one_is_stored_at_the_pump_clock()
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 12];
+        await SyncAsync(Api.Ssv2, ranged: true);
+        await _store.Context.TempBasals.ExecuteUpdateAsync(set => set.SetProperty(span => span.Rate, 3));
+        _pumpBehind = 1;
+        _deleted = [10];
+
+        (await SyncAsync(Api.Ssv2, ranged: false)).Success.Should().BeTrue();
+
+        (await _store.Context.TempBasals.AsNoTracking().OrderBy(span => span.Timestamp).ToListAsync())
+            .Select(span => (span.Timestamp, span.Rate)).Should()
+            .Equal((Midnight.AddHours(9), (double?)1), (Midnight.AddHours(11), 3));
     }
 
     private sealed class StoreDown() : System.Data.Common.DbException("The store is down.");
