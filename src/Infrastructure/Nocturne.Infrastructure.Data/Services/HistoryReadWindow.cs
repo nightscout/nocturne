@@ -79,9 +79,9 @@ public sealed class HistoryReadWindow : IDisposable
     }
 
     /// <summary>
-    /// The read of <paramref name="limit"/> rows from <paramref name="offset"/> in [<paramref name="from"/>,
-    /// <paramref name="to"/>], from the rows of <paramref name="what"/> held so far, which grow to what is asked for.
-    /// Null when no window is open, or when the rows cannot answer it: a read with no end, or one of the oldest rows of all.
+    /// The rows of <paramref name="page"/>, from the rows of <paramref name="what"/> held so far, which grow to what is
+    /// asked for. Null when no window is open, or when the rows cannot answer it: a read with no end, or one of the
+    /// oldest rows of all.
     /// </summary>
     /// <param name="reader">The repository.</param>
     /// <param name="what">The rows: every filter of the read but its time, order and page.</param>
