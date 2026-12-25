@@ -271,7 +271,14 @@
 
   function findAllNearbyEntries(time: Date): EntryRecord[] {
     return findNearbyEntries(
-      [...engine.bolusMarkers, ...engine.carbMarkers, ...engine.deviceEventMarkers],
+      [
+        ...engine.bolusMarkers,
+        ...engine.carbMarkers,
+        ...engine.deviceEventMarkers,
+        ...engine.notes
+          .filter((note) => note.standsAlone)
+          .map(({ id, time: at }) => ({ treatmentId: id, time: at })),
+      ],
       time,
       (id) => realtimeStore.findEntryByTreatmentId(id)
     );

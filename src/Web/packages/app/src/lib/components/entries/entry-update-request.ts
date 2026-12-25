@@ -37,7 +37,7 @@ export const NOT_SENT = {
   bolus: ["correlationId", "patientDeviceId"],
   carbs: ["correlationId"],
   bgCheck: ["syncIdentifier", "recordId", "isRepeat"],
-  note: ["syncIdentifier", "recordId", "isRepeat"],
+  note: ["correlationId", "syncIdentifier", "recordId", "isRepeat"],
   deviceEvent: ["patientDeviceId", "syncIdentifier", "recordId", "isRepeat"],
   basalInjection: ["correlationId"],
 } as const satisfies { [K in EntryCategoryId]: readonly (keyof Requests[K])[] };

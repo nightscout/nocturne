@@ -76,6 +76,8 @@ export function glucoseChartLabels(shared = false): ChartLabels {
     noBasalSchedule: noBasalScheduleLabel(shared),
     fingerstickBg: "Fingerstick BG",
     fluid: "Fluid",
+    note: "Note",
+    noteFrom: (author) => `Note from ${author}`,
     sensorError: "Sensor error",
     // @wc-include
     belowSensorRange: "LOW",

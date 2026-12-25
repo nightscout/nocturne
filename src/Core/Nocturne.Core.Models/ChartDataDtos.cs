@@ -104,7 +104,7 @@ public class DashboardChartData
     public List<BgCheckMarkerDto> BgCheckMarkers { get; set; } = new();
 
     /// <summary>
-    /// The notes of the window, newest first. Only the dashboard chart endpoint fills it, and never for a share link.
+    /// The notes of the window, newest first. Only the dashboard chart endpoint fills it, and never for a share link or a guest link.
     /// </summary>
     public List<ChartNoteDto> Notes { get; set; } = new();
 

@@ -13,8 +13,8 @@ public interface IChartNotes
 
 /// <inheritdoc cref="IChartNotes"/>
 /// <remarks>
-/// Apart from the chart pipeline, whose data share links and reports get too: a note is free text for the members of a
-/// site alone.
+/// Apart from the chart pipeline, whose data links and reports get too: a note is free text for the members of a site
+/// alone.
 /// </remarks>
 internal sealed class ChartNotes(INoteRepository notes, INoteAuthors authors) : IChartNotes
 {

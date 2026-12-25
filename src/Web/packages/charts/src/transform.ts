@@ -99,6 +99,14 @@ export function transformChartData(data: DashboardChartDataDto) {
       treatmentId: m.treatmentId,
     })),
 
+    notes: (data.notes ?? []).map((n) => ({
+      id: n.id ?? "",
+      time: new Date(n.time ?? 0),
+      text: n.text ?? "",
+      author: n.author,
+      standsAlone: n.standsAlone === true,
+    })),
+
     pumpModeSpans: mapSpans(data.pumpModeSpans),
     profileSpans: mapSpans(data.profileSpans),
     overrideSpans: mapSpans(data.overrideSpans),

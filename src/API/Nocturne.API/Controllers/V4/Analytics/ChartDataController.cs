@@ -94,7 +94,7 @@ public class ChartDataController : ControllerBase
         );
 
         var grantedScopes = HttpContext.GetGrantedScopes();
-        if (!HttpContext.IsShareAccess() && Scope.Satisfies(grantedScopes, Scope.TreatmentsRead))
+        if (!DenyNoAccountViewerAttribute.Refuses(HttpContext) && Scope.Satisfies(grantedScopes, Scope.TreatmentsRead))
             result.Notes = await _notes.ReadAsync(startTime, endTime, cancellationToken);
 
         var redacted = ChartDataReadScopeGuard.Redact(result, grantedScopes);

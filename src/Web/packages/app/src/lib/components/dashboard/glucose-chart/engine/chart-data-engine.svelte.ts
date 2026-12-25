@@ -338,6 +338,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
           fingerprint(realtimeStore.boluses),
           fingerprint(realtimeStore.carbIntakes),
           fingerprint(realtimeStore.bgChecks),
+          fingerprint(realtimeStore.notes),
           fingerprint(realtimeStore.deviceEvents),
           fingerprint(realtimeStore.deviceStatuses),
         ].join("|")

@@ -109,6 +109,15 @@ export interface BgCheckMarkerData {
   treatmentId?: string | null;
 }
 
+/** A note from the chart data. One that does not stand alone has no mark of its own. */
+export interface ChartNoteData {
+  time: Date;
+  id: string;
+  text: string;
+  author?: string | null;
+  standsAlone: boolean;
+}
+
 /** A tracker expiration marker */
 export interface TrackerMarkerData {
   time: Date;
@@ -199,6 +208,8 @@ export interface SeriesFinders {
   findNearbyCarbs: (time: Date) => CarbMarkerData | undefined;
   findNearbyBgCheck: (time: Date) => BgCheckMarkerData | undefined;
   findNearbyFluid: (time: Date) => FluidMarkerData | undefined;
+  /** Every note near `time`, oldest first, those with no mark of their own included. */
+  findNearbyNotes: (time: Date) => ChartNoteData[];
   findNearbyInvalidGlucose: (time: Date) => GlucosePoint | undefined;
   findNearbyGlucose: (time: Date) => GlucosePoint | undefined;
   /** Whether `point` is one of the readings the sensor marked invalid (`invalidGlucoseData`). */
@@ -267,6 +278,7 @@ export interface ChartDataView {
   readonly deviceEventMarkers: DeviceEventMarkerData[];
   readonly basalInjectionMarkers: BasalInjectionMarkerData[];
   readonly bgCheckMarkers: BgCheckMarkerData[];
+  readonly notes: ChartNoteData[];
   readonly fluidMarkers: FluidMarkerData[];
   readonly iobData: SeriesPoint[];
   readonly cobData: SeriesPoint[];
@@ -436,6 +448,7 @@ export function createChartDataView(
   const deviceEventMarkers = $derived(serverChartData?.deviceEventMarkers ?? []);
   const basalInjectionMarkers = $derived(serverChartData?.basalInjectionMarkers ?? []);
   const bgCheckMarkers = $derived(serverChartData?.bgCheckMarkers ?? []);
+  const notes = $derived(serverChartData?.notes ?? []);
   const fluidMarkers = $derived(serverChartData?.fluidMarkers ?? []);
   const iobData = $derived(serverChartData?.iobSeries ?? []);
   const cobData = $derived(serverChartData?.cobSeries ?? []);
@@ -693,6 +706,10 @@ export function createChartDataView(
   const findNearbyCarbs = (time: Date) => nearestTo(carbMarkers, time);
   const findNearbyBgCheck = (time: Date) => nearestTo(bgCheckMarkers, time);
   const findNearbyFluid = (time: Date) => nearestTo(fluidMarkers, time);
+  const findNearbyNotes = (time: Date) =>
+    notes
+      .filter((note) => Math.abs(note.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS)
+      .sort((a, b) => a.time.getTime() - b.time.getTime());
   const findNearbyInvalidGlucose = (time: Date) => nearestTo(invalidGlucoseData, time);
   const findNearbyGlucose = (time: Date) => nearestTo(hoverGlucoseData, time);
   const isInvalidReading = (point: GlucosePoint) =>
@@ -755,6 +772,7 @@ export function createChartDataView(
     findNearbyCarbs,
     findNearbyBgCheck,
     findNearbyFluid,
+    findNearbyNotes,
     findNearbyInvalidGlucose,
     findNearbyGlucose,
     isInvalidReading,
@@ -831,6 +849,9 @@ export function createChartDataView(
     },
     get basalInjectionMarkers() {
       return basalInjectionMarkers;
+    },
+    get notes() {
+      return notes;
     },
     get bgCheckMarkers() {
       return bgCheckMarkers;

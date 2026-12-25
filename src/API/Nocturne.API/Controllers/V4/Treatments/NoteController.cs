@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models.Requests.V4;
@@ -90,7 +91,9 @@ public class NoteController(INoteRepository repo, INoteAuthors authors)
     /// <param name="ct">Cancellation token.</param>
     [HttpGet("search")]
     [RemoteQuery]
+    [DenyNoAccountViewer]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PaginatedResponse<Note>>> Search(
         [FromQuery, MaxLength(200)] string? query = null,
@@ -100,8 +103,6 @@ public class NoteController(INoteRepository repo, INoteAuthors authors)
     {
         limit = V4ReadLimits.ClampLimit(limit);
         offset = V4ReadLimits.ClampOffset(offset);
-        if (RecordsWithheld)
-            return Ok(new PaginatedResponse<Note> { Pagination = new PaginationInfo(limit, offset), Withheld = true });
 
         var found = await Repository.SearchAsync(query, limit, offset, ct);
         await OnBeforeReturnAsync(found, ct);
