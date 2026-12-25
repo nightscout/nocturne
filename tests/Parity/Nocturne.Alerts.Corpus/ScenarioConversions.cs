@@ -83,7 +83,7 @@ public static class ScenarioConversions
             ActiveAlertsUnknown = ctx.ActiveAlertsUnknown ?? false,
             ActiveAlerts = ctx.ActiveAlerts?.ToDictionary(
                     a => a.AlertId,
-                    a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt), Utc(a.UnacknowledgedSince)))
+                    a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt), Utc(a.UnacknowledgedSince), Utc(a.DeliveredAt)))
                 ?? new Dictionary<Guid, ActiveAlertSnapshot>(),
             LastApsCycleAt = Utc(ctx.LastApsCycleAt),
             LastApsEnactedAt = Utc(ctx.LastApsEnactedAt),

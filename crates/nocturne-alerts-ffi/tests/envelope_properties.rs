@@ -390,7 +390,10 @@ fn entry_points() -> Vec<EntryPoint> {
                         swappable("rules", rule_wire().prop_map(|r| json!([r])).boxed()),
                         swappable("ticks", ticks.boxed()),
                     ],
-                    vec![swappable("include_ticks", flag())],
+                    vec![
+                        swappable("include_ticks", flag()),
+                        swappable("undelivered_rule_ids", Just(json!([])).boxed()),
+                    ],
                 )
             },
         },

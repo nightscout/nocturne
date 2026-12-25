@@ -111,9 +111,9 @@ const ISSUE_MESSAGES: Record<string, string | IssueText> = {
     fix: "Pick one from the list and save again.",
   },
   "field_missing:state":
-    "An alert-state condition needs a state: firing, unacknowledged or acknowledged.",
+    "An alert-state condition needs a state: firing, delivered, unacknowledged or acknowledged.",
   "unknown_value:state":
-    "An alert-state condition needs a state: firing, unacknowledged or acknowledged.",
+    "An alert-state condition needs a state: firing, delivered, unacknowledged or acknowledged.",
   "invalid_field:alert_id": "An alert-state condition needs a rule chosen.",
   "invalid_field:tracker_definition_id": "A tracker condition needs a tracker chosen.",
   "invalid_field:timezone": {

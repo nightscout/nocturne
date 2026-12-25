@@ -249,6 +249,7 @@ wire_enum! {
     /// `alert_state.state`.
     pub enum AlertStateKind {
         Firing = "firing",
+        Delivered = "delivered",
         Unacknowledged = "unacknowledged",
         Acknowledged = "acknowledged",
     }

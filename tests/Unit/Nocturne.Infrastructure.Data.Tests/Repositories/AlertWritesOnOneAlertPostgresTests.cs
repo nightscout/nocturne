@@ -64,16 +64,25 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
             var started = Now.AddMinutes(-startedMinutesAgo);
             db.AlertRules.Add(new AlertRuleEntity
             {
-                Id = alert.Rule, TenantId = tenant, Name = name, ConditionType = AlertConditionType.Threshold,
+                Id = alert.Rule,
+                TenantId = tenant,
+                Name = name,
+                ConditionType = AlertConditionType.Threshold,
                 ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
-                Severity = AlertRuleSeverity.Warning, ScopeClass = RuleScopeClass.Low, IsEnabled = true,
+                Severity = AlertRuleSeverity.Warning,
+                ScopeClass = RuleScopeClass.Low,
+                IsEnabled = true,
                 Renotify = $$"""{"interval_minutes":{{startedMinutesAgo}},"steps":[]}""",
-                CreatedAt = started, UpdatedAt = started,
+                CreatedAt = started,
+                UpdatedAt = started,
             });
             var quiet = instance ? before : Before.Sounding;
             db.AlertExcursions.Add(new AlertExcursionEntity
             {
-                Id = alert.Excursion, TenantId = tenant, AlertRuleId = alert.Rule, StartedAt = started,
+                Id = alert.Excursion,
+                TenantId = tenant,
+                AlertRuleId = alert.Rule,
+                StartedAt = started,
                 EndedAt = ended ? Now.AddMinutes(-5) : null,
                 SilencedAt = quiet == Before.Silenced ? Quieted : null,
                 AcknowledgedAt = quiet == Before.Acknowledged ? Quieted : null,
@@ -84,7 +93,10 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
             if (instance)
                 db.AlertInstances.Add(new AlertInstanceEntity
                 {
-                    Id = alert.Instance, TenantId = tenant, AlertExcursionId = alert.Excursion, TriggeredAt = started,
+                    Id = alert.Instance,
+                    TenantId = tenant,
+                    AlertExcursionId = alert.Excursion,
+                    TriggeredAt = started,
                     Status = ended ? "resolved" : quiet == Before.Acknowledged ? "acknowledged" : "triggered",
                     ResolvedAt = ended ? Now.AddMinutes(-5) : null,
                     SnoozedUntil = quiet == Before.Snoozed ? Quieted : null,
@@ -96,19 +108,29 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
             if (instance)
                 db.AlertDeliveries.Add(new AlertDeliveryEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, AlertInstanceId = alert.Instance,
-                    ChannelType = ChannelType.DiscordChannel, Destination = "1", CreatedAt = started,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    AlertInstanceId = alert.Instance,
+                    ChannelType = ChannelType.DiscordChannel,
+                    Destination = "1",
+                    CreatedAt = started,
                 });
             db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, SubjectId = member,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                SubjectId = member,
                 AlertExcursionId = alert.Excursion,
             });
             foreach (var kind in new[] { AlertExcursionEventKind.Acknowledged, AlertExcursionEventKind.Muted, AlertExcursionEventKind.Snoozed })
                 db.AlertExcursionEvents.Add(new AlertExcursionEventEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, AlertExcursionId = alert.Excursion,
-                    Kind = kind, OccurredAt = Quieted, ActorKind = AlertActorKind.System,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    AlertExcursionId = alert.Excursion,
+                    Kind = kind,
+                    OccurredAt = Quieted,
+                    ActorKind = AlertActorKind.System,
                 });
             return alert;
         }
@@ -383,9 +405,13 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         {
             db.AlertExcursionEvents.Add(new()
             {
-                Id = ended, TenantId = seeded.Tenant, AlertExcursionId = seeded.Subject.Excursion,
-                Kind = AlertExcursionEventKind.Acknowledged, OccurredAt = Now.AddMinutes(-28),
-                ActorKind = AlertActorKind.System, EndedAt = Now.AddMinutes(-25),
+                Id = ended,
+                TenantId = seeded.Tenant,
+                AlertExcursionId = seeded.Subject.Excursion,
+                Kind = AlertExcursionEventKind.Acknowledged,
+                OccurredAt = Now.AddMinutes(-28),
+                ActorKind = AlertActorKind.System,
+                EndedAt = Now.AddMinutes(-25),
             });
             await db.SaveChangesAsync();
         }
@@ -550,8 +576,13 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         {
             void Ended(Alert alert, AlertExcursionEventKind kind, int minutesAgo) => db.AlertExcursionEvents.Add(new()
             {
-                Id = Guid.CreateVersion7(), TenantId = seeded.Tenant, AlertExcursionId = alert.Excursion, Kind = kind,
-                OccurredAt = Quieted, ActorKind = AlertActorKind.System, EndedAt = Now.AddMinutes(-minutesAgo),
+                Id = Guid.CreateVersion7(),
+                TenantId = seeded.Tenant,
+                AlertExcursionId = alert.Excursion,
+                Kind = kind,
+                OccurredAt = Quieted,
+                ActorKind = AlertActorKind.System,
+                EndedAt = Now.AddMinutes(-minutesAgo),
             });
             Ended(seeded.Subject, AlertExcursionEventKind.Acknowledged, 15);
             Ended(seeded.Subject, AlertExcursionEventKind.Acknowledged, 10);
@@ -567,6 +598,96 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         active.Should().NotContainKey(seeded.Past.Rule);
     }
 
+    /// <summary>
+    /// The seed marks every instance as muted, and adds a pending delivery to each.
+    /// </summary>
+    [Theory]
+    [InlineData(ChannelType.TelegramDm, "delivered", false, false, true)]
+    [InlineData(ChannelType.Webhook, "delivered", false, false, true)]
+    [InlineData(ChannelType.InApp, "delivered", false, false, false)]
+    [InlineData(ChannelType.DeviceAction, "delivered", false, false, false)]
+    [InlineData(ChannelType.TelegramDm, "pending", false, false, false)]
+    [InlineData(ChannelType.TelegramDm, "failed", false, false, false)]
+    [InlineData(ChannelType.TelegramDm, "expired", false, false, false)]
+    [InlineData(ChannelType.TelegramDm, "delivered", true, false, false)]
+    [InlineData(ChannelType.TelegramDm, "delivered", false, true, false)]
+    public async Task An_active_alert_is_delivered_once_a_service_outside_the_app_took_it_and_it_is_not_muted(
+        ChannelType channel, string status, bool muted, bool test, bool delivered)
+    {
+        var seeded = await SeedAsync(Before.Sounding);
+        await using (var db = Context(seeded.Tenant))
+        {
+            void Send(Alert alert, ChannelType type, string outcome, int minutesAgo, bool isTest = false) =>
+                db.AlertDeliveries.Add(new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = seeded.Tenant,
+                    AlertInstanceId = alert.Instance,
+                    ChannelType = type,
+                    Destination = "1",
+                    Status = outcome,
+                    CreatedAt = Quieted,
+                    DeliveredAt = Now.AddMinutes(-minutesAgo),
+                    IsTest = isTest,
+                });
+            Send(seeded.Subject, channel, status, 10, test);
+            Send(seeded.Subject, channel, status, 5, test);
+            Send(seeded.Twin, ChannelType.TelegramDm, "delivered", 15);
+            await db.SaveChangesAsync();
+            if (!muted)
+                await db.AlertInstances.ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null));
+        }
+
+        var active = await Repository(seeded.Tenant).GetActiveAlertSnapshotsAsync(CancellationToken.None);
+
+        active[seeded.Subject.Rule].DeliveredAt.Should().Be(delivered ? Now.AddMinutes(-10) : null);
+        active[seeded.Subject.Rule].State.Should().Be("firing");
+        active[seeded.Opening.Rule].DeliveredAt.Should().BeNull();
+    }
+
+    /// <summary>
+    /// The seed marks the alert as muted. An info rule's alert is acknowledged as it opens, by nobody.
+    /// </summary>
+    [Theory]
+    [InlineData(20, "Member", null, 20)]
+    [InlineData(20, AlertExcursion.AutoAcknowledgedBy, null, null)]
+    [InlineData(20, AlertExcursion.AutoAcknowledgedBy, 10, 10)]
+    [InlineData(20, "Member", 10, 20)]
+    [InlineData(20, "Member", 25, 25)]
+    [InlineData(null, null, null, null)]
+    public async Task An_alert_a_person_acknowledged_is_delivered_although_no_message_went_out(
+        int? acknowledgedMinutesAgo, string? by, int? sentMinutesAgo, int? knownMinutesAgo)
+    {
+        DateTime? Ago(int? minutes) => minutes is { } m ? Now.AddMinutes(-m) : null;
+        var seeded = await SeedAsync(Before.Sounding);
+        await using (var db = Context(seeded.Tenant))
+        {
+            await db.AlertExcursions.Where(e => e.Id == seeded.Subject.Excursion).ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.AcknowledgedAt, Ago(acknowledgedMinutesAgo)).SetProperty(e => e.AcknowledgedBy, by));
+            if (sentMinutesAgo is not null)
+            {
+                await db.AlertInstances.ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null));
+                db.AlertDeliveries.Add(new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = seeded.Tenant,
+                    AlertInstanceId = seeded.Subject.Instance,
+                    ChannelType = ChannelType.TelegramDm,
+                    Destination = "1",
+                    Status = "delivered",
+                    CreatedAt = Quieted,
+                    DeliveredAt = Ago(sentMinutesAgo),
+                });
+                await db.SaveChangesAsync();
+            }
+        }
+
+        var active = await Repository(seeded.Tenant).GetActiveAlertSnapshotsAsync(CancellationToken.None);
+
+        active[seeded.Subject.Rule].DeliveredAt.Should().Be(Ago(knownMinutesAgo));
+        active[seeded.Twin.Rule].DeliveredAt.Should().BeNull();
+    }
+
     [Fact]
     public async Task What_is_read_of_one_alert_is_not_anothers()
     {
@@ -575,8 +696,13 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         {
             void HomeAssistant(Alert alert, string instance, string status) => db.AlertDeliveries.Add(new()
             {
-                Id = Guid.CreateVersion7(), TenantId = seeded.Tenant, AlertInstanceId = alert.Instance,
-                ChannelType = ChannelType.HomeAssistant, Destination = instance, Status = status, CreatedAt = Now,
+                Id = Guid.CreateVersion7(),
+                TenantId = seeded.Tenant,
+                AlertInstanceId = alert.Instance,
+                ChannelType = ChannelType.HomeAssistant,
+                Destination = instance,
+                Status = status,
+                CreatedAt = Now,
             });
             HomeAssistant(seeded.Subject, "reached", "delivered");
             HomeAssistant(seeded.Subject, "not reached", "failed");
@@ -618,8 +744,12 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
                 db.AlertExcursionMutes.Add(new() { Id = mute, TenantId = seeded.Tenant, SubjectId = member, AlertExcursionId = excursion });
                 db.AlertExcursionEvents.Add(new()
                 {
-                    Id = Guid.CreateVersion7(), TenantId = seeded.Tenant, AlertExcursionId = excursion,
-                    Kind = AlertExcursionEventKind.Muted, OccurredAt = Now.AddMinutes(minutes), ActorKind = AlertActorKind.System,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = seeded.Tenant,
+                    AlertExcursionId = excursion,
+                    Kind = AlertExcursionEventKind.Muted,
+                    OccurredAt = Now.AddMinutes(minutes),
+                    ActorKind = AlertActorKind.System,
                 });
                 await db.SaveChangesAsync();
                 await db.AlertExcursionMutes.Where(m => m.Id == mute)
@@ -665,15 +795,28 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         var rule = seeded.Opening.Rule;
         AlertTrackerState first = new()
         {
-            AlertRuleId = rule, State = "active", ActiveExcursionId = seeded.Opening.Excursion, UpdatedAt = Quieted,
-            AwaitingRearm = true, NextChangeAt = Now, NextChangeKnown = true, NextChangeGlucose = "a",
-            HeldSince = Quieted, HeldFacts = "glucose:stale",
+            AlertRuleId = rule,
+            State = "active",
+            ActiveExcursionId = seeded.Opening.Excursion,
+            UpdatedAt = Quieted,
+            AwaitingRearm = true,
+            NextChangeAt = Now,
+            NextChangeKnown = true,
+            NextChangeGlucose = "a",
+            HeldSince = Quieted,
+            HeldFacts = "glucose:stale",
         };
         AlertTrackerState later = new()
         {
-            AlertRuleId = rule, State = "hysteresis", ActiveExcursionId = seeded.Opening.Excursion, UpdatedAt = Now,
-            HysteresisStartedAt = Now, NextChangeAt = Now.AddMinutes(1), NextChangeGlucose = "b",
-            HeldSince = Now, HeldFacts = "predictions:absent",
+            AlertRuleId = rule,
+            State = "hysteresis",
+            ActiveExcursionId = seeded.Opening.Excursion,
+            UpdatedAt = Now,
+            HysteresisStartedAt = Now,
+            NextChangeAt = Now.AddMinutes(1),
+            NextChangeGlucose = "b",
+            HeldSince = Now,
+            HeldFacts = "predictions:absent",
         };
 
         foreach (var decided in new[] { first, later, first })

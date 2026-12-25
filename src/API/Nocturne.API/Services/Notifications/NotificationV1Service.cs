@@ -42,9 +42,15 @@ public class NotificationV1Service : INotificationV1Service
         _time = timeProvider;
     }
 
-    public async Task<NotificationAckResponse> AckNotificationAsync(
+    public Task<NotificationAckResponse> AckNotificationAsync(
         NotificationAckRequest request,
         CancellationToken cancellationToken = default
+    ) => AckNotificationAsync(request, _time.GetUtcNow(), cancellationToken);
+
+    private async Task<NotificationAckResponse> AckNotificationAsync(
+        NotificationAckRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken
     )
     {
         try
@@ -55,10 +61,10 @@ public class NotificationV1Service : INotificationV1Service
                 request.Group
             );
 
-            var currentTime = _time.GetUtcNow().ToUnixTimeMilliseconds();
+            var currentTime = now.ToUnixTimeMilliseconds();
             var silenceTime = request.Time ?? NotificationAckRequest.DefaultSilenceTimeMs;
 
-            if (!_snoozes.TrySnooze(_tenantAccessor.TenantId, request.Level, request.Group, silenceTime))
+            if (!_snoozes.TrySnooze(_tenantAccessor.TenantId, request.Level, request.Group, silenceTime, now))
             {
                 var message =
                     $"Alarm has already been snoozed, don't snooze it again, level: {request.Level}, group: {request.Group}";
@@ -104,6 +110,7 @@ public class NotificationV1Service : INotificationV1Service
                         Group = request.Group,
                         Time = request.Time,
                     },
+                    now,
                     cancellationToken
                 );
             }

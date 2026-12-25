@@ -254,7 +254,7 @@ internal static class RustEnvelopeMapper
                 : ctx.ActiveAlerts
                     .Select(kv => new WireActiveAlert(
                         kv.Key, kv.Value.State, Utc(kv.Value.TriggeredAt)!.Value, Utc(kv.Value.AcknowledgedAt),
-                        Utc(kv.Value.UnacknowledgedSince)))
+                        Utc(kv.Value.UnacknowledgedSince), Utc(kv.Value.DeliveredAt)))
                     .ToList(),
             LastApsCycleAt = Utc(ctx.LastApsCycleAt),
             LastApsEnactedAt = Utc(ctx.LastApsEnactedAt),
@@ -543,7 +543,8 @@ internal static class RustEnvelopeMapper
         [property: JsonPropertyName("state")] string State,
         [property: JsonPropertyName("triggered_at")] DateTime TriggeredAt,
         [property: JsonPropertyName("acknowledged_at")] DateTime? AcknowledgedAt,
-        [property: JsonPropertyName("unacknowledged_since")] DateTime? UnacknowledgedSince);
+        [property: JsonPropertyName("unacknowledged_since")] DateTime? UnacknowledgedSince,
+        [property: JsonPropertyName("delivered_at")] DateTime? DeliveredAt);
 
     private sealed record WireTempBasal(
         [property: JsonPropertyName("rate")] decimal Rate,

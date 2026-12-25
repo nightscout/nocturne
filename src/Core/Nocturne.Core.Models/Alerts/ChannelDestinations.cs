@@ -131,6 +131,18 @@ public static partial class ChannelDestinations
         Platforms.TryGetValue(channelType, out var platform) ? platform : null;
 
     /// <summary>
+    /// Whether a delivery this channel type accepted counts as having reached somebody, for a rule that
+    /// waits for another alert to be <c>delivered</c> (docs/alerts/engine-semantics.md §4). An
+    /// <c>in_app</c> notice waits for someone to open the app, and a <c>device_action</c> is recorded
+    /// delivered with no device connected.
+    /// </summary>
+    public static bool ReachesOutsideApp(ChannelType channelType) =>
+        Platforms.ContainsKey(channelType) || channelType is ChannelType.Webhook or ChannelType.HomeAssistant;
+
+    /// <summary>The channel types <see cref="ReachesOutsideApp"/> holds for.</summary>
+    public static IReadOnlyList<ChannelType> OutsideApp { get; } = [.. Enum.GetValues<ChannelType>().Where(ReachesOutsideApp)];
+
+    /// <summary>
     /// The channel types that replace an undeliverable one, or null when this type has a
     /// delivery path.
     /// </summary>
