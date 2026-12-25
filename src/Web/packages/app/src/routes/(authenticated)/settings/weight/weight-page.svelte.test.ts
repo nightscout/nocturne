@@ -2,7 +2,13 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import type { BodyWeight } from "#lib/api/index.js";
-import { pendingQuery, remoteCommand, remoteQuery, remoteQueryError, updatedBy } from "#lib/test-stubs/remote-resource.js";
+import {
+  pendingQuery,
+  remoteCommand,
+  remoteQuery,
+  remoteQueryError,
+  updatedBy,
+} from "#lib/test-stubs/remote-resource.js";
 
 const entries: BodyWeight[] = [{ _id: "bw-1", weightKg: 72.5, mills: 1_700_000_000_000 }];
 

@@ -123,7 +123,10 @@
     </Card.Header>
     <Card.Content class="space-y-3">
       {#if linksQuery.current === undefined && linksQuery.error}
-        <ReadFailed compact message="Could not load the chat accounts. Reload the page to try again." />
+        <ReadFailed
+          compact
+          message="Could not load the chat accounts. Reload the page to try again."
+        />
       {:else if linksQuery.current === undefined}
         <ReadPending />
       {:else if links.length === 0}

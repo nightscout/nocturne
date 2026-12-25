@@ -4,7 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-const asked = vi.hoisted(() => ({ days: [] as string[], excluded: [] as object[], boluses: [] as object[], snapshots: [] as object[] }));
+const asked = vi.hoisted(() => ({
+  days: [] as string[],
+  excluded: [] as object[],
+  boluses: [] as object[],
+  snapshots: [] as object[],
+}));
 vi.mock("./data.remote", () => ({
   getDayInReviewData: (date: string) => {
     asked.days.push(date);

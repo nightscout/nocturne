@@ -73,7 +73,8 @@ export const buttonVariants = tv({
       // A link-style button that sits in running text or a label row. A whole sentence wraps as text does.
       inline: "h-auto shrink gap-1 whitespace-normal p-0 text-start",
       // The same, beside a caption or other text-xs copy.
-      "inline-xs": "h-auto shrink gap-1 whitespace-normal p-0 text-start text-xs [&_svg:not([class*='size-'])]:size-3",
+      "inline-xs":
+        "h-auto shrink gap-1 whitespace-normal p-0 text-start text-xs [&_svg:not([class*='size-'])]:size-3",
     },
     // Hidden until the enclosing `group` is hovered or holds focus; keyboard focus always shows it.
     reveal: {

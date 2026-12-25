@@ -1,7 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
-import { pendingQuery, remoteForm, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import {
+  pendingQuery,
+  remoteForm,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
 
 // Mock the generated remote functions before importing the component. DeviceListState reads
 // getDevices()/getDiscoveredSources() as reactive queries (`.current`) and calls reorderDevices()

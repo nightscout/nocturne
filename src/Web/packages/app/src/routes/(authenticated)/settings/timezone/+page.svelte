@@ -148,7 +148,10 @@
     </Card.Header>
     <Card.Content class="space-y-4">
       {#if timelineQuery.current === undefined && timelineQuery.error}
-        <ReadFailed compact message="Could not load the timezone history. Reload the page to try again." />
+        <ReadFailed
+          compact
+          message="Could not load the timezone history. Reload the page to try again."
+        />
       {:else if timelineQuery.current === undefined}
         <ReadPending />
       {:else if entries.length === 0}

@@ -4,7 +4,13 @@ import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import { formatLocale } from "#lib/utils/formatting.js";
 import { GuestLinkStatus, type GuestLinkInfo } from "@nocturne/api-client";
-import { pendingQuery, remoteCommand, remoteQuery, remoteQueryError, updatedBy } from "#lib/test-stubs/remote-resource.js";
+import {
+  pendingQuery,
+  remoteCommand,
+  remoteQuery,
+  remoteQueryError,
+  updatedBy,
+} from "#lib/test-stubs/remote-resource.js";
 
 let createImpl: (request?: { scopes?: string[] }) => Promise<unknown>;
 let revokeImpl: () => Promise<unknown>;

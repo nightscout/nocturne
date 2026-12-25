@@ -264,7 +264,9 @@
               <Input id="start-date" type="date" bind:value={testStartDate} class="w-auto" />
             </div>
             <div class="flex flex-col gap-1">
-              <label for="end-date" class="text-sm text-muted-foreground">End date (optional)</label>
+              <label for="end-date" class="text-sm text-muted-foreground">
+                End date (optional)
+              </label>
               <Input
                 id="end-date"
                 type="date"
