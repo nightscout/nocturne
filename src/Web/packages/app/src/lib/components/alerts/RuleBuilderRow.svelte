@@ -58,6 +58,8 @@
     removeChild,
     rowLeafKind,
     rowLeafNode,
+    waitsOnFiring,
+    suggestAlertStates,
     unwrapChild,
     wrapChild,
   } from "./ruleTree";
@@ -79,9 +81,17 @@
      */
     shiftHeld: boolean;
     purpose: RulePurpose;
+    alertsThroughDnd: boolean;
   }
 
-  let { parent, index, availableRules = [], shiftHeld, purpose }: Props = $props();
+  let {
+    parent,
+    index,
+    availableRules = [],
+    shiftHeld,
+    purpose,
+    alertsThroughDnd,
+  }: Props = $props();
 
   let child = $derived(parent.composite!.conditions[index]);
   let operator = $derived(parent.composite!.operator);
@@ -169,6 +179,21 @@
   let isOverGroup = $derived(
     child.type === "composite" && drag.overKey === `into:${child._uid ?? ""}`
   );
+
+  function negate(): void {
+    wrapChild(parent, index, "not");
+    suggest();
+  }
+
+  function unwrap(): void {
+    const negated = isNot;
+    unwrapChild(parent, index);
+    if (negated) suggest();
+  }
+
+  function suggest(): void {
+    if (purpose === "notify") suggestAlertStates(parent.composite!.conditions[index], false);
+  }
 
   function startDrag(e: DragEvent): void {
     if (!e.dataTransfer) return;
@@ -271,6 +296,7 @@
             bind:node={parent.composite!.conditions[index]}
             {availableRules}
             {purpose}
+            {alertsThroughDnd}
             nested
           />
         </div>
@@ -289,7 +315,7 @@
             {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end">
-            <DropdownMenu.Item onclick={() => wrapChild(parent, index, "not")}>
+            <DropdownMenu.Item onclick={negate}>
               <Ban class="h-4 w-4 mr-2" /> Make it the opposite (NOT)
             </DropdownMenu.Item>
             {#if child.composite?.conditions.length === 1}
@@ -383,6 +409,12 @@
         />
         <span class="text-xs text-muted-foreground shrink-0">min</span>
       {/if}
+      {#if purpose === "notify" && alertsThroughDnd && waitsOnFiring(child)}
+        <p class="basis-full text-xs text-status-warning" data-testid="alert-waits-on-firing">
+          An alert that Do Not Disturb silences is still firing. This alert then stays quiet too. To
+          prevent this, select "Delivered".
+        </p>
+      {/if}
       <span class="flex-1"></span>
       {#if shiftHeld}
         <Button
@@ -441,7 +473,7 @@
               <Ruler class="h-4 w-4 mr-2" /> Add a clear margin
             </DropdownMenu.Item>
           {/if}
-          <DropdownMenu.Item onclick={() => wrapChild(parent, index, "not")}>
+          <DropdownMenu.Item onclick={negate}>
             <Ban class="h-4 w-4 mr-2" /> Make it the opposite (NOT)
           </DropdownMenu.Item>
           <DropdownMenu.Item onclick={() => wrapChild(parent, index, "and")}>
@@ -460,7 +492,7 @@
             </DropdownMenu.Item>
           {/if}
           {#if isNot || isSustained}
-            <DropdownMenu.Item onclick={() => unwrapChild(parent, index)}>
+            <DropdownMenu.Item onclick={unwrap}>
               {isNot ? "Remove NOT" : "Remove “for at least”"}
             </DropdownMenu.Item>
           {/if}

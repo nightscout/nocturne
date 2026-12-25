@@ -1185,6 +1185,21 @@ public class DeviceStatusProjectionServiceTests
 
     #region GetByIdAsync — LegacyId
 
+    /// <summary>The id of an upload mostly names no status, and the hash lookup reads every stored id.</summary>
+    [Fact]
+    public async Task GetByUploadedIdAsync_NeverHashesTheStoredIds()
+    {
+        const string served = "5e00000000000000000000a1";
+        var aps = CreateApsSnapshot(AidAlgorithm.AndroidAps);
+        (aps.LegacyId, aps.CorrelationId) = ("status-1", null);
+        _apsRepo.Setup(r => r.GetByLegacyIdHashAsync(served, It.IsAny<CancellationToken>())).ReturnsAsync(aps);
+
+        (await _service.GetByUploadedIdAsync(served, CancellationToken.None)).Should().BeNull();
+        _apsRepo.Verify(r => r.GetByLegacyIdHashAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        (await _service.GetByIdAsync(served, CancellationToken.None))!.Id.Should().Be("status-1");
+    }
+
     [Fact]
     public async Task GetByIdAsync_WithLegacyId_QueriesByLegacyId()
     {

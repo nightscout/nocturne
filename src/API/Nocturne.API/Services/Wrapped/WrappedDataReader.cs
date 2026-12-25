@@ -170,8 +170,8 @@ public sealed class WrappedDataReader(
                 eventTypes: KitEventTypes, ct: ct)).ToList(), new List<DeviceEvent>(), ct))
             : Task.FromResult(new List<DeviceEvent>());
         var stepsRead = access.Steps
-            ? Gated(() => Optional<List<WrappedStepSample>?>("steps", async () => [.. (await steps.GetStepCountsByDateRangeAsync(from, to, cancellationToken: ct))
-                .Select(WrappedTherapyRecords.StepOf).OfType<WrappedStepSample>()], null, ct))
+            ? Gated(() => Optional<List<WrappedStepSample>?>("steps", async () => [.. WrappedTherapyRecords.StepsOf(
+                (await steps.GetStepCountsByDateRangeAsync(from, to, cancellationToken: ct)).ToList(), request.Zone)], null, ct))
             : Task.FromResult<List<WrappedStepSample>?>(null);
         var heartRead = access.HeartRate
             ? Gated(() => Optional("heart rate", () => ReadHeartAsync(request, ct), NoHeartRate, ct))

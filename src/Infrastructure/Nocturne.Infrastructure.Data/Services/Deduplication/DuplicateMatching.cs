@@ -26,7 +26,7 @@ internal static class DuplicateMatching
     /// requiring a single candidate group that holds no record of the incoming record's own
     /// source, so it can only ever collapse a cross-source pair.
     /// </summary>
-    internal static readonly TimeSpan WideMatchingWindow = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan WideMatchingWindow = DuplicateMatchingWindow.Drifted;
     internal static readonly long WideMatchingWindowMillis = (long)WideMatchingWindow.TotalMilliseconds;
 
     /// <summary>
