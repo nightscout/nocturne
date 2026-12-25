@@ -33,7 +33,8 @@
     ruleReviewMessage,
     type RulePart,
   } from "#lib/components/alerts/ruleReview.js";
-  import { holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
+  import { heldBackText, holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
+  import Hand from "@lucide/svelte/icons/hand";
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
@@ -484,6 +485,23 @@
         {#each holdFactLines(hold) as line (line)}
           <p>{line}</p>
         {/each}
+      </div>
+    </div>
+  {/if}
+
+  {#if ruleQuery.current?.heldBackBy?.length}
+    <div
+      class="mb-4 flex items-start gap-2 rounded-md border p-3 text-sm"
+      data-testid="rule-held-back"
+    >
+      <Hand class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <div>
+        {#each ruleQuery.current.heldBackBy as holdBack (holdBack.alertRuleId)}
+          <p>{heldBackText(holdBack)}</p>
+        {/each}
+        <p class="text-muted-foreground">
+          This rule would alert now if it did not wait for another alert.
+        </p>
       </div>
     </div>
   {/if}
