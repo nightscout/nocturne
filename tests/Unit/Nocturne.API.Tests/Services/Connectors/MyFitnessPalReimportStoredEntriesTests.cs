@@ -241,6 +241,44 @@ public sealed class MyFitnessPalReimportStoredEntriesTests : IDisposable
             (moved, new DateTimeOffset(2026, 7, 5, hour, 0, 0, TimeSpan.Zero), meal, ConnectorFoodEntryStatus.Pending, 30m));
     }
 
+    /// <summary>
+    /// The diary now has the entry on another day of the window, with no time, and the meals of that day cannot be
+    /// matched to it. A withdrawn entry goes to the day that it comes back on.
+    /// </summary>
+    [Theory]
+    [InlineData("Dinner", ConnectorFoodEntryStatus.Pending, 22)]
+    [InlineData("Dinner", ConnectorFoodEntryStatus.Deleted, 22)]
+    [InlineData("Second breakfast", ConnectorFoodEntryStatus.Pending, 16)]
+    [InlineData("", ConnectorFoodEntryStatus.Pending, 16)]
+    public async Task An_untimed_entry_moved_to_another_day_of_the_window_goes_to_that_day_at_the_hour_of_its_stored_meal(
+        string meal, ConnectorFoodEntryStatus status, int hour)
+    {
+        var moved = await StoredAsync("moved", InTheWindow, meal, status);
+
+        await ScheduledAsync(MyFitnessPalDiary.Of([new("moved", "2026-07-16")]));
+
+        (await RowsAsync()).Select(e => (e.Id, e.ConsumedAt, e.MealName, e.Status)).Should().Equal(
+            (moved, new DateTimeOffset(2026, 7, 16, hour, 0, 0, TimeSpan.Zero), meal, ConnectorFoodEntryStatus.Pending));
+        _matching.Verify(m => m.ProcessNewFoodEntriesAsync(
+            "owner", It.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { moved })), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>The first and the last time of 07-18 in New York, and one that is on 07-19 in UTC.</summary>
+    [Theory]
+    [InlineData("2026-07-18T04:00:00Z")]
+    [InlineData("2026-07-18T23:30:00Z")]
+    [InlineData("2026-07-19T03:59:59Z")]
+    public async Task An_untimed_entry_whose_meal_is_not_found_keeps_its_time_on_the_same_local_day(string at)
+    {
+        var stored = DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture);
+        await StoredAsync("entry", stored, "Dinner");
+
+        await ScheduledAsync(MyFitnessPalDiary.Of([new("entry", "2026-07-18")]));
+
+        (await RowsAsync()).Select(e => (e.ConsumedAt, e.MealName)).Should().Equal((stored, "Dinner"));
+        _matching.Invocations.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task An_entry_moved_to_a_day_after_the_range_of_a_manual_sync_goes_to_that_day()
     {
