@@ -562,14 +562,18 @@ public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture 
     }
 
     /// <summary>The pump's own upload names no record either, and is the one reads show, under the id of the other.</summary>
-    [Fact]
-    public async Task A_shown_record_uploaded_without_an_id_is_changed_by_its_repeat()
+    [Theory]
+    [InlineData(Pump)]
+    [InlineData("another author")]
+    public async Task A_shown_record_uploaded_without_an_id_is_changed_by_its_repeat(string author)
     {
         await PostV3Async(Document("bolus", AppAmount, NewId(), App), HttpStatusCode.Created);
         await PostV3Async(Document("bolus", PumpAmount, id: null, Pump, secondsLater: 5), HttpStatusCode.Created);
         await ShouldShowAsync("bolus", PumpAmount);
 
-        await PostV3Async(Document("bolus", Changed, id: null, Pump, secondsLater: 5), HttpStatusCode.OK);
+        var repeat = Document("bolus", Changed, id: null, Pump, secondsLater: 5);
+        repeat["enteredBy"] = author;
+        await PostV3Async(repeat, HttpStatusCode.OK);
 
         (await StoredAsync("bolus")).Should().Equal((App, AppAmount), (Pump, Changed));
     }
