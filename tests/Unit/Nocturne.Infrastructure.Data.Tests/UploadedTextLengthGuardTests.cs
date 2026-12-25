@@ -62,6 +62,8 @@ public class UploadedTextLengthGuardTests
     ];
 
     private const string ParsedValue = "the name of a value the upload is parsed to";
+
+    private const string Hash = "24 hex characters the save works out of the legacy id";
     private const string ObjectId = "only a 24-character ObjectId is stored in it";
     private const string ConnectorConstant = "a constant of the connector";
     private const string SleepLabel = "written by a health import or a V4 body, not by a legacy upload";
@@ -69,6 +71,16 @@ public class UploadedTextLengthGuardTests
     /// <summary>Columns no text of an upload reaches at a length of its sender's choice, each with the reason.</summary>
     private static readonly Dictionary<string, string> NotTooLong = new()
     {
+        ["boluses.legacy_id_hash"] = Hash,
+        ["temp_basals.legacy_id_hash"] = Hash,
+        ["carb_intakes.legacy_id_hash"] = Hash,
+        ["bg_checks.legacy_id_hash"] = Hash,
+        ["notes.legacy_id_hash"] = Hash,
+        ["device_events.legacy_id_hash"] = Hash,
+        ["bolus_calculations.legacy_id_hash"] = Hash,
+        ["profile_activations.legacy_id_hash"] = Hash,
+        ["state_spans.legacy_id_hash"] = Hash,
+        ["carb_intakes.split_carbs_hash"] = Hash,
         ["devices.type"] = "DeviceService resolves a longer type to no device",
         ["devices.serial"] = "DeviceService resolves a longer serial to no device",
         ["devices.category"] = ParsedValue,

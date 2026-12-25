@@ -13,7 +13,6 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
-using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
@@ -561,7 +560,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         var (id, at) = await StoreMealMovedByThreeDaysAsync("manual");
         await using (var scope = OpenScope())
         {
-            await scope.ServiceProvider.GetRequiredService<IDecomposedTreatmentKeys>().RecordSentAsync(
+            await scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().RecordSentAsync(
                 [new WriteBackSentRecord(HashedKey, null, [WriteBackFingerprint.Of(MealOf(HashedKey, _started, "manual"))])]);
         }
 
@@ -820,7 +819,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         await PublishAsync(changed);
         await using (var scope = OpenScope())
         {
-            await scope.ServiceProvider.GetRequiredService<IDecomposedTreatmentKeys>().RecordSentAsync(
+            await scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().RecordSentAsync(
                 [new WriteBackSentRecord(HashedKey, null, [WriteBackFingerprint.Of(MealOf(HashedKey, at, "manual"))])]);
         }
 
@@ -966,7 +965,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         var meal = MealOf(id, at, NightscoutSource);
         meal.UpstreamIdentifier = MongoObjectId.Coerce(HashedKey);
         using var import = NightscoutImport.Begin();
-        (await scope.ServiceProvider.GetRequiredService<ITreatmentDecomposer>().DecomposeBatchAsync([meal], WriteOrigin.Backfill))
+        (await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync([meal], WriteOrigin.Backfill))
             .Rejected.Should().BeEmpty();
     }
 
@@ -1177,7 +1176,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         var (id, _) = await StoreMealMovedByThreeDaysAsync("manual");
         await using (var scope = OpenScope())
         {
-            await scope.ServiceProvider.GetRequiredService<IDecomposedTreatmentKeys>().RecordSentAsync(
+            await scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().RecordSentAsync(
                 [new WriteBackSentRecord(HashedKey, null, [WriteBackFingerprint.Of(MealOf(HashedKey, _started, "manual"))])]);
         }
         var addCarbs = SplitUpstream(id);
