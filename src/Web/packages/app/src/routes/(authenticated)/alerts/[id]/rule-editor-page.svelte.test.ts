@@ -38,6 +38,9 @@ const lastCover = {
 const stored = new SvelteMap<string, AlertRuleResponse>();
 let rules = [rule];
 let settingOptions = ALERT_SETTING_OPTIONS;
+const openStates = new (class {
+  current = $state.raw<unknown[]>([]);
+})();
 const history = { items: [], totalCount: 0 };
 
 const refusal = vi.hoisted(() => ({
@@ -69,6 +72,11 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   checkAutoResolveOverlap: remoteCommand(() => Promise.resolve({ overlaps: false })),
   classifyForecastUse: remoteCommand(() => Promise.resolve({ forecastUse: "none" })),
   classifyRelayChannelRequirement: remoteCommand(() => Promise.resolve({ requirement: "none" })),
+}));
+
+vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
+  getOpenStateSpans: () => remoteQuery(() => openStates.current),
+  updateStateSpan: remoteCommand((input) => refusal.update(input)),
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
@@ -128,6 +136,7 @@ describe("alert rule editor", () => {
     otherRule = originalOther;
     rules = [original];
     stored.clear();
+    openStates.current = [];
     settingOptions = ALERT_SETTING_OPTIONS;
   });
 
@@ -543,6 +552,137 @@ describe("alert rule editor", () => {
       await expect.element(save()).toBeDisabled();
     });
 
+    const blocked = () => page.getByText(/You cannot save this rule until/);
+    const value = () =>
+      page.getByTestId("alert-condition-card").getByRole("spinbutton", { name: "Value" });
+
+    function storeStandIn() {
+      store(RULE_ID, {
+        conditionParams: { schema_version: 2, unknown: true },
+        reviewReasons: ["condition_type_unrecognized"],
+      });
+    }
+
+    it("cannot be saved with a stand-in condition after an edit of only the name", async () => {
+      storeStandIn();
+      const update = vi.fn(async (_input: unknown) => store(RULE_ID, {}));
+      refusal.update = update;
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await page.getByLabelText("Name").fill("Night low");
+      await expect.element(page.getByRole("heading", { name: "Night low" })).toBeVisible();
+      await expect.element(save()).toBeDisabled();
+      await expect.element(blocked()).toBeVisible();
+      await expect
+        .element(save())
+        .toHaveAccessibleDescription(/^You cannot save this rule until you change its conditions,/);
+
+      await value().fill("80");
+      await expect.element(blocked()).not.toBeInTheDocument();
+      await save().click();
+      await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+      expect(update.mock.calls[0][0]).toMatchObject({
+        request: { name: "Night low", conditionParams: { value: 80 } },
+      });
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("can be saved with the condition the form held after the person sets it again", async () => {
+      storeStandIn();
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      const field = value();
+      await expect.element(field).toBeVisible();
+      const held = (field.element() as HTMLInputElement).value;
+      await field.fill("90");
+      await field.fill(held);
+
+      await expect.element(save()).toBeEnabled();
+      expect(blocked().elements()).toHaveLength(0);
+    });
+
+    it("cannot be saved until the threshold that is not plausible differs", async () => {
+      store(RULE_ID, {
+        conditionParams: { operator: "<", value: 5 },
+        reviewReasons: ["legacy_threshold_implausible"],
+      });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await page.getByLabelText("Name").fill("Night low");
+      await expect.element(save()).toBeDisabled();
+      await expect
+        .element(blocked())
+        .toMatchTextContent(
+          "You cannot save this rule until you correct each glucose threshold that is missing or too low."
+        );
+
+      await value().fill("70");
+      await expect.element(save()).toBeEnabled();
+      await value().fill("5");
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("cannot be saved with smart snooze conditions in an old format until they change", async () => {
+      store(RULE_ID, {
+        clientConfiguration: { snooze: { smartSnooze: true, conditions: "old" } },
+        conditionIssues: [{ scope: "snooze", path: "snooze", reason: "unsupported_schema" }],
+      } as unknown as Partial<AlertRuleResponse>);
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await page.getByLabelText("Name").fill("Night low");
+      await value().fill("80");
+      await expect.element(save()).toBeDisabled();
+      await expect.element(blocked()).toMatchTextContent("smart snooze conditions");
+
+      const enabled = page.getByRole("switch", { name: "Enable smart snooze" });
+      await enabled.click();
+      await expect.element(save()).toBeEnabled();
+      await enabled.click();
+      await expect.element(save()).toBeDisabled();
+      await page.getByRole("button", { name: "Set your own conditions" }).click();
+      await expect.element(blocked()).toMatchTextContent("smart snooze conditions");
+    });
+
+    it("still cannot save a stand-in when another person repairs the rule meanwhile", async () => {
+      storeStandIn();
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await page.getByLabelText("Name").fill("Night low");
+      await expect.element(save()).toBeDisabled();
+      store(RULE_ID, {});
+
+      await expect
+        .element(page.getByText(/does not know the condition type/))
+        .not.toBeInTheDocument();
+      await expect.element(blocked()).toBeVisible();
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("does not block another rule that has nothing to change", async () => {
+      storeStandIn();
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await expect.element(blocked()).toBeVisible();
+      openRule(OTHER_RULE_ID);
+
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Other rule");
+      expect(blocked().elements()).toHaveLength(0);
+      await page.getByLabelText("Name").fill("Day low");
+      await expect.element(save()).toBeEnabled();
+    });
+
     it("says every reason, and needs an edit when one of them does", async () => {
       store(RULE_ID, { reviewReasons: ["severity_unrecognized", "legacy_threshold_implausible"] });
       openRule(RULE_ID);
@@ -583,7 +723,7 @@ describe("alert rule editor", () => {
       render(RuleEditorPage, {});
 
       await expect.element(review()).toMatchTextContent("Nocturne converted it.");
-      await page.getByLabelText("Name").fill("Night low");
+      await value().fill("80");
       await save().click();
 
       await expect.element(review()).not.toMatchTextContent("Nocturne converted it.");
@@ -605,6 +745,105 @@ describe("alert rule editor", () => {
 
       await expect.element(page.getByLabelText("Name")).toHaveValue("Other rule");
       expect(page.getByTestId("rule-review").elements()).toHaveLength(0);
+    });
+  });
+
+  describe("a state with no recorded end", () => {
+    const start = Date.now() - 30 * 3_600_000;
+    const exercise = {
+      id: "span-1",
+      category: "Exercise",
+      startMills: start,
+      endUnknown: true,
+      canEnd: true,
+    };
+    const region = () => page.getByRole("region", { name: "States with no recorded end" });
+
+    function openRuleReading(category: string, state?: string) {
+      stored.set(RULE_ID, {
+        ...original,
+        conditionType: "composite",
+        conditionParams: {
+          schema_version: 2,
+          operator: "and",
+          conditions: [
+            { type: "threshold", threshold: { operator: "<", value: 70 } },
+            {
+              type: "not",
+              not: {
+                child: {
+                  type: "state_span_active",
+                  state_span_active: { category, state, is_active: true },
+                },
+              },
+            },
+          ],
+        },
+      } as unknown as AlertRuleResponse);
+      openRule(RULE_ID);
+    }
+
+    const localInput = (mills: number) => {
+      const at = new Date(mills);
+      return new Date(mills - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    };
+
+    it("gets an end on the page of a rule that reads it", async () => {
+      openStates.current = [exercise];
+      const update = vi.fn(async (_input: unknown) => {
+        openStates.current = [];
+      });
+      refusal.update = update;
+      openRuleReading("Exercise");
+
+      render(RuleEditorPage, {});
+
+      await expect
+        .element(region())
+        .toMatchTextContent("Nocturne does not know if this state is still active");
+      await region()
+        .getByRole("button", { name: /^Set an end for Exercise/ })
+        .click();
+      const field = page.getByLabelText("End of the state");
+      const save = page.getByRole("button", { name: "Save end" });
+      await expect.element(save).toBeDisabled();
+      await field.fill(localInput(start - 3_600_000));
+      await expect.element(field).toHaveAccessibleDescription("The end must be after the start.");
+      await field.fill(localInput(Date.now() + 3_600_000));
+      await expect.element(save).toBeDisabled();
+
+      const end = localInput(start + 3_600_000);
+      await field.fill(end);
+      await save.click();
+
+      await expect.element(page.getByTestId("open-states")).not.toBeInTheDocument();
+      expect(update).toHaveBeenCalledExactlyOnceWith({
+        id: "span-1",
+        request: { endMills: new Date(end).getTime() },
+      });
+    });
+
+    it("names the permission to a reader who cannot end it", async () => {
+      openStates.current = [{ ...exercise, canEnd: false }];
+      openRuleReading("Exercise");
+
+      render(RuleEditorPage, {});
+
+      await expect.element(region()).toMatchTextContent("treatments.readwrite");
+      expect(page.getByRole("button", { name: /Set an end/ }).elements()).toHaveLength(0);
+    });
+
+    it("is not shown for a rule that reads another category or state", async () => {
+      openStates.current = [
+        { ...exercise, state: "Yoga" },
+        { ...exercise, id: "span-2", category: "PumpConnectivity", state: "Lost" },
+      ];
+      openRuleReading("Exercise", "Running");
+
+      render(RuleEditorPage, {});
+
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Nighttime low");
+      expect(page.getByTestId("open-states").elements()).toHaveLength(0);
     });
   });
 

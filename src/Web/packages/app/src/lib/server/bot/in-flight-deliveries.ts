@@ -1,4 +1,4 @@
-import type { BotApiClient } from "@nocturne/bot";
+import type { BotApiClient, OutcomeReport } from "@nocturne/bot";
 
 /** The error recorded for a delivery still in flight when the web app stops. */
 export const STOPPED_BEFORE_CONFIRMED =
@@ -11,25 +11,25 @@ interface InFlight {
   deliveryId: string;
   api: BotApiClient;
   settled: Promise<void>;
+  /** Records the outcome, once it is known; it is then being tried until the API takes it. */
+  report?: OutcomeReport;
 }
 
 const inFlight = new Set<InFlight>();
 
 /**
  * Registers a delivery until `work` ends, however it ends. `work` must not reject, so a caller may
- * leave the returned promise running after it has answered the API.
+ * leave the returned promise running after it has answered the API. It calls `onOutcome` with the
+ * report of the outcome once that is known.
  */
 export function trackDelivery(
   deliveryId: string,
   api: BotApiClient,
-  work: () => Promise<void>
+  work: (onOutcome: (report: OutcomeReport) => void) => Promise<void>
 ): Promise<void> {
-  const entry: InFlight = {
-    deliveryId,
-    api,
-    settled: work().finally(() => inFlight.delete(entry)),
-  };
+  const entry: InFlight = { deliveryId, api, settled: Promise.resolve() };
   inFlight.add(entry);
+  entry.settled = work((report) => (entry.report = report)).finally(() => inFlight.delete(entry));
   return entry.settled;
 }
 
@@ -43,8 +43,8 @@ function after(ms: number): { elapsed: Promise<void>; cancel: () => void } {
 
 /**
  * Waits up to `waitMs` for every delivery in flight to settle, then records each one still in
- * flight as failed. A delivery whose send completes after that reports itself delivered, which the
- * API accepts over this failure.
+ * flight as failed, or as the outcome it is still reporting. A delivery whose send completes after
+ * that reports itself delivered, which the API accepts over this failure.
  */
 export async function drainDeliveries(waitMs: number): Promise<void> {
   const wait = after(waitMs);
@@ -54,14 +54,13 @@ export async function drainDeliveries(waitMs: number): Promise<void> {
   const record = after(RECORD_BOUND_MS);
   await Promise.race([
     Promise.all(
-      [...inFlight].map(async ({ deliveryId, api }) => {
+      [...inFlight].map(async ({ deliveryId, api, report }) => {
         try {
-          await api.alerts.markFailed(deliveryId, {
-            error: STOPPED_BEFORE_CONFIRMED,
-          });
+          if (report) await report();
+          else await api.alerts.markFailed(deliveryId, { error: STOPPED_BEFORE_CONFIRMED });
         } catch (err) {
           console.error(
-            `[bot] could not record delivery ${deliveryId} as failed on shutdown:`,
+            `[bot] could not record the outcome of delivery ${deliveryId} on shutdown:`,
             err
           );
         }
