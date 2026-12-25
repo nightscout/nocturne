@@ -233,6 +233,88 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             config, HttpMethod.Delete,
             copy.IsStringId ? $"{Endpoint}/?{In("_id", [copy.Id]).TrimEnd('&')}" : $"{Endpoint}/{copy.Id}", ct) is not null;
 
+    /// <summary>Whether a delete the collection offers reaches <paramref name="copy"/>.</summary>
+    protected virtual bool CanRemove(UpstreamCopy copy) => true;
+
+    /// <summary>
+    /// Removes what write-back sent under <paramref name="key"/>: the copies that hold it as their <c>identifier</c>,
+    /// unless a sink's collection is deleted from otherwise. One held by its <c>_id</c> alone is the original a
+    /// migration imported or an app uploaded, which an edit wrote onto.
+    /// </summary>
+    protected virtual async Task RemoveSentAsync(NightscoutConnectorConfiguration config, string key, CancellationToken ct)
+    {
+        var held = await FindHeldAsync(config, key, _ => false, ct) ?? [];
+        foreach (var copy in held.Where(copy => LegacyIdCase.NamesUpstream(copy.Identifier, key)))
+        {
+            if (CanRemove(copy))
+                await RemoveAsync(config, copy, ct);
+            else
+                _logger.LogWarning(
+                    "Nightscout holds {CopyId} under an id its {Endpoint} delete cannot reach, so it stays there", copy.Id, Endpoint);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="IUpstreamDeletion{T}.DeletingAsync{TResult}"/>, with <paramref name="readSent"/> giving the keys the
+    /// records were sent under.
+    /// </summary>
+    protected async Task<TResult> DeletingAsync<TResult>(
+        Func<Task<IReadOnlySet<string>>> readSent, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct)
+    {
+        IReadOnlySet<string> sent = new HashSet<string>();
+        await LoggingUnsentDeleteAsync(async () =>
+        {
+            if (!NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is not null)
+                sent = await readSent();
+        }, ct);
+
+        var result = await delete();
+        if (sent.Count > 0 && deleted(result))
+            // The delete stands by now, so its caller giving up must not keep it from being answered and announced.
+            await RemoveAsync(sent, CancellationToken.None);
+        return result;
+    }
+
+    /// <inheritdoc cref="IUpstreamDeletion{T}.RemoveAsync"/>
+    public Task RemoveAsync(IReadOnlyCollection<string> sentIds, CancellationToken ct = default) =>
+        LoggingUnsentDeleteAsync(async () =>
+        {
+            foreach (var key in sentIds)
+            {
+                if (await ResolveIfReadyAsync(ct) is not { } config)
+                    return;
+                await RemoveSentAsync(config, key, ct);
+            }
+        }, ct);
+
+    private async Task LoggingUnsentDeleteAsync(Func<Task> act, CancellationToken ct)
+    {
+        try
+        {
+            await act();
+        }
+        catch (Exception ex) when (ex is UnusableConnectorAddressException || ConnectorFaults.IsStoreFailure(ex, ct))
+        {
+            LogNotSent(ex, HttpMethod.Delete);
+        }
+    }
+
+    /// <summary>
+    /// Keeps in <paramref name="sentIds"/> that upstream accepted <paramref name="sent"/>. The send stands, so neither
+    /// its caller giving up nor a store that fails ends what is still to be sent.
+    /// </summary>
+    protected async Task RecordSentAsync(IWriteBackSentIds<T> sentIds, IReadOnlyCollection<SentDocument> sent)
+    {
+        try
+        {
+            await sentIds.RecordSentAsync(sent, CancellationToken.None);
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, CancellationToken.None))
+        {
+            _logger.LogWarning(ex, "What Nightscout accepted on {Endpoint} could not be recorded, so a delete of it stays here", Endpoint);
+        }
+    }
+
     /// <returns>The response body, or null when the request failed (counted against the breaker) or write-back is paused.</returns>
     protected async Task<string?> ExchangeAsync(
         NightscoutConnectorConfiguration config, HttpMethod method, string pathAndQuery, CancellationToken ct)

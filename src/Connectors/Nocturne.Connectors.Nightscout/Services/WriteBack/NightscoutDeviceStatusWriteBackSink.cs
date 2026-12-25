@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 
@@ -18,14 +19,17 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// one status at a time and a status refused that way on its own counts as written. It has no update of a
 /// status, so an edit is inserted without the <c>_id</c> the held copy occupies, and that copy is deleted
 /// after it. A failure between the two leaves both, and the next edit deletes both.
+/// Each accepted send is recorded, one refused as already stored too, and a delete removes the copies with the
+/// <c>identifier</c> of one.
 /// </remarks>
 public class NightscoutDeviceStatusWriteBackSink(
     HttpClient httpClient,
     IConnectorConfigurationLoader<NightscoutConnectorConfiguration> configLoader,
     NightscoutCircuitBreaker circuitBreaker,
     ITenantAccessor tenant,
+    IWriteBackSentIds<DeviceStatus> sentIds,
     ILogger<NightscoutDeviceStatusWriteBackSink> logger)
-    : NightscoutWriteBackSink<DeviceStatus>(httpClient, configLoader, circuitBreaker, tenant, logger)
+    : NightscoutWriteBackSink<DeviceStatus>(httpClient, configLoader, circuitBreaker, tenant, logger), IUpstreamDeletion<DeviceStatus>
 {
     protected override JsonSerializerOptions SerializerOptions => UpstreamIdentityJson.Options;
 
@@ -44,19 +48,26 @@ public class NightscoutDeviceStatusWriteBackSink(
         foreach (var name in new[] { MongoObjectId.Coerce(id)!, id }.Distinct(StringComparer.Ordinal))
         {
             if (await FindHeldAsync(config, name, _ => false, ct) is not { } copies)
-                // Stryker disable once Boolean : the base runs only AfterWrittenAsync on true, which writes nothing for a device status
-                return false;
+                    return false;
             held.AddRange(copies);
         }
 
         if (!await SendAsync(
                 config, HttpMethod.Post, new[] { UpstreamIdentityJson.Payload(item, id: null, id) }, null, ct))
-            // Stryker disable once Boolean : the base runs only AfterWrittenAsync on true, which writes nothing for a device status
             return false;
 
         foreach (var old in held.DistinctBy(copy => copy.Id))
             await RemoveAsync(config, old, ct);
-        // Stryker disable once Boolean : the base runs only AfterWrittenAsync on true, which writes nothing for a device status
         return true;
     }
+
+    protected override Task AfterWrittenAsync(
+        NightscoutConnectorConfiguration config, IReadOnlyList<DeviceStatus> items, CancellationToken ct) =>
+        RecordSentAsync(sentIds, [.. items
+            .Where(item => !string.IsNullOrEmpty(item.Id))
+            .Select(item => new SentDocument(item.Id!, IsNocturnes: true))]);
+
+    public Task<TResult> DeletingAsync<TResult>(
+        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default) =>
+        DeletingAsync(() => sentIds.GetSentIdsAsync(ids, ct), delete, deleted, ct);
 }

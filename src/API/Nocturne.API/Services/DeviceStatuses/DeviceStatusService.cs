@@ -24,7 +24,8 @@ internal sealed class DeviceStatusService(
     IDataEventSink<DeviceStatus> events,
     IDocumentProcessingService processing,
     ILogger<DeviceStatusService> logger,
-    IRejectedUploadRecorder? rejected = null) : IDeviceStatusService
+    IRejectedUploadRecorder? rejected = null,
+    IUpstreamDeletion<DeviceStatus>? upstreamDeletion = null) : IDeviceStatusService
 {
     private const int BulkDeleteLimit = 10_000;
 
@@ -190,14 +191,24 @@ internal sealed class DeviceStatusService(
         return updated;
     }
 
+    public Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default) =>
+        DeleteAsync(id, upstreamDeletion, cancellationToken);
+
+    public Task<bool> DeleteDeviceStatusHereAsync(string id, CancellationToken cancellationToken = default) =>
+        DeleteAsync(id, upstream: null, cancellationToken);
+
     /// <remarks>
     /// The id may be only the wire form of the stored one; the status read under it is also what the
     /// delete announces.
     /// </remarks>
-    public async Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default)
+    private async Task<bool> DeleteAsync(string id, IUpstreamDeletion<DeviceStatus>? upstream, CancellationToken cancellationToken)
     {
         if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId } deleted
-            || await decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken) == 0)
+            || await upstream.AroundAsync(
+                storedId,
+                () => decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken),
+                count => count > 0,
+                cancellationToken) == 0)
             return false;
 
         await PublishAsync(deleted: [deleted]);

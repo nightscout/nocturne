@@ -1,0 +1,228 @@
+using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Services;
+
+namespace Nocturne.Infrastructure.Data.Repositories.V4;
+
+/// <summary><see cref="IWriteBackSentIds{T}"/> over the rows of one kind of document.</summary>
+public abstract class WriteBackSentIds<T>(INocturneDbContextFactory contexts) : IWriteBackSentIds<T>
+{
+    /// <summary>A stored row of a document, deleted ones included.</summary>
+    /// <param name="Id">The row's id.</param>
+    /// <param name="SentId">The id upstream accepted the document under, as the row keeps it.</param>
+    /// <param name="IsDeleted">Whether the row is deleted.</param>
+    /// <param name="IsPulled">Whether its source is the Nightscout connector.</param>
+    /// <param name="IsStamped">Whether an accepted send is kept on it while it is live.</param>
+    protected sealed record Row(Guid Id, string? SentId, bool IsDeleted, bool IsPulled, bool IsStamped = true);
+
+    /// <summary>The rows of each document of <paramref name="ids"/> that has any, by the id it was asked for.</summary>
+    protected abstract Task<IReadOnlyDictionary<string, IReadOnlyList<Row>>> RowsAsync(
+        NocturneDbContext db, IReadOnlyCollection<string> ids, CancellationToken ct);
+
+    /// <summary>Writes each of <paramref name="sentIds"/> onto its live row (<see cref="WriteAsync{TEntity}"/>).</summary>
+    protected abstract Task WriteAsync(NocturneDbContext db, IReadOnlyDictionary<Guid, string> sentIds, CancellationToken ct);
+
+    /// <summary>Whether the rows of a document whose send can have replaced none of another writer leave that open.</summary>
+    protected virtual bool MayBeAnothers(string id, IReadOnlyList<Row> rows) => rows.Any(row => row is { IsDeleted: false, IsPulled: true });
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Runs with the member history clamp lifted, as <see cref="WriteBackSentStamp.RunAsync"/> does, and by statement,
+    /// so no save stamps the row as changed.
+    /// </remarks>
+    public async Task RecordSentAsync(IReadOnlyCollection<SentDocument> sent, CancellationToken ct = default)
+    {
+        if (sent.Count == 0)
+            return;
+
+        await using var db = await contexts.CreateAsync(ct);
+        await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                var stored = await RowsAsync(db, [.. sent.Select(d => d.Id).Distinct(StringComparer.Ordinal)], token);
+                var sentIds = new Dictionary<Guid, string>();
+                foreach (var document in sent)
+                {
+                    if (!stored.TryGetValue(document.Id, out var rows)
+                        || !(rows.Any(row => row.SentId is not null) || (document.IsNocturnes && !MayBeAnothers(document.Id, rows))))
+                        continue;
+                    foreach (var row in rows.Where(row => row is { IsDeleted: false, IsStamped: true } && row.SentId != document.Id))
+                        sentIds[row.Id] = document.Id;
+                }
+
+                if (sentIds.Count > 0)
+                    await WriteAsync(db, sentIds, token);
+                return sentIds.Count;
+            },
+            ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetSentIdsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return (await RowsAsync(db, ids, ct)).Values
+            .SelectMany(rows => rows)
+            .Select(row => row.SentId)
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>Writes those of <paramref name="sentIds"/> whose row is a live one of <paramref name="rows"/>.</summary>
+    protected static Task WriteAsync<TEntity>(
+        IQueryable<TEntity> rows, IReadOnlyDictionary<Guid, string> sentIds, CancellationToken ct)
+        where TEntity : class, IWriteBackSentId
+    {
+        Guid[] ids = [.. sentIds.Keys];
+        string[] values = [.. sentIds.Values];
+        return rows
+            .Where(e => ids.Contains(e.Id))
+            .ExecuteUpdateAsync(u => u.SetProperty(e => e.WriteBackSentId, e => values[Array.IndexOf(ids, e.Id)]), ct);
+    }
+
+    /// <summary>The ids among <paramref name="ids"/> that name a row by its own uuid.</summary>
+    protected static Guid[] RowIds(IEnumerable<string> ids) =>
+        [.. ids.Select(id => Guid.TryParse(id, out var row) ? row : (Guid?)null).OfType<Guid>()];
+}
+
+/// <summary>
+/// The sent ids of device statuses, over the three snapshot tables and the extras. A status is sent under its legacy id,
+/// else the uuid of the row that anchors it, which is the row of its extras while it has no snapshot. An edit that adds
+/// a snapshot can change that id, so the rows of one status may keep more than one.
+/// </summary>
+public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts) : WriteBackSentIds<DeviceStatus>(contexts)
+{
+    private sealed record Part(
+        Guid Id, string? LegacyId, Guid? CorrelationId, string? DataSource, string? SentId, bool IsDeleted, bool IsSnapshot);
+
+    protected override async Task<IReadOnlyDictionary<string, IReadOnlyList<Row>>> RowsAsync(
+        NocturneDbContext db, IReadOnlyCollection<string> ids, CancellationToken ct)
+    {
+        var forms = LegacyIdCase.LookupForms(ids);
+        var rowIds = RowIds(ids);
+        var named = await Parts(db)
+            .Where(p => (p.LegacyId != null && forms.Contains(p.LegacyId)) || rowIds.Contains(p.Id))
+            .ToListAsync(ct);
+        Guid?[] groups = [.. named.Select(p => p.CorrelationId).Where(id => id is not null && id != Guid.Empty).Distinct()];
+        var siblings = groups.Length == 0
+            ? []
+            : await Parts(db).Where(p => groups.Contains(p.CorrelationId)).ToListAsync(ct);
+
+        var documents = new Dictionary<string, IReadOnlyList<Row>>(StringComparer.Ordinal);
+        foreach (var id in ids)
+        {
+            var own = named.Where(p => LegacyIdCase.Stored(p.LegacyId) == LegacyIdCase.Stored(id) || p.Id.ToString() == LegacyIdCase.Stored(id)).ToList();
+            if (own.Count == 0)
+                continue;
+
+            // An edit keys a snapshot it adds to a status without a legacy id by the ObjectId of the row that anchored
+            // it. A sibling under any other legacy id is another status that an old batch stored under one correlation id.
+            var parts = own.Concat(siblings.Where(s => own.Any(o => o.CorrelationId == s.CorrelationId))).DistinctBy(p => p.Id).ToList();
+            var keys = own.Select(p => p.LegacyId).Concat(parts.Select(p => MongoObjectId.FromGuid(p.Id))).ToHashSet(StringComparer.Ordinal);
+            parts.RemoveAll(p => p.LegacyId is not null && !keys.Contains(p.LegacyId));
+
+            var hasSnapshot = parts.Any(p => p is { IsSnapshot: true, IsDeleted: false });
+            documents[id] =
+            [
+                .. parts.Select(p => new Row(
+                    p.Id, p.SentId, p.IsDeleted, DataSources.IsNightscoutConnector(p.DataSource), p.IsSnapshot || !hasSnapshot)),
+            ];
+        }
+
+        return documents;
+    }
+
+    private static IQueryable<Part> Parts(NocturneDbContext db) =>
+        db.ApsSnapshots.IncludingDeleted()
+            .Select(e => new Part(e.Id, e.LegacyId, e.CorrelationId, e.DataSource, e.WriteBackSentId, e.DeletedAt != null, true))
+            .Concat(db.PumpSnapshots.IncludingDeleted()
+                .Select(e => new Part(e.Id, e.LegacyId, e.CorrelationId, e.DataSource, e.WriteBackSentId, e.DeletedAt != null, true)))
+            .Concat(db.UploaderSnapshots.IncludingDeleted()
+                .Select(e => new Part(e.Id, e.LegacyId, e.CorrelationId, e.DataSource, e.WriteBackSentId, e.DeletedAt != null, true)))
+            .Concat(db.DeviceStatusExtras.IncludingDeleted()
+                .Select(e => new Part(e.Id, null, e.CorrelationId, null, e.WriteBackSentId, e.DeletedAt != null, false)));
+
+    protected override async Task WriteAsync(NocturneDbContext db, IReadOnlyDictionary<Guid, string> sentIds, CancellationToken ct)
+    {
+        await WriteAsync(db.ApsSnapshots, sentIds, ct);
+        await WriteAsync(db.PumpSnapshots, sentIds, ct);
+        await WriteAsync(db.UploaderSnapshots, sentIds, ct);
+        await WriteAsync(db.DeviceStatusExtras, sentIds, ct);
+    }
+}
+
+/// <summary>The sent ids of foods, each one row that a delete keeps and a create of the same id restores.</summary>
+public sealed class FoodSentIds(INocturneDbContextFactory contexts) : WriteBackSentIds<Food>(contexts)
+{
+    protected override async Task<IReadOnlyDictionary<string, IReadOnlyList<Row>>> RowsAsync(
+        NocturneDbContext db, IReadOnlyCollection<string> ids, CancellationToken ct)
+    {
+        string[] originalIds = [.. ids];
+        var rowIds = RowIds(ids);
+        var rows = await db.Foods.IncludingDeleted().AsNoTracking()
+            .Where(f => (f.OriginalId != null && originalIds.Contains(f.OriginalId)) || rowIds.Contains(f.Id))
+            .Select(f => new { f.Id, f.OriginalId, f.ExternalSource, f.WriteBackSentId, IsDeleted = f.DeletedAt != null })
+            .ToListAsync(ct);
+        return rows
+            .GroupBy(f => f.OriginalId is { } originalId && ids.Contains(originalId) ? originalId : ids.First(id => Guid.TryParse(id, out var row) && row == f.Id))
+            .ToDictionary(
+                g => g.Key,
+                IReadOnlyList<Row> (g) => [.. g.Select(f => new Row(f.Id, f.WriteBackSentId, f.IsDeleted, DataSources.IsNightscoutConnector(f.ExternalSource)))],
+                StringComparer.Ordinal);
+    }
+
+    protected override Task WriteAsync(NocturneDbContext db, IReadOnlyDictionary<Guid, string> sentIds, CancellationToken ct) =>
+        WriteAsync(db.Foods, sentIds, ct);
+}
+
+/// <summary>The sent ids of profile documents, over the therapy settings, which hold one row for each profile of a document.</summary>
+public sealed class ProfileSentIds(INocturneDbContextFactory contexts) : WriteBackSentIds<Profile>(contexts)
+{
+    protected override Task<IReadOnlyDictionary<string, IReadOnlyList<Row>>> RowsAsync(
+        NocturneDbContext db, IReadOnlyCollection<string> ids, CancellationToken ct) => StoredRowsAsync(db, ids, ct);
+
+    /// <remarks>
+    /// A create stores new rows beside those of a document that was deleted here. Upstream may still hold the original of
+    /// a deleted one, which such a create would replace.
+    /// </remarks>
+    protected override bool MayBeAnothers(string id, IReadOnlyList<Row> rows) =>
+        base.MayBeAnothers(id, rows) || (MongoObjectId.IsObjectIdAnyCase(id) && rows.Any(row => row.IsDeleted));
+
+    protected override Task WriteAsync(NocturneDbContext db, IReadOnlyDictionary<Guid, string> sentIds, CancellationToken ct) =>
+        WriteAsync(db.TherapySettings, sentIds, ct);
+
+    /// <summary>
+    /// The ids upstream holds those of <paramref name="documentIds"/> under that no live profile is left in, on the
+    /// caller's context and in its transaction, after its deletes.
+    /// </summary>
+    public static async Task<IReadOnlyCollection<string>> OfEmptiedDocumentsAsync(
+        NocturneDbContext db, IReadOnlyCollection<string> documentIds, CancellationToken ct) =>
+    [
+        .. (await StoredRowsAsync(db, documentIds, ct)).Values
+            .Where(rows => rows.All(row => row.IsDeleted))
+            .SelectMany(rows => rows)
+            .Select(row => row.SentId)
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal),
+    ];
+
+    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<Row>>> StoredRowsAsync(
+        NocturneDbContext db, IReadOnlyCollection<string> ids, CancellationToken ct)
+    {
+        var rows = await TherapySettingsRepository.RowsOfDocumentsAsync(db.TherapySettings.IncludingDeleted(), ids, ct);
+        return ids.Distinct(StringComparer.Ordinal)
+            .Where(id => rows.Contains(LegacyIdCase.Stored(id)!))
+            .ToDictionary(
+                id => id,
+                IReadOnlyList<Row> (id) =>
+                [
+                    .. rows[LegacyIdCase.Stored(id)!].Select(e => new Row(
+                        e.Id, e.WriteBackSentId, e.DeletedAt is not null, DataSources.IsNightscoutConnector(e.DataSource))),
+                ],
+                StringComparer.Ordinal);
+    }
+}

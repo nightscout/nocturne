@@ -2,6 +2,7 @@ using System.Data;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Services.WriteBack;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Profiles;
@@ -25,6 +26,7 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
     private readonly TimeProvider _time;
     private readonly ILogger<ProfileDeletionService> _logger;
     private readonly IRecordChangePublisher? _changes;
+    private readonly DetachedUpstreamRemoval? _upstream;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ProfileDeletionService"/>.
@@ -42,6 +44,7 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
     /// <param name="time">The clock the default profile is read at.</param>
     /// <param name="logger">Logger.</param>
     /// <param name="changes">Told which profile models the committed delete wrote.</param>
+    /// <param name="upstream">Removes the upstream copies of the documents the delete emptied.</param>
     public ProfileDeletionService(
         INocturneDbContextFactory contextFactory,
         ProfileStoreTimelineSource stores,
@@ -49,7 +52,8 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
         ILoopClosedLoopStamper closedLoop,
         TimeProvider time,
         ILogger<ProfileDeletionService> logger,
-        IRecordChangePublisher? changes = null
+        IRecordChangePublisher? changes = null,
+        DetachedUpstreamRemoval? upstream = null
     )
     {
         _contextFactory = contextFactory;
@@ -59,6 +63,7 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
         _time = time;
         _logger = logger;
         _changes = changes;
+        _upstream = upstream;
     }
 
     /// <inheritdoc />
@@ -71,6 +76,9 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
     /// so none of its rows are deleted; a write that changes a row the deletes reach makes the attempt
     /// fail and run again, check included. A new default saved after the snapshot that touches no such row
     /// leaves what it would have left had it been saved after the delete.
+    /// <para>
+    /// An upstream copy holds a whole document, so only one that no live profile is left in is removed there.
+    /// </para>
     /// </remarks>
     public async Task<ProfileDeletionResult> DeleteByProfileNameAsync(
         string profileName,
@@ -80,6 +88,7 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var scope = $"profile_name={profileName}";
         List<DateTime> deletedStarts = [];
+        IReadOnlyCollection<string> emptied = [];
 
         // The therapy settings go last: the projection keys on them, so while a therapy-settings row
         // survives the profile still resolves. A roll-back therefore cannot leave a name whose schedules
@@ -96,13 +105,10 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
                     return new ProfileDeletionResult(
                         standing.DeleteRefusal, 0, standing.DefaultFrom, standing.DefaultUntil);
 
-                deletedStarts = rows
-                    .Where(r => string.Equals(r.ProfileName, profileName, StringComparison.Ordinal))
-                    .Select(r => r.Timestamp)
-                    .ToList();
+                var versions = rows.Where(r => string.Equals(r.ProfileName, profileName, StringComparison.Ordinal)).ToList();
+                deletedStarts = versions.Select(r => r.Timestamp).ToList();
 
-                return new ProfileDeletionResult(
-                    ProfileDeletionRefusal.None,
+                var deleted =
                     await ctx.AuditedSoftDeleteAsync(
                         ctx.BasalSchedules.Where(e => e.ProfileName == profileName),
                         _auditContext, scope, ct: token)
@@ -117,7 +123,9 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
                         _auditContext, scope, ct: token)
                     + await ctx.AuditedSoftDeleteAsync(
                         ctx.TherapySettings.Where(e => e.ProfileName == profileName),
-                        _auditContext, scope, ct: token));
+                        _auditContext, scope, ct: token);
+                emptied = await ProfileSentIds.OfEmptiedDocumentsAsync(ctx, versions.Select(r => r.DocumentId).ToHashSet(), token);
+                return new ProfileDeletionResult(ProfileDeletionRefusal.None, deleted);
             },
             standsWithoutCheck: r => !r.Deleted,
             isolationLevel: IsolationLevel.RepeatableRead,
@@ -126,18 +134,21 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
         if (!result.Deleted)
             return result;
 
+        // Started before anything the caller can cancel, since the delete stands.
+        var removal = _upstream?.RemoveAsync<Profile>(emptied) ?? Task.CompletedTask;
+
         await _changes.PublishWrittenAsync(
             [typeof(TherapySettings), typeof(BasalSchedule), typeof(CarbRatioSchedule),
              typeof(SensitivitySchedule), typeof(TargetRangeSchedule)]);
 
         await _closedLoop.AfterLoopSettingsWrittenAsync(deletedStarts, ct);
-
         _logger.LogInformation(
             "Deleted therapy profile {ProfileName}: {Count} records across five tables",
             LogText.Sanitize(profileName),
             result.DeletedRecords
         );
 
+        await removal;
         return result;
     }
 
