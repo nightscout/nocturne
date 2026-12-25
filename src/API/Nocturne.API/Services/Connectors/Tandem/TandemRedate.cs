@@ -112,6 +112,7 @@ internal sealed record TandemRedateMove(DateTime Stored, DateTime Redated);
 /// zone moves were not asked for.
 /// </param>
 /// <param name="PumpDates">The pump dates read.</param>
+/// <param name="Unanswered">The windows of them that were not answered. An apply is refused while there is one.</param>
 /// <param name="ClockChanges">The pump's clock changes in the log read.</param>
 /// <param name="Unlisted">The clock changes the events held and the pump's clock changes did not (<see cref="TandemPumpClock.Unlisted"/>).</param>
 /// <param name="AfterNewest">The clock changes after the newest event read (<see cref="TandemPumpClock.AfterNewest"/>).</param>
@@ -131,6 +132,7 @@ internal sealed record TandemRedateReport(
     string AssignmentId,
     string Zone,
     IReadOnlyList<(DateOnly From, DateOnly To)> PumpDates,
+    IReadOnlyList<TandemUnansweredWindow> Unanswered,
     IReadOnlyList<TandemClockChange> ClockChanges,
     IReadOnlyList<TandemClockChange> Unlisted,
     IReadOnlyList<TandemClockChange> AfterNewest,
@@ -155,7 +157,8 @@ internal sealed record TandemRedateOutcome(TandemRedateReport? Report, string? P
 /// whose deleter cannot be told (<see cref="IDeletionAttribution"/>), is left. No time a person set is moved. A row the clock reads as
 /// the zone does, but stored at another time, moves only with <see cref="TandemRedateOptions.Rezone"/>:
 /// the move is not the pump clock's. An apply is refused while a clock change lies after the newest event
-/// read (<see cref="TandemPumpClock.AfterNewest"/>).
+/// read (<see cref="TandemPumpClock.AfterNewest"/>), and while a window of the pump dates was not answered,
+/// since a record beside it can be put together without an event it holds.
 /// </summary>
 /// <remarks>
 /// Runs in a <see cref="Nocturne.Infrastructure.Data.Services.TenantJobScope"/> of the tenant. A second
@@ -217,6 +220,9 @@ internal sealed class TandemRedate(
         if (!options.Apply)
             return new(report, null);
 
+        if (history.Unanswered.Count > 0)
+            return new(report, "Tandem Source did not answer for some of the pump dates. Try again later. Nothing was written.");
+
         if (history.Clock.AfterNewest.Count > 0)
             return new(report,
                 "The pump's clock was set after the newest event read, so the events before that set would be " +
@@ -260,6 +266,7 @@ internal sealed class TandemRedate(
             history.Pump.AssignmentId,
             $"{history.Clock.Zone.ResolvedZone.Id} ({history.Clock.Zone.ResolvedZone.Source})",
             history.PumpDates,
+            history.Unanswered,
             history.Clock.Changes,
             history.Clock.Unlisted,
             history.Clock.AfterNewest,
@@ -321,7 +328,7 @@ internal sealed class TandemRedate(
             await PlanLegacyAsync("bolus_calculations", bolusCalculations, records.Boluses?.BolusCalculations ?? [],
                 TandemClockReads.Of(zone.Boluses?.BolusCalculations, r => r.LegacyId, r => (r.Timestamp, null)),
                 r => r.Timestamp, TimestampColumn, StoredRedate.Record, context, ct),
-            await PlanTempBasalsAsync(records.Basals?.Spans ?? [], zone.Basals?.Spans, context, ct),
+            await PlanTempBasalsAsync(records.Basals, zone.Basals?.Spans, context, ct),
             await PlanLegacyAsync("device_events", deviceEvents, records.DeviceEvents,
                 TandemClockReads.Of(zone.DeviceEvents, r => r.LegacyId, r => (r.Timestamp, null)),
                 r => r.Timestamp, TimestampColumn, StoredRedate.Record, context, ct,
@@ -432,22 +439,24 @@ internal sealed class TandemRedate(
     }
 
     /// <summary>
-    /// The basal spans, each ended where the next begins by the pump's sequence. The last span keeps
-    /// its stored length: what ends it lies beyond the log read, so its end moves with its start. A span
+    /// The basal spans, each ended where the next begins by the pump's sequence. The last span, and each of
+    /// <see cref="TandemBasalSpans.EndUnknown"/>, keeps its stored length: what ends it is not in the log read, so
+    /// its end moves with its start. A span
     /// the clock reads as the zone does, stored at its start, is not moved: only its end can differ, and
     /// that end is the one the sync's fetch bound gave it when it was the newest span, not a time stored
     /// wrong. A moved span's programmed rate and origin are settled again for its new start, as a sync
     /// settles them.
     /// </summary>
     private Task<TablePlan> PlanTempBasalsAsync(
-        IReadOnlyList<TempBasal> mapped, IReadOnlyList<TempBasal>? zone, PlanContext context, CancellationToken ct)
+        TandemBasalSpans? basals, IReadOnlyList<TempBasal>? zone, PlanContext context, CancellationToken ct)
     {
+        List<TempBasal> mapped = basals?.Spans ?? [];
         var lastStart = mapped.Count > 0 ? mapped.Max(span => span.StartTimestamp) : (DateTime?)null;
         var clockReads = TandemClockReads.Of(zone, span => span.LegacyId, span => (span.StartTimestamp, span.EndTimestamp));
 
         bool RedateSpan(TempBasal stored, TempBasal span) =>
             (clockReads(span) || stored.StartTimestamp != span.StartTimestamp)
-            && StoredRedate.Span(stored, span, keepLength: span.StartTimestamp == lastStart);
+            && StoredRedate.Span(stored, span, keepLength: span.StartTimestamp == lastStart || basals!.Value.EndUnknown.Contains(span.LegacyId!));
 
         return PlanLegacyAsync("temp_basals", tempBasals, mapped, clockReads,
             span => span.StartTimestamp, "start_timestamp",
