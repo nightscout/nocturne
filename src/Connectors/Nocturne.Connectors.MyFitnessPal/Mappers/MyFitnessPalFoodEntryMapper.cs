@@ -91,7 +91,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
 
     /// <summary>
     ///     Stands for the <paramref name="count"/> diary entries that came with no id. Nothing tells one of them from
-    ///     another, so each is only a number, and a read of the whole diary that has fewer ends the last of them.
+    ///     another, so each is only a number. A read of the whole diary that has none ends them all.
     /// </summary>
     internal static List<FeedRecord> WithoutId(int count) =>
         [.. Enumerable.Range(1, count).Select(n => new FeedRecord(UnreadRecord.KeyOf("entry-without-id", n), At: null, IsUnread: true))];

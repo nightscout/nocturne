@@ -140,7 +140,7 @@ public class MyFitnessPalConnectorService
         var foodEntryImports = _mapper.Map(entries, clock, from, to, mealNames, storedMealNames, withoutCarbs);
         foreach (var id in foodEntryImports.Select(import => import.ExternalEntryId).Concat(read.Deleted))
             Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(id));
-        if (read.CoversDiary)
+        if (read is { CoversDiary: true, Unreadable: 0 })
             Unread.AddReadAll(UnreadRecordKind.Record, read.Present.Select(MyFitnessPalFoodEntryMapper.KeyOf).ToHashSet());
 
         if (stored is not null)

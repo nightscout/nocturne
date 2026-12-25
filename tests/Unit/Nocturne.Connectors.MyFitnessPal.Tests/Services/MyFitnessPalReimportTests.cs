@@ -229,19 +229,25 @@ public class MyFitnessPalReimportTests
     }
 
     [Fact]
-    public async Task Entries_with_no_id_stand_until_a_read_of_the_whole_diary_has_fewer()
+    public async Task What_the_diary_left_out_stands_until_a_read_of_it_all_finds_every_entry_with_an_id()
     {
         const string noId = """{"node":{"date":"2026-07-18"}}""";
-        static FakeHttpHandler Diary(params string[] edges) => MyFitnessPalDiary.Answering(
-            """{"data":{"batchSync":{"foodDiaryEntries":{"edges":[EDGES],"pageInfo":{"hasPreviousPage":false}}}}}"""
-                .Replace("EDGES", string.Join(',', [.. edges, """{"node":{"id":"kept","date":"2026-07-18","consumedNutrientSet":{"totalCarbohydrates":30}}}"""])));
+        const string noCarbs = """{"node":{"id":"x","date":"2026-07-18"}}""";
+        static FakeHttpHandler Diary(params string[] edges) => Page("false", edges);
+        static FakeHttpHandler Page(string hasPrevious, params string[] edges) => MyFitnessPalDiary.Answering(
+            """{"data":{"batchSync":{"foodDiaryEntries":{"edges":[EDGES],"pageInfo":{"hasPreviousPage":MORE}}}}}"""
+                .Replace("MORE", hasPrevious).Replace("EDGES", string.Join(',', [.. edges, """{"node":{"id":"kept","date":"2026-07-18","consumedNutrientSet":{"totalCarbohydrates":30}}}"""])));
 
-        (await ScheduledAsync(Diary(noId, noId))).ItemsUnreadable.Should().Be(2);
-        _unread.Standing.Keys.Should().BeEquivalentTo("entry-without-id:1", "entry-without-id:2");
+        (await ScheduledAsync(Diary(noId, noCarbs))).ItemsUnreadable.Should().Be(2);
+        _unread.Standing.Keys.Should().BeEquivalentTo("entry-without-id:1", "entry:x");
 
         _state.Resume.Clear();
         await ScheduledAsync(Diary(noId));
-        _unread.Standing.Keys.Should().Equal("entry-without-id:1");
+        _unread.Standing.Should().HaveCount(2, "the entry with no id can be the one that is missing");
+
+        _state.Resume.Clear();
+        await ScheduledAsync(Page("null"));
+        _unread.Standing.Should().HaveCount(2, "the read did not reach the end of the diary");
 
         _state.Resume.Clear();
         await ScheduledAsync(Diary());
