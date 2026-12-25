@@ -98,6 +98,27 @@ public class EntryClientIdIntegrationTests(ApiIntegrationTestFixture fixture, IT
         (await db.SensorGlucose.CountAsync()).Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_socket_add_under_the_served_id_leaves_the_entry(bool invalid)
+    {
+        var document = Document(await StoreAsync("sgv"), "sgv", 200);
+        if (invalid)
+            document["isValid"] = false;
+
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v4/legacy-socket", new JsonObject
+        {
+            ["event"] = "dbAdd",
+            ["message"] = new JsonObject { ["collection"] = "entries", ["data"] = document },
+            ["authorized"] = true,
+        });
+
+        (await response.Content.ReadAsStringAsync()).Should().Be("[]");
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.SensorGlucose.Select(r => r.Mgdl).ToListAsync()).Should().Equal(120);
+    }
+
     private async Task<string> StoreAsync(string type)
     {
         var post = await AuthenticatedClient.PostAsJsonAsync("/api/v1/entries", new JsonArray(Document("reading-1", type, 120)));

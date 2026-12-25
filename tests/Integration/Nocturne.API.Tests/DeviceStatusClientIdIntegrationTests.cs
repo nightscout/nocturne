@@ -150,6 +150,24 @@ public class DeviceStatusClientIdIntegrationTests(ApiIntegrationTestFixture fixt
     }
 
     [Fact]
+    public async Task A_socket_add_under_the_served_id_leaves_the_status()
+    {
+        var (_, served) = await StoreAsync("text");
+        var document = Document(served, 41);
+        document["created_at"] = DateTime.UtcNow.AddMinutes(-10).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v4/legacy-socket", new JsonObject
+        {
+            ["event"] = "dbAdd",
+            ["message"] = new JsonObject { ["collection"] = "devicestatus", ["data"] = document },
+            ["authorized"] = true,
+        });
+
+        (await response.Content.ReadAsStringAsync()).Should().Be("[]");
+        (await BatteriesAsync()).Should().Equal(70);
+    }
+
+    [Fact]
     public async Task A_deleted_status_posted_again_under_its_served_id_stays_deleted()
     {
         var (sent, served) = await StoreAsync("text");

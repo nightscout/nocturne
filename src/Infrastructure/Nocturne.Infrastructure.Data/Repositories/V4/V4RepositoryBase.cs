@@ -695,7 +695,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         var sql = "SELECT * FROM " + table + " WHERE " + column + " IS NOT NULL AND " + deletedAt
             + (deleted ? " IS NOT NULL" : " IS NULL") + " AND "
-            + "encode(substring(sha256(convert_to(" + column + ", 'UTF8')) FROM 1 FOR 12), 'hex') = {0}";
+            + "substr(encode(sha256(convert_to(" + column + ", 'UTF8')), 'hex'), 1, 24) = {0}";
 
         return ctx.Set<TEntity>().FromSqlRaw(sql, objectId);
     }
@@ -1858,7 +1858,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// Saves a single-record write of <paramref name="written"/>; <paramref name="vacatedAt"/> is the
     /// timestamp an updated row held before. The base saves alone; a type whose rows decide how other
     /// rows read overrides it to settle them in the save's transaction, as <see cref="OnBulkSavedAsync"/>
-    /// does for the bulk path. It adds to <paramref name="flips"/> the other rows it made canonical,
+    /// does for the bulk path. It adds to <paramref name="flips"/> the other rows it made canonical or secondary,
     /// which the caller announces once the write has committed (<see cref="AnnouncePromotedAsync"/>).
     /// </summary>
     protected virtual Task<int> SaveWriteAsync(
@@ -1912,7 +1912,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary>
     /// Runs inside the bulk write's transaction once its rows are saved: <paramref name="written"/> the
     /// rows inserted or updated in place, <paramref name="vacatedAt"/> the timestamps the materially
-    /// changed ones held before. It adds to <paramref name="flips"/> the other rows it made canonical
+    /// changed ones held before. It adds to <paramref name="flips"/> the other rows it made canonical or secondary
     /// (<see cref="AnnouncePromotedAsync"/>). Default nothing.
     /// </summary>
     protected virtual Task OnBulkSavedAsync(
