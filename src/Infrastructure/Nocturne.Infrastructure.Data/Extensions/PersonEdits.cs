@@ -43,6 +43,8 @@ public static class PersonEdits
             (e, v) => (e.Automatic, e.BolusKind) = v,
             (before, after) => IsAlgorithm(before) != IsAlgorithm(after)),
         Of<BolusEntity, double?>(nameof(Bolus.Duration), e => e.Duration, (e, v) => e.Duration = v),
+        Of<BolusEntity, double?>(
+            nameof(Bolus.ImmediateInsulin), e => e.ImmediateInsulin, (e, v) => e.ImmediateInsulin = v, UnlessLeftOut),
         Of<BolusEntity, (string? Type, string? Context)>(
             nameof(Bolus.InsulinType),
             e => (e.InsulinType, e.InsulinContextJson),
