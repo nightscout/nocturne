@@ -231,7 +231,7 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
     UseSsv2Sync: {
       label: "Use Granular Sync (Experimental)",
       description:
-        "Sync each kind of data from its own Glooko feed, resuming where the last sync stopped instead of re-reading a date window. Imports pen injections, app-logged doses, extended boluses and more. Replaces the V3 API setting when on.",
+        "Sync each kind of data from its own Glooko feed, resuming where the last sync stopped instead of re-reading a date window. Imports pen injections, app-logged doses, extended boluses and more. Replaces the V3 API setting when on. It also imports steps and heart rate. If another source sends them too, the same steps count two times.",
     },
     V3IncludeCgmBackfill: {
       label: "Include CGM backfill",

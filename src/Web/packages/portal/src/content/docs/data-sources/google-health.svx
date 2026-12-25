@@ -28,6 +28,16 @@ time in the background.
 
 Access is read-only: Nocturne never writes to Google Health.
 
+### Steps and heart rate from two sources
+
+A tracker can send the same steps and heart rate to Nocturne on more than one path. For example, xDrip+
+can upload them from Health Connect, Glooko can send them when **Use Granular Sync** is on, and an
+[Oura](/docs/data-sources/oura) export contains them. Nocturne keeps the data of each source. The same
+steps then count two times in your totals, and your average heart rate can be wrong.
+
+Use one source only. Clear **Steps** and **Heart rate** in the Google Health data types, or turn them off
+in the other app.
+
 ### Meals and fluid intake
 
 For each food that you record in Google Health, Nocturne suggests a match to carbs from your pump
