@@ -843,7 +843,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             Id = legacyId, EventType = "Meal Bolus", Insulin = 0.7, Carbs = 20, CreatedAt = At(slot), DataSource = "careportal",
         });
         await UpstreamAcceptedAsync(legacyId);
-        var own = await WithWriteBackAsync(upstream, async (_, services) =>
+        var own = await WithWriteBackAsync(upstream, async (ITreatmentService _, IServiceProvider services) =>
         {
             var carbs = services.GetRequiredService<ICarbIntakeRepository>();
             var sent = (await carbs.GetByLegacyIdAsync(legacyId))!;

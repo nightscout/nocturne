@@ -1130,7 +1130,7 @@ internal class TreatmentService : ITreatmentService
     /// A failed read answers no treatment either: a dose that may be deleted is not sent, and a copy already sent stays.
     /// A hidden copy is read by its own rows, since its id is served with another record's content. Carbs are looked for
     /// by their row first, as a bolus they are served apart from can hold their legacy id; those that joined a meal go
-    /// as the meal.
+    /// as the meal, and a calculation that joined a dose as the dose.
     /// </remarks>
     private async Task<(bool Read, Treatment? Current)> ReadForUpstreamAsync(Treatment written)
     {
@@ -1157,13 +1157,11 @@ internal class TreatmentService : ITreatmentService
                 : null;
             now ??= await _store.GetByIdAsync(id, CancellationToken.None);
             var isAnothers = now is not null && written.RecordId is { } row && now.RecordId != row && now.CarbsRecordId != row
+                && now.CalculationRecordId != row
                 && (written.LegacyId is null || now.LegacyId != written.LegacyId);
-            if (!isAnothers)
-                return now;
-
-            // A calculation is served as a part of the dose that joined it, and is no copy.
-            var own = await _store.GetUploadAsync(written.RecordId!.Value.ToString(), CancellationToken.None);
-            return own is { IsCopy: false } ? now : own?.Treatment;
+            return isAnothers
+                ? (await _store.GetUploadAsync(written.RecordId!.Value.ToString(), CancellationToken.None))?.Treatment
+                : now;
         }
     }
 

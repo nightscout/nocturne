@@ -224,6 +224,18 @@ public sealed class OverlappedUpstreamSendTests
         _sent.Should().Equal("edit ", "edit 4");
     }
 
+    /// <summary>Alone it would count its carbs beside the dose that has them.</summary>
+    [Fact]
+    public async Task A_calculation_a_dose_joins_during_its_send_is_sent_as_the_dose()
+    {
+        _duringTheSend = () => Overwrite(
+            new Treatment { Id = OtherRow.ToString(), RecordId = OtherRow, CalculationRecordId = Row, Insulin = 4 });
+
+        await EditAsync();
+
+        _sent.Should().Equal("edit 1", "edit 4");
+    }
+
     [Fact]
     public async Task An_upload_nothing_overlaps_is_sent_in_one_batch_and_reads_nothing_for_it()
     {
