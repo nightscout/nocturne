@@ -282,9 +282,11 @@ public static class StoredCopies
 
         var entity = db.Model.FindEntityType(typeof(T))!;
         await db.Database.ExecuteSqlRawAsync(
-            "SELECT 1 FROM " + SqlIdentifier.Require(entity.GetTableName()!, nameof(T)) + " WHERE tenant_id = {0} AND "
-            + SqlIdentifier.Require(entity.FindProperty(nameof(ILegacyIdentified.LegacyId))!.GetColumnName(), nameof(ILegacyIdentified.LegacyId))
-            + " = ANY({1}) AND deleted_at IS NULL ORDER BY id FOR UPDATE",
+            LiveRows.Expand(
+                "SELECT 1 FROM " + SqlIdentifier.Require(entity.GetTableName()!, nameof(T)) + " r WHERE LIVE_ROWS(r) AND r."
+                + SqlIdentifier.Require(entity.FindProperty(nameof(ILegacyIdentified.LegacyId))!.GetColumnName(), nameof(ILegacyIdentified.LegacyId))
+                + " = ANY({1}) ORDER BY r.id FOR UPDATE",
+                "{0}", "r"),
             [db.TenantId, legacyIds], ct);
     }
 
