@@ -995,6 +995,7 @@ public class AlexaServiceTests
     public async Task MetricNow_Bg_PastTheRangeOfTheSensor_SaysTheSideAndNoNumber(string side, string? direction, string speech)
     {
         LatestEntry(new Entry { Sgv = 39, Direction = direction, Mills = MillsAgo(5), OutsideSensorRange = side });
+        Properties();
 
         Assert.Equal(speech, Speech(await MetricNow(ResolvedMetric("bg", "bg"))));
         Assert.StartsWith(speech, Speech(await Intent("NSStatus")));

@@ -1180,7 +1180,7 @@ public class AlertReplayServiceTests
         high.OutsideSensorRange = SensorRangeSide.Above;
         SetupReadings(low, Reading(windowStart.AddMinutes(10), 100), high);
 
-        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(15), CancellationToken.None);
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), CancellationToken.None);
 
         FactSnapshotPoint At(int minutes, decimal value) => new(windowStart.AddMinutes(minutes).ToMills(), value);
         result.FactTimelines["latest_glucose_is_below_sensor_range"].Should().Equal(At(5, 1m), At(10, 0m));

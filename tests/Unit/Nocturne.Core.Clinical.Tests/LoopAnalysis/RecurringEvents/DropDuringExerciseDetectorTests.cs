@@ -257,7 +257,7 @@ public class DropDuringExerciseDetectorTests
     }
 
     [Theory]
-    [InlineData(401, 300, SensorRangeSide.Above)]
+    [InlineData(401, 200, SensorRangeSide.Above)]
     [InlineData(110, 39, null)]
     public void ADropFromOrToAStandIn_HasNoSize(double from, double to, SensorRangeSide? start)
     {

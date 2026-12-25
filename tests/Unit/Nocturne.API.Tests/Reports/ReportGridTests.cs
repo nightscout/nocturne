@@ -55,7 +55,7 @@ public class ReportGridTests
         var glucose = Field("g", ReportAggregate.Mean) with { WordField = "word" };
 
         ReportGrid.FoldRows(rows, "time", [glucose], null, [], ReportXKind.Time, 60, 0, 4 * Hour)
-            .Select(r => r.GetValueOrDefault("word")).Should().Equal("HIGH", null, null, null);
+            .Select(r => r.GetValueOrDefault("word")).Should().Equal(new object?[] { "HIGH", null, null, null });
     }
 
     [Fact]
