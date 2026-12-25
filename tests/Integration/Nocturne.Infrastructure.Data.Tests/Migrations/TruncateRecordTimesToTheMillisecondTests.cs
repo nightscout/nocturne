@@ -113,6 +113,16 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("sensor_glucose", "outside_sensor_range", "character varying(16)"),
         ("temp_basals", "reported_percent", "double precision"),
         ("bolus_calculations", "insulin_recommendation_for_correction", "double precision"),
+        ("boluses", "legacy_id_hash", "character varying(24)"),
+        ("temp_basals", "legacy_id_hash", "character varying(24)"),
+        ("carb_intakes", "legacy_id_hash", "character varying(24)"),
+        ("bg_checks", "legacy_id_hash", "character varying(24)"),
+        ("notes", "legacy_id_hash", "character varying(24)"),
+        ("device_events", "legacy_id_hash", "character varying(24)"),
+        ("bolus_calculations", "legacy_id_hash", "character varying(24)"),
+        ("profile_activations", "legacy_id_hash", "character varying(24)"),
+        ("state_spans", "legacy_id_hash", "character varying(24)"),
+        ("carb_intakes", "split_carbs_hash", "character varying(24)"),
     ];
 
     /// <summary>
