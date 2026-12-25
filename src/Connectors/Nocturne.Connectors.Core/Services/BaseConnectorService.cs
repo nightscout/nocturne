@@ -869,6 +869,21 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
+    ///     Deletes the stored boluses of <paramref name="legacyIds"/>, which the source now says gave no insulin. One that
+    ///     a person edited stays.
+    /// </summary>
+    protected async Task DeleteBolusesOfNothingAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken)
+    {
+        if (legacyIds.Count == 0 || _publisher is not { IsAvailable: true } publisher)
+            return;
+
+        var stored = await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, legacyIds, cancellationToken);
+        var gone = stored.Where(row => row.Value.EditedFields is not { Length: > 0 }).Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
+        if (gone.Count > 0)
+            await publisher.Treatments.DeleteBolusesAsync(ConnectorSource, gone, cancellationToken);
+    }
+
+    /// <summary>
     ///     Publishes a batch through its record type's route without the per-type bookkeeping of
     ///     <see cref="PublishRecordTypeAsync{T}"/>: no count, no progress message. Every route dispatch
     ///     goes through <see cref="DispatchAsync{T, TOut}"/>.
