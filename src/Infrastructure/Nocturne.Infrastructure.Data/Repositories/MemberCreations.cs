@@ -110,14 +110,13 @@ public static class MemberCreations
     /// <exception cref="InvalidOperationException">No transaction is open on the unit.</exception>
     /// <exception cref="MemberAccessChangedException">The maker was read as a member and is one no longer, or is paused.</exception>
     public static Task<CredentialMaker> LockMakerAsync(DbUnitOfWork unit, CredentialMaker maker, CancellationToken ct) =>
-        LockMakerAsync(unit.Context, maker, forImport: false, ct);
+        LockMakerAsync(unit.Context, maker, ct);
 
     /// <inheritdoc cref="LockMakerAsync(DbUnitOfWork, CredentialMaker, CancellationToken)"/>
-    internal static async Task<CredentialMaker> LockMakerAsync(
-        NocturneDbContext db, CredentialMaker maker, bool forImport, CancellationToken ct)
+    internal static async Task<CredentialMaker> LockMakerAsync(NocturneDbContext db, CredentialMaker maker, CancellationToken ct)
     {
         await LockMemberAsync(db, db.TenantId, maker.SubjectId, ct);
-        return await UnderMembershipAsync(db, maker, forImport, ct);
+        return await UnderMembershipAsync(db, maker, forImport: false, ct);
     }
 
     /// <summary>

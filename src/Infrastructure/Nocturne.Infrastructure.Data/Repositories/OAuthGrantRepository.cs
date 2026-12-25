@@ -430,8 +430,7 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     public virtual Task<Guid> AdoptMadeCredentialAsync(AdoptedLegacyCredential credential, CredentialMaker maker, CancellationToken ct) =>
         InsertMadeAsync(
             maker, credential.ExpiresAt,
-            (db, end, token) => AdoptAsync(db, credential with { CreatedBySubjectId = maker.SubjectId, ExpiresAt = end }, token), ct,
-            forImport: true);
+            (db, end, token) => AdoptAsync(db, credential with { CreatedBySubjectId = maker.SubjectId, ExpiresAt = end }, token), ct);
 
     /// <summary>
     /// Runs <paramref name="insert"/> with the earlier of <paramref name="expiresAt"/> and the maker's end re-read
@@ -440,13 +439,13 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     /// </summary>
     private async Task<Guid> InsertMadeAsync(
         CredentialMaker maker, DateTime? expiresAt,
-        Func<NocturneDbContext, DateTime?, CancellationToken, Task<Guid>> insert, CancellationToken ct, bool forImport = false)
+        Func<NocturneDbContext, DateTime?, CancellationToken, Task<Guid>> insert, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
         async Task<Guid> Work(CancellationToken token)
         {
-            var locked = await MemberCreations.LockMakerAsync(db, maker, forImport, token);
+            var locked = await MemberCreations.LockMakerAsync(db, maker, token);
             return await insert(db, TimeBounds.Earlier(expiresAt, locked.AccessEndsAt), token);
         }
 

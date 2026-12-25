@@ -18,6 +18,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Security;
@@ -350,6 +351,22 @@ public class MemberPausePostgresTests(MemberPausePostgresTests.Database database
         var invites = new MemberInviteRepository(Contexts(s.Tenant));
         await Contexts(s.Tenant).StoreMemberInviteAsync(
             new NewMemberInvite(s.Tenant, s.Sam, Guid.NewGuid().ToString("N"), [s.Viewer], null, "Family", false, UtcNow.AddDays(7), null, UtcNow, null), Ct);
+        var run = Guid.CreateVersion7();
+        await using (var db = await Contexts(s.Tenant).CreateForTenantAsync(s.Tenant, Ct))
+        {
+            db.MigrationRuns.Add(new MigrationRunEntity
+            {
+                Id = run,
+                SourceId = Guid.CreateVersion7(),
+                TenantId = s.Tenant,
+                CreatedAt = UtcNow,
+                StartedAt = UtcNow,
+                StartedBySubjectId = s.Sam,
+                StarterReadAsMember = true,
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
         await MakeAsync();
         await KeepAsync();
         (await invites.GetMakersInForceAsync(s.Tenant, UtcNow, Ct)).Should().Contain(s.Sam);
@@ -359,8 +376,11 @@ public class MemberPausePostgresTests(MemberPausePostgresTests.Database database
         await FluentActions.Awaiting(MakeAsync).Should().ThrowAsync<MemberAccessChangedException>();
         await FluentActions.Awaiting(KeepAsync).Should().ThrowAsync<MemberAccessChangedException>();
         (await invites.GetMakersInForceAsync(s.Tenant, UtcNow, Ct)).Should().NotContain(s.Sam);
-        await FluentActions.Awaiting(() => InUnitAsync(async unit => await MemberCreations.LockMakerAsync(unit.Context, maker, forImport: true, Ct)))
-            .Should().NotThrowAsync("an import belongs to the site");
+        await FluentActions.Awaiting(() => Grants(s.Tenant).AdoptMadeCredentialAsync(
+                new AdoptedLegacyCredential(s.Sam, "Nightscout", [Scope.GlucoseRead], LegacySecretHash: Guid.NewGuid().ToString("N")), maker, Ct))
+            .Should().ThrowAsync<MemberAccessChangedException>();
+        await InUnitAsync(async unit =>
+            (await MemberCreations.LockImportStarterAsync(unit, run, Ct))!.SubjectId.Should().Be(s.Sam, "an import belongs to the site"));
     }
 
     private async Task<MemberInviteController> ActionsAsync(Site s, Guid caller)

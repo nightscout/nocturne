@@ -254,7 +254,7 @@ public class TeamSiteBlockEntity : ISystemCreated
     public SubjectEntity? CreatedBy { get; set; }
 
     /// <summary>
-    /// When the membership this stop replaced was paused, in UTC; null for a stop an owner set, and once a direct
+    /// When the membership this stop replaced was paused, in UTC; null for a stop of a person who was not paused, and once a direct
     /// membership of the subject carries the pause again. While it is set, a direct membership starts paused, so
     /// leaving the team is no way out of a pause.
     /// </summary>

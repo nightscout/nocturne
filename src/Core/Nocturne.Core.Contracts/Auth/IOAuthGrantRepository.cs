@@ -178,7 +178,7 @@ public interface IOAuthGrantRepository
     /// </summary>
     /// <exception cref="InvalidOperationException">On a unit of work, no transaction is open.</exception>
     /// <exception cref="MemberAccessChangedException">
-    /// The maker was read as a member and was removed before the lock was taken; nothing is stored.
+    /// The maker was read as a member and was removed or paused before the lock was taken; nothing is stored.
     /// </exception>
     Task<Guid> AdoptMadeCredentialAsync(AdoptedLegacyCredential credential, CredentialMaker maker, CancellationToken ct);
 

@@ -152,6 +152,9 @@ public partial class TeamAccessEndPostgresTests
         (await BlockAsync(site, site.Owner, staff)).Should().Be(OwnerDecision.Decided);
 
         (await StopsNamedAsync(site, staff)).Should().ContainSingle();
+        (await AddDirectlyAsync(site, staff)).Should().BeTrue();
+        (await HasAccessAsync(site, staff)).Should().BeFalse("the stricter step does not undo the pause");
+        (await Members(site.Tenant).FindMemberAsync(site.Tenant, staff, Ct))!.Pause.Should().Be(new MembershipPause(Now, site.Owner));
     }
 
     [Fact]
@@ -223,7 +226,7 @@ public partial class TeamAccessEndPostgresTests
         await PauseAsync(site, staff, site.Owner);
         (await Service(Guid.Empty, staff).RemoveStaffAsync(team.Id, staff, staff, Ct)).Should().BeTrue();
 
-        (await AddDirectlyAsync(site, staff)).Should().BeTrue();
+        (await Invites(site, staff).AcceptInviteAsync(await InviteAsync(site, site.ViewerRole), staff, site.Tenant)).Success.Should().BeTrue();
 
         (await HasAccessAsync(site, staff)).Should().BeFalse();
         (await Members(site.Tenant).FindMemberAsync(site.Tenant, staff, Ct))!.Pause.Should().Be(new MembershipPause(Now, site.Owner));
@@ -233,6 +236,21 @@ public partial class TeamAccessEndPostgresTests
         (await Tenants(site, site.Owner).RemoveMemberAsync(site.Tenant, staff, allows: null, Standing(site.Owner), Ct)).Ok.Should().BeTrue();
         (await AddDirectlyAsync(site, staff)).Should().BeTrue();
         (await HasAccessAsync(site, staff)).Should().BeTrue("the stop gave the pause to the membership, which was resumed");
+    }
+
+    [Fact]
+    public async Task An_invite_to_be_an_owner_is_refused_to_a_paused_person_and_keeps_its_use()
+    {
+        var (site, _, _, staff) = await StaffWithReasonAsync("pause-owner-invite");
+        await PauseAsync(site, staff, site.Owner);
+        var token = await InviteAsync(site, await OwnerRoleAsync(site));
+
+        var refused = await Invites(site, staff).AcceptInviteAsync(token, staff, site.Tenant);
+
+        refused.Success.Should().BeFalse();
+        refused.ErrorCode.Should().Be(PausedOwnerException.Code);
+        await PauseAsync(site, staff, site.Owner, paused: false);
+        (await Invites(site, staff).AcceptInviteAsync(token, staff, site.Tenant)).Success.Should().BeTrue();
     }
 
     [Fact]

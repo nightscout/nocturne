@@ -245,7 +245,8 @@ internal static class MembershipReasons
 
     /// <summary>
     /// Stages, for a paused member about to lose the row with their last team reason, the site's stop of them
-    /// (<see cref="TeamSiteBlockEntity"/>), as whoever paused them, unless one stands already.
+    /// (<see cref="TeamSiteBlockEntity"/>), as whoever paused them. One that stands already keeps its maker and takes
+    /// the pause over.
     /// </summary>
     /// <remarks>
     /// The caller holds the member's subject row, which the stop names (<see cref="MembershipLock"/>). It learns who
@@ -254,9 +255,13 @@ internal static class MembershipReasons
     /// </remarks>
     private static async Task StopPausedStaffAsync(NocturneDbContext db, TenantMemberEntity member, CancellationToken ct)
     {
-        if (member.PausedAt is null
-            || await db.TeamSiteBlocks.AnyAsync(b => b.TenantId == member.TenantId && b.SubjectId == member.SubjectId, ct))
+        if (member.PausedAt is null)
             return;
+        if (await db.TeamSiteBlocks.FirstOrDefaultAsync(b => b.TenantId == member.TenantId && b.SubjectId == member.SubjectId, ct) is { } standing)
+        {
+            standing.PausedAt ??= member.PausedAt;
+            return;
+        }
 
         var pausedBy = member.PausedBySubjectId is { } id && await db.TryLockSubjectRowSharedAsync(id, ct) ? id : (Guid?)null;
         db.TeamSiteBlocks.Add(new TeamSiteBlockEntity
