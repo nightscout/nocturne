@@ -58,7 +58,9 @@ public class AuditConfigRepositoryTests : IDisposable
         {
             db.TenantAuditConfig.Add(new TenantAuditConfigEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = _otherTenant, ReadAuditEnabled = true,
+                Id = Guid.CreateVersion7(),
+                TenantId = _otherTenant,
+                ReadAuditEnabled = true,
             });
             await db.SaveChangesAsync();
         }
@@ -77,7 +79,10 @@ public class AuditConfigRepositoryTests : IDisposable
         {
             db.TenantAuditConfig.Add(new TenantAuditConfigEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = _otherTenant, ReadAuditEnabled = true, MutationAuditRetentionDays = 7,
+                Id = Guid.CreateVersion7(),
+                TenantId = _otherTenant,
+                ReadAuditEnabled = true,
+                MutationAuditRetentionDays = 7,
             });
             await db.SaveChangesAsync();
         }
@@ -96,7 +101,9 @@ public class AuditConfigRepositoryTests : IDisposable
         {
             db.TenantDataRetentionConfig.Add(new TenantDataRetentionConfigEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = _otherTenant, SoftDeleteRetentionDays = 45,
+                Id = Guid.CreateVersion7(),
+                TenantId = _otherTenant,
+                SoftDeleteRetentionDays = 45,
             });
             await db.SaveChangesAsync();
         }

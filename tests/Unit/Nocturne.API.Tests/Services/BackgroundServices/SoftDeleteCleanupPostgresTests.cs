@@ -99,7 +99,11 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
             seed.TenantId = tenant;
             seed.Boluses.Add(new BolusEntity
             {
-                Id = expired, TenantId = tenant, Insulin = 1, Timestamp = DateTime.UtcNow, DeletedAt = DateTime.UtcNow.AddDays(-40),
+                Id = expired,
+                TenantId = tenant,
+                Insulin = 1,
+                Timestamp = DateTime.UtcNow,
+                DeletedAt = DateTime.UtcNow.AddDays(-40),
             });
             seed.LinkedRecords.Add(Link(tenant, "bolus", expired));
             await seed.SaveChangesAsync();
