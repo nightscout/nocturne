@@ -1,0 +1,172 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.AidConfigurations;
+using Nocturne.API.Services.Jobs;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// The configurations AAPS uploads, in a device status (3.4) or its settings document (4.0), read back as a history,
+/// and the job that fills it from what is stored.
+/// </summary>
+[Collection(ApiIntegrationShards.Five)]
+[Trait("Category", "Integration")]
+public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private const string Route = "/api/v4/profile/aid-configurations";
+
+    private readonly DateTimeOffset _now = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+
+    [Fact]
+    public async Task An_update_from_AAPS_3_4_to_4_0_reads_back_as_one_history_and_both_uploads_as_sent()
+    {
+        await PostStatusAsync(-5, Configuration("3.4.0"));
+        await PostStatusAsync(-4, Configuration("3.4.0"));
+        await PostStatusAsync(-3, new JsonObject());
+        await PutDocumentAsync(-2, "Dana-i", clients: 1);
+        await PutDocumentAsync(-1, "Dana-i", clients: 2);
+
+        var history = await ReadAsync(AuthenticatedClient, -24);
+
+        history["configurations"]!.AsArray().Select(c => (
+                (string?)c!["version"], (string?)c["aps"], (string?)c["insulin"], (string?)c["source"],
+                Hour(c["mills"]), Hour(c["lastSeenMills"]), Hour(c["endMills"])))
+            .Should().Equal(
+                ("3.4.0", "SMB", "5", "DeviceStatus", -5, -4, -2),
+                ("4.0.0", "OpenAPSSMBPlugin", null, "SettingsDocument", -2, -1, null));
+        history["configurations"]![0]!["settings"]!.ToJsonString().Should().Be("""{"openapsmb_max_iob":7.5}""");
+        history["unknown"]!.AsArray().Select(u => (Hour(u!["from"]), Hour(u["to"]))).Should().Equal((-24, -5));
+
+        var document = await AuthenticatedClient.GetFromJsonAsync<JsonObject>("/api/v3/settings/aaps");
+        ((string?)document!["result"]!["signed"]).Should().Be(Signed(-1, "Dana-i", 2));
+        var statuses = await AuthenticatedClient.GetFromJsonAsync<JsonArray>("/api/v1/devicestatus.json?count=10");
+        statuses!.Select(s => s!["configuration"]!.ToJsonString()).Should().Contain(Configuration("3.4.0").ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("therapy.read", HttpStatusCode.OK)]
+    [InlineData("devices.read", HttpStatusCode.Forbidden)]
+    public async Task Reading_needs_the_permission_profiles_need(string permission, HttpStatusCode expected)
+    {
+        await using var conn = await OpenPostgresAsync();
+        var (_, token) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Reader", [permission]);
+        using var client = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, token);
+
+        (await client.GetAsync(Route)).StatusCode.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task A_window_that_ends_before_it_starts_is_refused()
+    {
+        var response = await AuthenticatedClient.GetAsync($"{Route}?from=2026-01-02&to=2026-01-01");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await AuthenticatedClient.GetAsync($"{Route}?to=0001-01-02")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task The_backfill_gives_the_history_the_uploads_gave_and_leaves_deleted_statuses_out()
+    {
+        var deleted = await PostStatusAsync(-9, Configuration("3.3.0"));
+        await PostStatusAsync(-8, Configuration("3.4.0"));
+        await PostStatusAsync(-7, Configuration("3.4.0"));
+        await PostStatusAsync(-6, null);
+        await PostStatusAsync(-5, Configuration("3.4.1"));
+        await PostStatusAsync(-4, Configuration("3.4.0"));
+        await PutDocumentAsync(-2, "Dana-i", clients: 1);
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/devicestatus/{deleted}")).EnsureSuccessStatusCode();
+        await ClearHistoryAsync();
+
+        var runs = await RunBackfillAsync();
+
+        runs.Should().BeGreaterThan(1, "a run stops after its pages and the next goes on from there");
+        var history = (await ReadAsync(AuthenticatedClient, -24))["configurations"]!.ToJsonString();
+        JsonNode.Parse(history)!.AsArray().Select(c => ((string?)c!["version"], Hour(c["mills"]), Hour(c["lastSeenMills"])))
+            .Should().Equal(("3.4.0", -8, -7), ("3.4.1", -5, -5), ("3.4.0", -4, -4), ("4.0.0", -2, -2));
+
+        await RunBackfillAsync();
+        (await ReadAsync(AuthenticatedClient, -24))["configurations"]!.ToJsonString().Should().Be(history);
+    }
+
+    private int? Hour(JsonNode? mills) =>
+        mills is null ? null : (int)Math.Round(((long)mills - _now.ToUnixTimeMilliseconds()) / 3_600_000d);
+
+    private async Task<JsonObject> ReadAsync(HttpClient client, int fromHour) =>
+        (await client.GetFromJsonAsync<JsonObject>($"{Route}?from={Uri.EscapeDataString(_now.AddHours(fromHour).ToString("O"))}"))!;
+
+    private static JsonObject Configuration(string version) => new()
+    {
+        ["aps"] = "SMB", ["apsConfiguration"] = new JsonObject { ["openapsmb_max_iob"] = 7.5, ["unlisted"] = 1 },
+        ["insulin"] = 5, ["sensitivity"] = 2, ["pump"] = "Dana-i", ["version"] = version,
+    };
+
+    private async Task<string> PostStatusAsync(int hour, JsonObject? configuration)
+    {
+        var at = _now.AddHours(hour);
+        var id = Guid.NewGuid().ToString("N")[..24];
+        var status = new JsonObject
+        {
+            ["_id"] = id, ["app"] = "AAPS", ["device"] = "openaps://phone", ["date"] = at.ToUnixTimeMilliseconds(),
+            ["created_at"] = at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"), ["uploaderBattery"] = 80,
+        };
+        if (configuration is not null)
+            status["configuration"] = configuration;
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new[] { status })).EnsureSuccessStatusCode();
+        return id;
+    }
+
+    private string Signed(int hour, string pump, int clients) => JsonSerializer.Serialize(new
+    {
+        signedAt = _now.AddHours(hour).ToUnixTimeMilliseconds(),
+        runningConfig = new
+        {
+            version = "4.0.0", pump, pairedClients = clients,
+            syncedPrefs = new { active_plugin_aps = "OpenAPSSMBPlugin", openapsmb_max_iob = 7.5 },
+        },
+    });
+
+    private async Task PutDocumentAsync(int hour, string pump, int clients)
+    {
+        var document = new JsonObject
+        {
+            ["date"] = _now.AddDays(-9).ToUnixTimeMilliseconds(), ["app"] = "AAPS", ["device"] = "phone", ["schemaVersion"] = 2,
+            ["signed"] = Signed(hour, pump, clients), ["signature"] = $"{hour}",
+        };
+        (await AuthenticatedClient.PutAsJsonAsync("/api/v3/settings/aaps", document)).EnsureSuccessStatusCode();
+    }
+
+    private async Task ClearHistoryAsync()
+    {
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        await conn.ExecuteAsync("DELETE FROM aid_configurations WHERE tenant_id = @tenant", ("tenant", Fixture.TenantId));
+    }
+
+    private async Task<int> RunBackfillAsync()
+    {
+        var tenant = new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false);
+        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(AidConfigurationBackfillJob.JobName));
+        var job = new AidConfigurationBackfillJob(NullLogger<AidConfigurationBackfillJob>.Instance, pageSize: 2, pagesPerRun: 1);
+        JobCursor? cursor = null;
+        for (var runs = 1; ; runs++)
+        {
+            var outcome = await job.RunAsync(new JobRun(tenant, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
+            if (outcome == JobOutcome.Done)
+                return runs;
+            cursor = outcome.Cursor;
+        }
+    }
+}

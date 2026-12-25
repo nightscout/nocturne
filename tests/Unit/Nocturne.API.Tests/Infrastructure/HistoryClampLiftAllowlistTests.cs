@@ -63,6 +63,9 @@ public class HistoryClampLiftAllowlistTests
         // A run completed at a time before the clamp's window: it targets only running instances, which the clamp
         // shows, and reads back only the one it completed.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.CompleteInstanceAsync",
+        // A report is compared with the period of the configuration history it falls in, hidden or not, and changes it.
+        // No row is answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/AidConfigurationRepository.cs: AidConfigurationRepository.RecordAsync",
         // The stamp of what write-back is sending and sent reaches rows the clamp hides, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSentStamp.RunAsync",
         // The pump fold judges each status against the ones around it and the spans already folded, hidden or not,
