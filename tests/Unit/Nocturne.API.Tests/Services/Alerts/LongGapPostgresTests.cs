@@ -462,6 +462,32 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
     [NativeTheory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task A_late_answer_given_inside_the_gap_stands(bool forEveryone)
+    {
+        var patient = await SeedAsync();
+        await patient.ReadAsync(0);
+        await MuteLateAsync(patient, 1);
+        await patient.ReadAsync(5);
+        if (forEveryone)
+            (await AnswerLateAsync(patient, 304, T0.AddMinutes(290))).Should().BeTrue();
+        else
+            await MuteLateAsync(patient, 304, T0.AddMinutes(290));
+
+        await patient.ReadAsync(305);
+
+        if (forEveryone)
+        {
+            (await patient.ExcursionAsync()).AcknowledgedAt.Should().Be(T0.AddMinutes(304));
+            return;
+        }
+        await using var db = patient.Context();
+        (await db.AlertExcursionMutes.SingleAsync()).GivenAt.Should().Be(T0.AddMinutes(290));
+        (await db.AlertExcursionEvents.CountAsync(e => e.EndedAt == null)).Should().Be(1);
+    }
+
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task A_late_answer_with_no_gap_in_the_readings_stands(bool answeredBefore)
     {
         var patient = await SeedAsync();
