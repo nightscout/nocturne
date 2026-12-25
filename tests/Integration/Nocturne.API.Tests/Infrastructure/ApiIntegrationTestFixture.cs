@@ -448,6 +448,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "temp_basals",
         "basal_injections",
         "site_placements",
+        "aid_configurations",
         "notes",
         "rejected_uploads",
         "report_specs",
