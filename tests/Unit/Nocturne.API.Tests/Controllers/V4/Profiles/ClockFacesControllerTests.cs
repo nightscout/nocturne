@@ -375,11 +375,9 @@ public class ClockFacesControllerTests
 
         // The clock UUID is the capability: with no valid clock, no glucose is ever read.
         _sensorGlucoseRepositoryMock.Verify(
-            r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
-                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
-                It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()),
+            r => r.GetTrustedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()),
             Times.Never);
     }
 
@@ -410,11 +408,9 @@ public class ClockFacesControllerTests
         };
 
         _sensorGlucoseRepositoryMock
-            .Setup(r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
-                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
-                It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .Setup(r => r.GetTrustedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(new[] { newest });
         _canonicalGlucose
             .Setup(c => c.GetStreamSeriesAsync(newest, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -443,11 +439,9 @@ public class ClockFacesControllerTests
             .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
         _sensorGlucoseRepositoryMock
-            .Setup(r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
-                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
-                It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .Setup(r => r.GetTrustedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(
             [
                 new SensorGlucose
@@ -464,26 +458,22 @@ public class ClockFacesControllerTests
             .Which.Single().OutsideSensorRange.Should().Be(SensorRangeSide.Above);
     }
 
-    [Theory]
-    [InlineData(0, null)]
-    [InlineData(40, SensorGlucoseQuality.Invalid)]
-    public async Task GetGlucose_ServesNoReadingWhenTheNewestHasNoUsableValue(double mgdl, SensorGlucoseQuality? quality)
+    [Fact]
+    public async Task GetGlucose_ServesNoReadingWhenTheNewestHasNoValue()
     {
         var id = Guid.NewGuid();
         _clockFaceServiceMock
             .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
         _sensorGlucoseRepositoryMock
-            .Setup(r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
-                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
-                It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .Setup(r => r.GetTrustedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(
             [
                 new SensorGlucose
                 {
-                    Id = Guid.NewGuid(), Timestamp = _time.GetUtcNow().UtcDateTime.AddMinutes(-1), Mgdl = mgdl, Quality = quality,
+                    Id = Guid.NewGuid(), Timestamp = _time.GetUtcNow().UtcDateTime.AddMinutes(-1), Mgdl = 0,
                 },
             ]);
 
@@ -501,21 +491,16 @@ public class ClockFacesControllerTests
             .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
         _sensorGlucoseRepositoryMock
-            .Setup(r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
-                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
-                It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .Setup(r => r.GetTrustedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(Array.Empty<SensorGlucose>());
 
         await CreateController().GetGlucose(id);
 
         _sensorGlucoseRepositoryMock.Verify(
-            r => r.GetAsync(
-                null, It.IsAny<DateTime?>(), null, null,
-                1, 0, true,
-                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
-                null, GlucoseStreams.Canonical),
+            r => r.GetTrustedAsync(
+                null, It.IsAny<DateTime?>(), 1, 0, true, It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical),
             Times.Once);
     }
 
@@ -531,11 +516,9 @@ public class ClockFacesControllerTests
             .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
         _sensorGlucoseRepositoryMock
-            .Setup(r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
-                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
-                It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .Setup(r => r.GetTrustedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
             .ReturnsAsync((DateTime? _, DateTime? to, string? _, string? _, int limit, int _, bool _,
                     DateTime? _, Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) =>
                 new[] { ahead, current, earlier }.Where(r => r.Timestamp <= to).Take(limit).ToArray());
@@ -558,11 +541,9 @@ public class ClockFacesControllerTests
             .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = config });
         var newestAt = _time.GetUtcNow().UtcDateTime.AddMinutes(-1);
         _sensorGlucoseRepositoryMock
-            .Setup(r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
-                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
-                It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .Setup(r => r.GetTrustedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(newestFirstMgdl
                 .Select((mgdl, i) => new SensorGlucose { Timestamp = newestAt.AddMinutes(-5 * i), Mgdl = mgdl })
                 .ToArray());
@@ -721,10 +702,9 @@ public class ClockFacesControllerTests
             .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
         _sensorGlucoseRepositoryMock
-            .Setup(r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
-                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetTrustedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(Array.Empty<SensorGlucose>());
         return id;
     }

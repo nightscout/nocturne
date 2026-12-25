@@ -54,13 +54,15 @@ export function followPeople(
     if (!current) return null;
     const asked = Date.now();
     const next = getOverview(overviewRequest(current.tab, current.query, rules, goals()));
-    // An answer already here was asked for at a time nobody noted.
-    firstAsked = untrack(() => next.ready) ? undefined : asked;
+    // An answer already here was asked for at a time nobody noted, and a query already open can be
+    // one this page asked for before.
+    firstAsked = untrack(() => next.ready) ? undefined : (firstAsked ?? asked);
     return next;
   });
   async function readAgain() {
     const asked = Date.now();
     const current = query;
+    const held = current?.current?.serverMills;
     try {
       await current?.refresh();
     } catch {
@@ -68,7 +70,8 @@ export function followPeople(
       return;
     }
     const servedAt = current?.current?.serverMills;
-    if (servedAt) readServerClock(servedAt, asked);
+    // A later refresh that fails ends this one with the answer from before both.
+    if (servedAt && servedAt !== held) readServerClock(servedAt, asked);
   }
   $effect(() => {
     const servedAt = query?.current?.serverMills;

@@ -215,7 +215,7 @@ struct GlucoseSnapshot {
     double current = 0; std::wstring pastRange; std::wstring trend; double delta = 0; bool hasDelta = false;
     std::vector<GPoint> readings, predicted;
     bool predictedIsEstimate = false; // the forecast starts from a reading past the sensor's range
-    double currentMills = 0;          // current.mills (latest reading time), drives staleness
+    double currentMills = 0;          // current.mills, or serverMills with no current reading; drives staleness
     double staleAfterMills = 0;       // the server's stale age; 0 when the summary has none
     double iob = 0, cob = 0;          // loop status (units / grams)
     bool hasIob = false, hasCob = false;
@@ -526,7 +526,10 @@ static GlucoseSnapshot ReadOneGlucoseFile(const std::wstring& path) {
         }
         if (auto* p = cur->get("delta"); p && p->isNum()) { s.delta = ToDisplayUnit(p->num); s.hasDelta = true; }
         if (auto* p = cur->get("mills"); p && p->isNum()) s.currentMills = p->num;
+        if (!s.hasCurrent) { s.trend.clear(); s.pastRange.clear(); s.hasDelta = false; }
     }
+    // Without a reading the card is as old as the answer, so an alarm in a fresh one still pulses.
+    if (auto* p = d.get("serverMills"); p && p->isNum() && s.currentMills <= 0) s.currentMills = p->num;
 
     if (auto* a = d.get("alarm"); a && a->type == JsonValue::Obj) {
         s.hasAlarmField = true;

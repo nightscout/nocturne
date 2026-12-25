@@ -49,6 +49,11 @@ function formatLoop(summary) {
   return parts.join('  ');
 }
 
+// An older server sends a reading without a value as 0.
+function hasValue(reading) {
+  return !!reading && isNumber(reading.sgv) && reading.sgv > 0 && isNumber(reading.mills);
+}
+
 // One byte per five-minute slot ending at the current reading, oldest first: mg/dL halved, so
 // 1..255 spans 2..510 mg/dL; 0 marks a slot with no reading.
 function graphSlots(summary) {
@@ -62,7 +67,7 @@ function graphSlots(summary) {
   readings.push(current);
 
   readings.forEach(function (reading) {
-    if (!reading || !isNumber(reading.sgv) || !isNumber(reading.mills) || reading.mills > current.mills) {
+    if (!hasValue(reading) || reading.mills > current.mills) {
       return;
     }
     var index = wire.GRAPH_SLOTS - 1 - Math.round((current.mills - reading.mills) / SLOT_MILLS);
@@ -78,7 +83,7 @@ var PAST_RANGE_TEXT = Object.freeze({ Below: 'LOW', Above: 'HIGH' });
 
 // The message for the watch, keyed by message key, or null when there is no reading.
 function toWatchMessage(summary, unit) {
-  if (!summary || !summary.current || !isNumber(summary.current.sgv) || !isNumber(summary.current.mills)) {
+  if (!summary || !hasValue(summary.current)) {
     return null;
   }
   var current = summary.current;

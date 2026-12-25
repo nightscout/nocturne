@@ -191,11 +191,9 @@ public class ClockFacesController : ControllerBase
             return [];
         }
 
-        var newest = (await _sensorGlucoseRepository.GetAsync(
+        var newest = (await _sensorGlucoseRepository.GetTrustedAsync(
             from: null, to: DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime),
-            device: null, source: null,
-            limit: 1, offset: 0, descending: true, ct: HttpContext.RequestAborted,
-            streams: GlucoseStreams.Canonical)).FirstOrDefault();
+            limit: 1, offset: 0, descending: true, HttpContext.RequestAborted)).FirstOrDefault();
 
         if (newest is null || !newest.HasUsableValue())
         {

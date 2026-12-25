@@ -264,6 +264,16 @@ mod tests {
     }
 
     #[test]
+    fn a_reading_read_back_on_a_device_that_is_still_fast_looks_older_until_a_poll() {
+        let fast = SERVED + 15 * MINUTE;
+
+        assert_eq!(
+            age_on_device(ServerClock::WrittenAt(fast), fast),
+            20 * MINUTE
+        );
+    }
+
+    #[test]
     fn a_reading_without_a_time_or_a_server_time_keeps_what_it_has() {
         assert_eq!(ServerClock::AskedAt(5).to_device(0, Some(SERVED)), 0);
         assert_eq!(ServerClock::AskedAt(5).to_device(7, None), 7);

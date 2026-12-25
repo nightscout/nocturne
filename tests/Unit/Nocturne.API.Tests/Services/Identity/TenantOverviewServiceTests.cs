@@ -872,20 +872,24 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
     }
 
     [Theory]
-    [InlineData(1, GlucoseStatus.Unknown)]
+    [InlineData(10, GlucoseStatus.Unknown)]
     [InlineData(40, GlucoseStatus.Stale)]
-    public async Task GetOverview_aNewestReadingWithoutAValue_isNoReadingAndNoLow(int minutesAgo, GlucoseStatus status)
+    [InlineData(360, GlucoseStatus.Stale)]
+    [InlineData(null, GlucoseStatus.Unknown)]
+    public async Task GetOverview_aNewestReadingWithoutAValue_isNoLow_andTheSilenceCountsFromTheLastValue(
+        int? valueMinutesAgo, GlucoseStatus status)
     {
         var subjectId = Guid.NewGuid();
         var options = NewOptions();
-        SeedMembership(options, subjectId, "family", [Scope.GlucoseRead], limitTo24Hours: true);
-        var newest = new SensorGlucose { Mgdl = 0, Timestamp = DateTime.UtcNow.AddMinutes(-minutesAgo) };
+        SeedMembership(options, subjectId, "family", [Scope.GlucoseRead], lastReadingAt: DateTime.UtcNow.AddMinutes(-1));
+        var valueless = new SensorGlucose { Mgdl = 0, Timestamp = DateTime.UtcNow.AddMinutes(-1) };
+        var value = valueMinutesAgo is { } ago
+            ? new SensorGlucose { Mgdl = 118, Timestamp = DateTime.UtcNow.AddMinutes(-ago) }
+            : null;
+        var inTrace = valueMinutesAgo < 180;
         var fakes = new Fakes
         {
-            Default = new TenantData
-            {
-                Recent = [newest, new SensorGlucose { Mgdl = 118, Timestamp = newest.Timestamp.AddMinutes(-10) }],
-            },
+            Default = new TenantData { Recent = inTrace ? [valueless, value!] : [valueless], LatestUsable = value },
         };
 
         var item = (await NewService(options, fakes: fakes)
@@ -893,10 +897,10 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
 
         item.Latest.Should().BeNull();
         item.Status.Should().Be(status);
-        item.LastReadingAt.Should().Be(newest.Timestamp);
-        item.RecentReadings.Select(p => p.Mgdl).Should().Equal(118);
-        item.Attention.Select(r => r.Kind).Should().Equal(
-            status == GlucoseStatus.Stale ? [TenantOverviewAttentionKind.NoRecentReading] : []);
+        item.LastReadingAt.Should().Be(value?.Timestamp);
+        item.RecentReadings.Select(p => p.Mgdl).Should().Equal(inTrace ? [118] : []);
+        item.Attention.Select(r => (r.Kind, r.MinutesSinceReading)).Should().Equal(
+            valueMinutesAgo == 10 ? [] : [(TenantOverviewAttentionKind.NoRecentReading, valueMinutesAgo)]);
     }
 
     [Fact]
@@ -1119,6 +1123,7 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
     private sealed class TenantData
     {
         public SensorGlucose? Latest { get; init; }
+        public SensorGlucose? LatestUsable { get; init; }
         public IReadOnlyList<SensorGlucose>? Recent { get; init; }
         public IReadOnlyList<SensorGlucose>? Stream { get; init; }
         public IobCobReading? OnBoard { get; init; }
@@ -1175,6 +1180,8 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
                             ? Task.FromException<SensorGlucose?>(new InvalidOperationException("boom"))
                             : Task.FromResult(For(accessor.TenantId).Latest ?? latest);
                     });
+                canonical.Setup(s => s.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                    .Returns(() => Task.FromResult(For(accessor.TenantId).LatestUsable));
                 canonical.Setup(s => s.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .Returns((DateTime since, CancellationToken ct) =>
                     {

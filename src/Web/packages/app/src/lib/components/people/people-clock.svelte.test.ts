@@ -123,6 +123,18 @@ describe("the server's clock on the People pages", () => {
     expect(Math.abs(ahead() - 10 * MINUTE)).toBeLessThan(1_000);
   });
 
+  it("keeps the difference when a later read that fails ends an open one", async () => {
+    await follow();
+    await answer(0, Date.now());
+    await vi.advanceTimersByTimeAsync(2 * PERSON_POLL_MS);
+    expect(opened).toHaveLength(3);
+
+    opened[2].fail();
+    await settle();
+
+    expect(Math.abs(ahead())).toBeLessThan(1_000);
+  });
+
   it("asks once more when the first answer was already there", async () => {
     const holder = $effect.root(() => {
       const held = getOverview(

@@ -246,12 +246,21 @@ public class PropertiesServiceTests
         var newest = time.GetUtcNow().ToUnixTimeMilliseconds() - ageMills;
         _mockDDataService
             .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DData { Sgvs = [new Entry { Type = "sgv", Mills = newest, Mgdl = 120, Direction = "SingleUp" }] });
+            .ReturnsAsync(new DData
+            {
+                Sgvs =
+                [
+                    new Entry { Type = "sgv", Mills = newest, Mgdl = 120, Direction = "SingleUp" },
+                    new Entry { Type = "sgv", Mills = newest + ageMills + 60_000, Mgdl = 130, Direction = "Flat" },
+                ],
+            });
 
         var result = await ServiceWithBudget(new DbSizeOptions(), time)
             .GetPropertiesAsync(["bgnow", "direction"], CancellationToken.None);
 
-        result.ContainsKey("direction").Should().Be(served);
+        result.ContainsKey("direction").Should().Be(served, "a reading dated ahead is not the one now");
+        if (served)
+            ((Dictionary<string, object?>)result["direction"])["value"].Should().Be("SingleUp");
         result.Should().ContainKey("bgnow", "the reading itself is served whatever its age");
     }
 

@@ -268,13 +268,11 @@ public class LiveSummaryReadTests
     {
         await using var h = new LiveSummaryHarness();
         h.Source.Answer = () => Task.FromResult(
-            """{"serverMills":1772366400000,"current":{"sgv":0,"mills":3},"history":[{"sgv":110,"mills":1},{"sgv":0,"mills":2}]}""");
+            """{"serverMills":1772366400000,"current":{"sgv":0,"mills":3}}""");
 
         await h.ConnectAsync();
 
-        var summary = h.Live.LastRead!.Latest!.Summary;
-        summary.Current.Should().BeNull();
-        summary.History.Select(r => r.Sgv).Should().Equal(110);
+        h.Live.LastRead!.Latest!.Summary.Current.Should().BeNull();
     }
 
     private static V4BasalStatus EndsAt(DateTimeOffset end) =>

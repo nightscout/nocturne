@@ -61,6 +61,23 @@ public class GlucoseHistoryTests
         merged.Should().HaveCount(20);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_reading_without_a_value_is_not_drawn_and_does_not_hide_that_the_answer_was_cut(bool currentToo)
+    {
+        var shown = Readings(from: 13, to: 40, every: 1, sgv: 100);
+        var summary = Summary(Readings(from: 0, to: 12, every: 1, sgv: 110));
+        summary.History[3].Sgv = 0;
+        if (currentToo)
+            summary.Current = null;
+
+        var merged = GlucoseHistory.Merge(shown, summary, hours: 1);
+
+        merged.Should().OnlyContain(r => r.Sgv > 0);
+        merged.Should().Contain(r => r.Mills == Now - (40 * Minute));
+    }
+
     [Fact]
     public void A_summary_with_no_readings_clears_the_chart()
     {

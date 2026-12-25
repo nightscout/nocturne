@@ -79,7 +79,7 @@ public enum OverviewRuleSet
 /// <param name="Slug">The tenant's subdomain.</param>
 /// <param name="DisplayName">The name people see.</param>
 /// <param name="LastReadingAt">
-/// When the latest reading was taken; null when there is none the caller may read.
+/// When the latest reading with a value was taken, which is before a <paramref name="Latest"/> left out for having none; null when there is none the caller may read.
 /// </param>
 /// <param name="Latest">The latest reading, or null when there is none the caller may read, it has no value or the read of the person failed.</param>
 /// <param name="Status">
