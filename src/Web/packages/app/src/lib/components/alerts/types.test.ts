@@ -703,7 +703,11 @@ describe("applyChannelDestination", () => {
   });
 
   it("turns end and acknowledge messages off once a stored address is edited", () => {
-    const channel = toChannelDef({ ...webhookChannel(), sendsFollowUps: true });
+    const channel = toChannelDef({
+      channelType: ChannelType.Webhook,
+      destination: "https://receiver.example.com/hook",
+      sendsFollowUps: true,
+    });
     applyChannelDestination(channel, channel.destination ?? "");
     expect(toChannelRequest(channel).sendsFollowUps).toBe(true);
 
@@ -728,7 +732,11 @@ describe("toChannelRequest end and acknowledge messages", () => {
   });
 
   it("says nothing of them for another channel type", () => {
-    const request = toChannelRequest({ channelType: ChannelType.InApp, sendsFollowUps: true });
+    const request = toChannelRequest({
+      channelType: ChannelType.InApp,
+      destination: "",
+      sendsFollowUps: true,
+    });
     expect(request.sendsFollowUps).toBeUndefined();
   });
 });

@@ -70,7 +70,7 @@ internal sealed class WebhookProvider(
         if (payload.OutsideSensorRange is { } side)
             return side.ToShownText();
 
-        using var limit = new CancellationTokenSource(UnitsLimit, timeProvider ?? TimeProvider.System);
+        using var limit = timeProvider is null ? new CancellationTokenSource(UnitsLimit) : new CancellationTokenSource(UnitsLimit, timeProvider);
         using var read = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         var mmol = false;
         try

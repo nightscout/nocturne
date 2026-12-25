@@ -66,6 +66,8 @@ Connect only the **true** output. A message with a wrong signature then stops he
 ### Turn the lamp on and off
 
 Use one workflow for each rule. A rule has only one open alert at a time, so the lamp then follows that alert.
+Use a different lamp for each rule. If two rules use one lamp, the end of one alert turns it off while the other alert is
+still open.
 
 Add a **Code** node to the **true** output:
 
