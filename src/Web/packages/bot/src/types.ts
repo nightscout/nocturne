@@ -94,8 +94,8 @@ export interface BotApiClient {
 
 /**
  * `acknowledged` stopped the alert for everyone, `muted` for the linked member only, and `closed`
- * means it had already ended. `sent_again` answers only a request that says when it was given, which
- * a chat button does not.
+ * means it had already ended. `sent_again` answers only a request that says when it was given,
+ * which a chat button does not.
  */
 export type AcknowledgementOutcome = Exclude<`${AlertAcknowledgementOutcome}`, "sent_again">;
 

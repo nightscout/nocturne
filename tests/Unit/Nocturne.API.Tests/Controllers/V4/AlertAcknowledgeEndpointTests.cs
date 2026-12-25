@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -100,8 +101,12 @@ public class AlertAcknowledgeEndpointTests
             excursion.EndedAt = DateTime.UtcNow.AddSeconds(90);
             db.AlertInstances.Add(new AlertInstanceEntity
             {
-                Id = Guid.NewGuid(), TenantId = t, AlertExcursionId = excursion.Id, Status = "triggered",
-                TriggeredAt = excursion.StartedAt, IsTest = true,
+                Id = Guid.NewGuid(),
+                TenantId = t,
+                AlertExcursionId = excursion.Id,
+                Status = "triggered",
+                TriggeredAt = excursion.StartedAt,
+                IsTest = true,
             });
         }
         await db.SaveChangesAsync();
@@ -162,8 +167,8 @@ public class AlertAcknowledgeEndpointTests
             excursionId, new AcknowledgeRequest(), Receipts, CancellationToken.None);
 
         var body = result.Result.Should().BeOfType<OkObjectResult>().Which.Value;
-        System.Text.Json.JsonSerializer.Serialize(body).Should().Contain("\"sent_again\"");
-        await using var db = await _factory.CreateAsync();
+        JsonSerializer.Serialize(body).Should().Contain("\"sent_again\"");
+        await using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
         (await db.AlertExcursionReceipts.AnyAsync()).Should().BeFalse();
     }
 
@@ -342,19 +347,29 @@ public class AlertAcknowledgeEndpointTests
             {
                 var rule = new AlertRuleEntity
                 {
-                    Id = Guid.NewGuid(), TenantId = _tenantId, Name = name, ConditionType = type, Severity = severity,
+                    Id = Guid.NewGuid(),
+                    TenantId = _tenantId,
+                    Name = name,
+                    ConditionType = type,
+                    Severity = severity,
                 };
                 db.AlertRules.Add(rule);
                 db.AlertExcursions.Add(new AlertExcursionEntity
                 {
-                    Id = Guid.NewGuid(), TenantId = _tenantId, AlertRuleId = rule.Id,
+                    Id = Guid.NewGuid(),
+                    TenantId = _tenantId,
+                    AlertRuleId = rule.Id,
                     StartedAt = DateTime.UtcNow.AddMinutes(-5),
-                    AcknowledgedAt = acknowledgedBy is null ? null : acknowledgedAt, AcknowledgedBy = acknowledgedBy,
+                    AcknowledgedAt = acknowledgedBy is null ? null : acknowledgedAt,
+                    AcknowledgedBy = acknowledgedBy,
                 });
                 db.AlertTrackerState.Add(new AlertTrackerStateEntity
                 {
-                    AlertRuleId = rule.Id, TenantId = _tenantId, State = "active",
-                    HeldSince = held, HeldFacts = held is null ? null : "glucose:stale",
+                    AlertRuleId = rule.Id,
+                    TenantId = _tenantId,
+                    State = "active",
+                    HeldSince = held,
+                    HeldFacts = held is null ? null : "glucose:stale",
                 });
             }
             Add("Low soon", AlertConditionType.Predicted, AlertRuleSeverity.Critical, "Alex", held: null);
@@ -381,7 +396,9 @@ public class AlertAcknowledgeEndpointTests
                 var rule = new AlertRuleEntity { Id = Guid.NewGuid(), TenantId = _tenantId, Name = name };
                 var excursion = new AlertExcursionEntity
                 {
-                    Id = Guid.NewGuid(), TenantId = _tenantId, AlertRuleId = rule.Id,
+                    Id = Guid.NewGuid(),
+                    TenantId = _tenantId,
+                    AlertRuleId = rule.Id,
                     StartedAt = DateTime.UtcNow.AddMinutes(-startedMinutesAgo),
                     EndedAt = ended ? DateTime.UtcNow.AddMinutes(-1) : null,
                 };
@@ -390,7 +407,10 @@ public class AlertAcknowledgeEndpointTests
                 if (mutedBy is { } subject)
                     db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
                     {
-                        Id = Guid.NewGuid(), TenantId = _tenantId, AlertExcursionId = excursion.Id, SubjectId = subject,
+                        Id = Guid.NewGuid(),
+                        TenantId = _tenantId,
+                        AlertExcursionId = excursion.Id,
+                        SubjectId = subject,
                     });
             }
             Add("Muted by the caller", 30, mutedBy: _subjectId);
@@ -416,13 +436,22 @@ public class AlertAcknowledgeEndpointTests
             var rule = new AlertRuleEntity { Id = Guid.NewGuid(), TenantId = _tenantId, Name = "Low" };
             var excursion = new AlertExcursionEntity
             {
-                Id = Guid.NewGuid(), TenantId = _tenantId, AlertRuleId = rule.Id, StartedAt = seen.AddMinutes(-5),
-                AcknowledgedAt = seen, AcknowledgedBy = "Alex",
+                Id = Guid.NewGuid(),
+                TenantId = _tenantId,
+                AlertRuleId = rule.Id,
+                StartedAt = seen.AddMinutes(-5),
+                AcknowledgedAt = seen,
+                AcknowledgedBy = "Alex",
             };
             AlertExcursionReceiptEntity Receipt(AlertActorKind kind, Guid actor, string? label, int minute) => new()
             {
-                Id = Guid.NewGuid(), TenantId = _tenantId, AlertExcursionId = excursion.Id,
-                ActorKind = kind, ActorId = actor, ActorLabel = label, SeenAt = seen.AddMinutes(minute),
+                Id = Guid.NewGuid(),
+                TenantId = _tenantId,
+                AlertExcursionId = excursion.Id,
+                ActorKind = kind,
+                ActorId = actor,
+                ActorLabel = label,
+                SeenAt = seen.AddMinutes(minute),
             };
             db.Subjects.Add(new SubjectEntity { Id = member, Name = "Alex", IsActive = true });
             db.AlertRules.Add(rule);

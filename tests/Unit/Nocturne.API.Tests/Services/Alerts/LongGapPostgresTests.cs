@@ -71,7 +71,10 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         {
             var reading = new SensorGlucose
             {
-                Id = Guid.CreateVersion7(), Timestamp = Now.AddMinutes(-late), CreatedAt = Now, Mgdl = mgdl,
+                Id = Guid.CreateVersion7(),
+                Timestamp = Now.AddMinutes(-late),
+                CreatedAt = Now,
+                Mgdl = mgdl,
             };
             Readings.Add(reading);
             return reading;
@@ -389,6 +392,11 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         var patient = await SeedAsync();
         await patient.ReadAsync(0);
         (await AnswerLateAsync(patient, 1, patient.Now, forEveryone: false)).Should().BeTrue();
+        await using (var db = patient.Context())
+        {
+            // The save stamps the wall clock's time.
+            await db.AlertExcursionMutes.ExecuteUpdateAsync(u => u.SetProperty(m => m.CreatedAt, patient.Now));
+        }
         await patient.ReadAsync(5);
         await patient.ReadAsync(305);
         patient.Sent.Should().ContainSingle();
@@ -442,12 +450,19 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         {
             db.AlertRules.Add(new AlertRuleEntity
             {
-                Id = other, TenantId = patient.Id, Name = "Other", ConditionType = AlertConditionType.Threshold,
-                ConditionParams = "{}", IsEnabled = true,
+                Id = other,
+                TenantId = patient.Id,
+                Name = "Other",
+                ConditionType = AlertConditionType.Threshold,
+                ConditionParams = "{}",
+                IsEnabled = true,
             });
             db.AlertExcursions.Add(new AlertExcursionEntity
             {
-                Id = other, TenantId = patient.Id, AlertRuleId = other, StartedAt = T0.AddMinutes(10),
+                Id = other,
+                TenantId = patient.Id,
+                AlertRuleId = other,
+                StartedAt = T0.AddMinutes(10),
             });
             await db.SaveChangesAsync();
         }
@@ -600,7 +615,9 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         }
         var warning = new Patient
         {
-            Id = patient.Id, Context = patient.Context, Rule = patient.Rule with { Severity = AlertRuleSeverity.Warning },
+            Id = patient.Id,
+            Context = patient.Context,
+            Rule = patient.Rule with { Severity = AlertRuleSeverity.Warning },
         };
         warning.Readings.AddRange(patient.Readings);
         warning.Dnd.Add(DndScope.All);
@@ -753,8 +770,11 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         var member = new SubjectEntity { Id = Guid.CreateVersion7(), Name = "Member", Username = $"m-{Guid.NewGuid():N}" };
         var mute = new AlertExcursionMuteEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = patient.Id, SubjectId = member.Id,
-            AlertExcursionId = (await db.AlertExcursions.SingleAsync()).Id, CreatedAt = patient.Now,
+            Id = Guid.CreateVersion7(),
+            TenantId = patient.Id,
+            SubjectId = member.Id,
+            AlertExcursionId = (await db.AlertExcursions.SingleAsync()).Id,
+            CreatedAt = patient.Now,
         };
         db.Subjects.Add(member);
         db.AlertExcursionMutes.Add(mute);
