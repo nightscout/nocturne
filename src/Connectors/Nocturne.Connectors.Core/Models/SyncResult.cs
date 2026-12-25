@@ -12,6 +12,9 @@ public class SyncResult
     /// <summary>Why the run did not run or failed, which the web app words; null for a run that succeeded.</summary>
     public ConnectorSyncReason? Reason { get; set; }
 
+    /// <summary>The shutdown of the source that can be behind the failure, if any.</summary>
+    public ConnectorSourceEnd? SourceEnd { get; set; }
+
     /// <summary>
     /// The read that failed and gave the run its <see cref="Reason"/>, or null when the reason is not about a
     /// read or the failure named no type of data.

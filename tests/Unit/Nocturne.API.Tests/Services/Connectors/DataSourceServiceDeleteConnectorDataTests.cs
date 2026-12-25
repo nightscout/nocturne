@@ -690,7 +690,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
             NullLogger<Nocturne.Connectors.Nightscout.Services.NightscoutConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             new ConnectorRegistration<NightscoutConnectorConfiguration>(config, "Nightscout"),
-            new Nocturne.Connectors.Nightscout.Services.NightscoutLookups(),
+            new Nocturne.Connectors.Core.Services.RecordLookups(),
             SettableTenantAccessor.Resolved(),
             TimeProvider.System,
             publisher.Object);

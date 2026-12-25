@@ -55,6 +55,7 @@
   import { accessEndDate } from "#lib/components/members/access-end.js";
   import ConnectorSelectionGrid from "#lib/components/connectors/ConnectorSelectionGrid.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
+  import MyLifeEndingNotice from "#lib/components/connectors/MyLifeEndingNotice.svelte";
   import ConnectorDangerZone from "#lib/components/connectors/ConnectorDangerZone.svelte";
   import HistoryReach from "#lib/components/connectors/HistoryReach.svelte";
   import { resolve } from "$app/paths";
@@ -86,6 +87,8 @@
      * users.
      */
     showEnvVarHints?: boolean;
+    /** See the `historyCardId` of the mylife notice. */
+    historyCardId?: string | null;
     /** See the config form's `saveLabel`. */
     saveLabel?: string;
     /** `setup` is the form inside a setup or migration step. See the config form's `variant`. */
@@ -104,6 +107,7 @@
     showCapabilities = false,
     primaryAction = connectorId ? "save-only" : "save-and-finish",
     showEnvVarHints = true,
+    historyCardId,
     saveLabel,
     variant = "settings",
     extras,
@@ -208,6 +212,7 @@
 
   // CareLink uses a browser-based sign-in (manual-paste OAuth) instead of a stored password.
   const isCareLink = $derived(connectorInfo?.id?.toLowerCase() === "carelink");
+  const isMyLife = $derived(connectorInfo?.id?.toLowerCase() === "mylife");
 
   function onCareLinkConnected(info: {
     server: "EU" | "US";
@@ -453,6 +458,10 @@
           </Badge>
         {/if}
       </div>
+
+      {#if isMyLife}
+        <MyLifeEndingNotice {historyCardId} />
+      {/if}
 
       <MessageBanner message={message.current} />
 

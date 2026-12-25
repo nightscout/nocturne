@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConnectorRead, ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorRead, ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { knownSyncReasonText, syncReasonText } from "./connector-sync-reason.svelte";
 
 const generic = "The last sync failed. Try again, or check the connector settings.";
@@ -17,13 +17,22 @@ describe("connector sync reasons", () => {
     [null, ""],
     [undefined, ""],
   ])("names the failed read %j after the sentence", (failedRead, suffix) => {
-    expect(syncReasonText(ConnectorSyncReason.FetchFailed, failedRead as never)).toBe(
+    expect(syncReasonText(ConnectorSyncReason.FetchFailed, null, failedRead as never)).toBe(
       `${syncReasonText(ConnectorSyncReason.FetchFailed)}${suffix}`
     );
   });
 
+  it("names the failed read before it says that the source ends", () => {
+    expect(
+      syncReasonText(ConnectorSyncReason.SourceUnavailable, ConnectorSourceEnd.MyLifeCloud, {
+        read: ConnectorRead.Glucose,
+        status: 503,
+      })
+    ).toMatch(/next sync\. \(Glucose, 503\) mylife Cloud ends/);
+  });
+
   it.each(Object.values(ConnectorRead))("has a name of its own for a read of %s", (read) => {
-    expect(syncReasonText(ConnectorSyncReason.FetchFailed, { read })).not.toMatch(
+    expect(syncReasonText(ConnectorSyncReason.FetchFailed, null, { read })).not.toMatch(
       /Legacy|\([A-Z][a-z]+[A-Z]/
     );
   });
@@ -100,6 +109,26 @@ describe("connector sync reasons", () => {
   it("tells a person to start later only for a sync that was cut short", () => {
     expect(syncReasonText(ConnectorSyncReason.SyncCutShort)).toContain("Try a later start date");
     expect(syncReasonText(ConnectorSyncReason.ReimportCutShort)).not.toContain("start date");
+  });
+
+  it("adds the end of the source to the reason, and not in place of it", () => {
+    const refused = syncReasonText(ConnectorSyncReason.SignInCredentialsRefused);
+    const text = syncReasonText(
+      ConnectorSyncReason.SignInCredentialsRefused,
+      ConnectorSourceEnd.MyLifeCloud
+    );
+
+    expect(text).toContain(refused);
+    expect(text).toContain("mylife Cloud ends");
+    expect(text).toContain("already in Nocturne stays");
+    expect(text).toContain("use the Glooko connector");
+    expect(text).toContain("about 2 hours late");
+  });
+
+  it.each([null, undefined, "NotAnEnd" as ConnectorSourceEnd])("adds nothing for %j", (end) => {
+    expect(syncReasonText(ConnectorSyncReason.FetchFailed, end)).toBe(
+      syncReasonText(ConnectorSyncReason.FetchFailed)
+    );
   });
 
   it("does not echo text the server did not tag as a reason", () => {

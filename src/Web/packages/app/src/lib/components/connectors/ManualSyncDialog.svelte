@@ -180,7 +180,7 @@
                       {#if !result.success}
                         <p class="text-xs text-muted-foreground">
                           {manualSyncRefusals[connectorId] ??
-                            syncReasonText(result.reason, result.failedRead)}
+                            syncReasonText(result.reason, result.sourceEnd, result.failedRead)}
                         </p>
                       {/if}
                       <SyncedTotal

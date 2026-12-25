@@ -7,6 +7,7 @@ import {
   ConnectionKind,
   ConnectionStatus,
   ConnectorRead,
+  ConnectorSourceEnd,
   ConnectorSyncReason,
   ConnectorTimeZoneSource,
   type Connection,
@@ -239,6 +240,22 @@ describe("ConnectionDetailDialog", () => {
     );
 
     await expect.element(page.getByText("(Treatments, 503)")).toBeVisible();
+  });
+
+  it("says that the source ended beside why the sync failed", async () => {
+    await renderDialog(
+      {
+        ...dexcom,
+        status: ConnectionStatus.Error,
+        errorReason: ConnectorSyncReason.SourceUnreachable,
+        sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+      },
+      SETTINGS
+    );
+
+    await expect
+      .element(page.getByText(/The service did not answer.*mylife Cloud ends/))
+      .toBeVisible();
   });
 
   it("says a stopped connector syncs but brings no readings", async () => {

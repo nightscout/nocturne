@@ -138,7 +138,11 @@
 
         {#if status === ConnectionStatus.Error}
           <p class="text-sm text-destructive">
-            {syncReasonText(selectedConnector.stateReason, selectedConnector.stateRead)}
+            {syncReasonText(
+              selectedConnector.stateReason,
+              selectedConnector.sourceEnd,
+              selectedConnector.stateRead
+            )}
           </p>
         {:else if status === ConnectionStatus.Quiet}
           <p class="text-sm text-muted-foreground">

@@ -1,4 +1,9 @@
-import { ConnectorRead, ConnectorSyncReason, type ConnectorFailedRead } from "#lib/api/index.js";
+import {
+  ConnectorRead,
+  ConnectorSourceEnd,
+  ConnectorSyncReason,
+  type ConnectorFailedRead,
+} from "#lib/api/index.js";
 import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
 import { ownMessage } from "#lib/utils/own-message.js";
 
@@ -86,6 +91,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want.",
   [ConnectorSyncReason.MyLifePatientUnknown]:
     "Nocturne does not know whose data to use from this mylife account, so it stored no data. In the connector settings, set Patient ID to the email address or the mylife patient ID of the person whose data you want.",
+  [ConnectorSyncReason.RemoteDeletesHeld]:
+    "More than 100 of your entries are not on the other Nocturne now. Nocturne did not delete them here. Make sure that the address in the connector settings is correct.",
   [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
   [ConnectorSyncReason.GoogleHealthNoClient]:
     "Google Health is not enabled on this Nocturne server.",
@@ -148,25 +155,32 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays.",
 };
 
+const sourceEndMessages: Record<ConnectorSourceEnd, string> = {
+  [ConnectorSourceEnd.MyLifeCloud]:
+    "mylife Cloud ends, so mylife syncs can fail permanently. The data that is already in Nocturne stays. To get new data from CamAPS FX, use the Glooko connector. That data arrives about 2 hours late, so alerts on it are late too. The page of the mylife connector tells you more.",
+};
+
 /**
  * The sentence for a reason the server stored, or the generic failed line for none or an unknown
- * one. The read that failed follows it, with the status number of the answer: "(Profiles, 400)".
+ * one. The read that failed follows it, with the status number of the answer: "(Profiles, 400)". A
+ * `sourceEnd` that the server serves beside the reason adds its own sentences.
  */
 export function syncReasonText(
   reason: ConnectorSyncReason | string | null | undefined,
+  sourceEnd?: ConnectorSourceEnd | null,
   failedRead?: ConnectorFailedRead | null
 ): string {
-  const sentence = knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed];
-  if (!failedRead?.read) return sentence;
-
-  const read = readLabel(failedRead.read);
-  return failedRead.status == null
-    ? `${sentence} (${read})`
-    : `${sentence} (${read}, ${failedRead.status})`;
+  const text = [
+    knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed],
+    failedRead?.read ? `(${failedReadText(failedRead.read, failedRead.status)})` : undefined,
+    ownMessage(sourceEndMessages, sourceEnd),
+  ];
+  return text.filter(Boolean).join(" ");
 }
 
-function readLabel(read: ConnectorRead): string {
-  return read === ConnectorRead.Treatments ? "Treatments" : dataTypeLabel(read);
+function failedReadText(read: ConnectorRead, status: number | null | undefined): string {
+  const label = read === ConnectorRead.Treatments ? "Treatments" : dataTypeLabel(read);
+  return status == null ? label : `${label}, ${status}`;
 }
 
 export function knownSyncReasonText(

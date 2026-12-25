@@ -1,7 +1,8 @@
-import { ConnectorRead, ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorRead, ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
+import { page as pageState } from "$app/state";
 import { SyncPhase, type SyncResult } from "@nocturne/api-client";
 import type { SyncProgressEvent } from "#lib/websocket/types.js";
 
@@ -79,6 +80,20 @@ describe("ManualSyncDialog", () => {
     });
 
     await expect.element(page.getByText("(Profiles, 400)")).toBeVisible();
+  });
+
+  it("says that the source ended beside why the sync failed", async () => {
+    await renderDialog({
+      dexcom: {
+        success: false,
+        reason: ConnectorSyncReason.SourceUnreachable,
+        sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+      },
+    });
+
+    await expect
+      .element(page.getByText(/The service did not answer.*mylife Cloud ends/))
+      .toBeVisible();
   });
 
   it("reports a partial outcome with the failed connector's message", async () => {
@@ -176,6 +191,7 @@ describe("ManualSyncDialog", () => {
 
   // A refused record was answered but not stored; without the count the sync reads as clean.
   it("says how many records could not be stored and where they are kept", async () => {
+    pageState.data = { user: { name: "Anna" }, effectivePermissions: ["tenant.settings"] };
     await renderDialog({
       dexcom: {
         success: true,

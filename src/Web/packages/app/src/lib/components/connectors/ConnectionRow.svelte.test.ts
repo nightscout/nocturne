@@ -6,6 +6,7 @@ import {
   ConnectionKind,
   ConnectionStatus,
   ConnectorRead,
+  ConnectorSourceEnd,
   ConnectorSyncReason,
   type Connection,
 } from "@nocturne/api-client";
@@ -63,6 +64,23 @@ describe("ConnectionRow", () => {
       .element(
         page.getByText(`Nocturne could not fetch data from the service. ${ending}`, { exact: true })
       )
+      .toBeVisible();
+  });
+
+  it("says that the source ended beside why the sync failed", async () => {
+    await render(ConnectionRow, {
+      connection: {
+        ...connection,
+        status: ConnectionStatus.Error,
+        errorReason: ConnectorSyncReason.SourceUnreachable,
+        sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+      },
+      windowDays: 30,
+      onclick: () => {},
+    });
+
+    await expect
+      .element(page.getByText(/The service did not answer.*mylife Cloud ends/))
       .toBeVisible();
   });
 });

@@ -1203,14 +1203,24 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         RecordTypeSyncError(result, ReadOf(dataType), ex);
 
     /// <inheritdoc cref="RecordTypeSyncError(SyncResult, SyncDataType, Exception)"/>
-    protected void RecordTypeSyncError(SyncResult result, ConnectorRead dataType, Exception ex)
+    protected void RecordTypeSyncError(SyncResult result, ConnectorRead dataType, Exception ex) =>
+        RecordStepSyncError(result, dataType.ToString(), ex, dataType);
+
+    /// <summary>
+    ///     <see cref="RecordTypeSyncError(SyncResult, SyncDataType, Exception)"/> for a step that is not the read of
+    ///     one type, so the run names no read for it.
+    /// </summary>
+    protected void RecordStepSyncError(SyncResult result, string step, Exception ex) =>
+        RecordStepSyncError(result, step, ex, read: null);
+
+    private void RecordStepSyncError(SyncResult result, string step, Exception ex, ConnectorRead? read)
     {
         result.Success = false;
-        if (TrackIfRefused(ex, $"The {dataType} sync"))
+        if (TrackIfRefused(ex, $"The {step} sync"))
             return;
 
-        RecordError(result, ex, $"Failed to sync {dataType}: {ex.Message}", dataType);
-        _logger.LogError(ex, "Failed to sync {DataType} for {Connector}", dataType, ConnectorSource);
+        RecordError(result, ex, $"Failed to sync {step}: {ex.Message}", read);
+        _logger.LogError(ex, "Failed to sync {DataType} for {Connector}", step, ConnectorSource);
     }
 
     /// <summary>

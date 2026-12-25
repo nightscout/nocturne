@@ -57,6 +57,9 @@ public class ConnectorStatusDto
     /// </summary>
     public ConnectorSyncReason? StateReason { get; set; }
 
+    /// <summary>The shutdown of the source that can be behind the failed sync, if any.</summary>
+    public ConnectorSourceEnd? SourceEnd { get; set; }
+
     /// <summary>
     /// The read that <see cref="StateReason"/> is about, when it is about one.
     /// </summary>

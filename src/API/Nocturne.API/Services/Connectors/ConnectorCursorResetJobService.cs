@@ -280,9 +280,6 @@ public record ConnectorResetConnectorProgress
     /// <summary>Why the connector failed, once it has completed and did.</summary>
     public ConnectorSyncReason? Reason { get; init; }
 
-    /// <summary>The read that <see cref="Reason"/> is about, when it is about one.</summary>
-    public ConnectorFailedRead? FailedRead { get; init; }
-
     /// <summary>The full sync result, once the connector has completed.</summary>
     public SyncResult? Result { get; init; }
 }
