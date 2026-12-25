@@ -46,9 +46,9 @@ public sealed class ScheduleConvention
     /// Nightscout 15.0.9 (<c>lib/profilefunctions.js</c> <c>getValueByTime</c>) applies a
     /// <c>CircadianPercentageProfile</c> switch's percentage but reads its schedule unshifted, applies
     /// both to an AAPS 3.x switch carrying <c>profileJson</c> and a numeric percentage
-    /// (<c>aapsSwitchAdjustment</c>), and neither to any other switch. A switch that was never a
-    /// Nightscout treatment, so has no legacy id (recorded in Nocturne, uploaded through v4 or copied from
-    /// another instance), has no Nightscout counterpart and applies both.
+    /// (<c>aapsSwitchAdjustment</c>), and neither to any other switch. A switch that is no
+    /// Nightscout treatment here, so has no legacy id (recorded in Nocturne, uploaded through v4 or copied
+    /// from another instance), applies both.
     /// </remarks>
     public CircadianAdjustment? AdjustmentOf(ProfileActivation activation)
     {
