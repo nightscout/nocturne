@@ -107,7 +107,7 @@ public class OAuthController : ControllerBase
     [HttpGet("authorize")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status302Found)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> Authorize(
         [FromQuery] string client_id,
         [FromQuery] string redirect_uri,
@@ -247,7 +247,7 @@ public class OAuthController : ControllerBase
     [HttpPost("authorize")]
     [RequireInteractiveSession]
     [ProducesResponseType(StatusCodes.Status302Found)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> ApproveConsent([FromForm] ConsentApprovalRequest request)
     {
         if (!TryGetSubject(out var subjectId, out var subjectError))
@@ -520,20 +520,12 @@ public class OAuthController : ControllerBase
     /// <returns>A <see cref="DeviceCodeInfo"/> with the associated client and requested scopes, or <c>404</c> / <c>400</c> if invalid or expired.</returns>
     [HttpGet("device-info")]
     [ProducesResponseType(typeof(DeviceCodeInfo), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<DeviceCodeInfo>> GetDeviceInfo(
         [FromQuery] string user_code
     )
     {
-        if (string.IsNullOrEmpty(user_code))
-        {
-            return BadRequest(new OAuthError
-            {
-                Error = OAuthErrorCode.InvalidRequest,
-                ErrorDescription = "Missing required parameter: user_code.",
-            });
-        }
-
         var info = await _deviceCodeService.GetByUserCodeAsync(user_code);
         if (info == null)
         {
@@ -568,7 +560,7 @@ public class OAuthController : ControllerBase
     [EnableRateLimiting("oauth-device-approve")]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> DeviceApprove(
         [FromForm] DeviceApprovalRequest request
     )
@@ -625,6 +617,7 @@ public class OAuthController : ControllerBase
     [AllowAnonymous]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> Revoke(
         [FromForm] string token,
         [FromForm] string? token_type_hint = null
@@ -643,6 +636,7 @@ public class OAuthController : ControllerBase
     [HttpGet("client-info")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(OAuthClientInfoResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<OAuthClientInfoResponse>> GetClientInfo(
         [FromQuery] string client_id,
         [FromQuery] string? scope = null
@@ -816,6 +810,7 @@ public class OAuthController : ControllerBase
     [HttpDelete("grants/{grantId}")]
     [RequireInteractiveSession]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteGrant(Guid grantId)
     {
@@ -924,6 +919,7 @@ public class OAuthController : ControllerBase
     [EnableRateLimiting("oauth-token")]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(typeof(TokenIntrospectionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<TokenIntrospectionResponse>> Introspect(
         [FromForm] string token,
@@ -932,11 +928,6 @@ public class OAuthController : ControllerBase
         if (!TryGetSubject(out var callerSubjectId, out var subjectError))
         {
             return subjectError;
-        }
-
-        if (string.IsNullOrEmpty(token))
-        {
-            return Ok(new TokenIntrospectionResponse { Active = false });
         }
 
         // Deliberately looser than TokenFormat.IsJwt: introspection reports on whatever it is
@@ -1012,15 +1003,6 @@ public class OAuthController : ControllerBase
         [FromServices] RedirectUriValidator redirectUriValidator,
         CancellationToken ct)
     {
-        if (request is null)
-        {
-            return BadRequest(new OAuthError
-            {
-                Error = OAuthErrorCode.InvalidClientMetadata,
-                ErrorDescription = "Request body is required.",
-            });
-        }
-
         if (request.SoftwareId == ScalarAuthProvider.ScalarSoftwareId)
         {
             return BadRequest(new OAuthError
