@@ -25,7 +25,14 @@ internal sealed record ServedRows(
     IReadOnlyCollection<StoredTreatmentRow> Written, IReadOnlyCollection<StoredTreatmentRow> Around, IReadOnlyList<Treatment> Treatments);
 
 /// <summary>A treatment as reads serve it after a write, and whether a client that held what reads served before holds none under its id.</summary>
-internal sealed record ServedChange(Treatment Served, bool Created);
+internal sealed record ServedChange(Treatment Served, bool Created)
+{
+    /// <summary>
+    /// Whether only the time it was last modified changed, by a move of its records or its note to another group: clients
+    /// hold that time, and upstream is not told.
+    /// </summary>
+    public bool OnlyStamped { get; init; }
+}
 
 /// <summary>What clients are to be told of a write, each treatment once.</summary>
 internal sealed record ToldChanges(IReadOnlyList<ServedChange> Changes)

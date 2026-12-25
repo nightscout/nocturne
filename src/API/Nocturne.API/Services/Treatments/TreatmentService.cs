@@ -888,7 +888,7 @@ internal class TreatmentService : ITreatmentService
     /// </summary>
     private async Task SendMealsLeftUpstreamAsync(ServedReshape reshaped, LinkedCopies? copies, IReadOnlySet<string?> written)
     {
-        foreach (var left in reshaped.Changes.Where(change => !change.Created && !written.Contains(change.Served.Id)))
+        foreach (var left in reshaped.Changes.Where(change => change is { Created: false, OnlyStamped: false } && !written.Contains(change.Served.Id)))
             await SendUpdatedUpstreamAsync(
                 left.Served, copies, [], CancellationToken.None, byRow: V4TreatmentChanges.IsOfAConnector(left.Served.DataSource));
     }

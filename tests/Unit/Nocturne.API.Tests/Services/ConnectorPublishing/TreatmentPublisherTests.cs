@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
@@ -71,7 +72,7 @@ public class TreatmentPublisherTests
         _publisher = CreatePublisher(new AuditContext());
     }
 
-    private TreatmentPublisher CreatePublisher(IAuditContext auditContext)
+    private TreatmentPublisher CreatePublisher(IAuditContext auditContext, TreatmentTelling? telling = null)
     {
         return new TreatmentPublisher(
             _mockTreatmentService.Object,
@@ -91,7 +92,26 @@ public class TreatmentPublisherTests
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<TreatmentPublisher>.Instance);
+            NullLogger<TreatmentPublisher>.Instance,
+            telling);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task PublishTreatmentsAsync_StoresThemAsASync(WriteOrigin origin)
+    {
+        var telling = new TreatmentTelling();
+        var ofASync = false;
+        _mockTreatmentService
+            .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), origin, It.IsAny<CancellationToken>()))
+            .Callback(() => ofASync = telling.IsOfASync)
+            .ReturnsAsync(new BulkWrite<Treatment>([], 0));
+
+        await CreatePublisher(new AuditContext(), telling).PublishTreatmentsAsync([new Treatment { Id = "a" }], "nightscout-connector", origin);
+
+        ofASync.Should().BeTrue();
+        telling.IsOfASync.Should().BeFalse();
     }
 
     [Fact]
@@ -536,8 +556,12 @@ public class TreatmentPublisherTests
             .ReturnsAsync((Func<long, double?>)(mills => mills < step.ToMills() ? 1.0 : 0.6));
         TempBasal At(double hours, double rate) => new()
         {
-            Id = Guid.NewGuid(), StartTimestamp = step.AddHours(hours), Rate = rate, ScheduledRate = rate,
-            Origin = TempBasalOrigin.Scheduled, DataSource = "glooko-connector",
+            Id = Guid.NewGuid(),
+            StartTimestamp = step.AddHours(hours),
+            Rate = rate,
+            ScheduledRate = rate,
+            Origin = TempBasalOrigin.Scheduled,
+            DataSource = "glooko-connector",
         };
         var records = new List<TempBasal> { At(-1, 1.0), At(0, 0.6), At(1, 1.0) };
 
@@ -774,8 +798,11 @@ public class TreatmentPublisherTests
         var publisher = CreatePublisher(auditContext);
         var shortened = new Treatment
         {
-            Id = "ov-1", EventType = "Temporary Override", Duration = 30,
-            Created_at = "2026-03-01T12:00:00.000Z", DataSource = "nightscout-connector",
+            Id = "ov-1",
+            EventType = "Temporary Override",
+            Duration = 30,
+            Created_at = "2026-03-01T12:00:00.000Z",
+            DataSource = "nightscout-connector",
         };
         _mockTreatmentService
             .Setup(d => d.SelectForRepublishAsync(
