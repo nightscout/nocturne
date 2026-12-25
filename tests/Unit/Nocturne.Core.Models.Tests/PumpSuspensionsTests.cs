@@ -245,6 +245,52 @@ public class PumpSuspensionsTests
         PumpSuspensions.None.Until(long.MaxValue).Should().BeEmpty();
     }
 
+    private static StateSpan Expired(double fromHours, double toHours)
+    {
+        var span = Span(fromHours, toHours);
+        span.MarkExpired();
+        return span;
+    }
+
+    [Fact]
+    public void ASuspensionThatExpired_EndsAtTheFirstDeliveryAfterItsStart_AsAnOpenOneDoes()
+    {
+        Resumed(Expired(0, 24), [Temp(12, 1.0)], [BolusAt(10)]).Should().Equal((0, 10));
+        Resumed(Expired(0, 24), [Temp(12, 1.0)], []).Should().Equal((0, 12));
+        Resumed(Expired(0, 24), [], []).Should().Equal((0, 24));
+        Resumed(Expired(0, 24), [], [BolusAt(25)]).Should().Equal((0, 24));
+    }
+
+    /// <summary>A person or a later status moved the end since, so it is not the one the suspension expired at.</summary>
+    [Fact]
+    public void ASuspensionWhoseExpiredEndMoved_KeepsTheEndItHas()
+    {
+        var span = Expired(0, 24);
+        span.EndTimestamp = Start.AddHours(12);
+
+        Resumed(span, [], [BolusAt(10)]).Should().Equal((0, 12));
+        PumpSuspensions.Of([span]).ResumeWindows.Should().BeEmpty();
+    }
+
+    /// <summary>Statuses said suspended for all 30 hours. An open one is read for no longer than a day.</summary>
+    [Fact]
+    public void ASuspensionConfirmedForLongerThanADay_ReadsDeliveriesOnlyWhereAnOpenOneDoes()
+    {
+        PumpSuspensions.Of([Expired(0, 30), Expired(40, 45)]).ResumeWindows
+            .Should().Equal((T0, T0 + 24 * Hour), (T0 + 40 * Hour, T0 + 45 * Hour));
+        Resumed(Expired(0, 30), [], [BolusAt(26)], untilHours: 40).Should().Equal((0, 30));
+    }
+
+    [Fact]
+    public void EndOf_ASuspensionThatExpired_IsTheEndTheBasalReadersGiveIt()
+    {
+        var span = Expired(0, 24);
+
+        PumpSuspensions.Of([span]).ResumedBy([], [BolusAt(10)]).EndOf(span, T0 + 30 * Hour).Should().Be(T0 + 10 * Hour);
+        PumpSuspensions.Of([span]).ResumedBy([], []).EndOf(span, T0 + 30 * Hour).Should().Be(T0 + 24 * Hour);
+        PumpSuspensions.None.EndOf(span, T0 + 30 * Hour).Should().Be(T0 + 24 * Hour);
+    }
+
     [Fact]
     public void RecordedChanges_HoldWhatThePumpReported_AndNotAnInferredEnd()
     {
