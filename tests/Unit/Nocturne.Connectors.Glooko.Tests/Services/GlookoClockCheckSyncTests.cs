@@ -74,10 +74,10 @@ public class GlookoClockCheckSyncTests
         var account = Account(ssv2: false, v3: true, new Dictionary<string, string>
         {
             [Graph] = """{"series":{}}""",
-            [Histories] = $$"""
-                {"histories":[{"type":"meals",{{entry}},"item":{"guid":"m1","timestamp":"2026-07-20T12:00:00.000Z",{{meal}},
+            [Histories] = $$$"""
+                {"histories":[{"type":"meals",{{{entry}}},"item":{"guid":"m1","timestamp":"2026-07-20T12:00:00.000Z",{{{meal}}},
                  "carbs":60,"foods":[{"guid":"f1","name":"Rice","carbs":60}]}},
-                 {"type":"exercises",{{entry}},"item":{"timestamp":"2026-07-20T12:00:00.000Z"}}]}
+                 {"type":"exercises",{{{entry}}},"item":{"timestamp":"2026-07-20T12:00:00.000Z"}}]}
                 """,
             ["/api/v2/foods"] = Food,
         });
