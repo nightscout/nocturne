@@ -520,7 +520,7 @@ public class OAuthController : ControllerBase
     /// <returns>A <see cref="DeviceCodeInfo"/> with the associated client and requested scopes, or <c>404</c> / <c>400</c> if invalid or expired.</returns>
     [HttpGet("device-info")]
     [ProducesResponseType(typeof(DeviceCodeInfo), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<DeviceCodeInfo>> GetDeviceInfo(
         [FromQuery] string user_code
     )
@@ -643,6 +643,7 @@ public class OAuthController : ControllerBase
     [HttpGet("client-info")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(OAuthClientInfoResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<OAuthClientInfoResponse>> GetClientInfo(
         [FromQuery] string client_id,
         [FromQuery] string? scope = null
@@ -816,7 +817,7 @@ public class OAuthController : ControllerBase
     [HttpDelete("grants/{grantId}")]
     [RequireInteractiveSession]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteGrant(Guid grantId)
     {
         if (!TryGetSubject(out var subjectId, out var subjectError))
@@ -845,7 +846,7 @@ public class OAuthController : ControllerBase
     [Consumes("application/json")]
     [ProducesResponseType(typeof(OAuthGrantDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<OAuthGrantDto>> UpdateGrant(
         Guid grantId,
         [FromBody] UpdateGrantRequest request

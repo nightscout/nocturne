@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { isHttpError, isRedirect } from "@sveltejs/kit";
+import { isHttpError, isRedirect, isValidationError } from "@sveltejs/kit";
 import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 let request: Request;
@@ -40,7 +40,9 @@ const approval = {
 
 async function submit(): Promise<unknown> {
   try {
-    return await (consentForm as unknown as Handler)(approval, { client_id: (m) => m });
+    return await (consentForm as unknown as Handler)(approval, {
+      client_id: (message) => ({ message }),
+    });
   } catch (thrown) {
     return thrown;
   }
@@ -84,6 +86,27 @@ describe("the consent proxy", () => {
 
     expect(forwarded().get("X-Forwarded-Proto")).toBe("https");
     expect(forwarded().get("X-Forwarded-Host")).toBe("dev.nocturne.example");
+  });
+
+  it("answers a consent the API refuses with its own sentence, not the one the API wrote for the app", async () => {
+    request = new Request("https://dev.nocturne.example/oauth/consent", {
+      headers: { host: "dev.nocturne.example" },
+    });
+    answer = () =>
+      Response.json(
+        {
+          error: "invalid_request",
+          error_description: "Invalid redirect_uri for this client.",
+        },
+        { status: 400 }
+      );
+
+    const thrown = await submit();
+
+    expect(isValidationError(thrown)).toBe(true);
+    expect(thrown).toMatchObject({
+      issues: [{ message: "The authorization request is not valid." }],
+    });
   });
 
   it("answers a response it does not expect with a 502 that names the status", async () => {
