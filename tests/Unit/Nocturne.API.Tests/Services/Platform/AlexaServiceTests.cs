@@ -1022,6 +1022,7 @@ public class AlexaServiceTests
         { [[(100, null), (39, "Below")], [(60, null)]], true },
         { [[(100, null)], [(39, "Below")], [(60, null)]], true },
         { [[(100, null)], [], [(60, null)]], false },
+        { [[(100, null)], [], [(401, "Above")]], true },
         { [[(100, null)], [(104, null)], [(39, "Below")]], false },
     };
 

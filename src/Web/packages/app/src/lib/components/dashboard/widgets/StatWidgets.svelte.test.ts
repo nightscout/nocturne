@@ -37,7 +37,8 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
 }));
 
 import { afterHydration } from "#lib/utils/after-hydration.js";
-import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
+import { openDocument, silentPulse } from "#lib/test-utils/document-pulse.js";
+import { ARRIVAL_LIMIT_MS, type DocumentPulse } from "#lib/utils/served-with-document.js";
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import WidgetContainerHarness from "./WidgetContainerHarness.test.svelte";
 import TirChartWidget from "./TirChartWidget.svelte";
@@ -111,8 +112,12 @@ describe("stat widgets", () => {
   });
 
   describe("in a document that came with statistics", () => {
-    const show = async (served: unknown, servedAt = Date.now()) => {
-      pageState.data = { statistics: served, servedAt };
+    const show = async (
+      served: unknown,
+      servedAt = Date.now(),
+      pulse: DocumentPulse = silentPulse
+    ) => {
+      pageState.data = { statistics: served, servedAt, pulse };
       await render(WidgetContainerHarness, { props: { component: TddWidget, wide: true } });
     };
     const total = () => page.getByText("40.0", { exact: true });
@@ -156,6 +161,20 @@ describe("stat widgets", () => {
         await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS);
 
         expect(statistics.reads).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not read them while the server says that it still does", async () => {
+      await new Promise<void>((resolve) => afterHydration(resolve));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const { pulse, outlastLimit } = openDocument();
+        await show(new Promise(() => {}), Date.now(), pulse);
+        await outlastLimit();
+
+        expect(statistics.reads).toBe(0);
       } finally {
         vi.useRealTimers();
       }
