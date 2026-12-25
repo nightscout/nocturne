@@ -103,6 +103,7 @@ internal sealed class AlertDeliveryService(
                 i.RenotifyCause,
                 i.MetBy,
                 Silenced = i.AlertExcursion!.SilencedAt != null,
+                IsNotice = i.AlertExcursion!.UnevaluableConditionVersion != null,
             })
             .FirstOrDefaultAsync(ct);
         if (owedOnly && instance?.ResolvedAt is not null)
@@ -886,11 +887,11 @@ internal sealed class AlertDeliveryService(
         return instance is null || instance.ResolvedAt is not null || instance.Acknowledged || instance.Silenced
                || AlertSnooze.IsSnoozed(instance.SnoozedUntil, now)
             ? null
-            : new UnansweredAlert(instance.RenotifiedAt, Held: instance.SuppressionReason is not null);
+            : new UnansweredAlert(instance.RenotifiedAt, Held: instance.SuppressionReason is not null && !instance.IsNotice);
     }
 
     /// <param name="RenotifiedAt">When its latest re-notification started, or null before the first.</param>
-    /// <param name="Held">Do Not Disturb holds back its next send, which goes to every channel once it ends.</param>
+    /// <param name="Held">Do Not Disturb holds back its next send, which goes to every channel once it ends. Never so for a notice about a rule, which has one send and keeps the mark after it.</param>
     private sealed record UnansweredAlert(DateTime? RenotifiedAt, bool Held)
     {
         /// <summary>

@@ -314,6 +314,24 @@ public class AlertDeliveryServiceRetryTests
     }
 
     [Fact]
+    public async Task A_notice_sent_after_Do_Not_Disturb_silenced_it_falls_back_and_is_sent_again()
+    {
+        var sent = await SentAsync();
+        await EditAsync(i =>
+        {
+            i.SuppressionReason = "dnd:all";
+            i.AlertExcursion!.UnevaluableConditionVersion = "open_state:pump";
+        });
+
+        await Service().MarkFailedAsync(sent.Id, "The platform did not take it", ChatSendFailure.NotSent, CancellationToken.None);
+        VerifyOwnerTold(Times.Once());
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await Service().RetryAsync(sent.Id, Reading(47), CancellationToken.None);
+
+        _bot.Sent.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task An_info_alert_acknowledged_with_its_send_falls_back_and_is_sent_again()
     {
         var sent = await SentAsync(AlertRuleSeverity.Info);
