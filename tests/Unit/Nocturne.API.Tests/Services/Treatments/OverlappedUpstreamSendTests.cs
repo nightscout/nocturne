@@ -195,7 +195,8 @@ public sealed class OverlappedUpstreamSendTests
         {
             var other = Dose(9);
             (other.LegacyId, other.RecordId) = ("507f1f77bcf86cd799439012", OtherRow);
-            _store.Setup(s => s.ReadOwnRowsAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored ? Dose(2) : null);
+            _store.Setup(s => s.GetUploadAsync(Row.ToString(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(stored ? new StoredUpload(Dose(2), IsCopy: true) : null);
             Overwrite(other);
         };
 

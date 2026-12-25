@@ -91,6 +91,7 @@ internal static class LegacyTreatmentRepositoryMockExtensions
     {
         mock.Setup(p => p.GetServedGroupsAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<Guid, ServedGroup>());
+        mock.Setup(p => p.GetUploadsAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         return mock;
     }
 

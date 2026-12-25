@@ -180,7 +180,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         // A create with isValid: false is not a duplicate of the treatment its id names: it deletes it
         // (InvalidUploads in Services/V4).
-        var refused = existingTreatment?.OwnId() is { } storedId && treatment.IsValid != false
+        var refused = existingTreatment is { Id: { } storedId } && treatment.IsValid != false
             ? UnwrittenUpdateAnswer(
                 V3Collection.Treatments, sent, ToV3Document(existingTreatment, storedId), storedId,
                 replace: true, deduplication: true)
@@ -193,10 +193,11 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             existingTreatment = null;
         }
 
-        if (existingTreatment?.OwnId() is { } existingId && treatment.IsValid != false)
+        if (existingTreatment is { Id: { } existingId } && treatment.IsValid != false)
         {
-            // By the id the client named, which may be one of a meal's carbs alone
-            var target = string.IsNullOrEmpty(treatment.Id) ? existingId : treatment.Id;
+            // By the id the client named, which may be one of a meal's carbs alone. A treatment found by its time is named
+            // by its own row, as reads can serve it under the id of another source's copy.
+            var target = string.IsNullOrEmpty(treatment.Id) ? existingTreatment.RecordId?.ToString() ?? existingId : treatment.Id;
             Treatment? replaced;
             try
             {
@@ -211,8 +212,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (replaced is not null)
             {
                 // Of a meal's carbs, their own: the replace answers the meal, and a delete by its id takes the insulin too
-                var written = await _treatmentService.GetTreatmentToEditAsync(target, cancellationToken);
-                return V3Deduplicated(written?.OwnId() ?? replaced.OwnId() ?? existingId, replaced.SrvModified);
+                var written = await _treatmentService.GetUploadedTreatmentAsync(target, cancellationToken);
+                return V3Deduplicated(written?.Id ?? replaced.Id ?? existingId, written?.SrvModified ?? replaced.SrvModified);
             }
 
             treatment.Id = target;
@@ -231,7 +232,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             return TreatmentRefused(reason);
 
         if (existingTreatment != null)
-            return V3Deduplicated(existingTreatment.OwnId(), srvModified: null);
+            return V3Deduplicated(existingTreatment.Id, srvModified: null);
 
         var createdTreatment = created[0];
 
@@ -520,7 +521,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     private async Task<Treatment?> FindStoredAsync(Treatment treatment, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(treatment.Id))
-            return await _treatmentService.GetTreatmentToEditAsync(treatment.Id, ct);
+            return await _treatmentService.GetUploadedTreatmentAsync(treatment.Id, ct);
 
         // A time and an event type name no treatment to delete (V1 TreatmentsController.ReplaceSameEventAsync).
         if (treatment.IsValid == false || treatment.Mills <= 0)
@@ -528,7 +529,12 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         var typed = treatment.ShallowCopy();
         typed.EventType = UntypedTreatment.TypeOf(treatment);
-        return (await _treatmentService.GetTreatmentsByRangeAsync(treatment.Mills, treatment.Mills, ct))
+        var uploads = await _treatmentService.GetUploadsAtAsync(treatment.Mills, ct);
+        if (uploads.Count == 0)
+            return null;
+
+        var own = TreatmentFallbackKey.OfTheApp(typed, uploads).FirstOrDefault(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored));
+        return own ?? (await _treatmentService.GetTreatmentsByRangeAsync(treatment.Mills, treatment.Mills, ct))
             .Where(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
             .OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored))
             .FirstOrDefault();
