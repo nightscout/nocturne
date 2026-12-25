@@ -20,8 +20,9 @@ namespace Nocturne.API.Services.V4;
 /// <para>The suspension starts at the time of the status, not at the end. No status says what the pump did between, and one
 /// that says delivering can still arrive: to withhold basal the pump delivered puts insulin on board too low, the unsafe
 /// direction (<see cref="PumpSuspensions.Until"/>).</para>
-/// <para>It is a suspension like any other: while it is open, readers hold it for a day after its start, and it expires as
-/// the first did.</para>
+/// <para>While it is open, readers hold it for a day after its start, as any other. A record that ends it without saying
+/// when the pump resumed counts that day from the first of the statuses in a row
+/// (<see cref="PumpModeSpanClock.Transition.SuspendedSince"/>), as it would had they all arrived in order.</para>
 /// <para>A person's correction holds. An end a person set is no expiry's, and none opens when a person deleted, or edited
 /// and ended, a suspension that a record after the end opened, whether that record is before or after the status.</para>
 /// </remarks>

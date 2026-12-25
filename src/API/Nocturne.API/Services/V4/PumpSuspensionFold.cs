@@ -71,8 +71,13 @@ namespace Nocturne.API.Services.V4;
 /// high and its suspended time too low: the direction <see cref="PumpSuspensions.Until"/> calls the safe one. A
 /// delivery recorded during the suspension ends it for them, before and after it expired
 /// (<see cref="PumpSuspensions.ResumedBy"/>).</para>
+/// <para>A suspend event does not hide that a status's suspension before it expired: the next status that says ends that
+/// one a day after its start (<see cref="EndSilentBeforeTheNext"/>).</para>
 /// <para>A status that arrives after the suspension expired can still say more of it (<see cref="ExpiredSuspensions"/>):
-/// one that says delivering cuts it, and one that says suspended opens a new suspension, unless the end counts it.</para>
+/// one that says delivering cuts it, and one that says suspended opens a new suspension, unless the end counts it. The
+/// time before that status stays unsuspended, so suspended statuses that arrive one by one can leave less suspended time
+/// than they do in order: suspended at 0, delivering at 72, then suspended at 20, 40 and 60 hours gives 0 to 24 and a
+/// quarter of an hour from 40 and from 60.</para>
 /// </remarks>
 internal sealed class PumpSuspensionFold
 {
@@ -475,7 +480,8 @@ internal sealed class PumpSuspensionFold
     /// no sooner than that pair was sent, since a pump clock behind would date the end before any status said
     /// delivering. So the read stops at the first pair sent at or past the end found so far. For the same reason
     /// <paramref name="newest"/> decides only that a span ends, not where: its clock
-    /// can have gone back.
+    /// can have gone back. When the first of the run came long after the last suspended status, none of them says when the
+    /// pump resumed, so the end is no later than an expiry's, and counts as one.
     /// </remarks>
     /// <param name="newest">The pairs of the run of delivering statuses that ends at the newest one stored.</param>
     /// <param name="sentSince">Reads the pairs sent from a time on, oldest first.</param>
