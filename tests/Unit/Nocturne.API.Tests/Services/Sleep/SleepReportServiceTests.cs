@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Sleep;
 using Nocturne.Core.Contracts.Repositories;
@@ -40,8 +41,8 @@ public class SleepReportServiceTests
             _sessionRepo.Object,
             _glucoseRepo.Object,
             _patientRecord.Object,
-            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
-            _caller,
+            new CallerWeekStart(
+                new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System), _caller),
             TimeProvider.System,
             NullLogger<SleepReportService>.Instance);
     }
