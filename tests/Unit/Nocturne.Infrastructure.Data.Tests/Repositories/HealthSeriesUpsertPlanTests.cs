@@ -328,8 +328,8 @@ public class HealthSeriesUpsertPlanTests : IDisposable
     [Fact]
     public async Task ARevivedRowThatTheUploadClaims_IsRevivedBesideALiveRowWithTheKeyItGivesUp()
     {
-        var deleted = await StoreAsync(Writer.HeartRate, State.DeletedBySystem, originalId: Id, sync: Sync, source: DataSources.NightscoutConnector);
-        var live = await StoreAsync(Writer.HeartRate, State.Live, sync: Sync, source: DataSources.NightscoutConnector);
+        var deleted = await StoreAsync(Writer.HeartRate, State.DeletedBySystem, originalId: Id, sync: Sync, source: DataSources.NightscoutApiImport);
+        var live = await StoreAsync(Writer.HeartRate, State.Live, sync: Sync, source: DataSources.NightscoutApiImport);
 
         (await WriteAsync(Writer.HeartRate, new Sent(Id, Sync, 90))).Should().Equal(90);
 
