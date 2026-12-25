@@ -194,6 +194,7 @@ export interface ScheduledBasalPoint {
 /** All lookup functions for tooltip and inspection consumers */
 export interface SeriesFinders {
   findSeriesValue: <T extends { time: Date }>(series: T[], time: Date) => T | undefined;
+  /** The step in force at `time`: one that starts then is. None before the first. */
   findBasalValue: <T extends { timestamp?: number }>(series: T[], time: Date) => T | undefined;
   findNearbyBolus: (time: Date) => BolusMarkerData | undefined;
   findNearbyCarbs: (time: Date) => CarbMarkerData | undefined;
@@ -214,7 +215,10 @@ export interface SeriesFinders {
   findNearbySystemEvent: (time: Date) => SystemEventMarkerData | undefined;
   /** Check whether a given time falls inside the stale basal range */
   isStaleBasalTime: (time: Date) => boolean;
-  /** The last glucose reading before `time`: given a reading's own time, the one before it */
+  /**
+   * The last glucose reading before `time`: given a reading's own time, the one before it. None
+   * across a break in the line, so no change is taken over missing readings.
+   */
   findPreviousGlucose: (time: Date) => GlucosePoint | undefined;
 }
 
@@ -648,7 +652,7 @@ export function createChartDataView(
 
   // ---- Series finders ----
   const bisectDate = bisector((d: { time: Date }) => d.time).left;
-  const bisectTimestamp = bisector((d: { timestamp?: number }) => d.timestamp ?? 0).left;
+  const bisectTimestamp = bisector((d: { timestamp?: number }) => d.timestamp ?? 0).right;
 
   function findSeriesValue<T extends { time: Date }>(series: T[], time: Date): T | undefined {
     const i = bisectDate(series, time, 1);
@@ -663,10 +667,7 @@ export function createChartDataView(
     series: T[],
     time: Date
   ): T | undefined {
-    if (!series || series.length === 0) return undefined;
-    const timeMs = time.getTime();
-    const i = bisectTimestamp(series, timeMs, 1);
-    return series[i - 1];
+    return series[bisectTimestamp(series, time.getTime()) - 1];
   }
 
   /**
@@ -716,9 +717,10 @@ export function createChartDataView(
   ): T | T[] | undefined {
     const timeMs = time.getTime();
     const predicate = (span: T) => {
-      const spanStart = span.startTime.getTime();
-      const spanEnd = span.endTime?.getTime() ?? Date.now();
-      return timeMs >= spanStart && timeMs <= spanEnd;
+      const end = span.endTime?.getTime();
+      // The span that starts where this one ends is the one in force there.
+      const before = end === undefined ? timeMs <= Date.now() : timeMs < end;
+      return timeMs >= span.startTime.getTime() && before;
     };
     return findAll ? spans.filter(predicate) : spans.find(predicate);
   }
@@ -744,7 +746,8 @@ export function createChartDataView(
   }
 
   function findPreviousGlucose(time: Date): GlucosePoint | undefined {
-    return glucoseData[bisectDate(glucoseData, time) - 1];
+    const next = bisectDate(glucoseData, time);
+    return glucoseData[next]?.startsRun ? undefined : glucoseData[next - 1];
   }
 
   // ---- Return reactive object ----
