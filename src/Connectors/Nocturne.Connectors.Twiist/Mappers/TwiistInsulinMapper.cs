@@ -27,11 +27,16 @@ public class TwiistInsulinMapper(ILogger logger)
         return doses
             .Where(d => IsBolusDose(d.DoseType))
             .Select(d => ConvertBolus(d))
-            .Where(b => b != null)
+            .Where(b => b is { Insulin: > 0 })
             .Cast<Bolus>()
             .OrderBy(b => b.Mills)
             .ToList();
     }
+
+    /// <summary>The legacy ids of the boluses with an identifier that now give no insulin.</summary>
+    public IReadOnlyList<string> BolusesOfNothing(List<TwiistInsulinDose>? doses) =>
+        [.. (doses ?? []).Where(d => IsBolusDose(d.DoseType) && d.Value == 0 && !string.IsNullOrEmpty(d.Identifier))
+            .Select(d => LegacyIds.Of("bolus", d.Identifier))];
 
     private Bolus? ConvertBolus(TwiistInsulinDose dose)
     {
@@ -46,6 +51,8 @@ public class TwiistInsulinMapper(ILogger logger)
             {
                 Timestamp = timestamp,
                 LegacyId = LegacyIds.Of("bolus", dose.Identifier ?? timestamp.Ticks.ToString()),
+                // A time alone does not say that a dose of another amount is the same one.
+                SyncIdentifier = string.IsNullOrEmpty(dose.Identifier) ? null : LegacyIds.Of("bolus", dose.Identifier),
                 Device = DataSources.TwiistConnector,
                 Insulin = (double)dose.Value,
                 Programmed = (double)dose.Value,

@@ -113,11 +113,12 @@ public class MfpSyncEdgeInfo
 
 public class MfpPageInfo
 {
+    /// <summary>
+    /// Null when the answer does not say. Only false is the end of the diary, which is the proof that an entry
+    /// is gone.
+    /// </summary>
     [JsonPropertyName("hasPreviousPage")]
-    public bool HasPreviousPage { get; set; }
-
-    [JsonPropertyName("hasNextPage")]
-    public bool HasNextPage { get; set; }
+    public bool? HasPreviousPage { get; set; }
 
     [JsonPropertyName("startCursor")]
     public string? StartCursor { get; set; }
@@ -133,9 +134,6 @@ public class MfpSyncConnectionInfo
 
     [JsonPropertyName("endSyncCursor")]
     public string? EndSyncCursor { get; set; }
-
-    [JsonPropertyName("totalEdges")]
-    public int TotalEdges { get; set; }
 }
 
 /// <summary>
@@ -163,7 +161,7 @@ public class MfpFoodDiaryEntryNode
     public string? LoggedAt { get; set; }
 
     [JsonPropertyName("quantity")]
-    public decimal Quantity { get; set; }
+    public decimal? Quantity { get; set; }
 
     [JsonPropertyName("servingSize")]
     public MfpServingSize? ServingSize { get; set; }
@@ -182,13 +180,10 @@ public class MfpFoodDiaryEntryNode
 public class MfpServingSize
 {
     [JsonPropertyName("amount")]
-    public decimal Amount { get; set; }
+    public decimal? Amount { get; set; }
 
     [JsonPropertyName("nutritionMultiplier")]
-    public decimal NutritionMultiplier { get; set; }
-
-    [JsonPropertyName("isFraction")]
-    public bool IsFraction { get; set; }
+    public decimal? NutritionMultiplier { get; set; }
 
     [JsonPropertyName("unit")]
     public string? Unit { get; set; }
@@ -211,9 +206,6 @@ public class MfpFood
 
     [JsonPropertyName("brand")]
     public string? Brand { get; set; }
-
-    [JsonPropertyName("isVerified")]
-    public bool IsVerified { get; set; }
 
     [JsonPropertyName("mealFoodId")]
     public string? MealFoodId { get; set; }
@@ -309,5 +301,5 @@ public class MfpDiaryEnergy
     public string? Unit { get; set; }
 
     [JsonPropertyName("value")]
-    public decimal Value { get; set; }
+    public decimal? Value { get; set; }
 }
