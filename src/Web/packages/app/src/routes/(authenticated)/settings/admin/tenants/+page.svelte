@@ -539,10 +539,12 @@
             {#if capacity.disk}
               <dt class="text-muted-foreground">Used on the database disk</dt>
               <dd class="text-right">
-                {formatFileSize(capacity.disk.usedBytes)} ({typedPercent(capacity.disk.usedPercent)})
+                {formatFileSize(capacity.disk.usedBytes ?? 0)} ({typedPercent(
+                  capacity.disk.usedPercent ?? 0
+                )})
               </dd>
               <dt class="text-muted-foreground">Free on the database disk</dt>
-              <dd class="text-right">{formatFileSize(capacity.disk.freeBytes)}</dd>
+              <dd class="text-right">{formatFileSize(capacity.disk.freeBytes ?? 0)}</dd>
             {:else}
               <dt class="text-muted-foreground">Used</dt>
               <dd class="text-right">

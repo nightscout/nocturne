@@ -249,13 +249,15 @@
       To let platform administrators see the free space of this disk, create an empty directory on
       the same disk, but not in the PostgreSQL data directory. Then add its path to
       <code class={CODE}>.env</code>. The API reads only the free space there, and it has no access
-      to the database files. See <a
-        href="/docs/configuration#free-disk-space"
-        class="text-primary hover:underline">Free disk space</a
-      >.
+      to the database files. See
+      <a href="/docs/configuration#free-disk-space" class="text-primary hover:underline">
+        Free disk space
+      </a>.
     </p>
     <CodeBlock
-      code={"sudo mkdir -p /srv/nocturne/disk-probe\n\n# .env\nPOSTGRES_DISK_PROBE_PATH=/srv/nocturne/disk-probe"}
+      code={
+        "sudo mkdir -p /srv/nocturne/disk-probe\n\n# .env\nPOSTGRES_DISK_PROBE_PATH=/srv/nocturne/disk-probe"
+      }
       class="mb-4"
     />
     <Callout type="warning" title="Changing the path does not move your database">

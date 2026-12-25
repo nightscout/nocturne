@@ -86,6 +86,7 @@ public class ModelConventionTests
     /// <summary>
     /// An index that does not lead with the tenant holds the rows of every tenant, and the planner can walk the others'
     /// to reach one tenant's. A foreign key's own index is exempt: a delete of the row it points at probes it by a uuid.
+    /// So is one on <c>sys_created_at</c>, which no read of a tenant's records orders or filters by alone.
     /// </summary>
     [Fact]
     public void NoIndexOfARecordTable_LeavesOutTheTenant()
@@ -93,7 +94,7 @@ public class ModelConventionTests
         var model = Model();
         V4RecordTables.All.Select(t => t.Entity).Append(typeof(StateSpanEntity)).Distinct()
             .SelectMany(type => model.FindEntityType(type)!.GetIndexes()
-                .Where(i => Columns(i).First() != nameof(ITenantScoped.TenantId))
+                .Where(i => Columns(i).First() is not (nameof(ITenantScoped.TenantId) or nameof(ISystemCreated.SysCreatedAt)))
                 .Where(i => !i.Properties.Any(p => p.IsForeignKey() || p.ClrType == typeof(Guid?)))
                 .Select(i => i.GetDatabaseName()))
             .Should().BeEmpty();

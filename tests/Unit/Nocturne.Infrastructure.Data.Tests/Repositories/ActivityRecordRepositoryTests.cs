@@ -36,13 +36,21 @@ public class ActivityRecordRepositoryTests : IDisposable
 
     private static HeartRateEntity Heart(string? originalId, string? source = null, string? syncIdentifier = null) => new()
     {
-        Id = Guid.CreateVersion7(), Timestamp = Stamp, Bpm = 72, OriginalId = originalId,
-        DataSource = source, SyncIdentifier = syncIdentifier,
+        Id = Guid.CreateVersion7(),
+        Timestamp = Stamp,
+        Bpm = 72,
+        OriginalId = originalId,
+        DataSource = source,
+        SyncIdentifier = syncIdentifier,
     };
 
     private static HeartRate Reading(string? id, int bpm, string? source = null, string? syncIdentifier = null) => new()
     {
-        Id = id, Mills = Stamp.ToMills(), Bpm = bpm, DataSource = source, SyncIdentifier = syncIdentifier,
+        Id = id,
+        Mills = Stamp.ToMills(),
+        Bpm = bpm,
+        DataSource = source,
+        SyncIdentifier = syncIdentifier,
     };
 
     private async Task StoreAsync(Guid tenant, ITenantScoped row, bool deletedByUser = false)
@@ -92,8 +100,11 @@ public class ActivityRecordRepositoryTests : IDisposable
         const string uuid = "0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
         await StoreAsync(_tenant, new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.Exercise), State = "Running",
-            StartTimestamp = Stamp, LegacyId = uuid,
+            Id = Guid.CreateVersion7(),
+            Category = nameof(StateSpanCategory.Exercise),
+            State = "Running",
+            StartTimestamp = Stamp,
+            LegacyId = uuid,
         }, deletedByUser: true);
 
         (await Repository(_tenant).IsDeletedByUserAsync(uuid.ToUpperInvariant())).Should().BeTrue();
@@ -230,8 +241,11 @@ public class ActivityRecordRepositoryTests : IDisposable
         await StoreAsync(_tenant, new SleepSessionEntity { Id = Guid.CreateVersion7(), StartTime = Stamp, EndTime = Stamp.AddHours(1) }, deletedByUser: true);
         await StoreAsync(_tenant, new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.Exercise), State = "run",
-            StartTimestamp = Stamp, Source = "manual",
+            Id = Guid.CreateVersion7(),
+            Category = nameof(StateSpanCategory.Exercise),
+            State = "run",
+            StartTimestamp = Stamp,
+            Source = "manual",
         }, deletedByUser: true);
 
         (await Repository(_tenant).IsDeletedByUserAsync(id!)).Should().BeFalse();
@@ -261,7 +275,9 @@ public class ActivityRecordRepositoryTests : IDisposable
         await StoreAsync(_tenant, row, deletedByUser: true);
         await StoreAsync(_tenant, new StepCountEntity
         {
-            Id = RecordIdKey.ParseIdToGuid("d0000000000000000000000d"), Timestamp = Stamp, Metric = 800,
+            Id = RecordIdKey.ParseIdToGuid("d0000000000000000000000d"),
+            Timestamp = Stamp,
+            Metric = 800,
         });
 
         (await Repository(_tenant).IsDeletedByUserAsync(objectId)).Should().BeTrue();
@@ -275,8 +291,12 @@ public class ActivityRecordRepositoryTests : IDisposable
         const string derived = "f0000000000000000000000f";
         StateSpanEntity Span(StateSpanCategory category, string? legacyId, Guid? key = null) => new()
         {
-            Id = key ?? Guid.CreateVersion7(), Category = category.ToString(), State = "run",
-            StartTimestamp = Stamp, Source = "manual", LegacyId = legacyId,
+            Id = key ?? Guid.CreateVersion7(),
+            Category = category.ToString(),
+            State = "run",
+            StartTimestamp = Stamp,
+            Source = "manual",
+            LegacyId = legacyId,
         };
         await StoreAsync(_tenant, Span(StateSpanCategory.Exercise, legacy), deletedByUser: true);
         await StoreAsync(_tenant, Span(StateSpanCategory.Exercise, null, RecordIdKey.ParseIdToGuid(derived)), deletedByUser: true);

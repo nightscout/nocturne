@@ -73,7 +73,7 @@ public class LegacyIdCaseLookupTests : IDisposable
 
         (await _bgChecks.GetByLegacyIdAsync(sent))!.LegacyId.Should().Be(Uuid);
         (await _bgChecks.GetByLegacyIdsAsync([sent])).Select(r => r.Id).Should().Equal(row.Id);
-            }
+    }
 
     [Theory]
     [InlineData(false)]
@@ -114,7 +114,10 @@ public class LegacyIdCaseLookupTests : IDisposable
     {
         _context.RecreationBlocks.Add(new RecreationBlockEntity
         {
-            TenantId = TenantId, RecordTable = Table, KeyKind = RecreationBlockKind.LegacyId, Key = "Uploader-ABC",
+            TenantId = TenantId,
+            RecordTable = Table,
+            KeyKind = RecreationBlockKind.LegacyId,
+            Key = "Uploader-ABC",
         });
         await _context.SaveChangesAsync();
 

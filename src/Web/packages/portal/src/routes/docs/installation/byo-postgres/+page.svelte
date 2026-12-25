@@ -107,6 +107,12 @@
       start if the runtime role can bypass Row Level Security.
     </li>
     <li>
+      The Docker Compose bundle reads the free disk space of its own server, which does not hold
+      your database. Set
+      <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DbSize__DataPath: ""</code>
+      on <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">nocturne-api</code> to turn this off.
+    </li>
+    <li>
       On managed PostgreSQL services (RDS, Cloud SQL, Supabase, Neon), run the script as the
       database owner. Your provider gave you this user. Do not use the literal
       <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">postgres</code> user.

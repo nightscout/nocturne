@@ -37,25 +37,41 @@ public class DecomposedTreatmentKeysTests : IDisposable
 
     private static BolusEntity Bolus(string legacyId, string source, string? fingerprint = null) => new()
     {
-        Id = Guid.CreateVersion7(), Timestamp = Stamp, Insulin = 1, DataSource = source, LegacyId = legacyId,
+        Id = Guid.CreateVersion7(),
+        Timestamp = Stamp,
+        Insulin = 1,
+        DataSource = source,
+        LegacyId = legacyId,
         UpstreamFingerprint = fingerprint,
     };
 
     private static NoteEntity Note(string legacyId, string source) => new()
     {
-        Id = Guid.CreateVersion7(), Timestamp = Stamp, Text = "note", DataSource = source, LegacyId = legacyId,
+        Id = Guid.CreateVersion7(),
+        Timestamp = Stamp,
+        Text = "note",
+        DataSource = source,
+        LegacyId = legacyId,
     };
 
     private static CarbIntakeEntity Carbs(string legacyId, string source, string? fingerprint = null) => new()
     {
-        Id = Guid.CreateVersion7(), Timestamp = Stamp, Carbs = 10, DataSource = source, LegacyId = legacyId,
+        Id = Guid.CreateVersion7(),
+        Timestamp = Stamp,
+        Carbs = 10,
+        DataSource = source,
+        LegacyId = legacyId,
         UpstreamFingerprint = fingerprint,
     };
 
     private static StateSpanEntity Override(string legacyId, string source) => new()
     {
-        Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.Override), State = "Custom",
-        StartTimestamp = Stamp, Source = source, LegacyId = legacyId,
+        Id = Guid.CreateVersion7(),
+        Category = nameof(StateSpanCategory.Override),
+        State = "Custom",
+        StartTimestamp = Stamp,
+        Source = source,
+        LegacyId = legacyId,
     };
 
     private async Task StoreAsync(Guid tenant, params ITenantScoped[] rows)
