@@ -6,6 +6,7 @@
   import type { ProfileHistoryEntry, ProfileVersion } from "#lib/api/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { formatMediumDateRange } from "#lib/utils/formatting.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import DayShape from "./DayShape.svelte";
   import { spanLength, versionLabel } from "./timeline-format.js";
 
@@ -97,7 +98,11 @@
               <span class="font-medium">{versionLabel(version)}</span>
             {/if}
             <span class="block text-xs text-muted-foreground tabular-nums">
-              {formatMediumDateRange(new Date(start), new Date(version.endMills ?? 0))}
+              {formatMediumDateRange(
+                new Date(start),
+                new Date(version.endMills ?? 0),
+                reportTimeZone()
+              )}
               · {spanLength(start, version.endMills ?? 0)}
             </span>
           </th>

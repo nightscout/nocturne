@@ -229,6 +229,26 @@ public sealed class WebhookFollowUpsPostgresTests(WebhookFollowUpsPostgresTests.
     }
 
     [Fact]
+    public async Task An_answer_given_before_a_gap_that_ended_the_first_one_tells_nothing_and_a_new_answer_does()
+    {
+        var alert = await AlertAsync(Asking());
+        await AcknowledgeAsync(alert, "First");
+        await using (var db = Context())
+        {
+            await db.AlertExcursions.ExecuteUpdateAsync(u => u.SetProperty(e => e.AcknowledgedAt, (DateTime?)null));
+            await db.AlertExcursionEvents.ExecuteUpdateAsync(u => u.SetProperty(e => e.EndedAt, DateTime.UtcNow));
+        }
+
+        var late = await Acknowledgements().AcknowledgeExcursionAsync(
+            _tenant, alert.Excursion, "Late", new AlertAcknowledgementAuthority(null, new HashSet<string> { Scope.AlertsReadWrite }),
+            broadcast: true, CancellationToken.None, new AcknowledgementOrigin("test", Started.AddMinutes(5)));
+        await AcknowledgeAsync(alert, "Second");
+
+        late.Should().Be(AlertAcknowledgementOutcome.SentAgain);
+        (await ToldAsync()).Select(t => t.Body.GetProperty("AcknowledgedBy").GetString()).Should().BeEquivalentTo(["First", "Second"]);
+    }
+
+    [Fact]
     public async Task Acknowledge_all_tells_of_each_alert()
     {
         var channel = Asking();

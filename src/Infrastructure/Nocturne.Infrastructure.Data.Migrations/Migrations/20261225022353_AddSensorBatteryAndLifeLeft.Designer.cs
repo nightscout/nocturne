@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261225072432_AddWebhookFollowUps")]
-    partial class AddWebhookFollowUps
+    [Migration("20261225022353_AddSensorBatteryAndLifeLeft")]
+    partial class AddSensorBatteryAndLifeLeft
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -218,10 +218,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("platform_thread_id");
-
-                    b.Property<DateTime?>("ResolvedToldAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("resolved_told_at");
 
                     b.Property<int>("RetryCount")
                         .ValueGeneratedOnAdd()
@@ -750,10 +746,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(1536)
                         .HasColumnType("character varying(1536)")
                         .HasColumnName("secret");
-
-                    b.Property<bool>("SendsFollowUps")
-                        .HasColumnType("boolean")
-                        .HasColumnName("sends_follow_ups");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
@@ -6010,11 +6002,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<Guid?>("ConfirmedRecordId")
                         .HasColumnType("uuid")
                         .HasColumnName("confirmed_record_id");
-
-                    b.Property<string>("ConfirmedRevision")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("confirmed_revision");
 
                     b.Property<string>("ItemKey")
                         .IsRequired()
@@ -12414,6 +12401,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("reported_value");
 
+                    b.Property<int?>("SensorLifeLeftMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("sensor_life_left_minutes");
+
                     b.Property<string>("State")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -12438,6 +12429,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("timestamp");
+
+                    b.Property<int?>("TransmitterBatteryPercent")
+                        .HasColumnType("integer")
+                        .HasColumnName("transmitter_battery_percent");
 
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
