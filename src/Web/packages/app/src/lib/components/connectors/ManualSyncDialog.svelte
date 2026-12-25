@@ -194,6 +194,7 @@
                         carbsInExchanges={result.carbsInExchanges}
                         unreadableBasalPrograms={result.unreadableBasalPrograms}
                         heldByAnotherSource={result.itemsHeldByAnotherSource}
+                        historyToCome={result.historyToCome}
                         class="text-xs text-muted-foreground"
                       />
                     </div>
