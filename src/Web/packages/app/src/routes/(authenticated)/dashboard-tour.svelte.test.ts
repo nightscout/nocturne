@@ -47,6 +47,7 @@ const pageData: HarnessProps["data"] = {
   opening: null,
   reportTimeZone: null,
   dataSourceLabels: [],
+  regionEnergyUnits: null,
   isAuthenticated: true,
   hasAccount: true,
   isShareHost: false,
@@ -107,6 +108,7 @@ const pageData: HarnessProps["data"] = {
   firstSummary: null,
   statistics: null,
   streamedChartData: null,
+  pulse: null,
   servedAt: null,
   PeoplePage: null,
 };

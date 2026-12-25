@@ -167,7 +167,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
                 .Where(e => e.Timestamp > expiresAt && e.SysCreatedAt > expiresAt)
                 .MinAsync(e => (DateTime?)e.Timestamp, token);
             if (expired is not { } through
-                || await snapshots.Where(e => e.Timestamp > reportedAt && e.Timestamp <= through).AnyAsync(Says, token))
+                || await snapshots.Where(e => e.Timestamp > reportedAt && e.Timestamp < through).AnyAsync(Says, token))
                 return null;
 
             return await snapshots.Where(e => e.Timestamp > reportedAt)
@@ -381,7 +381,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             || reported.Any(p => p.StoredAt > e.StoredAt)
             || (e.SaysSuspended is { } suspended
                 ? reported.Count == 0 ? suspended : reported.Any(p => p.SaysSuspended != suspended)
-                    || (suspended && (expired || before[0].At != reported[0].At))
+                    || (suspended && (expired || Expires(e) || before[0].At != reported[0].At))
                 : reported.Any(p => p.SaysSuspended == true) && (before[0].At == reported[0].At || (!expired && Expires(e))));
 
         // One device's unknown text says nothing of what another one reported.

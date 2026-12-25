@@ -44,6 +44,27 @@ public class LegacySocketUpdateTests
     }
 
     [Fact]
+    public void A_path_inside_the_id_is_refused_and_a_field_that_only_starts_like_it_is_not()
+    {
+        var document = Doc("""{"_id":"a","_idle":1}""");
+
+        LegacySocketUpdate.Set(document, Doc("""{"_id.x":1}""")).Should().BeFalse();
+        LegacySocketUpdate.Unset(document, ["_id.x"]).Should().BeFalse();
+        LegacySocketUpdate.Set(document, Doc("""{"_idle":2}""")).Should().BeTrue();
+
+        document.ToJsonString().Should().Be("""{"_id":"a","_idle":2}""");
+    }
+
+    [Fact]
+    public void Fields_that_differ_only_in_case_are_named_apart()
+    {
+        var (set, unset) = LegacySocketUpdate.NamedBy(Doc("""{"rig":1,"Rig":2}"""), ["rig", "Rig", "RIG"]);
+
+        set.ToJsonString().Should().Be("""{"rig":1,"Rig":2}""");
+        unset.Should().Equal("RIG");
+    }
+
+    [Fact]
     public void Unset_that_names_the_id_among_other_fields_fails_and_leaves_the_document_as_it_was()
     {
         var document = Doc("""{"_id":"a","notes":"x"}""");

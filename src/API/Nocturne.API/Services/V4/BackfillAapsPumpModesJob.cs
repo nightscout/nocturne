@@ -96,7 +96,7 @@ internal sealed class BackfillAapsPumpModesJob(
             var page = await snapshots.GetArrivalsAsync(DateTime.UnixEpoch, storedAfter, pageSize, ct);
             if (page.Count > 0)
             {
-                await statuses.ReplayPumpModesAsync([.. page.Select(p => p.Id)], WriteOrigin.Backfill, moveEndsWithStarts: false, ct);
+                await statuses.ReplayPumpModesAsync([.. page.Select(p => p.Id)], WriteOrigin.Backfill, moveEndsWithStarts: false, cancellationToken: ct);
                 storedAfter = page.Max(p => p.ArrivedAt);
             }
 
