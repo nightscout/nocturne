@@ -5,7 +5,8 @@ namespace Nocturne.API.Helpers;
 /// <summary>
 /// Pages a source, in the order its read asks for, through a find's in-memory conditions, for the
 /// reads whose limit cannot be pushed past a filter only the projected document can answer. Both
-/// modes start at four times the records needed, at least 100, and grow fourfold up to the budget.
+/// modes that return matches start at four times the records needed, at least 100, and grow fourfold up to the
+/// budget; a count (<see cref="CountAsync"/>) reads its source to the end.
 /// </summary>
 public static class FindFilteredFetch
 {

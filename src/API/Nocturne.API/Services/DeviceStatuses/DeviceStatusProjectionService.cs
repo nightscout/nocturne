@@ -187,10 +187,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
     private static bool HasResidual(FindQuery find, string? storeDevice) =>
         find.HasFieldFiltersExcept(storeDevice is null ? null : "device", StringComparison.Ordinal);
 
-    /// <summary>
-    /// A bound is a whole millisecond and a stored time can carry more, so the upper end runs to the
-    /// last microsecond, the store's precision, of its millisecond.
-    /// </summary>
+    /// <summary>Carries the upper end as <see cref="FindFilteredFetch.LastInstantOf"/> does.</summary>
     private static readonly TimeSpan UpperBoundPadding = FindFilteredFetch.MillisecondRest;
 
     /// <inheritdoc />

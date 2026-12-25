@@ -1022,7 +1022,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// The window is cut into slices of whole milliseconds, newest first. A table that fills its page has more rows
     /// before the oldest it read, so the slice starts after that one, and the tables read after it read no further
     /// back. A meal is counted in the slice of its bolus, whatever slice its carbs are in
-    /// (<see cref="AssembleSliceAsync"/>).
+    /// (<see cref="AssembleSliceAsync"/>). Deleted records alone can differ from a read of the whole window: a Note or a
+    /// span copy it leaves out beside another deleted record is counted when that record is in another slice.
     /// </remarks>
     public async Task<long> CountMatchingTreatmentsAsync(
         DateTime? from, DateTime? to, bool includeDeleted, Func<Treatment, bool> matches, CancellationToken ct = default)
