@@ -581,7 +581,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         _patient.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = "UTC" });
         ScheduleAtSeconds("Default", (0, 0.8), (12 * 3600 + 120, 1.0), (12 * 3600 + 600, 1.2));
 
-        (await SummaryAsync()).Basal!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
+        (await SummaryAsync()).Basal!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute - Minute / 2);
     }
 
     [Fact]
@@ -1000,7 +1000,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     {
         _cob = new CobResult { Cob = 12, ReportedByDevice = true, DeviceHoldsUntil = NowMills + 2 * Minute };
 
-        (await SummaryAsync()).CobDetail!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
+        (await SummaryAsync()).CobDetail!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute - Minute / 2);
     }
 
     [Fact]

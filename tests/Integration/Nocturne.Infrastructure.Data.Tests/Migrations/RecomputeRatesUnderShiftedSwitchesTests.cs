@@ -13,7 +13,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// </summary>
 public class RecomputeRatesUnderShiftedSwitchesFixture : IAsyncLifetime
 {
-    private const string PriorMigration = "20261224080000_StopMappingDiscrepancyTables";
+    private const string PriorMigration = "20261224212031_EndOpenUploadedExercises";
     private const string Migration = "20261225033014_RecomputeRatesUnderShiftedSwitches";
 
     internal static readonly Guid Later = Guid.CreateVersion7();
