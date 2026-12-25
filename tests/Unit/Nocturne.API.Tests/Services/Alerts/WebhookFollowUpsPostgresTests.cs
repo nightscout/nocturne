@@ -289,7 +289,10 @@ public sealed class WebhookFollowUpsPostgresTests(WebhookFollowUpsPostgresTests.
         {
             db.DndWindows.Add(new DndWindowEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = _tenant, StartedAt = DateTime.UtcNow.AddHours(-1), Scope = DndScope.All,
+                Id = Guid.CreateVersion7(),
+                TenantId = _tenant,
+                StartedAt = DateTime.UtcNow.AddHours(-1),
+                Scope = DndScope.All,
             });
             await db.SaveChangesAsync();
         }
@@ -376,8 +379,14 @@ public sealed class WebhookFollowUpsPostgresTests(WebhookFollowUpsPostgresTests.
 
     private AlertRuleChannelEntity Entity(AlertRuleChannelSnapshot c) => new()
     {
-        Id = c.Id, TenantId = _tenant, AlertRuleId = _rule, ChannelType = c.ChannelType, Destination = c.Destination,
-        Secret = c.Secret, StopsAt = c.StopsAt, SendsFollowUps = c.SendsFollowUps,
+        Id = c.Id,
+        TenantId = _tenant,
+        AlertRuleId = _rule,
+        ChannelType = c.ChannelType,
+        Destination = c.Destination,
+        Secret = c.Secret,
+        StopsAt = c.StopsAt,
+        SendsFollowUps = c.SendsFollowUps,
     };
 
     private Task<Alert> AlertAsync(AlertRuleChannelSnapshot channel) => AlertAsync([channel], [channel]);
@@ -420,11 +429,17 @@ public sealed class WebhookFollowUpsPostgresTests(WebhookFollowUpsPostgresTests.
         await using var db = Context();
         db.AlertExcursions.Add(new AlertExcursionEntity
         {
-            Id = alert.Excursion, TenantId = _tenant, AlertRuleId = _rule, StartedAt = Started,
+            Id = alert.Excursion,
+            TenantId = _tenant,
+            AlertRuleId = _rule,
+            StartedAt = Started,
         });
         db.AlertInstances.Add(new AlertInstanceEntity
         {
-            Id = alert.Instance, TenantId = _tenant, AlertExcursionId = alert.Excursion, TriggeredAt = Started,
+            Id = alert.Instance,
+            TenantId = _tenant,
+            AlertExcursionId = alert.Excursion,
+            TriggeredAt = Started,
         });
         await db.SaveChangesAsync();
         return alert;

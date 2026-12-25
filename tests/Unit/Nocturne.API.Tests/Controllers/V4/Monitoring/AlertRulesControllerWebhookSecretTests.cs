@@ -140,7 +140,9 @@ public class AlertRulesControllerWebhookSecretTests
         var (controller, db, _) = CreateController();
         var channel = new CreateAlertRuleChannelRequest
         {
-            ChannelType = ChannelType.ResendEmail, Destination = "a@example.test", SendsFollowUps = true,
+            ChannelType = ChannelType.ResendEmail,
+            Destination = "a@example.test",
+            SendsFollowUps = true,
         };
 
         await controller.CreateRule(Rule(channel), CancellationToken.None);
