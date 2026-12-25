@@ -963,9 +963,20 @@ public class DeviceStatusProjectionServiceTests
 
         (await _service.GetMatchingAsync(parsed, 1, 0, CancellationToken.None)).Should().BeEmpty();
         read.Should().Be(300);
-        read = 0;
-        (await _service.CountMatchingAsync(parsed, CancellationToken.None)).Should().Be(0);
-        read.Should().Be(300);
+    }
+
+    [Fact]
+    public async Task CountMatchingAsync_AFieldCondition_CountsPastTheBudgetOfAList()
+    {
+        ReturnGroupsIncludingDeleted(
+            [.. Enumerable.Range(0, 50).Select(i => StoredStatus($"5f8d0c1e8a7b4c3d9e{i:x6}", i, deleted: i % 5 == 0))]);
+        _service.MaxFilterFetch = 8;
+        _service.CountPageSize = 4;
+
+        var count = await _service.CountMatchingAsync(
+            FindQuery.ParseDeviceStatus("find[isValid]=false"), CancellationToken.None);
+
+        count.Should().Be(10);
     }
 
     [Fact]
@@ -1023,8 +1034,8 @@ public class DeviceStatusProjectionServiceTests
             .Setup(r => r.GetIncludingDeletedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime? _, DateTime? _, string? _, int limit, int offset, bool _, CancellationToken _) =>
-                rows.Skip(offset).Take(limit).ToArray());
+            .ReturnsAsync((DateTime? _, DateTime? to, string? _, int limit, int offset, bool _, CancellationToken _) =>
+                rows.Where(row => StartsBy(row.Record, to)).Skip(offset).Take(limit).ToArray());
 
     private static HistoryRecord<DeviceStatusGroup> StoredStatus(string legacyId, int minutesAgo, bool deleted)
     {
@@ -1221,7 +1232,11 @@ public class DeviceStatusProjectionServiceTests
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(groups);
+            .ReturnsAsync((DateTime? _, DateTime? to, string? _, int _, int _, bool _, CancellationToken _) =>
+                [.. groups.Where(group => StartsBy(group, to))]);
+
+    private static bool StartsBy(DeviceStatusGroup group, DateTime? to) =>
+        to is null || ((IV4Record?)group.Aps ?? (IV4Record?)group.Pump ?? group.Uploader)!.Timestamp <= to;
 
     private void ReturnOverrides(params StateSpan[] spans) =>
         _stateSpanRepo

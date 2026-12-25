@@ -1058,6 +1058,15 @@ public class ActivityServiceTests
         );
     }
 
+    private static IEnumerable<Activity> StartedBy(IEnumerable<Activity> stored, DateTime? to) =>
+        stored.Where(activity => to is null || activity.Mills <= to.Value.ToMills());
+
+    private static IEnumerable<HeartRate> StartedBy(IEnumerable<HeartRate> stored, DateTime? to) =>
+        stored.Where(rate => to is null || rate.Timestamp <= to);
+
+    private static IEnumerable<StepCount> StartedBy(IEnumerable<StepCount> stored, DateTime? to) =>
+        stored.Where(steps => to is null || steps.Timestamp <= to);
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task CountActivitiesAsync_SumsAllDecomposedSources()
@@ -1070,25 +1079,25 @@ public class ActivityServiceTests
         };
         var heartRates = new List<HeartRate>
         {
-            new() { Id = Guid.NewGuid().ToString() },
+            new() { Id = Guid.NewGuid().ToString(), Mills = 1000 },
         };
         var stepCounts = new List<StepCount>
         {
-            new() { Id = Guid.NewGuid().ToString() },
-            new() { Id = Guid.NewGuid().ToString() },
-            new() { Id = Guid.NewGuid().ToString() },
+            new() { Id = Guid.NewGuid().ToString(), Mills = 1000 },
+            new() { Id = Guid.NewGuid().ToString(), Mills = 1000 },
+            new() { Id = Guid.NewGuid().ToString(), Mills = 1000 },
         };
 
         _mockStateSpanService
             .Setup(s => s.GetActivitiesAsync(
-                int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stateSpanActivities);
+                It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? _, DateTime? to, CancellationToken _) => StartedBy(stateSpanActivities, to));
         _mockHeartRateService
-            .Setup(s => s.GetHeartRatesAsync(int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(heartRates);
+            .Setup(s => s.GetHeartRatesAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? _, DateTime? to, CancellationToken _) => StartedBy(heartRates, to));
         _mockStepCountService
-            .Setup(s => s.GetStepCountsAsync(int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stepCounts);
+            .Setup(s => s.GetStepCountsAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? _, DateTime? to, CancellationToken _) => StartedBy(stepCounts, to));
 
         // Act
         var count = await _activityService.CountActivitiesAsync(cancellationToken: CancellationToken.None);
@@ -1103,14 +1112,14 @@ public class ActivityServiceTests
     {
         _mockStateSpanService
             .Setup(s => s.GetActivitiesAsync(
-                int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new Activity { Id = "1", Mills = 1000 }]);
+                It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? _, DateTime? to, CancellationToken _) => StartedBy([new Activity { Id = "1", Mills = 1000 }], to));
         _mockHeartRateService
-            .Setup(s => s.GetHeartRatesAsync(int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new HeartRate(), new HeartRate()]);
+            .Setup(s => s.GetHeartRatesAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? _, DateTime? to, CancellationToken _) => StartedBy([new HeartRate { Mills = 1000 }, new HeartRate { Mills = 1000 }], to));
         _mockStepCountService
-            .Setup(s => s.GetStepCountsAsync(int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new StepCount(), new StepCount(), new StepCount()]);
+            .Setup(s => s.GetStepCountsAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? _, DateTime? to, CancellationToken _) => StartedBy([new StepCount { Mills = 1000 }, new StepCount { Mills = 1000 }, new StepCount { Mills = 1000 }], to));
         _mockSleepService
             .Setup(s => s.CountSessionsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<SleepSessionType?>(),
@@ -1130,7 +1139,7 @@ public class ActivityServiceTests
     }
 
     /// <summary>
-    /// Each source is materialized in full to be counted, so a category nobody asked for must not
+    /// Each source is read in full to be counted, so a category nobody asked for must not
     /// be fetched at all.
     /// </summary>
     [Fact]
@@ -1138,8 +1147,8 @@ public class ActivityServiceTests
     public async Task CountActivitiesByCategoryAsync_DoesNotQueryASourceItWasNotAskedFor()
     {
         _mockHeartRateService
-            .Setup(s => s.GetHeartRatesAsync(int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new HeartRate(), new HeartRate()]);
+            .Setup(s => s.GetHeartRatesAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? _, DateTime? to, CancellationToken _) => StartedBy([new HeartRate { Mills = 1000 }, new HeartRate { Mills = 1000 }], to));
 
         var counts = await _activityService.CountActivitiesByCategoryAsync(
             new HashSet<string> { Scope.HeartRateRead },
@@ -1177,13 +1186,13 @@ public class ActivityServiceTests
         // Arrange
         _mockStateSpanService
             .Setup(s => s.GetActivitiesAsync(
-                int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Enumerable.Empty<Activity>());
         _mockHeartRateService
-            .Setup(s => s.GetHeartRatesAsync(int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetHeartRatesAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Enumerable.Empty<HeartRate>());
         _mockStepCountService
-            .Setup(s => s.GetStepCountsAsync(int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetStepCountsAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Enumerable.Empty<StepCount>());
 
         // Act
@@ -1681,12 +1690,12 @@ public class ActivityServiceTests
     {
         _mockStateSpanService
             .Setup(s => s.GetActivitiesAsync(
-                int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<Activity>
+                It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? _, DateTime? to, CancellationToken _) => StartedBy(new List<Activity>
             {
                 new() { Id = "1", Type = "exercise", Mills = 1000 },
                 new() { Id = "2", Type = "meal", Mills = 2000 },
-            });
+            }, to));
         _mockSleepService
             .Setup(s => s.CountSessionsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<SleepSessionType?>(),
@@ -1704,18 +1713,18 @@ public class ActivityServiceTests
     {
         _mockStateSpanService
             .Setup(s => s.GetActivitiesAsync(
-                10_000, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<Activity>
+                It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? _, DateTime? to, CancellationToken _) => StartedBy(new List<Activity>
             {
                 new() { Id = "1", Type = "exercise", Mills = 1000 },
                 new() { Id = "2", Type = "exercise", Mills = 2000 },
                 new() { Id = "3", Type = "walking", Mills = 3000 },
-            });
+            }, to));
         _mockHeartRateService
-            .Setup(s => s.GetHeartRatesAsync(10_000, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new HeartRate { Id = Guid.NewGuid().ToString(), Type = "heartrate", Mills = 4000 }]);
+            .Setup(s => s.GetHeartRatesAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? _, DateTime? to, CancellationToken _) => StartedBy([new HeartRate { Id = Guid.NewGuid().ToString(), Type = "heartrate", Mills = 4000 }], to));
         _mockStepCountService
-            .Setup(s => s.GetStepCountsAsync(10_000, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetStepCountsAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Enumerable.Empty<StepCount>());
         _mockSleepService
             .Setup(s => s.GetSessionsAsync(
@@ -1735,15 +1744,15 @@ public class ActivityServiceTests
         var bounds = new Dictionary<string, (DateTime? From, DateTime? To)>();
         _mockStateSpanService
             .Setup(s => s.GetActivitiesAsync(
-                int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .Callback<int, int, DateTime?, DateTime?, CancellationToken>((_, _, from, to, _) => bounds["stateSpans"] = (from, to))
             .ReturnsAsync(Enumerable.Empty<Activity>());
         _mockHeartRateService
-            .Setup(s => s.GetHeartRatesAsync(int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetHeartRatesAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .Callback<int, int, DateTime?, DateTime?, CancellationToken>((_, _, from, to, _) => bounds["heartRates"] = (from, to))
             .ReturnsAsync(Enumerable.Empty<HeartRate>());
         _mockStepCountService
-            .Setup(s => s.GetStepCountsAsync(int.MaxValue, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetStepCountsAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .Callback<int, int, DateTime?, DateTime?, CancellationToken>((_, _, from, to, _) => bounds["stepCounts"] = (from, to))
             .ReturnsAsync(Enumerable.Empty<StepCount>());
         _mockSleepService
@@ -1770,23 +1779,23 @@ public class ActivityServiceTests
         var lower = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         _mockStateSpanService
             .Setup(s => s.GetActivitiesAsync(
-                10_000, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Enumerable.Empty<Activity>());
         _mockHeartRateService
-            .Setup(s => s.GetHeartRatesAsync(10_000, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetHeartRatesAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Enumerable.Empty<HeartRate>());
         _mockStepCountService
-            .Setup(s => s.GetStepCountsAsync(10_000, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetStepCountsAsync(It.IsAny<int>(), 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Enumerable.Empty<StepCount>());
         _mockSleepService
             .Setup(s => s.GetSessionsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<SleepSessionType?>(), It.IsAny<SleepSource?>(),
-                10_000, 0, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[]
+                It.IsAny<int>(), 0, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? _, DateTime? to, SleepSessionType? _, SleepSource? _, int _, int _, bool _, bool _, CancellationToken _) => new[]
             {
                 new SleepSession { Id = Guid.NewGuid().ToString(), StartTime = lower.AddHours(2), EndTime = lower.AddHours(9) },
                 new SleepSession { Id = Guid.NewGuid().ToString(), StartTime = lower.AddHours(-3), EndTime = lower.AddHours(5) },
-            });
+            }.Where(session => to is null || session.StartTime <= to));
 
         var count = await _activityService.CountActivitiesAsync(
             "find[created_at][$gte]=2026-01-01T00:00:00Z&find[type]=sleep", CancellationToken.None);

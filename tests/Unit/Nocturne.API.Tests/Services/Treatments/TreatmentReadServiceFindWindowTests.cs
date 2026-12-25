@@ -42,24 +42,22 @@ public class TreatmentReadServiceFindWindowTests
     }
 
     [Fact]
-    public async Task FilteredCount_LogsWhenItHitsTheFetchCap()
+    public async Task FilteredCount_CoversTheWindowWhateverTheFetchCapOfAList()
     {
-        const int maxFilterFetch = 3;
-        var projected = Enumerable.Range(0, maxFilterFetch)
-            .Select(i => new Treatment { EventType = "Note", Mills = i })
-            .ToList();
         var projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
-        projection.SetupWindowRead(projected, range => range.Limit == maxFilterFetch);
-        var logger = new Mock<ILogger<TreatmentReadService>>();
+        projection.SetupMatchingCount(
+            [.. Enumerable.Range(0, 7).Select(i => new Treatment
+            {
+                EventType = "Note", Mills = Now.AddMinutes(-i).ToUnixTimeMilliseconds(), CreatedAt = Now.AddMinutes(-i).ToString("O"),
+            })], includeDeleted: false);
+        var service = NewReadService(projection.Object, NullLogger<TreatmentReadService>.Instance);
+        service.MaxFilterFetch = 3;
 
-        var service = NewReadService(projection.Object, logger.Object);
-        service.MaxFilterFetch = maxFilterFetch;
+        var count = await service.CountAsync(LegacyFindDateWindow.Apply("find[eventType]=Note", Now));
 
-        await service.CountAsync("{\"eventType\":\"Temp Basal\"}");
-
-        logger.Verify(l => l.Log(
-            LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(),
-            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+        count.Should().Be(7);
+        projection.Verify(p => p.CountMatchingTreatmentsAsync(
+            WindowStartMills.ToUtcDateTime(), null, false, It.IsAny<Func<Treatment, bool>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static TreatmentReadService NewReadService(

@@ -20,7 +20,8 @@ namespace Nocturne.API.Tests.Services.Treatments;
 
 /// <summary>
 /// A large newest-first page of <see cref="V4ToLegacyProjectionService.GetProjectedTreatmentsAsync"/> is read back to
-/// where it probably starts, and is the page the unlimited read, which never does that, begins with.
+/// where it probably starts, and is the page the unlimited read, which never does that, begins with. A count reads
+/// the same treatments in pages, whatever their size.
 /// </summary>
 [Trait("Category", "Integration")]
 public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgresTests.Database database)
@@ -265,5 +266,58 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
         await Projection(tenant, notes).GetProjectedTreatmentsAsync(new LegacyTreatmentRange(null, null, limit, descending));
 
         notes.Bounded.Should().Equal(false);
+    }
+
+    /// <summary>Deletes the doses of every second meal, and each of its carbs, and every third note.</summary>
+    private async Task DeleteSomeAsync(Guid tenant)
+    {
+        await using var db = Context(tenant);
+        var meals = db.Boluses.Where(b => b.CorrelationId != null).Select(b => b.CorrelationId).Distinct().ToList()
+            .Order().Where((_, i) => i % 2 == 0).ToHashSet();
+        foreach (var bolus in db.Boluses.ToList().Where(b => meals.Contains(b.CorrelationId)))
+            bolus.DeletedAt = Newest;
+        foreach (var carbs in db.CarbIntakes.ToList().Where(c => c.CorrelationId != null && meals.Contains(c.CorrelationId)))
+            carbs.DeletedAt = Newest;
+        foreach (var note in db.Notes.OrderBy(n => n.Timestamp).ToList().Where((_, i) => i % 3 == 0))
+            note.DeletedAt = Newest;
+        await db.SaveChangesAsync();
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(3, false)]
+    [InlineData(40, false)]
+    [InlineData(5_000, false)]
+    [InlineData(40, true)]
+    public async Task ACountInPagesIsTheLengthOfTheUnlimitedRead(int pageSize, bool includeDeleted)
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant, doses: 300);
+        if (includeDeleted)
+            await DeleteSomeAsync(tenant);
+        var projection = Projection(tenant);
+        projection.CountPageSize = pageSize;
+
+        foreach (var (from, to) in new (DateTime?, DateTime?)[]
+                 {
+                     (null, null), (Newest.AddHours(-20), Newest.AddHours(-3)), (Newest.AddHours(-20), null), (null, Newest.AddHours(-3)),
+                 })
+        {
+            List<Treatment> all =
+            [
+                .. await projection.GetProjectedTreatmentsAsync(
+                    new LegacyTreatmentRange(from, to, int.MaxValue, Descending: true, includeDeleted)),
+            ];
+            var counted = new List<string>();
+
+            var count = await projection.CountMatchingTreatmentsAsync(from, to, includeDeleted, treatment =>
+            {
+                counted.Add(JsonSerializer.Serialize(treatment));
+                return treatment.Carbs > 0;
+            });
+
+            counted.Should().BeEquivalentTo(all.Select(t => JsonSerializer.Serialize(t)));
+            count.Should().Be(all.Count(t => t.Carbs > 0)).And.BePositive();
+        }
     }
 }

@@ -2,8 +2,10 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Services.Entries;
 using Nocturne.API.Services.Platform;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
 using Xunit;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -80,6 +82,59 @@ public class EntryReadServiceCountTests
         _sgRepo.Verify(r => r.CountForEntriesAsync(expectedFrom, expectedTo, It.IsAny<CancellationToken>()), Times.Once);
         _mgRepo.Verify(r => r.CountAsync(expectedFrom, expectedTo, null, null, It.IsAny<CancellationToken>()), Times.Once);
         _calRepo.Verify(r => r.CountAsync(expectedFrom, expectedTo, null, null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private static readonly DateTime Newest = new(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>Thirty readings of each kind, the meter's every other one of the demo, served as the repositories page them.</summary>
+    private void StoreThirtyOfEach()
+    {
+        SensorGlucose[] readings =
+            [.. Enumerable.Range(0, 30).Select(i => new SensorGlucose { Id = Guid.NewGuid(), Timestamp = Newest.AddMinutes(-5 * i), Mgdl = 100 + i })];
+        MeterGlucose[] checks =
+        [
+            .. Enumerable.Range(0, 30).Select(i => new MeterGlucose
+            {
+                Id = Guid.NewGuid(), Timestamp = Newest.AddMinutes(-7 * i), Mgdl = 100 + i, Device = "meter",
+                DataSource = i % 2 == 0 ? DataSources.DemoService : null,
+            }),
+        ];
+        Calibration[] calibrations =
+            [.. Enumerable.Range(0, 30).Select(i => new Calibration { Id = Guid.NewGuid(), Timestamp = Newest.AddMinutes(-9 * i), Device = "meter" })];
+
+        _sgRepo.Setup(r => r.GetForEntriesAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), 0, true, null, null,
+                It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, DateTime? _, Guid? _,
+                CancellationToken _, Guid? _, GlucoseStreams _) => Page(readings, from, to, limit));
+        _mgRepo.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
+                Page(checks, from, to, limit));
+        _calRepo.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
+                Page(calibrations, from, to, limit));
+
+        static IEnumerable<T> Page<T>(T[] stored, DateTime? from, DateTime? to, int limit) where T : IV4Record =>
+            stored.Where(r => !(r.Timestamp < from) && !(r.Timestamp > to)).OrderByDescending(r => r.Timestamp).Take(limit).ToArray();
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("find[sgv][$gte]=110", null, 20)]
+    [InlineData("find[sgv][$gte]=110", "sgv", 20)]
+    [InlineData("find[device]=meter", null, 45)]
+    [InlineData("find[device]=meter", "mbg", 15)]
+    [InlineData("find[device]=meter&find[type]=cal", null, 30)]
+    [InlineData("find[device]=meter", "other", 0)]
+    [InlineData("find[device]=meter&find[date][$gt]=1780313400000", "cal", 4)]
+    public async Task CountAsync_AFieldFilter_CountsEveryPageOfTheTypesItNames(string find, string? type, long expected)
+    {
+        StoreThirtyOfEach();
+        _sut.CountPageSize = 4;
+
+        Assert.Equal(expected, await _sut.CountAsync(find, type));
     }
 
     [Fact]
