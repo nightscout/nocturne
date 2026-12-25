@@ -521,15 +521,16 @@ public class AlertDeliveryServiceRelayFallbackTests
     [Theory]
     [InlineData("test")]
     [InlineData("fallback")]
-    [InlineData("not relayed")]
-    public async Task Only_an_alerts_own_send_through_the_relay_falls_back(string kind)
+    [InlineData("not a chat")]
+    public async Task Only_an_alerts_own_chat_send_falls_back(string kind)
     {
         var (instance, _) = await SeedAsync();
         var row = await AddDeliveryAsync(instance, d =>
         {
             d.IsTest = kind == "test";
             d.FallbackForDeliveryId = kind == "fallback" ? Guid.CreateVersion7() : null;
-            d.ViaRelay = kind != "not relayed";
+            d.ChannelType = kind == "not a chat" ? ChannelType.Webhook : d.ChannelType;
+            d.ViaRelay = kind != "not a chat";
         });
 
         (await Service().FallBackAsync(row.Id, RelayDeliveryWatch.NoStatus, onlyWhilePending: true, CancellationToken.None))
@@ -608,9 +609,9 @@ public class AlertDeliveryServiceRelayFallbackTests
             });
         var service = Service();
 
-        var one = service.MarkRelayFailedAsync(first.Id, "failed", CancellationToken.None);
+        var one = service.MarkRelayFailedAsync(first.Id, "failed", ChatSendFailure.Unknown, CancellationToken.None);
         await firstReads.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var two = service.MarkRelayFailedAsync(second.Id, "failed", CancellationToken.None);
+        var two = service.MarkRelayFailedAsync(second.Id, "failed", ChatSendFailure.Unknown, CancellationToken.None);
         await Task.WhenAny(two, Task.Delay(200));
         release.SetResult();
         await Task.WhenAll(one, two).WaitAsync(TimeSpan.FromSeconds(10));

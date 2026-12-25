@@ -983,6 +983,7 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     expect(sendTemplate).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: WINDOW_CLOSED_REASON,
+      failure: ChatSendFailure.Refused,
       platformMessageId: "platform-message-1",
     });
   });
