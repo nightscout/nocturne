@@ -155,6 +155,45 @@ public class SiteWearTests
     }
 
     [Theory]
+    [InlineData(2, false, true)]
+    [InlineData(2.01, false, false)]
+    [InlineData(1, true, false)]
+    public void A_change_soon_after_a_stop_takes_the_soaked_sensor_the_stop_ended(double hours, bool endedByUser, bool taken)
+    {
+        var soaked = endedByUser ? Site(At(9, 12), Cgm, end: At(10), byUser: true) : Site(At(9, 12), Cgm);
+        var stop = Event(DeviceEventType.SensorStop, At(10), Cgm);
+        var change = Event(DeviceEventType.SensorChange, At(10, hours), Cgm);
+
+        Settle([soaked], Event(DeviceEventType.SensorChange, At(0), Cgm), stop, change);
+
+        (soaked.DeviceEventId, soaked.RemovedAt).Should().Be(taken ? (change.Id, (DateTime?)null) : ((Guid?)null, At(10)));
+        soaked.ClosedByDeviceEventId.Should().Be(taken || endedByUser ? null : stop.Id);
+    }
+
+    [Theory]
+    [InlineData(1, false, true)]
+    [InlineData(3, false, false)]
+    [InlineData(1, true, false)]
+    public void A_second_stop_leaves_the_soaked_sensor_that_only_a_start_follows(double hours, bool ofRun, bool open)
+    {
+        var old = Site(At(0), Cgm);
+        var soaked = Site(At(9, 12), Cgm, hasRun: ofRun);
+        var again = Event(DeviceEventType.SensorStop, At(10, hours), Cgm);
+
+        Settle([old, soaked], Event(DeviceEventType.SensorStop, At(10), Cgm), again, Event(DeviceEventType.SensorStart, At(10, 3.5), Cgm));
+
+        soaked.RemovedAt.Should().Be(open ? null : ofRun ? At(10) : again.At, "a site of a run is worn, and a late stop is about the sensor worn then");
+    }
+
+    [Fact]
+    public void A_pod_that_was_deactivated_came_out_and_the_next_one_does_not_take_its_site()
+    {
+        var pod = Site(At(0), Pump);
+        Settle([pod], Event(DeviceEventType.PodDeactivated, At(1, 20), Pump), Event(DeviceEventType.PodActivated, At(1, 20.1), Pump));
+        (pod.DeviceEventId, pod.RemovedAt).Should().Be(((Guid?)null, At(1, 20)));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void A_stop_ends_a_sensor_with_no_event_when_no_older_one_of_its_device_is_worn(bool otherDevice)

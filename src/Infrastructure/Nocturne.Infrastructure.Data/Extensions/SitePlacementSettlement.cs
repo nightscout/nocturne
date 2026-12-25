@@ -328,7 +328,18 @@ internal static class SitePlacementSettlement
 
             var copied = placements.Select(p => sources[SourceOf(p, type)]).Where(s => s.IsDuplicate || s.DeletedAt is not null).Select(s => s.Id).Distinct().ToArray();
             var standsFor = await PrimariesAsync(db, type, copied, ct);
-            foreach (var placement in placements)
+            var taken = placements.Where(p => p is { TakenOver: true, DeletedAt: null }).ToList();
+            foreach (var placement in taken)
+            {
+                var source = sources[SourceOf(placement, type)];
+                if (source is { DeletedAt: null, IsDuplicate: false } && source.Kind?.ToString() == placement.Kind)
+                    continue;
+
+                await GiveUpAsync(db, placement, changes, ct);
+            }
+
+            written += await db.SaveChangesAsync(ct);
+            foreach (var placement in placements.Except(taken))
             {
                 var source = sources[SourceOf(placement, type)];
                 if (standsFor.TryGetValue(source.Id, out var primary))
@@ -338,13 +349,6 @@ internal static class SitePlacementSettlement
                 }
 
                 var entry = db.Entry(placement);
-                if (placement is { TakenOver: true, DeletedAt: null } && (source.DeletedAt is not null || source.Kind is null))
-                {
-                    await GiveUpAsync(db, entry, placement, ct);
-                    changes.SettleFrom(Enum.Parse<SitePlacementKind>(placement.Kind), placement.Timestamp);
-                    continue;
-                }
-
                 Follow(db, entry, placement, source, changes);
                 if (source.DeletedAt is null && placement.DeletedAt is not null
                     && !await PlacedBy(db.SitePlacements, type, [source.Id]).AnyAsync(ct))
@@ -360,11 +364,14 @@ internal static class SitePlacementSettlement
     }
 
     /// <summary>
-    /// Takes from <paramref name="placement"/> the change that took it over and is gone. A person recorded it before
-    /// that change was known, so it stays.
+    /// Takes from <paramref name="placement"/> the change that took it over, which is gone, stood for by another record
+    /// or not about it any more. A person recorded it for no change, so it stays as they recorded it, and the ends
+    /// worked out next say which change takes it now.
     /// </summary>
-    private static async Task GiveUpAsync(NocturneDbContext db, EntityEntry entry, SitePlacementEntity placement, CancellationToken ct)
+    private static async Task GiveUpAsync(NocturneDbContext db, SitePlacementEntity placement, Changes changes, CancellationToken ct)
     {
+        var entry = db.Entry(placement);
+        changes.SettleFrom(Enum.Parse<SitePlacementKind>(placement.Kind), placement.Timestamp);
         if ((await RunsStartedByAsync(db, [placement], ct)).ContainsValue(placement.TrackerInstanceId ?? Guid.Empty))
             Set(entry, nameof(SitePlacementEntity.TrackerInstanceId), null);
         Set(entry, nameof(SitePlacementEntity.DeviceEventId), null);
@@ -407,12 +414,20 @@ internal static class SitePlacementSettlement
 
     /// <summary>
     /// Moves <paramref name="placement"/> to <paramref name="primary"/>, the record that stands for its source now.
-    /// Of two placements the one a person edited stays, else the primary's own, and the other is deleted.
+    /// Of two placements the one a person edited stays, else the primary's own, and the other is deleted. One the
+    /// primary only took over was not recorded for this change, so it is given up.
     /// </summary>
     private static async Task<int> MoveAsync(
         NocturneDbContext db, SitePlacementEntity placement, Type type, Source primary, Changes changes, CancellationToken ct)
     {
         var held = await PlacedBy(db.SitePlacements, type, [primary.Id]).FirstOrDefaultAsync(ct);
+        if (held is { TakenOver: true } && placement.DeletedAt is null)
+        {
+            await GiveUpAsync(db, held, changes, ct);
+            await db.SaveChangesAsync(ct);
+            held = null;
+        }
+
         var entry = db.Entry(placement);
         var now = db.NowAtStoredPrecision();
         if (held is not null && (held.EditedByUser || !placement.EditedByUser))
@@ -526,8 +541,10 @@ internal static class SitePlacementSettlement
     private static async Task<int> SettleEndsAsync(
         NocturneDbContext db, SitePlacementKind kind, DateTime from, CancellationToken ct)
     {
-        from -= SiteWear.SameChange;
         var name = kind.ToString();
+        var written = 0;
+        var asked = from;
+        from -= SiteWear.SameChange;
         var rows = await db.SitePlacements
             .Where(p => p.Kind == name && (p.RemovedAt == null || p.RemovedAt >= from || p.Timestamp >= from))
             .ToListAsync(ct);
@@ -568,7 +585,6 @@ internal static class SitePlacementSettlement
             worn, events.Select(e => new SiteWearEvent(e.Id, e.Timestamp, DeviceEventMapper.EventTypeOf(e.EventType), e.PatientDeviceId)),
             from, placing, device => device is { } id && lives.TryGetValue(id, out var life) ? life : null);
 
-        var written = 0;
         List<Guid> touched = [];
         var moved = rows.Zip(worn).Where(p => p.First.DeviceEventId != p.Second.DeviceEventId).ToList();
         foreach (var (row, site) in moved)
@@ -594,9 +610,13 @@ internal static class SitePlacementSettlement
         }
 
         // A change that took a placement over may have started a run, which the placement belongs to from now on.
-        await LinkRunsAsync(db, rows, ct);
+        var linked = await LinkRunsAsync(db, rows, ct);
         written += await db.SaveChangesAsync(ct);
         await TouchAsync(db, touched, ct);
+
+        // The run can have ended by hand already, which ends the placement too.
+        if ((await RunsEndedByHandAsync(db, linked, ct)).Count > 0)
+            written += await SettleEndsAsync(db, kind, asked, ct);
         return written;
     }
 
@@ -619,16 +639,15 @@ internal static class SitePlacementSettlement
             .ToDictionary(d => d.Id, d => TimeSpan.FromDays(d.Cgm!.SensorDurationDays) + TimeSpan.FromHours(d.Cgm.GraceHours ?? 0));
     }
 
-    /// <summary>Gives each placement with no run the one <see cref="RunsStartedByAsync"/> names.</summary>
-    private static async Task LinkRunsAsync(NocturneDbContext db, IReadOnlyList<SitePlacementEntity> rows, CancellationToken ct)
+    /// <summary>Gives each placement with no run the one <see cref="RunsStartedByAsync"/> names, and returns those it gave one.</summary>
+    private static async Task<List<SitePlacementEntity>> LinkRunsAsync(NocturneDbContext db, IReadOnlyList<SitePlacementEntity> rows, CancellationToken ct)
     {
         var unlinked = rows.Where(r => r.TrackerInstanceId is null).ToList();
         var runs = await RunsStartedByAsync(db, unlinked, ct);
-        foreach (var row in unlinked)
-        {
-            if (runs.TryGetValue(row.Id, out var run))
-                Set(db.Entry(row), nameof(SitePlacementEntity.TrackerInstanceId), run);
-        }
+        var linked = unlinked.Where(r => runs.ContainsKey(r.Id)).ToList();
+        foreach (var row in linked)
+            Set(db.Entry(row), nameof(SitePlacementEntity.TrackerInstanceId), runs[row.Id]);
+        return linked;
     }
 
     /// <summary>

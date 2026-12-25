@@ -96,7 +96,8 @@ public class SitePlacementController(
     /// that went in before it is started. A record that already has a site is refused with `409 Conflict`.
     /// </summary>
     /// <remarks>
-    /// Without a record, the next change of the same device within 48 hours takes the site over.
+    /// Without a record, a change of the same device in the 2 hours before the site, or the next one within 48 hours,
+    /// takes it over.
     /// </remarks>
     [HttpPost]
     [RemoteCommand(Invalidates = ["GetSitePlacements"])]

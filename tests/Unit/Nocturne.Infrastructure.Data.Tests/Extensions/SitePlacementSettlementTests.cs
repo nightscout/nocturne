@@ -334,6 +334,71 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task An_old_site_that_one_record_of_a_change_took_over_gives_way_to_the_site_of_the_other(bool takerIsPrimary)
+    {
+        await StartAsync();
+        var old = await SiteAsync(Day0);
+        var taker = await EventAsync(Day0.AddHours(40));
+        (await OfAsync(taker)).Id.Should().Be(old);
+        var other = await EventAsync(Day0.AddHours(40).AddMinutes(1), site: Thigh);
+        var primary = takerIsPrimary ? taker : other;
+        await LinkAsync(taker, other, primaryId: takerIsPrimary ? other : taker);
+
+        await PrimaryAsync(primary, takerIsPrimary ? other : taker);
+
+        (await OfAsync(primary)).Should().Match<SitePlacementEntity>(p =>
+            p.BodySite == nameof(BodySite.FrontRightUpperThigh) && p.RemovedAt == null && p.DeletedAt == null);
+        (await StoredAsync()).Single(p => p.Id == old).Should().Match<SitePlacementEntity>(p =>
+            p.DeviceEventId == null && p.DeletedAt == null && p.RemovedAt != null);
+    }
+
+    [Fact]
+    public async Task A_site_taken_over_goes_to_the_record_that_stands_for_its_change()
+    {
+        await StartAsync();
+        var site = await SiteAsync(Day0);
+        var copy = await EventAsync(Day0.AddHours(40));
+        var primary = await EventAsync(Day0.AddHours(40).AddMinutes(1));
+        await LinkAsync(copy, primary, primaryId: copy);
+        await PrimaryAsync(primary, copy);
+
+        (await OfAsync(primary)).Should().Match<SitePlacementEntity>(p => p.Id == site && p.TakenOver && p.RemovedAt == null);
+    }
+
+    [Fact]
+    public async Task A_site_taken_over_keeps_the_kind_and_device_a_person_gave_it()
+    {
+        await StartAsync();
+        var (own, other) = (await DeviceAsync("dexcom-g7"), await DeviceAsync("dexcom-g7"));
+        var site = await SiteAsync(Day0, device: own);
+        var change = await EventAsync(Day0.AddHours(4));
+        (await OfAsync(change)).Id.Should().Be(site);
+
+        await EditAsync<DeviceEventEntity>(change, e => e.EventType = nameof(DeviceEventType.CannulaChange));
+        (await OfAsync(change)).PatientDeviceId.Should().Be(own);
+        await EditAsync<DeviceEventEntity>(change, e => (e.EventType, e.PatientDeviceId) = (nameof(DeviceEventType.SensorChange), other));
+
+        (await StoredAsync()).Should().ContainSingle().Which.Should().Match<SitePlacementEntity>(p =>
+            p.DeviceEventId == null && p.Kind == nameof(SitePlacementKind.InfusionSite) && p.PatientDeviceId == own && p.RemovedAt == null);
+    }
+
+    [Fact]
+    public async Task A_site_recorded_after_its_run_was_ended_by_hand_ends_with_the_run()
+    {
+        await StartAsync();
+        var change = await EventAsync(Day0);
+        var run = await RunAsync(TrackerCategory.Cannula, Day0, change);
+        await new Nocturne.Infrastructure.Data.Repositories.TrackerRepository(new SuppliedContextFactory(() => Context()), TimeProvider.System)
+            .CompleteInstanceAsync(run, CompletionReason.Completed, completedAt: Day0.AddDays(2));
+
+        await SiteAsync(Day0.AddHours(1));
+
+        (await OfAsync(change)).Should().Match<SitePlacementEntity>(p => p.TrackerInstanceId == run && p.RemovedAt == Day0.AddDays(2));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task A_settlement_that_deadlocks_runs_again_and_stores_the_site(bool outerTransaction)
     {
         await StartAsync();
