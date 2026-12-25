@@ -850,6 +850,23 @@ describe("alerts guided page", () => {
       await vi.waitFor(() => expect(lastSave().keepChannels).toBe(true));
     });
 
+    it("offers no way back while the channels shown are edited", async () => {
+      await render(AlertSetup, {
+        status: withRules({ ruleId, hasOwnChannels: true }),
+        voice: self,
+      });
+      const back = page.getByRole("button", {
+        name: "Do not change the channels of the other alerts",
+      });
+
+      await page.getByRole("button", { name: "Use these channels for every alert" }).click();
+      await expect.element(back).toBeVisible();
+      await page.getByRole("button", { name: "Send to this device instead" }).click();
+
+      await expect.element(back).not.toBeInTheDocument();
+      await expect.element(own()).toMatchTextContent(/lose their own channels/);
+    });
+
     it("says nothing when all alerts have the same channels or the alert is off", async () => {
       await render(AlertSetup, {
         status: withRules({ ruleId, isEnabled: false, onlyToMembers: true }),

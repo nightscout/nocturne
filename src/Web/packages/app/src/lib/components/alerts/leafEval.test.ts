@@ -655,6 +655,20 @@ describe("RuleTruths", () => {
       ]);
       expect(compose(r, log, 12 * minute)).toBe(false);
       expect(compose(r, log, 13 * minute)).toBe(true);
+
+      const twice = rule("R", and(sustained(3, sustained(3, leaf()))));
+      const gap = logFrom([
+        {
+          ruleId: "R",
+          leafId: 0,
+          points: [
+            [0, true],
+            [5 * minute, undefined],
+            [7 * minute, true],
+          ],
+        },
+      ]);
+      expect(compose(twice, gap, 7 * minute)).toBe(true);
     });
   });
 

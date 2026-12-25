@@ -1781,7 +1781,8 @@ first, whether the rule is on or off. The delete then takes the rule's transitio
 its commit and reads the excursions again. While one is open, or its close is not finished, it lets
 the lock go and closes again; after five closes it fails and the rule stays. While an alert is being
 sent it waits, for at most 5 seconds, so that the send finds the excursion ended and tells the
-clients. A send that takes longer is not told that its alert ended. An open excursion that is not the
+clients. A send that is still running then is not told that its alert ended, also
+when its alert opened late in the 5 seconds. An open excursion that is not the
 active one of the rule's tracker state is resolved too, since no close of the rule ends it. An
 evaluation that waited for the lock finds no rule and opens nothing. A notice about the rule (§1.4)
 is resolved with the close; one that is recorded after it goes with the rule.

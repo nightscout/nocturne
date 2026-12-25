@@ -74,7 +74,8 @@ public sealed class AlertRuleRetirement(
             foreach (var ruleId in ordered)
                 await tracker.LockRuleAsync(ruleId, ct);
             var unfinished = await tracker.GetUnfinishedExcursionsAsync(ordered, ct);
-            bool Sending(UnfinishedExcursion e) => e.OpeningOwed && waiting.Elapsed < SendWait;
+            var waits = waiting.Elapsed < SendWait;
+            bool Sending(UnfinishedExcursion e) => e.OpeningOwed && waits;
             // The close of an alert that is being sent waits for the send: clients told first would be alerted after.
             var toFinish = unfinished
                 .Where(e => (e.CloseOwedAt is not null || (e.IsOpen && !e.IsTracked)) && !Sending(e) && !ended.Contains(e.Id))

@@ -153,9 +153,8 @@
   const chosenChannels = () => (elsewhere ? channels.map(toChannelRequest) : undefined);
 
   let uneditedChannels = $state(JSON.stringify(chosenChannels()));
-  const keepsChannels = $derived(
-    status.saved === true && !sameForEvery && JSON.stringify(chosenChannels()) === uneditedChannels
-  );
+  const channelsEdited = $derived(JSON.stringify(chosenChannels()) !== uneditedChannels);
+  const keepsChannels = $derived(status.saved === true && !sameForEvery && !channelsEdited);
   const withOwnChannels = $derived(
     (status.rules ?? []).filter((r) => r.hasOwnChannels && !r.onlyToMembers)
   );
@@ -401,7 +400,7 @@
           </Alert.Description>
         </Alert.Root>
       {/each}
-      {#if sameForEvery}
+      {#if sameForEvery && !channelsEdited}
         <Button
           variant="link-underlined"
           size="inline"
