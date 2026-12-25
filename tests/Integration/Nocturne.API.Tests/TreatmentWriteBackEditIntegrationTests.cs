@@ -210,7 +210,12 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var upstream = new FakeNightscoutTreatments(version);
         await PostUpstreamAsync(upstream, new JsonObject
         {
-            ["_id"] = sentUnder, ["identifier"] = sentUnder, ["eventType"] = "Temp Basal", ["duration"] = 30.0, ["absolute"] = 1.2, ["created_at"] = At(slot),
+            ["_id"] = sentUnder,
+            ["identifier"] = sentUnder,
+            ["eventType"] = "Temp Basal",
+            ["duration"] = 30.0,
+            ["absolute"] = 1.2,
+            ["created_at"] = At(slot),
         });
 
         await WithWriteBackAsync(upstream, service => service.UpdateTreatmentAsync(
@@ -243,7 +248,11 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var upstream = new FakeNightscoutTreatments(version);
         await PostUpstreamAsync(upstream, new JsonObject
         {
-            ["_id"] = sentUnder, ["identifier"] = sentUnder, ["eventType"] = "Correction Bolus", ["insulin"] = 0.7, ["created_at"] = At(slot),
+            ["_id"] = sentUnder,
+            ["identifier"] = sentUnder,
+            ["eventType"] = "Correction Bolus",
+            ["insulin"] = 0.7,
+            ["created_at"] = At(slot),
         });
 
         await WithWriteBackAsync(upstream, service => service.PatchTreatmentAsync(
@@ -393,8 +402,13 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var legacyId = MongoObjectId.NewObjectId();
         JsonObject Document(double duration) => new()
         {
-            ["_id"] = legacyId, ["eventType"] = eventType, ["duration"] = duration, ["created_at"] = At(slot),
-            ["profile"] = "Default", ["targetTop"] = 120.0, ["targetBottom"] = 100.0,
+            ["_id"] = legacyId,
+            ["eventType"] = eventType,
+            ["duration"] = duration,
+            ["created_at"] = At(slot),
+            ["profile"] = "Default",
+            ["targetTop"] = 120.0,
+            ["targetBottom"] = 100.0,
         };
         (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(Document(30))))
             .IsSuccessStatusCode.Should().BeTrue();
@@ -466,7 +480,11 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         {
             (await client.PutAsJsonAsync($"{UpstreamUrl}/api/v1/treatments", new JsonObject
             {
-                ["_id"] = bolus.ToString(), ["identifier"] = bolus.ToString(), ["eventType"] = "Correction Bolus", ["insulin"] = 0.7, ["created_at"] = At(slot),
+                ["_id"] = bolus.ToString(),
+                ["identifier"] = bolus.ToString(),
+                ["eventType"] = "Correction Bolus",
+                ["insulin"] = 0.7,
+                ["created_at"] = At(slot),
             })).IsSuccessStatusCode.Should().BeTrue();
         }
 
@@ -522,7 +540,12 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var upstream = new PreBolusSplittingNightscout(v15_0_8);
         Treatment Meal(double carbs, double preBolus) => new()
         {
-            Id = legacyId, EventType = "Meal Bolus", Insulin = 2, Carbs = carbs, PreBolus = preBolus, CreatedAt = At(slot),
+            Id = legacyId,
+            EventType = "Meal Bolus",
+            Insulin = 2,
+            Carbs = carbs,
+            PreBolus = preBolus,
+            CreatedAt = At(slot),
         };
 
         await WithWriteBackAsync(upstream, service =>
@@ -560,7 +583,12 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var upstream = new PreBolusSplittingNightscout(v15_0_8);
         Treatment Meal() => new()
         {
-            Id = legacyId, EventType = "Meal Bolus", Insulin = 2, Carbs = 30, PreBolus = 15, CreatedAt = At(slot),
+            Id = legacyId,
+            EventType = "Meal Bolus",
+            Insulin = 2,
+            Carbs = 30,
+            PreBolus = 15,
+            CreatedAt = At(slot),
         };
         await WithWriteBackAsync(upstream, service => service.CreateTreatmentsAsync([Meal()]));
 
@@ -618,7 +646,12 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var upstream = new PreBolusSplittingNightscout(v15_0_8);
         Treatment Meal(double carbs, double preBolus) => new()
         {
-            Id = legacyId, EventType = "Meal Bolus", Insulin = 2, Carbs = carbs, PreBolus = preBolus, CreatedAt = At(slot),
+            Id = legacyId,
+            EventType = "Meal Bolus",
+            Insulin = 2,
+            Carbs = carbs,
+            PreBolus = preBolus,
+            CreatedAt = At(slot),
         };
         await WithWriteBackAsync(upstream, service => service.CreateTreatmentsAsync([Meal(30, 15)]));
         var bolus = (await LiveBolusesAsync(slot)).Single().Id;

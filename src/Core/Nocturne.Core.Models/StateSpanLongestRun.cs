@@ -19,4 +19,11 @@ public static class StateSpanLongestRun
         StateSpanCategory.Exercise or StateSpanCategory.PumpConnectivity => Duration,
         _ => null,
     };
+
+    /// <summary>
+    /// The latest time a span of <paramref name="category"/> can run to: its end, or its start plus its longest run.
+    /// Null when it has neither.
+    /// </summary>
+    public static long? LatestEndMills(StateSpanCategory category, long startMills, long? endMills) =>
+        endMills ?? (Of(category) is { } longest ? startMills + (long)longest.TotalMilliseconds : null);
 }
