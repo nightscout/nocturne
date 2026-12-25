@@ -402,7 +402,7 @@ public static class StoredCopies
                 .Where(p => !Provenance.Contains(p.Name)
                     && entity.FindProperty(p.Name) is { } property
                     && (Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) != typeof(Guid))
-                .SelectMany(p => entity.FindProperty(p.Name)!.GetColumnType() == "jsonb"
+                .SelectMany(p => !typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T)) && entity.FindProperty(p.Name)!.GetColumnType() == "jsonb"
                     ? KeysChanged(p.Name, TextOf(p.Value, "old"), TextOf(p.Value, "new"))
                     : [(p.Name, Side(p.Value, "new"))]),
         ];
