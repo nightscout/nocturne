@@ -51,7 +51,7 @@ public class AlertHoldBackPostgresTests(AlertHoldBackPostgresTests.Database data
         var (low, fall, backup) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         const string below = """{"schema_version":2,"operator":"<","value":70}""";
         static string Unless(Guid rule) =>
-            $$$"""{"type":"not","not":{"child":{"type":"alert_state","alert_state":{"alert_id":"{{{rule}}}","state":"firing"} } } }""";
+            $$$$$"""{"type":"not","not":{"child":{"type":"alert_state","alert_state":{"alert_id":"{{{{{rule}}}}}","state":"firing"}}}}""";
         var body = $$"""
             {"schema_version":2,"operator":"and","conditions":[
               {"type":"threshold","threshold":{"operator":"<","value":70}}, {{Unless(low)}}, {{Unless(fall)}} ]}

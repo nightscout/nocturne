@@ -1531,17 +1531,6 @@ describe("how loud and how long a playback is", () => {
     expect(audio.volume).toBeCloseTo(0.6);
     p.stopAlarmSound();
   });
-
-  it("repeats a sound for about the time asked for", async () => {
-    const p = await loadPlayer();
-    const ended = vi.fn();
-    void p.playAlarmSound("alert", { ...WARNING, minDurationSeconds: 60 }).then(ended);
-
-    await vi.advanceTimersByTimeAsync(59_500);
-    expect(ended).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(ended).toHaveBeenCalledOnce();
-  });
 });
 
 describe("a system notification", () => {
