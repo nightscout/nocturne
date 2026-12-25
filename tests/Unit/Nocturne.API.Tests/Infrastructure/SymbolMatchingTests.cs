@@ -57,13 +57,16 @@ public class SymbolMatchingTests
     [InlineData("class C { void M(Missing q) => q.SetProperty(r => r.Value, 1); }", true)]
     [InlineData("class C { object M(Missing r) => r.Value; }", false)]
     [InlineData("class C { void M(Missing q) => q.OrderBy(r => r.Value); }", false)]
-    public void A_name_the_model_cannot_bind_is_reported_where_it_is_written(string source, bool expected) =>
-        Writing(source, creations: true).Unbound.Should().HaveCount(expected ? 1 : 0);
+    public void A_name_the_model_cannot_bind_is_reported_and_a_read_only_where_it_is_asked_for(string source, bool written)
+    {
+        Writing(source).Unbound.Should().ContainSingle();
+        Writing(source, unboundReads: false).Unbound.Should().HaveCount(written ? 1 : 0);
+    }
 
-    private static MemberUses Writing(string source, bool creations)
+    private static MemberUses Writing(string source, bool creations = true, bool unboundReads = true)
     {
         var file = new SourceFile("src/X.cs", Row + source);
-        return RepoCompilation.BesideTheApi(file).MembersWriting(file, ["Value"], symbol => symbol.ContainingType.Name == "Row", creations);
+        return RepoCompilation.BesideTheApi(file).MembersWriting(file, ["Value"], symbol => symbol.ContainingType.Name == "Row", creations, unboundReads);
     }
 
     private static MemberUses Constructing(string source)

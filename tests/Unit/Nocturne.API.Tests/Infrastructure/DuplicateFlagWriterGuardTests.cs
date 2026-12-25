@@ -19,7 +19,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// property of an entity or of <c>LinkedRecordEntity.IsPrimary</c>, an <c>ExecuteUpdate</c> setter
 /// selecting either, a construction of <c>LinkedRecordEntity</c> (with <c>new()</c> too), an EF add,
 /// attach, update or remove of a link or a collection of them, an <c>ExecuteDelete</c> or
-/// <c>ExecuteUpdate</c> over a query of links, an assignment of <c>Entry(link).State</c>, and SQL
+/// <c>ExecuteUpdate</c> over a query of links, a write through <c>Entry(link)</c>, and SQL
 /// inserting into, updating or deleting from <c>linked_records</c> or setting the flag.
 /// <c>patient_insulins</c> has an <c>IsPrimary</c> of its own, which is not one. Migrations are
 /// exempt: the backfill sets the flags once, as a migration.
@@ -122,8 +122,7 @@ public partial class DuplicateFlagWriterGuardTests
         {
             var writes = Writes(compilation, source.Tree);
             found.AddRange(writes.Writes.Select(w => $"{source.Path}: {EnclosingMember.Of(w.Node)} ({w.Kind})"));
-            if (!SymbolMatching.IsUnreferenced(source.Tree))
-                unbound.AddRange(writes.Unbound.Select(node => $"{source.Path}: {EnclosingMember.Of(node)}"));
+            unbound.AddRange(writes.Unbound.Select(node => $"{source.Path}: {EnclosingMember.Of(node)}"));
 
             if (Module.Contains(source.Path))
                 continue;
@@ -227,6 +226,23 @@ public partial class DuplicateFlagWriterGuardTests
         Writes(compilation, RepoCompilation.SnippetTree(compilation)).Unbound.Should().NotBeEmpty();
     }
 
+    [Theory]
+    [InlineData("class C { void M(Missing canvas) => canvas.Children.Add(1); }", false)]
+    [InlineData("class C { void M(Missing l) => l.IsPrimary = true; }", true)]
+    [InlineData("class C { void M(Missing n) => n.IsDuplicate = true; }", true)]
+    [InlineData("class C { void M(Missing db) => db.Add(new LinkedRecordEntity()); }", true)]
+    public void CodeWithoutItsPackagesIsReportedOnlyForALinkOrAFlag(string source, bool expected)
+    {
+        IReadOnlyList<SyntaxNode> UnboundAt(string path)
+        {
+            var compilation = RepoCompilation.OfSnippets(("", Support), (path, Usings + source));
+            return Writes(compilation, RepoCompilation.SnippetTree(compilation)).Unbound;
+        }
+
+        UnboundAt("src/Desktop/X.cs").Any().Should().Be(expected);
+        UnboundAt("src/API/X.cs").Should().NotBeEmpty();
+    }
+
     [Fact]
     public void TheGuardLeavesAnUnboundCallOfAnotherMethodAlone()
     {
@@ -298,7 +314,12 @@ public partial class DuplicateFlagWriterGuardTests
     [InlineData("void M(LinkedRecordEntity link) => db.Entry(link).State = EntityState.Modified;", Primary)]
     [InlineData("void M(LinkedRecordEntity link) => db.Entry(link).State = EntityState.Added;", Add)]
     [InlineData("void M(LinkedRecordEntity link, EntityState state) => db.Entry(link).State = state;", Primary)]
+    [InlineData("void M(LinkedRecordEntity link) => db.Entry(link).State = EntityState.Detached;", null)]
+    [InlineData("void M(LinkedRecordEntity link) => db.Entry(link).Property(l => l.IsPrimary).CurrentValue = true;", Primary)]
     [InlineData("void M(LinkedRecordEntity link) => db.Update(link);", Primary)]
+    [InlineData("T M<T>() where T : LinkedRecordEntity, new() => new T { IsPrimary = true };", Primary)]
+    [InlineData("class Derived : LinkedRecordEntity { } object M() => new Derived { IsPrimary = true };", Primary)]
+    [InlineData("static Task ExecuteDeleteAsync<T>(IQueryable<T> rows, string why) => null!; Task M() => ExecuteDeleteAsync(db.LinkedRecords, \"x\");", Delete)]
     [InlineData("using static Microsoft.EntityFrameworkCore.EntityState;\nclass C { NocturneDbContext db = null!; void M(LinkedRecordEntity link) => db.Entry(link).State = Deleted; }", Delete)]
     [InlineData("void M(LinkedRecordEntity link) => db.Set<LinkedRecordEntity>().Add(link);", Add)]
     [InlineData("using Row = Nocturne.Infrastructure.Data.Entities.LinkedRecordEntity;\nclass C { NocturneDbContext db = null!; void M(Row link) => db.Set<Row>().Add(link); }", Add)]
@@ -346,7 +367,7 @@ public partial class DuplicateFlagWriterGuardTests
         {
             switch (node)
             {
-                case BaseObjectCreationExpressionSyntax creation when model.GetTypeInfo(creation).Type?.ToDisplayString() == LinkEntity:
+                case BaseObjectCreationExpressionSyntax creation when IsLinkCreation(model, creation):
                     writes.Add((node, Add));
                     break;
                 case SimpleNameSyntax { Identifier.ValueText: "IsDuplicate" or "IsPrimary" } name:
@@ -360,15 +381,15 @@ public partial class DuplicateFlagWriterGuardTests
                         : property.IsMember(LinkEntity, "IsPrimary") ? Primary
                         : null;
 
-                    if (kind is not null && !(kind == Primary && name.IsCreationInitializer()) && (name.Operand().IsWritten() || name.Operand().IsSetPropertySelector(model)))
+                    if (kind is not null && !(kind == Primary && IsLinkCreation(model, name.InitializedCreation())) && (name.Operand().IsWritten() || name.Operand().IsSetPropertySelector(model)))
                         writes.Add((name, kind));
                     break;
                 case InvocationExpressionSyntax or AssignmentExpressionSyntax:
                     if (LinkWrite(model, node) is { } write)
                         writes.Add((node, write));
-                    else if (EntityWrites.IsUnbound(model, node)
-                        || node is InvocationExpressionSyntax call && model.BoundLoosely(call) is null
-                            && call.ToString().Contains("LinkedRecord", StringComparison.Ordinal))
+                    else if (node is InvocationExpressionSyntax call && call.ToString().Contains("LinkedRecord", StringComparison.Ordinal)
+                        ? model.BoundLoosely(call) is null
+                        : !SymbolMatching.IsUnreferenced(tree) && EntityWrites.IsUnbound(model, node))
                         unbound.Add(node);
                     break;
             }
@@ -388,6 +409,10 @@ public partial class DuplicateFlagWriterGuardTests
 
         return (writes, unbound);
     }
+
+    /// <summary>A link created with its primary flag set is an add, not a separate write of the flag.</summary>
+    private static bool IsLinkCreation(SemanticModel model, BaseObjectCreationExpressionSyntax? creation) =>
+        creation is not null && model.GetTypeInfo(creation).Type?.ToDisplayString() == LinkEntity;
 
     private static string? LinkWrite(SemanticModel model, SyntaxNode node)
     {

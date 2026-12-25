@@ -30,7 +30,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <see cref="SessionIssueAllowlistTests"/> pins who issues the session. Each use is bound, so an alias, a
 /// <c>using static</c>, a target-typed <c>new(...)</c> and a <c>with</c> copy count. Not seen: a <c>Login</c> row
 /// whose event type is written as the literal string; a session cookie appended under a name read into a
-/// local first, or written as a raw <c>Set-Cookie</c> header (the cookie still needs a token a fenced minter
+/// local first, under an unbound name of another spelling, or written as a raw <c>Set-Cookie</c> header (the cookie still needs a token a fenced minter
 /// made). An allowlist key names a member, not an overload, so a new overload of a listed member shares its
 /// entry.
 /// </remarks>
@@ -161,10 +161,14 @@ public class SignInCompletionAllowlistTests
                 .Select(name => (Name: name.Identifier.ValueText, Symbol: model.BoundLoosely(name)))
                 .Where(name => name.Symbol is null ? SessionCookieNames.Contains(name.Name) : IsSessionCookieName(name.Symbol))
                 .ToList();
-            if (names.Count == 0 || IsCookieAppend(model, call) is false)
+            if (names.Count == 0)
                 continue;
 
-            var isBound = IsCookieAppend(model, call) is true && names.Any(name => name.Symbol is not null);
+            var isAppend = IsCookieAppend(model, call);
+            if (isAppend is false)
+                continue;
+
+            var isBound = isAppend is true && names.Any(name => name.Symbol is not null);
             (isBound ? uses.Members : uses.Unbound).Add($"{source.Path}: {EnclosingMember.Of(call)}");
         }
 
@@ -389,6 +393,13 @@ public class SignInCompletionAllowlistTests
 
         Fences[fence].Unlisted(elsewhere, Usings).Should().Equal(Api + "Controllers/V4/Elsewhere.cs: Elsewhere.M");
     }
+
+    [Theory]
+    [InlineData("class C { void M(Missing db, SubjectEntity s) => db.Entry(s).Property(x => x.LastLoginAt).CurrentValue = null; }")]
+    [InlineData("class C { void M(Missing q) => q.SetProperty(x => (DateTime?)x.LastLoginAt, null); }")]
+    [InlineData("class C { void M(Missing q) => q.SetColumn(x => x.LastLoginAt, null); }")]
+    public void ALastLoginTheScanCannotBindIsReported(string source) =>
+        Fences[nameof(LastLoginWriters)].FoundIn(new SourceFile("src/X.cs", source), Usings).Unbound.Should().NotBeEmpty();
 
     [Fact]
     public void ANameTheScanCannotBindIsReported() =>

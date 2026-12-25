@@ -61,9 +61,12 @@ internal static class SymbolMatching
     /// Whether the source can hold an identifier spelt as one of <paramref name="names"/>. One with a <c>\u</c>
     /// escape can spell any, since identifiers are compared by value.
     /// </summary>
-    public static bool MayName(this SourceFile source, IEnumerable<string> names) =>
-        names.Any(name => source.Text.Contains(name, StringComparison.Ordinal))
-        || source.Text.Contains(@"\u", StringComparison.OrdinalIgnoreCase);
+    public static bool MayName(this SourceFile source, IEnumerable<string> names) => MayName(source.Text, names);
+
+    /// <inheritdoc cref="MayName(SourceFile, IEnumerable{string})"/>
+    public static bool MayName(string text, IEnumerable<string> names) =>
+        names.Any(name => text.Contains(name, StringComparison.Ordinal))
+        || text.Contains(@"\u", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether a name is the type a class derives from or implements, and not an argument to either.</summary>
     private static bool IsBaseType(this SimpleNameSyntax name)
@@ -183,12 +186,16 @@ internal static class SymbolMatching
     /// <summary>
     /// The members of <paramref name="source"/> that write a property <paramref name="matches"/> accepts, spelt as
     /// one of <paramref name="names"/> (<see cref="IsWritten"/>, or an <c>ExecuteUpdate</c> setter that selects it), and
-    /// the written names the model cannot bind.
+    /// the names the model cannot bind.
     /// </summary>
     /// <param name="creations">
     /// Whether the initializer of a row being created counts. A guard that leaves it out counts the row where it is added.
     /// </param>
-    public static MemberUses MembersWriting(this CSharpCompilation compilation, SourceFile source, IReadOnlyCollection<string> names, Func<ISymbol, bool> matches, bool creations = true)
+    /// <param name="unboundReads">
+    /// Whether an unbound name is reported where no write of it shows. A guard over names as common as <c>Id</c>
+    /// leaves those out.
+    /// </param>
+    public static MemberUses MembersWriting(this CSharpCompilation compilation, SourceFile source, IReadOnlyCollection<string> names, Func<ISymbol, bool> matches, bool creations = true, bool unboundReads = true)
     {
         if (!source.MayName(names))
             return MemberUses.None;
@@ -198,12 +205,14 @@ internal static class SymbolMatching
         foreach (var name in source.Tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>().Where(name => names.Contains(name.Identifier.ValueText)))
         {
             var target = name.Operand();
-            if (!target.IsWritten() && !target.IsSetPropertySelector(model) || !creations && target.IsCreationInitializer())
-                continue;
+            var isWritten = (target.IsWritten() || target.IsSetPropertySelector(model)) && (creations || target.InitializedCreation() is null);
 
             if (model.BoundLoosely(name) is not { } symbol)
-                uses.Unbound.Add(Line(source.Tree, name));
-            else if (matches(symbol))
+            {
+                if (isWritten || unboundReads)
+                    uses.Unbound.Add(Line(source.Tree, name));
+            }
+            else if (isWritten && matches(symbol))
                 uses.Members.Add($"{source.Path}: {EnclosingMember.Of(name)}");
         }
 
@@ -283,12 +292,14 @@ internal static class SymbolMatching
     }
 
     /// <summary>
-    /// Whether <paramref name="target"/> is assigned in the initializer of an object being created. A nested
-    /// initializer (<c>new A { B = { C = 1 } }</c>) writes to an object that exists, so <c>C</c> is not.
+    /// The creation whose initializer assigns <paramref name="target"/>, or null when none does. A nested
+    /// initializer (<c>new A { B = { C = 1 } }</c>) writes to an object that exists, so <c>C</c> has none.
     /// </summary>
-    public static bool IsCreationInitializer(this ExpressionSyntax target) =>
-        target.Parent is AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax { Parent: BaseObjectCreationExpressionSyntax } } assignment
-        && assignment.Left == target;
+    public static BaseObjectCreationExpressionSyntax? InitializedCreation(this ExpressionSyntax target) =>
+        target.Parent is AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax { Parent: BaseObjectCreationExpressionSyntax creation } } assignment
+        && assignment.Left == target
+            ? creation
+            : null;
 
     /// <summary>
     /// Whether <paramref name="target"/> is the property a <c>SetProperty</c> setter of
@@ -305,9 +316,9 @@ internal static class SymbolMatching
             && lambda.Body == node
             && lambda.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Arguments: var arguments, Parent: InvocationExpressionSyntax invocation } }
             && arguments[0].Expression == lambda
-            && invocation.CalledName() == "SetProperty"
-            && (model.BoundLoosely(invocation) is not { } method
-                || method.ContainingNamespace.ToDisplayString().StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal));
+            && (model.BoundLoosely(invocation) is { } method
+                ? method.Name == "SetProperty" && method.ContainingNamespace.ToDisplayString().StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
+                : invocation.CalledName() == "SetProperty");
     }
 
     /// <summary>Whether <paramref name="symbol"/> is a member called <paramref name="name"/> of a type in a namespace under <paramref name="namespacePrefix"/>.</summary>

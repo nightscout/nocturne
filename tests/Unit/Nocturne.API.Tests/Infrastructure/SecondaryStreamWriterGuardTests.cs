@@ -1,7 +1,5 @@
 using System.Text.RegularExpressions;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Nocturne.Infrastructure.Data.Entities.V4;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -21,47 +19,32 @@ namespace Nocturne.API.Tests.Infrastructure;
 [Trait("Category", "Guard")]
 public partial class SecondaryStreamWriterGuardTests
 {
-    private const string Entity = "Nocturne.Infrastructure.Data.Entities.V4.SensorGlucoseEntity";
-    private const string Flag = "IsSecondaryStream";
+    private const string Flag = nameof(SensorGlucoseEntity.IsSecondaryStream);
 
-    private const string Usings = "using Microsoft.EntityFrameworkCore; using Nocturne.Infrastructure.Data.Entities.V4;\n";
+    private static readonly AllowlistFence Writers = new(
+        "a stream flag written outside GlucoseStreamFlags can leave a bucket showing two streams or none",
+        ["src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/GlucoseStreamFlags.cs: GlucoseStreamFlags.WriteAsync"],
+        (compilation, source) => source.Path.StartsWith("src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/", StringComparison.Ordinal)
+            ? MemberUses.None
+            : MemberUses.Of(
+            [
+                compilation.MembersWriting(source, [Flag], symbol => symbol.IsMember(typeof(SensorGlucoseEntity), Flag)),
+                new(
+                    [.. SqlLiterals.In(source.Tree).Where(literal => FlagWrite().IsMatch(literal.Text))
+                        .Select(literal => $"{source.Path}: {EnclosingMember.Of(literal.Node)}")],
+                    []),
+            ]));
 
-    private static readonly string[] Writers =
-    [
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/GlucoseStreamFlags.cs: GlucoseStreamFlags.WriteAsync",
-    ];
-
-    private static readonly Lazy<(List<string> Found, List<string> Unbound)> Scan = new(() =>
-    {
-        var compilation = RepoCompilation.Under("src");
-        var found = new List<string>();
-        var unbound = new List<string>();
-
-        foreach (var file in RepoSources.Src
-                     .Where(s => !s.Path.StartsWith("src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/", StringComparison.Ordinal))
-                     .Where(s => s.MayName([Flag, "is_secondary_stream"])))
-        {
-            var scan = Writes(compilation, file.Tree);
-            found.AddRange(scan.Writes.Select(node => $"{file.Path}: {EnclosingMember.Of(node)}"));
-            unbound.AddRange(scan.Unbound.Select(node => $"{file.Path}: {EnclosingMember.Of(node)}"));
-        }
-
-        return (found.Distinct().ToList(), unbound);
-    });
+    private const string Usings = """
+        global using Microsoft.EntityFrameworkCore;
+        global using Nocturne.Infrastructure.Data.Entities.V4;
+        """;
 
     [Fact]
-    public void OnlyTheStreamModuleWritesTheFlag()
-    {
-        Scan.Value.Unbound.Should().BeEmpty("a flag name the scan cannot bind proves nothing about what it writes");
-        Scan.Value.Found.Except(Writers).Should().BeEmpty(
-            "a stream flag written outside GlucoseStreamFlags can leave a bucket showing two streams or none");
-    }
+    public void OnlyTheStreamModuleWritesTheFlag() => Writers.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    public void TheListedWriterStillWrites()
-    {
-        Writers.Except(Scan.Value.Found).Should().BeEmpty("a stale entry would cover a future writer in that member");
-    }
+    public void TheListedWriterStillWrites() => Writers.ShouldHaveNoStaleEntry();
 
     [Theory]
     [InlineData("class C { void M(SensorGlucoseEntity g) => g.IsSecondaryStream = true; }", true)]
@@ -81,43 +64,16 @@ public partial class SecondaryStreamWriterGuardTests
     [InlineData("class Other { public bool IsSecondaryStream; } class C { void M(Other o) => o.IsSecondaryStream = true; }", false)]
     public void RecognisesAWrite(string source, bool write)
     {
-        var compilation = RepoCompilation.OfSnippet(Usings + source);
-        var scan = Writes(compilation, RepoCompilation.SnippetTree(compilation));
+        var found = Writers.FoundIn(new SourceFile("src/X.cs", source), Usings);
 
-        scan.Unbound.Should().BeEmpty();
-        scan.Writes.Any().Should().Be(write);
+        found.Unbound.Should().BeEmpty();
+        found.Members.Any().Should().Be(write);
     }
 
     [Fact]
-    public void TheGuardReportsAFlagNameItCannotBind()
-    {
-        var compilation = RepoCompilation.OfSnippet("class C { void M(Missing g) => g.IsSecondaryStream = true; }");
-
-        Writes(compilation, RepoCompilation.SnippetTree(compilation)).Unbound.Should().NotBeEmpty();
-    }
-
-    private static (List<SyntaxNode> Writes, List<SyntaxNode> Unbound) Writes(CSharpCompilation compilation, SyntaxTree tree)
-    {
-        var model = compilation.GetSemanticModel(tree);
-        var writes = new List<SyntaxNode>();
-        var unbound = new List<SyntaxNode>();
-
-        foreach (var name in tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>().Where(name => name.Identifier.ValueText == Flag))
-        {
-            if (model.BoundLoosely(name) is not { } symbol)
-                unbound.Add(name);
-            else if (symbol.IsMember(Entity, Flag) && (name.Operand().IsWritten() || name.Operand().IsSetPropertySelector(model)))
-                writes.Add(name);
-        }
-
-        foreach (var (node, sql) in SqlLiterals.In(tree))
-        {
-            if (FlagWrite().IsMatch(sql))
-                writes.Add(node);
-        }
-
-        return (writes, unbound);
-    }
+    public void TheGuardReportsAFlagNameItCannotBind() =>
+        Writers.FoundIn(new SourceFile("src/X.cs", "class C { void M(Missing g) => g.IsSecondaryStream = true; }"), Usings)
+            .Unbound.Should().ContainSingle();
 
     [GeneratedRegex(@"\bset\b[^;]*\bis_secondary_stream\s*=", RegexOptions.IgnoreCase)]
     private static partial Regex FlagWrite();

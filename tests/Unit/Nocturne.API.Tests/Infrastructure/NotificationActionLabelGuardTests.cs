@@ -247,8 +247,7 @@ public class NotificationActionLabelGuardTests
         var unbound = new List<string>();
         var text = tree.GetText().ToString();
 
-        if (!text.Contains("Label", StringComparison.Ordinal) && !text.Contains("CreateNotification", StringComparison.Ordinal)
-            && !text.Contains("InAppNotification", StringComparison.Ordinal))
+        if (!SymbolMatching.MayName(text, ["Label", "CreateNotification", "InAppNotification"]))
             return new Scan(labels, copy, unbound);
 
         var model = compilation.GetSemanticModel(tree);

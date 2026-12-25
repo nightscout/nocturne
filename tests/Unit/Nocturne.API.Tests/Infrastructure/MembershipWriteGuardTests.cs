@@ -238,7 +238,7 @@ public partial class MembershipWriteGuardTests
 
     private static MemberUses ColumnWrites(CSharpCompilation compilation, SourceFile source, string[] columns) =>
         MayNameARow(source)
-            ? compilation.MembersWriting(source, columns, symbol => symbol is IPropertySymbol property && Memberships.Is(property.ContainingType), creations: false)
+            ? compilation.MembersWriting(source, columns, symbol => symbol is IPropertySymbol property && Memberships.Is(property.ContainingType), creations: false, unboundReads: false)
             : MemberUses.None;
 
     private static IEnumerable<SyntaxNode> SqlNaming(SyntaxTree tree) =>

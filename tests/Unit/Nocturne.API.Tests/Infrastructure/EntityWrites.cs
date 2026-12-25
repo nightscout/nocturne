@@ -11,6 +11,9 @@ internal enum RowWrite
     Change,
     BulkChange,
     Remove,
+
+    /// <summary>A row the context stops tracking, or keeps as it is stored.</summary>
+    Release,
 }
 
 /// <summary>
@@ -76,7 +79,7 @@ internal sealed class EntityWrites(params Type[] entities)
         if (RowMethods.TryGetValue(method.Name, out var row))
             return IsRowCall(model, call, method) ? row : null;
 
-        return BulkMethods.TryGetValue(method.Name, out var bulk) && IsInEntityFramework(method.ContainingType) && method.TypeArguments.Any(Holds)
+        return BulkMethods.TryGetValue(method.Name, out var bulk) && method.TypeArguments.Any(Holds)
             ? bulk
             : null;
     }
@@ -106,9 +109,9 @@ internal sealed class EntityWrites(params Type[] entities)
         return assignment.Parent is not InitializerExpressionSyntax && IsNavigation(property) ? RowWrite.Change : null;
     }
 
-    /// <summary>What a row given <paramref name="state"/> becomes; a state read at runtime counts as a change.</summary>
+    /// <summary>The write that gives a row <paramref name="state"/>. A state read at runtime, or a column's value, is a change.</summary>
     private static RowWrite StateWrite(ISymbol? state) => state is IFieldSymbol { ContainingType.Name: "EntityState", Name: var name }
-        ? name switch { "Added" => RowWrite.Add, "Deleted" => RowWrite.Remove, _ => RowWrite.Change }
+        ? name switch { "Added" => RowWrite.Add, "Deleted" => RowWrite.Remove, "Detached" or "Unchanged" => RowWrite.Release, _ => RowWrite.Change }
         : RowWrite.Change;
 
     /// <summary>
