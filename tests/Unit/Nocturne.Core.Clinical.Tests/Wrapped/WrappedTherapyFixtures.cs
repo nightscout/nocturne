@@ -1,6 +1,7 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Wrapped;
 using Nocturne.Core.Models.V4;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.Core.Clinical.Tests.Wrapped;
 
@@ -32,6 +33,30 @@ internal static class WrappedTherapyFixtures
     public static InsulinDose Manual(long at, double units, Guid? correlation = null) => new(at, units, false, correlation);
 
     public static InsulinDose Automatic(long at, double units) => new(at, units, true);
+
+    public static Bolus ManualBolus(long at, double units) => new()
+    {
+        Id = Guid.NewGuid(),
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(at).UtcDateTime,
+        Insulin = units,
+        Kind = BolusKind.Manual,
+    };
+
+    public static Bolus AutomaticBolus(long at, double units)
+    {
+        var bolus = ManualBolus(at, units);
+        bolus.Kind = BolusKind.Algorithm;
+        return bolus;
+    }
+
+    /// <summary><paramref name="units"/> at a constant rate over <paramref name="hours"/>.</summary>
+    public static Bolus SquareBolus(long at, double units, int hours)
+    {
+        var bolus = ManualBolus(at, units);
+        bolus.BolusType = BolusType.Square;
+        bolus.Duration = hours * 60;
+        return bolus;
+    }
 
     public static CarbEvent Carbs(long at, double grams, Guid? correlation = null) => new(at, grams, correlation);
 

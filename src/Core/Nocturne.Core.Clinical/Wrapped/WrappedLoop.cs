@@ -35,10 +35,11 @@ public static class WrappedInsulin
     /// temps of at most <see cref="NetInsulinAboveSchedule.MaxInferredGapMs"/> is taken to run the rate the temp before it
     /// replaced, as an inferred stretch, which belongs to the person: Loop Analysis infers the same gaps from the schedule.
     /// </summary>
-    /// <param name="until">Where a temp with no end stops: the end of the window.</param>
+    /// <param name="boluses">An extended one gives its insulin over its duration (<see cref="NetInsulinAboveSchedule.Given"/>).</param>
+    /// <param name="until">Where a temp with no end and an extended bolus stop: the end of the window.</param>
     /// <param name="suspensions">Read as no delivery wherever no temp basal covers them; none when null.</param>
     public static NetInsulinAboveSchedule Build(
-        IEnumerable<TempBasal> tempBasals, IEnumerable<InsulinDose> doses, long until, PumpSuspensions? suspensions = null)
+        IEnumerable<TempBasal> tempBasals, IReadOnlyCollection<Bolus> boluses, long until, PumpSuspensions? suspensions = null)
     {
         var clipped = StatisticsService.ClipOverlappingTempBasals(tempBasals, suspensions ?? PumpSuspensions.None, until)
             .Where(t => t.EndMills > t.StartMills)
@@ -66,7 +67,8 @@ public static class WrappedInsulin
             if (previous?.EndMills is not { } last || end > last)
                 previous = temp;
         }
-        return new NetInsulinAboveSchedule(delivered, scheduled, doses);
+        return new NetInsulinAboveSchedule(
+            delivered, scheduled, boluses.Select(InsulinDose.Of), boluses.SelectMany(b => InsulinDose.GivenBy(b, until)));
     }
 }
 
@@ -120,9 +122,9 @@ public static class WrappedLoop
     }
 
     /// <summary>
-    /// The insulin delivered each local hour, the loop's being the algorithm's temps and automatic boluses and the
-    /// person's everything else: their boluses, their temps and the schedule. Null when the loop delivered nothing, or
-    /// the night or the day hours had no insulin.
+    /// The insulin delivered each local hour, an extended bolus in the hours it was given in, the loop's being the
+    /// algorithm's temps and automatic boluses and the person's everything else: their boluses, their temps and the
+    /// schedule. Null when the loop delivered nothing, or the night or the day hours had no insulin.
     /// </summary>
     /// <param name="insulin">From <see cref="WrappedInsulin.Build"/>.</param>
     public static WrappedSharedWorkResult? SharedWork(NetInsulinAboveSchedule insulin, TimeZoneInfo zone, long from, long to)
@@ -146,7 +148,7 @@ public static class WrappedLoop
                     loop[local.Hour] += units;
             });
         }
-        foreach (var dose in insulin.Doses.Where(d => d.Mills >= from && d.Mills < to))
+        foreach (var dose in insulin.Given.Where(d => d.Mills >= from && d.Mills < to))
         {
             var hour = LocalSlotBinning.LocalTime(dose.Mills, zone).Hour;
             total[hour] += dose.Units;

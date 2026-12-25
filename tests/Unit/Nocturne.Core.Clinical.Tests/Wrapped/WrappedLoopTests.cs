@@ -48,9 +48,9 @@ public class WrappedLoopTests
     public void Loop_changes_are_the_algorithms_temps_once_per_start_and_its_boluses_and_a_rise_it_met_is_counted()
     {
         var temps = LoopTemps();
-        var doses = new[] { Automatic(RiseAt + 10 * Minute, 1.0), Manual(At(0, 8), 4) };
+        var boluses = new[] { AutomaticBolus(RiseAt + 10 * Minute, 1.0), ManualBolus(At(0, 8), 4) };
 
-        var result = WrappedLoop.Loop(temps, WrappedInsulin.Build(temps, doses, To), Rise(), [], From, To);
+        var result = WrappedLoop.Loop(temps, WrappedInsulin.Build(temps, boluses, To), Rise(), [], From, To);
 
         result.Should().Be(new WrappedLoopResult(49, 1));
     }
@@ -95,9 +95,9 @@ public class WrappedLoopTests
     public void A_rise_a_carb_entry_announced_is_not_unannounced()
     {
         var temps = LoopTemps();
-        var doses = new[] { Automatic(RiseAt + 10 * Minute, 1.0) };
+        var boluses = new[] { AutomaticBolus(RiseAt + 10 * Minute, 1.0) };
 
-        var result = WrappedLoop.Loop(temps, WrappedInsulin.Build(temps, doses, To), Rise(), [Carbs(RiseAt, 40)], From, To);
+        var result = WrappedLoop.Loop(temps, WrappedInsulin.Build(temps, boluses, To), Rise(), [Carbs(RiseAt, 40)], From, To);
 
         result!.Unannounced.Should().Be(0);
     }
@@ -106,24 +106,24 @@ public class WrappedLoopTests
     public void Without_an_algorithm_temp_or_an_automatic_bolus_there_is_no_loop()
     {
         var temps = new[] { Temp(At(0, 6), At(0, 7), 0.5, origin: TempBasalOrigin.Manual) };
-        var doses = new[] { Manual(At(0, 8), 4) };
+        var boluses = new[] { ManualBolus(At(0, 8), 4) };
 
-        WrappedLoop.Loop(temps, WrappedInsulin.Build(temps, doses, To), Rise(), [], From, To).Should().BeNull();
+        WrappedLoop.Loop(temps, WrappedInsulin.Build(temps, boluses, To), Rise(), [], From, To).Should().BeNull();
     }
 
     /// <summary>Each day: the algorithm at 2 U/h from 00:00 to 06:00, the schedule at 1 U/h to 18:00, an automatic 1 U at 09:00 and a manual 5 U at 12:00.</summary>
     private static NetInsulinAboveSchedule SharedDays(int days, int shiftHours = 0)
     {
         var temps = new List<TempBasal>();
-        var doses = new List<InsulinDose>();
+        var boluses = new List<Bolus>();
         for (var d = 0; d < days; d++)
         {
             temps.Add(Temp(At(d, 0) + shiftHours * Hour, At(d, 6) + shiftHours * Hour, 2.0));
             temps.Add(Temp(At(d, 6) + shiftHours * Hour, At(d, 18) + shiftHours * Hour, 1.0, origin: TempBasalOrigin.Scheduled));
-            doses.Add(Automatic(At(d, 9) + shiftHours * Hour, 1));
-            doses.Add(Manual(At(d, 12) + shiftHours * Hour, 5));
+            boluses.Add(AutomaticBolus(At(d, 9) + shiftHours * Hour, 1));
+            boluses.Add(ManualBolus(At(d, 12) + shiftHours * Hour, 5));
         }
-        return WrappedInsulin.Build(temps, doses, At(days, 0) + shiftHours * Hour);
+        return WrappedInsulin.Build(temps, boluses, At(days, 0) + shiftHours * Hour);
     }
 
     [Fact]
@@ -158,9 +158,47 @@ public class WrappedLoopTests
     public void Shared_work_needs_insulin_from_the_loop()
     {
         var insulin = WrappedInsulin.Build(
-            [Temp(At(0, 0), At(1, 0), 1.0, origin: TempBasalOrigin.Scheduled)], [Manual(At(0, 12), 5)], At(1, 0));
+            [Temp(At(0, 0), At(1, 0), 1.0, origin: TempBasalOrigin.Scheduled)], [ManualBolus(At(0, 12), 5)], At(1, 0));
 
         WrappedLoop.SharedWork(insulin, TimeZoneInfo.Utc, At(0, 0), At(1, 0)).Should().BeNull();
+    }
+
+    [Fact]
+    public void Shared_work_counts_an_extended_bolus_in_the_hours_it_was_given_in()
+    {
+        var insulin = WrappedInsulin.Build(
+            [Temp(At(0, 0), At(2, 0), 1.0)], [SquareBolus(At(0, 23), 6, hours: 4), ManualBolus(At(1, 12), 1)], At(2, 0));
+
+        var result = WrappedLoop.SharedWork(insulin, TimeZoneInfo.Utc, At(0, 0), At(2, 0))!;
+
+        result.HourlyLoopShare[22].Should().Be(100);
+        result.HourlyLoopShare.Take(4).Should().Equal([57, 57, 57, 100], "1.5 U of the bolus came each hour, beside 2 U of the loop's");
+        result.HourlyLoopShare[23].Should().Be(57);
+        result.NightLoopPercent.Should().Be(73, "4.5 U of the 16.5 U from 00:00 to 06:00 is the bolus's");
+        result.DayYouPercent.Should().Be(4, "only the bolus at 12:00 is the person's by day");
+    }
+
+    [Fact]
+    public void Shared_work_counts_only_what_an_extended_bolus_gave_in_the_window()
+    {
+        var insulin = WrappedInsulin.Build(
+            [Temp(At(0, 0), At(1, 0), 1.0)],
+            [SquareBolus(At(-1, 22), 4, hours: 4), SquareBolus(At(0, 23), 2, hours: 2)], At(1, 0));
+
+        var result = WrappedLoop.SharedWork(insulin, TimeZoneInfo.Utc, At(0, 0), At(1, 0))!;
+
+        result.HourlyLoopShare.Take(3).Should().Equal(50, 50, 100);
+        result.HourlyLoopShare.TakeLast(2).Should().Equal(100, 50);
+    }
+
+    [Fact]
+    public void The_insulin_over_a_stretch_holds_the_part_of_an_extended_bolus_given_in_it()
+    {
+        var insulin = WrappedInsulin.Build([], [SquareBolus(At(0, 23), 6, hours: 4)], At(2, 0));
+
+        insulin.Over(At(0, 0), At(1, 0)).ManualBolus.Should().BeApproximately(1.5, 1e-9);
+        insulin.Over(At(1, 0), At(1, 6)).ManualBolus.Should().BeApproximately(4.5, 1e-9);
+        insulin.Doses.Should().Equal(Manual(At(0, 23), 6));
     }
 
     private static readonly long NightsFrom = At(0, 0);

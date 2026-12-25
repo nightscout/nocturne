@@ -96,7 +96,7 @@ internal sealed class MealHabitsDataset : ReportDataset<MealHabitsParameters>
         var analysis = WrappedMeals.Analyse(
             glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl)),
             records.Carbs.Select(WrappedTherapyRecords.CarbOf),
-            records.Insulin.ManualBoluses.Select(WrappedTherapyRecords.DoseOf),
+            records.Insulin.ManualBoluses.Select(InsulinDose.Of),
             steps,
             zone,
             request.From.ToUnixTimeMilliseconds(),

@@ -10,7 +10,19 @@ public readonly record struct RateSegment(long Start, long End, double Rate);
 
 public readonly record struct DeliveredBasalSegment(long Start, long End, double Rate, BasalDeliveryOrigin Origin);
 
-public readonly record struct InsulinDose(long Mills, double Units, bool Automatic, Guid? CorrelationId = null);
+public readonly record struct InsulinDose(long Mills, double Units, bool Automatic, Guid? CorrelationId = null)
+{
+    /// <summary>All of <paramref name="bolus"/> at its start. It is automatic when the algorithm gave it (<see cref="BolusKind.Algorithm"/>).</summary>
+    public static InsulinDose Of(Bolus bolus) =>
+        new(bolus.Mills, bolus.Insulin, bolus.Kind == BolusKind.Algorithm, bolus.CorrelationId);
+
+    /// <summary>What <paramref name="bolus"/> gave up to <paramref name="until"/>, at the times it was given (<see cref="BolusDelivery.Steps"/>).</summary>
+    public static IEnumerable<InsulinDose> GivenBy(Bolus bolus, long until)
+    {
+        var whole = Of(bolus);
+        return BolusDelivery.Of(bolus).Steps(until).Select(step => whole with { Mills = step.Mills, Units = step.Units });
+    }
+}
 
 /// <summary>
 /// Where insulin above schedule came from. Every AID system's correction is
@@ -140,6 +152,9 @@ public sealed class NetInsulinAboveSchedule
 
     /// <summary>Doses with insulin, each whole at its start, by time.</summary>
     public IReadOnlyList<InsulinDose> Doses => _doses;
+
+    /// <summary>The insulin of the doses at the times it was given, by time.</summary>
+    public IReadOnlyList<InsulinDose> Given => _given;
 
     /// <summary>
     /// When each extended bolus delivered as a temp basal began to give bolus insulin, once per bolus however many
