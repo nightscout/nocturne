@@ -96,12 +96,15 @@ internal sealed class AlertAcknowledgementService(
             .Where(e => e.TenantId == tenantId)
             .NotEndedBy(e => e.EndedAt, now)
             .ToListAsync(ct);
-        var excursions = active.Where(e => origin?.GivenBefore(e.StartedAt) != true).ToList();
+        var reopened = await ReopenedSinceAsync(db, [.. active.Select(e => e.Id)], origin, ct);
+        var excursions = active
+            .Where(e => origin?.GivenBefore(e.StartedAt) != true && !reopened.Contains(e.Id))
+            .ToList();
 
         if (excursions.Count == 0)
         {
             logger.LogDebug(
-                "No active excursions to acknowledge for tenant {TenantId}; {LaterCount} opened after the acknowledgement was given",
+                "No active excursions to acknowledge for tenant {TenantId}; {LaterCount} opened, or were reopened by a gap, after the acknowledgement was given",
                 tenantId, active.Count);
             return [];
         }
@@ -182,9 +185,11 @@ internal sealed class AlertAcknowledgementService(
                 throw new InvalidOperationException(
                     "An acknowledgement without alerts.readwrite needs a subject to mute for.");
 
-            await MuteAsync(db, excursion, subjectId, origin, now, ct);
-            return AlertAcknowledgementOutcome.Muted;
+            return await MuteAsync(db, excursion, subjectId, origin, now, ct);
         }
+
+        if ((await ReopenedSinceAsync(db, [excursionId], origin, ct)).Count > 0)
+            return AlertAcknowledgementOutcome.SentAgain;
 
         var instances = await db.AlertInstances
             .OfCondition(includeTest: true)
@@ -263,7 +268,23 @@ internal sealed class AlertAcknowledgementService(
             AcknowledgementGivenAt = acknowledged[0].AcknowledgementGivenAt,
         });
 
-    private async Task MuteAsync(
+    /// <summary>
+    /// Those of <paramref name="excursionIds"/> whose acknowledgement or mute a long gap in the data ended after
+    /// <paramref name="origin"/> was given (docs/alerts/engine-semantics.md §6.5.8).
+    /// </summary>
+    private static async Task<HashSet<Guid>> ReopenedSinceAsync(
+        NocturneDbContext db, IReadOnlyCollection<Guid> excursionIds, AcknowledgementOrigin? origin, CancellationToken ct)
+    {
+        if (origin?.GivenAt is not { } givenAt)
+            return [];
+
+        return await db.AlertExcursionEvents
+            .Where(e => excursionIds.Contains(e.AlertExcursionId) && e.EndedAt > givenAt)
+            .Select(e => e.AlertExcursionId)
+            .ToHashSetAsync(ct);
+    }
+
+    private async Task<AlertAcknowledgementOutcome> MuteAsync(
         NocturneDbContext db, AlertExcursionEntity excursion, Guid subjectId, AcknowledgementOrigin? origin,
         DateTime now, CancellationToken ct)
     {
@@ -272,6 +293,9 @@ internal sealed class AlertAcknowledgementService(
 
         if (!alreadyMuted)
         {
+            if ((await ReopenedSinceAsync(db, [excursion.Id], origin, ct)).Count > 0)
+                return AlertAcknowledgementOutcome.SentAgain;
+
             db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
             {
                 Id = Guid.CreateVersion7(),
@@ -307,6 +331,7 @@ internal sealed class AlertAcknowledgementService(
 
         logger.LogInformation(
             "Subject {SubjectId} muted excursion {ExcursionId} for themselves", subjectId, excursion.Id);
+        return AlertAcknowledgementOutcome.Muted;
     }
 
     /// <summary>

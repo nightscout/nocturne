@@ -2450,6 +2450,12 @@ host keeps its count and its level, and sends it at that level. The readings it 
 those stored up to a minute before the one it judges. An acknowledgement the host made itself as it sent an
 `info` alert is nobody's, and is not sent.
 
+An answer can reach the backend after the person gave it, with that time as its `givenAt`. When a gap ended an
+acknowledgement or a mute of the excursion after that time, sent again or not (a snooze, a silence), the
+answer is from before the gap and does not apply: an acknowledge-all leaves the excursion open, and an
+acknowledgement or mute of that one alert changes nothing and says so (`sent_again`). An interval repeat, a
+snooze lapse and a release end no answer, so they do not count.
+
 ---
 
 ## 7. Per-evaluation driver sequence (orchestrator contract)

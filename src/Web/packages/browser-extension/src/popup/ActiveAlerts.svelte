@@ -27,15 +27,19 @@
   let outcomes = $state<Record<string, AlertAcknowledgementOutcome | undefined>>({});
   let error = $state<string | null>(null);
 
+  const isDone = (id: string) =>
+    outcomes[id] !== undefined && outcomes[id] !== AlertAcknowledgementOutcome.SentAgain;
+
   // The same rows the app's alert banner lists: an alert the caller acknowledged or muted is done.
   const outstanding = $derived(
-    alerts.filter((a) => a.id && !a.acknowledgedAt && !a.mutedByCaller && !outcomes[a.id])
+    alerts.filter((a) => a.id && !a.acknowledgedAt && !a.mutedByCaller && !isDone(a.id))
   );
 
   const OUTCOME_TEXT: Record<AlertAcknowledgementOutcome, string> = {
     [AlertAcknowledgementOutcome.Acknowledged]: "Acknowledged for everyone.",
     [AlertAcknowledgementOutcome.Muted]: "Muted for you. Others still get this alert.",
     [AlertAcknowledgementOutcome.Closed]: "This alert had already ended.",
+    [AlertAcknowledgementOutcome.SentAgain]: "This alert was sent again. Answer it again.",
   };
 
   const lastOutcome = $derived(

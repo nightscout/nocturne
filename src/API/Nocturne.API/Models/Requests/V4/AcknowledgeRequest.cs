@@ -17,10 +17,12 @@ public class AcknowledgeRequest
     public string? App { get; set; }
 
     /// <summary>
-    /// When the person gave the acknowledgement, if it is sent later, for example after a time offline. A
-    /// time in the future, or before the alert opened, is not kept. An acknowledgement of one alert still
-    /// applies. An acknowledgement of all alerts leaves alone each alert that opened after this time. Without
-    /// a time, it applies to every open alert.
+    /// When the person gave the acknowledgement, if it is sent later, for example after a time offline. Leave
+    /// it out when you send the acknowledgement at once. A time in the future, or before the alert opened, is
+    /// not kept, and an acknowledgement of one alert still applies. An acknowledgement of all alerts leaves
+    /// alone each alert that opened after this time. If a long gap in the data ended an earlier acknowledgement
+    /// or mute of an alert after this time, the alert needs a new answer: this one does not apply, for one
+    /// alert or for all. Without a time, it applies to every open alert.
     /// </summary>
     public DateTimeOffset? GivenAt { get; set; }
 

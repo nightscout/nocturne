@@ -149,6 +149,25 @@ public class AlertAcknowledgeEndpointTests
     }
 
     [Fact]
+    public async Task AcknowledgeExcursion_WithAnAnswerFromBeforeTheAlertWasSentAgain_SaysSo_AndRecordsNoReceipt()
+    {
+        var excursionId = await SeedExcursionAsync();
+        _acknowledgementServiceMock
+            .Setup(s => s.AcknowledgeExcursionAsync(
+                It.IsAny<Guid>(), excursionId, It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
+            .ReturnsAsync(AlertAcknowledgementOutcome.SentAgain);
+
+        var result = await CreateController().AcknowledgeExcursion(
+            excursionId, new AcknowledgeRequest(), Receipts, CancellationToken.None);
+
+        var body = result.Result.Should().BeOfType<OkObjectResult>().Which.Value;
+        System.Text.Json.JsonSerializer.Serialize(body).Should().Contain("\"sent_again\"");
+        await using var db = await _factory.CreateAsync();
+        (await db.AlertExcursionReceipts.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task AcknowledgeExcursion_ExistingExcursion_PassesCallerAuthorityAndReturnsOutcome()
     {
         var excursionId = await SeedExcursionAsync();
