@@ -2736,9 +2736,33 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Fact]
     public async Task A_bolus_sent_again_does_not_take_in_carbs_that_reads_hide()
     {
+        var key = await UploadBolusWithHiddenCarbsAsync();
+
+        await UploadAsync(Detailed(Resent(Dose("Correction Bolus", OtherPump), key)));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+    }
+
+    [Fact]
+    public async Task An_edit_of_carbs_that_reads_hide_creates_no_second_document_of_those_they_show()
+    {
+        var key = await UploadBolusWithHiddenCarbsAsync();
+
+        await Service.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { carbs = 30 }));
+
+        _sent.Should().ContainSingle().Which.Action.Should().Be("update");
+    }
+
+    /// <summary>
+    /// A bolus whose correlation holds the carbs of a relay, 15 minutes later, which are a hidden copy of those of a
+    /// better source.
+    /// </summary>
+    private async Task<string> UploadBolusWithHiddenCarbsAsync()
+    {
         await UploadAsync(Dose("Carb Correction", Pump, At + 900_000));
         var bolus = Dose("Correction Bolus", OtherPump);
-        var key = bolus.Id;
+        var key = bolus.Id!;
         await UploadAsync(bolus);
         await using (var db = await _contexts.CreateAsync())
         {
@@ -2757,11 +2781,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         }
 
         await ReloadAsync();
-
-        await UploadAsync(Detailed(Resent(Dose("Correction Bolus", OtherPump), key)));
-
-        await HoldsWhatReadsServeAsync();
-        HoldsOnce(2.35, 24);
+        return key;
     }
 
     [Theory]

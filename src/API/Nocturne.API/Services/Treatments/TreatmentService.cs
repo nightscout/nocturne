@@ -966,11 +966,16 @@ internal class TreatmentService : ITreatmentService
         if (copies is null || written.CarbsRecordId is null || copies.Hidden.Count + copies.Joined.Count == 0)
             return told;
 
+        // Only a row the edit inserted is linked, so an edit of a stored copy takes nothing over.
+        var inserted = copies.Inserted.SelectMany(ids => ids).ToHashSet();
+        if (!inserted.Overlaps(new[] { written.RecordId, written.CarbsRecordId }.OfType<Guid>()))
+            return told;
+
         try
         {
             var served = await _store.ReadServedCopiesAsync(
                 new CopyWrite(
-                    copies, copies.Inserted.SelectMany(ids => ids).ToHashSet(), new HashSet<Guid>(),
+                    copies, inserted, new HashSet<Guid>(),
                     Array.Empty<StoredTreatmentRow>().ToLookup(row => row.Model, row => row.Id)),
                 CancellationToken.None);
             return told with
