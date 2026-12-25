@@ -35,12 +35,12 @@ internal static class OrefGlucose
 
     /// <summary>
     /// Whether <paramref name="reading"/> says what the glucose is. A value below <see cref="LowestReading"/> is a
-    /// sensor's error code, unless the source marked it as the stand-in of a LOW (<see cref="SensorRangeSide"/>).
+    /// sensor's error code, unless it is above 0 and the source marked it as the stand-in of a LOW (<see cref="SensorRangeSide"/>).
     /// </summary>
     public static bool IsMeasurement(Entry reading) =>
         reading.GlucoseMgdl() is var glucose
         && (glucose >= LowestReading
-            || (glucose > 0 && SensorGlucoseWireFields.ParseRangeSide(reading.OutsideSensorRange) is not null));
+            || (glucose > 0 && SensorGlucoseWireFields.ParseRangeSide(reading.OutsideSensorRange) is SensorRangeSide.Below));
 
     /// <summary>
     /// The newest of <paramref name="readings"/> and the older ones nearest to five minutes apart, newest

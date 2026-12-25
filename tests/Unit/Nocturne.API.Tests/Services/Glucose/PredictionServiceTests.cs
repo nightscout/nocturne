@@ -90,6 +90,16 @@ public class PredictionServiceTests
             await forecast.Should().ThrowAsync<NoForecastToGiveException>();
     }
 
+    [Fact]
+    public async Task AnOlderReadingThatArrivesLater_DoesNotKeepTheNewestOneFresh()
+    {
+        var readings = LateReadings(13 * Minute, 13 * Minute);
+        readings[1].SrvCreated = Now.ToUnixTimeMilliseconds() - Minute;
+        SeedReadings(readings);
+
+        await Assert.ThrowsAsync<NoForecastToGiveException>(() => Forecaster().GetPredictionsAsync());
+    }
+
     [Theory]
     [InlineData(12 * Minute, 12 * Minute, true)]
     [InlineData(12 * Minute + 1, -60 * Minute, false)]
@@ -114,6 +124,7 @@ public class PredictionServiceTests
     [InlineData(39, null, 39)]
     [InlineData(38, "Below", 38)]
     [InlineData(0, "Below", 150)]
+    [InlineData(10, "Above", 150)]
     public async Task AnErrorCode_IsPassedOverForTheReadingBeforeIt(double newest, string? side, double startsFrom)
     {
         SeedReadings([
