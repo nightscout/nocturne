@@ -14,7 +14,6 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
-using Nocturne.API.Services.Wrapped;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Authorization;
@@ -37,7 +36,7 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 [ClientPropertyName("uiSettings")]
 [Authorize]
 [ErrorEnvelope]
-[ClearsTenantCache(WrappedLimits.CacheFamily)]
+[ClearsTenantCache(TenantCacheFamily.Wrapped)]
 public class UISettingsController : ControllerBase, IWriteScopedController
 {
     /// <summary>

@@ -125,6 +125,10 @@ internal static class GlucoseSummary
     private static string Shown(double mgdl, SensorRangeSide? side, bool useMmol) =>
         side?.ToShownText() ?? Format(mgdl, useMmol);
 
+    /// <summary><see cref="Shown"/> with the unit, which LOW and HIGH take none of.</summary>
+    internal static string WithUnit(double mgdl, SensorRangeSide? side, bool useMmol) =>
+        side?.ToShownText() ?? $"{Format(mgdl, useMmol)} {ReportFacts.GlucoseUnit(useMmol)}";
+
     /// <summary>How much of the time the sensor showed LOW or HIGH, which makes the mean an estimate; null when none.</summary>
     private static string? EstimateNote(TimeInRangeMetrics tir) => tir.OutsideSensorRange is { } outside
         ? $"The mean is an estimate: the sensor showed LOW for {Share(outside.BelowPercent)} and HIGH for {Share(outside.AbovePercent)} of the time."
