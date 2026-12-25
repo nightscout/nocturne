@@ -478,6 +478,18 @@ public class ReservoirEstimationServiceTests
     }
 
     [Fact]
+    public async Task UpperBound_FloorLeavesOutTheRateOfATempShorterThanAMinute()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        SetupTempBasals(
+            MakeTempBasal(rate: 1080, start: Now.AddDays(-2), end: Now.AddDays(-2).AddSeconds(1)),
+            MakeTempBasal(rate: 1.0, start: Now.AddHours(-10), end: Now.AddHours(-5)),
+            MakeTempBasal(rate: 3.0, start: Now.AddHours(-5), end: Now.AddHours(-1)));
+
+        (await _sut.GetEstimateAsync(null))!.Floor.Should().Be(80m);
+    }
+
+    [Fact]
     public async Task UpperBound_WithNoBasalRateKnown_HasNoFloor()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });

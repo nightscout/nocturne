@@ -37,7 +37,7 @@ public interface ITreatmentFoodService
         CancellationToken cancellationToken = default
     );
 
-    /// <inheritdoc cref="ITreatmentFoodRepository.ReplaceForCarbIntakesAsync"/>
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.ITreatmentFoodRepository.ReplaceForCarbIntakesAsync"/>
     Task ReplaceForCarbIntakesAsync(
         IReadOnlyCollection<Guid> carbIntakeIds,
         IReadOnlyCollection<TreatmentFood> entries,
