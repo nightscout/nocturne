@@ -108,6 +108,9 @@ chose:
 
 <Screenshot id="share-anonymous-view" />
 
+The page reads new data about once a minute while it is open. The visitor does not
+have to load it again.
+
 Nocturne does not use the readings from some periods in statistics. You marked these
 periods as not accurate, or Nocturne set them aside for you, such as a sensor error.
 If **Blood glucose** is on, the link shows when each of these periods was and what
