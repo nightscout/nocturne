@@ -2410,10 +2410,10 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// The <see cref="PumpSuspensions"/> of a window starting at <paramref name="windowStart"/>, read over
     /// the time its temp basals are read over (<see cref="TempBasalReadStart"/> to <paramref name="to"/>) as
     /// <see cref="IStateSpanRepository.GetByCategories"/> reads them, so a suspension still open when the
-    /// read starts is among them. Each one still open is <see cref="PumpSuspensions.ResumedBy"/> the
+    /// read starts is among them. Each one still open or expired is <see cref="PumpSuspensions.ResumedBy"/> the
     /// deliveries in its <see cref="PumpSuspensions.ResumeWindows"/> window, read over that window
     /// whatever window the caller asked for. A suspension whose window ends at or before the temp basal
-    /// read start stays at its cap, which is before anything the caller reads, and reads no deliveries.
+    /// read start stays at its cap or end, which is before anything the caller reads, and reads no deliveries.
     /// </summary>
     /// <remarks>
     /// The temp basal read takes the whole window: the repository cannot filter by rate, and any number

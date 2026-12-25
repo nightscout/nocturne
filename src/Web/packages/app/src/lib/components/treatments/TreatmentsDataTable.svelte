@@ -420,10 +420,10 @@
     enableRowSelection: true,
   });
 
-  // Selected rows
-  let selectedRows = $derived.by(() => {
-    return table.getSelectedRowModel().rows.map((row) => row.original);
-  });
+  // A row the filters hide stays selected, and only counts again once it is shown.
+  const selectedRows = $derived(
+    table.getFilteredSelectedRowModel().rows.map((row) => row.original)
+  );
 
   const visibleRows = $derived(
     print.active ? table.getPrePaginationRowModel().rows : table.getRowModel().rows
@@ -692,7 +692,7 @@
   <div class="print:hidden">
     <DataTablePagination
       {table}
-      selectedCount={table.getFilteredSelectedRowModel().rows.length}
+      selectedCount={selectedRows.length}
       totalCount={table.getFilteredRowModel().rows.length}
     />
   </div>

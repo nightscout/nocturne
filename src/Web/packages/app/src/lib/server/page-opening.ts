@@ -67,6 +67,7 @@ import type { DateRangeInput } from "#lib/hooks/date-params.svelte.js";
 import type { ReportWindow } from "#lib/hooks/report-range-read.js";
 import { resolveTrendChoice } from "#lib/reports/trend-choice.js";
 import { withinLimit } from "#lib/server/document-limit.js";
+import { pulseUntil } from "#lib/server/document-pulse.js";
 import { openingKey, type PageOpening } from "#lib/reports/opening.js";
 import {
   dayPart,
@@ -343,6 +344,7 @@ export async function startPageOpening(
   return {
     servedAt,
     answers: Object.fromEntries(opened.map(({ key, answer }) => [key, answer])),
+    pulse: pulseUntil(opened.map(({ answer }) => answer)),
   };
 }
 

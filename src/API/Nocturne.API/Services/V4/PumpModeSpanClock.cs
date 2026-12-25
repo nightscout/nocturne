@@ -33,12 +33,12 @@ namespace Nocturne.API.Services.V4;
 /// <see cref="FollowingRead"/> spans that start after its transitions from each source its statuses name,
 /// so after a pump clock set back past more of them, a span opens at the end of the latest one read.
 /// <para>A suspension that expired (<see cref="ReportedSuspensions"/>) ends at the first status after the last one that
-/// said suspended, and no later than <see cref="PumpSuspensionFold.Expiry"/> after the span's start or, when that is
-/// later, than that last status (<see cref="Transition.SuspendedAt"/>). Readers withhold basal over an open suspension
+/// said suspended, whatever it says, and no later than <see cref="PumpSuspensionFold.Expiry"/> after the span's start
+/// or, when that is later, than that last status (<see cref="Transition.SuspendedAt"/>). Readers withhold basal over an open suspension
 /// for that long after its start (<see cref="PumpSuspensions.Until"/>), so an expiry withholds more only over time the
 /// pump did say it was suspended, all of it older than <see cref="PumpSuspensionFold.Expiry"/>. Insulin on board then
-/// does not go down when a suspension expires, unless a delivery was recorded after its start: readers end an open
-/// suspension at that delivery (<see cref="PumpSuspensions.ResumedBy"/>), and a closed one keeps its end.</para>
+/// does not go down when a suspension expires. Where a delivery was recorded after its start, readers end it at that
+/// delivery, open or expired (<see cref="PumpSuspensions.ResumedBy"/>).</para>
 /// </remarks>
 internal static class PumpModeSpanClock
 {
@@ -111,7 +111,7 @@ internal static class PumpModeSpanClock
     public static DateTime? OvertakenEnd(StateSpan open, Transition transition, Transition? opener = null)
     {
         var order = SentOrder(transition, opener);
-        if (open.StartTimestamp <= transition.At || order < 0)
+        if (open.StartTimestamp <= transition.At || ComesBefore(transition, opener))
             return null;
         if (Judge(open, transition).SpanAhead)
             return open.StartTimestamp;
@@ -168,7 +168,7 @@ internal static class PumpModeSpanClock
     {
         if (open.StartTimestamp > transition.At)
             return OvertakenEnd(open, transition, opener);
-        if (SentOrder(transition, opener) < 0)
+        if (ComesBefore(transition, opener))
             return null;
         if (!Judge(open, transition).TransitionAhead)
             return transition.Limit(open, transition.At);
@@ -270,6 +270,13 @@ internal static class PumpModeSpanClock
         Sent(transition) is { } sent && opener is { } other && Sent(other) is { } otherSent && sent != otherSent
             ? sent.CompareTo(otherSent)
             : null;
+
+    /// <summary>
+    /// Whether <paramref name="transition"/> ends nothing <paramref name="opener"/> opened: its source dated it before,
+    /// or it is the expiry of an earlier suspension at the status that opened this one.
+    /// </summary>
+    private static bool ComesBefore(Transition transition, Transition? opener) =>
+        SentOrder(transition, opener) < 0 || (transition.SuspendedAt is not null && SentTogether(transition, opener));
 
     private static DateTime? Sent(Transition transition) =>
         transition.SentAt is { } sent && Stamped(transition.ArrivedAt) is { } arrived

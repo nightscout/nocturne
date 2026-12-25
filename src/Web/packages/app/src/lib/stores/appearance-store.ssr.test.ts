@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render } from "svelte/server";
 import type { UserDisplayPreferences } from "#lib/api/index.js";
+import { servedRegionEnergyUnits } from "#lib/test-fixtures/served-region-energy-units.js";
 import Harness from "./appearance-ssr-harness.svelte";
 import {
   glucoseUnits,
@@ -20,7 +21,8 @@ function narrowAgo(locale: string): string {
 }
 
 async function ssr(layers: UserDisplayPreferences[], language?: SupportedLocale): Promise<string> {
-  return (await render(Harness, { props: { layers, language } })).body;
+  const props = { layers, language, regionEnergyUnits: servedRegionEnergyUnits };
+  return (await render(Harness, { props })).body;
 }
 
 describe("appearance-store SSR resolution", () => {
@@ -69,21 +71,26 @@ describe("appearance-store SSR resolution", () => {
     expect(body).toContain(">24<");
   });
 
-  it("renders the energy unit the backend resolved for the request", async () => {
-    const [resolved, unresolved] = await Promise.all([
-      ssr([{ regionFormat: "en-AU", effectiveEnergyUnit: "kJ" }]),
-      ssr([]),
+  it("renders the energy unit of the request's region format", async () => {
+    const [kilojoules, defaults] = await Promise.all([ssr([{ regionFormat: "en-AU" }]), ssr([])]);
+
+    expect(kilojoules).toContain("energy:kJ");
+    expect(defaults).toContain("energy:kcal");
+  });
+
+  it("renders a guest's own region over the owner's, and the owner's where the guest has none", async () => {
+    const owner = { regionFormat: "en-AU", energyUnit: "" };
+    const [ownRegion, ownersRegion] = await Promise.all([
+      ssr([{ regionFormat: "en-GB" }, owner]),
+      ssr([{ timeFormat: "24" }, owner]),
     ]);
 
-    expect(resolved).toContain("energy:kJ");
-    expect(unresolved).toContain("energy:kcal");
+    expect(ownRegion).toContain("energy:kcal");
+    expect(ownersRegion).toContain("energy:kJ");
   });
 
   it("renders the unit of the region for a person who follows it, whatever the device cookie holds", async () => {
-    const body = await ssr([
-      { energyUnit: "", regionFormat: "en-AU", effectiveEnergyUnit: "kJ" },
-      { energyUnit: "kcal" },
-    ]);
+    const body = await ssr([{ energyUnit: "", regionFormat: "en-AU" }, { energyUnit: "kcal" }]);
 
     expect(body).toContain("energy:kJ");
   });
