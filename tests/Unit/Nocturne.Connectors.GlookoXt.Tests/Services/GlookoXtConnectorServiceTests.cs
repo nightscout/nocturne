@@ -50,7 +50,9 @@ public class GlookoXtConnectorServiceTests
             tokens, _source, _clock, _store);
         var config = new GlookoXtConnectorConfiguration
         {
-            Enabled = true, Email = email, SyncStateSpans = stateSpans,
+            Enabled = true,
+            Email = email,
+            SyncStateSpans = stateSpans,
             AccessToken = token == "" ? TokenFor(TimeSpan.FromDays(300)) : token,
         };
         return service.SyncDataAsync(request ?? new SyncRequest(), config, CancellationToken.None);
@@ -279,7 +281,8 @@ public class GlookoXtConnectorServiceTests
     {
         await SyncAsync(request: new SyncRequest
         {
-            From = Start.UtcDateTime.AddDays(-1), DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses],
+            From = Start.UtcDateTime.AddDays(-1),
+            DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses],
         });
 
         _source.ExportWindows.Should().BeEmpty();

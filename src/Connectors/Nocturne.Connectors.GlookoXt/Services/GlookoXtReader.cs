@@ -83,11 +83,11 @@ public sealed class GlookoXtReader : IAsyncDisposable
         try
         {
             foreach (var type in ProductTypes)
-            foreach (var product in await session.GetProductsAsync(type, ct))
-            {
-                if (product.Id is { } id && !string.IsNullOrWhiteSpace(product.Name))
-                    names[id] = product.Name;
-            }
+                foreach (var product in await session.GetProductsAsync(type, ct))
+                {
+                    if (product.Id is { } id && !string.IsNullOrWhiteSpace(product.Name))
+                        names[id] = product.Name;
+                }
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {

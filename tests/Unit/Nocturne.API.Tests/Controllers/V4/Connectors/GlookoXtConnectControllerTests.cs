@@ -27,14 +27,14 @@ public sealed class GlookoXtConnectControllerTests
     public GlookoXtConnectControllerTests()
     {
         _config.Setup(c => c.SaveSecretsAsync(
-                "GlookoXt", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(), It.IsAny<ConnectorSecretSaver?>(),
+                "glookoxt", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(), It.IsAny<ConnectorSecretSaver?>(),
                 It.IsAny<CancellationToken>()))
             .Callback((string _, Dictionary<string, string> secrets, string? _, ConnectorSecretSaver? _, CancellationToken _) =>
             {
                 foreach (var (key, value) in secrets) _secrets[key] = value;
             });
         _config.Setup(c => c.SaveConfigurationAsync(
-                "GlookoXt", It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(),
+                "glookoxt", It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(),
                 It.IsAny<CancellationToken>()))
             .Callback((string _, JsonDocument saved, string? _, IReadOnlyCollection<UnreadableAddress>? _, CancellationToken _) =>
                 _settings = saved.RootElement.Clone());
@@ -62,7 +62,7 @@ public sealed class GlookoXtConnectControllerTests
     public async Task ACodeThatIsAccepted_StoresTheTokenAsASecret_AndTheEmailBesideTheOtherSettings()
     {
         _vendor.On(GlookoXtConstants.Endpoints.CodeAuth, FakeHttpHandler.Json($$"""{"token":"{{Token}}"}"""));
-        _config.Setup(c => c.GetConfigurationAsync("GlookoXt", It.IsAny<CancellationToken>()))
+        _config.Setup(c => c.GetConfigurationAsync("glookoxt", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectorConfigurationResponse
             {
                 Configuration = JsonDocument.Parse("""{"syncFood":false,"email":"old@example.com"}"""),

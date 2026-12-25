@@ -20,14 +20,14 @@ namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 public sealed class GlookoXtResyncTests : IDisposable
 {
     private readonly SqliteTreatmentStore _store = new();
-    private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero));
     private readonly DateTime _start;
     private readonly GlookoXtConnectorService _service;
     private List<GlookoXtRecord> _records = [];
 
     public GlookoXtResyncTests()
     {
-        _start = _clock.GetUtcNow().UtcDateTime.Date.AddHours(-20);
+        _start = _clock.GetUtcNow().UtcDateTime.AddHours(-10);
         var session = new Mock<IGlookoXtSession>();
         session.Setup(s => s.GetCollectedDataAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _records);
@@ -58,7 +58,9 @@ public sealed class GlookoXtResyncTests : IDisposable
 
     private GlookoXtRecord Rate(long id, int hour, double rate) => new()
     {
-        Id = id, BasalRate = rate, RecordedAt = _start.AddHours(hour).ToString("O", CultureInfo.InvariantCulture),
+        Id = id,
+        BasalRate = rate,
+        RecordedAt = _start.AddHours(hour).ToString("O", CultureInfo.InvariantCulture),
     };
 
     private async Task<List<(double Rate, double From, double? To)>> SyncAsync(params GlookoXtRecord[] records)
@@ -72,7 +74,7 @@ public sealed class GlookoXtResyncTests : IDisposable
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
 
         var rows = await _store.Context.TempBasals.AsNoTracking().OrderBy(t => t.Timestamp).ToListAsync();
-        return [.. rows.Select(t => (t.Rate, (t.Timestamp - _start).TotalHours, (t.EndTimestamp - _start)?.TotalHours))];
+        return [.. rows.Select(t => (t.Rate ?? -1, (t.Timestamp - _start).TotalHours, (t.EndTimestamp - _start)?.TotalHours))];
     }
 
     [Fact]

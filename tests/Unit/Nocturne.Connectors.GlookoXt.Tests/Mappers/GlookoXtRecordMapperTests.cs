@@ -279,7 +279,7 @@ public class GlookoXtRecordMapperTests
 
         var sg = batch.SensorGlucose.Should().ContainSingle().Subject;
         sg.Mgdl.Should().Be(85);
-sg.Device.Should().Be("Abbott FreeStyle Libre");
+        sg.Device.Should().Be("Abbott FreeStyle Libre");
         batch.Boluses.Single().Device.Should().Be("Ypsomed YpsoPump");
     }
 
