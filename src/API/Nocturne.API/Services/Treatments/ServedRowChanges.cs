@@ -14,9 +14,9 @@ namespace Nocturne.API.Services.Treatments;
 
 /// <summary>
 /// Tells v1 and v3 clients what a write that names stored rows, not one treatment, changed of the
-/// treatments reads serve: a time range, a v4 edit, delete or restore, the recent part of a whole source. A row need not be a treatment of its own. It
-/// can be a copy another source's record is served in place of, half of a meal, or a treatment's Note, so what clients
-/// hold is read before the write and again after it, and the difference is sent.
+/// treatments reads serve: a time range, a v4 edit, delete or restore, the recent part of a whole source. A row need not
+/// be a treatment of its own. It can be a copy another source's record is served in place of, half of a meal, or a
+/// treatment's Note, so what clients hold is read before the write and again after it, and the difference is sent.
 /// </summary>
 /// <remarks>
 /// <para>

@@ -6408,6 +6408,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("upstream_fingerprint");
 
+                    b.Property<bool>("WithheldFromLoops")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("withheld_from_loops");
+
                     b.Property<string>("WriteBackSentFingerprint")
                         .HasColumnType("text")
                         .HasColumnName("write_back_sent_fingerprint");
@@ -9324,6 +9330,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
 
+                    b.Property<bool>("WithheldFromLoops")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("withheld_from_loops");
+
                     b.Property<string>("WriteBackSentFingerprint")
                         .HasColumnType("text")
                         .HasColumnName("write_back_sent_fingerprint");
@@ -9788,6 +9800,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
 
+                    b.Property<bool>("WithheldFromLoops")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("withheld_from_loops");
+
                     b.Property<string>("WriteBackSentFingerprint")
                         .HasColumnType("text")
                         .HasColumnName("write_back_sent_fingerprint");
@@ -9998,6 +10016,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
+
+                    b.Property<bool>("WithheldFromLoops")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("withheld_from_loops");
 
                     b.Property<string>("WriteBackSentFingerprint")
                         .HasColumnType("text")
@@ -10328,6 +10352,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
+
+                    b.Property<bool>("WithheldFromLoops")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("withheld_from_loops");
 
                     b.Property<string>("WriteBackSentFingerprint")
                         .HasColumnType("text")
@@ -10694,6 +10724,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
+
+                    b.Property<bool>("WithheldFromLoops")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("withheld_from_loops");
 
                     b.Property<string>("WriteBackSentFingerprint")
                         .HasColumnType("text")
@@ -11073,6 +11109,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
+
+                    b.Property<bool>("WithheldFromLoops")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("withheld_from_loops");
 
                     b.Property<string>("WriteBackSentFingerprint")
                         .HasColumnType("text")
@@ -11586,6 +11628,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
+
+                    b.Property<bool>("WithheldFromLoops")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("withheld_from_loops");
 
                     b.Property<string>("WriteBackSentFingerprint")
                         .HasColumnType("text")
@@ -12934,6 +12982,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
+
+                    b.Property<bool>("WithheldFromLoops")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("withheld_from_loops");
 
                     b.Property<string>("WriteBackSentFingerprint")
                         .HasColumnType("text")

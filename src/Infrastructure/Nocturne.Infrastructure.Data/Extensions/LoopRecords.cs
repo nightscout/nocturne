@@ -97,7 +97,7 @@ public static class LoopRecords
     internal static void Release(NocturneDbContext db, object restored)
     {
         if (Entities.Contains(restored.GetType()))
-            db.Entry(restored).Property<bool>(NocturneDbContext.WithheldFromLoopsProperty).CurrentValue = false;
+            db.Entry(restored).Property(NocturneDbContext.WithheldFromLoopsProperty).CurrentValue = false;
     }
 
     private static Expression<Func<T, bool>> RecordedByAaps<T>()
@@ -106,9 +106,9 @@ public static class LoopRecords
             return (Expression<Func<T, bool>>)(object)(Expression<Func<ProfileActivationEntity, bool>>)(e =>
                 e.DataSource == AapsApp || e.App!.ToLower() == AapsApp || e.EnteredBy!.ToLower().StartsWith(AapsUploader));
 
-        return e => EF.Property<string?>(e, nameof(V4TimeSeriesEntityBase.DataSource)) == AapsApp
-            || EF.Property<string?>(e, nameof(V4TimeSeriesEntityBase.App))!.ToLower() == AapsApp
-            || EF.Property<string?>(e, nameof(V4TimeSeriesEntityBase.Device))!.ToLower().StartsWith(AapsUploader);
+        return e => EF.Property<string?>(e!, nameof(V4TimeSeriesEntityBase.DataSource)) == AapsApp
+            || EF.Property<string?>(e!, nameof(V4TimeSeriesEntityBase.App))!.ToLower() == AapsApp
+            || EF.Property<string?>(e!, nameof(V4TimeSeriesEntityBase.Device))!.ToLower().StartsWith(AapsUploader);
     }
 
     private static bool IsAaps(string? name) =>
