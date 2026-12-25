@@ -15,6 +15,7 @@
   import { getMyPermissions } from "#lib/api/generated/myPermissions.generated.remote.js";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
+  import HealthSourceNote from "#lib/components/connectors/HealthSourceNote.svelte";
   import OuraImportCard from "#lib/components/connectors/OuraImportCard.svelte";
   import ReadOnlyNotice from "#lib/components/settings/ReadOnlyNotice.svelte";
   import MyFitnessPalMatchingCard from "./MyFitnessPalMatchingCard.svelte";
@@ -64,6 +65,9 @@
     onCancel={() => goto(resolve("settings/connectors"))}
   >
     {#snippet extras({ connector }: { connector: AvailableConnector })}
+      {#if connector.dataSourceId}
+        <HealthSourceNote dataSource={connector.dataSourceId} />
+      {/if}
       {#if isOura && canManage && connectorName}
         <OuraImportCard connectorId={connectorName} />
       {:else if isOura && canSetUp && !canManage}
