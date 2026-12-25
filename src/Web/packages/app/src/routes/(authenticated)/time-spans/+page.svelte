@@ -50,11 +50,9 @@
    * left open past midnight thus keeps its range when something else in the address changes.
    */
   const range = $derived.by(() => {
-    const days = resolveDayRange(
-      daysParam > 0 ? { days: daysParam } : { from: fromParam, to: toParam },
-      7,
-      zone
-    );
+    // Read for a preset too: selecting it again on another day changes only these.
+    const named = { from: fromParam, to: toParam };
+    const days = resolveDayRange(daysParam > 0 ? { days: daysParam } : named, 7, zone);
     const { from, to } = reportInstants(days);
     // To the five minutes, so the server render and the browser ask for the same window.
     const now = Math.floor(Date.now() / 300_000) * 300_000;
