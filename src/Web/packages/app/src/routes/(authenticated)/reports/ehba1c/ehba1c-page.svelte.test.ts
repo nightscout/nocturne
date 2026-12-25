@@ -631,7 +631,7 @@ describe("timeline periods and zones", () => {
   const figure = (name: string, percent: string, date: Date) =>
     `${name}: ${percent}% (${formatLongDate(date)})`;
 
-  it("takes Highest and Lowest from the period shown, on screen and on paper", async () => {
+  it("takes Highest and Lowest from the period shown, however it was picked and on paper", async () => {
     const sparseLength = timelinePoints.length;
     timelinePoints.push(
       estimate("2024-11-01", 7.9),
@@ -662,6 +662,19 @@ describe("timeline periods and zones", () => {
 
       await page.getByRole("button", { name: "All", exact: true }).click();
       await expect.poll(figures).toEqual(all);
+
+      const overview = page.getByTestId("ehba1c-overview");
+      const bounds = overview.element().getBoundingClientRect();
+      await userEvent.dragAndDrop(overview, overview, {
+        sourcePosition: { x: bounds.width / 3, y: bounds.height / 2 },
+        targetPosition: { x: bounds.width * 0.75, y: bounds.height / 2 },
+      });
+      await expect
+        .poll(figures)
+        .toEqual([
+          figure("Highest", "7.50", new Date(2025, 4, 19)),
+          figure("Lowest", "6.80", new Date(2025, 4, 20)),
+        ]);
     } finally {
       await cdp().send("Emulation.setEmulatedMedia", { media: "screen" });
       timelinePoints.length = sparseLength;
