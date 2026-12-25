@@ -775,7 +775,7 @@ describe("ConnectorSetup", () => {
     await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
 
     const note = page.getByTestId("connector-no-profile");
-    await expect.element(note).toHaveTextContent("No profile came from Nightscout");
+    await expect.element(note).toMatchTextContent("No profile came from Nightscout");
     await expect
       .element(note.getByRole("link", { name: "Profiles" }))
       .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));

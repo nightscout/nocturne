@@ -464,8 +464,9 @@
             <Alert.Description>
               <p>
                 Nocturne has no basal rates, carb ratios or targets. You can enter them in
-                <a href={resolve("/(authenticated)/settings/profile")} class="underline">Profiles</a
-                >.
+                <a href={resolve("/(authenticated)/settings/profile")} class="underline">
+                  Profiles
+                </a>.
               </p>
             </Alert.Description>
           {/if}

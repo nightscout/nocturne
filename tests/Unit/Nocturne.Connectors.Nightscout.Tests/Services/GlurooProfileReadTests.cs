@@ -88,7 +88,10 @@ public class GlurooProfileReadTests
                 request ?? new SyncRequest(),
                 new GlurooConnectorConfiguration
                 {
-                    Url = "https://gluroo.example.com/", ApiSecret = Secret, MaxRetryAttempts = 1, SyncProfiles = syncProfiles,
+                    Url = "https://gluroo.example.com/",
+                    ApiSecret = Secret,
+                    MaxRetryAttempts = 1,
+                    SyncProfiles = syncProfiles,
                 },
                 CancellationToken.None);
     }
