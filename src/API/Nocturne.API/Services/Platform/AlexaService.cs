@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
@@ -39,7 +40,8 @@ public class AlexaService : IAlexaService
     private readonly MetricAnswer _fullStatus;
     private readonly MetricAnswer _lastLoop;
 
-    // Values for es and fr are Nightscout's own; a key missing from a locale falls back to en.
+    // Values for es and fr are Nightscout's own; a key missing from a locale falls back to en. The keys
+    // without virtAsst or an arrow's name are Nocturne's.
     private readonly Dictionary<string, Dictionary<string, string>> _translations = new()
     {
         ["en"] = new Dictionary<string, string>
@@ -71,6 +73,10 @@ public class AlexaService : IAlexaService
             ["virtAsstDeltaEstimated"] = "Your estimated delta was %1 between %2 and %3.",
             ["virtAsstTitleFullStatus"] = "Full Status",
             ["virtAsstStatus"] = "%1 and %2 as of %3.",
+            ["statusWithoutTrend"] = "%1 as of %2.",
+            ["belowSensorRange"] = "Below the range of the sensor",
+            ["aboveSensorRange"] = "Above the range of the sensor",
+            ["forecastIsEstimate"] = "%1. This is an estimate.",
             ["virtAsstBasal"] = "%1 current basal is %2 units per hour",
             ["virtAsstBasalTemp"] = "%1 temp basal of %2 units per hour will end %3",
             ["virtAsstIob"] = "and you have %1 insulin on board.",
@@ -525,17 +531,31 @@ public class AlexaService : IAlexaService
             return null;
         }
 
+        var age = MomentRelativeTime.From(DateTimeOffset.FromUnixTimeMilliseconds(latest.Mills), request.Now);
+        var trend = Translate(latest.Direction ?? "NONE", request.Locale);
+
+        // NIGHTSCOUT-COMPAT: Nightscout speaks the stand-in number of a reading past the sensor's range, a change
+        // from it, and a forecast from it, as if each were measured. Nocturne says what is known (SensorRangeSide).
+        if (SensorGlucoseWireFields.ParseRangeSide(latest.OutsideSensorRange) is { } side)
+        {
+            var value = Translate(
+                side is SensorRangeSide.Below ? "belowSensorRange" : "aboveSensorRange", request.Locale);
+            var risesOrFalls = DirectionExtensions.Parse(latest.Direction)
+                is Direction.TripleUp or Direction.DoubleUp or Direction.SingleUp or Direction.FortyFiveUp
+                    or Direction.TripleDown or Direction.DoubleDown or Direction.SingleDown or Direction.FortyFiveDown;
+            return risesOrFalls
+                ? Translate("virtAsstStatus", request.Locale, value, trend, age)
+                : Translate("statusWithoutTrend", request.Locale, value, age);
+        }
+
         return Translate(
             "virtAsstStatus",
             request.Locale,
             await _glucoseUnits.UsesMmolAsync(request.CancellationToken)
                 ? LegacyMmol.FromMgdl(latest.GlucoseMgdl())
                 : GlucoseUnits.FromMgdl(latest.GlucoseMgdl(), GlucoseUnit.MgDl),
-            Translate(latest.Direction ?? "NONE", request.Locale),
-            MomentRelativeTime.From(
-                DateTimeOffset.FromUnixTimeMilliseconds(latest.Mills),
-                request.Now
-            )
+            trend,
+            age
         );
     }
 
@@ -701,7 +721,7 @@ public class AlexaService : IAlexaService
 
     private async Task<string?> SpeakAr2Async(SpeechRequest request)
     {
-        var properties = await _properties.GetPropertiesAsync(["ar2"], request.CancellationToken);
+        var properties = await _properties.GetPropertiesAsync(["ar2", "buckets"], request.CancellationToken);
         if (
             !properties.TryGetValue("ar2", out var ar2)
             || ar2 is not Dictionary<string, object> ar2Properties
@@ -732,9 +752,13 @@ public class AlexaService : IAlexaService
             request.Now
         );
 
-        return min == max
-            ? Translate("virtAsstAR2ForecastAround", request.Locale, max, horizon)
-            : Translate("virtAsstAR2ForecastBetween", request.Locale, min, max, horizon);
+        return ForecastSpeech(
+            min == max
+                ? Translate("virtAsstAR2ForecastAround", request.Locale, max, horizon)
+                : Translate("virtAsstAR2ForecastBetween", request.Locale, min, max, horizon),
+            ChangeHasStandIn(properties),
+            request
+        );
     }
 
     private async Task<string?> SpeakLoopForecastAsync(SpeechRequest request)
@@ -761,15 +785,70 @@ public class AlexaService : IAlexaService
         var min = values.Min();
         var max = values.Max();
         var horizon = MomentRelativeTime.From(end, request.Now);
-        return min == max
-            ? Translate("virtAsstLoopForecastAround", request.Locale, max, horizon)
-            : Translate("virtAsstLoopForecastBetween", request.Locale, min, max, horizon);
+        return ForecastSpeech(
+            min == max
+                ? Translate("virtAsstLoopForecastAround", request.Locale, max, horizon)
+                : Translate("virtAsstLoopForecastBetween", request.Locale, min, max, horizon),
+            await IsLoopEstimateAsync(start, request),
+            request
+        );
     }
 
-    private async Task<string?> SpeakOpenApsForecastAsync(SpeechRequest request) =>
-        NumberOf((await PropertyNodeAsync("openaps", request))?["lastEventualBG"]) is { } eventual and not 0
-            ? Translate("virtAsstOpenAPSForecast", request.Locale, eventual)
-            : null;
+    private async Task<string?> SpeakOpenApsForecastAsync(SpeechRequest request)
+    {
+        var openAps = await PropertyNodeAsync("openaps", request);
+        if (NumberOf(openAps?["lastEventualBG"]) is not { } eventual or 0)
+        {
+            return null;
+        }
+
+        return ForecastSpeech(
+            Translate("virtAsstOpenAPSForecast", request.Locale, eventual),
+            UploaderTimestamp.TryParse(openAps!["lastLoopMoment"]?.ToString(), out var computedAt)
+                && await IsLoopEstimateAsync(computedAt, request),
+            request
+        );
+    }
+
+    private string ForecastSpeech(string speech, bool isEstimate, SpeechRequest request) =>
+        isEstimate ? Translate("forecastIsEstimate", request.Locale, speech) : speech;
+
+    /// <summary>The mark tells about glucose, so a caller that cannot read glucose does not get it.</summary>
+    private async Task<bool> IsLoopEstimateAsync(DateTimeOffset computedAt, SpeechRequest request) =>
+        CanRead([Scope.GlucoseRead])
+        && await ForecastEstimate.OfLoopAsync(
+            _entries, computedAt.ToUnixTimeMilliseconds(), _logger, request.CancellationToken);
+
+    /// <summary>
+    /// Whether a reading from the newest <c>buckets</c> window to the one the change is taken from, both of which the
+    /// AR2 forecast also starts from, is a stand-in (<see cref="SensorRangeSide"/>). All of a window's readings are
+    /// asked: the stand-in 39 is not in its mean, so the change would be taken across it.
+    /// </summary>
+    private static bool ChangeHasStandIn(Dictionary<string, object> properties)
+    {
+        if (properties.GetValueOrDefault("buckets") is not IEnumerable<Dictionary<string, object?>> buckets)
+        {
+            return false;
+        }
+
+        foreach (var (index, bucket) in buckets.Index())
+        {
+            if (
+                bucket["sgvs"] is IEnumerable<Entry> readings
+                && readings.Any(r => SensorGlucoseWireFields.ParseRangeSide(r.OutsideSensorRange) is not null)
+            )
+            {
+                return true;
+            }
+
+            if (index > 0 && bucket.ContainsKey("mean"))
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
 
     private async Task<string?> SpeakDatabaseSizeAsync(SpeechRequest request) =>
         await PropertyNodeAsync("dbsize", request) is { } size
@@ -839,11 +918,12 @@ public class AlexaService : IAlexaService
 
     private async Task<string?> SpeakDeltaAsync(SpeechRequest request)
     {
-        var properties = await _properties.GetPropertiesAsync(["delta"], request.CancellationToken);
+        var properties = await _properties.GetPropertiesAsync(["delta", "buckets"], request.CancellationToken);
         if (
             !properties.TryGetValue("delta", out var value)
             || value is not Dictionary<string, object> delta
             || delta["times"] is not Dictionary<string, long> times
+            || ChangeHasStandIn(properties)
         )
         {
             return null;

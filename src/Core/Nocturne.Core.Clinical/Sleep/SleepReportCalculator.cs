@@ -162,6 +162,7 @@ public static class SleepReportCalculator
             EndAt           = episode.EndAt,
             DurationMinutes = (int)Math.Round(episode.DurationMinutes),
             LowestBg        = (int)Math.Round(nadir.Mgdl),
+            LowestOutsideSensorRange = nadir.OutsideSensorRange,
             Stage           = stage,
             Severity        = episode.Severe ? SleepHypoSeverity.VeryLow : SleepHypoSeverity.Low,
         };

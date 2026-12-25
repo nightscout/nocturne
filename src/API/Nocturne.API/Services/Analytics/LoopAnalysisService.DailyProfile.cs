@@ -92,7 +92,7 @@ internal sealed partial class LoopAnalysisService
         var inputs = new DailyProfileInputs
         {
             Zone = zone,
-            Glucose = [.. common.Glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl))],
+            Glucose = [.. common.Glucose.Select(GlucoseSample.Of)],
             Insulin = delivery.Insulin,
             Carbs = [.. carbs.Where(c => c.Mills >= from && c.Mills < to).Select(c => new CarbEvent(c.Mills, c.Carbs, c.CorrelationId))],
             IobCob = iobCob,

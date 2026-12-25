@@ -204,6 +204,10 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         }
     }
 
+    /// <summary>What each row holds for <paramref name="fields"/>: their values, and the words shown in place of some.</summary>
+    private static List<string> RowNames(IReadOnlyList<ReportField> fields) =>
+        [.. fields.Select(f => f.Name).Concat(fields.Select(f => f.WordField).OfType<string>()).Distinct(StringComparer.Ordinal)];
+
     private async Task<ReportPanelResult> RunDatasetPanelAsync(ReportPanelSpec panel, Run run)
     {
         var dataset = registry.Find(panel.Dataset!.DatasetName)
@@ -230,7 +234,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
             .Where(name => !omitted.Contains(name))
             .Select(name => Labelled(catalogue.Single(f => f.Name == name).ResolveUnit(useMmol, run.Context.A1cMmolMol), output))
             .ToList();
-        var names = fields.Select(f => f.Name).ToList();
+        var names = RowNames(fields);
 
         var result = new ReportPanelResult
         {
@@ -630,7 +634,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
             .Where(n => !omitted.Contains(n))
             .Select(n => Labelled(catalogue.Single(f => f.Name == n).ResolveUnit(useMmol, run.Context.A1cMmolMol), output))
             .ToList();
-        var names = fields.Select(f => f.Name).ToList();
+        var names = RowNames(fields);
         // A fold reads only the fields it is given from each row, so a read's rows go to it as they are: a whole read
         // is every row of the range, and a copy of each would double what the run holds.
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = folded ? output.Rows : [.. output.Rows.Select(row =>

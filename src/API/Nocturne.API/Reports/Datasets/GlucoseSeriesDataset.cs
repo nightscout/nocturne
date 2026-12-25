@@ -6,6 +6,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Reports.Datasets;
 
@@ -38,11 +39,11 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
         new("time", "Time", ReportFieldKind.Time, null, "When the reading was taken, Unix milliseconds."),
         new("glucose", "Glucose", ReportFieldKind.Number, ReportField.GlucoseUnit,
             "The reading in the user's display unit (mg/dL, or mmol/L to one decimal).",
-            Color: ChartColor.GlucoseInRange, GlucoseScale: true, RunField: ReportField.StartsRunField, Aggregate: ReportAggregate.Mean),
+            Color: ChartColor.GlucoseInRange, GlucoseScale: true, WordField: ReportField.SensorRangeWord, RunField: ReportField.StartsRunField, Aggregate: ReportAggregate.Mean),
         new("glucoseMgdl", "Glucose (mg/dL)", ReportFieldKind.Number, "mg/dL", "The reading in mg/dL.",
-            Color: ChartColor.GlucoseInRange, RunField: ReportField.StartsRunField, Aggregate: ReportAggregate.Mean),
+            Color: ChartColor.GlucoseInRange, WordField: ReportField.SensorRangeWord, RunField: ReportField.StartsRunField, Aggregate: ReportAggregate.Mean),
         new("direction", "Trend", ReportFieldKind.Category, null,
-            "The trend arrow: DoubleUp, SingleUp, FortyFiveUp, Flat, FortyFiveDown, SingleDown, DoubleDown, or empty."),
+            "The trend arrow: DoubleUp, SingleUp, FortyFiveUp, Flat, FortyFiveDown, SingleDown, DoubleDown, or empty. Empty in place of Flat for a reading past the range of the sensor."),
         new("targetLow", "Target range low", ReportFieldKind.Number, ReportField.GlucoseUnit,
             "The lower limit of the in-range band, 70 mg/dL (3.9 mmol/L), the clinical consensus limit the reports use. Not the user's profile target.",
             Color: ChartColor.GlucoseInRange, Step: true, Aggregate: ReportAggregate.Last, Setting: ReportSetting.FixedLimit),
@@ -140,6 +141,7 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
                 Sgv = reading.Sgv,
                 Direction = reading.Direction,
                 DataSource = reading.DataSource,
+                OutsideSensorRange = reading.OutsideSensorRange,
             });
             last = index;
         }
@@ -164,7 +166,8 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
             ["glucose"] = ReportGlucose.Scale(r.Sgv, useMmol),
             ["glucoseMgdl"] = Math.Round(r.Sgv),
             [ReportField.StartsRunField] = r.StartsRun ? "yes" : null,
-            ["direction"] = r.Direction,
+            ["direction"] = r.OutsideSensorRange is not null && DirectionExtensions.Parse(r.Direction) == Direction.Flat ? null : r.Direction,
+            [ReportField.SensorRangeWord] = r.OutsideSensorRange?.ToShownText(),
             ["targetLow"] = low,
             ["targetHigh"] = high,
             ["iob"] = AtOrBefore(iob, r.Time, p => p.Timestamp, p => p.Value is { } v ? ScaledRounding.Round(v, 2) : null),

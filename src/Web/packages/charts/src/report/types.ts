@@ -64,6 +64,11 @@ export interface ReportField {
    */
   colorField?: string | null;
   /**
+   * The key each row carries the word to show in place of this field's number under: LOW or HIGH for
+   * a reading past the range of the sensor. It is no field of its own. See {@link wordOf}.
+   */
+  wordField?: string | null;
+  /**
    * The field that says "yes" in each row a run of this field's values starts at: the line breaks
    * before it.
    */
@@ -437,6 +442,12 @@ export function formatReportValue(
   if (typeof value === "number")
     return new Intl.NumberFormat(format.locale, { maximumFractionDigits: 2 }).format(value);
   return String(value);
+}
+
+/** The word a row shows in place of a field's number, which takes no unit; null to show the number. */
+export function wordOf(row: ReportRow, field: ReportField): string | null {
+  const word = field.wordField ? row[field.wordField] : null;
+  return typeof word === "string" && word !== "" ? word : null;
 }
 
 const PERCENT = { digits: { upTo: 2 } } as const;

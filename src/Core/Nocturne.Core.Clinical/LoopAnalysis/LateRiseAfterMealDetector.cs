@@ -36,7 +36,7 @@ public static class LateRiseAfterMealDetector
             occurrence.Grams = SlotSummary.Round(meal.Grams);
             occurrence.FatGrams = meal.FatGrams is { } fat ? SlotSummary.Round(fat) : null;
             occurrence.ProteinGrams = meal.ProteinGrams is { } protein ? SlotSummary.Round(protein) : null;
-            occurrence.Peak = SlotSummary.Round(peak.Mgdl);
+            occurrence.SetPeak(peak);
             occurrence.HoursAfterMeal = SlotSummary.Round((peak.Mills - meal.Mills) / (double)LocalSlotBinning.HourMs);
             found.Add(new Found(meal.Mills, occurrence));
         }

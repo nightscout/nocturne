@@ -97,7 +97,8 @@ internal static class ReportGrid
     /// <paramref name="fields"/> by its aggregate, the series and <paramref name="carried"/> fields from the
     /// slot's first row. Only slots with a row are given; rows outside the range are left out. A slot starts a run
     /// (<see cref="ReportField.StartsRunField"/>) only after a gap of a step or more
-    /// (<see cref="Core.Clinical.Statistics.GlucoseGaps.StartsAcrossBuckets"/>).
+    /// (<see cref="Core.Clinical.Statistics.GlucoseGaps.StartsAcrossBuckets"/>), and shows a word in place of a number
+    /// (<see cref="ReportField.WordField"/>) only when each of its rows does.
     /// </summary>
     public static List<IReadOnlyDictionary<string, object?>> FoldRows(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
@@ -135,6 +136,8 @@ internal static class ReportGrid
             var row = new Dictionary<string, object?> { [xName] = slot };
             foreach (var field in fields)
                 row[field.Name] = Fold(field, members.Select(m => SourceNumber.Of(m.GetValueOrDefault(field.Name)))) is { } v ? Rounded(v, field) : null;
+            foreach (var word in fields.Select(f => f.WordField).OfType<string>())
+                row[word] = members.Select(m => m.GetValueOrDefault(word) as string).Distinct().Take(2).ToList() is [var only] ? only : null;
             foreach (var name in carried.Append(series).OfType<string>())
                 row[name] = name == ReportField.StartsRunField && afterShortGap.Contains(members[0])
                     ? null

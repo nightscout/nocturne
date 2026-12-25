@@ -7,6 +7,7 @@
   import { getActogramData } from "#lib/api/actogram.remote.js";
   import { getBasalSeries } from "#lib/api/generated/chartDatas.generated.remote.js";
   import { bgLabel, formatLocale, toDate, bgText } from "#lib/utils/formatting.js";
+  import { shownGlucoseWithUnit } from "#lib/utils/shown-glucose.svelte.js";
   import { basalLayers, resolveChartColor } from "@nocturne/charts/core";
   import { glucoseAxisMax, paddedAxisMax } from "@nocturne/charts/core";
   import {
@@ -210,7 +211,7 @@
 
   interface TooltipData {
     time: Date;
-    glucose: { sgv: number; color: string } | null;
+    glucose: { text: string; color: string } | null;
     stageLane: SleepLane | null;
     basalRate: number | null;
     /** The time has a basal lane but no known rate. */
@@ -230,7 +231,7 @@
       }
     }
     if (!best || bestDist > GLUCOSE_STALENESS_MS) return null;
-    return { sgv: best.sgv, color: best.color };
+    return { text: shownGlucoseWithUnit(best.sgv, best.outsideSensorRange), color: best.color };
   }
 
   function stageAt(at: number): SleepLane | null {
@@ -483,8 +484,7 @@
                     <div class="size-2 rounded-full bg-(--dot)" style:--dot={d.glucose.color}></div>
                     <span class="text-muted-foreground">Glucose</span>
                     <span class="ml-auto pl-3 font-medium tabular-nums">
-                      {bgText(d.glucose.sgv)}
-                      {bgLabel()}
+                      {d.glucose.text}
                     </span>
                   </div>
                 {/if}

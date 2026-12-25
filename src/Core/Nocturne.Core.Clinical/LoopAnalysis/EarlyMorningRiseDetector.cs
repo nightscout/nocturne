@@ -86,9 +86,9 @@ public static class EarlyMorningRiseDetector
                 continue;
 
             var occurrence = c.Occurrence(riseFrom.Mills);
-            occurrence.StartGlucose = SlotSummary.Round(riseFrom.Mgdl);
-            occurrence.Peak = SlotSummary.Round(peak.Mgdl);
-            occurrence.Rise = SlotSummary.Round(rise);
+            occurrence.SetStart(riseFrom);
+            occurrence.SetPeak(peak);
+            occurrence.Rise = OccurrenceGlucose.Change(riseFrom, peak);
             found.Add(new Found(riseFrom.Mills, occurrence));
         }
 

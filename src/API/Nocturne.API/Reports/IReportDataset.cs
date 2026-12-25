@@ -5,6 +5,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Reports;
 
@@ -85,6 +86,11 @@ internal enum ReportAggregate
 /// <param name="GlucoseScale">Drawn on the glucose scale and coloured by the glucose thresholds.</param>
 /// <param name="Marker">The dashboard glyph a markers layer draws at each value.</param>
 /// <param name="Step">The value holds until the next row, so a line of it is drawn as steps.</param>
+/// <param name="WordField">
+/// The key each row carries the word to show in place of this field's number under, null where the number is shown:
+/// LOW or HIGH for one that stands in for a reading past the sensor's range (<see cref="SensorRangeSide"/>). The runner
+/// sends it in the rows with the field. It is no field of its own.
+/// </param>
 /// <param name="Companion">
 /// Sent with every row of the panel, bound or not: a row's sentence, or the cohort and range a band
 /// row belongs to, which the view needs to colour and name what it draws.
@@ -115,6 +121,7 @@ internal sealed record ReportField(
     ReportMarkerKind? Marker = null,
     bool Step = false,
     string? ColorField = null,
+    string? WordField = null,
     string? RunField = null,
     bool Companion = false,
     ReportAggregate? Aggregate = null,
@@ -125,6 +132,9 @@ internal sealed record ReportField(
     /// <summary>The unit of an HbA1c field: the caller's HbA1c unit (<see cref="ReportDatasetRequest.A1cMmolMol"/>).</summary>
     public const string A1cUnit = "a1c";
     public const string GlucoseRateUnit = GlucoseUnit + "/min";
+
+    /// <summary>The <see cref="WordField"/> of a glucose reading.</summary>
+    public const string SensorRangeWord = "sensorRange";
 
     /// <summary>
     /// A row field holding one sentence the API wrote about the row; a <see cref="Companion"/> field.

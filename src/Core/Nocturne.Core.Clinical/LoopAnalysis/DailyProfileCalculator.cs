@@ -3,10 +3,15 @@ using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.LoopAnalysis;
 
-public readonly record struct GlucoseSample(long Mills, double Mgdl);
+/// <param name="OutsideSensorRange">See <see cref="SensorGlucose.OutsideSensorRange"/>.</param>
+public readonly record struct GlucoseSample(long Mills, double Mgdl, SensorRangeSide? OutsideSensorRange = null)
+{
+    public static GlucoseSample Of(SensorGlucose reading) => new(reading.Mills, reading.Mgdl, reading.OutsideSensorRange);
+}
 
 public readonly record struct CarbEvent(long Mills, double Grams, Guid? CorrelationId = null);
 

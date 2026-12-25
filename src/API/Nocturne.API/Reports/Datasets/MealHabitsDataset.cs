@@ -94,7 +94,7 @@ internal sealed class MealHabitsDataset : ReportDataset<MealHabitsParameters>
         var placed = await HealthDays.ZoneAsync(request, cancellationToken);
         var zone = placed ?? TimeZoneInfo.Utc;
         var analysis = WrappedMeals.Analyse(
-            glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl)),
+            glucose.Select(GlucoseSample.Of),
             records.Carbs.Select(WrappedTherapyRecords.CarbOf),
             records.Insulin.ManualBoluses.Select(WrappedTherapyRecords.DoseOf),
             steps,

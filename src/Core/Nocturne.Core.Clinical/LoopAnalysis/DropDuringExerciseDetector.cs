@@ -50,8 +50,8 @@ public static class DropDuringExerciseDetector
                 continue;
 
             var occurrence = c.Occurrence(drop.From.Mills);
-            occurrence.StartGlucose = SlotSummary.Round(drop.From.Mgdl);
-            occurrence.Drop = SlotSummary.Round(drop.From.Mgdl - drop.To.Mgdl);
+            occurrence.SetStart(drop.From);
+            occurrence.Drop = OccurrenceGlucose.Change(drop.To, drop.From);
             occurrence.Minutes = SlotSummary.Round((drop.To.Mills - drop.From.Mills) / (double)LocalSlotBinning.MinuteMs);
             occurrence.Iob = c.IobAt(drop.From.Mills) is { } iob ? SlotSummary.Round(iob) : null;
             found.Add(new Found(drop.From.Mills, occurrence));

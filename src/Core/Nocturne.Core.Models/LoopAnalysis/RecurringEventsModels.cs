@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.LoopAnalysis;
 
@@ -208,6 +209,9 @@ public class RecurringEventOccurrence
     /// <summary>Lows: the lowest reading.</summary>
     public double? Nadir { get; set; }
 
+    /// <summary>The side of the sensor's range <see cref="Nadir"/> was past, so it is a stand-in; null when it was measured.</summary>
+    public SensorRangeSide? NadirOutsideSensorRange { get; set; }
+
     /// <summary>Lows and highs: how long the episode lasted. A drop: how long it took.</summary>
     public double? Minutes { get; set; }
 
@@ -219,11 +223,17 @@ public class RecurringEventOccurrence
     /// <summary>A rise: the reading it started from.</summary>
     public double? StartGlucose { get; set; }
 
-    /// <summary>A rise: how far it went above <see cref="StartGlucose"/>.</summary>
+    /// <summary>As <see cref="NadirOutsideSensorRange"/>, for <see cref="StartGlucose"/>.</summary>
+    public SensorRangeSide? StartOutsideSensorRange { get; set; }
+
+    /// <summary>A rise: how far it went above <see cref="StartGlucose"/>; null when either end is a stand-in.</summary>
     public double? Rise { get; set; }
 
     /// <summary>A rise: the highest reading.</summary>
     public double? Peak { get; set; }
+
+    /// <summary>As <see cref="NadirOutsideSensorRange"/>, for <see cref="Peak"/>.</summary>
+    public SensorRangeSide? PeakOutsideSensorRange { get; set; }
 
     /// <summary>A late rise: hours from the meal to <see cref="Peak"/>.</summary>
     public double? HoursAfterMeal { get; set; }
@@ -254,7 +264,7 @@ public class RecurringEventOccurrence
     /// <summary>A rise with no logged carbs: the automatic boluses in the hours after its start.</summary>
     public double? AutomaticBolusUnits { get; set; }
 
-    /// <summary>A drop during exercise: how far glucose fell.</summary>
+    /// <summary>A drop during exercise: how far glucose fell; null when either end is a stand-in.</summary>
     public double? Drop { get; set; }
 
     /// <summary>A drop during exercise: insulin on board at its start; null where not known.</summary>

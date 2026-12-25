@@ -75,7 +75,8 @@ public static class LowAfterDoseDetector
             var occurrence = c.Occurrence(low.Start);
             occurrence.Cause = cause;
             occurrence.HoursAfterDose = SlotSummary.Round((low.Start - doseAt) / (double)LocalSlotBinning.HourMs);
-            occurrence.Nadir = SlotSummary.Round(low.Extreme);
+            occurrence.Nadir = SlotSummary.Round(low.Extreme.Mgdl);
+            occurrence.NadirOutsideSensorRange = low.Extreme.OutsideSensorRange;
             occurrence.Minutes = SlotSummary.Round(low.Minutes);
             found.Add(new Found(low.Start, occurrence));
             causes.Add(cause);

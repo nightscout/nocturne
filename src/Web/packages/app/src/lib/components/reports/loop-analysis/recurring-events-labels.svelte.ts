@@ -14,6 +14,7 @@ import {
   type RecurringEventsRules,
 } from "#lib/api/index.js";
 import { bgDelta, bgLabel, hourLabel, time, bgText, wholePercent } from "#lib/utils/formatting.js";
+import { shownGlucoseWithUnit } from "#lib/utils/shown-glucose.svelte.js";
 import { plural } from "#lib/utils/plural.js";
 import { atMinute, twoPlaces } from "./daily-profile-view";
 import type { HourBar } from "./loop-health-view";
@@ -251,13 +252,18 @@ export function occurrenceFigures(o: RecurringEventOccurrence): string[] {
   if (o.grams != null) figures.push(`${o.grams} g carbs`);
   if (o.fatGrams != null) figures.push(`${o.fatGrams} g fat`);
   if (o.proteinGrams != null) figures.push(`${o.proteinGrams} g protein`);
+  const { startOutsideSensorRange: startSide, peakOutsideSensorRange: peakSide } = o;
   if (o.startGlucose != null && o.peak != null)
-    figures.push(`${bgText(o.startGlucose)} to ${bgText(o.peak)} ${units}`);
-  else if (o.startGlucose != null) figures.push(`Start ${bgText(o.startGlucose)} ${units}`);
-  else if (o.peak != null) figures.push(`Peak ${bgText(o.peak)} ${units}`);
+    figures.push(
+      `${startSide || peakSide ? shownGlucoseWithUnit(o.startGlucose, startSide) : bgText(o.startGlucose)} to ${shownGlucoseWithUnit(o.peak, peakSide)}`
+    );
+  else if (o.startGlucose != null)
+    figures.push(`Start ${shownGlucoseWithUnit(o.startGlucose, startSide)}`);
+  else if (o.peak != null) figures.push(`Peak ${shownGlucoseWithUnit(o.peak, peakSide)}`);
   if (o.rise != null) figures.push(`Increase ${bgDelta(o.rise, false)} ${units}`);
   if (o.drop != null) figures.push(`Decrease ${bgDelta(o.drop, false)} ${units}`);
-  if (o.nadir != null) figures.push(`Lowest ${bgText(o.nadir)} ${units}`);
+  if (o.nadir != null) 
+    figures.push(`Lowest ${shownGlucoseWithUnit(o.nadir, o.nadirOutsideSensorRange)}`);
   if (o.mean != null) figures.push(`Mean ${bgText(o.mean)} ${units}`);
   if (o.hoursAfterMeal != null)
     figures.push(`Peak ${twoPlaces(o.hoursAfterMeal)} h after the meal`);

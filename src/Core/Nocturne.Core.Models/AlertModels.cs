@@ -26,6 +26,19 @@ public record SensorContext
     public SensorRangeSide? LatestOutsideSensorRange { get; init; }
 
     /// <summary>
+    /// Whether <see cref="LatestValue"/> stands in for LOW. Null without a value, so a replay fact keeps its last state
+    /// as that of the value does.
+    /// </summary>
+    [ReplayFact("latest_glucose_is_below_sensor_range", Scope.GlucoseRead, decimals: 0)]
+    public bool? LatestIsBelowSensorRange => LatestIsPast(SensorRangeSide.Below);
+
+    /// <summary><see cref="LatestIsBelowSensorRange"/> for HIGH.</summary>
+    [ReplayFact("latest_glucose_is_above_sensor_range", Scope.GlucoseRead, decimals: 0)]
+    public bool? LatestIsAboveSensorRange => LatestIsPast(SensorRangeSide.Above);
+
+    private bool? LatestIsPast(SensorRangeSide side) => LatestValue is null ? null : LatestOutsideSensorRange == side;
+
+    /// <summary>
     /// Timestamp of the most recent glucose reading.
     /// </summary>
     public required DateTime? LatestTimestamp { get; init; }

@@ -34,9 +34,9 @@ public static class RiseAfterMealDetector
 
             var occurrence = c.Occurrence(meal.Mills);
             occurrence.Grams = SlotSummary.Round(meal.Grams);
-            occurrence.StartGlucose = SlotSummary.Round(start.Mgdl);
-            occurrence.Peak = SlotSummary.Round(peak.Mgdl);
-            occurrence.Rise = SlotSummary.Round(peak.Mgdl - start.Mgdl);
+            occurrence.SetStart(start);
+            occurrence.SetPeak(peak);
+            occurrence.Rise = OccurrenceGlucose.Change(start, peak);
             found.Add(new Found(meal.Mills, occurrence));
         }
         return new Detection(found, RecurringEventBreakdowns.MealSlot(c, found));

@@ -14,6 +14,7 @@ import { cohortBands, type BandColors } from "../percentile-bands.js";
 import {
   boundFields,
   rowSentence,
+  wordOf,
   type ReportField,
   type ReportLayer,
   type ReportPanel,
@@ -291,13 +292,13 @@ export function stepValueAt(layer: ReportLayer, at: number): number | null {
 export function lineEnds(
   layer: ReportLayer,
   at: number
-): { field: ReportField; value: number; color: string }[] {
+): { field: ReportField; value: number; word: string | null; color: string }[] {
   if (layer.mark !== "line" || layer.bindings.series) return [];
   const last = layer.rows.find((row) => num(row, layer.bindings.x) === at);
   if (!last) return [];
   return boundFields(layer, layer.bindings.y).flatMap((field) => {
     const value = num(last, field.name);
-    return value === null ? [] : [{ field, value, color: fieldColor(layer, field) }];
+    return value === null ? [] : [{ field, value, word: wordOf(last, field), color: fieldColor(layer, field) }];
   });
 }
 
@@ -1346,6 +1347,8 @@ export function tipEntries(
   text: TipValue
 ): TipEntry[] {
   const notes = rows.map(rowSentence).filter((s): s is string => s !== null);
+  const shown = (row: ReportRow, field: ReportField, unit: boolean) =>
+    wordOf(row, field) ?? text(row[field.name], field, unit);
   const withNotes = (entries: TipEntry[]) =>
     entries.length > 0
       ? entries.map((e, i) => (i === entries.length - 1 ? { ...e, notes } : e))
@@ -1383,7 +1386,7 @@ export function tipEntries(
           {
             key: `${layer.id}-${i}`,
             label: medianLabel,
-            value: text(row[middle.name], middle, true),
+            value: shown(row, middle, true),
             range: null,
             color: fieldColor(layer, middle),
             notes: [],
@@ -1393,7 +1396,7 @@ export function tipEntries(
             .map(([low, high]) => ({
               key: `${layer.id}-${i}-${low.name}`,
               label: spanLabel(low.label, high.label),
-              value: `${text(row[low.name], low, false)}–${text(row[high.name], high, true)}`,
+              value: `${shown(row, low, false)}–${shown(row, high, true)}`,
               range: null,
               color: null,
               notes: [],
@@ -1409,10 +1412,10 @@ export function tipEntries(
         .map((row, i) => ({
           key: `${layer.id}-${i}`,
           label: title,
-          value: text(row[middle.name], middle, true),
+          value: shown(row, middle, true),
           range:
             low && high && row[low.name] != null && row[high.name] != null
-              ? `${text(row[low.name], low, false)}–${text(row[high.name], high, false)}`
+              ? `${shown(row, low, false)}–${shown(row, high, false)}`
               : null,
           color: fieldColor(layer, middle),
           notes: [],
@@ -1433,7 +1436,7 @@ export function tipEntries(
         .map((row, i) => ({
           key: `${layer.id}-${i}`,
           label: title,
-          value: `${text(row[low.name], low, false)}–${text(row[high.name], high, true)}`,
+          value: `${shown(row, low, false)}–${shown(row, high, true)}`,
           range: null,
           color: fieldColor(layer, low),
           notes: [],
@@ -1457,7 +1460,7 @@ export function tipEntries(
           ]
             .filter(Boolean)
             .join(" · "),
-          value: text(row[field.name], field, true),
+          value: shown(row, field, true),
           range: null,
           color: fieldColor(layer, field),
           notes: [],

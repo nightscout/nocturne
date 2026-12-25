@@ -482,7 +482,7 @@ internal sealed class GlucoseEpisodesDataset : LaneDataset<GlucoseEpisodesParame
                 (false, true) => ("Very high", ChartColor.GlucoseVeryHigh),
                 (false, false) => ("High", ChartColor.GlucoseHigh),
             };
-            var extreme = $"{(e.BelowRange ? "lowest" : "highest")} {GlucoseSummary.Format(e.Extreme.Mgdl, useMmol)} {ReportFacts.GlucoseUnit(useMmol)}";
+            var extreme = $"{(e.BelowRange ? "lowest" : "highest")} {GlucoseSummary.WithUnit(e.Extreme.Mgdl, e.Extreme.OutsideSensorRange, useMmol)}";
             return new Span(e.BelowRange ? "Lows" : "Highs", $"{kind}, {extreme}", Mills(e.StartAt), Mills(e.EndAt), color);
         });
 }

@@ -1,6 +1,6 @@
 import { SensorRangeSide } from "@nocturne/api-client";
 import type { GlucoseUnits } from "@nocturne/ui/glucose";
-import { bgText } from "#lib/utils/formatting.js";
+import { bgLabel, bgText } from "#lib/utils/formatting.js";
 
 /**
  * The side of the sensor's range a reading says it was past. An entry holds it as the text it was
@@ -27,6 +27,12 @@ export function shownGlucose(
   if (side === SensorRangeSide.Above) return "HIGH";
   return bgText(mgdl, units);
 }
+
+/** {@link shownGlucose} with the unit after a number, in the units the person reads. */
+export const shownGlucoseWithUnit = (
+  mgdl: number,
+  side: SensorRangeSide | null | undefined
+): string => (side ? shownGlucose(mgdl, side) : `${bgText(mgdl)} ${bgLabel()}`);
 
 /** A forecast value as text, marked when the forecast starts from a reading past the sensor's range. */
 export const estimated = (text: string, isEstimate: boolean | undefined): string =>
