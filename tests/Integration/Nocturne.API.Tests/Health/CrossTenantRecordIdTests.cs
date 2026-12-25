@@ -39,7 +39,10 @@ public sealed class CrossTenantRecordIdTests(CrossTenantRecordIdFixture fixture)
         foreach (var tenant in new[] { tenantA, tenantB })
             db.Tenants.Add(new TenantEntity
             {
-                Id = tenant, Slug = $"cross-{tenant:N}", DisplayName = "Synthetic", IsActive = true,
+                Id = tenant,
+                Slug = $"cross-{tenant:N}",
+                DisplayName = "Synthetic",
+                IsActive = true,
             });
         await db.SaveChangesAsync();
     }
@@ -214,10 +217,10 @@ public sealed class CrossTenantRecordIdTests(CrossTenantRecordIdFixture fixture)
         new BodyWeightRepository(Tenant(tenant).AsFactory(), TimeProvider.System), Processing<BodyWeight>(), Mock.Of<ISignalRBroadcastService>());
 
     private HeartRateService HeartRates(Guid tenant) => new(
-        new HeartRateRepository(Tenant(tenant).AsFactory(), TimeProvider.System), Processing<HeartRate>(), Mock.Of<ISignalRBroadcastService>());
+        new HeartRateRepository(Tenant(tenant).AsFactory(), TimeProvider.System), Processing<HeartRate>(), Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources());
 
     private StepCountService StepCounts(Guid tenant) => new(
-        new StepCountRepository(Tenant(tenant).AsFactory(), TimeProvider.System), Processing<StepCount>(), Mock.Of<ISignalRBroadcastService>());
+        new StepCountRepository(Tenant(tenant).AsFactory(), TimeProvider.System), Processing<StepCount>(), Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources());
 
     private NocturneDbContext Tenant(Guid tenant) => TestContexts.Context(fixture.AppConnectionString, tenant);
 

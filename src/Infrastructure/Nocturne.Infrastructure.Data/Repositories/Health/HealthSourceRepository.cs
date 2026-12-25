@@ -12,7 +12,9 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 /// <inheritdoc cref="IHealthSourceRepository"/>
 /// <remarks>
 /// A heart rate series can hold millions of rows, so neither read scans it. Both step through the index on tenant,
-/// source and time: from one source name to the next, and to the first record of each day.
+/// source and time: from one source name to the next, and to the first record of each day. PostgreSQL does not take
+/// <c>IS NULL</c> for one value of the index, so <c>min</c> over the records with no source would walk the tenant's
+/// whole history; an order that names the source as well stops at the first row.
 /// </remarks>
 public sealed class HealthSourceRepository(INocturneDbContextFactory contexts) : IHealthSourceRepository
 {
@@ -36,8 +38,10 @@ public sealed class HealthSourceRepository(INocturneDbContextFactory contexts) :
                 FROM named WHERE named.data_source IS NOT NULL
                 UNION ALL
                 SELECT NULL,
-                       (SELECT min(e.timestamp) FROM {{table}} e WHERE LIVE_ROWS(e) AND e.data_source IS NULL),
-                       (SELECT max(f.timestamp) FROM {{table}} f WHERE LIVE_ROWS(f) AND f.data_source IS NULL)
+                       (SELECT e.timestamp FROM {{table}} e WHERE LIVE_ROWS(e) AND e.data_source IS NULL
+                        ORDER BY e.data_source DESC, e.timestamp LIMIT 1),
+                       (SELECT f.timestamp FROM {{table}} f WHERE LIVE_ROWS(f) AND f.data_source IS NULL
+                        ORDER BY f.data_source, f.timestamp DESC LIMIT 1)
             )
             SELECT data_source AS "DataSource", oldest AS "Oldest", newest AS "Newest" FROM extents
             WHERE oldest IS NOT NULL AND newest IS NOT NULL

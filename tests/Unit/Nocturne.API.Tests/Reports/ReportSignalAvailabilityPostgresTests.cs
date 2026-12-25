@@ -147,25 +147,41 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
                 modules.StepCounts.Add(new StepCountEntity { Id = Guid.CreateVersion7(), Timestamp = hourAgo, Metric = 100 });
                 modules.BodyWeights.Add(new BodyWeightEntity
                 {
-                    Id = Guid.CreateVersion7(), Mills = new DateTimeOffset(hourAgo).ToUnixTimeMilliseconds(), WeightKg = 70,
+                    Id = Guid.CreateVersion7(),
+                    Mills = new DateTimeOffset(hourAgo).ToUnixTimeMilliseconds(),
+                    WeightKg = 70,
                 });
                 var session = new SleepSessionEntity
                 {
-                    Id = Guid.CreateVersion7(), StartTime = hourAgo.AddHours(-1), EndTime = hourAgo,
-                    Type = "Overnight", DetectionMethod = "Auto", Source = "Fitbit",
+                    Id = Guid.CreateVersion7(),
+                    StartTime = hourAgo.AddHours(-1),
+                    EndTime = hourAgo,
+                    Type = "Overnight",
+                    DetectionMethod = "Auto",
+                    Source = "Fitbit",
                 };
                 modules.SleepSessions.Add(session);
                 modules.SleepStages.Add(new SleepStageEntity
                 {
-                    Id = Guid.CreateVersion7(), SleepSessionId = session.Id, StartTime = session.StartTime, EndTime = session.EndTime, Stage = "Deep",
+                    Id = Guid.CreateVersion7(),
+                    SleepSessionId = session.Id,
+                    StartTime = session.StartTime,
+                    EndTime = session.EndTime,
+                    Stage = "Deep",
                 });
                 modules.SleepBiometricSamples.Add(new SleepBiometricSampleEntity
                 {
-                    Id = Guid.CreateVersion7(), SleepSessionId = session.Id, Timestamp = hourAgo.AddMinutes(-5), HeartRate = 55,
+                    Id = Guid.CreateVersion7(),
+                    SleepSessionId = session.Id,
+                    Timestamp = hourAgo.AddMinutes(-5),
+                    HeartRate = 55,
                 });
                 modules.DndWindows.Add(new DndWindowEntity
                 {
-                    Id = Guid.CreateVersion7(), Scope = Nocturne.Core.Models.Alerts.DndScope.All, StartedAt = hourAgo, CreatedAt = hourAgo,
+                    Id = Guid.CreateVersion7(),
+                    Scope = Nocturne.Core.Models.Alerts.DndScope.All,
+                    StartedAt = hourAgo,
+                    CreatedAt = hourAgo,
                 });
                 await modules.SaveChangesAsync();
             }
@@ -173,7 +189,11 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
             seed.ApsSnapshots.Add(new ApsSnapshotEntity { Id = Guid.CreateVersion7(), Timestamp = now.AddHours(-2), AidAlgorithm = "OpenAps" });
             seed.ProfileActivations.Add(new ProfileActivationEntity
             {
-                Id = Guid.CreateVersion7(), Timestamp = now.AddHours(-1), Phase = "Requested", Origin = "Uploader", BaseProfileName = "Weekend",
+                Id = Guid.CreateVersion7(),
+                Timestamp = now.AddHours(-1),
+                Phase = "Requested",
+                Origin = "Uploader",
+                BaseProfileName = "Weekend",
             });
             seed.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = now.AddDays(-3), Mgdl = 120 });
             await seed.SaveChangesAsync();

@@ -1,6 +1,6 @@
-using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;

@@ -126,7 +126,7 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
         shown.GetProperty("data").GetArrayLength().Should().Be(3);
         shown.GetProperty("pagination").GetProperty("total").GetInt32().Should().Be(3);
 
-        var legacy = await JsonAsync(AuthenticatedClient, "/api/v1/activity?count=50");
+        var legacy = await JsonAsync(AuthenticatedClient, "/api/v1/activity?count=50&find[created_at][$gte]=2026-02-01T00:00:00Z");
         legacy.GetArrayLength().Should().Be(4);
     }
 

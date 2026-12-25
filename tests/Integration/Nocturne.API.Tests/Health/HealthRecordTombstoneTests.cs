@@ -1,4 +1,3 @@
-using Nocturne.Core.Contracts.Health;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Nocturne.API.Services.Health;
@@ -31,7 +30,10 @@ public sealed class HealthRecordTombstoneTests(HealthRecordTombstoneFixture fixt
         await using var db = Context();
         db.Tenants.Add(new TenantEntity
         {
-            Id = tenantId, Slug = $"tombstone-{tenantId:N}", DisplayName = "Synthetic", IsActive = true,
+            Id = tenantId,
+            Slug = $"tombstone-{tenantId:N}",
+            DisplayName = "Synthetic",
+            IsActive = true,
         });
         await db.SaveChangesAsync();
     }
@@ -46,9 +48,9 @@ public sealed class HealthRecordTombstoneTests(HealthRecordTombstoneFixture fixt
         await using var db = Context();
         db.TenantId = tenantId;
         var heartRates = new HeartRateService(new HeartRateRepository(db.AsFactory(), TimeProvider.System), Processing<HeartRate>(),
-            Mock.Of<ISignalRBroadcastService>(), NoneHidden());
+            Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources());
         var stepCounts = new StepCountService(new StepCountRepository(db.AsFactory(), TimeProvider.System), Processing<StepCount>(),
-            Mock.Of<ISignalRBroadcastService>(), NoneHidden());
+            Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources());
         var bodyWeights = new BodyWeightService(new BodyWeightRepository(db.AsFactory(), TimeProvider.System), Processing<BodyWeight>(),
             Mock.Of<ISignalRBroadcastService>());
         var heartRateId = Guid.NewGuid().ToString();
@@ -111,12 +113,6 @@ public sealed class HealthRecordTombstoneTests(HealthRecordTombstoneFixture fixt
 
     private NocturneDbContext Context() => new(new DbContextOptionsBuilder<NocturneDbContext>()
         .UseNpgsql(fixture.SuperuserConnectionString).Options);
-
-    private static IHealthSourceRule NoneHidden()
-    {
-        var rule = new Mock<IHealthSourceRule>();
-        rule.Setup(r => r.HiddenAsync(It.IsAny<HealthMetric>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(HiddenSourceSpans.None);
-        return rule.Object;
-    }
 }
+
+public sealed class HealthRecordTombstoneFixture() : MigratedDatabase("health_tombstones");
