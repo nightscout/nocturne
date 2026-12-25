@@ -551,6 +551,7 @@ public static class ServiceRegistrationExtensions
         services.AddTransient<UndecryptableSecretScanner>();
         services.AddHostedService<InstanceKeyChangeService>();
         services.AddScheduledJob<KeyRingNoticeJob>();
+        services.AddScheduledJob<MyLifeEndingNoticeJob>();
 
         services.AddScoped<ITranslationDraftService, TranslationDraftService>();
 
@@ -1167,6 +1168,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
         services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
+        services.AddScheduledJob<BackfillAapsPumpModesJob>();
         services.AddScheduledJob<RestoreCutTreatmentOverridesJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
         services.AddScoped<IProfileDecomposer, ProfileDecomposer>();
@@ -1370,6 +1372,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<BotHealthService>();
 
         // Setup hub and notification wiring for alerts
+        services.AddScoped<AlertDeliveryCheck>();
         services.AddScoped<ISetupHubItem, AlertsItem>();
         services.AddScoped<AlertSetupService>();
         services.AddScoped<INotificationActionHandler, AlertActionHandler>();
