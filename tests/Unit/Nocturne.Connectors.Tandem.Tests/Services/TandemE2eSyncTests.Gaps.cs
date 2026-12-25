@@ -603,7 +603,9 @@ public partial class TandemE2eSyncTests
 
         var result = await fixture.RunAsync(new SyncRequest
         {
-            From = Utc(2026, 5, 13, 0, 0, 0), To = Utc(2026, 5, 18, 0, 0, 0), DataTypes = [SyncDataType.Glucose],
+            From = Utc(2026, 5, 13, 0, 0, 0),
+            To = Utc(2026, 5, 18, 0, 0, 0),
+            DataTypes = [SyncDataType.Glucose],
         });
 
         result.DosesUnreadable.Should().Be(counted);
