@@ -221,7 +221,8 @@ public class GlookoV3AccountSyncTests
                 [Graph] = $$$"""
                     {"series":{"carbAll":[
                       {"x":{{{X("09:00")}}},"y":50,"yOrig":25},{"x":{{{X("10:00")}}},"y":50,"carbs":30},
-                      {"x":{{{X("11:00")}}},"y":50,"yOrig":0},{"x":{{{X("11:30")}}},"y":50}]}}
+                      {"x":{{{X("11:00")}}},"y":50,"yOrig":0},{"x":{{{X("11:30")}}},"y":50}],
+                      "deliveredBolus":[],"automaticBolus":[],"injectionBolus":[]}}
                     """,
             },
         };

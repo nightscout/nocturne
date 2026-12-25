@@ -71,4 +71,11 @@ public sealed record GlookoMealBoluses(IReadOnlyDictionary<string, string> Bolus
 
         return this with { BolusOfMeal = followed };
     }
+
+    /// <summary>Takes both halves of every pair out of <paramref name="carbs"/>, for a run that cannot settle them.</summary>
+    public GlookoMealBoluses TakeOut(List<CarbIntake> carbs)
+    {
+        carbs.RemoveAll(intake => KeyOf(intake) is var key && (BolusOfMeal.ContainsKey(key) || BolusOfMeal.Values.Contains(key)));
+        return this with { BolusOfMeal = new Dictionary<string, string>() };
+    }
 }

@@ -52,6 +52,11 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
 
     private double _offset;
 
+    private const string NoBoluses = ""","deliveredBolus":[],"automaticBolus":[],"injectionBolus":[]""";
+
+    /// <summary>Whether the graph answer lacks the series of boluses.</summary>
+    private bool _withoutBoluses;
+
     /// <summary>How many minutes after noon the graph draws the lunch.</summary>
     private int _pointsAt;
 
@@ -82,7 +87,7 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     private HttpResponseMessage Answer(HttpRequestMessage request) => request.RequestUri!.AbsolutePath switch
     {
         GlookoConstants.V3GraphDataPath => InWindow(request, point => point["x"]!.GetValue<long>(),
-            $$$"""{"series":{"carbAll":[{"x":{{{NoonX + (_pointsAt * 60)}}},"y":50,"yOrig":60}{{{_otherSeries}}}]}}"""),
+            $$$"""{"series":{"carbAll":[{"x":{{{NoonX + (_pointsAt * 60)}}},"y":50,"yOrig":60}{{{_otherSeries}}}]{{{(_otherSeries.Contains("Bolus") || _withoutBoluses ? "" : NoBoluses)}}}}}"""),
         GlookoConstants.V3HistoriesPath => _histories is { } answer
             ? InWindow(request, meal => new DateTimeOffset(meal["item"]!["timestamp"]!.GetValue<DateTime>()).ToUnixTimeSeconds(), answer) : FakeHttpHandler.Status(HttpStatusCode.InternalServerError),
         _ => FakeHttpHandler.Json("{}"),
@@ -229,7 +234,7 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     [InlineData(false, 1, new[] { 60.0, 45, 15 })]
     public async Task Graph_carbs_that_are_left_out_are_counted(bool withMeal, int leftOut, double[] stored)
     {
-        _otherSeries = $$$""",{"x":{{{NoonX + 3600}}},"yOrig":15},{"x":{{{NoonX + 7200}}},"yOrig":45}],"deliveredBolus":[{"x":{{{NoonX + 7200}}},"y":4,"data":{"deliveredUnits":4,"carbsInput":45}}""";
+        _otherSeries = $$$""",{"x":{{{NoonX + 3600}}},"yOrig":15},{"x":{{{NoonX + 7200}}},"yOrig":45}],"automaticBolus":[],"injectionBolus":[],"deliveredBolus":[{"x":{{{NoonX + 7200}}},"y":4,"data":{"deliveredUnits":4,"carbsInput":45}}""";
 
         var result = await SyncAsync(withMeal ? Lunch : NoMeals);
 
@@ -241,7 +246,7 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     [Fact]
     public async Task Graph_carbs_an_earlier_run_stored_are_not_counted_as_left_out()
     {
-        _otherSeries = $$$""",{"x":{{{NoonX + 3600}}},"yOrig":15}""" + "],\"deliveredBolus\":[";
+        _otherSeries = $$$""",{"x":{{{NoonX + 3600}}},"yOrig":15}""";
         await SyncAsync(NoMeals);
 
         (await SyncAsync(Lunch)).CarbsLeftOut.Should().Be(0);
@@ -266,7 +271,7 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     public async Task A_recorrection_moves_a_graph_row_that_the_run_leaves_out()
     {
         await StoreAsync(Row(GraphId(Noon), Noon));
-        _otherSeries = $$$"""],"deliveredBolus":[{"x":{{{NoonX}}},"y":5,"data":{"deliveredUnits":5,"carbsInput":60}}""";
+        _otherSeries = $$$"""],"automaticBolus":[],"injectionBolus":[],"deliveredBolus":[{"x":{{{NoonX}}},"y":5,"data":{"deliveredUnits":5,"carbsInput":60}}""";
 
         _offset = 2;
         (await SyncAsync(NoMeals, recorrect: true)).Success.Should().BeTrue();
@@ -306,6 +311,19 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
 
         if (mealStored)
             (await _store.Context.TreatmentFoods.AsNoTracking().SingleAsync()).CarbIntakeId.Should().Be(first.Id);
+    }
+
+    /// <summary>The graph point of the bolus carbs has no bolus near it in the incomplete answer.</summary>
+    [Fact]
+    public async Task A_graph_answer_without_its_boluses_stores_no_carbs_of_the_graph()
+    {
+        WithBolusCarbs(0, 60);
+        await SyncAsync(NoMeals);
+        (_otherSeries, _withoutBoluses) = ("", true);
+
+        (await SyncAsync(NoMeals)).CarbsLeftOut.Should().Be(1);
+
+        (await LiveAsync()).Should().ContainSingle();
     }
 
     /// <summary>A window reads boluses in its margin too, and publishes them.</summary>

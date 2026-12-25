@@ -51,6 +51,17 @@ public class GlookoMealBolusesTests
         carbs.Should().Equal(boluses[0], boluses[1], meals[0]);
     }
 
+    [Fact]
+    public void Pairs_that_cannot_be_settled_leave_the_run_with_both_halves()
+    {
+        var (meals, boluses) = (At("m", (0, 60), (60, 45)), At("b", (0, 60), (60, 30)));
+        List<CarbIntake> carbs = [.. boluses, .. meals];
+
+        Pair(meals, boluses).TakeOut(carbs).BolusOfMeal.Should().BeEmpty();
+
+        carbs.Should().Equal(boluses[1], meals[1]);
+    }
+
     /// <summary>A partner nearer than the one that is seen can lie outside what was read.</summary>
     [Fact]
     public void Carbs_in_the_margin_belong_to_another_window_unless_their_partner_is_in_this_one()

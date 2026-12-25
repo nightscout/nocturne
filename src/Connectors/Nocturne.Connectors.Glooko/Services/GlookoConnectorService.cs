@@ -1229,7 +1229,9 @@ public class GlookoConnectorService
         var graphCarbs = GlookoGraphCarbs.Sort(
             graphPoints, [.. historyMeals.Select(meal => meal.Carbs)],
             [.. v3BolusCarbIntakes.Where(carbs => !bolusesOfMeals.Contains(carbs.LegacyId!))], windowFrom, windowTo);
-        var graphStored = historyMeals.All(meal => mealBoluses.InTheMargin.Contains(meal.Carbs.LegacyId!));
+        // Without all the boluses, a point can be the carbs of one that is not in the answer.
+        var everyBolusSeries = v3Data.Series is { DeliveredBolus: not null, AutomaticBolus: not null, InjectionBolus: not null };
+        var graphStored = everyBolusSeries && historyMeals.All(meal => mealBoluses.InTheMargin.Contains(meal.Carbs.LegacyId!));
         List<CarbIntake> allCarbs =
         [
             .. v3BolusCarbIntakes,
@@ -1258,17 +1260,14 @@ public class GlookoConnectorService
 
         await ReplaceChangedDosesAsync(
             context, result, activeTypes, context.V4TreatmentMapper.Doses(v3Data),
-            v3Data.Series is { DeliveredBolus: not null, AutomaticBolus: not null, InjectionBolus: not null }
-                ? (readFrom, readTo) : null,
+            everyBolusSeries ? (readFrom, readTo) : null,
             v3Boluses, allCarbs, cancellationToken);
 
         await PublishInsulinAsync(context,
             () => PublishRecordTypeAsync(result, activeTypes, v3Boluses, config, cancellationToken));
 
-        if (mealBoluses.BolusOfMeal.Count > 0 && activeTypes.Contains(SyncDataType.CarbIntake)
-            && Publisher is { IsAvailable: true } publisher)
-            mealBoluses = mealBoluses.FollowStored(allCarbs, await publisher.Treatments.GetStoredCarbIntakesAsync(
-                ConnectorSource, windowFrom - GlookoChangedDoses.Reach, windowTo + GlookoChangedDoses.Reach, cancellationToken) ?? []);
+        mealBoluses = await FollowStoredAsync(
+            result, activeTypes, mealBoluses, allCarbs, windowFrom, windowTo, cancellationToken);
         await PublishMealCarbsAsync(context, result, activeTypes, allCarbs, historyMeals, mealBoluses, graphPoints, cancellationToken);
 
         await PublishInsulinAsync(context,
@@ -1358,6 +1357,31 @@ public class GlookoConnectorService
             publish: async (publisher, given, source, origin, token) =>
                 (!MovesRows || await publisher.Treatments.RedateCarbIntakesAsync([.. carbs, .. graphPoints], source, token))
                 && await publisher.Treatments.PublishMealCarbsAsync(given, entries, source, origin, token));
+    }
+
+    /// <summary>
+    ///     <see cref="GlookoMealBoluses.FollowStored"/> with the stored carbs of the window. When they cannot be read, the
+    ///     pairs wait for the next sync, and the insulin of the window does not.
+    /// </summary>
+    private async Task<GlookoMealBoluses> FollowStoredAsync(
+        SyncResult result, HashSet<SyncDataType> activeTypes, GlookoMealBoluses mealBoluses, List<CarbIntake> carbs,
+        DateTime windowFrom, DateTime windowTo, CancellationToken cancellationToken)
+    {
+        if (mealBoluses.BolusOfMeal.Count == 0 || !activeTypes.Contains(SyncDataType.CarbIntake)
+            || Publisher is not { IsAvailable: true } publisher)
+            return mealBoluses;
+
+        try
+        {
+            return mealBoluses.FollowStored(carbs, await publisher.Treatments.GetStoredCarbIntakesAsync(
+                ConnectorSource, windowFrom - GlookoChangedDoses.Reach, windowTo + GlookoChangedDoses.Reach, cancellationToken) ?? []);
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogError(ex, "[{ConnectorSource}] Could not read the stored carbs of boluses with a meal", ConnectorSource);
+            RecordPublishOutcome(result, SyncDataType.CarbIntake, 0, success: false);
+            return mealBoluses.TakeOut(carbs);
+        }
     }
 
     /// <summary>
