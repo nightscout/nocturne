@@ -168,8 +168,8 @@ public abstract partial class BaseConnectorService<TConfig>
     protected Task<DateTime?> AccountSinceAsync(string? account, CancellationToken cancellationToken) =>
         string.IsNullOrEmpty(account)
             ? Task.FromResult<DateTime?>(null)
-            : ReadStateBestEffortAsync(
-                "tell which account the stored records are from; deleting none", (DateTime?)null,
+            : ReadStateBestEffortAsync<DateTime?>(
+                "tell which account the stored records are from; deleting none", null,
                 async () =>
                 {
                     var hash = HashUtils.Sha256Hex(account);

@@ -310,8 +310,9 @@ public class TwiistConnectorServiceTests
             Status = new TwiistStatus { MealHistory = [.. meals.Select(meal => meal!)], InsulinHistory = [.. doses.Select(dose => dose!)] },
         };
         var fixture = new ServiceFixture(responses: new() { ["/package"] = Json(package) }, patientId: patientId, publisher: store);
-        await fixture.Service.SyncDataAsync(
+        var result = await fixture.Service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] }, fixture.Config, CancellationToken.None);
+        result.Success.Should().Be(!store.FailDoses, string.Join("; ", result.Errors));
     }
 
     /// <summary>The meals left after a second package, as hours and grams.</summary>
@@ -378,8 +379,8 @@ public class TwiistConnectorServiceTests
     /// <summary>A meal entered in the evening for the morning says nothing of the meals between, which can be too old for the package.</summary>
     [Fact]
     public async Task SyncDataAsync_AMealEnteredLate_DoesNotReachBackPastTheOthers() =>
-        (await MealsAfterAsync([Meal(9, 30), Meal(18, 60)], [Meal(8, 20, addedHour: 19), Meal(18, 60)]))
-            .Should().Equal((8, 20), (9, 30), (18, 60));
+        (await MealsAfterAsync([Meal(10, 30), Meal(18, 60)], [Meal(8, 20, addedHour: 19), Meal(18, 60)]))
+            .Should().Equal((8, 20), (10, 30), (18, 60));
 
     public static TheoryData<TwiistMeal?> UnreadableMeals => [null, Meal(12, null), new TwiistMeal { Grams = 45 }];
 

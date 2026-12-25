@@ -424,7 +424,7 @@ public class TidepoolStoredTreatmentTests
     public async Task ATypeThatIsOff_KeepsItsRecords(SyncDataType on)
     {
         await SyncAsync([Kept, Bolus("\"normal\": 5")], [Food(40)]);
-        await SyncAsync([Kept], [], on);
+        await SyncAsync([], [], on);
 
         BolusIds.Contains("tidepool_b1").Should().Be(on != SyncDataType.Boluses);
         Carbs.Any().Should().Be(on != SyncDataType.CarbIntake);
