@@ -163,6 +163,30 @@ public class DataOverviewServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ADayAndAMonth_SayHowMuchOfTheirTimeWasPastTheSensorsRange()
+    {
+        var start = new DateTime(2024, 6, 15, 0, 0, 0, DateTimeKind.Utc);
+        for (var i = 0; i < 80; i++)
+            _dbContext.SensorGlucose.Add(new SensorGlucoseEntity
+            {
+                Id = Guid.NewGuid(),
+                Timestamp = start.AddMinutes(5 * i),
+                Mgdl = i < 20 ? 401 : i < 28 ? 39 : 120,
+                OutsideSensorRange = i < 20 ? "Above" : i < 28 ? "Below" : null,
+            });
+        for (var i = 0; i < 80; i++)
+            _dbContext.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.NewGuid(), Timestamp = start.AddMonths(1).AddMinutes(5 * i), Mgdl = 120 });
+        await _dbContext.SaveChangesAsync();
+        var service = _service;
+
+        var days = (await service.GetDailySummaryAsync(2024)).Days;
+        var months = (await service.GetGriTimelineAsync(2024)).Periods;
+
+        days.Select(d => d.OutsideSensorRange).Should().Equal(new SensorRangeShare(10, 25), null);
+        months.Select(m => m.OutsideSensorRange).Should().Equal(new SensorRangeShare(10, 25), null);
+    }
+
+    [Fact]
     public async Task YearSummary_DoesNotReuseRecordsAcrossRequests()
     {
         var timestamp = new DateTime(2024, 1, 1, 12, 0, 0, DateTimeKind.Utc);
@@ -1892,7 +1916,12 @@ public class DataOverviewServiceTests : IDisposable
         _dbContext.Boluses.Add(new BolusEntity { Id = Guid.NewGuid(), Timestamp = noon, Insulin = 4 });
         _dbContext.TempBasals.Add(new TempBasalEntity
         {
-            Id = Guid.NewGuid(), Timestamp = noon, EndTimestamp = noon.AddHours(1), Rate = 3, ScheduledRate = 1, Origin = "ExtendedBolus",
+            Id = Guid.NewGuid(),
+            Timestamp = noon,
+            EndTimestamp = noon.AddHours(1),
+            Rate = 3,
+            ScheduledRate = 1,
+            Origin = "ExtendedBolus",
         });
         await _dbContext.SaveChangesAsync();
 
@@ -1930,13 +1959,19 @@ public class DataOverviewServiceTests : IDisposable
         _dbContext.TempBasals.AddRange(
             new TempBasalEntity
             {
-                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 5, 31, 12, 0, 0, DateTimeKind.Utc),
-                EndTimestamp = new DateTime(2024, 5, 31, 13, 0, 0, DateTimeKind.Utc), Rate = 1, Origin = "Manual",
+                Id = Guid.NewGuid(),
+                Timestamp = new DateTime(2024, 5, 31, 12, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 5, 31, 13, 0, 0, DateTimeKind.Utc),
+                Rate = 1,
+                Origin = "Manual",
             },
             new TempBasalEntity
             {
-                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 20, 8, 0, 0, DateTimeKind.Utc),
-                EndTimestamp = new DateTime(2024, 6, 20, 9, 0, 0, DateTimeKind.Utc), Rate = null, Origin = "Manual",
+                Id = Guid.NewGuid(),
+                Timestamp = new DateTime(2024, 6, 20, 8, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 6, 20, 9, 0, 0, DateTimeKind.Utc),
+                Rate = null,
+                Origin = "Manual",
             });
         await _dbContext.SaveChangesAsync();
 
