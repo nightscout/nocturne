@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents;
@@ -253,5 +254,16 @@ public class DropDuringExerciseDetectorTests
         result.Breakdown.Buckets.Select(b => (b.TimeOfDay, b.Count)).Should().Equal(
             (RecurringEventTimeOfDay.Afternoon, 2),
             (RecurringEventTimeOfDay.Morning, 1));
+    }
+
+    [Theory]
+    [InlineData(401, 300, SensorRangeSide.Above)]
+    [InlineData(110, 39, null)]
+    public void ADropFromOrToAStandIn_HasNoSize(double from, double to, SensorRangeSide? start)
+    {
+        var occurrence = Result(Workout(new RecurringEventsScenario(), 0, 17, from, to)).Occurrences.Single();
+
+        occurrence.StartOutsideSensorRange.Should().Be(start);
+        occurrence.Drop.Should().BeNull();
     }
 }

@@ -141,6 +141,37 @@ public class ReportSpecRunnerTests
     }
 
     [Fact]
+    public async Task A_reading_past_the_range_of_the_sensor_carries_its_word_and_no_flat_arrow()
+    {
+        var (runner, context, _, chart) = Arrange(Registry, Scope.GlucoseRead);
+        chart
+            .Setup(c => c.GetDashboardChartDataAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, int _, bool _, CancellationToken _) =>
+            {
+                var data = ChartData(from, to);
+                data.GlucoseData[0].OutsideSensorRange = SensorRangeSide.Above;
+                data.GlucoseData[1].OutsideSensorRange = SensorRangeSide.Below;
+                data.GlucoseData[1].Direction = "SingleDown";
+                return data;
+            });
+        var spec = Spec("""
+            { "version": 1, "range": { "hours": 1 }, "panels": [
+              { "kind": "table", "dataset": { "name": "glucose_series" }, "bindings": { "columns": ["time", "glucose", "glucoseMgdl", "direction"] } },
+              { "kind": "chart", "tracks": [ { "layers": [ { "dataset": { "name": "glucose_series" }, "mark": "line", "bindings": { "x": "time", "y": ["glucose"] } } ] } ] } ] }
+            """);
+
+        var panels = (await runner.RunAsync(spec, context, CancellationToken.None)).Panels;
+
+        var panel = panels[0];
+        panels[1].Tracks[0].Layers[0].Rows.Take(3).Select(r => r.GetValueOrDefault(ReportField.SensorRangeWord)).Should().Equal("HIGH", "LOW", null);
+        panel.Rows.Take(3).Select(r => (r.GetValueOrDefault(ReportField.SensorRangeWord), r["direction"]))
+            .Should().Equal(("HIGH", null), ("LOW", "SingleDown"), (null, "Flat"));
+        panel.Rows[0]["glucoseMgdl"].Should().Be(100.0, "the stand-in still draws the line");
+        panel.Fields.Where(f => f.WordField == ReportField.SensorRangeWord).Select(f => f.Name).Should().Equal("glucose", "glucoseMgdl");
+        panel.Fields.Should().NotContain(f => f.Name == ReportField.SensorRangeWord);
+    }
+
+    [Fact]
     public async Task With_the_scope_the_fields_carry_the_series_at_each_reading()
     {
         var (runner, context, readLog, _) = Arrange(Registry, Scope.GlucoseRead, Scope.TreatmentsRead);
@@ -293,13 +324,14 @@ public class ReportSpecRunnerTests
         List<GlucosePointDto> readings =
         [
             new() { Time = 0 },
-            new() { Time = 20 * 60_000L, StartsRun = true },
+            new() { Time = 20 * 60_000L, StartsRun = true, OutsideSensorRange = SensorRangeSide.Above },
             new() { Time = 80 * 60_000L, StartsRun = true },
         ];
 
         GlucoseSeriesDataset.Downsample(readings, 0, 20).Select(r => r.StartsRun).Should().Equal(false, true, true);
         GlucoseSeriesDataset.Downsample(readings, 0, 21).Select(r => (r.Time / 60_000, r.StartsRun)).Should().Equal((0, false), (80, true));
         GlucoseSeriesDataset.Downsample(readings.Skip(1), 25 * 60_000L, 60).Should().ContainSingle();
+        GlucoseSeriesDataset.Downsample(readings.Skip(1), 0, 21)[0].OutsideSensorRange.Should().Be(SensorRangeSide.Above);
         readings[1].StartsRun.Should().BeTrue("the readings are those of a cached read");
     }
 

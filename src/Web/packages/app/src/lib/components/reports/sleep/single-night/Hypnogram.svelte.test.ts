@@ -1,9 +1,9 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { paddedAxisMax } from "@nocturne/charts/core";
-import { SleepStageType } from "#lib/api/index.js";
+import { SensorRangeSide, SleepStageType } from "#lib/api/index.js";
 
 const start = new Date("2026-09-01T00:00:00Z");
 const end = new Date("2026-09-01T06:00:00Z");
@@ -185,6 +185,26 @@ describe("Hypnogram glucose overlay", () => {
     );
 
     expect(high / low).toBeCloseTo((315 - 300) / (315 - 100));
+  });
+
+  it.each([
+    [SensorRangeSide.Above, "HIGH"],
+    [undefined, "300 mg/dL"],
+  ])("a reading with the side %s reads %s in the tooltip", async (outsideSensorRange, text) => {
+    actogram = {
+      glucoseData: [
+        { mills: (start.getTime() + end.getTime()) / 2, sgv: 300, color: "red", outsideSensorRange },
+      ],
+      glucoseMax: 300,
+      thresholds: {},
+    };
+    const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
+
+    await expect.poll(() => container.querySelectorAll("circle").length).toBe(1);
+    await userEvent.hover(container.querySelector("circle")!, { force: true });
+
+    const row = page.getByText("Glucose", { exact: true }).element().parentElement;
+    await expect.element(row).toHaveTextContent(new RegExp(`Glucose\\s*${text}$`));
   });
 
   it("draws no overlay for a night with no readings", async () => {

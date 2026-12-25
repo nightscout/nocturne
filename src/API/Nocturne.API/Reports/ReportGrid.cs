@@ -136,8 +136,9 @@ internal static class ReportGrid
             var row = new Dictionary<string, object?> { [xName] = slot };
             foreach (var field in fields)
                 row[field.Name] = Fold(field, members.Select(m => SourceNumber.Of(m.GetValueOrDefault(field.Name)))) is { } v ? Rounded(v, field) : null;
-            foreach (var word in fields.Select(f => f.WordField).OfType<string>())
-                row[word] = members.Select(m => m.GetValueOrDefault(word) as string).Distinct().Take(2).ToList() is [var only] ? only : null;
+            foreach (var name in fields.Select(f => f.WordField).OfType<string>())
+                if (members[0].GetValueOrDefault(name) is { } word && members.All(m => word.Equals(m.GetValueOrDefault(name))))
+                    row[name] = word;
             foreach (var name in carried.Append(series).OfType<string>())
                 row[name] = name == ReportField.StartsRunField && afterShortGap.Contains(members[0])
                     ? null

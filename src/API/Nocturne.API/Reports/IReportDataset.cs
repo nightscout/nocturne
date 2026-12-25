@@ -87,9 +87,9 @@ internal enum ReportAggregate
 /// <param name="Marker">The dashboard glyph a markers layer draws at each value.</param>
 /// <param name="Step">The value holds until the next row, so a line of it is drawn as steps.</param>
 /// <param name="WordField">
-/// The key each row carries the word to show in place of this field's number under, null where the number is shown:
-/// LOW or HIGH for one that stands in for a reading past the sensor's range (<see cref="SensorRangeSide"/>). The runner
-/// sends it in the rows with the field. It is no field of its own.
+/// The key a row carries a word under when the word is shown in place of this field's number: LOW or HIGH for one that
+/// stands in for a reading past the sensor's range (<see cref="SensorRangeSide"/>). The runner sends it in the rows
+/// with the field. It is no field of its own.
 /// </param>
 /// <param name="Companion">
 /// Sent with every row of the panel, bound or not: a row's sentence, or the cohort and range a band

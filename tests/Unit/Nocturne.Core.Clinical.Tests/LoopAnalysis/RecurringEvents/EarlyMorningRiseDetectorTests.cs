@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents;
@@ -176,5 +177,16 @@ public class EarlyMorningRiseDetectorTests
         bucket.MinuteOfDay.Should().Be(4 * 60);
         bucket.Count.Should().Be(3);
         bucket.Share.Should().Be(0.75);
+    }
+
+    [Fact]
+    public void AClimbToAStandIn_SaysSo_AndHasNoSizeOfTheRise()
+    {
+        var occurrence = Result(new RecurringEventsScenario { Days = 1 }
+            .Glucose(Local(0, 0), Local(0, 4, 5), 100).Ramp(Local(0, 4), Local(0, 5), 100, 401, Local(0, 9))).Occurrences.Single();
+
+        occurrence.StartOutsideSensorRange.Should().BeNull();
+        occurrence.PeakOutsideSensorRange.Should().Be(SensorRangeSide.Above);
+        occurrence.Rise.Should().BeNull();
     }
 }

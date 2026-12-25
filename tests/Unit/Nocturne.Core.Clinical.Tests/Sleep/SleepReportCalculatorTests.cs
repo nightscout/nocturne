@@ -236,6 +236,20 @@ public class SleepReportCalculatorTests
     }
 
     [Fact]
+    public void ComputeHypoEvents_SaysThatTheLowestReadingIsAStandIn()
+    {
+        var session = MakeSession();
+        var t0 = session.StartTime.AddMinutes(60);
+        var low = MakeGlucose(t0.AddMinutes(5), 39);
+        low.OutsideSensorRange = SensorRangeSide.Below;
+
+        var result = Clinical.Sleep.SleepReportCalculator.ComputeHypoEvents(
+            session, [MakeGlucose(t0, 60), low, MakeGlucose(t0.AddMinutes(10), 60), MakeGlucose(t0.AddMinutes(15), 75)], [], _thresholds);
+
+        result.Should().ContainSingle().Which.LowestOutsideSensorRange.Should().Be(SensorRangeSide.Below);
+    }
+
+    [Fact]
     public void ComputeHypoEvents_MarksVeryLow_AfterFifteenMinutesBelowFiftyFour()
     {
         var session = MakeSession();

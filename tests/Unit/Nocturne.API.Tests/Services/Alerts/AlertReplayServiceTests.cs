@@ -1168,6 +1168,25 @@ public class AlertReplayServiceTests
         glucosePoints.Select(p => p.Value).Should().ContainInOrder(65m, 95m, 60m);
     }
 
+    [NativeFact]
+    public async Task FactTimelines_SayWhenTheLatestGlucoseIsAStandIn()
+    {
+        var windowStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
+        var low = Reading(windowStart.AddMinutes(5), 39);
+        low.OutsideSensorRange = SensorRangeSide.Below;
+        var high = Reading(windowStart.AddMinutes(15), 401);
+        high.OutsideSensorRange = SensorRangeSide.Above;
+        SetupReadings(low, Reading(windowStart.AddMinutes(10), 100), high);
+
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(15), CancellationToken.None);
+
+        FactSnapshotPoint At(int minutes, decimal value) => new(windowStart.AddMinutes(minutes).ToMills(), value);
+        result.FactTimelines["latest_glucose_is_below_sensor_range"].Should().Equal(At(5, 1m), At(10, 0m));
+        result.FactTimelines["latest_glucose_is_above_sensor_range"].Should().Equal(At(5, 0m), At(15, 1m));
+    }
+
     /// <summary>
     /// Staleness counts the minutes since the last reading, and is zero before the window's first
     /// reading, which reads as fresh (docs/alerts/engine-semantics.md §8).

@@ -797,7 +797,7 @@ public class AlexaService : IAlexaService
     private async Task<string?> SpeakOpenApsForecastAsync(SpeechRequest request)
     {
         var openAps = await PropertyNodeAsync("openaps", request);
-        if (NumberOf(openAps?["lastEventualBG"]) is not { } eventual or 0)
+        if (NumberOf(openAps?["lastEventualBG"]) is not { } eventual || eventual == 0)
         {
             return null;
         }

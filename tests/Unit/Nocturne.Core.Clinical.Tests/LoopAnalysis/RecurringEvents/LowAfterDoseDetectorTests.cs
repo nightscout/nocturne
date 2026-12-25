@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents;
@@ -159,5 +160,12 @@ public class LowAfterDoseDetectorTests
             (LowAfterDoseCause.MealBolus, 1, 0.333));
         result.ByHour[13].Should().Be(3);
         result.PerWeek.Should().Be(7);
+    }
+
+    [Fact]
+    public void ANadirThatIsAStandIn_SaysSo()
+    {
+        Result(new RecurringEventsScenario().Glucose(Local(0, 13), Local(0, 13, 30), 39).Bolus(Local(0, 10), 2))
+            .Occurrences.Single().NadirOutsideSensorRange.Should().Be(SensorRangeSide.Below);
     }
 }

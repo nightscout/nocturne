@@ -1,4 +1,5 @@
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents;
@@ -119,5 +120,15 @@ public class RiseAfterMealDetectorTests
         result.Breakdown.Buckets.Select(b => (b.MealSlot, b.Count, b.Share)).Should().Equal(
             (RecurringEventMealSlot.Breakfast, 2, 0.667),
             (RecurringEventMealSlot.Dinner, 1, 0.333));
+    }
+
+    [Fact]
+    public void AMealSpikeToAStandIn_SaysSo_AndHasNoSizeOfTheRise()
+    {
+        var occurrence = Result(MealSpike(new RecurringEventsScenario(), 0, 8, peak: 401)).Occurrences.Single();
+
+        occurrence.StartOutsideSensorRange.Should().BeNull();
+        occurrence.PeakOutsideSensorRange.Should().Be(SensorRangeSide.Above);
+        occurrence.Rise.Should().BeNull();
     }
 }

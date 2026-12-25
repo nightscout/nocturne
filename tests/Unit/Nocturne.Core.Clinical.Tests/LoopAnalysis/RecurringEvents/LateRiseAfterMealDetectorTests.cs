@@ -1,4 +1,5 @@
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents;
@@ -113,5 +114,12 @@ public class LateRiseAfterMealDetectorTests
         result.Breakdown!.Buckets.Select(b => (b.MealSlot, b.Count)).Should().Equal(
             (RecurringEventMealSlot.Dinner, 2),
             (RecurringEventMealSlot.Lunch, 1));
+    }
+
+    [Fact]
+    public void APeakThatIsAStandIn_SaysSo()
+    {
+        Result(LateRise(new RecurringEventsScenario(), 0, 18, peak: 401)).Occurrences.Single()
+            .PeakOutsideSensorRange.Should().Be(SensorRangeSide.Above);
     }
 }

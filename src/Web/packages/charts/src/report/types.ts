@@ -64,8 +64,8 @@ export interface ReportField {
    */
   colorField?: string | null;
   /**
-   * The key each row carries the word to show in place of this field's number under: LOW or HIGH for
-   * a reading past the range of the sensor. It is no field of its own. See {@link wordOf}.
+   * The key a row carries a word under when the word is shown in place of this field's number: LOW or
+   * HIGH for a reading past the range of the sensor. It is no field of its own. See {@link wordOf}.
    */
   wordField?: string | null;
   /**

@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
-import { SleepHypoSeverity, SleepStageType } from "#lib/api/index.js";
+import { SensorRangeSide, SleepHypoSeverity, SleepStageType } from "#lib/api/index.js";
 import { time } from "#lib/utils/formatting.js";
 import OvernightLowsCard from "./OvernightLowsCard.svelte";
 
@@ -61,6 +61,26 @@ describe("OvernightLowsCard", () => {
     await expect.element(page.getByText("During deep sleep", { exact: true })).toBeVisible();
     await expect.element(page.getByText("48")).toBeVisible();
     await expect.element(page.getByText(/^Lowest, /)).toBeVisible();
+  });
+
+  it("says LOW with no unit for a lowest reading past the range of the sensor", async () => {
+    await render(OvernightLowsCard, {
+      lows: [
+        {
+          startAt: "2026-09-01T02:10:00Z",
+          endAt: "2026-09-01T02:35:00Z",
+          durationMinutes: 25,
+          lowestBg: 39,
+          lowestOutsideSensorRange: SensorRangeSide.Below,
+          stage: SleepStageType.Deep,
+          severity: SleepHypoSeverity.VeryLow,
+        },
+      ],
+    });
+
+    await expect.element(page.getByText("LOW", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Lowest", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("39")).not.toBeInTheDocument();
   });
 
   it("keeps REM in capitals in the stage phrase", async () => {

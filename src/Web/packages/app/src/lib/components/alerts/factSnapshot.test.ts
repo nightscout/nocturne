@@ -56,6 +56,33 @@ describe("leafFactText reservoir", () => {
   });
 });
 
+describe("leafFactText threshold", () => {
+  const leaf: ConditionNode = { type: "threshold", threshold: { direction: "below", value: 70 } };
+  const log = new FactSnapshotLog({
+    latest_glucose: [
+      { atMs: 0, value: 39 },
+      { atMs: 10, value: 100 },
+      { atMs: 20, value: 401 },
+    ],
+    latest_glucose_is_below_sensor_range: [
+      { atMs: 0, value: 1 },
+      { atMs: 10, value: 0 },
+    ],
+    latest_glucose_is_above_sensor_range: [
+      { atMs: 0, value: 0 },
+      { atMs: 20, value: 1 },
+    ],
+  });
+
+  it.each([
+    [5, "LOW"],
+    [15, "100 mg/dL"],
+    [25, "HIGH"],
+  ])("at %d reads %s", (atMs, text) => {
+    expect(leafFactText(leaf, log, atMs)).toBe(text);
+  });
+});
+
 describe("leafFactBinding unit suffixes", () => {
   const format = (type: ConditionNode["type"]) =>
     leafFactBinding({ type } as ConditionNode)!.format;

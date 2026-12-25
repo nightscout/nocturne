@@ -1,4 +1,5 @@
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents;
@@ -95,5 +96,12 @@ public class LongHighDetectorTests
         result.Breakdown.Buckets.Select(b => (b.TimeOfDay, b.Count)).Should().Equal(
             (RecurringEventTimeOfDay.Morning, 2),
             (RecurringEventTimeOfDay.Evening, 1));
+    }
+
+    [Fact]
+    public void APeakThatIsAStandIn_SaysSo()
+    {
+        Result(High(new RecurringEventsScenario(), 0).Glucose(Local(0, 11), Local(0, 12), 401)).Occurrences.Single()
+            .PeakOutsideSensorRange.Should().Be(SensorRangeSide.Above);
     }
 }

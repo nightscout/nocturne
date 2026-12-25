@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { ReportField, ReportLayer, ReportPanel, ReportTrack } from "../types.js";
+import type {
+  ReportField,
+  ReportLayer,
+  ReportPanel,
+  ReportRow,
+  ReportTrack,
+} from "../types.js";
 import {
   AXIS_CLEARANCE,
   AXIS_ROOM,
@@ -708,6 +714,19 @@ describe("the tooltip's entries", () => {
     expect(entries.at(-1)?.notes).toEqual(["At 00:00."]);
   });
 
+  it("says a row's word in place of the number of the field that names it", () => {
+    const worded = { ...glucose, wordField: "sensorRange" };
+    const line = layer({
+      mark: "line",
+      fields: [time, worded, iob],
+      bindings: { x: "time", y: ["glucose", "iob"] },
+    });
+    const at = (row: ReportRow) => tipEntries(line, [row], text).map((e) => e.value);
+
+    expect(at({ time: 0, glucose: 401, iob: 1, sensorRange: "HIGH" })).toEqual(["HIGH", "1 U"]);
+    expect(at({ time: 0, glucose: 300, iob: 1 })).toEqual(["300 mg/dL", "1 U"]);
+  });
+
   it("leaves out a four-edge band's span where one of its ends is missing", () => {
     const edge = (name: string, label: string) => ({
       name,
@@ -1221,6 +1240,9 @@ describe("a chart's horizon", () => {
   it("ends a line only where its last row is at the time, has a value and is one line", () => {
     expect(lineEnds(line, 1000).map((end) => end.value)).toEqual([54]);
     expect(lineEnds(line, 1001)).toEqual([]);
+    const worded = { ...glucose, wordField: "sensorRange" };
+    const rows = [{ time: 1000, glucose: 401, sensorRange: "HIGH" }];
+    expect(lineEnds({ ...line, fields: [time, worded], rows }, 1000)[0].word).toBe("HIGH");
     expect(lineEnds({ ...line, rows: [{ time: 1000, glucose: null }] }, 1000)).toEqual([]);
     expect(lineEnds({ ...line, mark: "points" }, 1000)).toEqual([]);
     expect(lineEnds({ ...line, bindings: { ...line.bindings, series: "day" } }, 1000)).toEqual([]);
