@@ -17,7 +17,7 @@ public abstract class WriteBackSentIds<T>(INocturneDbContextFactory contexts, IL
     /// <param name="Id">The row's id.</param>
     /// <param name="SentId">The id upstream accepted the document under, as the row keeps it.</param>
     /// <param name="IsDeleted">Whether the row is deleted.</param>
-    /// <param name="IsPulled">Whether its source is the Nightscout connector.</param>
+    /// <param name="IsPulled">Whether its source says that upstream held the document before.</param>
     /// <param name="IsStamped">Whether an accepted send is kept on it while it is live.</param>
     protected sealed record Row(Guid Id, string? SentId, bool IsDeleted, bool IsPulled, bool IsStamped = true);
 
@@ -127,9 +127,14 @@ public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts, ILog
     {
         var forms = LegacyIdCase.LookupForms(ids);
         var rowIds = RowIds(ids);
-        var named = await Parts(db)
-            .Where(p => (p.LegacyId != null && forms.Contains(p.LegacyId)) || rowIds.Contains(p.Id))
-            .ToListAsync(ct);
+        // A partial index holds the legacy ids of the live rows and another those of the deleted ones, so each is asked for alone.
+        List<Part> named =
+        [
+            .. await Snapshots(db, live: true).Where(p => forms.Contains(p.LegacyId!)).ToListAsync(ct),
+            .. await Snapshots(db, live: false).Where(p => forms.Contains(p.LegacyId!)).ToListAsync(ct),
+        ];
+        if (rowIds.Length > 0)
+            named = [.. named.Concat(await Parts(db).Where(p => rowIds.Contains(p.Id)).ToListAsync(ct)).DistinctBy(p => p.Id)];
         Guid?[] groups = [.. named.Select(p => p.CorrelationId).Where(id => id is not null && id != Guid.Empty).Distinct()];
         var siblings = groups.Length == 0
             ? []
@@ -149,20 +154,43 @@ public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts, ILog
             parts.RemoveAll(p => p.LegacyId is not null && !keys.Contains(LegacyIdCase.Stored(p.LegacyId)));
 
             // A row without a legacy id may be such another status's, so what it keeps counts only when it names this one.
+            // The extras this id names are the status's own: an edit that took its last snapshot left them the id it had.
             keys.UnionWith(parts.Select(p => p.Id.ToString()));
             var hasSnapshot = parts.Any(p => p is { IsSnapshot: true, IsDeleted: false });
             documents[id] =
             [
                 .. parts.Select(p => new Row(
-                    p.Id, keys.Contains(LegacyIdCase.Stored(p.SentId)) ? p.SentId : null, p.IsDeleted, DataSources.IsNightscoutConnector(p.DataSource), p.IsSnapshot || !hasSnapshot)),
+                    p.Id,
+                    keys.Contains(LegacyIdCase.Stored(p.SentId)) || (!p.IsSnapshot && own.Contains(p)) ? p.SentId : null,
+                    p.IsDeleted,
+                    IsOfASite(p.DataSource),
+                    p.IsSnapshot || !hasSnapshot)),
             ];
         }
 
         return documents;
     }
 
+    /// <summary>
+    /// Whether a status came from the site upstream is, by a pull or an import. Nightscout has no update of a status, so an
+    /// edit of such a one takes the place of the original, of which the copy is then all that is left there.
+    /// </summary>
+    private static bool IsOfASite(string? dataSource) =>
+        DataSources.IsNightscoutConnector(dataSource) || (dataSource is not null && DataSources.NamesNoSingleUploader.Contains(dataSource));
+
+    /// <remarks>The rows such a status had count when they are deleted too: an edit may have left it none but its extras, which name no source.</remarks>
+    protected override bool MayBeAnothers(string id, IReadOnlyList<Row> rows) => rows.Any(row => row.IsPulled);
+
+    private static IQueryable<Part> Snapshots(NocturneDbContext db, bool live) =>
+        Snapshots(ByLife(db.ApsSnapshots, live)).Concat(Snapshots(ByLife(db.PumpSnapshots, live))).Concat(Snapshots(ByLife(db.UploaderSnapshots, live)));
+
+    private static IQueryable<TEntity> ByLife<TEntity>(IQueryable<TEntity> rows, bool live)
+        where TEntity : class, ISoftDeletable =>
+        live ? rows : rows.IncludingDeleted().Where(e => e.DeletedAt != null);
+
     private static IQueryable<Part> Parts(NocturneDbContext db) =>
-        Snapshots(db.ApsSnapshots).Concat(Snapshots(db.PumpSnapshots)).Concat(Snapshots(db.UploaderSnapshots))
+        Snapshots(db.ApsSnapshots.IncludingDeleted()).Concat(Snapshots(db.PumpSnapshots.IncludingDeleted()))
+            .Concat(Snapshots(db.UploaderSnapshots.IncludingDeleted()))
             .Concat(db.DeviceStatusExtras.IncludingDeleted().Select(e => new Part
             {
                 Id = e.Id,
@@ -176,7 +204,7 @@ public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts, ILog
 
     private static IQueryable<Part> Snapshots<TEntity>(IQueryable<TEntity> rows)
         where TEntity : V4TimeSeriesEntityBase, IWriteBackSentId =>
-        rows.IncludingDeleted().Select(e => new Part
+        rows.Select(e => new Part
         {
             Id = e.Id,
             LegacyId = e.LegacyId,

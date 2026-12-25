@@ -265,7 +265,7 @@ internal sealed class DeviceStatusService(
         for (var i = 0; i < statuses.Count; i++)
         {
             var read = await ReadBackAsync(statuses[i].Id)
-                ?? await ReadBackAsync(result.RowIdOf(i))
+                ?? await ReadBackAsync(wrote.Count == statuses.Count ? result.RowIdOf(i) : null)
                 ?? statuses[i];
             served.Add(read);
             if (wrote.Count != statuses.Count || !wrote[i])

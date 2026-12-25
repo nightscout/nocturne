@@ -54,7 +54,11 @@ public class WriteBackSentStampTests(RlsCompletenessFixture fx) : IAsyncLifetime
                 new CarbIntakeEntity { Id = unkeyedCarbs, CorrelationId = group, Timestamp = old, Carbs = 45 },
                 new CarbIntakeEntity
                 {
-                    Id = tombstone, LegacyId = keyed, Timestamp = old, Carbs = 20, DeletedAt = old,
+                    Id = tombstone,
+                    LegacyId = keyed,
+                    Timestamp = old,
+                    Carbs = 20,
+                    DeletedAt = old,
                     WriteBackSentFingerprint = "earlier",
                 });
             await owner.SaveChangesAsync();

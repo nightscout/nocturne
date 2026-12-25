@@ -244,8 +244,8 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     protected virtual bool CanRemove(UpstreamCopy copy) => true;
 
     /// <summary>
-    /// Removes what write-back sent under <paramref name="key"/>: the copies that hold it as their <c>identifier</c>,
-    /// unless a sink's collection is deleted from otherwise. One held by its <c>_id</c> alone is the original a
+    /// Removes what write-back sent under <paramref name="key"/>: the copies that hold it as their <c>identifier</c>.
+    /// A food or a profile is deleted by its <c>_id</c> instead. One held by its <c>_id</c> alone is the original a
     /// migration imported or an app uploaded, which an edit wrote onto.
     /// </summary>
     protected virtual async Task RemoveSentAsync(NightscoutConnectorConfiguration config, string key, CancellationToken ct)

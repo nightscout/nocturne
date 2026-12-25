@@ -33,9 +33,8 @@ public enum WriteBackEffect
     ChangesSentDoseOrTimeLocally,
 
     /// <summary>
-    /// The identity of rows write-back sent changes (<c>legacy_id</c>, <c>original_id</c>, a
-    /// fingerprint or <c>write_back_sent_id</c>), and
-    /// write-back still finds the upstream copy by the old identity.
+    /// The identity of rows write-back sent changes (<c>legacy_id</c>, <c>original_id</c>, a fingerprint or
+    /// <c>write_back_sent_id</c>), and write-back still finds the upstream copy by the old identity.
     /// </summary>
     ChangesIdentityKeepingUpstreamResolvable,
 

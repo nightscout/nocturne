@@ -3,7 +3,9 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Connectors.Tandem;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models;
@@ -71,6 +73,25 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
     private async Task<string> StoredIdAsync(Kind kind, double value) =>
         (string)(await StoredAsync(kind)).Single(d => kind.Read(d) == value)["_id"]!;
+
+    [Theory]
+    [InlineData("device status")]
+    [InlineData("food")]
+    [InlineData("profile")]
+    public async Task ADeleteThroughTheClassicSocket_RemovesTheCopyToo(string name)
+    {
+        var kind = Kinds[name];
+        var id = await UploadAsync(kind, 40);
+
+        await using (var scope = OpenScope())
+        {
+            await scope.ServiceProvider.GetServices<ILegacySocketCollection>()
+                .Single(c => c.Name == kind.Collection).RemoveAsync(id, CancellationToken.None);
+        }
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().BeEmpty();
+    }
 
     [Theory]
     [InlineData("device status", "/api/v3/devicestatus")]
@@ -146,6 +167,42 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await StoredAsync(kind)).Should().BeEmpty();
         (await UpstreamAsync(kind)).Select(d => d.ToJsonString()).Should().Equal(held.Select(d => d.ToJsonString()));
         _upstream.Writes.Should().HaveCount(writes);
+    }
+
+    /// <summary>Nightscout has no update of a status, so what an edit of an imported one leaves there is all that is left of the original.</summary>
+    [Fact]
+    public async Task ADeleteOfAnImportedStatusEditedHere_LeavesWhatTookThePlaceOfTheOriginal()
+    {
+        var kind = Kinds["device status"];
+        await WriteUpstreamAsync(kind, kind.Document(_at, 40));
+        var original = (string)(await UpstreamAsync(kind)).Single()["_id"]!;
+        await using (var scope = OpenScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IDeviceStatusService>().ImportDeviceStatusesAsync(
+                [new DeviceStatus { Id = original, Device = OtherApp, Mills = _at.ToUnixTimeMilliseconds(), Uploader = new UploaderStatus { Battery = 40 } }],
+                DataSources.NightscoutApiImport);
+        }
+
+        await EditAsync(kind, 45);
+        (await OneUpstreamAsync(kind)).Should().Be(45);
+
+        await DeleteAsync($"/api/v1/devicestatus/{await StoredIdAsync(kind, 45)}");
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await OneUpstreamAsync(kind)).Should().Be(45);
+    }
+
+    /// <summary>An edit of a pulled status without a snapshot is sent beside the original, under the id of its row here.</summary>
+    [Fact]
+    public async Task ADeleteOfAPulledStatusWithoutASnapshot_LeavesTheOriginal()
+    {
+        await WriteUpstreamAsync(MeterStatus, MeterStatus.Document(_at, 40));
+        await SyncAsync();
+        await EditAsync(MeterStatus, 45);
+
+        await DeleteAsync($"/api/v1/devicestatus/{await StoredIdAsync(MeterStatus, 45)}");
+
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(40);
     }
 
     [Theory]
@@ -266,7 +323,9 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     {
         var kind = new Kind("devicestatus", AnyCreatedAt, ["pump", "reservoir"], (at, v) => new JsonObject
         {
-            ["created_at"] = Iso(at), ["device"] = OtherApp, ["pump"] = new JsonObject { ["reservoir"] = v },
+            ["created_at"] = Iso(at),
+            ["device"] = OtherApp,
+            ["pump"] = new JsonObject { ["reservoir"] = v },
         });
         for (var i = 0; i < 2; i++)
             await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/devicestatus", new JsonArray(kind.Document(_at, 40)));
@@ -301,14 +360,18 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         return SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/profile", new JsonArray(document));
     }
 
-    [Fact]
-    public async Task DeleteProfile_RemovesEachDocumentItEmpties_AndTheOthersWithTheirLastProfile()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteProfile_RemovesEachDocumentItEmpties_AndTheOthersWithTheirLastProfile(bool pulled)
     {
         for (var version = 0; version < 3; version++)
             await UploadProfilesAsync(version, "Night", "Night");
         await UploadProfilesAsync(3, "Day", "Day", "Night");
         await UploadProfilesAsync(4, "Sport", "Sport");
         (await UpstreamAsync(Kinds["profile"])).Should().HaveCount(5);
+        if (pulled)
+            await SyncAsync();
 
         await DeleteAsync("/api/v4/profile/by-name/Night");
 
@@ -318,6 +381,22 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await DeleteAsync("/api/v4/profile/by-name/Day");
 
         (await UpstreamStoresAsync()).Should().Equal("Sport");
+    }
+
+    [Fact]
+    public async Task DeleteProfile_LeavesTheDocumentsNightscoutHadItself()
+    {
+        var pulled = Kinds["profile"].Document(_at.AddHours(-24), 4);
+        pulled["store"] = new JsonObject { ["Night"] = pulled["store"]!["Default"]!.DeepClone() };
+        pulled["defaultProfile"] = "Night";
+        await WriteUpstreamAsync(Kinds["profile"], pulled);
+        await SyncAsync();
+        await UploadProfilesAsync(1, "Day", "Day");
+
+        await DeleteAsync("/api/v4/profile/by-name/Night");
+
+        (await StoredAsync(Kinds["profile"])).Should().ContainSingle();
+        (await UpstreamStoresAsync()).Should().BeEquivalentTo("Night", "Day");
     }
 
     private async Task<List<string>> UpstreamStoresAsync() =>

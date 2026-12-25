@@ -8,14 +8,15 @@ namespace Nocturne.Core.Contracts.Events;
 /// A document is proven once upstream accepted a send of it that wrote no document upstream may have held before.
 /// The proof is the id it was sent under, kept on its rows. It stays when the rows are deleted or replaced and when a
 /// later pull claims them, so a delete never asks for their source again. Recording it is no change of the record:
-/// it moves no update time and leaves no audit entry.
+/// it moves no update time and leaves no audit entry. Only live rows take it, so a document that is deleted while its
+/// first send is under way stays upstream.
 /// </remarks>
 /// <typeparam name="T">The document the records go upstream as.</typeparam>
 public interface IWriteBackSentIds<T>
 {
     /// <summary>
     /// Keeps that upstream accepted each of <paramref name="sent"/>. One that is not proven yet becomes so only when
-    /// it <see cref="SentDocument.IsNocturnes"/> and no live row of it is one the Nightscout connector pulled.
+    /// it <see cref="SentDocument.IsNocturnes"/> and no row says that upstream held it before.
     /// </summary>
     /// <remarks>
     /// The send stands whatever becomes of this, so a store that fails is logged and never reaches the caller, and a

@@ -55,28 +55,46 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
 
     private static ApsSnapshotEntity Aps(string? legacyId, Guid? group, string? source = null, DateTime? deletedAt = null, string? sentId = null) => new()
     {
-        Id = Guid.CreateVersion7(), Timestamp = At, AidAlgorithm = "Loop", LegacyId = legacyId, CorrelationId = group, DataSource = source,
-        DeletedAt = deletedAt, WriteBackSentId = sentId,
+        Id = Guid.CreateVersion7(),
+        Timestamp = At,
+        AidAlgorithm = "Loop",
+        LegacyId = legacyId,
+        CorrelationId = group,
+        DataSource = source,
+        DeletedAt = deletedAt,
+        WriteBackSentId = sentId,
     };
 
     private static PumpSnapshotEntity Pump(string? legacyId, Guid? group, string? source = null) => new()
     {
-        Id = Guid.CreateVersion7(), Timestamp = At, LegacyId = legacyId, CorrelationId = group, DataSource = source,
+        Id = Guid.CreateVersion7(),
+        Timestamp = At,
+        LegacyId = legacyId,
+        CorrelationId = group,
+        DataSource = source,
     };
 
     private static UploaderSnapshotEntity Uploader(string? legacyId, Guid? group) => new()
     {
-        Id = Guid.CreateVersion7(), Timestamp = At, LegacyId = legacyId, CorrelationId = group,
+        Id = Guid.CreateVersion7(),
+        Timestamp = At,
+        LegacyId = legacyId,
+        CorrelationId = group,
     };
 
     private static DeviceStatusExtrasEntity Extras(Guid group) => new() { Id = Guid.CreateVersion7(), Timestamp = At, CorrelationId = group };
 
     private TherapySettingsEntity Settings(
         string? document, string name = "Default", string? source = null, DateTime? deletedAt = null, string? sentId = null) => new()
-    {
-        Id = Guid.CreateVersion7(), Timestamp = At, ProfileName = name, LegacyId = document is null ? null : $"{document}:{name}",
-        DataSource = source, DeletedAt = deletedAt, WriteBackSentId = sentId,
-    };
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = At,
+            ProfileName = name,
+            LegacyId = document is null ? null : $"{document}:{name}",
+            DataSource = source,
+            DeletedAt = deletedAt,
+            WriteBackSentId = sentId,
+        };
 
     private FoodEntity Food(string? source = null) => new() { Id = Guid.CreateVersion7(), OriginalId = _id, Name = "Oats", ExternalSource = source };
 
@@ -115,7 +133,12 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
 
         (await KeptAsync()).Should().BeEquivalentTo(new Dictionary<Guid, string?>
         {
-            [aps.Id] = _id, [pump.Id] = _id, [uploader.Id] = _id, [extras.Id] = null, [deleted.Id] = null, [another.Id] = null,
+            [aps.Id] = _id,
+            [pump.Id] = _id,
+            [uploader.Id] = _id,
+            [extras.Id] = null,
+            [deleted.Id] = null,
+            [another.Id] = null,
         });
         (await Statuses.GetSentIdsAsync([_id])).Should().Equal(_id);
         (await Statuses.GetSentIdsAsync([another.LegacyId!])).Should().BeEmpty();
@@ -135,7 +158,9 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
 
         (await KeptAsync()).Should().BeEquivalentTo(new Dictionary<Guid, string?>
         {
-            [pump.Id] = pump.Id.ToString(), [uploader.Id] = pump.Id.ToString(), [alone.Id] = alone.Id.ToString(),
+            [pump.Id] = pump.Id.ToString(),
+            [uploader.Id] = pump.Id.ToString(),
+            [alone.Id] = alone.Id.ToString(),
         });
     }
 
@@ -153,6 +178,23 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
         await SendAsync(Statuses, key);
 
         (await Statuses.GetSentIdsAsync([key])).Should().BeEquivalentTo(alone.Id.ToString(), key);
+    }
+
+    /// <summary>An edit that takes the last snapshot leaves the extras, which serve the status by their own id from then on.</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(Pulled, false)]
+    [InlineData(DataSources.NightscoutApiImport, false)]
+    public async Task AStatusWhoseLastSnapshotAnEditTook_KeepsTheIdItWasSentUnder(string? source, bool proven)
+    {
+        var group = Guid.CreateVersion7();
+        var extras = Extras(group);
+        await SaveAsync(Aps(_id, group, source, deletedAt: At), extras);
+
+        await SendAsync(Statuses, _id);
+        await SendAsync(Statuses, _id);
+
+        (await Statuses.GetSentIdsAsync([extras.Id.ToString()])).Should().Equal(proven ? [_id] : Array.Empty<string>());
     }
 
     [Theory]
@@ -214,7 +256,10 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
 
         (await KeptAsync()).Should().BeEquivalentTo(new Dictionary<Guid, string?>
         {
-            [weekday.Id] = _id, [weekend.Id] = _id, [added.Id] = _id, [other.Id] = null,
+            [weekday.Id] = _id,
+            [weekend.Id] = _id,
+            [added.Id] = _id,
+            [other.Id] = null,
         });
     }
 
