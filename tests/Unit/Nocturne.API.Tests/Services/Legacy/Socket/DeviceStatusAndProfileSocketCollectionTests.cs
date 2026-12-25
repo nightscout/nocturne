@@ -235,6 +235,16 @@ public class DeviceStatusAndProfileSocketCollectionTests
     }
 
     [Fact]
+    public async Task A_status_sent_with_a_null_device_is_stored_with_an_empty_one()
+    {
+        var (collection, _, created) = DeviceStatuses();
+
+        await collection.AddAsync(Doc($$"""{"created_at":"{{At}}","device":null}"""), CancellationToken.None);
+
+        created.Should().ContainSingle().Which.Device.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_status_with_an_NSCLIENT_ID_no_stored_one_has_is_stored_with_it()
     {
         var (collection, _, created) = DeviceStatuses(Status(At, nsClientId: "other"));
@@ -255,6 +265,18 @@ public class DeviceStatusAndProfileSocketCollectionTests
 
         answer.Should().ContainSingle().Which.Written.Should().BeFalse();
         created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_added_status_is_looked_up_by_the_id_of_an_upload()
+    {
+        var (collection, service, created) = DeviceStatuses();
+
+        await collection.AddAsync(Doc($$"""{"_id":"5e00000000000000000000a1","created_at":"{{At}}","device":"x"}"""), CancellationToken.None);
+
+        created.Should().ContainSingle();
+        service.Verify(s => s.GetDeviceStatusByUploadedIdAsync("5e00000000000000000000a1", It.IsAny<CancellationToken>()), Times.Once);
+        service.Verify(s => s.GetDeviceStatusByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

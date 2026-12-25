@@ -120,4 +120,17 @@ public class DataHubRetroWindowTests
 
         deviceStatuses.Should().BeNull();
     }
+
+    [Theory]
+    [InlineData(Scope.TreatmentsRead, true, false)]
+    [InlineData(Scope.DevicesRead, false, true)]
+    public async Task Only_the_collections_the_credential_may_read_are_read(string scope, bool treatments, bool devices)
+    {
+        var (entriesFind, treatmentsFind, deviceStatuses) = await LoadRetroAsync(
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Scope.GlucoseRead, scope);
+
+        entriesFind.Should().NotBeNull();
+        (treatmentsFind is not null).Should().Be(treatments);
+        (deviceStatuses is not null).Should().Be(devices);
+    }
 }

@@ -49,7 +49,7 @@ public static class ImportHelper
         var list = records.ToList();
         foreach (var record in list)
         {
-            // Reads the remote's legacy id, so it comes before that is replaced.
+            // These two read the remote's legacy id, so they come before that is replaced.
             if (record is TempBasal judged)
                 (judged.Origin, judged.OriginEvidence) = TempBasalOriginProvenance.EvidenceOf(judged) switch
                 {
@@ -58,6 +58,9 @@ public static class ImportHelper
                         : (TempBasalOrigin.Algorithm, TempBasalOriginEvidence.Snapshot),
                     var evidence => (judged.Origin, evidence),
                 };
+
+            if (record is BolusCalculation { LegacyId.Length: > 0 } calculation && !IsOfAClient(calculation))
+                SettleRecommendation(calculation);
 
             record.LegacyId = record.Id.ToString();
             record.Id = Guid.Empty;
@@ -97,6 +100,42 @@ public static class ImportHelper
         }
 
         return list;
+    }
+
+    /// <summary>
+    ///     Whether a client wrote the calculation over v4, and so gave its whole recommendation: it has a legacy id only
+    ///     after an edit over v1 or a pull of its own upstream copy, which name it by its row. A record of the Nightscout
+    ///     connector, of an import or of this connector can be under the id of another instance's row, and is an upload or
+    ///     a copy.
+    /// </summary>
+    private static bool IsOfAClient(BolusCalculation calculation) =>
+        calculation.DataSource is not (DataSources.NightscoutConnector or DataSources.NightscoutApiImport or DataSources.MongoDbImport
+            or DataSources.NocturneRemoteConnector)
+        && MongoObjectId.IsStoredRowId(calculation.LegacyId);
+
+    /// <summary>
+    ///     Reads the recommendation of a record that was uploaded to the remote or synced by it, as the
+    ///     <c>StoreTheWholeRecommendation</c> migration converts a stored one. A remote does not say which release it
+    ///     runs, so a whole that a client later put on such a record without its parts is read as an earlier release
+    ///     stored it.
+    /// </summary>
+    private static void SettleRecommendation(BolusCalculation calculation)
+    {
+        if (calculation is { InsulinRecommendationForCorrection: null, InsulinRecommendation: { } stored })
+            switch (calculation.DataSource)
+            {
+                case DataSources.MyLifeConnector:
+                    calculation.InsulinRecommendationForCarbs ??= stored;
+                    break;
+                case DataSources.TConnectSyncConnector or DataSources.NocturneRemoteConnector:
+                    break;
+                default:
+                    calculation.InsulinRecommendationForCorrection = stored;
+                    break;
+            }
+
+        calculation.InsulinRecommendation = BolusCalculation.WholeRecommendation(
+            calculation.InsulinRecommendationForCarbs, calculation.InsulinRecommendationForCorrection);
     }
 
     /// <summary>

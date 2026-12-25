@@ -15,6 +15,20 @@ public class PreBolusSplitTests
         PreBolus = preBolus,
     };
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, null)]
+    [InlineData(null, null)]
+    public void The_carbs_of_a_deleted_meal_are_deleted_and_those_of_a_valid_one_say_nothing(bool? sent, bool? carbs)
+    {
+        var meal = Meal(insulin: 2, preBolus: 15);
+        meal.IsValid = sent;
+
+        var records = PreBolusSplit.Split(meal, m => m.Id = "m1");
+
+        records.Select(r => r.IsValid).Should().Equal(sent, carbs);
+    }
+
     [Fact]
     public void A_split_meal_keeps_the_fat_and_protein_with_the_carbs()
     {
