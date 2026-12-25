@@ -42,8 +42,8 @@ namespace Nocturne.API.Controllers.V4.Connectors;
 // later visitor and pull their CGM data into the shared tenant.
 //
 // ConnectorConfigurationService refuses the write too, and that is what makes the property hold —
-// Complete survives a refused configuration write, but calls SaveSecretsAsync outside any try/catch, so
-// the service guard aborts the flow there and nothing is stored. This attribute is about where the
+// Complete calls SaveSecretsAsync outside any try/catch and before the configuration write, so the
+// service guard aborts the flow there and nothing is stored. This attribute is about where the
 // refusal lands: it answers 403 at authorization time, before the Medtronic authorization-code
 // exchange, so a visitor is not walked through a CAPTCHA and a sign-in only to have their
 // single-use code burned by a failure at the end.
@@ -164,6 +164,9 @@ public partial class CareLinkConnectController : ControllerBase
         if (!_cache.TryGetValue(CacheKey(request.State), out FlowState? flowState) || flowState == null)
             return this.BadRequestProblem("Sign-in session expired or not found. Start the connect flow again.");
 
+        // CareLink takes the code once, so a client that goes away now must not lose the token it gives.
+        ct = CancellationToken.None;
+
         using var flow = CreateAuthFlow();
         var result = await flow.ExchangeCodeAsync(
             code, flowState.CodeVerifier, flowState.ClientId, flowState.TokenUrl, flowState.RedirectUri, flowState.Audience, ct);
@@ -171,9 +174,6 @@ public partial class CareLinkConnectController : ControllerBase
             return this.BadRequestProblem("Could not complete sign-in. The code may have expired. Start the flow again.");
 
         _cache.Remove(CacheKey(request.State));
-
-        // The code is spent, so a client that goes away now must not lose the token it gave.
-        ct = CancellationToken.None;
 
         string? username = null, country = null;
         try
@@ -188,15 +188,11 @@ public partial class CareLinkConnectController : ControllerBase
             _logger.LogDebug(ex, "CareLink connect: profile fetch failed (non-fatal)");
         }
 
-        // The username goes beside the token only once the settings name it too. A token stored for a name
-        // the settings do not hold would never be used; one with no name is used for whatever they hold.
-        var settingsNameIt = await PersistSignedInAccountAsync(flowState.Server, username, country, ct);
-        var secrets = CareLinkSignInSecrets
-            .Updates(
-                result.RefreshToken, settingsNameIt ? username : null, result.ClientId, result.TokenUrl, result.Audience)
-            .Where(s => !string.IsNullOrEmpty(s.Value))
-            .ToDictionary(s => s.Key, s => s.Value!);
-        await _configService.SaveSecretsAsync(ConnectorName, secrets, User.Identity?.Name ?? "carelink-connect", saver: null, ct);
+        // The secrets first: when they cannot be stored, the settings still name the account whose token stays.
+        await StoreSignInAsync(username);
+        // A token of a name the settings do not hold is never used; one with no name is used for whatever they hold.
+        if (!await PersistSignedInAccountAsync(flowState.Server, username, country, ct) && username is not null)
+            await StoreSignInAsync(null);
 
         _logger.LogInformation("CareLink connect completed for tenant {Tenant}", _tenantAccessor.Context?.TenantId);
 
@@ -206,6 +202,14 @@ public partial class CareLinkConnectController : ControllerBase
             Username = username,
             Country = country,
         });
+
+        Task StoreSignInAsync(string? belongsTo) => _configService.SaveSecretsAsync(
+            ConnectorName,
+            CareLinkSignInSecrets
+                .Updates(result.RefreshToken, belongsTo, result.ClientId, result.TokenUrl, result.Audience)
+                .Where(s => !string.IsNullOrEmpty(s.Value))
+                .ToDictionary(s => s.Key, s => s.Value!),
+            User.Identity?.Name ?? "carelink-connect", saver: null, ct);
     }
 
     /// <summary>

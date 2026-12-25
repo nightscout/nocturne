@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
@@ -40,6 +41,11 @@ public class CareLinkConnectorConfiguration : BaseConnectorConfiguration
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.RefreshTokenUsername, Hidden = true, Secret = true)]
     public string? RefreshTokenUsername { get; init; }
+
+    /// <inheritdoc />
+    [JsonIgnore]
+    public override bool HoldsTokenOfAnotherUsername =>
+        !string.IsNullOrEmpty(RefreshToken) && string.IsNullOrEmpty(CareLinkSignInSecrets.RefreshTokenFor(this));
 
     [ConnectorProperty(ConnectorPropertyKey.Server, AllowedValues = ["EU", "US"])]
     public string Server { get; init; } = "EU";

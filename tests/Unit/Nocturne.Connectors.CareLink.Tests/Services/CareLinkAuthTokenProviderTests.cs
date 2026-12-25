@@ -70,6 +70,22 @@ public class CareLinkAuthTokenProviderTests
         handler.Requests.Should().ContainSingle().Which.Body.Should().Contain("refresh_token=rotated").And.NotContain("pasted");
     }
 
+    [Theory]
+    [InlineData("before@example.com", null, true)]
+    [InlineData("USER@example.com", null, false)]
+    [InlineData(null, null, false)]
+    [InlineData("before@example.com", "stored-by-an-earlier-version", false)]
+    public void HoldsTokenOfAnotherUsername_OnlyWhenNoTokenIsLeftToSend(string? tokenUsername, string? retired, bool expected)
+    {
+        var config = new CareLinkConnectorConfiguration
+        {
+            Username = "user@example.com", RefreshToken = "token", RefreshTokenUsername = tokenUsername,
+        };
+        config.HoldStoredSecrets(retired is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["refresh_token"] = retired });
+
+        config.HoldsTokenOfAnotherUsername.Should().Be(expected);
+    }
+
     /// <summary>
     /// With neither a refresh token nor a password there is nothing to authenticate with, so the
     /// provider must fail without reaching for discovery.

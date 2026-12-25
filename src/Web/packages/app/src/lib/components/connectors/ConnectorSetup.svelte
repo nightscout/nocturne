@@ -204,27 +204,32 @@
 
   /** Whether the last CareLink sign-in put another username in the form. */
   let careLinkNameReplaced = $state(false);
+  /** Whether a CareLink sign-in waits for the save that completes the setup. */
+  let careLinkSignedIn = $state(false);
+  let configForm = $state<ReturnType<typeof ConnectorConfigForm>>();
 
   function onCareLinkConnected(info: {
     server: "EU" | "US";
     username?: string | null;
     country?: string | null;
   }) {
-    // The region is not a preference here — it is the CareLink cloud the stored tokens belong to,
-    // and the server has already recorded it. Leaving a stale value in the form would let a save
-    // put it back, pointing every data request at a host that rejects those tokens.
-    configuration = { ...configuration, server: info.server };
-    // The token is stored for the name that CareLink reports. Another name in the form would be saved
-    // over it, and a sync does not use a token of another name.
     const entered = String(configuration.username ?? "").trim();
     careLinkNameReplaced =
       !!info.username && !!entered && entered.toLowerCase() !== info.username.toLowerCase();
-    if (info.username) {
-      configuration = { ...configuration, username: info.username };
-    }
-    if (info.country && !configuration.countryCode) {
-      configuration = { ...configuration, countryCode: info.country.toLowerCase() };
-    }
+    careLinkSignedIn = true;
+
+    // The token is stored for this account and region, and the server has put both in the settings.
+    // An older value left in the form would be saved over them, and the token would not be used.
+    const stored: Record<string, unknown> = { server: info.server };
+    if (info.username) stored.username = info.username;
+    if (info.country) stored.countryCode = info.country.toLowerCase();
+    if (configForm) configForm.takeStored(stored);
+    else configuration = { ...configuration, ...stored };
+  }
+
+  function forgetCareLinkSignIn() {
+    careLinkNameReplaced = false;
+    careLinkSignedIn = false;
   }
 
   // --- UI state ---
@@ -298,6 +303,7 @@
       configuration = getDefaultsFromSchema(s);
     }
     secrets = {};
+    forgetCareLinkSignIn();
     seededConnectorId = id;
   });
 
@@ -363,7 +369,7 @@
 
       // Secrets are write-only — drop the entered values once they're stored.
       secrets = {};
-      careLinkNameReplaced = false;
+      forgetCareLinkSignIn();
       message.success("Configuration saved", { wash: true });
 
       if (primaryAction === "save-and-finish") onComplete?.();
@@ -404,7 +410,7 @@
     seededConnectorId = undefined;
     configuration = {};
     secrets = {};
-    careLinkNameReplaced = false;
+    forgetCareLinkSignIn();
     message.clear();
   }
 </script>
@@ -511,9 +517,7 @@
             role="status"
           >
             <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>
-              CareLink gave this login name. It replaces the name that you entered.
-            </span>
+            <span>CareLink gave this login name. It replaces the name that you entered.</span>
           </p>
         {/if}
         {#if secretInUseStopsAt}
@@ -539,6 +543,7 @@
           <SettingsPageSkeleton cardCount={1} />
         {:else if seededConnectorId === activeId}
           <ConnectorConfigForm
+            bind:this={configForm}
             connectorId={activeId}
             {schema}
             bind:configuration
@@ -553,6 +558,7 @@
             {storedConfiguration}
             {fieldErrors}
             {variant}
+            needsSave={careLinkSignedIn && primaryAction === "save-and-finish"}
             onSave={handleSave}
           />
         {:else}

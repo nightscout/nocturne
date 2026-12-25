@@ -222,6 +222,8 @@ public sealed class CareLinkConnectControllerTests
 
     [Theory]
     [InlineData("user-a1", true, "user-a1")]
+    [InlineData(" user-a1 ", true, "user-a1")]
+    [InlineData("unanswered", true, null)]
     [InlineData(null, true, null)]
     [InlineData(" ", true, null)]
     [InlineData("user-a1", false, null)]
@@ -246,24 +248,46 @@ public sealed class CareLinkConnectControllerTests
         configurations.Setup(c => c.SaveSecretsAsync(
                 "carelink", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
                 It.IsAny<ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, Dictionary<string, string> saved, string? _, ConnectorSecretSaver? _, CancellationToken _) =>
+            .Callback((string _, Dictionary<string, string> saved, string? _, ConnectorSecretSaver? _, CancellationToken ct) =>
             {
+                ct.ThrowIfCancellationRequested();
                 order.Add("secrets");
                 secrets = saved;
             })
             .ReturnsAsync(new ConnectorSecretsSaveResult());
         var controller = WithSignIn(configurations.Object, reported);
 
+        using var gone = new CancellationTokenSource();
         var started = (CareLinkConnectStartResponse)((OkObjectResult)(await controller.Start(new(), default)).Result!).Value!;
-        var completed = await controller.Complete(new() { Code = "code", State = started.State }, default);
+        await gone.CancelAsync();
+        var completed = await controller.Complete(new() { Code = "code", State = started.State }, gone.Token);
 
         completed.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<CareLinkConnectCompleteResponse>()
-            .Which.Username.Should().Be(string.IsNullOrWhiteSpace(reported) ? null : reported);
-        order.Should().Equal("settings", "secrets");
+            .Which.Username.Should().Be(settingsSave ? beside : reported);
+        order.Should().Equal(settingsSave ? ["secrets", "settings"] : ["secrets", "settings", "secrets"]);
         settings.Should().Be(beside);
         secrets.Should().Contain("refreshToken", "signed-in").And.NotContainKey("refresh_token");
         secrets!.GetValueOrDefault("refreshTokenUsername").Should().Be(beside);
+    }
+
+    [Fact]
+    public async Task Complete_WhenTheSecretsCannotBeStored_LeavesTheSettingsAsTheyAre()
+    {
+        var configurations = new Mock<IConnectorConfigurationService>();
+        configurations.Setup(c => c.SaveSecretsAsync(
+                It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
+                It.IsAny<ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SecretEncryptionNotConfiguredException());
+        var controller = WithSignIn(configurations.Object, "user-a1");
+        var started = (CareLinkConnectStartResponse)((OkObjectResult)(await controller.Start(new(), default)).Result!).Value!;
+
+        var complete = () => controller.Complete(new() { Code = "code", State = started.State }, default);
+
+        await complete.Should().ThrowAsync<SecretEncryptionNotConfiguredException>();
+        configurations.Verify(c => c.SaveConfigurationAsync(
+            It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string?>(),
+            It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private static CareLinkConnectController WithSignIn(IConnectorConfigurationService configurations, string? reported)
@@ -303,6 +327,8 @@ public sealed class CareLinkConnectControllerTests
                     """);
             if (url == "https://sso.example/oauth/token")
                 return FakeHttpHandler.Json("""{"access_token":"access","refresh_token":"signed-in"}""");
+            if (reported == "unanswered")
+                throw new HttpRequestException("no answer");
             return FakeHttpHandler.Json(JsonSerializer.Serialize(new { username = reported }));
         }
     }

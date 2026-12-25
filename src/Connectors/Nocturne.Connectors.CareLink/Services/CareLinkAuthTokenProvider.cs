@@ -56,7 +56,7 @@ public class CareLinkAuthTokenProvider(
         }
 
         // A token of another username is as good as refused: only a new sign-in gets this one a token.
-        var refreshTokenRefused = string.IsNullOrEmpty(refreshToken) && !string.IsNullOrEmpty(config.RefreshToken);
+        var refreshTokenRefused = config.HoldsTokenOfAnotherUsername;
         if (refreshTokenRefused)
             _logger.LogInformation("The stored CareLink refresh token belongs to another username and was not used");
 

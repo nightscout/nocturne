@@ -160,6 +160,13 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     [JsonIgnore]
     public bool StoredSecretsReplaced { get; private set; }
 
+    /// <summary>
+    ///     Whether the refresh token these settings hold belongs to another username than theirs, so that
+    ///     the connector does not send it (<see cref="AccountBoundRefreshToken"/>).
+    /// </summary>
+    [JsonIgnore]
+    public virtual bool HoldsTokenOfAnotherUsername => false;
+
     /// <summary>Takes <paramref name="secrets"/> as the <see cref="StoredSecrets"/>.</summary>
     public void HoldStoredSecrets(IReadOnlyDictionary<string, string> secrets) =>
         StoredSecrets = new Dictionary<string, string>(secrets);
