@@ -117,15 +117,15 @@ public static class MyFitnessPalMealAttributor
     private static string Signature(MfpFoodDiaryEntryNode entry)
     {
         var n = entry.ConsumedNutrientSet;
-        decimal[] values =
+        decimal?[] values =
         [
             entry.Quantity,
             n?.Calories ?? 0,
             n?.Protein ?? 0,
             n?.Carbs ?? 0,
             n?.Fat ?? 0,
-            entry.ServingSize?.Amount ?? 0,
-            entry.ServingSize?.NutritionMultiplier ?? 0,
+            entry.ServingSize?.Amount,
+            entry.ServingSize?.NutritionMultiplier,
         ];
 
         string[] parts =
@@ -136,7 +136,7 @@ public static class MyFitnessPalMealAttributor
             entry.ConsumedAt ?? string.Empty,
             // A fixed format: decimal keeps its scale, so 100 and 100.0 are equal numerically
             // but would otherwise render differently and split an interchangeable group.
-            .. values.Select(v => v.ToString("0.############", CultureInfo.InvariantCulture)),
+            .. values.Select(v => v?.ToString("0.############", CultureInfo.InvariantCulture) ?? string.Empty),
         ];
 
         return string.Join('|', parts);
@@ -178,7 +178,7 @@ public static class MyFitnessPalMealAttributor
     /// </summary>
     private static decimal ToCalories(MfpDiaryEnergy? energy)
     {
-        if (energy == null)
+        if (energy?.Value is not { } value)
             return 0;
 
         var unit = energy.Unit?.Trim();
@@ -187,8 +187,8 @@ public static class MyFitnessPalMealAttributor
                 || unit.Equals("kj", StringComparison.OrdinalIgnoreCase));
 
         return isKilojoules
-            ? energy.Value * CaloriesPerKilojoule
-            : energy.Value;
+            ? value * CaloriesPerKilojoule
+            : value;
     }
 
     /// <summary>

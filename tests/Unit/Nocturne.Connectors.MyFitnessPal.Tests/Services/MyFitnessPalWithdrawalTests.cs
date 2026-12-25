@@ -206,6 +206,55 @@ public class MyFitnessPalWithdrawalTests
         _withdrawn.Should().Equal("gone");
     }
 
+    /// <summary>
+    /// The run that reaches the day stores it again. The diary answers for the entry, so no second read is needed,
+    /// nor one to the end of the diary.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-07-25", null)]
+    [InlineData("2026-07-25", "12:00:00")]
+    [InlineData("2026-07-21", "11:00:00")]
+    public async Task An_entry_moved_further_ahead_than_a_run_imports_is_taken_off_its_old_day(string date, string? time)
+    {
+        _pending.UnionWith(["planned", "not-read"]);
+        var source = MyFitnessPalDiary.WithNoCursor(Entry("kept"), new("planned", date, time));
+
+        await SyncAsync(source);
+
+        _withdrawn.Should().Equal("planned");
+        MyFitnessPalDiary.PagesRead(source).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("""{"hasPreviousPage":null}""")]
+    [InlineData("{}")]
+    [InlineData("null")]
+    public async Task A_page_that_does_not_say_that_the_diary_ends_is_no_proof_that_an_entry_is_gone(string pageInfo)
+    {
+        _pending.Add("not-read");
+        const string edge = """{"node":{"id":"kept","date":"2026-07-18","consumedAt":"12:00:00","consumedNutrientSet":{"totalCarbohydrates":30}}}""";
+        var source = MyFitnessPalDiary.Answering(
+            """{"data":{"batchSync":{"foodDiaryEntries":{"edges":[EDGE],"pageInfo":INFO}}}}"""
+                .Replace("EDGE", edge).Replace("INFO", pageInfo));
+
+        var result = await SyncAsync(source);
+
+        result.ItemsSynced[SyncDataType.Food].Should().Be(1);
+        _withdrawn.Should().BeEmpty();
+        FullReadRecorded.Should().BeFalse();
+    }
+
+    /// <summary>With no reported time the hour is a guess, which alone does not say that the entry moved.</summary>
+    [Fact]
+    public async Task An_entry_with_no_time_on_the_last_day_of_the_window_is_kept()
+    {
+        _pending.Add("tomorrow");
+
+        await SyncAsync(MyFitnessPalDiary.Of(Entry("kept"), new MyFitnessPalDiaryEntry("tomorrow", "2026-07-21")));
+
+        _withdrawn.Should().BeEmpty();
+    }
+
     /// <summary>The run is judged by its first read, which reached the end of the diary.</summary>
     [Fact]
     public async Task A_second_read_that_is_cut_short_withdraws_nothing_and_leaves_the_sync_a_success()

@@ -74,7 +74,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
                 Protein = nutrition.Protein ?? 0,
                 Fat = nutrition.Fat ?? 0,
                 Energy = ToKilojoules(nutrition.Calories),
-                Servings = PortionsEaten(entry),
+                Servings = PortionsEaten(entry) ?? 0,
                 ServingDescription = FormatServingDescription(entry.ServingSize, entry.Quantity),
                 IsTimeInferred = isTimeInferred,
                 Food = MapFood(entry),
@@ -86,7 +86,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
 
     /// <summary>
     ///     The catalogue food of an entry, with its nutrients and the serving they are for, or null when
-    ///     the entry does not tell which serving that is.
+    ///     the entry does not tell which serving that is, or how many of it were eaten.
     /// </summary>
     /// <remarks>
     ///     A food has one nutrient set and several serving sizes, and a serving size's
@@ -100,7 +100,9 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
         if (entry.Food is not { NutrientSet: { Carbs: { } carbs } nutrients } food)
             return null;
 
-        if (BaseServing(entry.ServingSize, food.ServingSizes) is not { } serving || ContradictsMultiplier(entry))
+        if (ServingsWithMultiplierOne(entry) is null
+            || BaseServing(entry.ServingSize, food.ServingSizes) is not { } serving
+            || ContradictsMultiplier(entry))
         {
             _logger.LogWarning("Stored no food for MFP entry {EntryId}: the serving its nutrients are for is not known", entry.Id);
             return null;
@@ -128,16 +130,15 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     private static (decimal Amount, string Unit)? BaseServing(MfpServingSize? logged, List<MfpServingSize>? listed)
     {
         MfpServingSize?[] candidates = [logged, .. listed ?? []];
-        var serving = candidates.FirstOrDefault(s => IsUsable(s) && s!.NutritionMultiplier == 1)
-                      ?? (IsUsable(logged) ? logged : null);
-        if (serving is not null)
-            return (serving.Amount / serving.NutritionMultiplier, serving.Unit!);
+        var usable = candidates
+            .Where(s => s is { Amount: > 0, NutritionMultiplier: > 0 } && !string.IsNullOrWhiteSpace(s.Unit))
+            .ToList();
+        var serving = usable.FirstOrDefault(s => s!.NutritionMultiplier == 1) ?? usable.FirstOrDefault(s => s == logged);
+        if (serving is { Amount: { } amount, NutritionMultiplier: { } multiplier, Unit: { } unit })
+            return (amount / multiplier, unit);
 
         // A unit left out is stored as grams, or keeps that of the food stored before.
         return logged is null ? (1, "serving") : null;
-
-        static bool IsUsable(MfpServingSize? s) =>
-            s is { Amount: > 0, NutritionMultiplier: > 0 } && !string.IsNullOrWhiteSpace(s.Unit);
     }
 
     /// <summary>
@@ -146,24 +147,29 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     /// </summary>
     private static bool ContradictsMultiplier(MfpFoodDiaryEntryNode entry)
     {
-        if (entry is not { ConsumedNutrientSet.Carbs: { } consumed, Food.NutrientSet.Carbs: { } foodCarbs })
+        if (entry is not { ConsumedNutrientSet.Carbs: { } consumed, Food.NutrientSet.Carbs: { } foodCarbs, Quantity: { } quantity }
+            || ServingsWithMultiplierOne(entry) is not { } servings)
             return false;
 
-        var off = Math.Abs(consumed - foodCarbs * ServingsWithMultiplierOne(entry));
-        return off > 1 && off > Math.Abs(consumed - foodCarbs * entry.Quantity);
+        var off = Math.Abs(consumed - foodCarbs * servings);
+        return off > 1 && off > Math.Abs(consumed - foodCarbs * quantity);
     }
 
     /// <summary>
     ///     How many times the entry holds the food's nutrient set. The entry can be linked to a food stored
-    ///     earlier although <see cref="MapFood"/> gives none, so this follows the same decision.
+    ///     earlier although <see cref="MapFood"/> gives none, so this follows the same decision. Null when the
+    ///     entry does not tell.
     /// </summary>
-    private static decimal PortionsEaten(MfpFoodDiaryEntryNode entry) =>
+    private static decimal? PortionsEaten(MfpFoodDiaryEntryNode entry) =>
         ContradictsMultiplier(entry) ? entry.Quantity : ServingsWithMultiplierOne(entry);
 
-    private static decimal ServingsWithMultiplierOne(MfpFoodDiaryEntryNode entry) =>
-        entry.ServingSize is { NutritionMultiplier: > 0 } serving
-            ? entry.Quantity * serving.NutritionMultiplier
-            : entry.Quantity;
+    private static decimal? ServingsWithMultiplierOne(MfpFoodDiaryEntryNode entry) =>
+        entry.ServingSize switch
+        {
+            null => entry.Quantity,
+            { NutritionMultiplier: > 0 and var multiplier } => entry.Quantity * multiplier,
+            _ => null,
+        };
 
     /// <summary>
     ///     The graph reports energy in kilocalories whatever unit the account displays.
@@ -182,7 +188,8 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     ///     own <paramref name="date"/>: handing a time-only string to
     ///     <see cref="DateTimeOffset.TryParse(string, IFormatProvider, out DateTimeOffset)"/> yields
     ///     that time on the *current* date, which silently redates the entire history to the day of
-    ///     the sync. Confirmed against the live graph: an entry dated 2025-05-23 with
+    ///     the sync. So a text with no full date is never read as an instant, and one that is no plain
+    ///     time of day either counts as not reported. Confirmed against the live graph: an entry dated 2025-05-23 with
     ///     <c>consumedAt</c> 13:12:00 has <c>loggedAt</c> 2025-05-23T03:12:10Z, exactly 13:12 at the
     ///     account's +10 offset, so the pair is a local date and a local wall-clock time.
     /// </remarks>
@@ -201,8 +208,9 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
             return (clock.ToInstant(date, timeOfDay), false);
 
         // Not the shape production sends, but honour a full instant if it ever does.
-        if (entry.ConsumedAt != null
-            && UploaderTimestamp.TryParse(entry.ConsumedAt, out var parsed))
+        if (entry.ConsumedAt is { Length: > 10 } text
+            && DateOnly.TryParseExact(text.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+            && UploaderTimestamp.TryParse(text, out var parsed))
             return (parsed.ToUniversalTime(), false);
 
         var mealHour = mealName?.ToLowerInvariant() switch
@@ -226,7 +234,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
         return !string.IsNullOrEmpty(value)
                && TimeOnly.TryParseExact(
                    value,
-                   ["HH:mm:ss", "HH:mm:ss.FFF", "HH:mm"],
+                   ["H:mm:ss", "H:mm:ss.FFFFFFF", "H:mm"],
                    CultureInfo.InvariantCulture,
                    DateTimeStyles.None,
                    out timeOfDay);
@@ -242,13 +250,13 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
             : null;
     }
 
-    public static string? FormatServingDescription(MfpServingSize? servingSize, decimal quantity)
+    public static string? FormatServingDescription(MfpServingSize? servingSize, decimal? quantity)
     {
-        if (servingSize == null)
+        if (servingSize?.Amount is not { } amount || quantity is null)
             return null;
 
         return quantity == 1
-            ? $"{servingSize.Amount} {servingSize.Unit}"
-            : $"{quantity} x {servingSize.Amount} {servingSize.Unit}";
+            ? $"{amount} {servingSize.Unit}"
+            : $"{quantity} x {amount} {servingSize.Unit}";
     }
 }
