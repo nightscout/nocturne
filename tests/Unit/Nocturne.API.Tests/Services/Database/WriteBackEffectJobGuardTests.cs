@@ -90,7 +90,7 @@ public class WriteBackEffectJobGuardTests
         Jobs().Select(t => t.Name).Should().Contain(
             ["RepairBatchCorrelationIdsJob", "LegacyIdCaseBackfillJob", "RelayPrimaryRepickJob", "RetireInvalidTreatmentsJob"]);
         DataPasses().Select(t => t.Name).Should().Contain(
-            ["ConditionSchemaMigration", "MemberUsernameBackfill", "CredentialAtRestStartupTask", "KeyRingProtection"]);
+            ["ConditionSchemaMigration", "MemberUsernameBackfill", "CredentialAtRestStartupTask", "KeyRingProtection", "LegacyIdCaseStartupPass"]);
     }
 
     [Fact]

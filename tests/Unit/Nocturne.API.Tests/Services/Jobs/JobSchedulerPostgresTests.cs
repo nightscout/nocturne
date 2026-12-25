@@ -830,6 +830,29 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         (await RowAsync(FailingForOneJob.JobName, other)).NextDueAt.Should().BeNull();
     }
 
+    /// <summary>Lookups ask for the rewritten form alone, so serving with a row left would store its record twice.</summary>
+    [Fact]
+    public async Task A_start_is_refused_while_the_ids_of_a_tenant_are_not_all_rewritten()
+    {
+        var (failing, _) = (await SeedTenantAsync(), await SeedTenantAsync());
+        IScheduledJob[] Jobs(Guid refused) =>
+        [
+            new FailingForOneJob(refused) { Name = LegacyIdCaseBackfillJob.JobName },
+            new FailingForOneJob(Guid.Empty) { Name = LegacyIdCaseProfileBackfillJob.JobName },
+        ];
+
+        var refusal = () => PumpAsync(StartAsync(Jobs(failing)));
+        (await refusal.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain(failing.ToString());
+
+        await PumpAsync(StartAsync(Jobs(Guid.Empty)));
+
+        async Task<bool> StartAsync(IScheduledJob[] jobs)
+        {
+            await LegacyIdCaseStartupPass.RunAsync(Scheduler(jobs), default);
+            return true;
+        }
+    }
+
     private Task<IReadOnlyList<(string Job, Guid TenantId)>> FinishAsync(JobScheduler scheduler, params string[] jobs) =>
         PumpAsync(scheduler.FinishAsync(jobs, default));
 
@@ -854,7 +877,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
 
         public ConcurrentQueue<Guid> Runs { get; } = new();
 
-        public string Name => JobName;
+        public string Name { get; init; } = JobName;
 
         public JobEnrolment Enrolment => JobEnrolment.PerTenant;
 
