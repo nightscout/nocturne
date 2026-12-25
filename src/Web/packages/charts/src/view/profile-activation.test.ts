@@ -9,7 +9,11 @@ const span = (percentage: number) => ({
   displayStart: at,
   displayEnd: at,
   color: "",
-  profileActivation: { baseProfileName: "Weekday", percentage },
+  profileActivation: {
+    baseProfileName: "Weekday@@@@@1700000000000",
+    displayName: "Weekday",
+    percentage,
+  },
 });
 
 describe("profileSpanName", () => {
