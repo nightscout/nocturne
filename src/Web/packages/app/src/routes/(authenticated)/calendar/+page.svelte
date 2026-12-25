@@ -236,6 +236,7 @@
   const openedReport = $derived(dayReport());
 
   function handleDayClick(day: DayStats) {
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- dayReport resolves it
     if (openedReport && day.date) goto(openedReport.href(day.date));
   }
 

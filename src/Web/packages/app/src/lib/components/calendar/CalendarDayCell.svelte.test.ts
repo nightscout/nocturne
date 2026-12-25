@@ -357,7 +357,7 @@ describe("CalendarDayCell report", () => {
       await expect
         .poll(() => container.querySelectorAll("button").length)
         .toBe(opens === undefined ? 0 : 1);
-      const target = container.querySelector("button, [data-testid], svg");
+      const target = container.querySelector("[data-tooltip-trigger]");
       await userEvent.hover(target!);
       await expect.element(page.getByText(tip).last()).toBeVisible();
       return container;

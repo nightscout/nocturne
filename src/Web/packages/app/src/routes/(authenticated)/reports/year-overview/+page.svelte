@@ -550,6 +550,7 @@
 
   function openDay(dateStr: string) {
     const report = dayReport();
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- dayReport resolves it
     if (report) goto(report.href(dateStr));
   }
 

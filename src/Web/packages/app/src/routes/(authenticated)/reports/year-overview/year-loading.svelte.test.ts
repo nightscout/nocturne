@@ -31,8 +31,8 @@ vi.mock("#lib/components/reports/GlycemicRiskIndexChart.svelte", async () => ({
 }));
 
 const visited = vi.hoisted(() => ({ urls: [] as string[] }));
-vi.mock("$app/navigation", async () => ({
-  ...(await import("#lib/test-stubs/app-navigation.js")),
+vi.mock("$app/navigation", async (original) => ({
+  ...(await original<typeof import("$app/navigation")>()),
   goto: (url: string) => {
     visited.urls.push(url);
     return Promise.resolve();
