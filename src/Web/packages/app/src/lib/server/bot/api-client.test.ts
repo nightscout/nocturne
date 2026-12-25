@@ -92,3 +92,15 @@ describe("buildBotApiClient acknowledgeAsLinkedMember", () => {
     );
   });
 });
+
+describe("buildBotApiClient getSummary", () => {
+  it("returns the summary of the site as it came", async () => {
+    const summary = { current: { sgv: 112, mills: 1 } };
+    const getSummary = vi.fn().mockResolvedValue(summary);
+    const bot = buildBotApiClient({ summary: { getSummary } } as unknown as ApiClient);
+    const { signal } = new AbortController();
+
+    expect(await bot.summary.getSummary(3, true, signal)).toBe(summary);
+    expect(getSummary).toHaveBeenCalledExactlyOnceWith(3, true, signal);
+  });
+});

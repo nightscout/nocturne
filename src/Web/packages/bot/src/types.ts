@@ -9,10 +9,10 @@ import type {
   HeartbeatRequest,
   MarkDeliveredRequest,
   MarkFailedRequest,
-  PaginatedResponseOfSensorGlucose,
   PendingDeliveryResponse,
   PendingLinkResponse,
   ActiveExcursionResponse,
+  V4SummaryResponse,
 } from "@nocturne/api-client";
 
 /**
@@ -21,16 +21,13 @@ import type {
  * `locals.apiClient` which satisfies this interface.
  */
 export interface BotApiClient {
-  sensorGlucose: {
-    /** The readings that count, newest first: never one the sensor or uploader marked invalid. */
-    getTrusted(
-      from?: string | null,
-      to?: string | null,
-      limit?: number,
-      offset?: number,
-      sort?: string,
+  summary: {
+    /** Its `current` is the reading that alerts and Nocturne's own screens show as the glucose now. */
+    getSummary(
+      hours?: number,
+      includePredictions?: boolean,
       signal?: AbortSignal
-    ): Promise<PaginatedResponseOfSensorGlucose>;
+    ): Promise<V4SummaryResponse>;
   };
   alerts: {
     /** Null when the response body is empty or its status is unmapped. */

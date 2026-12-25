@@ -1,11 +1,10 @@
 import { Card, Fields, Field } from "chat";
-import type { SensorGlucose } from "@nocturne/api-client";
+import type { V4GlucoseReading } from "@nocturne/api-client";
 import { readingText, timeAgo } from "../lib/format.js";
 
-export function GlucoseCard(props: { reading: SensorGlucose; unit?: "mg/dL" | "mmol/L" }) {
+export function GlucoseCard(props: { reading: V4GlucoseReading; unit?: "mg/dL" | "mmol/L" }) {
   const { reading, unit = "mg/dL" } = props;
-  const value =
-    reading.mgdl != null ? readingText({ ...reading, mgdl: reading.mgdl }, unit) : "N/A";
+  const value = reading.sgv != null ? readingText({ ...reading, mgdl: reading.sgv }, unit) : "N/A";
 
   return (
     <Card title="Glucose Reading">

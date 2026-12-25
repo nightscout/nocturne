@@ -12,15 +12,14 @@ export function registerGlucoseCommands(bot: Chat) {
     await requireLink(event, async (link) => {
       try {
         const api = getApi();
-        const result = await api.sensorGlucose.getTrusted(undefined, undefined, 1);
-        const readings = result.data ?? [];
+        const { current } = await api.summary.getSummary();
 
-        if (!readings.length) {
+        if (!current) {
           await event.channel.post(`No recent glucose readings found for ${link.displayName}.`);
           return;
         }
 
-        const card = GlucoseCard({ reading: readings[0] });
+        const card = GlucoseCard({ reading: current });
         await event.channel.post(card);
       } catch (err) {
         logger.error("Error handling /bg command:", err);
