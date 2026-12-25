@@ -158,8 +158,9 @@
         {condition}
       />
       <p class="text-sm text-muted-foreground">
-        The vertical line shows when the alert would have started. The bar at the bottom runs from
-        the start of the alert to its end.
+        The vertical line shows when the alert would have started. The bar at the bottom shows the
+        time that the alert stays active. A bar that reaches the edge of the chart has no end in
+        view.
       </p>
 
       {#if firings.length > 1}

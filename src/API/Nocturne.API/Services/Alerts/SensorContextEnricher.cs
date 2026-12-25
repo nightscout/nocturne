@@ -281,20 +281,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
         if (needs.NeedsTreatments)
         {
-            var last = await HistoryReadWindow.BetweenChangesAsync(
-                this, nameof(LastDoses), [now],
-                async (from, to) =>
-                {
-                    var doses = await _deps.Treatments.GetDoseTimesAsync(from, to, ct);
-                    // A dose is read until the millisecond after it is older than the look-back.
-                    return
-                    [
-                        .. doses,
-                        .. doses.Select(at => at.AddHours(TreatmentLookbackHours)),
-                        .. doses.Select(at => at.AddHours(TreatmentLookbackHours).AddMilliseconds(1)),
-                    ];
-                },
-                () => ReadLastDosesAsync(now, ct));
+            var last = await ReadLastDosesAsync(now, ct);
             enriched = enriched with { LastCarbAt = last.CarbAt, LastBolusAt = last.BolusAt };
         }
 
@@ -639,13 +626,14 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// historical window regardless of how many newer treatments the tenant has logged after
     /// <paramref name="now"/>.
     /// </summary>
-    private async Task<List<Treatment>> FetchRecentTreatmentsAsync(DateTime now, CancellationToken ct)
+    private async Task<IReadOnlyList<Treatment>> FetchRecentTreatmentsAsync(DateTime now, CancellationToken ct)
     {
         var nowMills = now.ToMills();
         var cutoffMills = nowMills - (TreatmentLookbackHours * 60L * 60L * 1000L);
 
-        var treatments = await _deps.Treatments.GetTreatmentsByRangeAsync(cutoffMills, nowMills, ct);
-        return treatments.ToList();
+        return HistoryReadWindow.Current is null
+            ? await _deps.Treatments.GetTreatmentsByRangeAsync(cutoffMills, nowMills, ct)
+            : await _deps.Treatments.GetDosesByRangeAsync(cutoffMills, nowMills, ct);
     }
 
     private readonly record struct LastDoses(DateTime? CarbAt, DateTime? BolusAt);

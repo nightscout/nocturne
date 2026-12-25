@@ -11,7 +11,7 @@ public class HistoryReadWindowTests
 
     private readonly object _repository = new();
 
-    /// <summary>A table: every row in order, and how often it was read.</summary>
+    /// <summary>A table: every row in order, and how often it was read. It cuts a bound to the microsecond, as PostgreSQL does.</summary>
     private sealed class Table(IEnumerable<DateTime> rows)
     {
         private readonly List<(DateTime At, int Id)> _rows = [.. rows.Order().Select((at, id) => (at, id))];
@@ -26,7 +26,7 @@ public class HistoryReadWindowTests
 
         public List<(DateTime At, int Id)> Answer(TimePage page)
         {
-            var matching = _rows.Where(r => (page.From is null || r.At >= page.From) && (page.To is null || r.At <= page.To));
+            var matching = _rows.Where(r => (page.From is not { } from || r.At >= from.AddTicks(-(from.Ticks % 10))) && (page.To is null || r.At <= page.To));
             return [.. (page.Descending ? matching.Reverse() : matching).Skip(page.Offset).Take(page.Limit)];
         }
     }
@@ -47,7 +47,7 @@ public class HistoryReadWindowTests
         {
             var descending = random.Next(2) == 0;
             var to = Instant(150);
-            DateTime? from = descending && random.Next(3) == 0 ? null : to.AddHours(-random.Next(0, 60));
+            DateTime? from = descending && random.Next(3) == 0 ? null : to.AddHours(-random.Next(0, 60)).AddTicks(random.Next(0, 2));
             var page = new TimePage(from, to, random.Next(4) == 0 ? int.MaxValue : random.Next(0, 30), random.Next(0, 4), descending);
 
             (await PageAsync(table, page)).Should().Equal(table.Answer(page), "{0} was asked for", page);

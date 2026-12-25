@@ -2715,6 +2715,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// </summary>
     private static IEnumerable<StateSpan> InWindow(List<HeldPumpMode> held, DateTime from, DateTime to)
     {
+        from = HistoryReadWindow.Stored(from);
         var carriedIn = held
             .Where(s => s.Row.StartTimestamp < from && s.Row.EndTimestamp != s.Row.StartTimestamp)
             .GroupBy(s => s.Suspension)

@@ -54,11 +54,11 @@ public class UploaderSnapshotRepository : SyncUpsertRepositoryBase<UploaderSnaps
         // The lowest level of all time: the lowest before the window, and those of the window by `at`.
         var from = HistoryReadWindow.Current.From;
         var before = await HistoryReadWindow.HeldAsync(this, "latest before the window", () => ReadLatestAsync(from.AddMicroseconds(-1), ct));
-        return (await GetAsync(from, at, device: null, source: null, int.MaxValue, offset: 0, descending: true, ct))
-            .Concat(before is null ? [] : [before])
-            .OrderBy(s => s.Battery is null)
-            .ThenBy(s => s.Battery)
-            .FirstOrDefault();
+        var lowest = (await PageAsync("all", from, at, device: null, source: null, int.MaxValue, offset: 0, descending: true, ct))
+            .MinBy(s => s.Battery ?? int.MaxValue);
+        return lowest is not null && (before is null || (lowest.Battery ?? int.MaxValue) <= (before.Battery ?? int.MaxValue))
+            ? ToDomain(lowest)
+            : before;
     }
 
     private async Task<UploaderSnapshot?> ReadLatestAsync(DateTime? asOf, CancellationToken ct)

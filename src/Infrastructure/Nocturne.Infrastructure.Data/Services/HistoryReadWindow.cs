@@ -30,7 +30,7 @@ public sealed class HistoryReadWindow : IDisposable
 
     private HistoryReadWindow(DateTime from, DateTime to)
     {
-        (From, To) = (from, to);
+        (From, To) = (Stored(from), Stored(to));
         _outer = Ambient.Value;
         Ambient.Value = this;
     }
@@ -148,7 +148,8 @@ public sealed class HistoryReadWindow : IDisposable
         return 2 * found + 1;
     }
 
-    private static DateTime Stored(DateTime at) => at.AddTicks(-(at.Ticks % TimeSpan.TicksPerMicrosecond));
+    /// <summary><paramref name="at"/> cut to the microsecond, as a query cuts the instants it is given.</summary>
+    internal static DateTime Stored(DateTime at) => at.AddTicks(-(at.Ticks % TimeSpan.TicksPerMicrosecond));
 
     /// <summary>The time, order and page of a read; a null bound is open.</summary>
     internal readonly record struct TimePage(DateTime? From, DateTime? To, int Limit, int Offset, bool Descending);
@@ -186,9 +187,9 @@ public sealed class HistoryReadWindow : IDisposable
                 }
 
                 var end = FirstWhere(row => at(row) > to);
-                if (from is { } bound)
+                if (from is not null)
                 {
-                    var first = FirstWhere(row => at(row) >= bound);
+                    var first = FirstWhere(row => at(row) >= start);
                     return Page(_rows, first, end, limit, offset, descending);
                 }
 

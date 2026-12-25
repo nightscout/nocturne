@@ -71,10 +71,11 @@ public interface ITreatmentService
     Task<IEnumerable<Treatment>> QueryTreatmentsAsync(TreatmentQuery query, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The times in [<paramref name="from"/>, <paramref name="to"/>] of the records that the insulin and the carbs of a
-    /// treatment come from: between two of them, what <see cref="GetTreatmentsByRangeAsync"/> says of either is the same.
+    /// The treatments of <see cref="GetTreatmentsByRangeAsync"/> that insulin or carbs were recorded for, with their time,
+    /// insulin and carbs alone sure to be as it gives them: their notes and foods are not read. In no order. A caller that
+    /// asks as of many instants shares the answers, so it may not change one.
     /// </summary>
-    Task<IReadOnlyList<DateTime>> GetDoseTimesAsync(DateTime from, DateTime to, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns treatments whose <see cref="Treatment.Mills"/> falls within

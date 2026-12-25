@@ -28,8 +28,8 @@ internal interface IV4ToLegacyProjectionService
         CancellationToken ct = default
     );
 
-    /// <inheritdoc cref="ITreatmentService.GetDoseTimesAsync"/>
-    Task<IReadOnlyList<DateTime>> GetDoseTimesAsync(DateTime from, DateTime to, CancellationToken ct = default);
+    /// <inheritdoc cref="ITreatmentService.GetDosesByRangeAsync"/>
+    Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
 
     /// <summary>
     /// The treatments that start exactly at one of <paramref name="instants"/>, each served as a read

@@ -145,14 +145,45 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DateTime>> GetDoseTimesAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    public async Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken ct = default)
+    {
+        var (from, to) = (fromMills.ToUtcDateTime(), toMills.ToUtcDateTime());
+        if (HistoryReadWindow.Current is not { } window || from < window.From - HeldDosesBefore || to > window.To)
+            return DosesWithin(await ReadDosesAsync(from, to, ct), from, to);
+
+        var held = await HistoryReadWindow.HeldAsync(
+            this, nameof(DoseRecords), () => ReadDosesAsync(window.From - HeldDosesBefore, window.To, ct));
+        return await HistoryReadWindow.BetweenChangesAsync(
+            this, nameof(DosesWithin), [from, to],
+            (_, _) => Task.FromResult(held.Rows.Select(StartOf).ToList()),
+            () => Task.FromResult(DosesWithin(held, from, to)));
+    }
+
+    /// <summary>The look-back of the last carbs and the last bolus, with the millisecond a bound is cut by.</summary>
+    private static readonly TimeSpan HeldDosesBefore = TimeSpan.FromHours(24) + TimeSpan.FromMilliseconds(1);
+
+    /// <param name="Rows">The boluses, carb intakes and bolus calculations as they are served.</param>
+    /// <param name="Calculations">What the calculations beside them are served with, which no range changes.</param>
+    private sealed record DoseRecords(IReadOnlyList<FetchedRecord> Rows, PageCalculations Calculations);
+
+    private async Task<DoseRecords> ReadDosesAsync(DateTime from, DateTime to, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        return await db.Boluses.InWindow(from, to).Select(b => b.Timestamp)
-            .Concat(db.CarbIntakes.InWindow(from, to).Select(c => c.Timestamp))
-            .Concat(db.BolusCalculations.InWindow(from, to).Select(c => c.Timestamp))
-            .ToListAsync(ct);
+        var range = LegacyTreatmentRange.FromMills(from.ToMills(), to.ToMills(), int.MaxValue, descending: true);
+        var rows = new List<FetchedRecord>();
+        foreach (var table in LegacyTreatmentTables.CorrelatedTables)
+            rows.AddRange(await table.InRangeAsync(_repositories, db, range, ct));
+        var served = await ServeAsync(db, rows, ct);
+        return new DoseRecords(served, await CalculationsBesideAsync(db, served, ct));
     }
+
+    /// <summary>The doses a read of the range gives: a meal is one only where its bolus and its carbs are both in it.</summary>
+    private static IReadOnlyList<Treatment> DosesWithin(DoseRecords doses, DateTime from, DateTime to) =>
+        LegacyTreatmentTables.Assemble(
+            [.. doses.Rows.Where(r => StartOf(r) >= from && StartOf(r) <= to && !doses.Calculations.Holds(r))],
+            CarbFoodIndex.Empty,
+            calculations: doses.Calculations.Stored,
+            carbsTakenAway: doses.Calculations.CarbsTakenAway);
 
     /// <summary>The records of one table <see cref="GetProjectedTreatmentsAtAsync"/> reads at each instant.</summary>
     private const int RowsPerInstant = 100;

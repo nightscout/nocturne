@@ -145,9 +145,11 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
                 db.Add(At(new TempBasalEntity { EndTimestamp = at.AddMinutes(30), Rate = i % 7 * 0.3, ScheduledRate = i % 3 == 0 ? null : 0.8, Origin = nameof(TempBasalOrigin.Algorithm) }, at));
             if (i % 40 == 0)
                 db.Add(At(new TempBasalEntity { EndTimestamp = i % 80 == 0 ? null : at.AddHours(2), Rate = 1.5, Origin = nameof(TempBasalOrigin.Manual), Device = "pump", DataSource = "pump" }, at.AddSeconds(40)));
+            if (i % 2 == 0)
+                db.Add(At(new BolusEntity { Insulin = 0.1, BolusKind = nameof(BolusKind.Algorithm), Automatic = true }, at.AddSeconds(50)));
             db.Add(At(new ApsSnapshotEntity { AidAlgorithm = nameof(AidAlgorithm.OpenAps), Enacted = i % 4 == 0, SensitivityRatio = i % 5 == 0 ? 0.9 + i % 4 * 0.1 : null, EventualBg = 90 + i % 60, Iob = at < End.AddHours(-12) ? null : i % 9 * 0.2, Cob = at < End.AddHours(-12) ? null : i % 30, PredictedDefaultJson = "[100,95,90]", PredictedStartTimestamp = at }, at.AddSeconds(20)));
             db.Add(At(new PumpSnapshotEntity { BatteryPercent = 100 - i % 90, Reservoir = i % 60 == 0 ? 180 - i % 120 : null, DataSource = i % 9 == 0 ? "manual" : "loop" }, at.AddSeconds(25)));
-            db.Add(At(new UploaderSnapshotEntity { Battery = i % 6 == 0 ? null : 95 - i % 71, Type = i % 2 == 0 ? "phone" : TransmitterStatus.UploaderType, AdditionalPropertiesJson = $$"""{"transmitter":{"voltagea":{{290 + i % 20}} } }""" }, at.AddSeconds(30)));
+            db.Add(At(new UploaderSnapshotEntity { Battery = i % 6 == 0 ? null : at > End.AddHours(-9) ? 12 : 95 - i % 71, Type = i % 2 == 0 ? "phone" : TransmitterStatus.UploaderType, AdditionalPropertiesJson = $$"""{"transmitter":{"voltagea":{{290 + i % 20}} } }""" }, at.AddSeconds(30)));
         }
 
         // The carbs of the first day of the window are a day old before the next ones.
@@ -320,7 +322,7 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
     public async Task The_reads_do_not_grow_with_the_steps()
     {
         await SeedAsync();
-        foreach (var condition in Conditions.Where(c => c.Type != AlertConditionType.TimeSinceLastCarb))
+        foreach (var condition in Conditions)
         {
             var reads = await ReadsAsync(condition, stepMinutes: 5);
             reads.Should().HaveCountLessThan(45, "{0} replays 360 steps", condition.Type);
@@ -338,18 +340,6 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
 
         reads.Count(sql => sql.Contains("FROM temp_basals")).Should().Be(3, "they are read for the steps, for the time before a stale record, and for the time a suspension can still end in");
         reads.Count(sql => sql.Contains("PARTITION BY")).Should().Be(1, "the pump modes in effect before the steps are read with the suspensions");
-    }
-
-    /// <summary>The last carbs and the last bolus are read from the treatments, once for each time a dose enters or leaves their day.</summary>
-    [Fact]
-    public async Task The_last_doses_are_read_again_only_where_a_dose_changes_them()
-    {
-        await SeedAsync();
-        var condition = Conditions.Single(c => c.Type == AlertConditionType.TimeSinceLastCarb);
-
-        var reads = await ReadsAsync(condition, stepMinutes: 5);
-
-        reads.Should().HaveCountLessThan(600, "360 steps that each read would read 360 times as much as one");
     }
 
     private Task<List<string>> ReadsAsync((AlertConditionType, string) condition, int stepMinutes) =>

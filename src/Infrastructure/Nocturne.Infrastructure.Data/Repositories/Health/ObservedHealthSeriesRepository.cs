@@ -29,7 +29,7 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     }
 
     protected sealed override IOrderedQueryable<TEntity> NewestFirst(IQueryable<TEntity> query) =>
-        query.OrderByDescending(e => e.Timestamp);
+        query.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id);
 
     protected sealed override IQueryable<TEntity> ObservedIn(IQueryable<TEntity> query, DateTime from, DateTime to) =>
         query.Where(e => e.Timestamp >= from && e.Timestamp < to);
@@ -46,7 +46,7 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
         {
             await using var lease = await OpenAsync(ct);
             var rows = Set(lease.Context).AsNoTracking().InWindow(page.From, page.To);
-            return await (page.Descending ? NewestFirst(rows) : rows.OrderBy(e => e.Timestamp))
+            return await (page.Descending ? NewestFirst(rows) : rows.OrderBy(e => e.Timestamp).ThenBy(e => e.Id))
                 .Skip(page.Offset)
                 .Take(page.Limit)
                 .ToListAsync(ct);
