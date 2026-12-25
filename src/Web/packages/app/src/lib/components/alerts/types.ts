@@ -1303,13 +1303,6 @@ export function validateChannels(channels: ChannelDef[]): string | null {
 // Existing client-config / schedule shapes (unchanged)
 // ---------------------------------------------------------------------------
 
-export interface VisualConfig {
-  flashEnabled: boolean;
-  flashColor: string;
-  persistentBanner: boolean;
-  wakeScreen: boolean;
-}
-
 export interface SnoozeConfig {
   defaultMinutes: number;
   options: number[];
@@ -1324,7 +1317,6 @@ export interface SnoozeConfig {
 }
 
 export interface ClientConfiguration {
-  visual: VisualConfig;
   snooze: SnoozeConfig;
 }
 
@@ -1428,12 +1420,6 @@ export interface RuleEditorState {
 
 export function defaultClientConfig(): ClientConfiguration {
   return {
-    visual: {
-      flashEnabled: false,
-      flashColor: "#ff0000",
-      persistentBanner: true,
-      wakeScreen: false,
-    },
     snooze: {
       defaultMinutes: 15,
       options: [5, 15, 30, 60],
@@ -1544,12 +1530,6 @@ export function parseRule(r: AlertRuleResponse | null): RuleEditorState {
   const cc = r.clientConfiguration;
   const clientConfig: ClientConfiguration = cc
     ? {
-        visual: {
-          flashEnabled: cc.visual?.flashEnabled ?? false,
-          flashColor: cc.visual?.flashColor ?? "#ff0000",
-          persistentBanner: cc.visual?.persistentBanner ?? true,
-          wakeScreen: cc.visual?.wakeScreen ?? false,
-        },
         snooze: {
           defaultMinutes: cc.snooze?.defaultMinutes ?? 15,
           options: cc.snooze?.options ?? [5, 15, 30, 60],

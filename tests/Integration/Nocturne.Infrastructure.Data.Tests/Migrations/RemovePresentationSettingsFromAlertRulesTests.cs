@@ -8,29 +8,26 @@ using Npgsql;
 namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 
 /// <summary>
-/// Runs <c>RemoveAudioSettingsFromAlertRules</c> on a real PostgreSQL as the migrator over two tenants, then runs
-/// it again.
+/// Runs <paramref name="migration"/>, which removes <paramref name="section"/> from the client configuration of a
+/// rule, on a real PostgreSQL as the migrator over two tenants, then runs it again. No later migration runs, since
+/// one could change the rest of a row.
 /// </summary>
-public class RemoveAudioSettingsFromAlertRulesFixture : IAsyncLifetime
+public abstract class RemoveRuleSettingsFixture(string section, string migration, string previous) : IAsyncLifetime
 {
-    /// <summary>The migration under test, and no later one, which could change the rest of a row.</summary>
-    private const string Migration = "20261225032105_RemoveAudioSettingsFromAlertRules";
-
-    private const string Previous = "20261224080000_StopMappingDiscrepancyTables";
 
     private static readonly Guid TenantA = Guid.Parse("a1111111-1111-7111-8111-111111115432");
     private static readonly Guid TenantB = Guid.Parse("b2222222-2222-7222-8222-222222225432");
 
     private static readonly DateTime Written = new(2026, 10, 4, 0, 0, 0, DateTimeKind.Utc);
 
-    internal static readonly Dictionary<string, Seed> Seeds = new[]
+    internal Dictionary<string, Seed> Seeds { get; } = new[]
     {
-        new Seed("Editor", """{"audio":{"enabled":true,"customSoundId":"custom-1"},"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}"""),
-        new Seed("InB", """{"audio":{"sound":"siren"},"snooze":{"smartSnooze":true}}""", InB: true),
-        new Seed("NullAudio", """{"audio":null,"snooze":{}}"""),
-        new Seed("NoAudio", """{"snooze":{"audio":1}}"""),
+        new Seed("Editor", $$$"""{"{{{section}}}":{"enabled":true,"id":"custom-1"},"other":{"enabled":true},"snooze":{"maxCount":5}}"""),
+        new Seed("InB", $$$"""{"{{{section}}}":{"enabled":false},"snooze":{"smartSnooze":true}}""", InB: true),
+        new Seed("NullSection", $$$"""{"{{{section}}}":null,"snooze":{}}"""),
+        new Seed("NoSection", $$$"""{"snooze":{"{{{section}}}":1}}"""),
         new Seed("Empty", "{}"),
-        new Seed("NotAnObject", "[\"audio\"]"),
+        new Seed("NotAnObject", $"[\"{section}\"]"),
     }.ToDictionary(seed => seed.Name);
 
     internal Dictionary<string, Row> Before { get; } = [];
@@ -51,15 +48,15 @@ public class RemoveAudioSettingsFromAlertRulesFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        var database = await SharedPostgres.CreateDatabaseAtMigrationAsync(Previous, "remove_rule_audio");
+        var database = await SharedPostgres.CreateDatabaseAtMigrationAsync(previous, $"remove_rule_{section}");
         _migrator = database.MigratorConnectionString;
 
         await SeedAsync();
         await ReadAsync(Before);
-        await MigrateToAsync(Migration);
+        await MigrateToAsync(migration);
         await ReadAsync(AfterUp);
-        await MigrateToAsync(Previous);
-        await MigrateToAsync(Migration);
+        await MigrateToAsync(previous);
+        await MigrateToAsync(migration);
         await ReadAsync(AfterSecondUp);
     }
 
@@ -114,26 +111,38 @@ public class RemoveAudioSettingsFromAlertRulesFixture : IAsyncLifetime
     }
 }
 
-/// <inheritdoc cref="RemoveAudioSettingsFromAlertRulesFixture"/>
+public sealed class RemoveAudioSettingsFixture() : RemoveRuleSettingsFixture(
+    "audio", "20261225032105_RemoveAudioSettingsFromAlertRules", "20261224080000_StopMappingDiscrepancyTables");
+
+public sealed class RemoveVisualSettingsFixture() : RemoveRuleSettingsFixture(
+    "visual", "20261225073514_RemoveVisualSettingsFromAlertRules", "20261225032105_RemoveAudioSettingsFromAlertRules");
+
 [Trait("Category", "Integration")]
-public class RemoveAudioSettingsFromAlertRulesTests(RemoveAudioSettingsFromAlertRulesFixture fixture)
-    : IClassFixture<RemoveAudioSettingsFromAlertRulesFixture>
+public class RemoveAudioSettingsFromAlertRulesTests(RemoveAudioSettingsFixture fixture)
+    : RemoveRuleSettingsTests(fixture), IClassFixture<RemoveAudioSettingsFixture>;
+
+[Trait("Category", "Integration")]
+public class RemoveVisualSettingsFromAlertRulesTests(RemoveVisualSettingsFixture fixture)
+    : RemoveRuleSettingsTests(fixture), IClassFixture<RemoveVisualSettingsFixture>;
+
+/// <inheritdoc cref="RemoveRuleSettingsFixture"/>
+public abstract class RemoveRuleSettingsTests(RemoveRuleSettingsFixture fixture)
 {
     [Theory]
-    [InlineData("Editor", """{"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}""")]
+    [InlineData("Editor", """{"other":{"enabled":true},"snooze":{"maxCount":5}}""")]
     [InlineData("InB", """{"snooze":{"smartSnooze":true}}""")]
-    [InlineData("NullAudio", """{"snooze":{}}""")]
-    public void A_rule_loses_its_sound_settings_and_nothing_else(string name, string configuration)
+    [InlineData("NullSection", """{"snooze":{}}""")]
+    public void A_rule_loses_its_settings_and_nothing_else(string name, string configuration)
     {
         JsonElement.DeepEquals(Parse(fixture.AfterUp[name].Configuration), Parse(configuration)).Should().BeTrue();
         fixture.AfterUp[name].Rest.Should().Be(fixture.Before[name].Rest);
     }
 
     [Theory]
-    [InlineData("NoAudio")]
+    [InlineData("NoSection")]
     [InlineData("Empty")]
     [InlineData("NotAnObject")]
-    public void A_rule_without_sound_settings_is_untouched(string name)
+    public void A_rule_without_the_settings_is_untouched(string name)
     {
         fixture.AfterUp[name].Should().Be(fixture.Before[name]);
     }
@@ -141,7 +150,7 @@ public class RemoveAudioSettingsFromAlertRulesTests(RemoveAudioSettingsFromAlert
     [Fact]
     public void Every_seeded_rule_is_read_back()
     {
-        fixture.AfterUp.Keys.Should().BeEquivalentTo(RemoveAudioSettingsFromAlertRulesFixture.Seeds.Keys);
+        fixture.AfterUp.Keys.Should().BeEquivalentTo(fixture.Seeds.Keys);
     }
 
     [Fact]

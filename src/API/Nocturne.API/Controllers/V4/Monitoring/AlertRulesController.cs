@@ -1041,19 +1041,22 @@ public class AlertRulesController : ControllerBase
             new(
                 conditionParams is not null ? JsonSerializer.Serialize(conditionParams) : "{}",
                 autoResolveParams is not null ? JsonSerializer.Serialize(autoResolveParams) : null,
-                clientConfiguration is not null ? WithoutAudio(JsonSerializer.SerializeToElement(clientConfiguration)) : null);
+                clientConfiguration is not null ? WithoutPresentation(JsonSerializer.SerializeToElement(clientConfiguration)) : null);
+
+        private static readonly string[] Presentation = ["audio", "visual"];
 
         /// <summary>
-        /// An alert sounds as the alarm profile of its urgency says (<see cref="AlarmProfileSelection"/>), so
-        /// a sound setting an older client sends with a rule is dropped rather than stored for nothing to play.
+        /// An alert sounds and looks as the alarm profile of its urgency says (<see cref="AlarmProfileSelection"/>),
+        /// so a sound or visual setting an older client sends with a rule is dropped rather than stored for nothing
+        /// to read.
         /// </summary>
-        private static string WithoutAudio(JsonElement configuration)
+        private static string WithoutPresentation(JsonElement configuration)
         {
-            if (configuration.ValueKind != JsonValueKind.Object || !configuration.TryGetProperty("audio", out _))
+            if (configuration.ValueKind != JsonValueKind.Object || !Presentation.Any(name => configuration.TryGetProperty(name, out _)))
                 return JsonSerializer.Serialize(configuration);
 
             var kept = new Dictionary<string, JsonElement>();
-            foreach (var property in configuration.EnumerateObject().Where(p => p.Name != "audio"))
+            foreach (var property in configuration.EnumerateObject().Where(p => !Presentation.Contains(p.Name)))
                 kept[property.Name] = property.Value;
             return JsonSerializer.Serialize(kept);
         }
