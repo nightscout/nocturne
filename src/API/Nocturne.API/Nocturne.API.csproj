@@ -71,7 +71,6 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
     <PackageReference Include="SocketIOClient" />
     <PackageReference Include="YamlDotNet" />
-    <PackageReference Include="Yarp.ReverseProxy" />
     <PackageReference Include="MongoDB.Driver" />
   </ItemGroup>
   <ItemGroup>
