@@ -33,6 +33,9 @@
   import { axisEnd } from "./daily-profile-view";
   import { curveLabel, horizonList } from "./prediction-labels.svelte";
   import { loopAnalysisMark } from "./loop-analysis-tour.svelte";
+  import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
+
+  const print = new PrintMode();
 
   let { response }: { response: PredictionAccuracyResponse } = $props();
 
@@ -142,6 +145,47 @@
   });
 </script>
 
+{#snippet explanation()}
+  <Alert.Root variant="info">
+    <Info />
+    <Alert.Title>How to read these figures</Alert.Title>
+    <Alert.Description>
+      <ul class="list-disc space-y-1 pl-4">
+        <li>
+          Bias is the prediction minus the reading that followed it. A positive bias means that the
+          prediction was too high. MAE (mean absolute error) is the average size of the error, in
+          either direction.
+        </li>
+        {#if settingsSignal}
+          <li>
+            Only the bias at {settingsSignal} gives information about your settings. The readings at
+            longer horizons include all the actions of the loop after the prediction. The prediction
+            assumed that these actions would not occur.
+          </li>
+        {/if}
+        <li>
+          A prediction is interrupted if a carb entry or manual bolus occurs before its horizon. No
+          bias figure includes interrupted predictions, because the reading then measures that
+          action.
+        </li>
+        {#if has(PredictionCurve.Uam)}
+          <li>
+            oref gives its unannounced meal (UAM) curve only when glucose increases faster than
+            insulin alone predicts, or when carbs are absorbing. So the report measures UAM accuracy
+            only at these times.
+          </li>
+        {/if}
+        {#if has(PredictionCurve.ZeroTemp)}
+          <li>
+            oref removes the end of its zero-temp curve where the curve increases above the target.
+            So its long horizons come only from predictions that did not increase above the target.
+          </li>
+        {/if}
+      </ul>
+    </Alert.Description>
+  </Alert.Root>
+{/snippet}
+
 {#if response.timeZoneUnavailableReason}
   <NoTimeZone reason={response.timeZoneUnavailableReason}>{loopAnalysisTimeZoneNeed()}</NoTimeZone>
 {:else}
@@ -198,45 +242,7 @@
           </p>
         </div>
       {:else}
-        <Alert.Root variant="info">
-          <Info />
-          <Alert.Title>How to read these figures</Alert.Title>
-          <Alert.Description>
-            <ul class="list-disc space-y-1 pl-4">
-              <li>
-                Bias is the prediction minus the reading that followed it. A positive bias means
-                that the prediction was too high. MAE (mean absolute error) is the average size of
-                the error, in either direction.
-              </li>
-              {#if settingsSignal}
-                <li>
-                  Only the bias at {settingsSignal} gives information about your settings. The
-                  readings at longer horizons include all the actions of the loop after the
-                  prediction. The prediction assumed that these actions would not occur.
-                </li>
-              {/if}
-              <li>
-                A prediction is interrupted if a carb entry or manual bolus occurs before its
-                horizon. No bias figure includes interrupted predictions, because the reading then
-                measures that action.
-              </li>
-              {#if has(PredictionCurve.Uam)}
-                <li>
-                  oref gives its unannounced meal (UAM) curve only when glucose increases faster
-                  than insulin alone predicts, or when carbs are absorbing. So the report measures
-                  UAM accuracy only at these times.
-                </li>
-              {/if}
-              {#if has(PredictionCurve.ZeroTemp)}
-                <li>
-                  oref removes the end of its zero-temp curve where the curve increases above the
-                  target. So its long horizons come only from predictions that did not increase
-                  above the target.
-                </li>
-              {/if}
-            </ul>
-          </Alert.Description>
-        </Alert.Root>
+        {#if !print.active}{@render explanation()}{/if}
 
         <section
           class="space-y-3 rounded-lg border bg-card p-3 @md:p-4"
@@ -386,6 +392,8 @@
           horizon. Unmatched horizons had no reading. Excluded horizons were in a sensor error or a
           compression low.
         </p>
+
+        {#if print.active}{@render explanation()}{/if}
       {/if}
     {/if}
   </div>

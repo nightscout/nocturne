@@ -52,6 +52,7 @@ public class NotificationTypeGuardTests
         "connector.declaredZoneChanged",
         "connector.deviceClockDeviation",
         "connector.insulin_unread",
+        "connector.sourceEnding",
         "data.rejected_uploads",
         "external.app",
         "external.operator",

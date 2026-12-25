@@ -120,6 +120,10 @@ public enum InAppNotificationType
     [EnumMember(Value = "connector.declaredZoneChanged"), JsonStringEnumMemberName("connector.declaredZoneChanged")]
     ConnectorDeclaredZoneChanged,
 
+    /// <summary>The notice that the source of a connector the site uses shuts down. Sent to owners.</summary>
+    [EnumMember(Value = "connector.sourceEnding"), JsonStringEnumMemberName("connector.sourceEnding")]
+    ConnectorSourceEnding,
+
     /// <summary>
     /// Tells an owner that a connector could not read a dose or the active basal program, so insulin on board or the
     /// basal rate is wrong.

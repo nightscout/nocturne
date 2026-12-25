@@ -83,7 +83,7 @@ Before a clinic visit, set the period that your care team requests:
 1. At the top of the report, select the date range.
 2. Select a period, for example **30 Days**.
 3. Select **Apply filters**. The whole report loads again for that period.
-4. Select **Print** to print the report.
+4. Open the menu at the top right and select **Print or save PDF**.
 
 ## Good to know
 

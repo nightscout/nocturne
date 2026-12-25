@@ -1012,6 +1012,8 @@ public partial class CareLinkConnectorServiceTests
         public ITreatmentPublisher Treatments => _treatments.Object;
         public IDevicePublisher Device => _device.Object;
         public IMetadataPublisher Metadata { get; } = Mock.Of<IMetadataPublisher>();
+
+        public ICopiedRecords Copied { get; } = new NothingCopied();
         public IConnectorStateStore State => Store;
         public IUnreadRecordKeeper Unread { get; } = new InMemoryUnreadRecordKeeper();
         public int SkippedDeleted => 0;
