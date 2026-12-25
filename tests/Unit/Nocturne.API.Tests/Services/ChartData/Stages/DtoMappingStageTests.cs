@@ -691,6 +691,35 @@ public class DtoMappingStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_OneActivationReadingOtherSchedulesPartWay_IsOneProfileSpan()
+    {
+        var activation = new ProfileActivation { Id = Guid.CreateVersion7(), BaseProfileName = "Rhys" };
+        var other = new ProfileActivation { Id = Guid.CreateVersion7(), BaseProfileName = "Weekend" };
+        static Nocturne.Core.Contracts.Profiles.Resolvers.ResolvedProfileActivation Read(
+            ProfileActivation from, Nocturne.Core.Contracts.Profiles.Resolvers.ProfileScheduleSource source) =>
+            new(from, from.BaseProfileName, source, null, null);
+        _mockTreatmentFoodService
+            .Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var result = await _stage.ExecuteAsync(new ChartDataContext
+        {
+            StartTime = StartTime,
+            EndTime = EndTime,
+            StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>(),
+            ProfileSegments =
+            [
+                new(StartTime, StartTime + 1_000, Read(activation, Nocturne.Core.Contracts.Profiles.Resolvers.ProfileScheduleSource.ProfileStore)),
+                new(StartTime + 1_000, StartTime + 2_000, Read(activation, Nocturne.Core.Contracts.Profiles.Resolvers.ProfileScheduleSource.BaseSnapshot)),
+                new(StartTime + 2_000, EndTime, Read(other, Nocturne.Core.Contracts.Profiles.Resolvers.ProfileScheduleSource.ProfileStore)),
+            ],
+        }, CancellationToken.None);
+
+        result.ProfileSpans.Select(s => (s.ProfileActivation!.BaseProfileName, s.StartMills, s.EndMills))
+            .Should().Equal(("Rhys", StartTime, StartTime + 2_000), ("Weekend", StartTime + 2_000, EndTime));
+    }
+
+    [Fact]
     public async Task ExecuteAsync_ActivityStateSpans_MapToStateSpanKindWithCategory()
     {
         // Arrange
