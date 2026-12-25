@@ -99,6 +99,8 @@
         return "This is your default profile. Make another profile the default first, then delete this one.";
       case ProfileDeletionRefusal.DefaultLater:
         return `This profile becomes your default profile on ${formatMediumDateTime(standing.defaultFrom)}. Make another profile the default first, then delete this one.`;
+      case ProfileDeletionRefusal.DefaultPlanned:
+        return `A profile upload with a later start date has this profile as its default. You cannot delete this profile before ${formatMediumDateTime(standing.defaultUntil)}.`;
       default:
         return null;
     }

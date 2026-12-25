@@ -171,7 +171,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         {
             if (cycle.Mills < fromMs || cycle.Mills >= toMs || cycle.SensitivityRatio is not > 0)
                 continue;
-            while (step < sensitivity.Count - 1 && sensitivity[step].EndMills <= cycle.Mills)
+            while (step < sensitivity.Count && sensitivity[step].EndMills <= cycle.Mills)
                 step++;
             if (step >= sensitivity.Count || sensitivity[step].StartMills > cycle.Mills)
                 continue;

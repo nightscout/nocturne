@@ -78,6 +78,7 @@ public class ProfileDeletionGuardTests : IDisposable
 
         answered.Refusal.Should().Be(shown.DeleteRefusal, "the page shows the reason the delete answers");
         answered.DefaultFrom.Should().Be(shown.DefaultFrom);
+        answered.DefaultUntil.Should().Be(shown.DefaultUntil);
         (await Settings.GetProfileNamesAsync()).Contains(profile).Should().Be(!answered.Deleted);
         return answered.Refusal;
     }
@@ -134,6 +135,57 @@ public class ProfileDeletionGuardTests : IDisposable
         await Settings.SetDefaultAsync(day);
 
         (await StandingOf("Day")).CanMakeDefault.Should().BeFalse();
+        (await RefusalOf("Night")).Should().Be(ProfileDeletionRefusal.None);
+    }
+
+    [Fact]
+    public async Task TheDefaultOfAPlannedDocumentBeforeTheNewest_IsRefusedUntilThatDocumentEnds()
+    {
+        var day = await StoreAsync("now", "Day", -1, documentDefault: "Day");
+        foreach (var (document, days, documentDefault) in new[] { ("second", 2, "Night"), ("third", 4, "Sport"), ("fourth", 6, "Night"), ("last", 8, "Day") })
+        {
+            foreach (var store in new[] { "Day", "Night", "Sport" })
+                await StoreAsync(document, store, days, isDefault: document == "last" && store == "Day", documentDefault);
+        }
+
+        await Settings.SetDefaultAsync(day);
+
+        var night = await StandingOf("Night");
+        night.DefaultUntil.Should().Be(Now.AddDays(8));
+        var sport = await StandingOf("Sport");
+        sport.DefaultUntil.Should().Be(Now.AddDays(6));
+        (await RefusalOf("Night")).Should().Be(ProfileDeletionRefusal.DefaultPlanned);
+        (await RefusalOf("Sport")).Should().Be(ProfileDeletionRefusal.DefaultPlanned);
+        (await StandingOf("Day")).CanMakeDefault.Should().BeFalse("no other choice changes a planned document's own default");
+    }
+
+    [Theory]
+    [InlineData("now")]
+    [InlineData("planned")]
+    public async Task ADefaultThatAnotherChoiceWouldNotFree_IsRefusedAsPlanned(string marked)
+    {
+        await StoreAsync("now", "Day", -1, isDefault: marked == "now", documentDefault: "Day");
+        var night = await StoreAsync("now", "Night", -1, documentDefault: "Day");
+        await StoreAsync("planned", "Day", 2, isDefault: marked == "planned", documentDefault: "Day");
+        await StoreAsync("planned", "Night", 2, documentDefault: "Day");
+        await StoreAsync("last", "Day", 5, documentDefault: "Night");
+        await StoreAsync("last", "Night", 5, documentDefault: "Night");
+
+        var before = await StandingOf("Day");
+        await Settings.SetDefaultAsync(night);
+
+        (before.DeleteRefusal, before.DefaultUntil).Should().Be((ProfileDeletionRefusal.DefaultPlanned, Now.AddDays(5)));
+        (await RefusalOf("Day")).Should().Be(ProfileDeletionRefusal.DefaultPlanned);
+    }
+
+    [Fact]
+    public async Task APlannedDocumentReplacedAtItsOwnStart_ProtectsNothing()
+    {
+        await StoreAsync("now", "Day", -1, isDefault: true, documentDefault: "Day");
+        await StoreAsync("now", "Night", -1, documentDefault: "Day");
+        await StoreAsync("a", "Night", 2, documentDefault: "Night");
+        await StoreAsync("b", "Day", 2, documentDefault: "Day");
+
         (await RefusalOf("Night")).Should().Be(ProfileDeletionRefusal.None);
     }
 

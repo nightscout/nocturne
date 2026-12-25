@@ -14,7 +14,7 @@ public interface ITherapySetupService
 
     /// <summary>
     /// Records that the synced or imported profile under review matches the owner's app. The
-    /// confirmation holds for that profile only; a newer one is reviewed afresh.
+    /// confirmation holds for those values only; a newer profile, or other values in the same one, are reviewed afresh.
     /// </summary>
     /// <param name="revision">The <see cref="TherapyReview.Revision"/> of the values the owner checked.</param>
     /// <param name="ct">Cancellation token.</param>

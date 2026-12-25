@@ -256,6 +256,51 @@ public class TherapySetupServiceTests : IDisposable
             "done never reverts");
     }
 
+    [Theory]
+    [InlineData("basal")]
+    [InlineData("carbRatio")]
+    [InlineData("sensitivity")]
+    [InlineData("target")]
+    [InlineData("dia")]
+    [InlineData("nothing")]
+    public async Task AConfirmation_EndsWhenTheAppChangesTheSameDocument(string changed)
+    {
+        const string DocumentId = "5f0000000000000000000001";
+        await Decomposer().DecomposeBatchAsync([UploadedProfile(DocumentId)], WriteOrigin.Live);
+        var confirmed = await ConfirmShownAsync();
+
+        var again = UploadedProfile(DocumentId);
+        var store = again.Store["Default"];
+        List<TimeValue> Now(double value) => [new TimeValue { Time = "00:00", Value = value }];
+        switch (changed)
+        {
+            case "basal": store.Basal = Now(0.9); break;
+            case "carbRatio": store.CarbRatio = Now(12); break;
+            case "sensitivity": store.Sens = Now(60); break;
+            case "target": store.TargetHigh = Now(130); break;
+            case "dia": store.Dia = 7; break;
+        }
+        await Decomposer().DecomposeBatchAsync([again], WriteOrigin.Live);
+
+        var review = await Service().GetReviewAsync(CancellationToken.None);
+        review.Settings!.Id.Should().Be(confirmed.Settings!.Id);
+        review.Confirmed.Should().Be(changed == "nothing");
+        (await ConfirmShownAsync()).Confirmed.Should().BeTrue();
+        (await Service().GetReviewAsync(CancellationToken.None)).Confirmed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AConfirmationStoredWithoutARevision_HoldsForNoValues_AndTheItemStaysDone()
+    {
+        await Decomposer().DecomposeBatchAsync([UploadedProfile("5f0000000000000000000001")], WriteOrigin.Live);
+        await ConfirmShownAsync();
+        (await Hub().GetAsync(null, CancellationToken.None)).Items.Single().State.Should().Be(SetupHubItemState.Done);
+        await _db.SetupHubItems.ExecuteUpdateAsync(s => s.SetProperty(i => i.ConfirmedRevision, (string?)null));
+
+        (await Service().GetReviewAsync(CancellationToken.None)).Confirmed.Should().BeFalse();
+        (await Hub().GetAsync(null, CancellationToken.None)).Items.Single().State.Should().Be(SetupHubItemState.Done);
+    }
+
     private static Profile TwoStores(string documentId, string? defaultProfile, DateTime? madeAt = null, double nightBasal = 0.4)
     {
         var profile = UploadedProfile(documentId, madeAt: madeAt);

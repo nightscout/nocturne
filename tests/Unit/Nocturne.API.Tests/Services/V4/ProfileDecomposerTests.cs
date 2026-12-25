@@ -798,7 +798,7 @@ public class ProfileDecomposerTests
             therapyMock
                 .Setup(x => x.SetDefaultAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
                 .Callback((Guid? id, CancellationToken _) => SetDefaultCalls.Add(id))
-                .Returns(Task.CompletedTask);
+                .ReturnsAsync(true);
 
             Decomposer = new ProfileDecomposer(
                 therapy,

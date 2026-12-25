@@ -394,6 +394,28 @@ describe("settings/profile delete", () => {
     await expect.element(deleteButton()).toBeEnabled();
   });
 
+  it("says until when a planned default stays", async () => {
+    therapySettings = [
+      therapy({ profileName: "Day", isDefault: true }),
+      therapy({ profileName: "Night" }),
+    ];
+    namedDefault = { name: "Day" };
+    standingOverrides = {
+      Night: {
+        deleteRefusal: ProfileDeletionRefusal.DefaultPlanned,
+        defaultUntil: "2027-02-09T12:00:00Z",
+      },
+    };
+    select("Night");
+
+    await render(ProfilePage, {});
+
+    await expect.element(deleteButton()).toBeDisabled();
+    await expect
+      .element(page.getByText(/later start date.*cannot delete this profile before Feb 9, 2027/))
+      .toBeVisible();
+  });
+
   it("says when a profile becomes the default, and lets the current default be kept", async () => {
     therapySettings = [
       therapy({ profileName: "Day" }),
