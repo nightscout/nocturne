@@ -26,7 +26,8 @@ public sealed record AlertHoldBack(Guid AlertRuleId, string Name, DateTime Since
 
 /// <summary>
 /// A period in which the alert of <paramref name="HeldBackById"/> held a rule back; <paramref name="EndedAt"/> is
-/// null while it lasts. A rule deleted since has the name it had when the period began.
+/// null while it lasts. <paramref name="HeldBackByName"/> is the present name of that rule, or its name when the period
+/// began once it is deleted.
 /// </summary>
 public sealed record AlertHoldBackPeriod(
     Guid Id, Guid AlertRuleId, string RuleName, Guid HeldBackById, string HeldBackByName, DateTime StartedAt, DateTime? EndedAt);
