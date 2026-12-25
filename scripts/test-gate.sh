@@ -255,17 +255,19 @@ resolve_path() {
 }
 
 summarize_dotnet() {
-  local log=$1
+  local log
+  # The test runner colors its lines whatever NO_COLOR says.
+  log=$(sed -E 's/\x1b\[[0-9;]*m//g' "$1")
   # Build errors, deduplicated (MSBuild repeats each one in its summary).
-  grep -E ': error [A-Z]*[0-9]* ?:' "$log" | sed -E 's/ \[[^]]*\.csproj\]$//' | sort -u | head -n 30
+  grep -E ': error [A-Z]*[0-9]* ?:' <<<"$log" | sed -E 's/ \[[^]]*\.csproj\]$//' | sort -u | head -n 30
   # Each failing test, with the first line of its message.
   awk '
     /^[[:space:]]+Failed [^!]/ { name = $0; sub(/^[[:space:]]+Failed /, "", name); sub(/ \[[^]]*\]$/, "", name); want = 1; next }
     want && /Error Message:/ { getline msg; gsub(/^[[:space:]]+/, "", msg); print "FAIL " name " :: " msg; want = 0; next }
     want && /^[[:space:]]+(Passed|Failed|Skipped) / { print "FAIL " name; want = 0 }
     END { if (want) print "FAIL " name }
-  ' "$log" | head -n 50
-  grep -E '^(Passed|Failed|Skipped)! +-|No test matches the given testcase filter|Test Run Aborted|The active test run was aborted|Build FAILED' "$log" | sort -u
+  ' <<<"$log" | head -n 50
+  grep -E '^(Passed|Failed|Skipped)! +-|No test matches the given testcase filter|Test Run Aborted|The active test run was aborted|Build FAILED' <<<"$log" | sort -u
 }
 
 summarize_vitest() {
