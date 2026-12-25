@@ -774,10 +774,9 @@ public class AlertReplayServiceTests
 
         var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
 
-        result.Events.Should().HaveCount(2);
-        result.Events[0].RuleId.Should().Be(ruleId);
-        result.Events[0].At.Should().Be(dayStart.AddHours(4));
-        result.Events[1].At.Should().Be(dayStart.AddHours(5));
+        result.Events.Should().OnlyContain(e => e.RuleId == ruleId);
+        result.Events.Where(e => e.Kind == AlertReplayEventKind.Fired).Select(e => e.At)
+            .Should().Equal(dayStart.AddHours(4), dayStart.AddHours(5));
     }
 
     [NativeFact]
@@ -947,10 +946,10 @@ public class AlertReplayServiceTests
         var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
 
         // One leading-edge fire at the window start; the leaf goes false again at expiry.
-        result.Events.Should().ContainSingle();
-        result.Events[0].RuleId.Should().Be(ruleId);
-        result.Events[0].Kind.Should().Be(AlertReplayEventKind.Fired);
+        result.Events.Should().OnlyContain(e => e.RuleId == ruleId);
+        result.Events.Select(e => e.Kind).Should().Equal(AlertReplayEventKind.Fired, AlertReplayEventKind.Closed);
         result.Events[0].At.Should().Be(dayStart.AddHours(2));
+        result.Events[0].EndedAt.Should().BeCloseTo(dayStart.AddHours(3), TimeSpan.FromMilliseconds(1));
     }
 
     [NativeFact]
@@ -1032,6 +1031,28 @@ public class AlertReplayServiceTests
         result.Events[1].RuleId.Should().Be(ruleId);
         result.Events[1].Kind.Should().Be(AlertReplayEventKind.AutoResolved);
         result.Events[0].At.Should().Be(result.Events[1].At, "fire and auto-resolve happen on the same tick");
+        result.Events.Select(e => e.EndedAt).Should().Equal(result.Events[1].At, null);
+    }
+
+    /// <summary>Two rules open at once, each with an end of its own, and the second low runs on past the window.</summary>
+    [NativeFact]
+    public async Task An_alert_ends_where_its_own_rule_closes_and_one_open_at_the_end_has_no_end()
+    {
+        var start = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        var (low, lower) = (ThresholdRule(Guid.NewGuid(), "<", 80), ThresholdRule(Guid.NewGuid(), "<", 60));
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([low, lower]);
+        double[] glucose = [100, 70, 55, 70, 100, 100, 70, 70];
+        SetupReadingsByWindow([.. glucose.Select((mgdl, i) => Reading(start.AddMinutes(i * 5), mgdl))]);
+
+        var result = await _sut.ReplayAsync(null, null, start, start.AddMinutes(40), CancellationToken.None);
+
+        List<AlertReplayEvent> Of(AlertRuleSnapshot rule) => [.. result.Events.Where(e => e.RuleId == rule.Id)];
+        Of(low).Select(e => e.Kind).Should().Equal(AlertReplayEventKind.Fired, AlertReplayEventKind.Closed, AlertReplayEventKind.Fired);
+        Of(lower).Select(e => e.Kind).Should().Equal(AlertReplayEventKind.Fired, AlertReplayEventKind.Closed);
+        Of(low).Select(e => e.EndedAt).Should().Equal(Of(low)[1].At, null, null);
+        Of(lower).Select(e => e.EndedAt).Should().Equal(Of(lower)[1].At, null);
+        Of(low)[1].At.Should().BeCloseTo(start.AddMinutes(20), TimeSpan.FromMilliseconds(1));
+        Of(lower)[1].At.Should().BeCloseTo(start.AddMinutes(15), TimeSpan.FromMilliseconds(1));
     }
 
     [NativeFact]
@@ -1511,7 +1532,7 @@ public class AlertReplayServiceTests
 
         var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: false, CancellationToken.None);
 
-        result.Firings.Should().Equal(
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(
             new AlertFiring(recent, AlertReplayEventKind.Fired),
             new AlertFiring(older, AlertReplayEventKind.Fired));
         result.Total.Should().Be(2);
@@ -1533,7 +1554,34 @@ public class AlertReplayServiceTests
 
         var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: false, CancellationToken.None);
 
-        result.Firings.Should().Equal(new AlertFiring(began, AlertReplayEventKind.Fired));
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(new AlertFiring(began, AlertReplayEventKind.Fired));
+    }
+
+    /// <summary>
+    /// The day a low begins in is replayed to its end only, so the end comes from the day after, or from the one after
+    /// that. One still low at the end of the search has none.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(25, 2.0)]
+    [InlineData(25, 24.5)]
+    [InlineData(49, 48.5)]
+    [InlineData(2, 1.0)]
+    [InlineData(25, null)]
+    public async Task FindFirings_GivesTheEndOfALowWhicheverSearchedDayItIsIn(double beganHoursAgo, double? lastedHours)
+    {
+        var began = SearchNow.AddHours(-beganHoursAgo);
+        var ended = began.AddHours(lastedHours ?? 100);
+        var lows = Enumerable.Range(0, 2000).Select(i => began.AddMinutes(i * 5)).TakeWhile(at => at < ended && at < SearchNow);
+        SetupReadingsByWindow([.. lows.Select(at => Reading(at, 60)), Reading(ended, 95)]);
+
+        var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: false, CancellationToken.None);
+
+        var firing = result.Firings.Should().ContainSingle().Subject;
+        firing.At.Should().Be(began);
+        if (ended < SearchNow)
+            firing.EndedAt.Should().BeCloseTo(ended, TimeSpan.FromMilliseconds(1));
+        else
+            firing.EndedAt.Should().BeNull();
     }
 
     [NativeFact]
@@ -1547,7 +1595,7 @@ public class AlertReplayServiceTests
 
         var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: false, CancellationToken.None);
 
-        result.Firings.Should().Equal(
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(
             new AlertFiring(recent, AlertReplayEventKind.Fired),
             new AlertFiring(boundary, AlertReplayEventKind.Fired));
     }
@@ -1573,7 +1621,7 @@ public class AlertReplayServiceTests
 
         var result = await FiringSearch().FindFiringsAsync(DraftWhileFiring(parent.Id), lastDayOnly: true, CancellationToken.None);
 
-        result.Firings.Should().Equal(new AlertFiring(low, AlertReplayEventKind.Fired));
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(new AlertFiring(low, AlertReplayEventKind.Fired));
         result.Total.Should().Be(1);
     }
 
@@ -1591,7 +1639,7 @@ public class AlertReplayServiceTests
 
         var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: true, CancellationToken.None);
 
-        result.Firings.Should().Equal(new AlertFiring(low, AlertReplayEventKind.Fired));
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(new AlertFiring(low, AlertReplayEventKind.Fired));
     }
 
     /// <summary>
@@ -1616,7 +1664,7 @@ public class AlertReplayServiceTests
         var result = await FiringSearch().FindFiringsAsync(
             DraftWhileFiring(parent.Id, forMinutes: 10), lastDayOnly: true, CancellationToken.None);
 
-        result.Firings.Should().Equal(new AlertFiring(low.AddMinutes(10), AlertReplayEventKind.Fired));
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(new AlertFiring(low.AddMinutes(10), AlertReplayEventKind.Fired));
     }
 
     [NativeFact]
@@ -1631,7 +1679,7 @@ public class AlertReplayServiceTests
         var result = await FiringSearch().FindFiringsAsync(
             DraftWhileFiring(higher.Id) with { Id = draft }, lastDayOnly: true, CancellationToken.None);
 
-        result.Firings.Should().Equal(new AlertFiring(low, AlertReplayEventKind.Superseded));
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(new AlertFiring(low, AlertReplayEventKind.Superseded));
         result.Total.Should().Be(1);
     }
 
@@ -1666,7 +1714,7 @@ public class AlertReplayServiceTests
         var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: true, CancellationToken.None);
 
         result.SearchedFrom.Should().Be(SearchNow.AddDays(-1));
-        result.Firings.Should().Equal(new AlertFiring(SearchNow.AddHours(-2), AlertReplayEventKind.Fired));
+        result.Firings.Select(f => f with { EndedAt = null }).Should().Equal(new AlertFiring(SearchNow.AddHours(-2), AlertReplayEventKind.Fired));
     }
 
     [NativeFact]

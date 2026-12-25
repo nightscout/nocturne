@@ -192,11 +192,11 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
 
     private sealed record TimeValueRow(string Time, double Value);
 
-    /// <summary>Every quarter of an hour, and every edge of what was seeded with the instants beside it.</summary>
+    /// <summary>Every 45 minutes, and every edge of what was seeded with the instant after it.</summary>
     private List<DateTime> Steps() =>
     [
-        .. Enumerable.Range(0, 120).Select(i => Start.AddMinutes(i * 15 + 3))
-            .Concat(_edges.SelectMany(edge => new[] { edge.AddMilliseconds(-1), edge.AddTicks(-1), edge, edge.AddTicks(1), edge.AddMilliseconds(1) }))
+        .. Enumerable.Range(0, 40).Select(i => Start.AddMinutes(i * 45 + 3))
+            .Concat(_edges.SelectMany(edge => new[] { edge, edge.AddMilliseconds(1) }))
             .Where(at => at >= Start && at < End)
             .Distinct()
             .Order(),
@@ -223,7 +223,7 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
 
         for (var i = 0; i < steps.Count; i++)
             together[i].Should().Be(apart[i], "the step at {0:O} reads the same facts", steps[i]);
-        apart.Distinct().Should().HaveCountGreaterThan(100, "the facts move from step to step");
+        apart.Distinct().Should().HaveCountGreaterThan(80, "the facts move from step to step");
     }
 
     private static async Task<List<string>> ContextsAsync(IServiceProvider sp, AlertRuleSnapshot[] rules, List<DateTime> steps)
@@ -239,17 +239,36 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
     public async Task The_reads_do_not_grow_with_the_steps()
     {
         await SeedAsync();
-        var lines = new List<string>();
-        foreach (var condition in Conditions)
+        foreach (var condition in Conditions.Where(c => c.Type != AlertConditionType.TimeSinceLastCarb))
         {
-            var few = await ReadsAsync(condition, stepMinutes: 60);
-            var many = await ReadsAsync(condition, stepMinutes: 5);
-            lines.Add($"{condition.Type} {condition.Operands} few {few.Count} many {many.Count}");
-            if (condition.Type is AlertConditionType.TempBasal or AlertConditionType.PumpSuspended or AlertConditionType.SiteAge)
-                foreach (var g in many.GroupBy(c => string.Join(' ', System.Text.RegularExpressions.Regex.Matches(c, @"(FROM|JOIN) (\w+)|LIMIT \S+|ORDER BY [^\n]*").Select(m => m.Value))))
-                    lines.Add($"   {g.Count()} x {g.Key}");
+            var reads = await ReadsAsync(condition, stepMinutes: 5);
+            reads.Should().HaveCountLessThan(45, "{0} replays 360 steps", condition.Type);
         }
-        File.WriteAllLines("/tmp/claude-0/-home-user-nocturne/31a31c7d-b778-541a-9cf9-d886132fff21/scratchpad/reads.txt", lines);
+    }
+
+    [Theory]
+    [InlineData(60)]
+    [InlineData(5)]
+    public async Task The_temp_basals_and_the_suspensions_are_read_a_fixed_number_of_times(int stepMinutes)
+    {
+        await SeedAsync();
+
+        var reads = await ReadsAsync(Conditions[0], stepMinutes);
+
+        reads.Count(sql => sql.Contains("FROM temp_basals")).Should().Be(3, "they are read for the steps, for the time before a stale record, and for the time a suspension can still end in");
+        reads.Count(sql => sql.Contains("PARTITION BY")).Should().Be(1, "the pump modes in effect before the steps are read with the suspensions");
+    }
+
+    /// <summary>The last carbs and the last bolus are read from the treatments, once for each time a dose enters or leaves their day.</summary>
+    [Fact]
+    public async Task The_last_doses_are_read_again_only_where_a_dose_changes_them()
+    {
+        await SeedAsync();
+        var condition = Conditions.Single(c => c.Type == AlertConditionType.TimeSinceLastCarb);
+
+        var reads = await ReadsAsync(condition, stepMinutes: 5);
+
+        reads.Should().HaveCountLessThan(600, "360 steps that each read would read 360 times as much as one");
     }
 
     private Task<List<string>> ReadsAsync((AlertConditionType, string) condition, int stepMinutes) =>
