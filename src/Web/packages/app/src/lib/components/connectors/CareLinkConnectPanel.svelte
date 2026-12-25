@@ -2,15 +2,16 @@
   // CareLink browser-based sign-in (manual-paste OAuth).
   // Medtronic's Auth0 only allows the com.medtronic.carepartner:/sso custom-scheme redirect and
   // headless login is CAPTCHA-blocked, so the user authenticates in their own browser and pastes the
-  // resulting code back. The server exchanges it (PKCE) for a refresh token stored as the connector secret.
-  //
+  // resulting code back. The server exchanges it (PKCE) for a refresh token, which it stores as the
+  // connector secret once the person confirms the account.
   import {
     start as startCareLinkConnect,
     complete as completeCareLinkConnect,
+    confirm as confirmCareLinkConnect,
     desktopToken as mintDesktopLinkCode,
   } from "#lib/api/generated/careLinkConnects.generated.remote.js";
   import { CareLinkRegion } from "#lib/constants/carelink-regions.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import {
     Card,
     CardContent,
@@ -19,6 +20,7 @@
     CardDescription,
   } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { Input } from "#lib/components/ui/input/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import CheckCircle2 from "@lucide/svelte/icons/circle-check";
@@ -53,8 +55,7 @@
   let {
     onConnected,
   }: {
-    // Called after a refresh token is stored, with the region signed in to and the
-    // auto-detected profile (if any).
+    // Called after the confirmed account is stored, with what the server stored for it.
     onConnected?: (info: {
       server: CareLinkRegion;
       username?: string | null;
@@ -62,7 +63,7 @@
     }) => void;
   } = $props();
 
-  type Phase = "idle" | "awaiting-code" | "done";
+  type Phase = "idle" | "awaiting-code" | "confirming" | "done";
 
   let region = $state<CareLinkRegion>(CareLinkRegion.Eu);
   let phase = $state<Phase>("idle");
@@ -70,7 +71,17 @@
   let codeInput = $state("");
   let busy = $state(false);
   let error = $state<string | null>(null);
+  /** The account CareLink named, or null when the person must type the name. */
+  let signedInUsername = $state<string | null>(null);
+  let typedUsername = $state("");
   let connectedUsername = $state<string | null>(null);
+  const username = $derived(signedInUsername ?? typedUsername.trim());
+
+  /** The longest account name the server accepts. */
+  const MAX_USERNAME_LENGTH = 256;
+
+  // The first release of the desktop app that asks the person to confirm the account.
+  const OLDEST_DESKTOP_VERSION = "0.2.0";
 
   // Resilient to the user pasting the whole redirect URL, a bare code, or extra junk.
   const detectedCode = $derived(extractCode(codeInput));
@@ -104,16 +115,54 @@
         code: detectedCode,
         state: flowState,
       });
-      if (!res.success) {
+      if (!res.confirmationRequired) {
         error = "Sign-in could not be completed. Try again.";
         return;
       }
+      signedInUsername = res.username ?? null;
+      typedUsername = "";
+      phase = "confirming";
+    } catch (e) {
+      error = describeSubmitError(e, "Could not complete CareLink sign-in.");
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function acceptAccount() {
+    if (!flowState || !username) return;
+    busy = true;
+    error = null;
+    try {
+      const res = await confirmCareLinkConnect({
+        state: flowState,
+        useAccount: true,
+        username: signedInUsername ? undefined : username,
+      });
       connectedUsername = res.username ?? null;
       phase = "done";
       onConnected?.({ server: region, username: res.username, country: res.country });
     } catch (e) {
-      error = describeSubmitError(e, "Could not complete CareLink sign-in.");
+      if (errorStatus(e) === 400) {
+        reset();
+        error = "The sign-in expired. Connect CareLink again.";
+      } else {
+        error = describeSubmitError(e, "Could not store the CareLink account.");
+      }
     } finally {
+      busy = false;
+    }
+  }
+
+  async function refuseAccount() {
+    if (!flowState) return;
+    busy = true;
+    try {
+      await confirmCareLinkConnect({ state: flowState, useAccount: false });
+    } catch {
+      // Nothing is stored without a Yes, and the server drops an unanswered sign-in by itself.
+    } finally {
+      reset();
       busy = false;
     }
   }
@@ -122,6 +171,8 @@
     phase = "idle";
     flowState = null;
     codeInput = "";
+    signedInUsername = null;
+    typedUsername = "";
     error = null;
   }
 
@@ -207,6 +258,9 @@
           The desktop app opens the CareLink sign-in in its own window and captures the code
           automatically. You do not need developer tools. Generate a link code and open it in the
           app.
+        </p>
+        <p class="text-xs text-muted-foreground">
+          You need version {OLDEST_DESKTOP_VERSION} or later of the desktop app.
         </p>
         <a
           href={DESKTOP_DOWNLOAD_URL}
@@ -296,6 +350,52 @@
         </Button>
         <Button variant="ghost" onclick={reset} disabled={busy}>Start over</Button>
       </div>
+    {/if}
+
+    {#if phase === "confirming"}
+      <form
+        class="space-y-4"
+        onsubmit={(event) => {
+          event.preventDefault();
+          acceptAccount();
+        }}
+      >
+        <div class="space-y-1 text-sm">
+          {#if signedInUsername}
+            <p class="font-medium wrap-anywhere">
+              You signed in as {signedInUsername}. Use it?
+            </p>
+          {:else}
+            <p class="font-medium">Which account did you use?</p>
+            <p class="text-muted-foreground">
+              Nocturne could not read the account name. Enter the name that you signed in with.
+            </p>
+          {/if}
+          <p class="text-muted-foreground">
+            This site does not use the account until you confirm it. You have 10 minutes.
+          </p>
+        </div>
+        {#if !signedInUsername}
+          <div class="space-y-2">
+            <Label for="carelink-username">CareLink account name</Label>
+            <Input
+              id="carelink-username"
+              bind:value={typedUsername}
+              maxlength={MAX_USERNAME_LENGTH}
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck={false}
+              disabled={busy}
+            />
+          </div>
+        {/if}
+        <div class="flex gap-2">
+          <Button type="submit" disabled={busy || !username}>
+            {busy ? "Saving…" : "Yes, use this account"}
+          </Button>
+          <Button variant="outline" onclick={refuseAccount} disabled={busy}>No</Button>
+        </div>
+      </form>
     {/if}
 
     {#if phase === "done"}

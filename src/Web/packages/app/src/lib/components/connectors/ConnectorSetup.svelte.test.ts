@@ -149,8 +149,13 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
 vi.mock("#lib/api/generated/careLinkConnects.generated.remote.js", async () => {
   const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    start: remoteCommand(() => Promise.resolve({})),
-    complete: remoteCommand(() => Promise.resolve({})),
+    start: remoteCommand(() => Promise.resolve({ authorizeUrl: "about:blank", state: "s" })),
+    complete: remoteCommand(() =>
+      Promise.resolve({ success: false, confirmationRequired: true, username: "new-account" })
+    ),
+    confirm: remoteCommand(() =>
+      Promise.resolve({ connected: true, username: "new-account", country: "US" })
+    ),
     desktopToken: remoteCommand(() => Promise.resolve({})),
   };
 });
@@ -530,20 +535,60 @@ describe("ConnectorSetup", () => {
       expect(page.getByTestId("locked-url").elements()).toHaveLength(0);
     });
 
-    it("is told CareLink sign-in needs the site's settings, and a settings holder gets the sign-in", async () => {
-      grant.scopes = CARETAKER;
-      const caretaker = await render(ConnectorSetup, {
-        props: { connectorId: "carelink", primaryAction: "save-only" },
-      });
-      await expect.element(page.getByTestId("carelink-read-only")).toBeVisible();
-      caretaker.unmount();
-
-      grant.scopes = ["tenant.settings"];
+    it.each([
+      ["a Caretaker", CARETAKER],
+      ["a settings holder", ["tenant.settings"]],
+    ])("gets the CareLink sign-in as %s", async (_, scopes) => {
+      grant.scopes = scopes;
       await render(ConnectorSetup, {
         props: { connectorId: "carelink", primaryAction: "save-only" },
       });
-      await expect.element(page.getByRole("textbox").first()).toBeVisible();
-      expect(page.getByTestId("carelink-read-only").elements()).toHaveLength(0);
+
+      await expect.element(page.getByRole("button", { name: "Connect CareLink" })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Generate link code" })).toBeVisible();
+    });
+
+    it("gets no CareLink sign-in without the right to set up data sources", async () => {
+      grant.scopes = VIEWER;
+      await render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction: "save-only" },
+      });
+
+      await expect.element(page.getByTestId("connector-read-only")).toBeVisible();
+      expect(page.getByRole("button", { name: "Connect CareLink" }).elements()).toHaveLength(0);
+    });
+
+    it("saves the confirmed CareLink account over the one the form held", async ({ onTestFinished }) => {
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      onTestFinished(() => open.mockRestore());
+      grant.scopes = CARETAKER;
+      stored.configuration = {
+        url: "https://a.example",
+        server: "EU",
+        username: "old-account",
+        countryCode: "gb",
+      };
+      await render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction: "save-only" },
+      });
+
+      await page.getByRole("button", { name: "US", exact: true }).click();
+      await page.getByRole("button", { name: "Connect CareLink" }).click();
+      await page.getByLabelText("Paste the copied link (or just the code)").fill("abc123");
+      await page.getByRole("button", { name: "Finish connecting" }).click();
+      await page.getByRole("button", { name: "Yes, use this account" }).click();
+      await expect.element(page.getByText("CareLink connected.")).toBeVisible();
+
+      await page.getByRole("textbox").first().fill("https://b.example");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => calls.saved).toBe(1);
+
+      expect(calls.request).toEqual({
+        url: "https://b.example",
+        server: "US",
+        username: "new-account",
+        countryCode: "us",
+      });
     });
   });
 

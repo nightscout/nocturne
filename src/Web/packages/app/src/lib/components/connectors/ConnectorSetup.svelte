@@ -23,7 +23,6 @@
     getConnectorDataSummary,
   } from "#lib/api/generated/services.generated.remote.js";
   import { getMyPermissions } from "#lib/api/generated/myPermissions.generated.remote.js";
-  import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
@@ -117,12 +116,6 @@
   // Asked here rather than read from the layout: the setup wizard signs the owner in without a
   // navigation, so the layout's grant is the anonymous one until the next page load.
   const permissionsQuery = getMyPermissions();
-  const canManage = $derived(
-    canChangeTenantSettings(
-      permissionsQuery.current?.scopes,
-      permissionsQuery.current?.refusedAsDemoSubject
-    )
-  );
   const canSetUp = $derived(
     canSetUpConnectors(
       permissionsQuery.current?.scopes,
@@ -207,17 +200,15 @@
     username?: string | null;
     country?: string | null;
   }) {
-    // The region is not a preference here — it is the CareLink cloud the stored tokens belong to,
-    // and the server has already recorded it. Leaving a stale value in the form would let a save
-    // put it back, pointing every data request at a host that rejects those tokens.
-    configuration = { ...configuration, server: info.server };
-    // Auto-fill identity the sign-in discovered, without clobbering anything already set.
-    if (info.username && !configuration.username) {
-      configuration = { ...configuration, username: info.username };
-    }
-    if (info.country && !configuration.countryCode) {
-      configuration = { ...configuration, countryCode: info.country.toLowerCase() };
-    }
+    // The server has already stored these beside the tokens they belong to. Leaving a stale value in
+    // the form would let the next save put the old account or region back, and CareLink refuses
+    // those tokens for it.
+    configuration = {
+      ...configuration,
+      server: info.server,
+      ...(info.username ? { username: info.username } : {}),
+      ...(info.country ? { countryCode: info.country.toLowerCase() } : {}),
+    };
   }
 
   // --- UI state ---
@@ -469,12 +460,8 @@
       {/if}
 
       <!-- CareLink browser-based sign-in -->
-      {#if isCareLink && canManage}
+      {#if isCareLink && canSetUp}
         <CareLinkConnectPanel onConnected={onCareLinkConnected} />
-      {:else if isCareLink && canSetUp}
-        <ReadOnlyNotice data-testid="carelink-read-only">
-          Only members who can manage this site's settings can sign in to CareLink.
-        </ReadOnlyNotice>
       {/if}
 
       <!-- Configuration Form -->
