@@ -146,7 +146,7 @@ ingress:
      --namespace nocturne -f my-values.yaml
    ```
 
-   If it does not finish, read the logs, correct the cause and run the same command again. The first pod is the bootstrap Job, which waits for the database and signs in to it:
+   If it does not finish, read the logs, correct the cause and run the same command again. The first pod is the bootstrap Job, which waits for the database and signs in to it. Its log stays for five minutes after a failure:
 
    ```bash
    kubectl -n nocturne logs -l app.kubernetes.io/instance=nocturne --all-containers --tail=50

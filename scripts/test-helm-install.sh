@@ -169,24 +169,32 @@ every_host_and_path_answers() {
   [ "$names" = "$domain *.$domain *.share.$domain" ] || fail "the Ingress asks for a certificate for: $names"
 }
 
-deploy "$chart" -f "$values"
-every_host_and_path_answers
-
 # --- Upgrade from the last chart before this one ----------------------------------
 
-# Chart 0.4.1 needs a host, and an account that exists before its bootstrap Job.
-helm uninstall nocturne -n nocturne --wait >/dev/null
-deploy "oci://ghcr.io/nightscout/charts/nocturne" --version 0.4.1 -f "$values" \
+# Chart 0.4.1 needs a host, and an account that exists before its bootstrap Job. It does not know the
+# data protection key.
+awk '/^dataProtectionKey:/ { skip = 2 } skip-- > 0 { next } { print }' "$values" > "$work/old-values.yaml"
+if grep -q dataProtectionKey "$work/old-values.yaml"; then fail "the old values name the data protection key"; fi
+deploy "oci://ghcr.io/nightscout/charts/nocturne" --version 0.4.1 -f "$work/old-values.yaml" \
   --set ingress.host="$domain" --set serviceAccount.create=false
 answers "$new_instance" "$domain" "$status"
 
-deploy "$chart" --reuse-values
+deploy "$chart" --reuse-values --set dataProtectionKey.existingSecret=nocturne-keys
 answers "$new_instance" "$domain" "$status"
 answers "$new_instance" "$domain" /pebble
+answers "$new_instance" "$domain" /api/oauth/token -d grant_type=refresh_token
 names="$(kubectl -n nocturne get ingress nocturne -o 'jsonpath={.spec.rules[*].host}')"
 [ "$names" = "$domain" ] || fail "an upgrade changed the hosts that the values name: $names"
 
 deploy "$chart" --reset-values -f "$values"
+every_host_and_path_answers
+
+# --- A first install, on an empty database ----------------------------------------
+
+helm uninstall nocturne -n nocturne --wait >/dev/null
+kubectl -n databases exec postgres -- dropdb -U postgres --force nocturne
+kubectl -n databases exec postgres -- createdb -U postgres nocturne
+deploy "$chart" -f "$values"
 every_host_and_path_answers
 
 echo "OK: the guide's values install Nocturne and upgrade chart 0.4.1, and each host and API path answers"

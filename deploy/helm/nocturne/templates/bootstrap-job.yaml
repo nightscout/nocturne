@@ -46,7 +46,8 @@ spec:
     metadata:
       labels: {{- include "nocturne.labels" . | nindent 8 }}
     spec:
-      restartPolicy: OnFailure
+      # With OnFailure, the pod and its log go away with the last failure.
+      restartPolicy: Never
       {{- if not .Values.serviceAccount.create }}
       serviceAccountName: {{ include "nocturne.serviceAccountName" . }}
       {{- end }}

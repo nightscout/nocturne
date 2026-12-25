@@ -128,7 +128,8 @@ curl https://nocturne.example.com/api/v1/status.json
 
 Before your first site exists, the answer contains `"setupRequired":true`. This is correct.
 
-If Helm does not finish or a pod does not start, read the logs:
+If Helm does not finish or a pod does not start, read the logs. The log of a failed database
+setup stays for five minutes only:
 
 ```bash
 kubectl -n nocturne logs -l app.kubernetes.io/instance=nocturne --all-containers --tail=50

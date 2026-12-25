@@ -121,7 +121,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ .existingSecret }}
-                  key: {{ .existingSecretKey }}
+                  key: {{ .existingSecretKey | default "data-protection-key" }}
             {{- end }}
             {{- end }}
             # The chart cannot see a password, so it cannot escape one for a connection
