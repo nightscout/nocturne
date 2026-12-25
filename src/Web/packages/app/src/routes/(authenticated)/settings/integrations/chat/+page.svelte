@@ -21,6 +21,7 @@
   } from "#lib/api/generated/chatIdentities.generated.remote.js";
   import { getDiscordConfig } from "./discord.remote";
   import DiscordSection from "./DiscordSection.svelte";
+  import FormError from "#lib/forms/FormError.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
 
   // Queries
@@ -32,6 +33,12 @@
   let editingId: string | null = $state(null);
   let editLabel = $state("");
   let editDisplayName = $state("");
+
+  /** Why the edit cannot be saved: a link always has a label and a display name. */
+  const editIssues = $derived([
+    ...(editLabel.trim() ? [] : ["Enter a label."]),
+    ...(editDisplayName.trim() ? [] : ["Enter a display name."]),
+  ]);
 
   // Action states
   let actionError = $state<string | null>(null);
@@ -64,15 +71,13 @@
   }
 
   async function handleUpdateLink(id: string) {
+    if (editIssues.length > 0) return;
     isSavingEdit = true;
     actionError = null;
     try {
       await updateLink({
         id,
-        request: {
-          label: editLabel || undefined,
-          displayName: editDisplayName || undefined,
-        },
+        request: { label: editLabel.trim(), displayName: editDisplayName.trim() },
       });
       cancelEdit();
     } catch (err) {
@@ -152,10 +157,11 @@
                     required
                   />
                 </div>
+                <FormError issues={editIssues} />
                 <div class="flex gap-2">
                   <Button
                     size="sm"
-                    disabled={isSavingEdit}
+                    disabled={isSavingEdit || editIssues.length > 0}
                     onclick={() => handleUpdateLink(link.id ?? "")}
                   >
                     {#if isSavingEdit}
