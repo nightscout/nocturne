@@ -375,7 +375,8 @@ public class AlertsController : ControllerBase
 
     /// <summary>
     /// Acknowledge every open alert for everyone, which stops its escalation. With <c>givenAt</c>, an alert
-    /// that opened after that time is left open, because nobody has answered it.
+    /// that opened after that time is left open, because nobody has answered it. So is an alert whose earlier
+    /// acknowledgement or mute a long gap in the data ended after that time.
     /// </summary>
     [HttpPost("acknowledge")]
     [Authorize]
@@ -404,7 +405,8 @@ public class AlertsController : ControllerBase
 
     /// <summary>
     /// Acknowledge a single alert excursion. A caller with <c>alerts.readwrite</c> acknowledges it
-    /// for everyone; anyone else mutes it for themselves. The response says which applied.
+    /// for everyone; anyone else mutes it for themselves. The response says which applied, or that a
+    /// <c>givenAt</c> from before a long gap in the data left the alert open.
     /// Returns 404 when the excursion does not exist for the current tenant. Also accepts
     /// <c>device.notify</c>, which a registered client device and every member holding a permission
     /// has, but not a guest link.
@@ -451,8 +453,10 @@ public class AlertsController : ControllerBase
             ct,
             request.Origin());
 
-        // Acknowledging is also seeing it, so the receipts list everyone who did either.
-        if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
+        // Acknowledging is also seeing it, so the receipts list everyone who did either. An answer from before
+        // the alert was sent again did not see that send.
+        if (outcome != AlertAcknowledgementOutcome.SentAgain
+            && AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
             await receipts.RecordAsync(excursionId, member, ct);
 
         return Ok(new AcknowledgeExcursionResponse { Outcome = outcome });
@@ -838,7 +842,9 @@ public class AcknowledgeExcursionResponse
 {
     /// <summary>
     /// <c>acknowledged</c> when escalation stopped for everyone, <c>muted</c> when it stopped for
-    /// the caller only, <c>closed</c> when the excursion had already ended.
+    /// the caller only, <c>closed</c> when the excursion had already ended, <c>sent_again</c> when nothing
+    /// changed because the acknowledgement was given before a long gap in the data ended an earlier one: the
+    /// alert is open and needs a new answer.
     /// </summary>
     public AlertAcknowledgementOutcome Outcome { get; set; }
 }

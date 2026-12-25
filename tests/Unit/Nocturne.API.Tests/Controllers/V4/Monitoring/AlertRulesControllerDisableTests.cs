@@ -97,6 +97,7 @@ public class AlertRulesControllerDisableTests
             new SubjectRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off, time: TimeProvider.System),
             alerts ?? new AlertRepository(new TestNocturneDbContextFactory(db)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(db), time ?? TimeProvider.System),
+            new DndWindowRepository(new TestNocturneDbContextFactory(db), time ?? TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),
             referenceService.Object,
             Mock.Of<IAlertDeliveryService>(),

@@ -218,7 +218,7 @@ describe("therapy settings, nothing yet", () => {
     await expect
       .element(page.getByTestId("therapy-defaults"))
       .toMatchTextContent(
-        "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne does not look for compression lows at times with insulin on board."
+        "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity or no target range, Nocturne cannot calculate a forecast. With no insulin sensitivity, Nocturne does not look for compression lows at times with insulin on board."
       );
     await expect.element(page.getByTestId("action-time")).toHaveAttribute("data-source", "Unset");
     await expect

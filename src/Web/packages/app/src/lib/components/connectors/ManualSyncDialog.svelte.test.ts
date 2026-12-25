@@ -2,6 +2,7 @@ import { ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
+import { page as pageState } from "$app/state";
 import { SyncPhase, type SyncResult } from "@nocturne/api-client";
 import type { SyncProgressEvent } from "#lib/websocket/types.js";
 
@@ -178,6 +179,7 @@ describe("ManualSyncDialog", () => {
 
   // A refused record was answered but not stored; without the count the sync reads as clean.
   it("says how many records could not be stored and where they are kept", async () => {
+    pageState.data = { user: { name: "Anna" }, effectivePermissions: ["tenant.settings"] };
     await renderDialog({
       dexcom: {
         success: true,
@@ -218,6 +220,21 @@ describe("ManualSyncDialog", () => {
         page.getByText(/1 dose was not added or updated because Nocturne could not read the amount/)
       )
       .toBeVisible();
+  });
+
+  it("says that the next syncs get what a sync left out", async () => {
+    await renderDialog({
+      nightscout: {
+        success: true,
+        itemsSynced: { Glucose: 10 },
+        historyToCome: {
+          from: new Date(2026, 4, 1).toISOString(),
+          to: new Date(2026, 4, 15).toISOString(),
+        },
+      },
+    });
+
+    await expect.element(page.getByText(/^In the next syncs, Nocturne gets/)).toBeVisible();
   });
 
   it("says how many records another source holds", async () => {

@@ -244,10 +244,12 @@ public class DeviceStatusAndProfileSocketCollectionTests
         created.Should().ContainSingle().Which.Device.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_status_with_an_NSCLIENT_ID_no_stored_one_has_is_stored_with_it()
+    [Theory]
+    [InlineData("other")]
+    [InlineData(null)]
+    public async Task A_status_with_an_NSCLIENT_ID_no_stored_one_has_is_stored_with_it(string? storedAtTheTime)
     {
-        var (collection, _, created) = DeviceStatuses(Status(At, nsClientId: "other"));
+        var (collection, _, created) = DeviceStatuses(Status(At, storedAtTheTime));
 
         var answer = await collection.AddAsync(
             Doc($$"""{"created_at":"{{At}}","device":"openaps://phone","NSCLIENT_ID":"n1"}"""), CancellationToken.None);
