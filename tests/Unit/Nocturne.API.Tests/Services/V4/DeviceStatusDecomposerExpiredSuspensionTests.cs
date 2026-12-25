@@ -37,10 +37,10 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
     [InlineData($"{Expired} | 27 S1 S11 S26 | 28 S28 | 30 D30", "0-10 11-30")]
     // The pump said suspended again before the backlog came.
     [InlineData($"{Expired} | 40 S40 | 41 S11 S20 S30 S39", "0-10 11-40 40-open")]
-    [InlineData($"{Expired} | 40 S40 | 41 S11 | 41:01 S20 | 41:02 S30 | 41:03 S39", "0-10 11-40 40-open")]
+    [InlineData($"{Expired} | 40 S40 | 41 S11 | 41:01 S20 | 41:02 S30 | 41:03 S39", "0-10 11-25 30-40 40-open")]
     // The status that gave the end was sent after it, so the end counts it.
     [InlineData($"{Expired} | 26 S5", "0-10")]
-    [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 D29:10 | 30 S5", "0-29:10")]
+    [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 D29:10 | 30 S5", "0-4:50")]
     [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 U29:10 | 30 S5", "0-4:50")]
     // The pump clock of the status that gave the end is behind, or ahead.
     [InlineData("0 S0 | 10 U10@9:50 | 25 U25 | 25:01 S9:55 | 25:02 S10:05 | 26 S26 | 27 D27", "0-9:50 10:05-27")]
@@ -56,6 +56,13 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
     // The second suspension expires as the first did.
     [InlineData($"{Expired} | 26 S11 | 36 U36", "0-10 11-25")]
     [InlineData($"{Expired} | 26 S11 | 36 U36 | 37 S12 | 38 S26", "0-10 11-25 26-open")]
+    // The next status, which opens a suspension too, comes more than a day after the late one.
+    [InlineData("0 S0 | 72 S72 | 73 S30", "0-24 30-54 72-open")]
+    [InlineData("0 D0 | 45 S45 | 45:05 S6", "6-30 45-open")]
+    [InlineData("0 D0 | 60 S60 | 60:05 S30 | 60:10 D60:10", "30-54 60-60:10")]
+    // A suspended status that the end counted opens when that end is cut, up to the delivering one stored after it.
+    [InlineData("0 S0 | 27 D27 | 28 S24 | 29 D1", "0-1 24-27")]
+    [InlineData("0 S0 | 10 U10@9:50 | 26 D26 | 27 S9:55 | 28 D3", "0-3 9:55-26")]
     // A late delivering status cuts at its own time, and what is suspended after it stays.
     [InlineData("0 S0 | 44:05 U44:05 | 45 D1", "0-1")]
     [InlineData("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D1", "0-1 5-24")]
@@ -63,7 +70,7 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
     [InlineData("0 S0 | 5 S5 | 9 S9 | 10 U10 | 34 U34 | 35 D6", "0-6 9-10")]
     [InlineData("0 S0 | 15 S15 | 30 S30 | 54:05 U54:05 | 55 D16", "0-16 30-54")]
     [InlineData("0 S0 | 5 S5 | 15 S15 | 44:05 U44:05 | 50 D7 S30", "0-7 15-24 30-open")]
-    [InlineData($"{Expired} | 40 S40 | 41 D12 S13 S14", "0-10 13-40 40-open")]
+    [InlineData($"{Expired} | 40 S40 | 41 D12 S13 S14", "0-10 13-25 40-open")]
     [InlineData($"{Expired} | 26 S5 | 26:10 S26:05", "0-10 26:05-open")]
     // What a cut leaves of an expired suspension is known as expired too.
     [InlineData("0 S0 | 5 S5 | 44:05 U44:05 | 45 D1 | 45:01 D7", "0-1 5-7")]
@@ -82,6 +89,9 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
         (await pump.RebuiltAsync()).Should().Be(expected, "a rebuild gives what the live fold gave");
     }
 
+    private const string ExpiredByADelivering = "0 S0 | 10 U10 | 34:30 D34:30";
+    private const string ExpiredByAClockBehind = "0 S0 | 10 U10@9:50 | 26 D26";
+    private const string ExpiredByASuspended = "0 S0 | 45 S45";
     private const string ExpiredAtItsLimit = "0 S0 | 5 S5 | 15 S15 | 44:05 U44:05";
 
     public static TheoryData<string, string> LateStatuses
@@ -90,15 +100,27 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
         {
             var data = new TheoryData<string, string>();
             foreach (var late in AfterTheEnd)
+            {
                 data.Add(Expired, late);
+                data.Add(ExpiredByADelivering, late);
+            }
+
             foreach (var late in AroundTheLimit)
                 data.Add(ExpiredAtItsLimit, late);
+            foreach (var late in AroundAnEndByAClockBehind)
+                data.Add(ExpiredByAClockBehind, late);
+            foreach (var late in BeforeANewOne)
+                data.Add(ExpiredByASuspended, late);
             return data;
         }
     }
 
     private static readonly string[] AroundTheLimit =
         ["D1 D7", "D1 D7 D16", "D7 S30", "D16 S20 D22", "S26 D28 S30", "D1 S10 D12 S40", "S30 D31 S46"];
+
+    private static readonly string[] AroundAnEndByAClockBehind = ["S9:55 D3", "S9:55 S10:05 D3", "S9:55 D3 D20"];
+
+    private static readonly string[] BeforeANewOne = ["S30", "S19 S20", "S10 S12 S40", "S5 D19 S20", "S26 U30 D31"];
 
     private static readonly string[] AfterTheEnd =
     [
@@ -117,7 +139,7 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
 
     /// <summary>
     /// Every order of arrival, one by one and in one upload: no time is suspended from a delivering status until a
-    /// suspended one, the pump reads as suspended when the newest status that says does, a status sent again changes
+    /// suspended one or more than a day after the last suspended one, the pump reads as suspended when the newest status that says does, a status sent again changes
     /// nothing, and a rebuild gives the same suspended time.
     /// </summary>
     [Theory]
@@ -125,14 +147,20 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
     public async Task LateStatuses_InEveryOrder_SuspendNoTimeAStatusSaysThePumpDelivered(string stored, string late)
     {
         var statuses = late.Split(' ');
-        var all = statuses.Concat(stored.Split(' ').Where(s => s[0] == 'S')).ToList();
+        var all = statuses.Concat(stored.Split(' ').Where(s => s[0] is 'S' or 'D')).ToList();
         var orders = Permutations(statuses)
             .Select(order => string.Join(" | ", order.Select((s, i) => $"{50 + i} {s}")))
             .Append($"50 {late}");
         foreach (var order in orders)
         {
             using var pump = new Pump();
-            await pump.ArriveAsync($"{stored} | {order}");
+            var arrived = new List<string>();
+            foreach (var upload in $"{stored} | {order}".Split(" | "))
+            {
+                await pump.ArriveAsync(upload);
+                arrived.AddRange(upload.Split(' ')[1..]);
+                NoneIsSuspendedADayAfterTheLastSuspendedStatus(await pump.SpansAsync(), arrived, order);
+            }
 
             var spans = await pump.SpansAsync();
             foreach (var delivering in statuses.Where(s => s[0] == 'D'))
@@ -146,7 +174,7 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
 
             var newest = all.Where(s => s[0] != 'U').MaxBy(Pump.ClockOf)!;
             spans.Any(s => s.End is null).Should().Be(
-                newest[0] == 'S' && statuses.Contains(newest), "the newest status is {0} of {1}, and only a late one has not expired",
+                newest[0] == 'S' && (statuses.Contains(newest) || stored.EndsWith(newest, StringComparison.Ordinal)), "the newest status is {0} of {1}, and only a late one has not expired",
                 newest, order);
 
             var suspended = Pump.Joined(spans);
@@ -155,6 +183,41 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
             await pump.RebuiltAsync();
             Pump.Joined(await pump.SpansAsync()).Should().Be(suspended, "a rebuild gives what the live fold gave for {0}", order);
         }
+    }
+
+    private static void NoneIsSuspendedADayAfterTheLastSuspendedStatus(
+        IReadOnlyList<(int Start, int? End)> spans, List<string> arrived, string order)
+    {
+        var suspended = arrived.Where(s => s[0] == 'S').Select(Pump.ClockOf).Order().ToList();
+        foreach (var (start, end) in spans.Where(s => s.End > s.Start))
+        {
+            int[] confirmed = [suspended.Last(at => at <= start), .. suspended.Where(at => at > start && at < end), end!.Value];
+            confirmed.Zip(confirmed.Skip(1), (from, to) => to - from).Max().Should().BeLessThanOrEqualTo(
+                24 * 60, "{0}-{1} after {2} of {3}", start, end, string.Join(' ', arrived), order);
+        }
+    }
+
+    /// <summary>
+    /// A suspension that expired before an expired end was marked (<see cref="StateSpanMetadataExtensions.ExpiredEndKey"/>)
+    /// is known by the statuses around its end.
+    /// </summary>
+    [Theory]
+    [InlineData(Expired, "27 D3", "0-3")]
+    [InlineData(Expired, "27 S5", "0-10")]
+    [InlineData(Expired, "27 S11", "0-10 11-open")]
+    [InlineData(Expired, "27 U8", "0-8")]
+    [InlineData("0 S0 | 72 U72", "73 U10", "0-10")]
+    [InlineData("0 S0 | 72 U72", "73 D10", "0-10")]
+    [InlineData(ExpiredAtItsLimit, "50 D7", "0-7 15-24")]
+    public async Task AnUnmarkedEndOfAnExpiry_IsCorrectedAsAMarkedOne(string stored, string late, string expected)
+    {
+        using var pump = new Pump();
+        await pump.ArriveAsync(stored);
+        await pump.ForgetMarksAsync();
+
+        await pump.ArriveAsync(late);
+
+        (await pump.SuspensionsAsync()).Should().Be(expected);
     }
 
     /// <summary>A person deleted or ended the suspension the late statuses opened, so those after it open none.</summary>
@@ -289,6 +352,13 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
             (await _spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live)).Should().NotBeNull();
         }
 
+        public async Task ForgetMarksAsync()
+        {
+            (await _context.StateSpans.Where(s => s.MetadataJson != null)
+                .ExecuteUpdateAsync(set => set.SetProperty(s => s.MetadataJson, (string?)null))).Should().BePositive();
+            _context.ChangeTracker.Clear();
+        }
+
         public async Task<IReadOnlyList<(int Start, int? End)>> SpansAsync() =>
             [.. (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
                 .Select(s => (Minute(s.StartTimestamp), s.EndTimestamp is { } end ? Minute(end) : (int?)null))
@@ -311,7 +381,8 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
             foreach (var upload in stored.GroupBy(p => p.SysCreatedAt))
             {
                 if (upload.Any(p => changes.Contains(p.Id)))
-                    await _decomposer.ReplayPumpModesAsync([.. upload.Select(p => p.Id)], WriteOrigin.Backfill);
+                    await _decomposer.ReplayPumpModesAsync(
+                        [.. upload.Select(p => p.Id)], WriteOrigin.Backfill, rebuilt: PumpFoldSpans.Suspensions);
             }
 
             return await SuspensionsAsync();
