@@ -16,8 +16,8 @@ public static class RoleSeeds
     /// <summary>Read-only access to glucose and reports.</summary>
     public const string Viewer = "viewer";
     /// <summary>
-    /// Someone whose own phone sounds an alarm for the wearer: it reads what the alert rules need, the
-    /// rules, the open alerts and the wearer's last check-in, and changes none of them.
+    /// Someone whose own phone sounds an alarm for the wearer: it reads the data most alert rules need
+    /// (not sleep), the rules, the open alerts and the wearer's last check-in, and changes none of them.
     /// </summary>
     public const string Follower = "follower";
     /// <summary>A clinician reviewing the record without changing it.</summary>

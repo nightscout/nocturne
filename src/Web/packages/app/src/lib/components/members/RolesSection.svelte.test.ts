@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import type { TenantRoleDto } from "@nocturne/api-client";
+import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 let roles: TenantRoleDto[];
@@ -44,6 +45,13 @@ describe("RolesSection", () => {
     createImpl = () => Promise.resolve({});
     updateImpl = () => Promise.resolve({});
     deleteImpl = () => Promise.resolve();
+  });
+
+  it("says what a Follower can see and do", async () => {
+    roles = [caretaker, followerRole];
+    await render(RolesSection);
+
+    await expect.element(page.getByText(followerWords)).toBeVisible();
   });
 
   it("offers no Statistics row, and says Reports covers statistics", async () => {

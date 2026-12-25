@@ -3,6 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { error } from "@sveltejs/kit";
 import type { TenantRoleDto } from "@nocturne/api-client";
+import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const mocks = vi.hoisted(() => ({ approve: vi.fn() }));
@@ -35,7 +36,7 @@ vi.mock("#lib/api/generated/accessRequests.generated.remote.js", () => ({
   deny: () => Promise.resolve(),
 }));
 vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
-  getRoles: () => remoteQuery(() => [owner, viewer]),
+  getRoles: () => remoteQuery(() => [owner, viewer, followerRole]),
 }));
 
 import AccessRequestsPage from "./+page.svelte";
@@ -57,6 +58,17 @@ describe("access requests approval", () => {
 
     await expect.element(page.getByRole("checkbox", { name: "Viewer" }).first()).toBeVisible();
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
+  });
+
+  it("says what a Follower can see and do, beside its box", async () => {
+    await render(AccessRequestsPage);
+
+    await expect
+      .element(page.getByRole("checkbox", { name: "Follower" }).first())
+      .toHaveAccessibleDescription(followerWords);
+    await expect
+      .element(page.getByRole("checkbox", { name: "Viewer" }).first())
+      .not.toHaveAccessibleDescription();
   });
 
   it("approves with the chosen role and reports success", async () => {

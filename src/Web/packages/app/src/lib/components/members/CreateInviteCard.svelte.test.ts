@@ -6,6 +6,7 @@ import { RoleAccessLevel, type TenantRoleDto } from "@nocturne/api-client";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import { createInvite } from "#lib/api/generated/memberInvites.generated.remote.js";
 import { accessEndDate, accessEndInstant } from "./access-end.js";
+import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import CreateInviteCard from "./CreateInviteCard.svelte";
 
 vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
@@ -54,30 +55,14 @@ describe("CreateInviteCard", () => {
     await render(CreateInviteCard, {
       roles: [
         ...administratorRoles,
-        {
-          id: "66666666-6666-6666-6666-666666666666",
-          name: "Follower",
-          slug: "follower",
-          isSystem: true,
-          permissions: [
-            "glucose.read",
-            "treatments.read",
-            "devices.read",
-            "therapy.read",
-            "alerts.read",
-          ],
-          accessLevel: RoleAccessLevel.ReadOnly,
-          canGrant: true,
-        },
+        followerRole,
       ],
       onCancel: () => {},
     });
 
     await expect
       .element(page.getByRole("checkbox", { name: "Follower" }))
-      .toHaveAccessibleDescription(
-        /push token.*settings document.*Cannot change any of this.*it stops for them only/
-      );
+      .toHaveAccessibleDescription(followerWords);
     await expect
       .element(page.getByRole("checkbox", { name: "Caretaker" }))
       .not.toHaveAccessibleDescription();

@@ -102,7 +102,7 @@ domain (rp.id `nocturne.localhost`) is unchanged.
 ## A second member
 
 To test what someone other than the owner sees, add a member with one of the
-tenant's roles (`owner`, `admin`, `caretaker`, `clinician`, `viewer`, `denied`;
+tenant's roles (`owner`, `admin`, `caretaker`, `clinician`, `viewer`, `follower`, `denied`;
 `caretaker` when left out):
 
 ```bash

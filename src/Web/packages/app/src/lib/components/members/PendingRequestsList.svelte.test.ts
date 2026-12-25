@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import { getLocalTimeZone, today } from "@internationalized/date";
 import type { MembershipRequestDto, TenantRoleDto } from "@nocturne/api-client";
+import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import { accessEndInstant } from "./access-end.js";
 import PendingRequestsList from "./PendingRequestsList.svelte";
 
@@ -39,6 +40,22 @@ describe("PendingRequestsList", () => {
 
     await expect.element(page.getByRole("checkbox", { name: "Caretaker" })).toBeVisible();
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
+  });
+
+  it("says what a Follower can see and do, beside its box", async () => {
+    await render(PendingRequestsList, {
+      requests,
+      roles: [...administratorRoles, followerRole],
+      onApprove: async () => {},
+      onDeny: async () => {},
+    });
+
+    await expect
+      .element(page.getByRole("checkbox", { name: "Follower" }))
+      .toHaveAccessibleDescription(followerWords);
+    await expect
+      .element(page.getByRole("checkbox", { name: "Caretaker" }))
+      .not.toHaveAccessibleDescription();
   });
 });
 
