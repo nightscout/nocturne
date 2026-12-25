@@ -33,7 +33,11 @@
     ruleReviewMessage,
     type RulePart,
   } from "#lib/components/alerts/ruleReview.js";
-  import { heldBackText, holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
+  import {
+    heldBackText,
+    holdFactLines,
+    holdSinceText,
+  } from "#lib/components/alerts/holdText.svelte.js";
   import Hand from "@lucide/svelte/icons/hand";
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";

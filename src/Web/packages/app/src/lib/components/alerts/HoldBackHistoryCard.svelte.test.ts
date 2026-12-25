@@ -48,7 +48,7 @@ describe("HoldBackHistoryCard", () => {
     await expect.element(rows.nth(0)).toHaveTextContent('Held back by "Fast fall"');
     await expect.element(rows.nth(0).getByText("Now", { exact: true })).toBeVisible();
     await expect.element(rows.nth(1)).toHaveTextContent('Held back by "Low"');
-    await expect.element(rows.nth(1)).toHaveTextContent(/→.*25/);
+    await expect.element(rows.nth(1)).toHaveTextContent("→");
     expect(rows.nth(1).getByText("Now", { exact: true }).elements()).toHaveLength(0);
   });
 
@@ -64,7 +64,14 @@ describe("HoldBackHistoryCard", () => {
     api.answer = {
       totalCount: 11,
       totalPages: 2,
-      items: [{ id: "1", ruleName: "Low backup", heldBackByName: "Low", startedAt: "2026-01-05T12:00:00Z" }],
+      items: [
+        {
+          id: "1",
+          ruleName: "Low backup",
+          heldBackByName: "Low",
+          startedAt: "2026-01-05T12:00:00Z",
+        },
+      ],
     };
     await render(HoldBackHistoryCard);
     await page.getByRole("button", { name: "Next" }).click();

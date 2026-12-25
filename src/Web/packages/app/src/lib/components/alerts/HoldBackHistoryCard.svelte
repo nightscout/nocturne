@@ -57,8 +57,8 @@
               </p>
               <p class="text-xs text-muted-foreground">
                 {formatDateTimeCompact(h.startedAt) || "—"}{#if h.endedAt}
-                  → {formatDateTimeCompact(h.endedAt) || "—"}
-                  · {formatElapsedDuration(h.startedAt, h.endedAt, "—")}
+                  → {formatDateTimeCompact(h.endedAt) || "—"} ·
+                  {formatElapsedDuration(h.startedAt, h.endedAt, "—")}
                 {/if}
               </p>
             </li>
