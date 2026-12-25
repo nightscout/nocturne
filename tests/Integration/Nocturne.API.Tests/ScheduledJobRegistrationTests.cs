@@ -78,6 +78,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         "dexcom",
         "eversense",
         "glooko",
+        "glookoxt",
         "gluroo",
         "googlehealth",
         "librelinkup",

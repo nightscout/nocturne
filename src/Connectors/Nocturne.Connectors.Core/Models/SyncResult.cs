@@ -81,6 +81,12 @@ public class SyncResult
     public List<string> Errors { get; init; } = [];
 
     /// <summary>
+    /// When the sign-in stops working, for a connector whose sign-in only a person can renew; null otherwise. The
+    /// owners are told ahead of it.
+    /// </summary>
+    public DateTime? SignInExpiresAt { get; set; }
+
+    /// <summary>
     /// Null when the run was refused or never reached a connector.
     /// </summary>
     public long? DurationMs { get; set; }

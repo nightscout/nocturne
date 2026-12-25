@@ -72,6 +72,11 @@ public static class DataSources
     public const string GlookoConnector = "glooko-connector";
 
     /// <summary>
+    /// Data fetched from a Glooko XT (formerly Diabnext) account via the Glooko XT connector.
+    /// </summary>
+    public const string GlookoXtConnector = "glookoxt-connector";
+
+    /// <summary>
     /// Data bridged from an upstream Nightscout instance via the Nightscout connector.
     /// </summary>
     public const string NightscoutConnector = "nightscout-connector";
@@ -295,6 +300,7 @@ public static class DataSources
         NocturneRemoteConnector,
         TidepoolConnector,
         GlookoConnector,
+        GlookoXtConnector,
         GlurooConnector,
         MongoDbImport,
         NightscoutApiImport,

@@ -123,6 +123,7 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
         availableConnectors: [
           { id: "nightscout", name: "Nightscout" },
           { id: "carelink", name: "CareLink" },
+          { id: "glookoxt", name: "Glooko XT" },
         ],
       })),
     getConnectorCapabilities: () =>
@@ -152,6 +153,14 @@ vi.mock("#lib/api/generated/careLinkConnects.generated.remote.js", async () => {
     start: remoteCommand(() => Promise.resolve({})),
     complete: remoteCommand(() => Promise.resolve({})),
     desktopToken: remoteCommand(() => Promise.resolve({})),
+  };
+});
+
+vi.mock("#lib/api/generated/glookoXtConnects.generated.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    requestCode: remoteCommand(() => Promise.resolve()),
+    complete: remoteCommand(() => Promise.resolve({})),
   };
 });
 
@@ -544,6 +553,23 @@ describe("ConnectorSetup", () => {
       });
       await expect.element(page.getByRole("textbox").first()).toBeVisible();
       expect(page.getByTestId("carelink-read-only").elements()).toHaveLength(0);
+    });
+
+    it("is told that the Glooko XT sign-in needs the site's settings, and a settings holder gets it", async () => {
+      grant.scopes = CARETAKER;
+      const caretaker = await render(ConnectorSetup, {
+        props: { connectorId: "glookoxt", primaryAction: "save-only" },
+      });
+      await expect.element(page.getByTestId("glookoxt-read-only")).toBeVisible();
+      expect(page.getByTestId("glookoxt-connect").elements()).toHaveLength(0);
+      caretaker.unmount();
+
+      grant.scopes = ["tenant.settings"];
+      await render(ConnectorSetup, {
+        props: { connectorId: "glookoxt", primaryAction: "save-only" },
+      });
+      await expect.element(page.getByTestId("glookoxt-connect")).toBeVisible();
+      expect(page.getByTestId("glookoxt-read-only").elements()).toHaveLength(0);
     });
   });
 

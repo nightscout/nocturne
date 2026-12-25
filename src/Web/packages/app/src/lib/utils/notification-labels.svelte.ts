@@ -85,6 +85,12 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.RejectedUploads]: "Some uploads could not be stored",
   [NotificationLabel.RejectedUploadsSubtitle]:
     "An uploader sent a record Nocturne could not store. Most uploaders show it as saved, but it is not in your data. Open Rejected uploads to see the cause.",
+  [NotificationLabel.ConnectorSignInNeeded]: "A connector needs your action to sign in",
+  [NotificationLabel.ConnectorSignInNeededSubtitle]:
+    "Nocturne gets no data from it until you act. Open the connectors to see what to do.",
+  [NotificationLabel.ConnectorSignInExpiring]: "The sign-in of a connector ends soon",
+  [NotificationLabel.ConnectorSignInExpiringSubtitle]:
+    "Sign in again in the settings of the connector before it ends, or its data stops.",
   [NotificationLabel.RawMmolProfileValues]: "Some profile values look like mmol/L",
   [NotificationLabel.RawMmolProfileValuesSubtitle]:
     "Some target or ISF values look like mmol/L values stored as mg/dL. These values change insulin and alert calculations. Go to your profile settings to check and correct them.",
@@ -167,6 +173,23 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
       if (!meal || grams === undefined) return undefined;
       const carbs = grams.toLocaleString(format.locale, { maximumFractionDigits: 0 });
       return `${meal} · ${carbs}g carbs · via MyFitnessPal`;
+    }
+    case NotificationLabel.ConnectorSignInNeeded: {
+      const connector = metadataText(metadata, "connectorName");
+      return connector && `${connector} needs your action to sign in`;
+    }
+    case NotificationLabel.ConnectorSignInExpiring: {
+      const connector = metadataText(metadata, "connectorName");
+      return connector && `The sign-in of ${connector} ends soon`;
+    }
+    case NotificationLabel.ConnectorSignInExpiringSubtitle: {
+      const mills = metadataNumber(metadata, "signInExpiresMills");
+      if (mills === undefined) return undefined;
+      const date = new Date(mills).toLocaleDateString(format.locale, {
+        month: "long",
+        day: "numeric",
+      });
+      return `It ends on ${date}. Sign in again in the settings of the connector before then, or its data stops.`;
     }
     case NotificationLabel.AlertResolvedAfterSubtitle: {
       const minutes = metadataNumber(metadata, "resolvedAfterMinutes");

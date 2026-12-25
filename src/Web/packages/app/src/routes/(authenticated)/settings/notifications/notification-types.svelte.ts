@@ -105,6 +105,14 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       description:
         "The keys that protect secrets on this server are not encrypted in the database.",
     },
+    [InAppNotificationType.ConnectorSignInNeeded]: {
+      name: "Connector sign-in needed",
+      description: "A connector gets no data until you act on its sign-in.",
+    },
+    [InAppNotificationType.ConnectorSignInExpiring]: {
+      name: "Connector sign-in ends soon",
+      description: "The sign-in of a connector ends in less than 14 days.",
+    },
     [InAppNotificationType.DataRejectedUploads]: {
       name: "Uploads not stored",
       description: "An uploader sent a record that Nocturne could not store.",

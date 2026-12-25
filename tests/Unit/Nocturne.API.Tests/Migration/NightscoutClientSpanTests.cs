@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Services;
 using System.Diagnostics;
 using System.Net.WebSockets;
 using Nocturne.Tests.Shared.Infrastructure;

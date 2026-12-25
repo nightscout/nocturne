@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
@@ -489,13 +490,22 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     }
 
     /// <summary>
-    /// Ends the <see cref="ConnectorSignInHold"/> a person's write answers. A connector's own write
+    /// Ends the <see cref="ConnectorSignInHold"/> a person's write answers, and marks the notice about it as
+    /// answered (<see cref="ConnectorSignInNotices"/>). A connector's own write
     /// during a run (<see cref="SaveRuntimeSecretsAsync"/>) does not come here.
     /// </summary>
     private async Task EndSignInHoldAsync(ConnectorConfigurationRecord written, CancellationToken ct)
     {
         if (written.VendorStateJson?.Contains(ConnectorVendorStateKeys.SignInHold, StringComparison.Ordinal) == true)
             await _configurations.RemoveVendorStateAsync(written.ConnectorName, ConnectorVendorStateKeys.SignInHold, ct);
+        try
+        {
+            await ConnectorSignInNotices.AnsweredAsync(_configurations, written, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            _logger.LogWarning(ex, "Could not mark the sign-in notice of {ConnectorName} as answered", written.ConnectorName);
+        }
     }
 
     /// <summary>

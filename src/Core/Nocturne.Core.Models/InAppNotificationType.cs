@@ -119,6 +119,14 @@ public enum InAppNotificationType
 
     [EnumMember(Value = "connector.declaredZoneChanged"), JsonStringEnumMemberName("connector.declaredZoneChanged")]
     ConnectorDeclaredZoneChanged,
+
+    /// <summary>Tells an owner that a connector gets no data until a person acts on its sign-in.</summary>
+    [EnumMember(Value = "connector.sign_in_needed"), JsonStringEnumMemberName("connector.sign_in_needed")]
+    ConnectorSignInNeeded,
+
+    /// <summary>Tells an owner that a connector's sign-in, which only a person can renew, ends soon.</summary>
+    [EnumMember(Value = "connector.sign_in_expiring"), JsonStringEnumMemberName("connector.sign_in_expiring")]
+    ConnectorSignInExpiring,
 }
 
 public static class InAppNotificationTypeExtensions

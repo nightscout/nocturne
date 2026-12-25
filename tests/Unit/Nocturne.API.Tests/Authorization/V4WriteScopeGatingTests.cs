@@ -221,6 +221,7 @@ public class V4WriteScopeGatingTests
             ["WebhookSettingsController"] = NotDataCategory.TenantSettingsScope,
 
             ["CareLinkConnectController"] = NotDataCategory.ConnectorHandlerGuard,
+            ["GlookoXtConnectController"] = NotDataCategory.TenantSettingsScope,
 
             ["DebugController"] = NotDataCategory.ComputesAndReturns,
             ["StatisticsController"] = NotDataCategory.ComputesAndReturns,

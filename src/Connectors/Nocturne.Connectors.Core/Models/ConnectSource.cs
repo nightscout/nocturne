@@ -24,4 +24,5 @@ public enum ConnectSource
     Tandem,
     GoogleHealth,
     Oura,
+    GlookoXt,
 }

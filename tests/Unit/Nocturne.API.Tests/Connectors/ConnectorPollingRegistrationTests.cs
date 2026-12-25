@@ -33,8 +33,8 @@ public class ConnectorPollingRegistrationTests
 {
     private static readonly string[] Polling =
     [
-        "CareLink", "Dexcom", "Eversense", "Glooko", "Gluroo", "GoogleHealth", "LibreLinkUp", "MyFitnessPal",
-        "MyLife", "Nightscout", "NocturneRemote", "Tandem", "Tidepool", "Twiist",
+        "CareLink", "Dexcom", "Eversense", "Glooko", "GlookoXt", "Gluroo", "GoogleHealth", "LibreLinkUp",
+        "MyFitnessPal", "MyLife", "Nightscout", "NocturneRemote", "Tandem", "Tidepool", "Twiist",
     ];
 
     /// <summary>

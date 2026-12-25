@@ -3,7 +3,7 @@ using System.Net.WebSockets;
 using SocketIOClient.Protocol.WebSocket;
 using WebSocketMessageType = System.Net.WebSockets.WebSocketMessageType;
 
-namespace Nocturne.API.Services.BackgroundServices;
+namespace Nocturne.Connectors.Core.Services;
 
 /// <summary>
 /// A WebSocket SocketIOClient opens, through the handlers of a named <see cref="IHttpClientFactory"/>
@@ -20,13 +20,13 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// side's own close, not by <see cref="ClientWebSocket.State"/>: the socket marks its Close as sent only after
 /// the send completes, so an echo read before then finds the state <see cref="WebSocketState.CloseReceived"/>.
 /// </remarks>
-internal sealed class ConnectorClientWebSocket : IWebSocketClient
+public sealed class ConnectorClientWebSocket : IWebSocketClient
 {
     /// <summary>
     /// How often a ping is sent and how long its pong may take: the Engine.IO ping interval and timeout
     /// Nightscout advertises, so a peer silent for as long as the site itself would wait is dead.
     /// </summary>
-    internal static readonly WebSocketKeepAlive DefaultKeepAlive =
+    public static readonly WebSocketKeepAlive DefaultKeepAlive =
         new(TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(20));
 
     private readonly ClientWebSocket _ws = new();
@@ -50,7 +50,7 @@ internal sealed class ConnectorClientWebSocket : IWebSocketClient
 
     public WebSocketState State => _ws.State;
 
-    internal WebSocketKeepAlive KeepAlive => new(_ws.Options.KeepAliveInterval, _ws.Options.KeepAliveTimeout);
+    public WebSocketKeepAlive KeepAlive => new(_ws.Options.KeepAliveInterval, _ws.Options.KeepAliveTimeout);
 
     public Task ConnectAsync(Uri uri, CancellationToken cancellationToken) =>
         ConnectorClientHandler.ConnectAsync(
@@ -86,4 +86,4 @@ internal sealed class ConnectorClientWebSocket : IWebSocketClient
 
 /// <param name="Interval">How often the socket sends a ping.</param>
 /// <param name="Timeout">How long a ping may go unanswered before the socket fails.</param>
-internal readonly record struct WebSocketKeepAlive(TimeSpan Interval, TimeSpan Timeout);
+public readonly record struct WebSocketKeepAlive(TimeSpan Interval, TimeSpan Timeout);

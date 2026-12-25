@@ -46,6 +46,7 @@ export const CONNECTORS: Connector[] = [
   { file: "mylife.png", name: "myLife", kind: "Pump", note: "ends 2026" },
   // CamAPS FX and YpsoPump data arrives through Glooko, because mylife Cloud shuts down.
   { file: "glooko.png", name: "Glooko", kind: "Cloud", aliases: ["CamAPS FX", "YpsoPump"] },
+  { file: "glookoxt.png", name: "Glooko XT", kind: "Cloud", aliases: ["Diabnext"] },
   { file: "tidepool.jpg", name: "Tidepool", kind: "Cloud" },
   { file: "gluroo.png", name: "Gluroo", kind: "Cloud", aliases: ["Global Connect"] },
   { file: "nightscout.png", name: "Nightscout", kind: "Cloud", aliases: ["NS"] },

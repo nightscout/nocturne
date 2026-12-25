@@ -9,7 +9,7 @@ namespace Nocturne.API.Tests.Connectors;
 
 /// <summary>
 /// Pins what <c>AddConnector</c> registers for the connectors that install through
-/// <see cref="ConnectorInstaller{TConfig,TService,TTokenProvider}"/>. One body serves all nine, so a
+/// <see cref="ConnectorInstaller{TConfig,TService,TTokenProvider}"/>. One body serves all ten, so a
 /// single edit there arms or disarms every one of them at once, and neither outcome shows up until
 /// a sync runs.
 /// </summary>
@@ -17,7 +17,7 @@ public class PatternConnectorInstallerTests
 {
     private static readonly string[] Pattern =
     [
-        "CareLink", "Dexcom", "Eversense", "Glooko", "LibreLinkUp", "MyFitnessPal", "Tandem",
+        "CareLink", "Dexcom", "Eversense", "Glooko", "GlookoXt", "LibreLinkUp", "MyFitnessPal", "Tandem",
         "Tidepool", "Twiist",
     ];
 

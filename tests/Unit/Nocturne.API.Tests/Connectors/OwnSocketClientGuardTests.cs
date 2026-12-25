@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Services;
 using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -44,14 +45,19 @@ public class OwnSocketClientGuardTests
 
     private const string Listeners = "src/API/Nocturne.API/Services/BackgroundServices/";
 
+    private const string ConnectorServices = "src/Connectors/Nocturne.Connectors.Core/Services/";
+
     private static readonly Dictionary<string, string> MayNameOne = new()
     {
-        [Listeners + "ConnectorClientHandler.cs"] =
+        [ConnectorServices + "ConnectorClientHandler.cs"] =
             "connects the socket it is given with an invoker over a named client's handler " +
             "(NightscoutClientSpanTests, NightscoutRealtimeListenerTests, NocturneRemoteRealtimeListenerTests)",
-        [Listeners + "ConnectorClientWebSocket.cs"] =
+        [ConnectorServices + "ConnectorClientWebSocket.cs"] =
             "connects its socket through ConnectorClientHandler, over the handler it reads as a connector " +
             "client's (NightscoutClientSpanTests, NightscoutRealtimeListenerTests)",
+        ["src/Connectors/Nocturne.Connectors.GlookoXt/Services/GlookoXtSocketDataClient.cs"] =
+            "gives its Socket.IO client the connector's HttpClient, read as a connector client's, and " +
+            "ConnectorClientWebSocket (GlookoXtSocketClientTests)",
         [Listeners + "NightscoutConnectorBackgroundService.cs"] =
             "gives its Socket.IO client the connector's HttpClient, read as a connector client's, and " +
             "ConnectorClientWebSocket (NightscoutClientSpanTests, NightscoutRealtimeListenerTests)",

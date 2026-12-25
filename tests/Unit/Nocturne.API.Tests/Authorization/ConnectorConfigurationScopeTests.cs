@@ -49,6 +49,7 @@ public class ConnectorConfigurationScopeTests
     private static readonly Type[] TenantSettingsSurface =
     [
         typeof(CareLinkConnectController),
+        typeof(GlookoXtConnectController),
         typeof(WebhookSettingsController),
         typeof(MyFitnessPalSettingsController),
     ];
