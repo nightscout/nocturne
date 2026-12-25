@@ -18,16 +18,9 @@ namespace Nocturne.API.Services.Peers;
 /// one place that says, and it includes every key that announced a key the peer has in use,
 /// however long ago, so a key found to be compromised after the peer moved on from it still
 /// blocks the peer. What a key block reaches in all is on <see cref="PeerDirectory"/>.
-/// <para>
-/// Anything that writes what a peer is judged on, and anything that writes the operator's lists,
-/// first takes <see cref="HoldAsync"/> in its transaction. A block therefore lands either before a
-/// refresh judges or after it commits, never between the two.
-/// </para>
 /// </remarks>
 public class PeerAdmission(INocturneDbContextFactory contexts, PeerIdentity identity)
 {
-    private const int LockClass = 0x4E50_4144;
-
     /// <summary>
     /// Why this server will not deal with the server at <paramref name="address"/>, or null when the
     /// policy admits it. Says nothing about its keys, or whether it is a peer yet.
@@ -108,12 +101,11 @@ public class PeerAdmission(INocturneDbContextFactory contexts, PeerIdentity iden
     }
 
     /// <summary>
-    /// Holds, until the transaction on <paramref name="db"/> ends, the one lock that orders every
-    /// change to the operator's lists against every pin, refresh and reinstatement. Every one of
-    /// those waits for it, so whoever holds it reads and writes the database and does nothing else.
+    /// Holds <see cref="PeerAdmissionLock"/>, which says who takes it and why, until the transaction
+    /// on <paramref name="db"/> ends.
     /// </summary>
     public Task HoldAsync(NocturneDbContext db, CancellationToken ct) =>
-        db.LockForTransactionAsync(LockClass, "peer-admission", ct);
+        db.LockPeerAdmissionAsync(ct);
 
     private PeerRefusal? NotAPeerAddress(string address, out string? normalized)
     {

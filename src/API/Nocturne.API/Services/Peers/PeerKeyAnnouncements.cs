@@ -74,12 +74,20 @@ public static class PeerKeyAnnouncements
 
     /// <summary>
     /// What <paramref name="announcements"/> say announced what, with no signature checked: for
-    /// each announced key, the key its announcement names as the signer. Keyed by key id.
+    /// each announced key, the key that the first of its announcements names as the signer. Keyed by
+    /// key id.
     /// </summary>
     /// <remarks>
     /// Never a reason to trust a key. It is read where a block is judged: a server whose own
     /// document says a blocked key announced the key it shows is taken at its word, whether or not
     /// this server ever saw the blocked key and could check.
+    /// <para>
+    /// A key keeps one parent. A stored parent, then an announcement that verifies, goes before a
+    /// claim (<c>PeerDirectory.Lineage</c>); among claims the first counts. To judge by every signer
+    /// named would protect nothing more: the document is the server's own statement, and a server
+    /// that wants to hide a blocked key leaves the announcement out. An operator who does not want
+    /// to deal with a server blocks its address.
+    /// </para>
     /// </remarks>
     public static IReadOnlyDictionary<string, Admitted> Claimed(string address, IEnumerable<string> announcements) =>
         Read(address, announcements)

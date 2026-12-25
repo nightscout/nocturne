@@ -154,6 +154,8 @@ public class PlatformPolicyRepository(INocturneDbContextFactory contexts, TimePr
         var now = time.GetUtcNow().UtcDateTime;
         return await db.ExecuteInTransactionAsync(async token =>
         {
+            if (update.PeerPolicy is not null)
+                await db.LockPeerAdmissionAsync(token);
             await db.Database.ExecuteSqlAsync(
                 $"INSERT INTO platform_policy (id, allow_owner_slug_change, restrict_team_creation_to_admins) VALUES ({PlatformPolicyEntity.SingletonId}, false, false) ON CONFLICT (id) DO NOTHING",
                 token);

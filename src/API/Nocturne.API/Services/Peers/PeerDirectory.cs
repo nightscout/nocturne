@@ -46,16 +46,16 @@ namespace Nocturne.API.Services.Peers;
 /// <see cref="MaxKeysPerPeer"/> key rows.
 /// </para>
 /// <para>
-/// A key block reaches a server that shows the key, a peer whose keys in use include it or
-/// descend from it, and any document that presents it or a key that descends from it. A peer's
-/// keys in use can always be traced back, through the rows that led to them, to the ones an owner
-/// or the operator accepted, so a block on any key on the way refuses the peer. A retired key
-/// that led to no key in use, one the peer dropped or withdrew, does not: the peer no longer
-/// stands on it, and a withdrawn key is recorded whatever the block list says, so its row cannot
-/// be what blocks a peer the operator just reinstated. Such a key cannot come back either way. A
-/// document that lists it suspends the peer, an announcement it signed admits nothing, and while
-/// it is blocked a document that lists it, or a key descending from it, is refused
-/// (<see cref="PeerRefusal.DocumentBlocked"/>).
+/// A key block reaches a server that shows the key, a peer whose keys in use include it or descend
+/// from it by the stored lineage, and any document that presents it or a key that descends from
+/// it. A peer's keys in use can always be traced back, through the rows that led to them, to the
+/// ones an owner or the operator accepted, so a block on any key on the way refuses the peer. A
+/// retired key that led to no key in use, one the peer dropped or withdrew, does not: the peer no
+/// longer stands on it, and a withdrawn key is recorded whatever the block list says, so its row
+/// cannot be what blocks a peer the operator just reinstated. Such a key cannot come back either
+/// way. A document that lists it suspends the peer, an announcement it signed admits nothing, and
+/// while it is blocked a document that lists it, or a key descending from it, is refused (<see
+/// cref="PeerRefusal.DocumentBlocked"/>).
 /// </para>
 /// <para>
 /// A refresh suspends a peer for one of four things in the document it read, each with its own

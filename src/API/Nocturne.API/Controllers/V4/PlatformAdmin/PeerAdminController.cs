@@ -170,14 +170,17 @@ public class PeerAdminController(
     /// Blocks a signing key by its id, as <c>keyIds</c> of a peer lists it, under any address: a
     /// block on an address alone is passed by the same server under another host name or port. It
     /// reaches a server that shows the key, a peer whose keys in use include it or descend from
-    /// it, however far back and whenever the block is made, and any document that presents it or
-    /// a key that descends from it: such a server is not pinned, such a peer is refused, and such
-    /// a document is not applied. It does not refuse a peer for a key the peer dropped or
-    /// withdrew and none of its keys in use descends from.
+    /// it by the lineage this server stores, however far back and whenever the block is made, and
+    /// any document that presents it or a key that descends from it: such a server is not pinned,
+    /// such a peer is refused, and such a document is not applied. It does not refuse a peer for a
+    /// key the peer dropped or withdrew and none of its keys in use descends from, nor for a descent
+    /// that only the peer's document states: a refresh then answers <c>document_blocked</c> and
+    /// leaves the peer as it was.
     /// </summary>
     /// <remarks>
-    /// When a peer's key is found to be stolen, in this order: block the key, which refuses the
-    /// peer at once; suspend the peer (<see cref="Suspend"/>); when the peer serves a key the
+    /// When a peer's key is found to be stolen, in this order: block the key, which refuses at once
+    /// a peer the block reaches; suspend the peer (<see cref="Suspend"/>), which stops one it does
+    /// not reach; when the peer serves a key the
     /// stolen one did not announce, look at it (<see cref="ReviewIdentity"/>) and confirm that
     /// key's id with the peer's operator by a channel other than the peer's address, since the
     /// review shows what answers at that address and cannot tell the peer's fresh key from one
