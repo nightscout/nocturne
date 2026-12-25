@@ -389,7 +389,6 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     public GlookoDeletedRows DeletedRows(
         GlookoBatchData batchData, IReadOnlyList<Bolus> liveBoluses, IReadOnlyList<CarbIntake> liveCarbs)
     {
-        var liveFoods = MappableFoods(batchData).Select(EntryId).ToHashSet(StringComparer.Ordinal);
         var (boluses, carbs) = LeftOutRows(batchData);
         // A food named by its guid needs no time.
         var guids = (batchData.Foods ?? []).Where(food => food is { IsDeleted: true } && !string.IsNullOrEmpty(food.Guid))
@@ -400,7 +399,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             Carbs = Without(
                 carbs.Select(row => row.LegacyId!).Concat(guids.Select(guid => FoodCarbIntakeLegacyId(guid, default, 0))),
                 liveCarbs),
-            FoodEntries = DeletedFoods(batchData).Select(EntryId).Concat(guids).Except(liveFoods).ToHashSet(StringComparer.Ordinal),
+            FoodEntries = DeletedFoods(batchData).Select(EntryId).Concat(guids).ToHashSet(StringComparer.Ordinal),
         };
 
         static string EntryId(MappableFood food) =>

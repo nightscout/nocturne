@@ -90,6 +90,27 @@ public class GlookoCursorPerTypeTests
             .Should().OnlyContain(origin => origin == WriteOrigin.Backfill);
     }
 
+    /// <summary>Carbs were off for the second page of the feed, so they go on from the first one.</summary>
+    [Fact]
+    public async Task A_type_that_was_off_for_a_while_goes_on_from_where_it_stopped()
+    {
+        const string path = GlookoConstants.NormalBolusesPath;
+        static string Page(string guid, string updated, string day) =>
+            $$"""{"normalBoluses":[{"timestamp":"{{day}}T10:00:00Z","insulinDelivered":5,"carbsInput":40}],"lastPage":true,"lastUpdatedAt":"{{updated}}","lastGuid":"{{guid}}"}""";
+        var account = Account(path, "normalBoluses", "");
+        account.Answers[path] = Page("c1", "2026-07-05T12:00:00Z", "2026-07-01");
+        account.NextPages[(path, "c1")] = Page(GlookoAccount.LastGuid, "2026-07-10T12:00:00Z", "2026-07-02");
+        await account.SyncAsync(SyncDataType.Boluses, SyncDataType.CarbIntake);
+        await account.SyncAsync(SyncDataType.Boluses);
+        account.Published.Clear();
+
+        await account.SyncAsync(SyncDataType.Boluses, SyncDataType.CarbIntake);
+
+        var intake = account.Published.Where(p => p.Record is CarbIntake).Should().ContainSingle().Subject;
+        ((CarbIntake)intake.Record).Timestamp.Day.Should().Be(2);
+        intake.Origin.Should().Be(WriteOrigin.Backfill);
+    }
+
     /// <summary>The account logs no foods, so their feed never gets a cursor.</summary>
     [Fact]
     public async Task A_record_that_comes_late_while_no_type_is_behind_is_news()

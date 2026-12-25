@@ -87,24 +87,29 @@ public static class PersonEdits
     ];
 
     /// <remarks>
-    /// The start and the end are written together, so a length that a person set does not change when the source moves
-    /// the start.
+    /// <see cref="TempBasal.EndTimestamp"/> stands for the length: a span whose length a person set still follows its
+    /// source to another start, and one whose start they set still takes the source's length. A length is compared to
+    /// the second, since a client sends it in minutes, which seldom divide into the ticks it was stored with.
     /// </remarks>
     private static readonly Field<TempBasalEntity>[] TempBasalFields =
     [
         Of<TempBasalEntity, DateTime>(
-            nameof(TempBasalEntity.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v, IsAnotherTime),
-        Of<TempBasalEntity, (DateTime Start, DateTime? End)>(
+            nameof(TempBasalEntity.Timestamp),
+            e => e.Timestamp,
+            (e, v) => (e.Timestamp, e.EndTimestamp) = (v, e.EndTimestamp + (v - e.Timestamp)),
+            IsAnotherTime),
+        Of<TempBasalEntity, TimeSpan?>(
             nameof(TempBasal.EndTimestamp),
-            e => (e.Timestamp, e.EndTimestamp),
-            (e, v) => (e.Timestamp, e.EndTimestamp) = v,
-            (before, after) => IsAnotherTime(before.Start, after.Start)
-                || (before.End is { } end && after.End is { } other ? IsAnotherTime(end, other) : before.End != after.End)),
-        Of<TempBasalEntity, (double? Rate, double? Percent, bool FromSchedule)>(
+            e => e.EndTimestamp - e.Timestamp,
+            (e, v) => e.EndTimestamp = e.Timestamp + v,
+            (before, after) => before is { } length && after is { } other
+                ? (length - other).Duration() >= TimeSpan.FromSeconds(1)
+                : before != after),
+        Of<TempBasalEntity, (double? Rate, double? Percent, bool FromSchedule, string Origin, string? Evidence)>(
             nameof(TempBasal.Rate),
-            e => (e.Rate, e.Percent, e.RateFromSchedule),
-            (e, v) => (e.Rate, e.Percent, e.RateFromSchedule) = v,
-            (before, after) => before.Rate != after.Rate),
+            e => (e.Rate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence),
+            (e, v) => (e.Rate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence) = v,
+            (before, after) => before.Rate != after.Rate || before.Origin != after.Origin),
     ];
 
     private static readonly Field<BasalInjectionEntity>[] BasalInjectionFields =

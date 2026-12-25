@@ -263,8 +263,8 @@ public class PersonEditsTests : IDisposable
 
     private static readonly Case<TempBasal>[] BasalCases =
     [
-        new("EndTimestamp", r => r.EndTimestamp = Noon.AddMinutes(30), r => r.EndTimestamp = Noon.AddHours(2), r => (r.StartTimestamp, r.EndTimestamp)),
-        new("EndTimestamp", r => r.EndTimestamp = null, r => r.EndTimestamp = Noon.AddHours(2), r => (r.StartTimestamp, r.EndTimestamp)),
+        new("EndTimestamp", r => r.EndTimestamp = Noon.AddMinutes(30), r => r.EndTimestamp = Noon.AddHours(2), r => r.EndTimestamp - r.StartTimestamp),
+        new("EndTimestamp", r => r.EndTimestamp = null, r => r.EndTimestamp = Noon.AddHours(2), r => r.EndTimestamp - r.StartTimestamp),
         new("Rate", r => r.Rate = 0.3, r => r.Rate = 0.5, r => r.Rate),
         new("Rate", r => r.Rate = 0, r => r.Rate = 0.5, r => r.Rate),
     ];
@@ -277,28 +277,80 @@ public class PersonEditsTests : IDisposable
         new("Notes", r => r.Notes = "right", r => r.Notes = "abdomen", r => r.Notes),
     ];
 
-    /// <summary>A new start is kept with the end, so the source moves neither.</summary>
+    /// <summary>The start and the length are two fields, and the end follows from both.</summary>
+    [Theory]
+    [InlineData(3, 60, "Timestamp", 3, 120)]
+    [InlineData(0, 30, "EndTimestamp", -5, 30)]
+    [InlineData(3, 30, "EndTimestamp,Timestamp", 3, 30)]
+    public async Task A_temp_basal_keeps_the_start_and_the_length_a_person_set_each_by_itself(
+        int startsAt, int minutes, string fields, int expectedStart, int expectedMinutes)
+    {
+        foreach (var path in Enum.GetValues<Path>())
+        {
+            await _context.TempBasals.IgnoreQueryFilters().ExecuteDeleteAsync();
+            ActAsTheConnector();
+            await WriteAsync(_tempBasals, Path.SyncBatch, Basal());
+            ActAsAPerson();
+            await WriteAsync(_tempBasals, Path.ById, At(startsAt, minutes));
+            (await StoredAsync(_tempBasals)).EditedFields.Should().Equal(fields.Split(','));
+
+            ActAsTheConnector();
+            await WriteAsync(_tempBasals, path, At(-5, 120));
+
+            var stored = await StoredAsync(_tempBasals);
+            (stored.StartTimestamp, stored.EndTimestamp).Should().Be(
+                (Noon.AddHours(expectedStart), Noon.AddHours(expectedStart).AddMinutes(expectedMinutes)));
+        }
+
+        static TempBasal At(int hours, int length)
+        {
+            var basal = Basal();
+            (basal.StartTimestamp, basal.EndTimestamp) = (Noon.AddHours(hours), Noon.AddHours(hours).AddMinutes(length));
+            return basal;
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Paths))]
-    public async Task A_temp_basal_whose_start_a_person_moved_keeps_its_start_and_its_end(Path path)
+    public async Task A_suspension_a_person_made_a_basal_stays_one(Path path)
     {
-        ActAsTheConnector();
-        await WriteAsync(_tempBasals, Path.SyncBatch, Basal());
-        ActAsAPerson();
-        var edit = Basal();
-        (edit.StartTimestamp, edit.EndTimestamp) = (Noon.AddHours(3), Noon.AddHours(4));
-        await WriteAsync(_tempBasals, Path.ById, edit);
-        (await StoredAsync(_tempBasals)).EditedFields.Should().Equal("EndTimestamp", "Timestamp");
+        static TempBasal Suspension()
+        {
+            var suspension = Basal();
+            (suspension.Rate, suspension.Origin, suspension.OriginEvidence) =
+                (0, TempBasalOrigin.Suspended, TempBasalOriginEvidence.Reported);
+            return suspension;
+        }
 
         ActAsTheConnector();
-        var correction = Basal();
-        (correction.StartTimestamp, correction.EndTimestamp, correction.Rate) = (Noon.AddHours(-5), Noon.AddHours(-4), 0.5);
-        await WriteAsync(_tempBasals, path, correction);
+        await WriteAsync(_tempBasals, Path.SyncBatch, Suspension());
+        ActAsAPerson();
+        var edit = Suspension();
+        (edit.Rate, edit.Origin) = (0.3, TempBasalOrigin.Manual);
+        await WriteAsync(_tempBasals, Path.ById, edit);
+
+        ActAsTheConnector();
+        await WriteAsync(_tempBasals, path, Suspension());
 
         var stored = await StoredAsync(_tempBasals);
-        (stored.StartTimestamp, stored.EndTimestamp, stored.Rate).Should().Be((Noon.AddHours(3), Noon.AddHours(4), 0.5));
-        (await _tempBasals.GetLatestTimestampAsync(Source, DateTime.MaxValue)).Should().BeNull();
-        (await _tempBasals.GetMovedResumePointAsync(Source)).Should().Be(Noon.AddHours(3));
+        (stored.Rate, stored.Origin).Should().Be((0.3, TempBasalOrigin.Manual));
+    }
+
+    /// <summary>A client sends the length in minutes, which can come back a tick short of the seconds stored.</summary>
+    [Fact]
+    public async Task An_edit_of_the_rate_alone_leaves_the_length_to_the_source()
+    {
+        ActAsTheConnector();
+        var sent = Basal();
+        sent.EndTimestamp = Noon.AddSeconds(2096);
+        await WriteAsync(_tempBasals, Path.SyncBatch, sent);
+
+        ActAsAPerson();
+        var edit = Basal();
+        (edit.EndTimestamp, edit.Rate) = (Noon.AddSeconds(2096).AddTicks(-1), 0.3);
+        await WriteAsync(_tempBasals, Path.ById, edit);
+
+        (await StoredAsync(_tempBasals)).EditedFields.Should().Equal("Rate");
     }
 
     public static TheoryData<string, int, Path> Edits()

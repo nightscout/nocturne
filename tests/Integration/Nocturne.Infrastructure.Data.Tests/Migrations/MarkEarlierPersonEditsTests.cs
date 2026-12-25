@@ -1,0 +1,129 @@
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Mappers.V4;
+using Nocturne.Infrastructure.Data.Migrations;
+using Nocturne.Tests.Shared.Infrastructure;
+
+namespace Nocturne.Infrastructure.Data.Tests.Migrations;
+
+/// <summary>
+/// Runs the SQL of <c>MarkEarlierPersonEdits</c> as the migrator, which row level security binds, over rows whose edits
+/// the change log recorded by the application's own interceptor and whose marks are then taken off.
+/// </summary>
+[Trait("Category", "Integration")]
+public class MarkEarlierPersonEditsTests(MarkEarlierPersonEditsTests.Database database)
+    : IClassFixture<MarkEarlierPersonEditsTests.Database>
+{
+    public sealed class Database() : MigratedDatabase("mark_earlier_edits");
+
+    private static readonly DateTime Noon = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+    private readonly TestAuditActor _actor = new();
+
+    private NocturneDbContext Context(Guid tenant) =>
+        TestContexts.Context(database.MigratorConnectionString, tenant, [new MutationAuditInterceptor()]).ActingAs(_actor);
+
+    private void As(AuthType? type, Guid? token = null) =>
+        (_actor.IsSystem, _actor.SubjectId, _actor.AuthType, _actor.TokenId) =
+            (type is null, type is null ? null : Guid.NewGuid(), type?.ToString(), token);
+
+    private static TempBasalEntity Basal(string id, string source = DataSources.GlookoConnector) => TempBasalMapper.ToEntity(new TempBasal
+    {
+        LegacyId = id, DataSource = source, StartTimestamp = Noon, EndTimestamp = Noon.AddSeconds(2096), Rate = 0.85,
+        Origin = TempBasalOrigin.Scheduled,
+    });
+
+    private async Task<Guid> SeedAsync()
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(database.MigratorConnectionString, tenant, $"mark-{tenant:N}", "mark");
+        return tenant;
+    }
+
+    private async Task StoreAsync<T>(Guid tenant, params T[] rows) where T : class, IV4TimeSeriesEntity
+    {
+        As(null);
+        await using var context = Context(tenant);
+        foreach (var row in rows)
+        {
+            row.TenantId = tenant;
+            context.Add(row);
+        }
+
+        await context.SaveChangesAsync();
+    }
+
+    private async Task EditAsync<T>(Guid tenant, string id, Action<T> edit) where T : class, IV4TimeSeriesEntity
+    {
+        await using var context = Context(tenant);
+        edit(await context.Set<T>().SingleAsync(row => row.LegacyId == id));
+        await context.SaveChangesAsync();
+    }
+
+    private Task MarkAsync() => NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, MarkEarlierPersonEdits.MarkSql);
+
+    private async Task<Dictionary<string, string>> MarksAsync(Guid tenant)
+    {
+        await using var context = Context(tenant);
+        return (await context.TempBasals.AsNoTracking().ToListAsync())
+            .ToDictionary(row => row.LegacyId!, row => string.Join(",", row.EditedFields ?? []));
+    }
+
+    [Fact]
+    public async Task Each_value_of_a_temp_basal_that_a_person_set_and_that_the_row_still_holds_is_marked()
+    {
+        var tenant = await SeedAsync();
+        await StoreAsync(tenant, Basal("rate"), Basal("length"), Basal("no end"), Basal("start"), Basal("tick"), Basal("app"),
+            Basal("replaced"), Basal("untouched"), Basal("uploaded", "aaps"));
+
+        As(AuthType.SessionCookie, Guid.NewGuid());
+        await EditAsync<TempBasalEntity>(tenant, "rate", row => row.Rate = 0.3);
+        await EditAsync<TempBasalEntity>(tenant, "length", row => row.EndTimestamp = Noon.AddMinutes(10));
+        await EditAsync<TempBasalEntity>(tenant, "no end", row => row.EndTimestamp = null);
+        await EditAsync<TempBasalEntity>(tenant, "start", row => row.Timestamp = Noon.AddMinutes(5));
+        await EditAsync<TempBasalEntity>(tenant, "tick", row => row.EndTimestamp = row.EndTimestamp!.Value.AddMilliseconds(-1));
+        await EditAsync<TempBasalEntity>(tenant, "replaced", row => row.Rate = 0.3);
+        await EditAsync<TempBasalEntity>(tenant, "uploaded", row => row.Rate = 0.3);
+        As(AuthType.LegacyJwt, Guid.NewGuid());
+        await EditAsync<TempBasalEntity>(tenant, "app", row => row.Rate = 0.3);
+        As(null);
+        await EditAsync<TempBasalEntity>(tenant, "replaced", row => row.Rate = 0.85);
+
+        await MarkAsync();
+        await MarkAsync();
+
+        (await MarksAsync(tenant)).Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["rate"] = "Rate", ["length"] = "EndTimestamp", ["no end"] = "EndTimestamp", ["start"] = "Timestamp",
+            ["tick"] = "", ["app"] = "", ["replaced"] = "", ["untouched"] = "", ["uploaded"] = "",
+        });
+    }
+
+    [Fact]
+    public async Task The_amounts_of_the_other_records_are_marked()
+    {
+        var tenant = await SeedAsync();
+        const string source = DataSources.GlookoConnector;
+        await StoreAsync(tenant, BolusMapper.ToEntity(new Bolus { LegacyId = "r", DataSource = source, Timestamp = Noon, Insulin = 10 }));
+        await StoreAsync(tenant, CarbIntakeMapper.ToEntity(new CarbIntake { LegacyId = "r", DataSource = source, Timestamp = Noon, Carbs = 40 }));
+        await StoreAsync(tenant, BasalInjectionMapper.ToEntity(new BasalInjection { LegacyId = "r", DataSource = source, Timestamp = Noon, Units = 20 }));
+        await StoreAsync(tenant, BGCheckMapper.ToEntity(new BGCheck { LegacyId = "r", DataSource = source, Timestamp = Noon, Glucose = 120 }));
+        As(AuthType.SessionCookie, Guid.NewGuid());
+        await EditAsync<BolusEntity>(tenant, "r", row => (row.Insulin, row.Timestamp) = (4.25, Noon.AddMinutes(1)));
+        await EditAsync<CarbIntakeEntity>(tenant, "r", row => row.Carbs = 30.5);
+        await EditAsync<BasalInjectionEntity>(tenant, "r", row => row.Units = 24);
+        await EditAsync<BGCheckEntity>(tenant, "r", row => row.Glucose = 99);
+
+        await MarkAsync();
+
+        await using var context = Context(tenant);
+        (await context.Boluses.AsNoTracking().SingleAsync()).EditedFields.Should().Equal("Insulin", "Timestamp");
+        (await context.CarbIntakes.AsNoTracking().SingleAsync()).EditedFields.Should().Equal("Carbs");
+        (await context.BasalInjections.AsNoTracking().SingleAsync()).EditedFields.Should().Equal("Units");
+        (await context.BGChecks.AsNoTracking().SingleAsync()).EditedFields.Should().Equal("Glucose");
+    }
+}

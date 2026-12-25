@@ -107,19 +107,20 @@ public sealed class CorrectTempBasalsTests : IDisposable
         (await CorrectAsync(Basal(0.5, 30))).Should().Be(0);
     }
 
-    /// <summary>A length that moved with neither start nor end would be another length.</summary>
-    [Fact]
-    public async Task A_time_a_person_set_does_not_move_with_the_zone()
+    [Theory]
+    [InlineData(nameof(TempBasal.EndTimestamp), 5, 45)]
+    [InlineData("Timestamp", 0, 60)]
+    public async Task In_a_new_zone_a_basal_keeps_only_what_a_person_set(string field, int hour, int minutes)
     {
         await StoreAsync(Basal(0.3, 45));
-        (await _store.Context.TempBasals.SingleAsync()).EditedFields = [nameof(TempBasal.EndTimestamp)];
+        (await _store.Context.TempBasals.SingleAsync()).EditedFields = [field];
         await _store.Context.SaveChangesAsync();
         _store.Context.ChangeTracker.Clear();
 
         await _store.Publisher.RedateTempBasalsAsync([Basal(0.3, 60, startsAt: 5)], Source);
 
-        (await StoredAsync()).Should().Be((0.3, 45.0));
-        (await _store.Context.TempBasals.AsNoTracking().SingleAsync()).Timestamp.Should().Be(Noon);
+        (await StoredAsync()).Should().Be((0.3, (double)minutes));
+        (await _store.Context.TempBasals.AsNoTracking().SingleAsync()).Timestamp.Should().Be(Noon.AddHours(hour));
     }
 
     [Fact]
