@@ -59,9 +59,7 @@
 
   const rangeFrom = $derived(instants.from.getTime());
   // A range that ends today stops at now, so the lanes do not end in empty time.
-  const rangeTo = $derived(
-    Math.max(rangeFrom + 1, Math.min(instants.to.getTime() - 1, loadedAt))
-  );
+  const rangeTo = $derived(Math.max(rangeFrom + 1, Math.min(instants.to.getTime() - 1, loadedAt)));
   const rangeDays = $derived((rangeTo - rangeFrom) / DAY_MS);
 
   const view = useSearchParams(

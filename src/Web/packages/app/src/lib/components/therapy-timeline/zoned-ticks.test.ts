@@ -53,9 +53,9 @@ describe("zonedTicks", () => {
 
   it("marks the start of a day that has no 00:00", () => {
     // Beirut goes from 00:00 to 01:00 on 29 March 2026.
-    expect(read("2026-03-28T22:00:00Z", 4, "Asia/Beirut", 4)[0]).toEqual({
-      at: "2026-03-28T22:00",
-      midnight: true,
-    });
+    expect(read("2026-03-28T22:00:00Z", 23, "Asia/Beirut").slice(0, 2)).toEqual([
+      { at: "2026-03-28T22:00", midnight: true },
+      { at: "2026-03-29T00:00", midnight: false },
+    ]);
   });
 });

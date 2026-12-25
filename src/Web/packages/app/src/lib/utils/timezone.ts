@@ -49,8 +49,10 @@ function tzOffsetMs(timeZone: string, at: Date): number {
  */
 export function keepSameClock(a: string, b: string, at: Date = new Date()): boolean {
   if (a === b) return true;
-  return Array.from({ length: 12 }, (_, month) => new Date(Date.UTC(at.getUTCFullYear(), month, 1)))
-    .every((start) => tzOffsetMs(a, start) === tzOffsetMs(b, start));
+  return Array.from(
+    { length: 12 },
+    (_, month) => new Date(Date.UTC(at.getUTCFullYear(), month, 1))
+  ).every((start) => tzOffsetMs(a, start) === tzOffsetMs(b, start));
 }
 
 /** Local calendar date (`YYYY-MM-DD`) of an instant in `timeZone`. */

@@ -229,7 +229,9 @@
                   </Table.Cell>
                   <Table.Cell class="py-3">
                     <div class="text-lg font-semibold tabular-nums">
-                      {meal.carbIntakes?.[0]?.mills ? time(meal.carbIntakes[0].mills, { timeZone: zone }) : "—"}
+                      {meal.carbIntakes?.[0]?.mills
+                        ? time(meal.carbIntakes[0].mills, { timeZone: zone })
+                        : "—"}
                     </div>
                   </Table.Cell>
                   <Table.Cell class="py-3">

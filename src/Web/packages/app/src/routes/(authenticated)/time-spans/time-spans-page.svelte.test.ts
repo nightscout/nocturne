@@ -90,7 +90,10 @@ describe("time spans page", () => {
 
     const stage = screen.getByRole("group", { name: "Therapy timeline lanes" });
     const ticks = [...stage.element().querySelectorAll<HTMLElement>('[style*="--tick-left"]')].map(
-      (tick) => [tick.textContent.trim(), Math.round(parseFloat(tick.style.getPropertyValue("--tick-left")) * 10) / 10]
+      (tick) => [
+        tick.textContent.trim(),
+        Math.round(parseFloat(tick.style.getPropertyValue("--tick-left")) * 10) / 10,
+      ]
     );
     expect(ticks[0]).toEqual(["Mar 10", 0]);
     expect(ticks.map(([label]) => label)).toContain("6 AM");

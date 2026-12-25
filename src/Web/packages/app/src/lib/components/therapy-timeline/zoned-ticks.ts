@@ -1,4 +1,9 @@
-import { fromAbsolute, fromDate, toCalendarDateTime } from "@internationalized/date";
+import {
+  fromAbsolute,
+  fromDate,
+  toCalendarDate,
+  toCalendarDateTime,
+} from "@internationalized/date";
 import { scaleUtc } from "d3-scale";
 
 export interface AxisTick {
@@ -16,8 +21,13 @@ export function zonedTicks(
   timeZone: string,
   count: number
 ): AxisTick[] {
-  const reading = (mills: number) =>
-    toCalendarDateTime(fromAbsolute(mills, timeZone)).toDate("UTC");
+  const startsDay = (mills: number) =>
+    toCalendarDate(fromAbsolute(mills, timeZone)).toDate(timeZone).getTime() === mills;
+  // A day whose 00:00 a clock change leaves out still reads as starting there.
+  const reading = (mills: number) => {
+    const at = fromAbsolute(mills, timeZone);
+    return (startsDay(mills) ? toCalendarDate(at) : toCalendarDateTime(at)).toDate("UTC");
+  };
   const ticks = new Map<number, AxisTick>();
   for (const round of scaleUtc()
     .domain([reading(from), reading(to)])
@@ -25,10 +35,7 @@ export function zonedTicks(
     const mills = toCalendarDateTime(fromDate(round, "UTC")).toDate(timeZone).getTime();
     // Times that a clock change leaves out are read as the first one after it.
     if (mills < from || mills > to || ticks.has(mills)) continue;
-    ticks.set(mills, {
-      mills,
-      midnight: round.getUTCHours() === 0 && round.getUTCMinutes() === 0,
-    });
+    ticks.set(mills, { mills, midnight: startsDay(mills) });
   }
   return [...ticks.values()];
 }

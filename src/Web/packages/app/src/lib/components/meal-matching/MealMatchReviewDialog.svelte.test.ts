@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import type { ConnectorFoodEntry, SuggestedMealMatch } from "#lib/api/index.js";
 import { updatedBy } from "#lib/test-stubs/remote-resource.js";
@@ -83,9 +83,11 @@ describe("MealMatchReviewDialog", () => {
   });
 
   describe("on the patient's clock", () => {
+    beforeEach(() => {
+      remote.accepted = [];
+    });
     afterEach(() => {
       pageState.data = {};
-      remote.accepted = [];
     });
 
     const time = () => page.getByLabelText("When did you eat?");
