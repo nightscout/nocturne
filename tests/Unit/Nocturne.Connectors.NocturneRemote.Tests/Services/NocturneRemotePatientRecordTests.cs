@@ -176,6 +176,36 @@ public class NocturneRemotePatientRecordTests
     }
 
     [Fact]
+    public async Task AReadingOfADeviceCopiedBeforeIsStoredBeforeTheRemoteIsAskedForItsDevices()
+    {
+        await SyncAsync(SyncDataType.PatientDevices);
+        _remote.Paths.Clear();
+        _remote.GlucoseDevice = Pump;
+        _remote.Answers[NocturneRemoteConstants.PatientDevices] = (HttpStatusCode.InternalServerError, "");
+        _remote.OnRequest = path =>
+        {
+            if (path == NocturneRemoteConstants.PatientDevices)
+                Stored<SensorGlucose>().Should().ContainSingle("a slow list must not keep a reading back");
+        };
+
+        await SyncAsync(SyncDataType.Glucose, SyncDataType.Boluses);
+
+        _remote.Paths.Should().Contain(NocturneRemoteConstants.PatientDevices);
+        Stored<SensorGlucose>().Should().ContainSingle().Which.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
+    }
+
+    [Fact]
+    public async Task AReadingOfADeviceWithNoCopyHasTheDevicesCopiedFirst()
+    {
+        _remote.GlucoseDevice = Pump;
+
+        (await SyncAsync(SyncDataType.Glucose)).Success.Should().BeTrue();
+
+        Stored<SensorGlucose>().Should().ContainSingle().Which.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
+        _remote.Paths.Count(path => path == NocturneRemoteConstants.PatientDevices).Should().Be(1);
+    }
+
+    [Fact]
     public async Task ADoseOfAPumpWithNoCopyRefersToNoneAndOneOfAnInsulinNotListedKeepsTheIdOfItsCopy()
     {
         _remote.Bolus = (Gone, Gone);
@@ -377,12 +407,18 @@ public class NocturneRemotePatientRecordTests
 
         public (Guid Insulin, Guid Device) Bolus { get; set; } = (Insulin, Pump);
 
+        /// <summary>The device of the one reading the remote lists, or null for none.</summary>
+        public Guid? GlucoseDevice { get; set; }
+
+        public Action<string>? OnRequest { get; set; }
+
         public int Asked(string path) => Paths.IndexOf(path);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
             Paths.Add(path);
+            OnRequest?.Invoke(path);
             var (status, body) = Answers.TryGetValue(path, out var answer) ? answer : (HttpStatusCode.OK, path switch
             {
                 NocturneRemoteConstants.PatientInsulins =>
@@ -396,6 +432,11 @@ public class NocturneRemotePatientRecordTests
                     "endTimestamp":"2026-01-03T09:30:00Z","rate":1.2,"patientDeviceId":"{{Pump}}",
                     "insulinContext":{"patientInsulinId":"{{Insulin}}","insulinName":"Humalog","dia":4,"peak":75} }],
                     "pagination":{"limit":500,"offset":0,"total":1} }
+                    """,
+                NocturneRemoteConstants.SensorGlucose when GlucoseDevice is { } device && request.RequestUri.Query.Contains("offset=") =>
+                    $$"""
+                    {"data":[{"id":"0199aaaa-0000-7000-8000-0000000000fd","timestamp":"2026-01-03T09:00:00Z","mgdl":120,
+                    "patientDeviceId":"{{device}}"}],"pagination":{"limit":500,"offset":0,"total":1} }
                     """,
                 NocturneRemoteConstants.Boluses => JsonSerializer.Serialize(new
                 {

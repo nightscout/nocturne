@@ -260,7 +260,18 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         var crawledTypes = new List<CrawledType>();
 
         var access = new ReadAccess();
-        (_links, var held) = await CopyPatientRecordAsync(activeTypes, access, config, result, cancellationToken);
+        IReadOnlySet<SyncDataType> held = new HashSet<SyncDataType>();
+        var recordCopied = false;
+        _links = await KnownLinksAsync(activeTypes, cancellationToken);
+
+        async Task CopyRecordOnceAsync()
+        {
+            if (recordCopied)
+                return;
+
+            (_links, held) = await CopyPatientRecordAsync(activeTypes, access, config, result, cancellationToken);
+            recordCopied = true;
+        }
 
         // Glucose resolves its bound through GlucoseFromAsync, and every other type through
         // ResumeFrom from the request and its own resume point, because each is fetched from its
@@ -286,11 +297,17 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             var crawled = await CrawlAsync(type, from, request.To,
                 (pageFrom, pageTo) => FetchPagesAsync<T>(endpoint, pageFrom, pageTo, config, cancellationToken),
                 r => r.Timestamp,
-                async page => await PublishByRouteAsync(
-                    ImportHelper.PrepareForImport(await WithoutReplacementsAsync(
-                        endpoint, page, page.Select(record => record.Id.ToString()).ToHashSet(StringComparer.Ordinal), config,
-                        cancellationToken), _links),
-                    config, cancellationToken),
+                async page =>
+                {
+                    if (page.Any(NamesADeviceWithNoCopy))
+                        await CopyRecordOnceAsync();
+
+                    return await PublishByRouteAsync(
+                        ImportHelper.PrepareForImport(await WithoutReplacementsAsync(
+                            endpoint, page, page.Select(record => record.Id.ToString()).ToHashSet(StringComparer.Ordinal), config,
+                            cancellationToken), _links),
+                        config, cancellationToken);
+                },
                 config, result, cancellationToken);
             Crawled(type, from, crawled);
         }
@@ -307,11 +324,15 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         var leavesActivityOut = LeavesActivityOut(activeTypes, config);
 
         // After activity, or a run that ends between them would move the activity point past what it did not read.
-        foreach (var type in activeTypes
-            .Where(type => !PatientRecordTypes.Contains(type) && !held.Contains(type))
-            .OrderBy(MovesActivityPoint.Contains))
+        foreach (var type in activeTypes.Except(PatientRecordTypes).OrderBy(MovesActivityPoint.Contains))
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            // A new reading does not wait for the insulins and devices of the remote.
+            if (type != SyncDataType.Glucose)
+                await CopyRecordOnceAsync();
+            if (held.Contains(type))
+                continue;
 
             try
             {
@@ -350,6 +371,8 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                 RecordTypeSyncError(result, type.ToString(), ex);
             }
         }
+
+        await CopyRecordOnceAsync();
 
         try
         {

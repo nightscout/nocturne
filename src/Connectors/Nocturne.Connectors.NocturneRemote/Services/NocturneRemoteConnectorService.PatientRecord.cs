@@ -16,7 +16,10 @@ public partial class NocturneRemoteConnectorService
     internal const string CopiedDevicesKey = "copiedPatientDevices";
     internal const string UnfinishedDevicesKey = "unfinishedPatientDevices";
 
-    /// <summary>The types <see cref="CopyPatientRecordAsync"/> copies, before every other.</summary>
+    /// <summary>
+    ///     The types <see cref="CopyPatientRecordAsync"/> copies, before every other but glucose, and before glucose
+    ///     too when a reading names a device with no copy (<see cref="NamesADeviceWithNoCopy"/>).
+    /// </summary>
     private static readonly IReadOnlySet<SyncDataType> PatientRecordTypes = new HashSet<SyncDataType>
     {
         SyncDataType.PatientInsulins, SyncDataType.PatientDevices,
@@ -40,6 +43,30 @@ public partial class NocturneRemoteConnectorService
         SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.BasalInjections, SyncDataType.TempBasals,
         SyncDataType.DeviceEvents,
     };
+
+    /// <summary>
+    ///     The device copies of earlier syncs, which a reading refers to before this one has asked the remote for its
+    ///     devices. None when they cannot be read, which has the first reading that names a device ask for them.
+    /// </summary>
+    private async Task<PatientLinks> KnownLinksAsync(IReadOnlySet<SyncDataType> activeTypes, CancellationToken ct)
+    {
+        if (!activeTypes.Contains(SyncDataType.Glucose) || Publisher is not { IsAvailable: true } publisher)
+            return PatientLinks.None;
+
+        var copied = await ReadStateBestEffortAsync(
+            "read which devices were copied", [],
+            async () => await VendorStateAsync<List<Guid>>(CopiedDevicesKey, ct) ?? [], ct);
+        return copied.Count > 0 && await publisher.Device.MirrorPatientDevicesAsync([], copied, [], ConnectorSource, ct) is { } devices
+            ? PatientLinks.None with { Devices = devices }
+            : PatientLinks.None;
+    }
+
+    /// <summary>
+    ///     Whether the record names a device of the remote that has no copy yet. Stored without it, the reading could be
+    ///     given to the device it replaced.
+    /// </summary>
+    private bool NamesADeviceWithNoCopy(IV4Record record) =>
+        record is IPatientDeviceLinked { PatientDeviceId: { } device } && _links.Devices.HeldCopyOf(device) is null;
 
     /// <summary>
     ///     Copies the remote's patient insulins and devices, where a type of the run asks for them or refers to them,
