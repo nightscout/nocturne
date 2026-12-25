@@ -158,7 +158,7 @@ const manual: EntryRecord = {
 };
 const carbs: EntryRecord = {
   kind: "carbs",
-  data: { id: "c1", mills: mills - 120_000, carbs: 45, dataSource: "glooko" },
+  data: { id: "c1", mills: mills - 120_000, carbs: 12.5, dataSource: "glooko" },
 };
 const bgCheck: EntryRecord = {
   kind: "bgCheck",
@@ -182,7 +182,7 @@ describe("TreatmentsDataTable entries", () => {
       row(index).getByRole("cell", { name: text, exact: true });
     await expect.element(value(0, /^2\.50?U$/)).toBeVisible();
     await expect.element(value(1, /^4(\.0+)?U$/)).toBeVisible();
-    await expect.element(value(2, "45g")).toBeVisible();
+    await expect.element(value(2, "12.5g")).toBeVisible();
     await expect.element(value(3, "5.5 mmol/L")).toBeVisible();
   });
 
@@ -213,6 +213,6 @@ describe("TreatmentsDataTable entries", () => {
 
     await expect.element(row(2)).not.toBeInTheDocument();
     await expect.element(row(0)).toMatchTextContent(/2\.50?U/);
-    await expect.element(row(1)).toMatchTextContent("45g");
+    await expect.element(row(1)).toMatchTextContent("12.5g");
   });
 });
