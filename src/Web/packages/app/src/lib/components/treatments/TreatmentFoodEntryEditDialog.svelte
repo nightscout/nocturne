@@ -56,17 +56,13 @@
 
   // Edit form state
   let editPortions = $state<number | null>(1);
+  /** Null while the carbs of the entry are unknown and nobody has given any, or the field is empty. */
   let editCarbs = $state<number | null>(0);
   let editOffset = $state<number | null>(0);
   let editNote = $state("");
 
-  // Track which field was last edited to determine calculation direction
-  let lastEditedField = $state<"portions" | "carbs">("portions");
-  /**
-   * Whether the amount was changed. The API calculates one it is sent again, from the food as it is
-   * now.
-   */
-  let amountChanged = $state(false);
+  /** The field that gives the amount of the food, or null while the amount is as stored. */
+  let lastEditedField = $state<"portions" | "carbs" | null>(null);
 
   // Edit food dialog state
   let showEditFoodDialog = $state(false);
@@ -80,11 +76,10 @@
   $effect(() => {
     if (entry && open) {
       editPortions = entry.portions ?? 1;
-      editCarbs = entry.carbs ?? 0;
+      editCarbs = entry.carbsUnknown ? null : (entry.carbs ?? 0);
       editOffset = entry.timeOffsetMinutes ?? 0;
       editNote = entry.note ?? "";
-      amountChanged = false;
-      lastEditedField = "portions";
+      lastEditedField = null;
     }
   });
 
@@ -100,44 +95,61 @@
     Math.max(0, Math.round((remainingCarbs - (entry?.carbs ?? 0)) * 10) / 10)
   );
 
+  /** The server keeps the food, portions and carbs of the entry when it is sent none of them. */
+  const keepsAmount = $derived(lastEditedField === null);
+
   // Derived input mode value
   const inputMode = $derived(
-    isOtherEntry
-      ? CarbIntakeFoodInputMode.Carbs
-      : lastEditedField === "portions"
-        ? CarbIntakeFoodInputMode.Portions
-        : CarbIntakeFoodInputMode.Carbs
+    keepsAmount
+      ? undefined
+      : isOtherEntry
+        ? CarbIntakeFoodInputMode.Carbs
+        : lastEditedField === "portions"
+          ? CarbIntakeFoodInputMode.Portions
+          : CarbIntakeFoodInputMode.Carbs
   );
 
   // Derived: which value to submit for portions/carbs based on input mode and entry type
   const submitPortions = $derived(
-    !isOtherEntry && lastEditedField === "portions" ? editPortions : undefined
+    !keepsAmount && !isOtherEntry && lastEditedField === "portions"
+      ? (editPortions ?? undefined)
+      : undefined
   );
-  const submitCarbs = $derived(isOtherEntry || lastEditedField === "carbs" ? editCarbs : undefined);
+  const submitCarbs = $derived(
+    !keepsAmount && (isOtherEntry || lastEditedField === "carbs")
+      ? (editCarbs ?? undefined)
+      : undefined
+  );
 
   let fieldState = $state<NumberFields>();
   const heldReasons = $derived(
     holdReasons(
       fieldState,
-      missingFoodAmount(inputMode === CarbIntakeFoodInputMode.Portions ? editPortions : editCarbs)
+      keepsAmount
+        ? undefined
+        : missingFoodAmount(
+            inputMode === CarbIntakeFoodInputMode.Portions ? editPortions : editCarbs
+          )
     )
   );
 
+  /** Whether an entry with these carbs keeps its unknown ones, so that empty fields hold no save. */
+  const staysUnknown = (carbs: number | null) => carbs === null && entry?.carbsUnknown === true;
+
   // Handle portions input change - recalculate carbs
   function handlePortionsChange(value: number | null) {
-    amountChanged = true;
     editPortions = value;
-    lastEditedField = "portions";
     if (carbsPerPortion > 0) {
       editCarbs = value === null ? null : Math.round(value * carbsPerPortion * 10) / 10;
     }
+    lastEditedField = staysUnknown(editCarbs) ? null : "portions";
   }
 
   // Handle carbs input change - recalculate portions
   function handleCarbsChange(value: number | null) {
-    amountChanged = true;
     editCarbs = value;
-    lastEditedField = "carbs";
+    lastEditedField = staysUnknown(value) ? null : "carbs";
+    if (staysUnknown(value)) return;
     if (carbsPerPortion > 0) {
       editPortions = value === null ? null : Math.round((value / carbsPerPortion) * 100) / 100;
     }
@@ -180,11 +192,12 @@
     // Update the local carbsPerPortion calculation based on new food data
     if (
       updatedFood.carbs !== undefined &&
-      (amountChanged || updatedFood.carbs !== carbsPerPortion)
+      !staysUnknown(editCarbs) &&
+      (!keepsAmount || updatedFood.carbs !== carbsPerPortion)
     ) {
+      lastEditedField = "portions";
       // Recalculate carbs based on current portions
       const newCarbsPerPortion = updatedFood.carbs;
-      amountChanged = true;
       editCarbs =
         editPortions === null ? null : Math.round(editPortions * newCarbsPerPortion * 10) / 10;
     }
@@ -197,7 +210,7 @@
     editCarbs = 0;
     editOffset = 0;
     editNote = "";
-    lastEditedField = "portions";
+    lastEditedField = null;
     open = false;
     onOpenChange(false);
   }
@@ -212,14 +225,12 @@
         id: carbIntakeId,
         foodEntryId,
         request: {
+          foodId: keepsAmount ? null : (entry?.foodId ?? null),
+          portions: submitPortions,
+          carbs: submitCarbs,
           timeOffsetMinutes: editOffset ?? 0,
           note: editNote.trim() || null,
-          ...(amountChanged && {
-            foodId: entry?.foodId ?? null,
-            portions: submitPortions ?? undefined,
-            carbs: submitCarbs ?? undefined,
-            inputMode,
-          }),
+          inputMode,
         },
       });
 
@@ -263,7 +274,7 @@
 
         <div class="flex items-center justify-between rounded-md border p-3 text-sm">
           <div>
-            <div class="font-medium">{entry.foodName ?? "Other"}</div>
+            <div class="font-medium">{entry.foodName ?? entry.note ?? "Other"}</div>
             {#if entry.foodId && carbsPerPortion > 0}
               <div class="text-xs text-muted-foreground">{carbsPerPortion}g carbs per portion</div>
             {/if}
@@ -310,6 +321,11 @@
                 handleCarbsChange(typedNumber(e.currentTarget))
               }
             />
+            {#if entry.carbsUnknown}
+              <p class="text-xs text-muted-foreground">
+                The carbs of this food are unknown. Leave the field empty to keep them unknown.
+              </p>
+            {/if}
           </div>
         </div>
 
