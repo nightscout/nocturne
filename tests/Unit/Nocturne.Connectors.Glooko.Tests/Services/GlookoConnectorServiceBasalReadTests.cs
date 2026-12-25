@@ -322,10 +322,20 @@ public class GlookoConnectorServiceBasalReadTests
     {
         var suspensions = 0;
         var glooko = Glooko((Temporary, [request => Page(Temporary, Span(Day.AddHours(-10)))(request),
-            _ => FakeHttpHandler.Status(HttpStatusCode.InternalServerError)]));
-        glooko.On(GlookoConstants.SuspendBasalsPath, _ => suspensions++ == 0
-            ? FakeHttpHandler.Status(HttpStatusCode.Forbidden)
-            : FakeHttpHandler.Json("""{"suspendBasals":[],"lastPage":true}"""));
+            _ => FakeHttpHandler.Status(HttpStatusCode.InternalServerError)]),
+            (GlookoConstants.SuspendBasalsPath,
+            [
+                _ =>
+                {
+                    suspensions++;
+                    return FakeHttpHandler.Status(HttpStatusCode.Forbidden);
+                },
+                _ =>
+                {
+                    suspensions++;
+                    return FakeHttpHandler.Json("""{"suspendBasals":[],"lastPage":true}""");
+                },
+            ]));
 
         await SyncAsync(glooko, ssv2: true);
 

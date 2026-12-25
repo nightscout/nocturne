@@ -16,9 +16,8 @@ internal sealed record GlookoV2Span<T>(T Record, DateTime Raw, DateTime Start, D
 ///     The raw starts of the records Glooko deleted that no live record of the batch starts at. One of an hour that came
 ///     twice is left out: its id can be that of the basal of the other hour.
 /// </param>
-/// <param name="Replaced">As <paramref name="Deleted"/>, but those a live record of the batch does start at.</param>
 /// <param name="Skipped">How many live records could not be read.</param>
-internal sealed record GlookoV2SpanFeed<T>(IReadOnlyList<GlookoV2Span<T>> Spans, IReadOnlyList<DateTime> Deleted, IReadOnlyList<DateTime> Replaced, int Skipped);
+internal sealed record GlookoV2SpanFeed<T>(IReadOnlyList<GlookoV2Span<T>> Spans, IReadOnlyList<DateTime> Deleted, int Skipped);
 
 /// <summary>
 ///     Reads the times of a V2 basal feed. Glooko sends the pump's wall clock with no zone, so when the clocks go back
@@ -51,7 +50,7 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
         where T : class, IGlookoV2Span
     {
         if (records is null)
-            return new GlookoV2SpanFeed<T>([], [], [], 0);
+            return new GlookoV2SpanFeed<T>([], [], 0);
 
         var timed = new List<(T Record, DateTime Raw)>();
         var deleted = new HashSet<DateTime>();
@@ -78,8 +77,7 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
                 connectorSource, recordType, record.Timestamp);
         }
 
-        var replaced = deleted.Intersect(timed.Select(span => span.Raw)).ToList();
-        return new GlookoV2SpanFeed<T>(Place(timed), [.. deleted.Except(replaced)], replaced, skipped);
+        return new GlookoV2SpanFeed<T>(Place(timed), [.. deleted.Except(timed.Select(span => span.Raw))], skipped);
     }
 
     private List<GlookoV2Span<T>> Place<T>(List<(T Record, DateTime Raw)> timed) where T : class, IGlookoV2Span

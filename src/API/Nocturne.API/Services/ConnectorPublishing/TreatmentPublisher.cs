@@ -483,6 +483,75 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         return newest;
     }
 
+    /// <inheritdoc />
+    public async Task<int> CorrectTempBasalsAsync(
+        IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        var sent = records.Where(record => record.LegacyId is not null)
+            .ToLookup(record => record.LegacyId!, StringComparer.Ordinal);
+        var stored = await StoredRedate.ReadAsync(
+            _repositories.TempBasals, sent.Select(same => same.Key), source, cancellationToken);
+        List<TempBasal> corrected = [];
+        List<TempBasal> newRates = [];
+        foreach (var (legacyId, row) in stored)
+        {
+            if (ChangeOf(row, [.. sent[legacyId]]) is not { } record)
+                continue;
+
+            if (record.Rate is { } rate && rate != row.Rate)
+            {
+                (row.Rate, row.Origin, row.OriginEvidence) = (rate, record.Origin, record.OriginEvidence);
+                newRates.Add(row);
+            }
+
+            if (LengthOf(record) is { } length)
+                row.EndTimestamp = row.StartTimestamp + length;
+            corrected.Add(row);
+        }
+
+        if (corrected.Count == 0)
+            return 0;
+
+        List<TempBasal> written = [];
+        using (PushSystemAudit())
+        {
+            await ReportedTempBasals.SettleAsync(_basalRateResolver, newRates, cancellationToken);
+            foreach (var rows in corrected.Chunk(StoredRedate.WriteChunk))
+            {
+                // An upsert would insert a row deleted since it was read.
+                var live = await StoredRedate.ReadAsync(
+                    _repositories.TempBasals, rows.Select(row => row.LegacyId!), source, cancellationToken);
+                written.AddRange((await _repositories.TempBasals.BulkUpsertAsync(
+                    rows.Where(row => live.ContainsKey(row.LegacyId!)), origin, cancellationToken)).Updated);
+            }
+        }
+
+        Logger.LogInformation(
+            "Gave {Count} stored temp basals of {Source} the rate or length the source now sends", written.Count, source);
+        await _treatmentService.SendChangedByConnectorAsync(written, []);
+        return written.Count;
+    }
+
+    /// <summary>
+    /// The one of <paramref name="records"/> that <paramref name="row"/> follows, or null when it stays as it is, by the
+    /// rule of <see cref="ITreatmentPublisher.CorrectTempBasalsAsync"/>.
+    /// </summary>
+    private static TempBasal? ChangeOf(TempBasal row, List<TempBasal> records)
+    {
+        var withLength = records.Where(record => LengthOf(record) is not null).ToList();
+        if (withLength.Count > 0)
+            records = withLength;
+        else if (LengthOf(row) is not null)
+            return null;
+
+        return records.Exists(record => (record.Rate is null || record.Rate == row.Rate)
+                && (LengthOf(record) is null || LengthOf(record) == LengthOf(row)))
+            ? null
+            : records[0];
+    }
+
+    private static TimeSpan? LengthOf(TempBasal span) => span.EndTimestamp - span.StartTimestamp;
+
     public Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default,
         DateTime? keepLengthAt = null)

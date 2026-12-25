@@ -840,11 +840,6 @@ public class GlookoConnectorService
             await PublishFeedsAsync(context, result, activeTypes, stateSpans, span => span.StartTimestamp, cancellationToken,
                 GlookoConstants.SuspendBasalsPath));
 
-        // The publish leaves a row alone whose id is stored, so the row of a deleted basal goes first. A windowed read
-        // holds the same deletion each time and would replace the row at every sync.
-        if (context.ReadsFromCursors)
-            landed &= await RemoveDeletedAsync(
-                activeTypes, SyncDataType.TempBasals, tempBasals.ReplacedIds, DeleteTempBasalsAsync, held: context.InsulinHeld);
         landed &= Landed(activeTypes, SyncDataType.TempBasals, tempBasals.Spans,
             await PublishTempBasalsAsync(context, result, activeTypes, tempBasals, basalRead, cancellationToken));
 
@@ -852,12 +847,11 @@ public class GlookoConnectorService
             activeTypes, SyncDataType.StateSpans, context.StateSpanMapper.DeletedV2StateSpans(batchData),
             (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(ConnectorSource, ids, cancellationToken));
         landed &= await RemoveDeletedAsync(
-            activeTypes, SyncDataType.TempBasals, tempBasals.DeletedIds, DeleteTempBasalsAsync, held: context.InsulinHeld);
+            activeTypes, SyncDataType.TempBasals, tempBasals.DeletedIds,
+            (publisher, ids) => publisher.Treatments.DeleteTempBasalsAsync(ConnectorSource, ids, cancellationToken),
+            held: context.InsulinHeld);
 
         return landed;
-
-        Task<int> DeleteTempBasalsAsync(IConnectorPublisher publisher, IReadOnlySet<string> ids) =>
-            publisher.Treatments.DeleteTempBasalsAsync(ConnectorSource, ids, cancellationToken);
     }
 
     /// <summary>
@@ -1167,18 +1161,46 @@ public class GlookoConnectorService
                 ? null
                 : async (publisher, spans, source, origin, token) =>
                 {
+                    var corrected = await CorrectAsync(spans.Where(span => IsCertain(context, span, basalRead)));
                     var asked = spans.ToLookup(span => basalRead.Window is not { } window
                         || GlookoTempBasalId.PositionOf(span.LegacyId!) is { At: var at }
                         && at >= window.From.Ticks && at <= window.To.Ticks);
                     var deletes = !KeepsEveryStoredSpan(context, tempBasals, basalRead, asked[true].Any());
                     var landed = await PublishAsync(asked[true], deletes);
-                    return await PublishAsync(asked[false], reconcile: false) && landed;
+                    return await PublishAsync(asked[false], reconcile: false) && landed && corrected;
 
                     async Task<bool> PublishAsync(IEnumerable<TempBasal> part, bool reconcile) =>
                         !part.Any() || await publisher.Treatments.PublishTempBasalsAsync(
                             part, source, origin, token, kept: tempBasals.LeftOutIds, reconcile: reconcile,
                             positionOf: GlookoTempBasalId.PositionOf);
+
+                    async Task<bool> CorrectAsync(IEnumerable<TempBasal> certain)
+                    {
+                        try
+                        {
+                            await publisher.Treatments.CorrectTempBasalsAsync(certain, source, origin, token);
+                            return true;
+                        }
+                        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, token))
+                        {
+                            _logger.LogError(
+                                ex, "[{ConnectorSource}] Could not give stored temp basals what Glooko now sends", ConnectorSource);
+                            return false;
+                        }
+                    }
                 }));
+
+    /// <summary>
+    ///     Whether the rate and the length of <paramref name="span"/> can go onto the row stored under its id. Nothing
+    ///     shows whether Glooko cuts a basal off at the end of what was asked for, so one that reaches it can be longer.
+    ///     A span of an hour that came twice can have the id of the one an hour before it when its feed was not read in
+    ///     full (<see cref="GlookoV2Spans"/>).
+    /// </summary>
+    private static bool IsCertain(GlookoSyncContext context, TempBasal span, GlookoBasalRead basalRead) =>
+        GlookoTempBasalId.PositionOf(span.LegacyId!) is { At: var at }
+        && (basalRead.Window is not { } window
+            || at + ((span.EndTimestamp - span.StartTimestamp)?.Ticks ?? 0) < window.To.Ticks)
+        && (basalRead.ShortFeeds.Count == 0 || context.TimeMapper.SecondShowing(new DateTime(at)) is null);
 
     /// <summary>
     ///     Whether the batch may hold less than Glooko has in its window, so that a stored span absent from it may

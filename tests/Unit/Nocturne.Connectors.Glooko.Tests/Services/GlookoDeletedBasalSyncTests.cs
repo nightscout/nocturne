@@ -217,8 +217,8 @@ public class GlookoDeletedBasalSyncTests
 
         (await account.SyncAsync(SyncDataType.TempBasals)).Success.Should().BeTrue();
 
-        account.Removed.Should().Equal(BasalIds[0]);
-        account.Of<TempBasal>().Select(span => (span.LegacyId, span.Rate)).Should().Equal((BasalIds[0], 3));
+        account.Removed.Should().BeEmpty();
+        account.Corrected.Select(span => (span.LegacyId, span.Rate)).Last().Should().Be((BasalIds[0], 3));
     }
 
     [Fact]

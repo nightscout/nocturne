@@ -132,6 +132,27 @@ public interface ITreatmentPublisher
         DateTime? resumedAt = null);
 
     /// <summary>
+    /// Gives each live temp basal of <paramref name="source"/> the rate and the length that the record of its legacy id
+    /// now has, where they differ: for a source whose ids hold neither, since a publish skips a stored id. The row keeps
+    /// its start and its uuid, and its origin is settled again for a new rate.
+    /// </summary>
+    /// <remarks>
+    /// An unknown rate or length replaces no known one. Of several records with one id, the ones with a length count,
+    /// and a row that one of them agrees with stays as it is, so their order changes nothing. A change that a person
+    /// made to the row is not kept, since a temp basal does not remember one (<see cref="IPersonEditable"/>).
+    /// </remarks>
+    /// <param name="records">The spans, as the source now reads them.</param>
+    /// <param name="source">The source whose rows are corrected.</param>
+    /// <param name="origin">How the write is announced.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How many rows were corrected. A failure of the store is thrown.</returns>
+    Task<int> CorrectTempBasalsAsync(
+        IEnumerable<TempBasal> records,
+        string source,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Moves each live temp basal of <paramref name="source"/> that a record names by legacy id to the
     /// record's start, end and offset, where they differ. It only updates rows: for a source whose stored
     /// times it now reads otherwise, which a publish never overwrites.

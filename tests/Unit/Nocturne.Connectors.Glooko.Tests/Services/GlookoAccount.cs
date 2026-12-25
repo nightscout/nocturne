@@ -138,6 +138,9 @@ internal sealed class GlookoAccount
     public List<(object Record, WriteOrigin? Origin)> Published { get; } = [];
     public List<object> Moved { get; } = [];
 
+    /// <summary>The basals whose rate and length a sync gave to their stored rows, where they differ.</summary>
+    public List<TempBasal> Corrected { get; } = [];
+
     /// <summary>The ids of the rows a sync removed by id.</summary>
     public List<string> Removed { get; } = [];
 
@@ -268,6 +271,9 @@ internal sealed class GlookoAccount
                 Keep(records!);
                 return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
             }
+
+            if (method.Name == nameof(ITreatmentPublisher.CorrectTempBasalsAsync))
+                _account.Corrected.AddRange(records!.Cast<TempBasal>());
 
             if (returned == typeof(Task<int>) && args?.OfType<IReadOnlySet<string>>().FirstOrDefault() is { } ids)
                 _account.Removed.AddRange(ids);
