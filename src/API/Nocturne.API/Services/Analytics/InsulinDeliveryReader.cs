@@ -53,7 +53,8 @@ public sealed record TreatmentRangeReads(
 
 /// <summary>
 /// <see cref="IStatisticsService.CalculateInsulinDeliveryStatistics"/> and its inputs, with the
-/// manual boluses behind <see cref="InsulinDeliveryStatistics.ManualBolus"/>.
+/// manual boluses behind <see cref="InsulinDeliveryStatistics.ManualBolus"/> as they are stored: a person can open
+/// one of them and save it, so none is cut to what it has given (<see cref="InsulinDeliveryReader.GivenSoFar"/>).
 /// </summary>
 public sealed record InsulinDeliveryRead(InsulinDeliveryStatistics Statistics, List<Bolus> ManualBoluses);
 
@@ -262,6 +263,16 @@ public sealed class InsulinDeliveryReader(
             : BasalScheduleAccess.From(async ct =>
                 await ReadBasalScheduleAsync(StatisticsService.TempBasalReadStart(startUtc), endUtc, ct));
 
+    /// <summary>
+    /// <paramref name="boluses"/> with what each has given by now (<see cref="BolusDelivery.GivenBy"/>), which is what
+    /// a total counts of an extended bolus that still runs, as it does of a temp basal.
+    /// </summary>
+    public List<Bolus> GivenSoFar(IEnumerable<Bolus> boluses)
+    {
+        var now = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        return [.. boluses.Select(b => BolusDelivery.GivenBy(b, now))];
+    }
+
     private long UntilMills(DateTime endUtc) => StatisticsService.UntilMills(endUtc, timeProvider.GetUtcNow());
 
     /// <summary>Reads the profile's basal schedule over the window, as <see cref="IBasalSegmentService"/> gives it.</summary>
@@ -322,7 +333,7 @@ public sealed class InsulinDeliveryReader(
         await FillMissingScheduledRatesAsync(records.Insulin.TempBasals, schedule, ct);
         var basal = await DeliverAsync(records.Insulin.Basal, startDt, endDt, schedule, ct);
 
-        return new InsulinDeliveryRead(Calculate(records, basal, startDate, endDate), records.Insulin.ManualBoluses);
+        return new InsulinDeliveryRead(Calculate(records, basal, startDate, endDate), [.. await treatments.ManualBoluses]);
     }
 
     /// <summary>
@@ -376,8 +387,8 @@ public sealed class InsulinDeliveryReader(
 
         var (basal, algorithmBoluses, copies) = await basalTask;
         return new InsulinRecords(
-            copies.Split(await manualTask),
-            [.. algorithmBoluses.Where(b => b.Timestamp >= from)],
+            GivenSoFar(copies.Split(await manualTask)),
+            GivenSoFar(algorithmBoluses.Where(b => b.Timestamp >= from)),
             basal);
     }
 
