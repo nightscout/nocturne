@@ -1,3 +1,4 @@
+import { canonicalDirection } from "@nocturne/ui/glucose";
 import type { Entry, StorageEvent } from "#lib/websocket/types.js";
 import { deepEqual } from "#lib/forms/deep-equal.js";
 import { isRecordDocument } from "#lib/websocket/payloads.js";
@@ -455,7 +456,7 @@ function drawnAlike(a: Entry, b: Entry): boolean {
   return (
     a.mills === b.mills &&
     (a.sgv ?? a.mgdl) === (b.sgv ?? b.mgdl) &&
-    (a.direction ?? null) === (b.direction ?? null) &&
+    canonicalDirection(a.direction) === canonicalDirection(b.direction) &&
     (a.outsideSensorRange ?? null) === (b.outsideSensorRange ?? null)
   );
 }

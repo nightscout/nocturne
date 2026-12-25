@@ -418,6 +418,11 @@ export class RealtimeStore {
     const nth = ++this.notificationReads;
     const since: NotificationChange[] = [];
     this.notificationChanges.add(since);
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this read; nothing renders from it
+    const known = new Set([
+      ...this.inAppNotifications.map((n) => n.id),
+      ...Object.keys(this.pendingRemovals),
+    ]);
     const served = await answerOf<InAppNotificationDto[] | "refused">(
       "notifications",
       notificationsClient().getNotifications(),
@@ -434,7 +439,7 @@ export class RealtimeStore {
       this.notificationsAnswered = nth;
       this.notificationsOwed = false;
       // A reader who may not have any holds none; a session that ends later keeps what it shows.
-      if (served !== "refused") this.holdServedNotifications(served, since);
+      if (served !== "refused") this.holdServedNotifications(served, since, known);
       this.markLoaded("notifications");
     };
   }
@@ -1423,10 +1428,11 @@ export class RealtimeStore {
    * connections of different credentials; the list serves this one's, so it is read at once.
    */
   private handleNotificationCreated(notification: InAppNotificationDto): void {
+    if (notification.id && notification.id in this.pendingRemovals) return;
     this.archivedIds = this.archivedIds.filter((id) => id !== notification.id);
-    if (!this.addNotification(notification)) return;
+    // A read can list it before its push comes, and only the push raises it.
     raiseAlertNotification(notification, this.grantedScopes());
-    void this.refreshNotifications();
+    if (this.addNotification(notification)) void this.refreshNotifications();
   }
 
   /**
@@ -1438,10 +1444,15 @@ export class RealtimeStore {
     (await this.readNotifications())();
   });
 
-  /** Holds the list the server serves, with `since` and what the server may not have done yet. */
+  /**
+   * Holds the list the server serves, with `since` and what the server may not have done yet.
+   * `known` names what was held when it was asked: only of those does an absence say that it was
+   * archived.
+   */
   private holdServedNotifications(
     served: InAppNotificationDto[],
-    since: readonly NotificationChange[]
+    since: readonly NotificationChange[],
+    known: ReadonlySet<string | undefined>
   ): void {
     const before = this.inAppNotifications;
     let list = served;
@@ -1450,7 +1461,7 @@ export class RealtimeStore {
     for (const id of Object.keys(this.pendingRemovals)) {
       const pending = served.find((n) => n.id === id);
       if (pending) this.pendingRemovals[id] = pending;
-      else delete this.pendingRemovals[id];
+      else if (known.has(id)) delete this.pendingRemovals[id];
       list = without(id)(list);
     }
     this.inAppNotifications = list;

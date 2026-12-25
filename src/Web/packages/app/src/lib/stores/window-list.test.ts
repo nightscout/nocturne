@@ -1058,6 +1058,21 @@ describe("GlucoseList", () => {
     });
 
     it.each([
+      ["NONE", "None"],
+      ["NOT COMPUTABLE", "NotComputable"],
+      ["RATE OUT OF RANGE", "RateOutOfRange"],
+      ["Flat", "Flat"],
+    ])("not for a live %s that a read spells %s", async (live, read) => {
+      const { list } = await holding();
+      list.replace({ ...reading("b", NOW), direction: live });
+      const before = list.rows;
+
+      list.replace({ ...reading("b", NOW), direction: read });
+
+      expect(list.revises(before)).toBe(false);
+    });
+
+    it.each([
       ["value", { sgv: 60 }],
       ["time", { mills: NOW - 6 * MINUTE }],
       ["direction", { direction: "SingleDown" }],

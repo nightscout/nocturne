@@ -18,7 +18,7 @@ declare global {
  * between the reads' `to` and the socket connecting.
  */
 const MAX_AGE_MS = 15_000;
-/** The span the store's starting reads cover, ending now. */
+/** How far back from now the store's starting reads go. */
 export const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * How far after now a read ends: the API's `DeviceClockSkew`. A live event brings a record that is

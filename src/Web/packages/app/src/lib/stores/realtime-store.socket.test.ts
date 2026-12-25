@@ -124,6 +124,7 @@ vi.mock("#lib/stores/alarm-state.svelte.js", async (importOriginal) => ({
 
 import { toast } from "svelte-sonner";
 import { RealtimeStore } from "./realtime-store.svelte";
+import { raiseAlertNotification } from "./alert-notifications.svelte";
 import { readServerClock } from "./server-clock.svelte";
 
 const NOW = Date.parse("2026-10-20T12:00:00Z");
@@ -840,6 +841,50 @@ describe("the notifications after a gap", () => {
       ["new", "new", false],
       ["old", "old", true],
     ]);
+  });
+
+  it("raise an alert on this device when its push comes after a read that listed it", async () => {
+    const store = await openPage();
+    served.notifications = [notice("urgent"), notice("low")];
+
+    socket.receive("notificationCreated", notice("low"));
+    await settle();
+    expect(listed(store)).toHaveLength(2);
+    socket.receive("notificationCreated", notice("urgent"));
+
+    expect(vi.mocked(raiseAlertNotification).mock.calls.map(([n]) => n.id)).toEqual([
+      "low",
+      "urgent",
+    ]);
+  });
+
+  it("neither list nor raise one whose push comes while it is being removed here", async () => {
+    served.notifications = [notice("a")];
+    const store = await openPage();
+    store.removeNotification("a");
+
+    socket.receive("notificationCreated", notice("a"));
+
+    expect(listed(store)).toEqual([]);
+    expect(raiseAlertNotification).not.toHaveBeenCalled();
+  });
+
+  it("keep away one that was created and removed while an older read was out", async () => {
+    const store = await openPage();
+    const release = holdAnswers();
+    gap(() => {});
+    await settle();
+    served.notifications = [notice("n")];
+    socket.receive("notificationCreated", notice("n"));
+    const removal = store.removeNotification("n");
+    served.answerNotifications = null;
+    release();
+    await settle();
+    expect(listed(store)).toEqual([]);
+
+    removal.restore();
+
+    expect(listed(store)).toEqual([["n", "n", false]]);
   });
 
   it("are not read again by a page whose socket stays up", async () => {
