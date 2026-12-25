@@ -53,6 +53,10 @@ internal sealed class InterruptedLinker(IDuplicateLinker linker, Between? betwee
             await between.ReachedAsync(WriteStep.BeforeTheLink);
         return await linker.DeduplicateBatchAsync(recordType, records, ct);
     }
+
+    public Task<DeduplicationBatchResult> RelinkAsync(
+        RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct = default) =>
+        linker.RelinkAsync(recordType, records, ct);
 }
 
 /// <summary>Stands between a write's links and its events. Register it before the subscribers that announce.</summary>

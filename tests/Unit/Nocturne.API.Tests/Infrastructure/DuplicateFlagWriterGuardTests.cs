@@ -47,6 +47,8 @@ public partial class DuplicateFlagWriterGuardTests
             "moves primaries, then derives the flags from the links",
         [$"{Data}/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.Derive ({Flag})"] =
             "the flag statement: each flag that disagrees with its record's link, set to the link, for a primary move, a link insert or the drift audit's repair",
+        [$"{Data}/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.LeaveGroupsAsync ({Delete})"] =
+            "deletes the links of records its caller links again and whose flags it then derives, in the same transaction",
         [$"{Data}/Services/Deduplication/DuplicateLinker.cs: DuplicateLinker.LinkChunkAsync ({Add})"] =
             "inserts links, then flags the new non-primary ones in the same transaction",
         [$"{Data}/Services/Deduplication/LinkedRecordTypes.cs: LinkedRecordTypes.Phase ({Add})"] =

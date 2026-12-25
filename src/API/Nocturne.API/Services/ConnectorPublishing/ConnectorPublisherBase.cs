@@ -127,6 +127,8 @@ internal abstract class ConnectorPublisherBase
     /// attribution as <see cref="PublishAsync"/>. <paramref name="beforeWrite"/> runs on the moved rows
     /// before any is written. They are written newest first, <see cref="StoredRedate.WriteChunk"/> to a
     /// transaction, so a run that stops leaves the older rows for the next one.
+    /// With <paramref name="keyed"/> a record also names the row that holds its sync key: a row whose amount the source
+    /// changed has a new one beside its first legacy id (<see cref="ISyncKeyedRepository{T}.ReplaceChangedAsync"/>).
     /// </summary>
     /// <remarks>
     /// A batch upsert inserts a row it does not find live, and the id of a system-deleted row then fails the
@@ -138,18 +140,18 @@ internal abstract class ConnectorPublisherBase
         string source,
         Func<TRecord, TRecord, bool> redate,
         CancellationToken ct,
-        Func<List<TRecord>, CancellationToken, Task>? beforeWrite = null)
+        Func<List<TRecord>, CancellationToken, Task>? beforeWrite = null,
+        ISyncKeyedRepository<TRecord>? keyed = null)
         where TRecord : class, IV4Record
     {
-        var wanted = StoredRedate.ByLegacyId(records);
         var moved = new List<TRecord>();
         try
         {
             using (SystemAuditScope.Push(_auditContext))
             {
-                moved.AddRange((await StoredRedate.ReadAsync(repository, wanted.Keys, source, ct))
-                    .Where(pair => redate(pair.Value, wanted[pair.Key]))
-                    .Select(pair => pair.Value)
+                moved.AddRange((await StoredRedate.ReadNamedAsync(repository, keyed, records, source, ct))
+                    .Where(named => redate(named.Row, named.Record))
+                    .Select(named => named.Row)
                     .OrderByDescending(row => row.Timestamp));
                 if (moved.Count == 0)
                     return true;
@@ -158,8 +160,8 @@ internal abstract class ConnectorPublisherBase
                     await beforeWrite(moved, ct);
                 foreach (var rows in moved.Chunk(StoredRedate.WriteChunk))
                 {
-                    var live = (await StoredRedate.ReadAsync(repository, rows.Select(row => row.LegacyId!), source, ct))
-                        .Values.Select(row => row.Id).ToHashSet();
+                    var live = (await StoredRedate.ReadNamedAsync(repository, keyed, rows, source, ct))
+                        .Select(named => named.Row.Id).ToHashSet();
                     await repository.BulkUpsertAsync(rows.Where(row => live.Contains(row.Id)), WriteOrigin.Backfill, ct);
                 }
             }

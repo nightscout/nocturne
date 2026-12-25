@@ -61,7 +61,43 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
     /// <param name="records">The records about to be created.</param>
     /// <param name="ct">Cancellation token.</param>
     Task<IEnumerable<T>> OfStoredGroupsAsync(IReadOnlyCollection<T> records, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live rows of <paramref name="dataSource"/> with a time in [<paramref name="from"/>,
+    /// <paramref name="to"/>], and among them those that other reads hide as copies of another source's record. It is
+    /// for comparing what a source reports with what is stored of it, never for showing or adding up doses.
+    /// </summary>
+    Task<IReadOnlyList<T>> GetLiveFromSourceAsync(
+        string dataSource, DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live rows of <paramref name="dataSource"/> stored under one of <paramref name="syncIdentifiers"/>, copies that
+    /// other reads hide among them.
+    /// </summary>
+    Task<IReadOnlyList<T>> GetLiveBySyncIdentifierAsync(
+        string dataSource, IReadOnlyCollection<string> syncIdentifiers, CancellationToken ct = default);
+
+    /// <summary>
+    /// Writes each of <paramref name="changes"/> onto the live row of <paramref name="dataSource"/> stored under one of
+    /// its stored keys, and gives the row the sync key of the record. The row keeps its uuid and legacy id. A change
+    /// that does not name exactly one row, whose row no longer holds the stored amount, or whose new key is held
+    /// already, is left out and changes nothing.
+    /// </summary>
+    /// <returns>The changed rows.</returns>
+    Task<IReadOnlyList<T>> ReplaceChangedAsync(
+        string dataSource, IReadOnlyList<ChangedRecord<T>> changes, WriteOrigin origin, CancellationToken ct = default);
 }
+
+/// <summary>
+/// A record its source now reports with other values, under a sync key those values are part of.
+/// </summary>
+/// <param name="StoredKeys">
+/// The sync keys its row may be stored under. A row with no sync key is matched by its legacy id.
+/// </param>
+/// <param name="StoredAmount">The insulin or carbs of the row when it was read, so that a later edit is not written over.</param>
+/// <param name="Record">The record as the source now reports it.</param>
+/// <typeparam name="TRecord">The V4 record type.</typeparam>
+public sealed record ChangedRecord<TRecord>(IReadOnlyList<string> StoredKeys, double StoredAmount, TRecord Record);
 
 /// <summary>
 /// The outcome of <see cref="ISyncKeyedRepository{T}.UpsertAsync"/>: the persisted record and whether
