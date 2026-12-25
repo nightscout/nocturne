@@ -51,6 +51,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public ITreatmentPublisher Treatments => this;
     public IDevicePublisher Device => this;
     public IMetadataPublisher Metadata => this;
+    public ICopiedRecords Copied { get; } = new NothingCopied();
     public IConnectorStateStore State { get; } = state ?? new InMemoryConnectorStateStore();
     public int SkippedDeleted => 0;
 
@@ -285,6 +286,12 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
             return Task.FromResult<IReadOnlyDictionary<string, DateTime>>(_stored.Values.OfType<SensorGlucose>()
                 .Where(reading => reading.LegacyId is not null && reading.Timestamp >= from && reading.Timestamp <= to)
                 .ToDictionary(reading => reading.LegacyId!, reading => reading.Timestamp));
+    }
+    public Task<IReadOnlyList<DateTime>> GetHeldSensorGlucoseTimesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<DateTime>>([.. _stored.Values.OfType<SensorGlucose>()
+                .Select(reading => reading.Timestamp).Where(at => at >= from && at <= to)]);
     }
     public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(SensorGlucose) && legacyIds.Contains(key.Key));
     public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);

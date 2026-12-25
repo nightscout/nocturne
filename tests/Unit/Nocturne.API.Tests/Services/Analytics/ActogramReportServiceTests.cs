@@ -445,6 +445,32 @@ public class ActogramReportServiceTests
     }
 
     [Fact]
+    public async Task GetAsync_ADayTotalAtLocalMidnight_CountsButHasNoBar()
+    {
+        SetupEmpty();
+        SetupZone("Europe/Berlin");
+        _therapy.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        // 2023-11-15T00:00 in Berlin, then the same source hourly on the day after, from its midnight on.
+        const long midnight = 1700002800000L;
+        const long hour = 3_600_000L;
+        SetupSteps(
+            (midnight, 9_000),
+            (midnight + 24 * hour, 40),
+            (midnight + 33 * hour, 700),
+            (midnight + 48 * hour, 0));
+
+        var result = await CreateService().GetAsync(StartMills, EndMills, midnight, midnight + 72 * hour);
+
+        result.StepCounts.Select(s => (s.Time, s.Steps)).Should().Equal(
+            (midnight + 24 * hour, 40), (midnight + 33 * hour, 700));
+        result.StepDayTotals["2023-11-15"].Should().Be(9_000);
+        result.StepDayTotals["2023-11-16"].Should().Be(740);
+        result.DaysWithUntimedSteps.Should().Equal("2023-11-15");
+        result.StepSummary!.TotalSteps.Should().Be(9_740);
+        result.StepSummary.DailyAverage.Should().Be(3_247);
+    }
+
+    [Fact]
     public async Task GetAsync_DoesNotInvokeBasalRateResolver()
     {
         // Guard rail: the actogram must not pull anything from the IOB/COB/basal pipeline.
