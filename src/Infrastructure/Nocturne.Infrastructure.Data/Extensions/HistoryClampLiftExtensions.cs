@@ -27,7 +27,9 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// tenant, and the save that overwrites the match. Without it a clamped writer re-sending a record
 /// stored before the window finds no row, inserts, and fails the index with 23505. The answer is
 /// built from what the writer sent and the id of the row it reached, so a field only the stored row
-/// holds is not answered or broadcast for a row the clamp hides.
+/// holds is not answered or broadcast for a row the clamp hides. The client ids a re-sent treatment keeps
+/// (<c>TreatmentClientId.KeepStored</c>) are broadcast all the same: write-back would otherwise take them off
+/// the upstream copy, and no clamped credential receives the broadcast.
 /// </para>
 /// <para>
 /// A user's delete or restore of a record the clamp shows its caller reaches every copy in the

@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Monitoring;
 
@@ -15,6 +16,7 @@ namespace Nocturne.API.Services.Monitoring;
 /// with the first error, so the ledger retries it.
 /// </remarks>
 /// <seealso cref="TrackerAlertRuleSyncService"/>
+[WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Writes only the alert rules of trackers. The guard reads the device events the tracker repository looks up as written, hence the declaration.")]
 internal sealed class TrackerAlertRuleBackfillJob(ILogger<TrackerAlertRuleBackfillJob> logger) : IScheduledJob
 {
     internal const string JobName = "tracker-alert-rule-backfill";
