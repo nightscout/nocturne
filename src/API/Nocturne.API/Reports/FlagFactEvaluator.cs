@@ -233,8 +233,7 @@ internal sealed class FlagFactEvaluator(
 
     /// <summary>
     /// The longest a period read's figures are kept, and so the longest an insulin figure made from the old basal stays
-    /// after a profile save. A save clears no keep: it would leave the person pending, and the local tier is each
-    /// instance's own, so it would clear only the instance that took the save.
+    /// after a profile save. A save clears no keep, since that would leave the person pending.
     /// </summary>
     internal static readonly TimeSpan PeriodKeep = TimeSpan.FromMinutes(15);
 

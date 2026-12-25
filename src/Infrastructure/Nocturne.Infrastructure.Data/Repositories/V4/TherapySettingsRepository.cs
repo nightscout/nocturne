@@ -447,8 +447,9 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
             .ToListAsync(ct);
         foreach (var entity in affected)
             entity.IsDefault = entity.Id == id;
-        await ctx.SaveChangesAsync(ct);
-        await ReportWrittenAsync();
+        // A connector claims the default on every sync, mostly for the row that holds it already.
+        if (await ctx.SaveChangesAsync(ct) > 0)
+            await ReportWrittenAsync();
     }
 
     /// <inheritdoc />

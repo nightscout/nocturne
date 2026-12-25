@@ -280,6 +280,11 @@ public class LegacyReadCacheInvalidationTests : IDisposable
         await repository.SetDefaultAsync(settings.Id);
 
         _written.Models.Should().Equal(typeof(TherapySettings));
+        _written.Models.Clear();
+
+        await repository.SetDefaultAsync(settings.Id);
+
+        _written.Models.Should().BeEmpty("the row was the default already");
     }
 
     [Fact]

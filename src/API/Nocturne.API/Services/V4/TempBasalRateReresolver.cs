@@ -112,7 +112,7 @@ internal sealed class TempBasalRateReresolver(
             {
                 var cache = services.GetRequiredService<ITenantCache>();
                 foreach (var family in LegacyReadCacheInvalidation.MadeFromSchedule)
-                    await cache.RemoveFamilyAsync(family, ct);
+                    await cache.RemoveFamilyAsync(family, CancellationToken.None);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
