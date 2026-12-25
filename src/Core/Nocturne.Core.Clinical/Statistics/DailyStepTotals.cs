@@ -40,12 +40,16 @@ public static class DailyStepTotals
     }
 
     /// <summary>
-    /// The data source, or the device where a relay (<see cref="DataSources.IsRelay"/>) or no source is named. A relayed
-    /// Glooko record names the connector as its device; a relayed Oura one names a device that other apps can send too,
-    /// so it is a day total only at midnight.
+    /// The data source, or the device where a relay (<see cref="DataSources.IsRelay"/>) or no source is named. Glooko is
+    /// a relay too, but its own name says what its records are. A Glooko record read through another relay names the
+    /// connector as its device; an Oura one names a device that other apps can send too, so it is a day total only at
+    /// midnight.
     /// </summary>
-    private static string SourceOf(StepCount record) =>
-        string.IsNullOrEmpty(record.DataSource) || DataSources.IsRelay(record.DataSource)
-            ? record.Device ?? record.EnteredBy ?? string.Empty
-            : record.DataSource;
+    private static string SourceOf(StepCount record)
+    {
+        var source = record.DataSource;
+        return !string.IsNullOrEmpty(source) && (DayTotalSources.Contains(source) || !DataSources.IsRelay(source))
+            ? source
+            : record.Device ?? record.EnteredBy ?? string.Empty;
+    }
 }
