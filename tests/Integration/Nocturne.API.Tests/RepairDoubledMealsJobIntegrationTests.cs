@@ -52,36 +52,29 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
         await SendAsync(clamped, Meal(null, notes: "edited"));
         (await LiveCarbsAsync()).Should().Equal(first);
         (await LiveBolusesAsync()).Should().Equal(dose);
+        await SendAsync(AuthenticatedClient, Meal(null, notes: "edited by a writer that sees it"));
+        (await LiveCarbsAsync()).Should().Equal(first);
+        (await LiveBolusesAsync()).Should().Equal(dose);
     }
 
-    [Fact]
-    public async Task Carbs_under_the_key_of_a_bolus_whose_meal_holds_them_already_are_deleted_and_the_meal_stays_editable()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Carbs_under_the_key_of_a_meals_bolus_are_deleted_and_the_meal_can_be_sent_again(bool sameGroup)
     {
         var (key, group) = (NewId(), Guid.CreateVersion7());
         var dose = await InsertBolusAsync(key, group, _at.AddMinutes(1));
         var first = await InsertCarbsAsync(NewId(), group, _at.AddMinutes(1));
-        await InsertCarbsAsync(key, group, _at.AddDays(2));
+        await InsertCarbsAsync(key, sameGroup ? group : Guid.CreateVersion7(), _at.AddDays(2));
 
         await RunJobAsync();
 
         (await LiveCarbsAsync()).Should().Equal(first);
         (await LiveBolusesAsync()).Should().Equal(dose);
+        await StoreCopyAsync(Meal(key));
+        (await LiveCarbsAsync()).Should().Equal([first], "the first carbs take what is sent under the key");
         await SendAsync(AuthenticatedClient, Meal(key, carbs: 45));
         (await QueryAsync("SELECT carbs FROM carb_intakes WHERE deleted_at IS NULL", r => r.GetDouble(0))).Should().Equal(45);
-        (await LiveBolusesAsync()).Should().Equal(dose);
-    }
-
-    [Fact]
-    public async Task Carbs_under_the_key_of_a_bolus_in_another_group_are_deleted()
-    {
-        var (key, group) = (NewId(), Guid.CreateVersion7());
-        var dose = await InsertBolusAsync(key, group, _at.AddMinutes(1));
-        var first = await InsertCarbsAsync(NewId(), group, _at.AddMinutes(1));
-        await InsertCarbsAsync(key, Guid.CreateVersion7(), _at.AddDays(2));
-
-        await RunJobAsync();
-
-        (await LiveCarbsAsync()).Should().Equal(first);
         (await LiveBolusesAsync()).Should().Equal(dose);
     }
 

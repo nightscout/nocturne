@@ -27,7 +27,9 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// on it; and one whose duplicate group has another live row, which the delete would only bring forward.
 /// </para>
 /// <para>
-/// The delete holds as a person's does, so the writer's next upload does not store the copy again.
+/// The delete holds as a person's does, so the writer's next upload does not store the copy again. A copy stored under the
+/// key of the first meal's own bolus is not held: that would refuse every later edit of the meal, and an upload under that
+/// key finds the first carbs in the bolus's group.
 /// </para>
 /// </remarks>
 public sealed class DoubledMealRepair(INocturneDbContextFactory contexts) : IDoubledMealRepair
@@ -74,7 +76,8 @@ public sealed class DoubledMealRepair(INocturneDbContextFactory contexts) : IDou
             WHERE NOT EXISTS (SELECT 1 FROM doses f WHERE f.carbs_id = t.first_id AND f.id = d.id)
         )
         SELECT c.id AS "CarbIntakeId", c.first_id AS "FirstId", c."timestamp" AS "Timestamp",
-               (SELECT o.id FROM own o WHERE o.carbs_id = c.id LIMIT 1) AS "BolusId"
+               (SELECT o.id FROM own o WHERE o.carbs_id = c.id LIMIT 1) AS "BolusId",
+               EXISTS (SELECT 1 FROM doses d WHERE d.carbs_id = f.id AND lower(d.legacy_id) = lower(c.legacy_id)) AS "UnderTheMealsKey"
         FROM twins c
         JOIN twins f ON f.id = c.first_id
         WHERE c.id <> f.id
@@ -145,7 +148,7 @@ public sealed class DoubledMealRepair(INocturneDbContextFactory contexts) : IDou
 
         var scope = $"doubled meal: carbs {copy.CarbIntakeId}, bolus {copy.BolusId?.ToString() ?? "none"}, first carbs {copy.FirstId}";
         var carbIntakes = await db.AuditedSoftDeleteAsync(
-            db.CarbIntakes.Where(c => c.Id == copy.CarbIntakeId), db.AuditContext, scope, holds: true, ct: ct);
+            db.CarbIntakes.Where(c => c.Id == copy.CarbIntakeId), db.AuditContext, scope, holds: !copy.UnderTheMealsKey, ct: ct);
         var boluses = copy.BolusId is { } bolusId
             ? await db.AuditedSoftDeleteAsync(
                 db.Boluses.Where(b => b.Id == bolusId), db.AuditContext, scope, holds: true, ct: ct)
@@ -178,5 +181,5 @@ public sealed class DoubledMealRepair(INocturneDbContextFactory contexts) : IDou
         WHERE l.tenant_id = {alias}.tenant_id AND l.record_type = '{recordType}' AND l.record_id = {alias}.id AND n.record_id <> l.record_id
         """;
 
-    private sealed record Copy(Guid CarbIntakeId, Guid FirstId, DateTime Timestamp, Guid? BolusId);
+    private sealed record Copy(Guid CarbIntakeId, Guid FirstId, DateTime Timestamp, Guid? BolusId, bool UnderTheMealsKey);
 }
