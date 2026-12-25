@@ -776,6 +776,7 @@ describe("ConnectorSetup", () => {
   describe("after the CareLink sign-in", () => {
     async function signInOver(entered: string) {
       careLink.reportedName = "user-a1";
+      secretsSave.withSecretField = true;
       stored.configuration = {};
       vi.spyOn(window, "open").mockReturnValue(null);
       await render(ConnectorSetup, {
