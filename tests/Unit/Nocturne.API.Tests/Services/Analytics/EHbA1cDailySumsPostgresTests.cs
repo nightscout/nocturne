@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.V4;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -42,15 +43,19 @@ public class EHbA1cDailySumsPostgresTests(EHbA1cDailySumsPostgresTests.Database 
 
         var sums = new double[(end - start).Days];
         var counts = new int[sums.Length];
-        foreach (var (at, mgdl) in Database.Sensor.Concat(Database.Meter))
+        var (below, above) = (new int[sums.Length], new int[sums.Length]);
+        foreach (var (at, mgdl, side) in Database.Sensor.Select((r, i) => (r.At, r.Mgdl, Database.SideOf(i)))
+            .Concat(Database.Meter.Select(r => (r.At, r.Mgdl, (SensorRangeSide?)null))))
         {
             var day = (TimeZoneInfo.ConvertTimeFromUtc(at, zone).Date - start).Days;
             if (day < 0 || day >= sums.Length)
                 continue;
             sums[day] += mgdl;
             counts[day]++;
+            below[day] += side is SensorRangeSide.Below ? 1 : 0;
+            above[day] += side is SensorRangeSide.Above ? 1 : 0;
         }
-        var expected = DataOverviewService.BuildEHbA1cPoints(sums, counts, start, WindowDays, Year, end);
+        var expected = DataOverviewService.BuildEHbA1cPoints(sums, counts, start, WindowDays, Year, end, below, above);
 
         var statements = new StatementRecorder();
         var timeline = await ServiceOn(zone, statements).GetEHbA1cTimelineAsync(Year);
@@ -58,6 +63,8 @@ public class EHbA1cDailySumsPostgresTests(EHbA1cDailySumsPostgresTests.Database 
         statements.All.Count(sql => sql.Contains("GROUP BY")).Should().Be(summedInTheDatabase ? 2 : 0);
 
         expected.Should().HaveCountGreaterThan(300);
+        expected[^1].OutsideSensorRange!.BelowPercent.Should().BeInRange(13, 15);
+        expected[^1].OutsideSensorRange!.AbovePercent.Should().BeInRange(8, 10);
         timeline.Points.Should().BeEquivalentTo(expected, o => o.WithStrictOrdering()
             .Using<double>(c => c.Subject.Should().BeApproximately(c.Expectation, 1e-6)).WhenTypeIs<double>());
         (timeline.SensorReadingCount + timeline.MeterReadingCount).Should().Be(counts.Sum());
@@ -86,6 +93,10 @@ public class EHbA1cDailySumsPostgresTests(EHbA1cDailySumsPostgresTests.Database 
 
         public static readonly (DateTime At, double Mgdl)[] Meter = Every(TimeSpan.FromHours(31), 110);
 
+        /// <summary>One sensor reading in seven past the low end of the sensor's range, one in eleven past the high end.</summary>
+        public static SensorRangeSide? SideOf(int i) =>
+            i % 7 == 0 ? SensorRangeSide.Below : i % 11 == 0 ? SensorRangeSide.Above : null;
+
         public Guid Tenant { get; } = Guid.NewGuid();
 
         public DbContextOptions<NocturneDbContext> Options => TestContexts.Options(AppConnectionString);
@@ -100,9 +111,9 @@ public class EHbA1cDailySumsPostgresTests(EHbA1cDailySumsPostgresTests.Database 
             }
 
             await using var context = new NocturneDbContext(Options) { TenantId = Tenant };
-            context.SensorGlucose.AddRange(Sensor.Select(r => new SensorGlucoseEntity
+            context.SensorGlucose.AddRange(Sensor.Select((r, i) => new SensorGlucoseEntity
             {
-                Id = Guid.CreateVersion7(), Timestamp = r.At, Mgdl = r.Mgdl, DataSource = "test",
+                Id = Guid.CreateVersion7(), Timestamp = r.At, Mgdl = r.Mgdl, DataSource = "test", OutsideSensorRange = SideOf(i)?.ToString(),
             }));
             context.MeterGlucose.AddRange(Meter.Select(r => new MeterGlucoseEntity
             {

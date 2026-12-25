@@ -163,8 +163,8 @@ public class DataOverviewZoneCharacterisationTests : IDisposable
         var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
         var readings = Enumerable
             .Range(0, 72)
-            .Select(i => (Timestamp: start.AddMinutes(i * 5), Mgdl: 120d))
-            .Append((Timestamp: start.AddMinutes(72 * 5), Mgdl: double.NaN))
+            .Select(i => (Timestamp: start.AddMinutes(i * 5), Mgdl: 120d, Side: (SensorRangeSide?)null))
+            .Append((Timestamp: start.AddMinutes(72 * 5), Mgdl: double.NaN, Side: (SensorRangeSide?)null))
             .ToList();
 
         var period = _service.BuildGriPeriod(
@@ -192,8 +192,8 @@ public class DataOverviewZoneCharacterisationTests : IDisposable
         var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
         var readings = Enumerable
             .Range(0, 60)
-            .Select(i => (Timestamp: start.AddMinutes(i), Mgdl: 120d))
-            .Concat(Enumerable.Range(0, 12).Select(i => (Timestamp: start.AddMinutes(60 + i * 5), Mgdl: 220d)))
+            .Select(i => (Timestamp: start.AddMinutes(i), Mgdl: 120d, Side: (SensorRangeSide?)null))
+            .Concat(Enumerable.Range(0, 12).Select(i => (Timestamp: start.AddMinutes(60 + i * 5), Mgdl: 220d, Side: (SensorRangeSide?)null)))
             .ToList();
 
         _service.BuildGriPeriod(

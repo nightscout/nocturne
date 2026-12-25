@@ -50,6 +50,16 @@ describe("week-to-week report", () => {
     await expect.element(page.getByText(EMPTY)).not.toBeInTheDocument();
   });
 
+  it("says when the averages rest on readings past the range of the sensor", async () => {
+    weekday.current = {
+      slots: [{ minuteOfDay: 0, mean: { Monday: 401 } }],
+      outsideSensorRange: { belowPercent: 0, abovePercent: 4 },
+    };
+    await render(WeekToWeekPage);
+
+    await expect.element(page.getByTestId("sensor-range-note")).toBeVisible();
+  });
+
   it("shows the plain empty state when there are no slots and no reason", async () => {
     weekday.current = { slots: [] };
     await render(WeekToWeekPage);

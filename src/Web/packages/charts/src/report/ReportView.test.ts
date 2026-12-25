@@ -249,7 +249,7 @@ describe("a report view", () => {
         field("metric", "Metric", "category"),
         field("group", "Group", "category"),
         field("label", "Figure", "category"),
-        field("a", "Before", "number"),
+        { ...field("a", "Before", "number"), wordField: "aSensorRange" },
         field("b", "After", "number"),
         field("delta", "Change", "number"),
       ],
@@ -273,6 +273,17 @@ describe("a report view", () => {
           delta: -10.25,
           unit: "mg/dL",
           direction: "down",
+        },
+        {
+          metric: "median",
+          group: "Overview",
+          label: "Median glucose",
+          a: 401,
+          aSensorRange: "HIGH",
+          b: 301,
+          delta: null,
+          unit: "mg/dL",
+          direction: null,
         },
         {
           metric: "inRange",
@@ -302,8 +313,11 @@ describe("a report view", () => {
     expect(seen).toEqual([
       "icr g/U 10 12.5 2.5",
       "mean mg/dL 150.25 140 -10.25",
+      "median mg/dL 401 301 null",
       "inRange % 60 65.5 5.5",
     ]);
+    expect(body).toContain("HIGH");
+    expect(body).not.toContain("401");
     for (const text of [
       "1:10",
       "1:12.5",

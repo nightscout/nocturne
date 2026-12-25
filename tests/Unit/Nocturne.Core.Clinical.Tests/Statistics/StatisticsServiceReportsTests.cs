@@ -485,4 +485,69 @@ public class StatisticsServiceReportsTests
         analysis.BasicStats.MinOutsideSensorRange.Should().BeNull();
         analysis.BasicStats.MaxOutsideSensorRange.Should().BeNull();
     }
+
+    private static SensorGlucose[] Series(params double[] mgdl) =>
+        [.. mgdl.Select((v, i) => v switch
+        {
+            39 => Past(June1.AddMinutes(5 * i), SensorRangeSide.Below),
+            401 => Past(June1.AddMinutes(5 * i), SensorRangeSide.Above),
+            _ => Reading(June1.AddMinutes(5 * i), v),
+        })];
+
+    public static TheoryData<double[], SensorRangeSide?, SensorRangeSide?, SensorRangeSide?> MiddleReadings => new()
+    {
+        { [401, 401, 401, 401, 401], SensorRangeSide.Above, SensorRangeSide.Above, SensorRangeSide.Above },
+        { [100, 200, 401, 401, 401], null, SensorRangeSide.Above, SensorRangeSide.Above },
+        { [39, 39, 39, 200, 401], SensorRangeSide.Below, SensorRangeSide.Below, null },
+        { [39, 39, 100, 401, 401], SensorRangeSide.Below, null, SensorRangeSide.Above },
+        // The median is halfway between a measured reading and a stand-in, or between two different ones.
+        { [100, 200, 401, 401], null, null, SensorRangeSide.Above },
+        { [39, 401], null, null, null },
+        { [100, 120, 140], null, null, null },
+    };
+
+    [Theory]
+    [MemberData(nameof(MiddleReadings))]
+    public void AMedianAndTheMiddleHalf_AreStandInsOnlyWhenTheReadingsTheyAreTakenFromAre(
+        double[] mgdl, SensorRangeSide? p25, SensorRangeSide? p50, SensorRangeSide? p75)
+    {
+        var readings = Series(mgdl);
+
+        foreach (var sides in new[]
+        {
+            _service.CalculateBasicStats(readings).Percentiles.OutsideSensorRange,
+            _service.CalculateAveragedStats(readings, TimeZoneInfo.Utc).First().Percentiles.OutsideSensorRange,
+            _service.CalculateHourlyPatterns(readings, TimeZoneInfo.Utc).Hours[0].Percentiles.OutsideSensorRange,
+        })
+            (sides?.P25, sides?.P50, sides?.P75).Should().Be((p25, p50, p75));
+    }
+
+    [Fact]
+    public void AMeasuredReadingOfTheSameValueAsAStandIn_IsNotTakenForIt()
+    {
+        SensorGlucose[] readings =
+        [
+            Past(June1, SensorRangeSide.Above), Reading(June1.AddMinutes(5), 401), Reading(June1.AddMinutes(10), 401),
+        ];
+
+        var sides = _service.CalculateBasicStats(readings).Percentiles.OutsideSensorRange;
+
+        sides?.P50.Should().BeNull("the stand-in is the highest of the three");
+    }
+
+    [Fact]
+    public void AnHourAndTheWholeDay_SayHowMuchOfTheirTimeWasPastTheRange()
+    {
+        SensorGlucose[] readings =
+        [
+            .. Enumerable.Range(0, 12).Select(i => i < 3 ? Past(June1.AddMinutes(5 * i), SensorRangeSide.Below) : Reading(June1.AddMinutes(5 * i), 110)),
+            .. Enumerable.Range(12, 12).Select(i => Reading(June1.AddMinutes(5 * i), 110)),
+        ];
+
+        var patterns = _service.CalculateHourlyPatterns(readings, TimeZoneInfo.Utc);
+
+        patterns.Hours[0].OutsideSensorRange.Should().Be(new SensorRangeShare(25, 0));
+        patterns.Hours[1].OutsideSensorRange.Should().BeNull();
+        patterns.OutsideSensorRange.Should().Be(new SensorRangeShare(12.5, 0));
+    }
 }

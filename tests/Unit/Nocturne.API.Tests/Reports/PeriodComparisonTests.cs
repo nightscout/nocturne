@@ -149,6 +149,22 @@ public class PeriodComparisonTests
     }
 
     [Fact]
+    public void A_median_that_is_a_stand_in_carries_its_word_and_no_change()
+    {
+        var a = Side(60, 160, 38);
+        a.Analysis.Analysis.BasicStats.Percentiles.OutsideSensorRange = new GlucosePercentileSides { P50 = SensorRangeSide.Above };
+
+        var rows = Rows(a, Side(70, 150, 34), treatments: false);
+
+        rows["median"]["aSensorRange"].Should().Be("HIGH");
+        rows["median"]["bSensorRange"].Should().BeNull();
+        rows["median"]["delta"].Should().BeNull();
+        rows["median"]["changePercent"].Should().BeNull();
+        rows["mean"]["aSensorRange"].Should().BeNull();
+        rows["mean"]["delta"].Should().Be(-10.0);
+    }
+
+    [Fact]
     public void Every_number_of_a_row_is_the_calculators()
     {
         var insulin = new InsulinDeliveryStatistics { InsulinEventCount = 30, Tdd = 42.04, IcRatio = 9.876, CarbCount = 12, CarbsPerDay = 180.4 };

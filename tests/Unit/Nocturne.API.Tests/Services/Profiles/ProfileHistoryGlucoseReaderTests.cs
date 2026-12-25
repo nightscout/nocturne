@@ -1,8 +1,10 @@
 using FluentAssertions;
 using Moq;
 using Nocturne.API.Services.Profiles;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -45,6 +47,36 @@ public class ProfileHistoryGlucoseReaderTests
 
         return new ProfileHistoryGlucoseReader(_repository.Object, Mock.Of<IStatisticsService>())
             .GetTraceAsync(From, From + length, buckets, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_bucket_and_a_window_say_when_their_average_rests_on_a_stand_in()
+    {
+        SensorGlucose At(int minute, double mgdl, SensorRangeSide? side = null) => new()
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From + minute * Minute).UtcDateTime,
+            Mgdl = mgdl,
+            OutsideSensorRange = side,
+        };
+        _repository
+            .Setup(r => r.GetForAnalyticsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), GlucoseStreams.Canonical))
+            .ReturnsAsync([
+                At(0, 401, SensorRangeSide.Above), At(5, 401, SensorRangeSide.Above),
+                At(10, 401, SensorRangeSide.Above), At(15, 300),
+                At(20, 300), At(25, 300),
+            ]);
+        var reader = new ProfileHistoryGlucoseReader(_repository.Object, new StatisticsService(TimeProvider.System));
+
+        var trace = await reader.GetTraceAsync(From, From + 30 * Minute, 3, CancellationToken.None);
+        var around = await reader.GetAroundAsync(From + 20 * Minute, 20 * Minute, From + 30 * Minute, CancellationToken.None);
+
+        trace.Points.Select(p => (p.OutsideSensorRange, p.IsEstimate)).Should().Equal(
+            (SensorRangeSide.Above, true), (null, true), (null, false));
+        around.Before.OutsideSensorRange.Should().Be(new SensorRangeShare(0, 75));
+        around.After.OutsideSensorRange.Should().BeNull();
     }
 
     /// <summary>The shortest gap named for a window of <paramref name="days"/> days, which the page reads in 480 buckets.</summary>

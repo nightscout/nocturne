@@ -579,7 +579,7 @@ public class SignalDatasetTests
         overview.Setup(o => o.GetEHbA1cTimelineAsync(2026, null, It.IsAny<CancellationToken>())).ReturnsAsync(new EHbA1cTimelineResponse
         {
             Year = 2026,
-            Points = [new EHbA1cPoint { Date = "2026-01-02", EstimatedA1cPercent = 6.5, WeightedAverageGlucoseMgdl = 140 }],
+            Points = [new EHbA1cPoint { Date = "2026-01-02", EstimatedA1cPercent = 6.5, WeightedAverageGlucoseMgdl = 140, OutsideSensorRange = new(0.4, 3) }],
         });
         var services = new ServiceCollection().AddSingleton(overview.Object).BuildServiceProvider();
         var log = new ReportReadLog();
@@ -593,6 +593,8 @@ public class SignalDatasetTests
         output.Rows[0]["day"].Should().Be(new DateTimeOffset(2025, 12, 31, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds());
         output.Rows[1]["weightedMean"].Should().Be(140.0);
         output.Facts.Single(f => f.Label == "Latest").Value.Should().Be("6.5");
+        output.Rows.Select(r => (r["sensorLowPercent"], r["sensorHighPercent"])).Should().Equal((0.0, 0.0), (0.4, 3.0));
+        output.Sentence.Should().EndWith("The mean behind it is an estimate: the sensor showed LOW for less than 1% and HIGH for 3% of the readings.");
         log.Datasets.Should().Equal("glucose", "meter_glucose");
     }
 

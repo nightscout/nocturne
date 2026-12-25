@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { GlucosePercentiles } from "#lib/api/index.js";
   import {
     a1cDisplayValue,
     a1cLabel,
@@ -56,9 +57,13 @@
 
   // Format a nullable mg/dL value in the user's preferred units, or em dash if absent.
   const bgOr = (mgdl: number | undefined | null) => (mgdl != null ? bgText(mgdl) : "–");
-  const sides = $derived(stats?.percentiles?.outsideSensorRange);
-  const percentileText = (key: "p10" | "p25" | "p75" | "p90") =>
-    sides?.[key] ? shownGlucose(0, sides[key]) : bgOr(stats?.percentiles?.[key]);
+  const percentileText = (
+    percentiles: GlucosePercentiles | undefined,
+    key: "p10" | "p25" | "p75" | "p90"
+  ) => {
+    const side = percentiles?.outsideSensorRange?.[key];
+    return side ? shownGlucose(0, side) : bgOr(percentiles?.[key]);
+  };
 
   const bgEdgesOr = (low: number | undefined | null, high: number | undefined | null) =>
     low != null && high != null ? bgEdges(low, high) : "–";
@@ -452,7 +457,7 @@
               {#each
                 [
                   { label: "Average", value: stats?.mean, side: undefined },
-                  { label: "Median", value: stats?.median, side: sides?.p50 },
+                  { label: "Median", value: stats?.median, side: stats?.percentiles?.outsideSensorRange?.p50 },
                   { label: "Lowest", value: stats?.min, side: stats?.minOutsideSensorRange },
                   { label: "Highest", value: stats?.max, side: stats?.maxOutsideSensorRange },
                 ] as { label, value, side } (label)
@@ -477,25 +482,25 @@
               <div class="grid grid-cols-4 gap-2 text-xs text-center">
                 <div>
                   <div class="font-medium">
-                    {percentileText("p10")}
+                    {percentileText(stats?.percentiles, "p10")}
                   </div>
                   <div class="text-muted-foreground">10th %ile</div>
                 </div>
                 <div>
                   <div class="font-medium">
-                    {percentileText("p25")}
+                    {percentileText(stats?.percentiles, "p25")}
                   </div>
                   <div class="text-muted-foreground">25th %ile</div>
                 </div>
                 <div>
                   <div class="font-medium">
-                    {percentileText("p75")}
+                    {percentileText(stats?.percentiles, "p75")}
                   </div>
                   <div class="text-muted-foreground">75th %ile</div>
                 </div>
                 <div>
                   <div class="font-medium">
-                    {percentileText("p90")}
+                    {percentileText(stats?.percentiles, "p90")}
                   </div>
                   <div class="text-muted-foreground">90th %ile</div>
                 </div>
