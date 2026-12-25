@@ -1121,7 +1121,11 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         });
         Treatment ChangeOf(string key, DateTimeOffset when) => new()
         {
-            Id = key, EventType = "Site Change", Location = "Left Arm", CreatedAt = when.ToString("O"), DataSource = NightscoutSource,
+            Id = key,
+            EventType = "Site Change",
+            Location = "Left Arm",
+            CreatedAt = when.ToString("O"),
+            DataSource = NightscoutSource,
         };
         await PublishAsync(ChangeOf(HashedKey, _started));
         await PublishAsync(ChangeOf(id, at));
@@ -1134,9 +1138,15 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             await db.SaveChangesAsync();
             db.MutationAuditLog.Add(new MutationAuditLogEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, EntityType = "SitePlacement", EntityId = site.Id,
-                Action = "update", ActorSubjectId = Fixture.OwnerSubjectId, AuthType = nameof(AuthType.SessionCookie),
-                ChangesJson = "{}", CreatedAt = DateTime.UtcNow,
+                Id = Guid.CreateVersion7(),
+                TenantId = Fixture.TenantId,
+                EntityType = "SitePlacement",
+                EntityId = site.Id,
+                Action = "update",
+                ActorSubjectId = Fixture.OwnerSubjectId,
+                AuthType = nameof(AuthType.SessionCookie),
+                ChangesJson = "{}",
+                CreatedAt = DateTime.UtcNow,
             });
             await db.SaveChangesAsync();
         }
@@ -1217,7 +1227,12 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         });
         Treatment IntervalOf(string key, DateTimeOffset when) => new()
         {
-            Id = key, EventType = eventType, Duration = 30, Absolute = 1.5, CreatedAt = when.ToString("O"), DataSource = NightscoutSource,
+            Id = key,
+            EventType = eventType,
+            Duration = 30,
+            Absolute = 1.5,
+            CreatedAt = when.ToString("O"),
+            DataSource = NightscoutSource,
         };
         await PublishAsync(IntervalOf(HashedKey, _started));
         await PublishAsync(IntervalOf(id, at));
@@ -1247,7 +1262,12 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         });
         Treatment BasalOf(string key, DateTimeOffset when) => new()
         {
-            Id = key, EventType = "Temp Basal", Duration = 30, Absolute = 1.5, CreatedAt = when.ToString("O"), DataSource = NightscoutSource,
+            Id = key,
+            EventType = "Temp Basal",
+            Duration = 30,
+            Absolute = 1.5,
+            CreatedAt = when.ToString("O"),
+            DataSource = NightscoutSource,
         };
         await PublishAsync(BasalOf(HashedKey, _started));
         var stored = (await IntervalsAsync()).Single();
@@ -1293,9 +1313,15 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         }
         db.MutationAuditLog.Add(new MutationAuditLogEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, EntityType = type, EntityId = row,
-            Action = "update", ActorSubjectId = Fixture.OwnerSubjectId, AuthType = nameof(AuthType.SessionCookie),
-            ChangesJson = System.Text.Json.JsonSerializer.Serialize(changes), CreatedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = Fixture.TenantId,
+            EntityType = type,
+            EntityId = row,
+            Action = "update",
+            ActorSubjectId = Fixture.OwnerSubjectId,
+            AuthType = nameof(AuthType.SessionCookie),
+            ChangesJson = System.Text.Json.JsonSerializer.Serialize(changes),
+            CreatedAt = DateTime.UtcNow,
         });
         await db.SaveChangesAsync();
     }
