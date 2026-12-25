@@ -153,11 +153,7 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
             ("tenant", Main.TenantId));
 
         var run = RunJobAsync();
-        await using var watcher = await OpenPostgresAsync();
-        await Eventually.UntilAsync("the run to wait for the edit", async () => await watcher.ScalarAsync<bool>("""
-            SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%SET scheduled_rate%')
-            """));
+        await PostgresLockWaits.UntilBlockedByAsync((await GetPostgresConnectionStringAsync())!, editor.ProcessID, run);
         await edit.CommitAsync();
         await run;
 
