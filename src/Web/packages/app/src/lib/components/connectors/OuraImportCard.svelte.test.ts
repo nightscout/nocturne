@@ -71,7 +71,7 @@ describe("the Oura import card", () => {
 
   it("warns before the import that a second source counts the same steps two times", async () => {
     await render(OuraImportCard, props);
-    await expect.element(page.getByText(/the same steps count two times/)).toBeVisible();
+    await expect.element(page.getByText(/count two times/)).toBeVisible();
   });
 
   it("shows nothing about an import when there is none", async () => {

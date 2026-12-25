@@ -117,7 +117,7 @@ describe("Google Health connector page", () => {
     googleHealthMocks.status.mockResolvedValue(connected({ selectedTypes }));
     await render(GoogleHealthPage);
     await expect.element(page.getByRole("checkbox", { name: "Import Steps" })).toBeVisible();
-    const warning = page.getByText(/the same steps count two times/);
+    const warning = page.getByText(/count two times/);
     if (warns) await expect.element(warning).toBeVisible();
     else await expect.element(warning).not.toBeInTheDocument();
   });
