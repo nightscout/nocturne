@@ -1,5 +1,6 @@
 #pragma warning disable ASPIREPIPELINES003 // Experimental container image APIs
 
+using Aspire.Hosting.Docker.Resources.ServiceNodes;
 using Aspire.Hosting.Publishing;
 using Aspire.Hosting.Yarp;
 using Aspire.Hosting.Yarp.Transforms;
@@ -57,6 +58,10 @@ class Program
         // ------------------------------------------------------------------
         compose.ConfigureComposeFile(file =>
         {
+            // Aspire declares the named volumes of its container resources only, and the API is a project.
+            foreach (var probe in file.Services.Values.SelectMany(s => s.Volumes).Where(v => v.Source == PublishedStack.DiskProbeVolume))
+                file.Volumes.TryAdd(PublishedStack.DiskProbeVolume, new Volume { Name = PublishedStack.DiskProbeVolume, Driver = "local" });
+
             foreach (var service in file.Services.Values)
             {
                 service.Restart ??= "unless-stopped";
@@ -394,6 +399,9 @@ class Program
         // never host-published — YARP is the only entry point. The bundle pins
         // Production rather than leaving it to the image default: the Development-only
         // surface must never be one stray variable away in a deployed stack.
+        // A database elsewhere is not on this machine's disk.
+        var probesDatabaseDisk = builder.ExecutionContext.IsPublishMode
+            && managedDatabase != null && persistence == PersistenceMode.Persistent;
         IResourceBuilder<IResourceWithServiceDiscovery> api;
         if (builder.ExecutionContext.IsRunMode)
         {
@@ -431,7 +439,18 @@ class Program
                 .WithEnvironment("DOTNET_gcServer", "0")
                 .WithEnvironment("DOTNET_GCConserveMemory", "5")
                 .PublishAsDockerComposeService((_, service) =>
-                    service.StopGracePeriod = ApplicationConstants.Shutdown.ContainerStopGracePeriod)
+                {
+                    service.StopGracePeriod = ApplicationConstants.Shutdown.ContainerStopGracePeriod;
+                    if (probesDatabaseDisk)
+                        service.AddVolume(new Volume
+                        {
+                            Name = PublishedStack.DiskProbeVolume,
+                            Type = "volume",
+                            Source = PublishedStack.DiskProbeVolume,
+                            Target = PublishedStack.DiskProbePath,
+                            ReadOnly = true,
+                        });
+                })
                 .WithRemoteImageName($"{PublishedStack.ImageRepository}/nocturne-api")
                 .WithRemoteImageTag("latest")
                 .WithPublishImageMetadata(
@@ -443,6 +462,8 @@ class Program
         apiEnvironment.WithEnvironment(ServiceNames.ConfigKeys.InstanceKey, instanceKey);
         apiEnvironment.WithEnvironment(ServiceNames.ConfigKeys.DataProtectionKey, dataProtectionKey);
         apiEnvironment.WithEnvironment("Telemetry__PageCounts__Enabled", pageCountsEnabled);
+        if (probesDatabaseDisk)
+            apiEnvironment.WithEnvironment(PublishedStack.DiskProbeVariable, PublishedStack.DiskProbePath);
 
         // Operator-supplied OTLP export (publish mode only — run mode uses
         // Aspire's auto-injected dashboard endpoint). Empty endpoint = disabled.

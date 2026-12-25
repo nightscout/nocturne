@@ -536,12 +536,26 @@
             <dd class="text-right">
               {formatFileSize(capacity.largestTenantBytes ?? 0)}
             </dd>
-            <dt class="text-muted-foreground">Used</dt>
-            <dd class="text-right">
-              {typedPercent(capacity.usedPercent ?? 0)} of
-              {formatFileSize(capacity.budgetBytes ?? 0)}
-            </dd>
+            {#if capacity.disk}
+              <dt class="text-muted-foreground">Used on the database disk</dt>
+              <dd class="text-right">
+                {formatFileSize(capacity.disk.usedBytes)} ({typedPercent(capacity.disk.usedPercent)})
+              </dd>
+              <dt class="text-muted-foreground">Free on the database disk</dt>
+              <dd class="text-right">{formatFileSize(capacity.disk.freeBytes)}</dd>
+            {:else}
+              <dt class="text-muted-foreground">Used</dt>
+              <dd class="text-right">
+                {typedPercent(capacity.usedPercent ?? 0)} of
+                {formatFileSize(capacity.budgetBytes ?? 0)}
+              </dd>
+            {/if}
           </dl>
+          {#if capacity.disk}
+            <p class="text-xs text-muted-foreground">
+              Everything on this disk shares the free space, not only Nocturne.
+            </p>
+          {/if}
         </div>
       {/if}
 

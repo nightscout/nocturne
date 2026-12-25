@@ -29,6 +29,9 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.KeyRingUnencrypted]: "Set DATA_PROTECTION_KEY on the server",
   [NotificationLabel.KeyRingUnencryptedSubtitle]:
     "The keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key are not encrypted in the database. A person with a copy of the database can read them. Set DATA_PROTECTION_KEY on the server. Then start Nocturne again.",
+  [NotificationLabel.DatabaseDiskLow]: "The disk of the database is almost full",
+  [NotificationLabel.DatabaseDiskLowSubtitle]:
+    "Less than 2 GB is free on the disk that holds the database. When the disk is full, Nocturne stops: it stores no readings and sends no alerts. Make space on this disk.",
   [NotificationLabel.OpenConnectors]: "Open connectors",
   [NotificationLabel.OpenAlerts]: "Open alerts",
   [NotificationLabel.AlertUnevaluableSubtitle]:

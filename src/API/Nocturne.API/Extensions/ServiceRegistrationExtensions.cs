@@ -551,6 +551,8 @@ public static class ServiceRegistrationExtensions
         services.AddTransient<UndecryptableSecretScanner>();
         services.AddHostedService<InstanceKeyChangeService>();
         services.AddScheduledJob<KeyRingNoticeJob>();
+        services.AddSingleton<IDatabaseDisk, DatabaseDisk>();
+        services.AddScheduledJob<LowDiskNoticeJob>();
 
         services.AddScoped<ITranslationDraftService, TranslationDraftService>();
 

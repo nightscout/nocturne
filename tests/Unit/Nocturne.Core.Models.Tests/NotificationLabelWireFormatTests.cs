@@ -11,7 +11,7 @@ public class NotificationLabelWireFormatTests
     [
         "compression_low_detected", "compression_low_detected_subtitle", "review", "release_notes",
         "update_available", "instance_key_changed", "instance_key_changed_platform", "key_ring_unencrypted",
-        "key_ring_unencrypted_subtitle", "open_connectors",
+        "key_ring_unencrypted_subtitle", "database_disk_low", "database_disk_low_subtitle", "open_connectors",
         "open_alerts", "alert_unevaluable_subtitle", "alert_partly_unevaluable_subtitle",
         "alert_repeat_unevaluable_subtitle", "alert_no_level_zero_channel_subtitle",
         "alert_held_subtitle", "alert_held_closed_subtitle", "alert_forecast_off_subtitle", "alert_open_exercise_subtitle", "alert_open_exercise_silent_subtitle",
@@ -32,7 +32,7 @@ public class NotificationLabelWireFormatTests
     [
         "alert.firing", "alert.unevaluable", "alert.held", "alerts.channelNotSending", "team.staff_waiting",
         "team.staff_joined", "team.renamed", "system.update_available", "system.release_installed", "system.relay_ending", "system.relay_outage", "system.relay_discord_not_linked",
-        "system.instance_key_changed", "system.instance_key_changed_platform", "system.key_ring_unencrypted",
+        "system.instance_key_changed", "system.instance_key_changed_platform", "system.key_ring_unencrypted", "system.database_disk_low",
         "data.rejected_uploads",
         "profile.raw_mmol_values", "meal_matching.suggested_match", "glucose.compression_low_review",
         "external.operator", "external.app", "membership.requested",

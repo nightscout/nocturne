@@ -63,6 +63,7 @@ public class NotificationTypeGuardTests
         "passkey.anonymous_login_request",
         "profile.raw_mmol_values",
         "sharing.link_rotated",
+        "system.database_disk_low",
         "system.help_response",
         "system.instance_key_changed",
         "system.instance_key_changed_platform",

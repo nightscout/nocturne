@@ -201,6 +201,17 @@ public static class BuiltInNotificationTemplates
 
         registry.Register(new NotificationTemplate
         {
+            Type = InAppNotificationType.SystemDatabaseDiskLow,
+            Category = NotificationCategory.ActionRequired,
+            NamesSubject = false,
+            DefaultUrgency = NotificationUrgency.Warn,
+            Icon = "database",
+            Source = LowDiskNoticeJob.Source,
+            AlwaysInBell = AlwaysInBellReason.Safety
+        });
+
+        registry.Register(new NotificationTemplate
+        {
             Type = InAppNotificationType.SystemRelayEnding,
             Category = NotificationCategory.ActionRequired,
             NamesSubject = false,

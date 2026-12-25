@@ -733,29 +733,6 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     ];
 
     /// <summary>
-    /// The timestamped record tables that carry no unfiltered <c>(tenant_id, timestamp)</c> index, each
-    /// with the reason.
-    /// </summary>
-    internal static readonly IReadOnlyDictionary<Type, string> TenantTimestampUnindexed = new Dictionary<Type, string>
-    {
-        [typeof(BasalInjectionEntity)] = "shipped without the index, and adding it is a migration",
-        [typeof(BasalScheduleEntity)] = "read by profile name, off ix_basal_schedules_tenant_profile_timestamp",
-        [typeof(CarbRatioScheduleEntity)] = "read by profile name, off ix_carb_ratio_schedules_tenant_profile_timestamp",
-        [typeof(SensitivityScheduleEntity)] = "read by profile name, off ix_sensitivity_schedules_tenant_profile_timestamp",
-        [typeof(TargetRangeScheduleEntity)] = "read by profile name, off ix_target_range_schedules_tenant_profile_timestamp",
-    };
-
-    /// <summary>
-    /// The record tables that get the newest-first <c>ix_&lt;table&gt;_timestamp</c> index: the
-    /// <see cref="TenantTimestampUnindexed"/> ones, which hold few rows. A record table with a tenant-led
-    /// timestamp index must not have this one as well. The planner prices the timestamp-only index as if
-    /// the tenant's rows were spread evenly through it, so for a tenant whose newest row is old it walks
-    /// every other tenant's newer rows first. <see cref="StateSpanEntity"/> still has two such indexes, on its
-    /// start and on its category and start, because its tenant-led one holds only the rows reads show.
-    /// </summary>
-    internal static readonly Type[] TimestampIndexedEntities = [.. TenantTimestampUnindexed.Keys];
-
-    /// <summary>
     /// The tables whose <see cref="TenantTimestampIndexedEntities"/> index sorts timestamp ascending,
     /// each with the reason.
     /// </summary>
@@ -768,16 +745,16 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <summary>
     /// The tables that get the unfiltered <c>(tenant_id, timestamp)</c> index, which serves a tenant's
     /// range reads by timestamp, live or with the deleted rows: every <see cref="V4RecordTables.All"/> table with an
-    /// <see cref="IObservationTimestamped.Timestamp"/> but those in <see cref="TenantTimestampUnindexed"/>
-    /// and the <see cref="V4SortedListEntities"/>, which take the list index's columns instead
-    /// (<c>_id_any</c>); and <see cref="DeviceStatusExtrasEntity"/>, which is no record table.
+    /// <see cref="IObservationTimestamped.Timestamp"/> but the <see cref="V4SortedListEntities"/>, which take the
+    /// list index's columns instead (<c>_id_any</c>); and <see cref="DeviceStatusExtrasEntity"/>, which is no record
+    /// table. No table has an index on the time alone: the planner prices it as if the tenant's rows were spread
+    /// evenly through it, so for a tenant whose newest row is old it walks every other tenant's newer rows first.
     /// </summary>
     internal static readonly Type[] TenantTimestampIndexedEntities =
     [
         .. V4RecordTables.All.Select(t => t.Entity)
             .Where(t => typeof(IObservationTimestamped).IsAssignableFrom(t))
-            .Except(V4SortedListEntities)
-            .Except(TenantTimestampUnindexed.Keys),
+            .Except(V4SortedListEntities),
         typeof(DeviceStatusExtrasEntity),
     ];
 
@@ -930,22 +907,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         (typeof(BolusEntity), nameof(BolusEntity.BolusCalculationId)),
     ];
 
-    /// <summary>
-    /// Profile-decomposition schedule tables, read as (tenant, profile, newest-first).
-    /// </summary>
-    internal static readonly Type[] V4ProfileScheduleEntities =
-    [
-        typeof(BasalScheduleEntity),
-        typeof(CarbRatioScheduleEntity),
-        typeof(SensitivityScheduleEntity),
-        typeof(TargetRangeScheduleEntity),
-    ];
-
-    /// <summary>
-    /// The <see cref="IProfileScopedEntity"/> tables, looked up by profile name. Beside
-    /// <see cref="V4ProfileScheduleEntities"/> that is <see cref="TherapySettingsEntity"/>: one row per
-    /// profile, so it needs the lookup without the composite ordering index.
-    /// </summary>
+    /// <summary>The <see cref="IProfileScopedEntity"/> tables, read as (tenant, profile, newest-first).</summary>
     internal static readonly Type[] V4ProfileNamedEntities = Implementing<IProfileScopedEntity>();
 
     /// <summary>
