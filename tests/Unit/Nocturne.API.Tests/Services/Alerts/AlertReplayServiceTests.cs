@@ -27,6 +27,7 @@ public class AlertReplayServiceTests
     private static readonly RuleScopeClassifier ScopeClassifier = new(NullLogger<RuleScopeClassifier>.Instance);
     private readonly Mock<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository> _sensorStates = new() { DefaultValue = DefaultValue.Mock };
     private readonly Mock<IAlertRepository> _alertRepository = new();
+    private readonly Mock<IAlertRuleRepository> _ruleRepository = new();
     private readonly Mock<IDndWindowRepository> _dndWindows = new();
     private readonly Mock<ITenantAlertSettingsRepository> _alertSettings = new();
     private readonly Mock<ISensorGlucoseRepository> _glucoseRepository = new();
@@ -55,6 +56,8 @@ public class AlertReplayServiceTests
 
     public AlertReplayServiceTests()
     {
+        _ruleRepository.Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>());
         _tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
         _glucoseRepository
             .Setup(r => r.GetHiddenAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(),
@@ -104,7 +107,7 @@ public class AlertReplayServiceTests
             NullLogger<SensorContextEnricher>.Instance);
 
         _sut = new AlertReplayService(
-            _alertRepository.Object,
+            _alertRepository.Object, _ruleRepository.Object,
             _dndWindows.Object,
             _glucoseRepository.Object,
             _enricher,
@@ -335,7 +338,7 @@ public class AlertReplayServiceTests
         SetupImported(import);
         var engine = new CapturingReplayEngine();
         var sut = new AlertReplayService(
-            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
@@ -385,7 +388,7 @@ public class AlertReplayServiceTests
             Reading(windowStart.AddMinutes(10), 100));
         var engine = new CapturingReplayEngine();
         var sut = new AlertReplayService(
-            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
@@ -450,7 +453,7 @@ public class AlertReplayServiceTests
             });
         var engine = new CapturingReplayEngine();
         var sut = new AlertReplayService(
-            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
@@ -477,7 +480,7 @@ public class AlertReplayServiceTests
         SetupReadings(Reading(windowStart.AddMinutes(-10), 150), Reading(windowStart.AddMinutes(5), 120));
         var engine = new CapturingReplayEngine();
         var sut = new AlertReplayService(
-            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
@@ -510,7 +513,7 @@ public class AlertReplayServiceTests
             Reading(windowStart.AddMinutes(20), 80));
         var engine = new CapturingReplayEngine();
         var sut = new AlertReplayService(
-            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
@@ -547,7 +550,7 @@ public class AlertReplayServiceTests
                 reportedAt)]);
         var engine = new CapturingReplayEngine();
         var sut = new AlertReplayService(
-            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
@@ -722,7 +725,7 @@ public class AlertReplayServiceTests
     public async Task EmptyTenantId_ReturnsEmpty()
     {
         var sut = new AlertReplayService(
-            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _alertRepository.Object, _ruleRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             new SettableTenantAccessor(), Options.Create(new AlertEvaluationOptions()),
             new RustAlertReplayEngine(new AlertEngineErrors(
                 new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
@@ -1466,7 +1469,7 @@ public class AlertReplayServiceTests
 
     private AlertReplayService FiringSearch(AlertEvaluationOptions? options = null, DateTime? now = null) =>
         new(
-            _alertRepository.Object,
+            _alertRepository.Object, _ruleRepository.Object,
             _dndWindows.Object,
             _glucoseRepository.Object,
             _enricher,
@@ -1560,6 +1563,47 @@ public class AlertReplayServiceTests
         await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: false, CancellationToken.None);
 
         _alertRepository.Verify(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// "Low backup" waits until "Low" was delivered. In a replay "Low" is delivered when it opens, if a channel its
+    /// opening goes to reaches somebody outside the app.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(new[] { ChannelType.InApp, ChannelType.TelegramDm }, new[] { 0, 0 }, false)]
+    [InlineData(new[] { ChannelType.TelegramDm }, new[] { 2 }, false)]
+    [InlineData(new[] { ChannelType.InApp }, new[] { 0 }, true)]
+    [InlineData(new[] { ChannelType.InApp, ChannelType.TelegramDm }, new[] { 0, 2 }, true)]
+    [InlineData(new ChannelType[0], new int[0], true)]
+    public async Task A_replayed_alert_with_no_channel_outside_the_app_holds_back_no_rule_that_waits_for_its_delivery(
+        ChannelType[] types, int[] levels, bool backupFires)
+    {
+        var low = ThresholdRule(Guid.NewGuid(), "<", 70m);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new[] { low });
+        _ruleRepository
+            .Setup(r => r.GetChannelsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(low.Id)), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>
+            {
+                [low.Id] = [.. types.Select((type, n) => new AlertRuleChannelSnapshot(
+                    Guid.NewGuid(), low.Id, type, "1", null, n, FromLevel: levels[n]))],
+            });
+        var at = SearchNow.AddHours(-2);
+        SetupReadingsByWindow(Reading(at, 60), Reading(at.AddMinutes(30), 95));
+        var backup = LowDraft() with
+        {
+            ConditionType = AlertConditionType.Composite,
+            ConditionParams = $$$"""
+                {"schema_version":2,"operator":"and","conditions":[
+                  {"type":"threshold","threshold":{"operator":"<","value":70}},
+                  {"type":"not","not":{"child":{"type":"alert_state","alert_state":{"alert_id":"{{{low.Id}}}","state":"delivered"} } } } ]}
+                """,
+        };
+
+        var searched = await FiringSearch().FindFiringsAsync(backup, lastDayOnly: true, CancellationToken.None);
+        var replayed = await FiringSearch().ReplayDryRunAsync(null, null, at.AddHours(-1), at.AddHours(1), backup, CancellationToken.None);
+
+        searched.Total.Should().Be(backupFires ? 1 : 0);
+        replayed.Events.Count(e => e.RuleId != low.Id).Should().Be(searched.Total);
     }
 
     /// <summary>A draft over another alert's state is searched with that rule replayed, whose own firings are not the draft's.</summary>

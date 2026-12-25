@@ -1,7 +1,9 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -13,7 +15,9 @@ using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -92,6 +96,34 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
             IsEnabled = enabled,
             Channels = channels,
         };
+
+    [Fact]
+    public async Task Prelude_reads_a_rule_that_waits_for_a_delivery_as_firing_and_its_save_keeps_the_delivery()
+    {
+        var (controller, tenant) = await CreateAsync();
+        var other = await SeedRuleAsync(tenant, AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""");
+        string Body(string state) =>
+            $$$"""{"schema_version":2,"child":{"type":"alert_state","alert_state":{"alert_id":"{{{other}}}","state":"{{{state}}}"} } }""";
+        var rule = await SeedRuleAsync(tenant, AlertConditionType.Not, Body("delivered"));
+        var clients = new Mock<IOAuthClientRepository>();
+        clients.Setup(c => c.FindByClientIdAsync("app", It.IsAny<CancellationToken>())).ReturnsAsync(new OAuthClientRecord(
+            Guid.NewGuid(), tenant, "app", KnownOAuthClients.PreludeSoftwareId, null, null, null, null, null, true, [], default, default));
+        var http = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddSingleton(clients.Object).BuildServiceProvider(),
+        };
+        http.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, ClientId = "app", TenantId = tenant };
+        controller.ControllerContext = new ControllerContext { HttpContext = http };
+
+        var read = (AlertRuleResponse)((OkObjectResult)(await controller.GetRule(rule, CancellationToken.None)).Result!).Value!;
+        var body = JsonSerializer.Serialize(read.ConditionParams);
+        body.Should().Contain("firing").And.NotContain("delivered");
+        (await controller.UpdateRule(rule, Request(AlertConditionType.Not, body), CancellationToken.None))
+            .Result.Should().BeOfType<OkObjectResult>();
+
+        await using var db = Context(tenant);
+        (await db.AlertRules.AsNoTracking().SingleAsync(r => r.Id == rule)).ConditionParams.Should().Contain("delivered");
+    }
 
     private async Task<bool?> EnabledAsync(Guid tenant, Guid rule)
     {
