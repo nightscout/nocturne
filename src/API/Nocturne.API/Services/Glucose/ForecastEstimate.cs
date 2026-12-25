@@ -58,18 +58,36 @@ internal static class ForecastEstimate
     /// <summary>How far the glucose a loop recorded may be from the reading it is taken to be: a unit conversion apart.</summary>
     private const double SameReadingMgdl = 1;
 
+    /// <summary>Snapshots no further apart than this share one read of the readings, so a gap of months is not read.</summary>
+    private static readonly long SharedReadMills = (long)TimeSpan.FromDays(1).TotalMilliseconds;
+
     /// <summary>
     /// Marks each of <paramref name="snapshots"/> as <see cref="OfLoopAsync"/> does, and with the side of the newest
-    /// reading up to then when the loop recorded that reading's value. One read serves them all. They are left unmarked
-    /// when it fails.
+    /// reading up to then when the loop recorded that reading's value. Those whose readings cannot be read are left
+    /// unmarked.
     /// </summary>
     public static async Task MarkAsync(
         IEntryService entries, IReadOnlyCollection<ApsSnapshot> snapshots, ILogger logger, CancellationToken ct)
     {
-        if (snapshots.Count == 0)
-            return;
+        var run = new List<ApsSnapshot>();
+        foreach (var snapshot in snapshots.OrderBy(ComputedAt))
+        {
+            if (run.Count > 0 && ComputedAt(snapshot) - ComputedAt(run[^1]) > SharedReadMills)
+            {
+                await MarkRunAsync(entries, run, logger, ct);
+                run.Clear();
+            }
+            run.Add(snapshot);
+        }
+        if (run.Count > 0)
+            await MarkRunAsync(entries, run, logger, ct);
+    }
 
-        static long ComputedAt(ApsSnapshot snapshot) => snapshot.PredictedStartMills ?? snapshot.Mills;
+    private static long ComputedAt(ApsSnapshot snapshot) => snapshot.PredictedStartMills ?? snapshot.Mills;
+
+    /// <param name="run">In the order they were computed.</param>
+    private static async Task MarkRunAsync(IEntryService entries, List<ApsSnapshot> run, ILogger logger, CancellationToken ct)
+    {
         var window = (long)OrefGlucose.StatusWindow.TotalMilliseconds;
         List<Entry> readings;
         try
@@ -81,15 +99,15 @@ internal static class ForecastEstimate
                     {
                         Type = "sgv",
                         Count = int.MaxValue,
-                        FromMills = snapshots.Min(ComputedAt) - window,
-                        ToMills = snapshots.Max(ComputedAt) + WholeSecondMills,
+                        FromMills = ComputedAt(run[0]) - window,
+                        ToMills = ComputedAt(run[^1]) + WholeSecondMills,
                     },
                     ct)).OrderBy(r => r.Mills),
             ];
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            logger.LogWarning(ex, "The readings behind recorded loop decisions could not be read, so no decision is marked");
+            logger.LogWarning(ex, "The readings behind recorded loop decisions could not be read, so those decisions are not marked");
             return;
         }
 
@@ -97,7 +115,7 @@ internal static class ForecastEstimate
         if (standIns.Count == 0)
             return;
 
-        foreach (var snapshot in snapshots)
+        foreach (var snapshot in run)
         {
             var computedAt = ComputedAt(snapshot);
             snapshot.ForecastIsEstimate = NewestIn(standIns, computedAt) is not null;

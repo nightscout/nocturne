@@ -12,6 +12,7 @@
     isDrawn,
     type GlucoseThresholds,
   } from "@nocturne/charts/core";
+  import { glucoseChartLabels } from "../chart-labels.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 
   interface GlucoseDataPoint {
@@ -164,6 +165,18 @@
             />
           {/if}
         </ChartClipPath>
+
+        {#if predictionData?.isEstimate && predictionCurveData.length > 0}
+          <text
+            x={context.width - 4}
+            y={12}
+            text-anchor="end"
+            class="text-2xs fill-muted-foreground"
+            data-testid="forecast-estimate"
+          >
+            {glucoseChartLabels().forecastEstimate}
+          </text>
+        {/if}
 
         <!-- Peak annotation -->
         {#if peakPoint}

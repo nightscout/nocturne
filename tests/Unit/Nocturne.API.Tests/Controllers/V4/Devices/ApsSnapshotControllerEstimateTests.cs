@@ -111,6 +111,20 @@ public class ApsSnapshotControllerEstimateTests
     }
 
     [Fact]
+    public async Task The_readings_of_a_long_gap_between_decisions_are_not_read()
+    {
+        const int day = 24 * 60;
+        var asked = new List<EntryQuery>();
+        var stored = new[] { Snapshot(401, minutesAfter: 900 * day), Snapshot(401), Snapshot(200, minutesAfter: day) };
+
+        var read = await List(stored, [Reading(1, 401, "Above"), Reading(1 - 900 * day, 401, "Above")], Scope.DevicesRead, Scope.GlucoseRead);
+        _entries.Invocations.ToList().ForEach(i => asked.Add((EntryQuery)i.Arguments[0]));
+
+        read.Select(s => s.ForecastIsEstimate).Should().Equal(true, true, false);
+        asked.Select(q => (q.ToMills - q.FromMills) / Minute).Should().Equal(day + 45, 45);
+    }
+
+    [Fact]
     public async Task A_caller_without_the_glucose_scope_is_not_told_and_no_reading_is_read()
     {
         var snapshot = (await List([Snapshot(401)], [Reading(1, 401, "Above")], Scope.DevicesRead)).Single();
