@@ -44,6 +44,10 @@ spec:
               value: production
             - name: PORT
               value: {{ .Values.web.containerPort | quote }}
+            - name: PROTOCOL_HEADER
+              value: x-forwarded-proto
+            - name: HOST_HEADER
+              value: x-forwarded-host
             - name: NOCTURNE_API_URL
               value: {{ include "nocturne.api.internalUrl" . | quote }}
             {{- if .Values.baseDomain }}

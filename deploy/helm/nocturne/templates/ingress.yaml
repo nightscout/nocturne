@@ -1,13 +1,6 @@
 {{- if .Values.ingress.enabled -}}
-{{- /*
-  One Ingress, one or more hosts. `ingress.hosts` serves multiple hosts (e.g.
-  tenant subdomains) from a single Ingress; `ingress.host` remains supported
-  for a single host. Either must be set when ingress.enabled=true.
-*/}}
-{{- $hosts := .Values.ingress.hosts | default (list .Values.ingress.host) | compact -}}
-{{- if not $hosts -}}
-{{- fail "ingress.host or ingress.hosts is required when ingress.enabled=true" -}}
-{{- end -}}
+{{- $hosts := include "nocturne.ingress.hosts" . | splitList "\n" -}}
+{{- $apiPaths := prepend (include "nocturne.ingress.apiPaths" . | splitList "\n") .Values.ingress.api.externalPath | compact | uniq -}}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -35,7 +28,7 @@ spec:
     - host: {{ . | quote }}
       http:
         paths:
-          {{- with $.Values.ingress.api.externalPath }}
+          {{- range $apiPaths }}
           - path: {{ . }}
             pathType: Prefix
             backend:

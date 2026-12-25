@@ -6,14 +6,9 @@ Helm chart for deploying [Nocturne](https://github.com/nightscout/nocturne) on K
 
 ## Install
 
-The chart is published to GitHub Container Registry as an OCI artifact. Builds are tagged with semantic versions because Helm requires an OCI tag to match the chart version.
+The [Kubernetes guide](https://getnocturne.dev/docs/installation/kubernetes) goes through a first install step by step. This file has the same steps and everything else.
 
-```bash
-helm install nocturne oci://ghcr.io/nightscout/charts/nocturne \
-  --version 0.1.0-alpha.3 \
-  --namespace nocturne --create-namespace \
-  -f my-values.yaml
-```
+The chart is published to GitHub Container Registry as an OCI artifact. Each Nocturne release publishes a chart with the same version, and that chart starts that release: chart `0.5.0` starts Nocturne `0.5.0`. Versions such as `0.1.0-alpha.12` are development builds of the chart, which start the `latest` images.
 
 To install via Argo CD, point an Application at the published chart:
 
@@ -31,7 +26,7 @@ spec:
   source:
     repoURL: ghcr.io/nightscout/charts
     chart: nocturne
-    targetRevision: 0.1.0-alpha.3
+    targetRevision: <version>   # a Nocturne release, without the "v"
     helm:
       releaseName: nocturne
       valueFiles:
@@ -50,8 +45,9 @@ Argo CD needs a Repository CR registered for `ghcr.io/nightscout/charts` with `e
 - A reachable PostgreSQL 17 server (managed or self-hosted) that you can either:
   - **Bootstrap automatically:** provide superuser credentials and let the chart's pre-install Job run [`bootstrap-roles.sql`](https://github.com/nightscout/nocturne/blob/main/docs/postgres/bootstrap-roles.sql) for you, or
   - **Bootstrap manually:** run the SQL yourself ahead of time and disable the Job (`bootstrap.enabled: false`) — necessary on managed services where superuser is unavailable
-- Three Kubernetes Secrets containing the per-role passwords you want to use (chart does not generate them)
-- One Kubernetes Secret containing the `INSTANCE_KEY` (shared HMAC between API and Web for JWT signing)
+- An empty database on that server. The chart does not create it
+- Kubernetes Secrets with the passwords of the three roles, the `INSTANCE_KEY` (shared HMAC between API and Web for JWT signing) and the `DATA_PROTECTION_KEY`. The chart does not generate them
+- For the ingress: a certificate for the base domain, `*.` and `*.share.` under it. See [Ingress](#ingress)
 
 ## Why three Postgres roles?
 
@@ -76,54 +72,96 @@ Choose the names before the first install. To change them later, stop the API an
 
 ## Quickstart (external Postgres, bootstrap Job enabled)
 
-```bash
-# 1. Create the four secrets the chart needs.
-kubectl create secret generic nocturne-instance-key \
-  --from-literal=instance-key="$(openssl rand -hex 32)"
+1. Create the database, as an administrator of the server: `CREATE DATABASE nocturne;`
 
-kubectl create secret generic nocturne-db-admin \
-  --from-literal=username=postgres \
-  --from-literal=password="$ADMIN_PASSWORD"
+2. Create the Secrets. `ADMIN_PASSWORD` is the password of that administrator, here `postgres`:
 
-kubectl create secret generic nocturne-db-app \
-  --from-literal=password="$(openssl rand -hex 24)"
-kubectl create secret generic nocturne-db-migrator \
-  --from-literal=password="$(openssl rand -hex 24)"
-kubectl create secret generic nocturne-db-web \
-  --from-literal=password="$(openssl rand -hex 24)"
+   ```bash
+   kubectl create namespace nocturne
+   kubectl -n nocturne create secret generic nocturne-keys \
+     --from-literal=instance-key="$(openssl rand -hex 32)" \
+     --from-literal=data-protection-key="$(openssl rand -hex 32)"
+   kubectl -n nocturne create secret generic nocturne-db \
+     --from-literal=admin-username=postgres \
+     --from-literal=admin-password="$ADMIN_PASSWORD" \
+     --from-literal=app-password="$(openssl rand -hex 24)" \
+     --from-literal=migrator-password="$(openssl rand -hex 24)" \
+     --from-literal=web-password="$(openssl rand -hex 24)"
+   ```
 
-# 2. Write a values file.
-cat > my-values.yaml <<EOF
+   Keep a copy of `nocturne-keys` somewhere other than the database backups. Without the instance key, Nocturne cannot read the connector passwords that it stores. Without the data protection key, the API does not start.
+
+3. Write `my-values.yaml`:
+
+```yaml
+# The domain that Nocturne answers on. Each site gets a subdomain of it.
 baseDomain: nocturne.example.com
 
 instanceKey:
-  existingSecret: nocturne-instance-key
+  existingSecret: nocturne-keys
+dataProtectionKey:
+  existingSecret: nocturne-keys
 
 externalDatabase:
   host: postgres.example.com
   port: 5432
   database: nocturne
-  appSecret:       { existingSecret: nocturne-db-app }
-  migratorSecret:  { existingSecret: nocturne-db-migrator }
-  webSecret:       { existingSecret: nocturne-db-web }
+  appSecret:
+    existingSecret: nocturne-db
+    existingSecretKey: app-password
+  migratorSecret:
+    existingSecret: nocturne-db
+    existingSecretKey: migrator-password
+  webSecret:
+    existingSecret: nocturne-db
+    existingSecretKey: web-password
 
+# Makes the three database roles that Nocturne uses.
 bootstrap:
-  enabled: true
   adminSecret:
-    existingSecret: nocturne-db-admin
+    existingSecret: nocturne-db
+    existingSecretUsernameKey: admin-username
+    existingSecretPasswordKey: admin-password
 
 ingress:
   enabled: true
-  className: traefik
-  host: nocturne.example.com
-EOF
-
-# 3. Install from the published OCI chart.
-helm install nocturne oci://ghcr.io/nightscout/charts/nocturne \
-  --version 0.1.0-alpha.3 \
-  --namespace nocturne --create-namespace \
-  -f my-values.yaml
+  className: traefik # the name of your ingress controller's class
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-dns # your issuer with DNS-01
+  tls:
+    enabled: true
+    secretName: nocturne-tls
 ```
+
+4. Install:
+
+   ```bash
+   helm install nocturne oci://ghcr.io/nightscout/charts/nocturne \
+     --namespace nocturne -f my-values.yaml
+   ```
+
+## Update
+
+A chart starts the images of its own version, so an update is one command:
+
+```bash
+helm upgrade nocturne oci://ghcr.io/nightscout/charts/nocturne \
+  --namespace nocturne -f my-values.yaml
+```
+
+Without `--version`, Helm takes the newest release. Each release upgrades only from the release before it. If you are more than one release behind, run the command with `--version` for each release in order, and wait until the API is ready between them.
+
+**From chart `0.4.1` or older:** those charts started the `latest` images, so a restart could bring a new version. Now only `helm upgrade` does.
+
+## Ingress
+
+With `ingress.enabled: true` and neither `ingress.host` nor `ingress.hosts`, the Ingress has the three hosts that Nocturne answers on: `baseDomain`, `*.baseDomain` for the sites, and `*.share.baseDomain` for public share links. A wildcard in a certificate or an Ingress matches one label, so the last one is not covered by the second. If you set `ingress.host` or `ingress.hosts`, the Ingress has only those.
+
+`ingress.tls.secretName` names one certificate for all of the hosts. Certificate authorities issue wildcards only with a DNS-01 challenge, for which cert-manager needs access to your DNS provider.
+
+The web app gets every path except the ones that the API serves itself: `/.well-known`, `/api/auth/oidc`, `/api/auth/platform-access`, `/api/oauth`, `/hubs`, `/openapi`, `/pebble` and `/scalar`. If you do not use the chart's Ingress, route those to the `<release>-api` Service and the rest to `<release>-web`. Do not send all of `/api` to the API: chat bot webhooks under `/api` are served by the web app.
+
+The API records the caller's address from the rightmost `X-Forwarded-For` entry, so the ingress controller must set or append it.
 
 ## Developing the chart
 
@@ -183,11 +221,12 @@ The full set of configurable values is in [`values.yaml`](./values.yaml). Highli
 |---|---|
 | `baseDomain` | Public base domain the deployment is reachable at (bare host, no scheme; HTTPS is assumed at the edge). Drives tenant subdomains, the WebAuthn RP ID, OIDC redirects, and invite links. **Required.** |
 | `instanceKey.existingSecret` | Secret containing the shared HMAC key. **Required.** |
+| `dataProtectionKey.existingSecret` | Secret with the key that encrypts the keys of authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Without it they are stored unencrypted, and administrators get a notice. On an install that has none, you can add it at any time: the API encrypts the stored keys at its next start. After that, the API does not start without the same value. |
 | `externalDatabase.host` / `.port` / `.database` / `.sslMode` | Postgres connection details. |
 | `externalDatabase.{app,migrator,web}Secret.existingSecret` | Secret with each role's password under key `password` (override with `existingSecretKey`). |
 | `databaseRoles.app` / `.migrator` / `.web` | Names of the three Postgres roles. Default `nocturne_app`, `nocturne_migrator`, `nocturne_web`. See [Role names](#role-names). |
 | `bootstrap.enabled` | If true, runs `bootstrap-roles.sql` as a Helm pre-install hook against your Postgres using `bootstrap.adminSecret`. |
-| `ingress.enabled` / `.host` / `.className` / `.tls` | Single-host ingress fronting the web service. Optional `ingress.api.externalPath` exposes the API on the same host. |
+| `ingress.enabled` / `.host` / `.hosts` / `.className` / `.tls` | Ingress for the web app and the API. See [Ingress](#ingress). Optional `ingress.api.externalPath` sends one more path to the API. |
 | `web.replicaCount` / `web.pdb` | Web replicas (default 1) and an optional PodDisruptionBudget (with the default `minAvailable: 1`, needs 2 or more replicas). See [Web replicas](#web-replicas). The API has no replica setting: see [Single API process](#single-api-process). |
 | `telemetry.pageCounts.enabled` | Count how often each page of the app is opened per day, summed across all tenants, with nothing about who opened it. Default `false`; update your privacy policy first. See [page counts](https://github.com/nightscout/nocturne/blob/main/docs/operations/page-counts.md). |
 | `{api,web,bootstrap}.image.digest` | Pin the image to an immutable content digest (see "Image pinning" below). |
@@ -285,10 +324,8 @@ The chart is intentionally minimal in v0. Planned for v1:
 
 ## Known limitations / things to verify
 
-- **Web image's `PUBLIC_API_URL` is baked at build time** to `http://localhost:1612`. The chart sets `NOCTURNE_API_URL` (read at runtime by `server.js`), but client-side fetches may use the baked URL. Needs in-cluster verification before the chart can be called production-ready.
 - **Web container has no documented HTTP health endpoint** — TCP probe used for now.
 - `containerSecurityContext.readOnlyRootFilesystem: false` — both containers may tolerate `true` but this hasn't been verified.
-- `bootstrap-roles.sql` lives in two places (`docs/postgres/` and `deploy/helm/nocturne/files/`). Drift is not yet enforced by CI.
 - The docstring in `docs/postgres/bootstrap-roles.sql` references env var names (`ConnectionStrings__NocturneDb`, `ConnectionStrings__NocturneDbMigrator`) that do not match the actual code (`ConnectionStrings__nocturne-postgres[-migrator]`). Documentation fix tracked separately.
 
 ### Open question — GitOps BYO Secret

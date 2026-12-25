@@ -26,7 +26,7 @@ pin api.image.tag or api.image.digest, or set image.pullPolicy to Always (README
 {{- if .Values.ingress.enabled }}
 
 Nocturne should be reachable at:
-{{- $hosts := .Values.ingress.hosts | default (list .Values.ingress.host) | compact -}}
+{{- $hosts := include "nocturne.ingress.hosts" . | splitList "\n" -}}
 {{- range $hosts }}
   {{ if $.Values.ingress.tls.enabled }}https{{ else }}http{{ end }}://{{ . }}/
 {{- end }}

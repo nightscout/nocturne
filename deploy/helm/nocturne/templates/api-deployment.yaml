@@ -115,6 +115,15 @@ spec:
                 secretKeyRef:
                   name: {{ include "nocturne.instanceKeySecretName" . }}
                   key: {{ include "nocturne.instanceKeySecretKey" . }}
+            {{- with .Values.dataProtectionKey }}
+            {{- if .existingSecret }}
+            - name: DATA_PROTECTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecret }}
+                  key: {{ .existingSecretKey }}
+            {{- end }}
+            {{- end }}
             # The chart cannot see a password, so it cannot escape one for a connection
             # string: the API takes each as a setting of its own and puts it in.
             - name: PostgreSql__AppPassword

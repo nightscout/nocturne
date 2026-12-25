@@ -66,6 +66,13 @@ instanceKey:
   existingSecretKey: instance-key
   value: ""                    # literal — only for quick local trials; prefer existingSecret
 
+# Encrypts the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets
+# and the server signing key. Optional: without it those keys are stored unencrypted. Once it is
+# set, the API does not start without the same value, so keep a copy apart from the database backups.
+dataProtectionKey:
+  existingSecret: ""           # name of a Secret containing key `data-protection-key`
+  existingSecretKey: data-protection-key
+
 # Postgres connection details. Bring-your-own only in v0.
 # Three roles are required (see https://github.com/nightscout/nocturne/blob/main/docs/postgres/bootstrap-roles.sql);
 # the chart's bootstrap Job (below) creates them for you.
@@ -124,17 +131,17 @@ ingress:
   enabled: false
   className: ""
   annotations: {}
-  host: ""                      # required when enabled=true; typically equals baseDomain
-  hosts: []                     # optional list of hosts (e.g. tenant subdomains);
-                                # each gets its own Ingress rule and TLS entry.
-                                # Empty falls back to the single `host` above.
-  # By default, only the web service is exposed at the host. The API is reached
-  # internally via cluster DNS. Set api.externalPath to expose API at /api etc.
+  # Leave both empty for the hosts that Nocturne answers on: baseDomain, *.baseDomain (each site)
+  # and *.share.baseDomain (share links). Setting either replaces all three.
+  host: ""                      # one host
+  hosts: []                     # a list of hosts; wins over `host`
+  # The web service gets every path but the ones the API serves itself (the list is
+  # nocturne.ingress.apiPaths in templates/_helpers.tpl).
   api:
-    externalPath: ""            # e.g. "/api" to also expose API on the same host
+    externalPath: ""            # one more path for the API, e.g. "/api"
   tls:
     enabled: false
-    secretName: ""              # existing TLS secret; cert-manager users add annotations above
+    secretName: ""              # the certificate must cover every host; wildcards need DNS-01
 
 # Bundled Postgres via the Bitnami `postgresql` subchart.
 #
