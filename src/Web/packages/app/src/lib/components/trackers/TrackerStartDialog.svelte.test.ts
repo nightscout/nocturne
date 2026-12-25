@@ -15,7 +15,10 @@ vi.mock("$app/state", () => ({ page: { data: calls.viewer, url: new URL("http://
 vi.mock("svelte-sonner", () => ({ toast: { error: calls.error, success: vi.fn() } }));
 vi.mock("#lib/api/generated/trackers.generated.remote.js", async () => {
   const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return { getReplacement: () => remoteQuery(() => ({})), startInstance: remoteCommand(calls.start) };
+  return {
+    getReplacement: () => remoteQuery(() => ({})),
+    startInstance: remoteCommand(calls.start),
+  };
 });
 vi.mock("#lib/api/generated/sitePlacements.generated.remote.js", async () => {
   const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
@@ -96,7 +99,7 @@ describe("the place on the body in TrackerStartDialog", () => {
   });
 
   it.each([
-    ["a tracker that follows no site", TrackerCategory.Battery, ["devices.readwrite"]],
+    ["a tracker that follows no site", TrackerCategory.Reservoir, ["devices.readwrite"]],
     ["a viewer who cannot write devices", TrackerCategory.Cannula, ["devices.read"]],
   ])("is not asked for %s", async (_, category, permissions) => {
     calls.viewer.effectivePermissions = permissions;
