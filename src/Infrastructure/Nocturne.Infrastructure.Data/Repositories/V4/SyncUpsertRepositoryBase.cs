@@ -353,7 +353,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     protected virtual bool NewestDocumentCounts => !KeepsRowsMatchedByLegacyId && NightscoutDocuments.AreUnderWay;
 
     /// <summary>
-    /// The legacy ids of <paramref name="entities"/> that rows they are written onto take. A row keeps its own when
+    /// The legacy ids of the entities of <paramref name="newer"/> that the rows they are written onto take. A row keeps its own when
     /// write-back may have sent it, since the echo of that send is known by it, and when another row, or a record the
     /// user deleted, holds the new one.
     /// </summary>
