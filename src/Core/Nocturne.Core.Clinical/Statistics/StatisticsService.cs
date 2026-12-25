@@ -862,7 +862,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <param name="timeZone">Tenant zone that bounds the days of <see cref="CalculateADRR"/>.</param>
     /// <returns>
     /// Comprehensive glycemic variability metrics, or null for fewer than two plausible readings.
-    /// The individual metrics have differing data floors; this one governs all of them. Values
+    /// A metric whose own floor is higher is null below it: for most of them 0 is the best value there is. Values
     /// and entries that are not plausible readings are dropped first: a zero mean makes the coefficient of
     /// variation NaN, and a non-positive value makes the log-based risk metrics non-finite.
     /// </returns>
@@ -888,7 +888,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var hbgi = CalculateHBGI(valuesList);
         var lbgi = CalculateLBGI(valuesList);
         var gvi = CalculateGVI(entriesList);
-        var pgs = CalculatePGS(CalculateTimeInRange(entriesList).Percentages.Target, gvi, mean);
+        double? pgs = gvi is { } index
+            ? CalculatePGS(CalculateTimeInRange(entriesList).Percentages.Target, index, mean)
+            : null;
 
         // Calculate Mean Total Daily Change and Time in Fluctuation
         var (meanTotalDailyChange, timeInFluctuation) = CalculateFluctuationMetrics(entriesList);
@@ -897,21 +899,24 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         {
             CoefficientOfVariation = spread.CoefficientOfVariation,
             StandardDeviation = spread.StandardDeviation,
-            MeanAmplitudeGlycemicExcursions = ScaledRounding.Round(mage, 1),
-            ContinuousOverlappingNetGlycemicAction = ScaledRounding.Round(conga, 1),
-            AverageDailyRiskRange = adrr is { } risk ? ScaledRounding.Round(risk, 1) : null,
-            LabilityIndex = ScaledRounding.Round(labilityIndex, 1),
+            MeanAmplitudeGlycemicExcursions = Rounded(mage, 1),
+            ContinuousOverlappingNetGlycemicAction = Rounded(conga, 1),
+            AverageDailyRiskRange = Rounded(adrr, 1),
+            LabilityIndex = Rounded(labilityIndex, 1),
             JIndex = ScaledRounding.Round(jIndex, 1),
             HighBloodGlucoseIndex = ScaledRounding.Round(hbgi, 2),
             LowBloodGlucoseIndex = ScaledRounding.Round(lbgi, 2),
-            GlycemicVariabilityIndex = ScaledRounding.Round(gvi, 2),
-            PatientGlycemicStatus = ScaledRounding.Round(pgs, 1),
+            GlycemicVariabilityIndex = Rounded(gvi, 2),
+            PatientGlycemicStatus = Rounded(pgs, 1),
             EstimatedA1c = CalculateEstimatedA1C(mean),
             Gmi = CalculateGMI(mean),
-            MeanTotalDailyChange = Math.Round(meanTotalDailyChange),
-            TimeInFluctuation = ScaledRounding.Round(timeInFluctuation, 1),
+            MeanTotalDailyChange = Rounded(meanTotalDailyChange, 0),
+            TimeInFluctuation = Rounded(timeInFluctuation, 1),
         };
     }
+
+    private static double? Rounded(double? value, int digits) =>
+        value is { } number ? ScaledRounding.Round(number, digits) : null;
 
     /// <summary>
     /// The coefficient of variation and standard deviation of the plausible readings among <paramref name="values"/>,
@@ -934,28 +939,32 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     }
 
     /// <summary>
-    /// Calculate Mean Total Daily Change and Time in Fluctuation metrics
+    /// The shortest time from first to last reading that counts as a day. A whole day spans less than 24 hours: 22 hours
+    /// and 45 minutes for readings 15 minutes apart on the day the clock goes forward.
     /// </summary>
-    private (double MeanTotalDailyChange, double TimeInFluctuation) CalculateFluctuationMetrics(
+    private const double DailyChangeFloorMs = 22 * 3_600_000d;
+
+    /// <summary>
+    /// Mean total daily change: the sum of the changes from reading to reading, per day. Null when the readings span
+    /// less than <see cref="DailyChangeFloorMs"/>.
+    /// Time in fluctuation: the share of the steps of at most 6 minutes that change by more than 15 mg/dL. Null without
+    /// such a step.
+    /// </summary>
+    private (double? MeanTotalDailyChange, double? TimeInFluctuation) CalculateFluctuationMetrics(
         IReadOnlyList<SensorGlucose> entries
     )
     {
-        if (entries.Count < 2)
-        {
-            return (0, 0);
-        }
-
         // Sort entries by time
         var sortedEntries = InTimeOrder(entries.Where(e => e.Mgdl > 0 && e.Mills > 0));
 
         if (sortedEntries.Count < 2)
         {
-            return (0, 0);
+            return (null, null);
         }
 
         double totalChange = 0;
         int fluctuationCount = 0;
-        int totalReadings = sortedEntries.Count;
+        int closeSteps = 0;
 
         for (int i = 1; i < sortedEntries.Count; i++)
         {
@@ -968,23 +977,19 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
             totalChange += glucoseDiff;
 
-            // Check for fluctuation (>15 mg/dL within 5-6 minutes)
-            var timeDiff = curr.Mills - prev.Mills;
-            if (timeDiff <= 6 * 60 * 1000 && glucoseDiff > 15)
+            if (curr.Mills - prev.Mills <= 6 * 60 * 1000)
             {
-                fluctuationCount++;
+                closeSteps++;
+                if (glucoseDiff > 15)
+                    fluctuationCount++;
             }
         }
 
-        // Calculate number of days in dataset
-        var firstTime = sortedEntries.First().Mills;
-        var lastTime = sortedEntries.Last().Mills;
-        var numDays = Math.Max(1, (lastTime - firstTime) / (24.0 * 60 * 60 * 1000));
+        double span = sortedEntries[^1].Mills - sortedEntries[0].Mills;
 
-        var meanTotalDailyChange = totalChange / numDays;
-        var timeInFluctuation = (fluctuationCount / (double)totalReadings) * 100;
-
-        return (meanTotalDailyChange, timeInFluctuation);
+        return (
+            span < DailyChangeFloorMs ? null : totalChange / Math.Max(1, span / (24.0 * 3_600_000)),
+            closeSteps == 0 ? null : fluctuationCount / (double)closeSteps * 100);
     }
 
     /// <summary>
@@ -1000,12 +1005,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// Average of all glycemic excursions (except excursion having value less than 1 SD from mean glucose) in a 24 h time period
     /// </summary>
     /// <param name="values">Collection of glucose values</param>
-    /// <returns>MAGE value</returns>
-    public double CalculateMAGE(IEnumerable<double> values)
+    /// <returns>MAGE value, or null for fewer than three values or when no excursion counts</returns>
+    public double? CalculateMAGE(IEnumerable<double> values)
     {
         var valuesList = values.ToList();
         if (valuesList.Count < 3)
-            return 0;
+            return null;
 
         var sd = GlucoseStatistics.StandardDeviation(valuesList);
 
@@ -1034,16 +1039,16 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             currentDirection = newDirection;
         }
 
-        return excursions.Any() ? excursions.Average() : 0;
+        return excursions.Count == 0 ? null : excursions.Average();
     }
 
     /// <summary>
     /// Continuous overlapping net glycemic action (McDonnell et al., Diabetes Technol Ther 2005;7:253): the standard
-    /// deviation of the differences between readings <paramref name="hours"/> apart, zero for fewer than two such pairs.
+    /// deviation of the differences between readings <paramref name="hours"/> apart, null for fewer than two such pairs.
     /// The partner of a reading is the one nearest to that lag, within half of
     /// <see cref="GlucoseCadence.DefaultCadenceMinutes"/>, so a reading whose partner is lost in a gap is left out.
     /// </summary>
-    private static double CalculateCONGA(IEnumerable<SensorGlucose> entries, int hours)
+    private static double? CalculateCONGA(IEnumerable<SensorGlucose> entries, int hours)
     {
         const double toleranceMs = GlucoseCadence.DefaultCadenceMinutes / 2 * 60_000;
         var lagMs = hours * 3_600_000L;
@@ -1064,7 +1069,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 differences.Add(readings[partner].Mgdl - reading.Mgdl);
         }
 
-        return GlucoseStatistics.StandardDeviation(differences);
+        return differences.Count < 2 ? null : GlucoseStatistics.StandardDeviation(differences);
     }
 
     /// <summary>
@@ -1082,7 +1087,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <summary>
     /// Average Daily Risk Range (Kovatchev et al., Diabetes Care 2006;29:2433): for each tenant-local
     /// day, the largest hypoglycaemic risk plus the largest hyperglycaemic risk, averaged over every
-    /// day with at least one plausible reading. Zero when there is no such day. Each day contributes
+    /// day with at least one plausible reading, null when there is no such day. Each day contributes
     /// its own extremes, so a different day boundary changes the figure: null without a zone.
     /// </summary>
     /// <param name="entries">Glucose entries with timestamps.</param>
@@ -1100,19 +1105,19 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 + day.Max(entry => KovatchevSidedRisk(entry.Mgdl, keepPositive: true)))
             .ToList();
 
-        return dailyRanges.Count == 0 ? 0 : dailyRanges.Average();
+        return dailyRanges.Count == 0 ? null : dailyRanges.Average();
     }
 
     /// <summary>
     /// Calculate Lability Index
     /// </summary>
     /// <param name="entries">Collection of glucose entries with timestamps</param>
-    /// <returns>Lability Index value, or 0 for fewer than two entries</returns>
-    private double CalculateLabilityIndex(IEnumerable<SensorGlucose> entries)
+    /// <returns>Lability Index value, or null for fewer than two entries</returns>
+    private double? CalculateLabilityIndex(IEnumerable<SensorGlucose> entries)
     {
         var entriesList = entries.ToList();
         if (entriesList.Count < 2)
-            return 0;
+            return null;
 
         double totalChange = 0;
         for (int i = 1; i < entriesList.Count; i++)
@@ -1204,8 +1209,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// GVI = 1.0-1.2: low variability (non-diabetic), GVI = 1.2-1.5: modest variability, GVI > 1.5: high glycemic variability
     /// </summary>
     /// <param name="entries">Collection of glucose entries with timestamps</param>
-    /// <returns>GVI value, or 1.0 when no pair of entries is close enough together to measure</returns>
-    private double CalculateGVI(IEnumerable<SensorGlucose> entries)
+    /// <returns>GVI value, or null when no pair of entries is close enough together to measure</returns>
+    private double? CalculateGVI(IEnumerable<SensorGlucose> entries)
     {
         var entriesList = entries.ToList();
 
@@ -1238,7 +1243,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         }
 
         if (idealTime == 0)
-            return 1.0;
+            return null;
 
         var idealDistance = idealTime;
         return actualDistance / idealDistance;

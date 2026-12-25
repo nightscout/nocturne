@@ -102,22 +102,23 @@ public class GlycemicVariability
     public double StandardDeviation { get; set; }
 
     /// <summary>
-    /// Average of all glycemic excursions (except excursion having value less than 1 SD from mean glucose) in a 24 h time period; Captures short-term, within-day variability
+    /// Average of all glycemic excursions (except excursion having value less than 1 SD from mean glucose) in a 24 h time period; Captures short-term, within-day variability. Null for fewer than three readings or when no excursion counts.
     /// </summary>
-    public double MeanAmplitudeGlycemicExcursions { get; set; }
+    public double? MeanAmplitudeGlycemicExcursions { get; set; }
 
     /// <summary>
-    /// Standard deviation of the differences between readings two hours apart; Captures short-term, within-day variability
+    /// Standard deviation of the differences between readings two hours apart; Captures short-term, within-day variability. Null for fewer than two such pairs of readings.
     /// </summary>
-    public double ContinuousOverlappingNetGlycemicAction { get; set; }
+    public double? ContinuousOverlappingNetGlycemicAction { get; set; }
 
-    /// <summary>Null when the tenant has no timezone to bound the days in.</summary>
+    /// <summary>Null when the tenant has no timezone to bound the days in, or no reading has a time.</summary>
     public double? AverageDailyRiskRange { get; set; }
 
     /// <summary>Why <see cref="AverageDailyRiskRange"/> is null; null when a zone was applied.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }
 
-    public double LabilityIndex { get; set; }
+    /// <summary>Null for fewer than two readings with a time.</summary>
+    public double? LabilityIndex { get; set; }
 
     public double JIndex { get; set; }
 
@@ -132,14 +133,14 @@ public class GlycemicVariability
     public double LowBloodGlucoseIndex { get; set; }
 
     /// <summary>
-    /// Glycemic Variability Index - measures glucose line distance traveled; 1.0-1.2 low, 1.2-1.5 modest, greater than 1.5 high variability
+    /// Glycemic Variability Index - measures glucose line distance traveled; 1.0-1.2 low, 1.2-1.5 modest, greater than 1.5 high variability. Null when no two neighboring readings are within 15 minutes.
     /// </summary>
-    public double GlycemicVariabilityIndex { get; set; }
+    public double? GlycemicVariabilityIndex { get; set; }
 
     /// <summary>
-    /// Patient Glycemic Status - combines GVI, mean glucose, and time in range; less than or equal to 35 excellent (non-diabetic), 35-100 good, 100-150 poor, greater than 150 very poor
+    /// Patient Glycemic Status - combines GVI, mean glucose, and time in range; less than or equal to 35 excellent (non-diabetic), 35-100 good, 100-150 poor, greater than 150 very poor. Null without a <see cref="GlycemicVariabilityIndex"/>.
     /// </summary>
-    public double PatientGlycemicStatus { get; set; }
+    public double? PatientGlycemicStatus { get; set; }
 
     /// <summary>
     /// Estimated A1C from average glucose
@@ -175,14 +176,14 @@ public class GlycemicVariability
     public GlucoseManagementIndicator? Gmi { get; set; }
 
     /// <summary>
-    /// Mean total daily glucose change in mg/dL - sum of absolute glucose changes divided by number of days
+    /// Mean total daily glucose change in mg/dL - sum of absolute glucose changes divided by number of days. Null when the readings span less than 22 hours.
     /// </summary>
-    public double MeanTotalDailyChange { get; set; }
+    public double? MeanTotalDailyChange { get; set; }
 
     /// <summary>
-    /// Percentage of readings where glucose changed more than 15 mg/dL within 5-6 minutes
+    /// Percentage of the steps between readings at most 6 minutes apart where glucose changed more than 15 mg/dL. Null without such a step.
     /// </summary>
-    public double TimeInFluctuation { get; set; }
+    public double? TimeInFluctuation { get; set; }
 }
 
 public class GlycemicThresholds
