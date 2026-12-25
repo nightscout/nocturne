@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chosen, films, withOldNotes, wordsOf } from "./published.js";
+
+const film = (change = {}) => ({
+  intro: { title: "Title", line: "Line" },
+  scenes: [
+    {
+      heading: "Heading",
+      beats: [
+        { at: [0.5, 0.5], note: "One." },
+        { at: [0.5, 0.5], note: "Two." },
+      ],
+    },
+  ],
+  ...change,
+});
+const entry = { ...wordsOf(film()), duration: 40, video: "a.mp4" };
+const old = (now) => withOldNotes({ a: entry }, now ? { a: async () => now } : {});
+
+test("a film whose script has the published words is not old", async () => {
+  assert.deepEqual(await old(film()), []);
+});
+
+test("a moved cursor is not an old note", async () => {
+  const moved = film();
+  moved.scenes[0].beats[0].at = [0.1, 0.9];
+  assert.deepEqual(await old(moved), []);
+});
+
+test("a changed note, heading, title or line makes a film old", async () => {
+  const note = film();
+  note.scenes[0].beats[1].note = "Three.";
+  const fewer = film();
+  fewer.scenes[0].beats.pop();
+  const heading = film();
+  heading.scenes[0].heading = "Other";
+  for (const now of [
+    note,
+    fewer,
+    heading,
+    film({ intro: { title: "Other", line: "Line" } }),
+    film({ intro: { title: "Title", line: "Other" } }),
+  ])
+    assert.deepEqual(await old(now), ["a"]);
+});
+
+test("a published film whose script is gone is old", async () => {
+  assert.deepEqual(await old(null), ["a"]);
+});
+
+test("films are chosen by composition name, once each, and a wrong name is refused", () => {
+  assert.deepEqual(chosen(["idp", "feature-bots", "idp"]), ["idp", "feature-bots"]);
+  assert.throws(() => chosen(["idp", "bots"]), /Not a film: bots\./);
+  assert.throws(() => chosen(["toString"]), /Not a film: toString\./);
+});
+
+test("every film of both kinds can be published", () => {
+  assert.ok(Object.hasOwn(films, "agp"));
+  assert.ok(Object.hasOwn(films, "feature-trackers"));
+});

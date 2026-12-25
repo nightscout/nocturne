@@ -35,8 +35,19 @@ pnpm --filter @nocturne/video run preview -- compositions/idp   # HyperFrames St
 
 `node scripts/play.js [--features] [name...]` plays built films in a browser, in seconds, and fails on a
 page error, a remote function the fixture lacks, or a scene, action or beat whose target is not on the
-page. CI runs it on every report film and on the feature films that `play:features` names in
-`package.json`. It does not read a note: that a figure is right is for you to check.
+page. CI runs it on every film. It does not read a note: that a figure is right is for you to check.
+
+### Publishing
+
+The docs embed the films in `published/`, with the words of each in its `manifest.json`. Never correct
+either by hand: to change a published film, render it again.
+
+- The `Render films` workflow (`.github/workflows/film-render.yml`) renders the films that you name and
+  opens a pull request with them. Look at each film from start to end before you merge it.
+- On this machine, `pnpm run render -- <name>` and then `pnpm run publish <name>` do the same, with ffmpeg on
+  the PATH.
+- `pnpm run old-notes` names the published films whose script has other words now. A pull request shows the
+  same list as a notice, which does not block the merge.
 
 `render` and `check` build first. The build needs the app's generated API client: run the API
 build once (`aspire start` or `dotnet build src/API/Nocturne.API`) if

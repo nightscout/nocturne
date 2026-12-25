@@ -159,6 +159,12 @@ jobs:
         with:
           name: api-client
           path: src/Web/packages
+      - name: Name the published films whose notes are old
+        if: needs.changes.outputs.video == 'true' && matrix.films == 'report'
+        working-directory: src/Web
+        run: |
+          pnpm --filter @nocturne/video run test
+          pnpm --filter @nocturne/video run old-notes
       - name: Build the films
         if: needs.changes.outputs.video == 'true'
         working-directory: src/Web

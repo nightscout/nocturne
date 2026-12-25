@@ -1,0 +1,171 @@
+name: Render films
+
+# Renders the films that you name (src/Web/packages/video) from this ref, and opens a pull request
+# with them. A person starts it: the `video-build (report)` check names the published films whose
+# notes are old, and each film must be looked at before the merge.
+#
+# The PR is created with GITHUB_TOKEN, so GitHub does not run workflows on it, as with the
+# screenshots (screenshot-regen.yml): close and reopen it to start its checks.
+
+on:
+  workflow_dispatch:
+    inputs:
+      films:
+        description: "Films, with a space between them: idp comparison feature-bots"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  choose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      films: ${{ steps.films.outputs.films }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: films
+        working-directory: src/Web/packages/video
+        env:
+          FILMS: ${{ inputs.films }}
+        run: |
+          set -euo pipefail
+          read -ra names <<< "$FILMS"
+          films=$(node --input-type=module -e '
+            import { chosen } from "./scripts/published.js";
+            console.log(JSON.stringify(chosen(process.argv.slice(1))));
+          ' -- "${names[@]}")
+          if [ "$films" = "[]" ]; then
+            echo "::error::Name at least one film."
+            exit 1
+          fi
+          echo "films=$films" >> "$GITHUB_OUTPUT"
+
+  # The app's pages import the generated API client, which the API build writes.
+  client:
+    needs: choose
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+        with:
+          nuget-cache: restore
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: src/Web
+      - name: Generate the API client
+        run: dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true
+      - uses: actions/upload-artifact@v6
+        with:
+          name: api-client
+          path: |
+            src/Web/packages/api-client/src/
+            src/Web/packages/app/src/lib/api/generated/
+            src/Web/packages/app/src/lib/api/api-client.generated.ts
+          if-no-files-found: error
+          retention-days: 1
+
+  render:
+    name: render (${{ matrix.film }})
+    needs: [choose, client]
+    # Playwright has no browser for a newer Ubuntu yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      max-parallel: 5
+      matrix:
+        film: ${{ fromJSON(needs.choose.outputs.films) }}
+    env:
+      FILM: ${{ matrix.film }}
+      HYPERFRAMES_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: src/Web
+      - uses: actions/download-artifact@v8
+        with:
+          name: api-client
+          path: src/Web/packages
+      - uses: ./.github/actions/setup-playwright
+        with:
+          working-directory: src/Web/packages/video
+      - name: Install ffmpeg
+        run: sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Build and play the film
+        working-directory: src/Web/packages/video
+        run: |
+          set -euo pipefail
+          case "$FILM" in
+            feature-*) film=(--features "${FILM#feature-}") ;;
+            *) film=("$FILM") ;;
+          esac
+          pnpm run build:prepare
+          node scripts/build.js "${film[@]}"
+          node scripts/play.js "${film[@]}"
+      - name: Render the film
+        working-directory: src/Web/packages/video
+        run: node scripts/hyperframes.js render "$FILM"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: render-${{ matrix.film }}
+          path: src/Web/packages/video/renders/${{ matrix.film }}.mp4
+          if-no-files-found: error
+          retention-days: 7
+
+  # It holds the token that can write, so it installs no package from npm: publish.js needs none.
+  publish:
+    needs: [choose, render]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: render-*
+          merge-multiple: true
+          path: src/Web/packages/video/renders
+      - name: Install ffmpeg
+        run: |
+          .github/scripts/drop-microsoft-apt-source.sh
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Publish the films
+        working-directory: src/Web/packages/video
+        env:
+          FILMS: ${{ needs.choose.outputs.films }}
+        run: |
+          set -euo pipefail
+          mapfile -t films < <(jq -r '.[]' <<< "$FILMS")
+          node scripts/publish.js "${films[@]}"
+          {
+            echo "Rendered from ${GITHUB_SHA}. Look at each film from start to end before the merge:"
+            echo "a note must be true of what the cursor is on."
+            echo
+            echo "| Film | Size |"
+            echo "| --- | --- |"
+            for film in "${films[@]}"; do
+              echo "| \`$film\` | $(du -h --apparent-size "published/$film.mp4" | cut -f1) |"
+            done
+            echo
+            echo "[Workflow run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
+            echo
+            echo "Checks do not run on a pull request opened with \`GITHUB_TOKEN\`. Close and reopen"
+            echo "this one to start them."
+          } > "$RUNNER_TEMP/pr-body.md"
+      # A branch for each run, so that a second run does not replace films that still wait.
+      - name: Open the pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: docs/films-${{ github.run_id }}
+          add-paths: src/Web/packages/video/published
+          commit-message: "docs(video): render films again"
+          title: "docs(video): render films again"
+          body-path: ${{ runner.temp }}/pr-body.md
+          delete-branch: true
