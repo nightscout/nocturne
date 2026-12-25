@@ -98,13 +98,17 @@
     );
   }
 
+  function sameDates(a: [Date, Date] | null, b: [Date, Date] | null): boolean {
+    return a?.[0].getTime() === b?.[0].getTime() && a?.[1].getTime() === b?.[1].getTime();
+  }
+
   let brush = $state<BrushState>();
   let dragging = false;
 
   /**
-   * Applies what the brush now selects, then puts the brush on what was applied: a selection too
-   * short to hold a day keeps the zoom it had, and the brush does not follow a zoom that did not
-   * change.
+   * Applies what the brush now selects, then puts the brush on what was applied. A selection too
+   * short to hold a day keeps the zoom it had. A click ends a brush too, and must not report the
+   * dates of a picked preset as if they were dragged.
    */
   function commit(x: Array<number | Date | string | null>) {
     const [start, end] = x;
@@ -113,7 +117,7 @@
         ? fullDomain
         : (brushedPeriod(new Date(start), new Date(end)) ?? zoom);
     const next = period && coversAll(period) ? null : period;
-    if (next !== zoom) onZoom(next);
+    if (!sameDates(next, zoom)) onZoom(next);
     brush?.syncFromExternal(next ?? fullDomain, undefined);
   }
 

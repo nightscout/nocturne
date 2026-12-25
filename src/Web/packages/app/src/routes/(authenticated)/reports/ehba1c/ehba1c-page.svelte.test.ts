@@ -712,22 +712,36 @@ describe("timeline periods and zones", () => {
       };
     });
 
-    it("moves the picked months when a lab result becomes the last day", async () => {
-      createLab.mockImplementation((() => {
-        createdLabResults.push({ ...labResults[0], id: "new-lab", measuredAt: "2025-07-02" });
-      }) as () => undefined);
-      await render(PrintHarness, { report: EHbA1cPage });
-      await page.getByRole("button", { name: "3 months", exact: true }).click();
-      expect(printedPeriod()).toEqual({ from: "2025-03-30", to: "2025-06-30" });
+    it.each([
+      { after: "", meanwhile: async () => {} },
+      {
+        after: " after a click on the strip",
+        meanwhile: async () => {
+          const overview = page.getByTestId("ehba1c-overview");
+          const { width } = overview.element().getBoundingClientRect();
+          await userEvent.click(overview, { position: { x: width * 0.75, y: 32 } });
+        },
+      },
+    ])(
+      "moves the picked months when a lab result becomes the last day$after",
+      async ({ meanwhile }) => {
+        createLab.mockImplementation((() => {
+          createdLabResults.push({ ...labResults[0], id: "new-lab", measuredAt: "2025-07-02" });
+        }) as () => undefined);
+        await render(PrintHarness, { report: EHbA1cPage });
+        await page.getByRole("button", { name: "3 months", exact: true }).click();
+        expect(printedPeriod()).toEqual({ from: "2025-03-30", to: "2025-06-30" });
+        await meanwhile();
 
-      await page.getByLabelText("Date of blood draw").fill("2025-07-02");
-      await page.getByLabelText("Result (%)").fill("6.8");
-      await page.getByRole("button", { name: "Add lab result" }).click();
+        await page.getByLabelText("Date of blood draw").fill("2025-07-02");
+        await page.getByLabelText("Result (%)").fill("6.8");
+        await page.getByRole("button", { name: "Add lab result" }).click();
 
-      await expect.poll(printedPeriod).toEqual({ from: "2025-04-02", to: "2025-07-02" });
-      await pressed("3 months").toHaveAttribute("aria-pressed", "true");
-      expect(page.getByTestId("lab-marker").elements()).toHaveLength(1);
-    });
+        await expect.poll(printedPeriod).toEqual({ from: "2025-04-02", to: "2025-07-02" });
+        await pressed("3 months").toHaveAttribute("aria-pressed", "true");
+        expect(page.getByTestId("lab-marker").elements()).toHaveLength(1);
+      }
+    );
 
     const deleteNewestLab = async () => {
       await page.getByRole("button", { name: "Delete lab result" }).first().click();
