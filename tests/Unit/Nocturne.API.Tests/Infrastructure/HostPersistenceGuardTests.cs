@@ -176,6 +176,21 @@ public class HostPersistenceGuardTests
             ["InAppNotificationEntity"],
             ["InAppNotifications"],
             []),
+        new("patient record (#3377)",
+            ["PatientRecordEntity"],
+            ["PatientRecords"],
+            [
+                new("src/API/Nocturne.API/Services/SetupHub/Items/AboutItem.cs",
+                    "asks in one query whether the record holds a clinical field, or is the one the setup hub row was confirmed for"),
+                new("src/API/Nocturne.API/Services/SetupHub/Items/DevicesItem.cs",
+                    "asks whether the owner answered that they take no insulin"),
+                new("src/API/Nocturne.API/Services/SetupHub/DeviceSetupService.cs",
+                    "asks whether the owner answered that they take no insulin"),
+                new("src/API/Nocturne.API/Services/SetupHub/SetupHubService.cs",
+                    "reads the record's id with the context that stores it on the setup hub row as confirmed"),
+                new("src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs",
+                    "seeds the sample patient straight into the table alongside every other seeded record"),
+            ]),
     ];
 
     private const string Host = "src/API/Nocturne.API";
