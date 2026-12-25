@@ -38,12 +38,14 @@ public static class DecomposedTreatmentTables
         return db.WriteWithHistoryClampLiftedAsync(
             async token =>
             {
+                await db.PlanForEachArrayAsync(legacyIds.Length, token);
                 var named = await db.StateSpans.Where(s => s.LegacyId != null && forms.Contains(s.LegacyId)).Select(s => s.Id).ToArrayAsync(token);
                 if (named.Length == 0)
                     return [];
 
                 await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, named, token);
                 Guid[] ids = [.. named, .. await DuplicateGroupPrimaries.GroupMatesAsync(db, RecordType.StateSpan, named, token)];
+                await db.PlanForEachArrayAsync(ids.Length, token);
                 await StateSpanRepository.LockRowsAsync(db, ids, token);
                 return await db.StateSpans.Where(s => ids.Contains(s.Id) && !categories.Contains(s.Category)).Select(s => s.Id).ToArrayAsync(token);
             }, ct);

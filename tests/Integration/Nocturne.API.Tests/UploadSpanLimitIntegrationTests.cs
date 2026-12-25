@@ -331,7 +331,10 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
 
         if (change.StartsWith("deleted", StringComparison.Ordinal))
         {
-            await app.DeleteAsync(activity ? $"/api/v4/activity/{copy}" : $"/api/v1/treatments/{copy}");
+            var answer = await app.DeleteAsync(activity ? $"/api/v4/activity/{copy}" : $"/api/v1/treatments/{copy}");
+            answer.StatusCode.Should().Be(activity ? HttpStatusCode.NotFound : HttpStatusCode.OK);
+            if (!activity)
+                JsonNode.Parse(await answer.Content.ReadAsStringAsync())!["n"]!.GetValue<int>().Should().Be(0);
         }
         else
         {
@@ -341,6 +344,9 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
             else
                 (again["eventType"], again["notes"]) = ("Note", "not an exercise");
             (await SendAsync(app, path, again)).Status.Should().Be(HttpStatusCode.OK);
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            (await db.Set<StateSpanEntity>().AnyAsync(s => s.LegacyId == copy)).Should().BeFalse("the app's own copy goes");
+            (await db.Notes.AnyAsync(n => n.LegacyId == copy)).Should().Be(change == "retyped");
         }
 
         (await StoredAsync()).Should().Be(stored);

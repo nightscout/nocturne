@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -12,6 +13,7 @@ using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
@@ -292,8 +294,14 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         {
             db.StateSpans.Add(new StateSpanEntity
             {
-                Id = copy, TenantId = tenant, Category = nameof(StateSpanCategory.DataExclusion), State = "Moved",
-                StartTimestamp = Start, EndTimestamp = Start.AddMinutes(30), LegacyId = "copy", Source = "other",
+                Id = copy,
+                TenantId = tenant,
+                Category = nameof(StateSpanCategory.DataExclusion),
+                State = "Moved",
+                StartTimestamp = Start,
+                EndTimestamp = Start.AddMinutes(30),
+                LegacyId = "copy",
+                Source = "other",
             });
             await db.SaveChangesAsync();
             await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, primary: copy, id);
@@ -315,7 +323,9 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         var key = PumpSuspensionSpanKeys.OfDeviceEvent("suspend");
         StateSpan Suspension(int minutes) => new()
         {
-            OriginalId = key, Category = StateSpanCategory.PumpMode, State = nameof(PumpModeState.Suspended),
+            OriginalId = key,
+            Category = StateSpanCategory.PumpMode,
+            State = nameof(PumpModeState.Suspended),
             StartTimestamp = Start.AddMinutes(minutes),
         };
         await Repository(tenant).BulkUpsertAsync([Suspension(0)], WriteOrigin.Live);
@@ -325,5 +335,96 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
 
         written.Should().ContainSingle().Which.Kept.Should().BeNull();
         (await RowAsync(tenant, key)).StartTimestamp.Should().Be(Start.AddMinutes(5));
+    }
+
+    private NocturneDbContext Clamped(Guid tenant, params IInterceptor[] interceptors) =>
+        TestContexts.Context(database.AppConnectionString, tenant, interceptors)
+            .ReadingFrom(reader: Mock.Of<ICategoryReadContext>(r => r.IsHistoryClamped == true));
+
+    /// <summary>Whether another writer has to wait for the row <paramref name="id"/>.</summary>
+    private async Task<bool> IsLockedAsync(Guid tenant, Guid id)
+    {
+        await using var db = Context(tenant);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '100ms'");
+        try
+        {
+            (await db.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set.SetProperty(s => s.State, "Probe"))).Should().Be(1);
+            return false;
+        }
+        catch (InvalidOperationException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable })
+        {
+            return true;
+        }
+    }
+
+    /// <summary>The seeded span, moved into the clamp's window, and a copy of it that ended before the window.</summary>
+    private async Task<(Guid Tenant, Guid Span, Guid HiddenCopy)> SeedHiddenCopyAsync()
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        var copy = Guid.CreateVersion7();
+        await using var db = Context(tenant);
+        await db.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set.SetProperty(s => s.EndTimestamp, DateTime.UtcNow.AddMinutes(-5)));
+        db.StateSpans.Add(new StateSpanEntity
+        {
+            Id = copy,
+            TenantId = tenant,
+            Category = nameof(StateSpanCategory.Override),
+            State = "Custom",
+            StartTimestamp = Start,
+            EndTimestamp = Start.AddSeconds(1),
+            LegacyId = "copy",
+            Source = "other",
+        });
+        await db.SaveChangesAsync();
+        await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, primary: id, copy);
+        return (tenant, id, copy);
+    }
+
+    [Fact]
+    public async Task A_drop_of_treatment_spans_holds_them_and_the_copies_the_clamp_hides()
+    {
+        var (tenant, id, copy) = await SeedHiddenCopyAsync();
+        await using var db = Clamped(tenant);
+        (await db.StateSpans.CountAsync()).Should().Be(1, "the clamp hides the copy");
+        await using var transaction = await db.Database.BeginTransactionAsync();
+
+        (await DecomposedTreatmentTables.LockSpansAsync(db, ["jogging"], CancellationToken.None)).Should().BeEmpty();
+
+        (await IsLockedAsync(tenant, id)).Should().BeTrue();
+        (await IsLockedAsync(tenant, copy)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_delete_holds_a_copy_that_the_clamp_hides_before_it_writes()
+    {
+        var (tenant, _, copy) = await SeedHiddenCopyAsync();
+        bool? held = null;
+        var probe = new BeforeSpanUpdate(async () => held = await IsLockedAsync(tenant, copy));
+        var repository = new StateSpanRepository(
+            new SuppliedContextFactory(() => Clamped(tenant, probe)),
+            Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<StateSpanRepository>.Instance);
+
+        (await repository.DeleteStateSpanAsync("jogging", Treatments, WriteOrigin.Live)).Should().NotBeEmpty();
+
+        held.Should().BeTrue();
+    }
+
+    /// <summary>Runs an action once, before the first statement that changes a span.</summary>
+    private sealed class BeforeSpanUpdate(Func<Task> run) : DbCommandInterceptor
+    {
+        private bool _ran;
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (!_ran && command.CommandText.Contains("UPDATE state_spans", StringComparison.Ordinal))
+            {
+                _ran = true;
+                await run();
+            }
+
+            return result;
+        }
     }
 }
