@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Cookies } from "@sveltejs/kit";
-import type { PendingIdentityLinkDto, UserDisplayPreferences } from "#lib/api/index.js";
+import type {
+  PendingIdentityLinkDto,
+  RegionEnergyUnit,
+  UserDisplayPreferences,
+} from "#lib/api/index.js";
+import { servedRegionEnergyUnits } from "#lib/test-fixtures/served-region-energy-units.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import {
   PREFS_COOKIE_NAME,
@@ -43,6 +48,8 @@ interface Situation {
   memberPreferences?: UserDisplayPreferences;
   /** The data source names the API serves; a thrown value stands for a refused call. */
   dataSourceLabels?: { id: string; brandName: string }[] | Error;
+  /** The energy units the API serves for the regions; a thrown value stands for a refused call. */
+  regionEnergyUnits?: RegionEnergyUnit[] | Error;
   /** What the viewer's own `nocturne-prefs` cookie holds. It spans every tenant on the base domain. */
   prefsCookie?: UserDisplayPreferences;
   /** The units this device chose on the requested host, the only units cookie that host is sent. */
@@ -62,6 +69,7 @@ type LoadedData = {
   tenantPreferences: UserDisplayPreferences | null;
   hasAccount: boolean;
   dataSourceLabels: { id: string; brandName: string }[];
+  regionEnergyUnits: RegionEnergyUnit[] | null;
   identityOffer: PendingIdentityLinkDto | null;
 };
 
@@ -78,6 +86,11 @@ function runLoad(situation: Situation) {
   const getDataSourceLabels = vi.fn(async () => {
     if (situation.dataSourceLabels instanceof Error) throw situation.dataSourceLabels;
     return situation.dataSourceLabels ?? [];
+  });
+
+  const getDisplayPreferenceOptions = vi.fn(async () => {
+    if (situation.regionEnergyUnits instanceof Error) throw situation.regionEnergyUnits;
+    return { regionEnergyUnits: situation.regionEnergyUnits };
   });
 
   const getIdentityOffer = vi.fn(async () => {
@@ -105,6 +118,7 @@ function runLoad(situation: Situation) {
       myPermissions: { getMyPermissions },
       tenantAppearance: { getTenantAppearance },
       dataSourceLabels: { getDataSourceLabels },
+      metadata: { getDisplayPreferenceOptions },
       pendingIdentityLink: { get: getIdentityOffer },
     },
   };
@@ -136,6 +150,7 @@ function runLoad(situation: Situation) {
     getMyPermissions,
     getTenantAppearance,
     getDataSourceLabels,
+    getDisplayPreferenceOptions,
     depends,
     getIdentityOffer,
   };
@@ -528,6 +543,38 @@ describe("root layout load", () => {
       });
 
       await expect(data).resolves.toMatchObject({ dataSourceLabels: [] });
+    });
+  });
+
+  describe("the energy units of the regions", () => {
+    it.each([
+      ["a signed-in member", { host: TENANT_HOST, memberPreferences: {} }],
+      ["a guest", { host: TENANT_HOST, isGuestSession: true }],
+      ["a share viewer", { host: SHARE_HOST, isShareHost: true, resolved: [] }],
+    ] as [string, Situation][])("reach %s", async (_, situation) => {
+      const { data } = runLoad({ ...situation, regionEnergyUnits: servedRegionEnergyUnits });
+
+      await expect(data).resolves.toMatchObject({ regionEnergyUnits: servedRegionEnergyUnits });
+    });
+
+    it.each([
+      ["a visitor with no session who is not on a share", { host: TENANT_HOST }],
+      ["a member on a host with no tenant", { host: "nocturne.run", memberPreferences: {} }],
+    ] as [string, Situation][])("are not asked for on behalf of %s", async (_, situation) => {
+      const { data, getDisplayPreferenceOptions } = runLoad(situation);
+
+      await expect(data).resolves.toMatchObject({ regionEnergyUnits: null });
+      expect(getDisplayPreferenceOptions).not.toHaveBeenCalled();
+    });
+
+    it("leave the page standing when the call is refused", async () => {
+      const { data } = runLoad({
+        host: TENANT_HOST,
+        memberPreferences: {},
+        regionEnergyUnits: new Error("500"),
+      });
+
+      await expect(data).resolves.toMatchObject({ regionEnergyUnits: null });
     });
   });
 
