@@ -80,6 +80,7 @@ describe("patient record page", () => {
     expect(mounted.parts).toEqual(["form", "devices"]);
     await expect.element(page.getByRole("button", { name: "Save changes" })).toBeVisible();
     expect(notes()).toEqual([]);
+    await expect.element(page.getByText(/^Manage your clinical/)).toBeVisible();
   });
 
   it("tells a reader of everything once that the page cannot change", async () => {
@@ -89,6 +90,7 @@ describe("patient record page", () => {
     expect(page.getByRole("button", { name: "Save changes" }).elements()).toHaveLength(0);
     expect(notes()).toEqual([[undefined, PAGE_NOTE]]);
     expect(mounted.explained).toEqual([]);
+    expect(page.getByText(/^Manage your clinical/).elements()).toHaveLength(0);
   });
 
   it("leaves out the devices, and so asks for none, for a member who may not read them", async () => {

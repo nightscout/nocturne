@@ -5,7 +5,9 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { BodyWeight } from "#lib/api/index.js";
 import { remoteCommand, remoteQuery, updatedBy } from "#lib/test-stubs/remote-resource.js";
 
-const entries: BodyWeight[] = [{ _id: "bw-1", weightKg: 72.5, mills: 1_700_000_000_000 }];
+const stored: BodyWeight[] = [{ _id: "bw-1", weightKg: 72.5, mills: 1_700_000_000_000 }];
+
+let entries = stored;
 
 const server = vi.hoisted(() => ({
   deleteAnswer: (): Promise<unknown> => Promise.resolve(),
@@ -22,6 +24,7 @@ import WeightPage from "./+page.svelte";
 
 describe("weight settings page", () => {
   beforeEach(() => {
+    entries = stored;
     pageState.data = { effectivePermissions: ["therapy.readwrite"] };
     updatedBy(bw.create).length = 0;
     updatedBy(bw.deleteBodyWeight).length = 0;
@@ -45,6 +48,7 @@ describe("weight settings page", () => {
     await expect.element(page.getByText("You can see this page but not change it.")).toBeVisible();
     expect(page.getByRole("button").elements()).toHaveLength(0);
     expect(page.getByRole("spinbutton").elements()).toHaveLength(0);
+    expect(page.getByText(/When you edit your current weight/).elements()).toHaveLength(0);
   });
 
   it("does not tell a writer that the page is read-only", async () => {
@@ -56,11 +60,10 @@ describe("weight settings page", () => {
 
   it("does not say that there are no entries when the 24-hour limit can hide them", async () => {
     pageState.data = { effectivePermissions: ["therapy.read"], limitTo24Hours: true };
-    const stored = entries.splice(0);
+    entries = [];
     await render(WeightPage, {});
 
     await expect.element(page.getByText("No entries in the last 24 hours")).toBeVisible();
-    entries.push(...stored);
   });
 
   it("takes a deleted entry off the list before the server answers", async () => {
