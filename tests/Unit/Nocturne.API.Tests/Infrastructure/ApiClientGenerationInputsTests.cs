@@ -59,7 +59,7 @@ public class ApiClientGenerationInputsTests
     }
 
     [Theory]
-    [InlineData(ClientStep, ClientStamp, "$(TargetRefPath)", "nswag.json", "$(_NSwagVersionFile)", "@(_CredentialListFile)")]
+    [InlineData(ClientStep, ClientStamp, "$(TargetRefPath)", "nswag.json", "$(_NSwagVersionFile)", "@(_DocumentValueFile)")]
     [InlineData(ZodStep, ZodStamp, ClientStamp, "@(_ZodGeneratorFile)")]
     [InlineData(ConstantsStep, ConstantsStamp, ClientStamp, "@(_ApiConstantsGeneratorFile)")]
     [InlineData(RemoteStep, RemoteStamp, ClientStamp, "$(_RemoteCodegenConfigFile)", "$(_RemoteCodegenVersionFile)")]
@@ -102,14 +102,17 @@ public class ApiClientGenerationInputsTests
     [Fact]
     public void TheClientStepReadsTheFilesWhoseValuesTheDocumentLists()
     {
-        var files = Files(Project.Descendants("_CredentialListFile").Single(), "Include");
+        var files = Files(Project.Descendants("_DocumentValueFile").Single(), "Include");
 
         files.Should().Equal(
             "Configuration/CredentialPages.cs",
             "Configuration/CredentialPathRedactor.cs",
+            "Authorization/AnalyticsReadScopeGuards.cs",
+            "../../Core/Nocturne.Core.Models/Authorization/Scope.cs",
+            "../../Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs",
             "$(IntermediateOutputPath)page-route-ids.txt");
-        files.Take(2).Should().AllSatisfy(file => File.Exists(Path.Combine(ProjectDirectory, file)).Should().BeTrue());
-        Project.Descendants("_PageRouteIdsFile").Single().Value.Should().Be(files[2]);
+        files.SkipLast(1).Should().AllSatisfy(file => File.Exists(Path.Combine(ProjectDirectory, file)).Should().BeTrue());
+        Project.Descendants("_PageRouteIdsFile").Single().Value.Should().Be(files[^1]);
     }
 
     [Fact]

@@ -94,7 +94,7 @@ describe("PermissionCategorySelector with refused and locked atoms", () => {
   });
 });
 
-/** The seeded roles, as the API stores them. */
+/** As the API stores a seeded role: a write permission without the read one. */
 const administrator = [
   "glucose.readwrite",
   "alerts.readwrite",
@@ -170,12 +170,16 @@ describe("PermissionCategorySelector with permissions that cover others", () => 
 
   it("agrees with the summary on every row", async () => {
     const editor = await render(PermissionCategorySelector, { selected: administrator });
-    const held = Object.entries(await shownLevels()).filter(([, level]) => level !== "No access");
+    const rows = Object.entries(await shownLevels());
     await editor.unmount();
 
     await render(PermissionSummary, { permissions: administrator });
     await expect.element(page.getByText("Blood glucose", { exact: true })).toBeVisible();
-    for (const [name, level] of held) {
+    for (const [name, level] of rows) {
+      if (level === "No access") {
+        expect(page.getByText(name, { exact: true }).elements()).toHaveLength(0);
+        continue;
+      }
       const line = page.getByText(name, { exact: true }).element().parentElement!;
       expect(line.textContent!.split(name).map((part) => part.trim())).toEqual(["", level]);
     }
