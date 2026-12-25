@@ -88,10 +88,11 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
     {
         if (label is NotificationLabel.MealMatchSuggestedSubtitle)
         {
-            return Text(metadata, NotificationParameters.MealName) is { } meal
-                   && Number(metadata, NotificationParameters.FoodEntryCarbs) is { } carbs
+            if (Text(metadata, NotificationParameters.MealName) is not { } meal)
+                return "Via MyFitnessPal";
+            return Number(metadata, NotificationParameters.FoodEntryCarbs) is { } carbs
                 ? string.Create(CultureInfo.InvariantCulture, $"{meal} · {carbs:0}g carbs · via MyFitnessPal")
-                : "Via MyFitnessPal";
+                : $"{meal} · carbs unknown · via MyFitnessPal";
         }
 
         var happened = label switch
