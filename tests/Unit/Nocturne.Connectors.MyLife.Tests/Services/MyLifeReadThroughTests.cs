@@ -123,7 +123,7 @@ public class MyLifeReadThroughTests
         _boluses.Should().Contain(bolus => bolus.Timestamp == late);
     }
 
-    /// <summary>The recorded time is that of a whole month, and a family with newer records needs none of it again.</summary>
+    /// <summary>The recorded time lies a week back, and a family with newer records needs none of it again.</summary>
     [Fact]
     public async Task A_second_sync_publishes_only_from_the_newest_record_on()
     {
@@ -134,6 +134,46 @@ public class MyLifeReadThroughTests
         await _service.SyncDataAsync(_config, CancellationToken.None);
 
         _readings.Should().OnlyContain(reading => reading.Timestamp > Now.AddDays(-1));
+    }
+
+    /// <summary>A sibling that stayed on moves the family's newest record past what this type still needs.</summary>
+    [Fact]
+    public async Task A_type_that_was_off_while_another_of_its_family_stored_records_resumes_where_it_was_left()
+    {
+        SyncDataType[] both = [SyncDataType.Boluses, SyncDataType.Notes];
+        _config.Only(both);
+        await _service.SyncDataAsync(_config, CancellationToken.None);
+        _config.Only(SyncDataType.Boluses);
+        _clock.Advance(TimeSpan.FromDays(61));
+        var later = _clock.GetUtcNow().UtcDateTime;
+        _events.Add(BolusAt(later.AddHours(-1)));
+        await _service.SyncDataAsync(_config, CancellationToken.None);
+        _config.Only(both);
+
+        await _service.SyncDataAsync(
+            new SyncRequest { From = later.AddHours(-3), To = later }, _config, CancellationToken.None);
+        _source.Since.Month.Should().Be(8, "a range leaves what the type still needs to the next sync");
+
+        (await FirstMonthAskedAsync()).Should().Be("202606");
+    }
+
+    [Fact]
+    public async Task A_type_that_was_off_for_some_days_of_one_month_is_read_for_them()
+    {
+        SyncDataType[] both = [SyncDataType.Boluses, SyncDataType.Notes];
+        _config.Only(both);
+        await _service.SyncDataAsync(_config, CancellationToken.None);
+        _config.Only(SyncDataType.Notes);
+        _clock.Advance(TimeSpan.FromDays(10));
+        var between = Now.AddDays(3);
+        _events.AddRange([BolusAt(between), BolusAt(Now.AddDays(9))]);
+        await _service.SyncDataAsync(_config, CancellationToken.None);
+        _boluses.Add(new Bolus { Timestamp = Now.AddDays(9) });
+        _config.Only(both);
+
+        await _service.SyncDataAsync(_config, CancellationToken.None);
+
+        _boluses.Should().Contain(bolus => bolus.Timestamp == between);
     }
 
     [Fact]
@@ -188,7 +228,7 @@ public class MyLifeReadThroughTests
 
         await _service.SyncDataAsync(_config, CancellationToken.None);
 
-        _state.Vendor["read-through:patient-1"].ToJsonString().Should().Contain("2026-06-01").And.NotContain("2026-08");
+        _state.Vendor["read-through:patient-1"].ToJsonString().Should().Contain("2026-06-07").And.NotContain("2026-08");
     }
 
     /// <summary>A sensor that stopped leaves records, and its last one stays the newest for good.</summary>

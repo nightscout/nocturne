@@ -219,9 +219,8 @@ public class MyLifeConnectorService(
                     await PublishTreatmentsAsync(types, since, batch, earlier, later, laterFailed);
             }
 
-            // One family can reach mylife days after another, and the source answers in months, so a family resumes
-            // with the whole month of a week before the newest event.
-            var through = MonthOf(MyLifeMapperHelpers.FromInstantTicks(newestTicks).UtcDateTime.AddDays(-7));
+            // One family can reach mylife days after another, so what was read counts only to a week before the newest event.
+            var through = MyLifeMapperHelpers.FromInstantTicks(newestTicks).UtcDateTime.AddDays(-7);
             if (request.To is null && result.Success && everyMonthRead && newestTicks > 0)
                 await RememberReadThroughAsync(
                     session.PatientId, families, through, readThrough, cancellationToken);

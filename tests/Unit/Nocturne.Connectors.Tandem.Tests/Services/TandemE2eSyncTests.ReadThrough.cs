@@ -457,6 +457,19 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.StateSpans.Should().NotBeEmpty();
     }
 
+    [Fact]
+    public async Task A_manual_sync_from_before_the_resume_point_holds_at_that_point()
+    {
+        var fixture = new Fixture(
+            PumperUpTo("2026-05-20T10:00:00", first: "2026-03-01T00:00:00"), PumpLogsOf(ReadingLog),
+            latestEntry: Utc(2026, 5, 1, 0, 5, 0), latestTreatment: Utc(2026, 5, 1, 0, 5, 0), clock: At(5, 20, 15));
+        fixture.Publisher.FailGlucoseBefore = DateTime.MaxValue;
+
+        (await fixture.RunAsync(new SyncRequest { From = Utc(2026, 3, 2, 0, 0, 0) })).Success.Should().BeFalse();
+
+        PositionOf(fixture).At.Should().Be(Utc(2026, 5, 1, 0, 0, 0));
+    }
+
     /// <summary>The pump is at UTC-4, and its evening has the date of the next day in UTC.</summary>
     [Fact]
     public async Task An_event_of_the_evening_on_the_pump_is_stored_after_a_sync_in_that_evening()
@@ -464,7 +477,7 @@ public partial class TandemE2eSyncTests
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(2026, 5, 20, 0, 15, 0, TimeSpan.Zero));
         var first = BolusOf(1, 1000, "2026-05-19T20:10:00");
         var evening = BolusOf(2, 1010, "2026-05-19T20:30:00");
-        var fixture = FromNothing([first], [SyncDataType.Glucose, SyncDataType.Boluses], clock: clock);
+        var fixture = FromNothing([first], [SyncDataType.Boluses], clock: clock);
         await fixture.RunScheduledAsync();
 
         clock.Advance(TimeSpan.FromHours(6));

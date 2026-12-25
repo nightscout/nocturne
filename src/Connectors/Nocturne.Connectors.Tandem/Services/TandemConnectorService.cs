@@ -698,8 +698,8 @@ public partial class TandemConnectorService
     /// (<see cref="TandemPosition.NotBefore"/>), or at <paramref name="end"/> when the window reached it, since
     /// what the pump logs after the run is still to be read. A run that is not open-ended never moves a position
     /// held before an unanswered window, which is left to the open-ended read.
-    /// A run that no position leads back to (<paramref name="holdFrom"/>) holds it at its own start until it published, and at a
-    /// window it left unanswered.
+    /// A run that no position leads back to holds it at <paramref name="holdFrom"/> until it published, and at a window
+    /// it left unanswered.
     /// </summary>
     /// <returns>
     /// The time up to which the run published the whole log from its start on, less the windows given up, or
