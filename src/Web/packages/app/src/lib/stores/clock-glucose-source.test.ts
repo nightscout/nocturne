@@ -76,6 +76,19 @@ describe("clockGlucoseSourceOf", () => {
     expect(source.currentBG).toBe(88);
   });
 
+  it("has no value, direction or range for a newest reading without a value", () => {
+    const newest = { sgv: 0, mills: MILLS, direction: "Flat" };
+    const source = clockGlucoseSourceOf(
+      storeWith([newest, { sgv: 110, mills: MILLS - 5 * 60_000 }]),
+      { statusOf: () => GlucoseStatus.UrgentLow, changeOf: () => null }
+    );
+
+    expect(source.currentBG).toBeNull();
+    expect(source.direction).toBe("");
+    expect(source.status).toBeUndefined();
+    expect(source.lastUpdated).toBe(MILLS);
+  });
+
   it("works out no change of its own from the readings it holds", () => {
     const source = clockGlucoseSourceOf(
       storeWith([

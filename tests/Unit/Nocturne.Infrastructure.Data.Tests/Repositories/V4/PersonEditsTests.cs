@@ -193,6 +193,7 @@ public class PersonEditsTests : IDisposable
         new("Kind", r => r.Automatic = true, _ => { }, r => (r.Automatic, r.Kind)),
         new("Duration", r => r.Duration = 20, r => r.Duration = 30, r => r.Duration),
         new("Duration", r => r.Duration = null, r => r.Duration = 30, r => r.Duration),
+        new("ImmediateInsulin", r => r.ImmediateInsulin = 1, r => r.ImmediateInsulin = 2, r => r.ImmediateInsulin),
         new("InsulinType", r => (r.InsulinType, r.InsulinContext) = ("Fiasp", Insulin(Fiasp, 3)),
             r => (r.InsulinType, r.InsulinContext) = ("Novolog", Insulin(Humalog, 5)), r => (r.InsulinType, r.InsulinContext)),
         new("InsulinType", r => (r.InsulinType, r.InsulinContext) = ("Fiasp", null),
@@ -761,11 +762,11 @@ public class PersonEditsTests : IDisposable
         "Id", "TenantId", "Device", "App", "DataSource", "WriterGrantId", "CorrelationId", "LegacyId", "SyncIdentifier",
         "UtcOffset", "PatientDeviceId", "SysCreatedAt", "SysUpdatedAt", "DeletedAt", "AdditionalPropertiesJson", "EditedFields", "IsDuplicate",
         "WrittenLive", "WriteBackSentFingerprint", "UpstreamFingerprint", "DeviceId", "PumpRecordId",
-        "BolusCalculationId", "ApsSnapshotId", "ImmediateInsulin", "IsInferred", "InferenceHidden", "LatestPossibleMills",
+        "BolusCalculationId", "ApsSnapshotId", "IsInferred", "InferenceHidden", "LatestPossibleMills",
     ];
 
     [Theory]
-    [InlineData(typeof(BolusEntity), "Timestamp,Insulin,Programmed,Delivered,BolusType,Automatic,BolusKind,Duration,InsulinType,InsulinContextJson,Unabsorbed")]
+    [InlineData(typeof(BolusEntity), "Timestamp,Insulin,Programmed,Delivered,BolusType,Automatic,BolusKind,Duration,ImmediateInsulin,InsulinType,InsulinContextJson,Unabsorbed")]
     [InlineData(typeof(CarbIntakeEntity), "Timestamp,Carbs,CarbTime,AbsorptionTime,FatGrams,ProteinGrams")]
     [InlineData(typeof(BGCheckEntity), "Timestamp,Glucose,Units,GlucoseType")]
     [InlineData(typeof(DeviceEventEntity), "Timestamp,EventType,Notes")]

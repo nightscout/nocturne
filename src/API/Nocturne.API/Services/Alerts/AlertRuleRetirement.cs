@@ -22,7 +22,8 @@ public sealed class AlertRuleRetirement(
     /// </summary>
     /// <remarks>
     /// For a delete the rule must still exist: once it is gone the FK cascade takes the excursion
-    /// with it and there is nothing left to close.
+    /// with it and there is nothing left to close. A rule that is off is closed before its delete too:
+    /// the close after its turn-off can have failed, and the sweep finds nothing once the rule is gone.
     /// </remarks>
     public Task CloseAsync(IReadOnlyCollection<Guid> ruleIds, Guid tenantId, CancellationToken ct) =>
         CloseAsync(

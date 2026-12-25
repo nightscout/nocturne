@@ -12,7 +12,7 @@ namespace Nocturne.API.Services.Alerts;
 /// A stored (vendor) <see cref="SensorGlucose.TrendRate"/> is used unchanged. Without one, the rate
 /// is derived from the reading and the nearest earlier reading of its stream
 /// (<see cref="CanonicalGlucoseStream.StreamKey"/>) from its uploader
-/// (<see cref="SensorGlucose.DataSource"/>), when that reading is at least <see cref="MinGap"/>
+/// (<see cref="V4RecordBase.DataSource"/>), when that reading is at least <see cref="MinGap"/>
 /// and at most <see cref="MaxGap"/> older; many uploaders send only the arrow.
 /// <para>
 /// The uploader must match because two apps uploading one registered CGM give one stream, and

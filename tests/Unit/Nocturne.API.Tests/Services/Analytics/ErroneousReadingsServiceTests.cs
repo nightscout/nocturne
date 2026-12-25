@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -167,6 +168,41 @@ public class ErroneousReadingsServiceTests
         _notes.Verify(n => n.GetAsync(
             It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Every_open_exclusion_is_listed_whatever_the_window_with_its_state_when_that_is_known()
+    {
+        SetupCanonical();
+        var start = From.AddDays(-90);
+        StateSpan Open(string id, string state, string? source = null) => new()
+        {
+            Id = id,
+            Category = StateSpanCategory.DataExclusion,
+            State = state,
+            StartTimestamp = start,
+            Source = source,
+        };
+        _spans.Setup(s => s.GetStateSpansAsync(
+                StateSpanCategory.DataExclusion, null, null, null, null, true, int.MaxValue, 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                Open("mark", nameof(DataExclusionState.UserMarked)),
+                Open("error", nameof(DataExclusionState.SensorError), DataSources.NocturneRemoteConnector),
+                Open("low", nameof(DataExclusionState.CompressionLow)),
+                Open("text", "SomethingElse"),
+                Open("number", "7"),
+            ]);
+
+        var report = await Service().GetAsync(From, To, Everything);
+
+        report.OpenExclusions.Select(o => (o.Id, o.State, o.CopiedFromRemote)).Should().Equal(
+            ("mark", DataExclusionState.UserMarked, false),
+            ("error", DataExclusionState.SensorError, true),
+            ("low", DataExclusionState.CompressionLow, false),
+            ("text", null, false),
+            ("number", null, false));
+        report.OpenExclusions.Should().OnlyContain(o => o.StartMills == new DateTimeOffset(start).ToUnixTimeMilliseconds());
+        report.Days.Should().BeEmpty("the window holds none of them");
     }
 
     private static readonly ErroneousReadingsCategories Everything = new(Glucose: true, Notes: true);

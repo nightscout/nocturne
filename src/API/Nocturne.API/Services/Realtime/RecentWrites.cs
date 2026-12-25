@@ -3,7 +3,7 @@ namespace Nocturne.API.Services.Realtime;
 /// <summary>How clients were told of a record since a write began.</summary>
 internal enum Telling
 {
-    /// <summary>In no document a write created since.</summary>
+    /// <summary>In no document that was kept since (<see cref="RecentWrites.Tell"/>).</summary>
     Unknown,
 
     /// <summary>In the document asked about.</summary>
@@ -17,7 +17,7 @@ internal enum Telling
 }
 
 /// <summary>
-/// The rows live writes changed in the last minutes, and the treatment document each new one was sent in, by
+/// The rows live writes changed in the last minutes, and the treatment document a new or moved one was sent in, by
 /// tenant. Writes that overlap find each other here (<see cref="OverlappingWrites"/>), without a lock and without a
 /// read of the database.
 /// </summary>
@@ -90,16 +90,18 @@ internal sealed class RecentWrites(TimeProvider clock)
 
     /// <summary>
     /// How clients were told, after <paramref name="since"/>, of the record whose copies are
-    /// <paramref name="rows"/>. When it is to be created in <paramref name="document"/>, because
-    /// <paramref name="creates"/> says so or it moved there, that is kept in the same step, so of two writers one
-    /// creates it.
+    /// <paramref name="rows"/>. When it is new in <paramref name="document"/>, because <paramref name="creates"/> says
+    /// so or it moved there, that is kept in the same step, so of two writers one creates it.
     /// </summary>
     /// <param name="tenant">The tenant of the rows.</param>
     /// <param name="since">When the asking write began.</param>
     /// <param name="rows">The copies.</param>
     /// <param name="document">The id of the document the write is to send the record in.</param>
     /// <param name="sent">The documents the write sends together.</param>
-    /// <param name="creates">Whether the write creates the document.</param>
+    /// <param name="creates">
+    /// Whether the write creates the document, or deletes the one the record had of its own. A late event of the record
+    /// would bring that one back, so its writer must find where the record is now.
+    /// </param>
     public Telling Tell(
         Guid tenant, long since, IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates)
     {
@@ -126,7 +128,7 @@ internal sealed class RecentWrites(TimeProvider clock)
     }
 
     /// <summary>
-    /// Forgets that <paramref name="documents"/> were created, once clients are told of their delete: a record one held is
+    /// Forgets what was told in <paramref name="documents"/>, once clients are told of their delete: a record one held is
     /// in no document, whichever copy of it is still stored.
     /// </summary>
     public void Forget(Guid tenant, IReadOnlySet<string> documents)

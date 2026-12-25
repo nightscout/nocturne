@@ -43,6 +43,9 @@ public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses, 
     protected override async Task<IReadOnlyList<DeviceStatus>> GetAsync(string id, CancellationToken cancellationToken) =>
         NoneOrOne(await statuses.GetDeviceStatusByIdAsync(id, cancellationToken));
 
+    protected override async Task<IReadOnlyList<DeviceStatus>> GetUploadedAsync(string id, CancellationToken cancellationToken) =>
+        NoneOrOne(await statuses.GetDeviceStatusByUploadedIdAsync(id, cancellationToken));
+
     protected override async Task<IReadOnlyList<DeviceStatus>> CreateAsync(
         DeviceStatus record, CancellationToken cancellationToken) =>
         Stored(await statuses.CreateDeviceStatusesAsync([record], cancellationToken: cancellationToken));

@@ -58,7 +58,7 @@ public class BolusCalculationEntity : V4TimeSeriesEntityBase, IUpstreamFingerpri
     public double? InsulinOnBoard { get; set; }
 
     /// <summary>
-    /// Recommended insulin dose from the calculator
+    /// The whole dose the calculator recommended. Null when the source does not tell it.
     /// </summary>
     [Column("insulin_recommendation")]
     public double? InsulinRecommendation { get; set; }
