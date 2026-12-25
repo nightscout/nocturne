@@ -127,38 +127,30 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
     }
 
     [Fact]
-    public async Task AHardDeletePastItsTenthPage_PlansEveryArrayFilterForItsArray()
-    {
-        var tenant = Guid.NewGuid();
-        await db.SeedAsync(tenant, ArrayFilterPlans.HashedArrayLength);
-        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
-        await using var conn = await source.OpenPinnedAsync(tenant);
-
-        await EveryArrayIsPlannedForAsync(conn, tenant, async ctx =>
-            (await ctx.AuditedExecuteDeleteAsync(ctx.SensorGlucose.Where(g => g.DataSource == "source-a"), new TestAuditActor()))
-                .Should().Be(ArrayFilterPlans.HashedArrayLength));
-    }
-
-    [Fact]
     public async Task AReconcileBatchRepeatedOnOneConnection_PlansEveryArrayFilterForItsArray()
     {
         var tenant = Guid.NewGuid();
         await db.SeedAsync(tenant, ArrayFilterPlans.HashedArrayLength);
         await using var source = TestContexts.RuntimePool(db.AppConnectionString);
         await using var conn = await source.OpenPinnedAsync(tenant);
-        HashSet<Guid> candidates;
         await using (var seed = TestContexts.ContextOver(conn, tenant))
-        {
             await seed.SensorGlucose.ExecuteUpdateAsync(s => s.SetProperty(g => g.Mgdl, 100));
-            await seed.LinkedRecords.Where(l => l.DataSource == "source-b").ExecuteUpdateAsync(s => s
+        var old = DateTime.UtcNow.AddDays(-2);
+        for (var run = 0; run < Runs; run++)
+        {
+            await using var ctx = TestContexts.ContextOver(conn, tenant);
+            await ctx.LinkedRecords.ExecuteUpdateAsync(s => s
                 .SetProperty(l => l.CanonicalId, l => l.RecordId)
-                .SetProperty(l => l.IsPrimary, true));
-            candidates = [.. await seed.LinkedRecords.Select(l => l.CanonicalId).ToListAsync()];
+                .SetProperty(l => l.IsPrimary, true)
+                .SetProperty(l => l.SysCreatedAt, old));
+            await DuplicateReconciler.SetCursorAsync(ctx, new ReconcileCursor(old.AddMinutes(-1), Guid.Empty), default);
+
+            await DeduplicationModules.Reconciler(ctx.AsFactory()).ReconcileNewLinksAsync(1000, 1, null);
+
+            (await ctx.LinkedRecords.CountAsync(l => l.IsPrimary)).Should().Be(ArrayFilterPlans.HashedArrayLength, "each pair is merged");
         }
 
-        await EveryArrayIsPlannedForAsync(conn, tenant, async ctx =>
-            (await DeduplicationModules.Reconciler(ctx.AsFactory()).MergeDuplicateGroupsAsync(
-                RecordType.SensorGlucose, candidates, default)).Should().Be(ArrayFilterPlans.HashedArrayLength));
+        await EveryArrayWasPlannedForAsync(conn);
     }
 
     /// <summary>Runs <paramref name="work"/> <see cref="Runs"/> times on <paramref name="conn"/>, each rolled back.</summary>

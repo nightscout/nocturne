@@ -132,7 +132,6 @@ public static class AuditedBulkDeleteExtensions
                 context.Set<MutationAuditLogEntity>().AddRange(auditEntries);
                 await context.SaveChangesAsync(token);
 
-                await context.PlanForEachArrayAsync(ids.Count, token);
                 var deleted = await context.Set<T>().IncludingDeleted()
                     .Where(e => ids.Contains(EF.Property<Guid>(e, "Id")))
                     .ExecuteDeleteAsync(token);
