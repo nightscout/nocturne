@@ -103,7 +103,6 @@ internal sealed class AlertDeliveryService(
                 i.RenotifyCause,
                 i.MetBy,
                 Silenced = i.AlertExcursion!.SilencedAt != null,
-                IsNotice = i.AlertExcursion!.UnevaluableConditionVersion != null,
             })
             .FirstOrDefaultAsync(ct);
         if (owedOnly && instance?.ResolvedAt is not null)
@@ -882,6 +881,7 @@ internal sealed class AlertDeliveryService(
                 Acknowledged = i.AlertExcursion!.AcknowledgedAt != null
                                && i.AlertExcursion.AcknowledgedBy != AlertExcursion.AutoAcknowledgedBy,
                 Silenced = i.AlertExcursion!.SilencedAt != null,
+                IsNotice = i.AlertExcursion!.UnevaluableConditionVersion != null,
             })
             .FirstOrDefaultAsync(ct);
         return instance is null || instance.ResolvedAt is not null || instance.Acknowledged || instance.Silenced
