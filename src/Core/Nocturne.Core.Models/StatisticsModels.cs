@@ -1746,13 +1746,15 @@ public class InsulinDeliveryStatistics
     public int ManualBolusCount { get; set; }
 
     /// <summary>
-    /// Number of basal delivery records in the period: TempBasal segments plus discrete
-    /// long-acting basal injections.
+    /// Number of basal deliveries in the period: recorded basals that gave insulin, the scheduled ones a pump reports
+    /// included, plus discrete long-acting basal injections. One that another cuts in two, or that two devices report,
+    /// counts once.
     /// </summary>
     public int BasalCount { get; set; }
 
     /// <summary>
-    /// Total insulin events in the period: manual boluses, automatic boluses, and basal deliveries.
+    /// Total insulin events in the period: manual boluses, automatic boluses, basal deliveries, and extended
+    /// boluses given as temp basals.
     /// </summary>
     public int InsulinEventCount { get; set; }
 
@@ -2105,7 +2107,7 @@ public class BasalStats
     public double MinRate { get; set; }
 
     /// <summary>
-    /// Maximum basal rate in U/hr
+    /// Maximum basal rate in U/hr, a momentary one (<see cref="TempBasal.IsMomentary"/>) only when no other is above zero
     /// </summary>
     public double MaxRate { get; set; }
 
@@ -2205,7 +2207,8 @@ public class HourlyInsulinDeliveryPoint
     public double Total { get; set; }
 
     /// <summary>
-    /// Number of delivery records contributing to this hour
+    /// Number of boluses and stretches of basal that begin in this hour of the period, zero rates and the schedule
+    /// read into gaps included
     /// </summary>
     public int Count { get; set; }
 

@@ -7,11 +7,10 @@
         <!-- This project reads the clock only through an injected TimeProvider; BannedSymbols.txt
              holds it there. Scoped to this project until the rest of the tree follows. -->
         <WarningsAsErrors>$(WarningsAsErrors);RS0030</WarningsAsErrors>
-        <!-- The XML doc file is generated so the compiler checks the docs: a member that documents
-             some of its parameters documents all of them (CS1573). -->
+        <!-- The XML doc file is generated so the compiler checks the docs (XmlDocErrors). -->
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <NoWarn>$(NoWarn);1591</NoWarn>
-        <WarningsAsErrors>$(WarningsAsErrors);CS1573</WarningsAsErrors>
+        <WarningsAsErrors>$(WarningsAsErrors);$(XmlDocErrors)</WarningsAsErrors>
     </PropertyGroup>
     <ItemGroup>
         <AdditionalFiles Include="BannedSymbols.txt"/>
