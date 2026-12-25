@@ -238,10 +238,9 @@ public class EntryDecomposerTests : IDisposable
     private EntryService NewEntryService(string id)
     {
         _context.ChangeTracker.Clear();
-        var projected = EntryProjection.FromSensorGlucose(
-            SensorGlucoseMapper.ToDomainModel(_context.SensorGlucose.Single(e => e.LegacyId == id)));
+        var stored = SensorGlucoseMapper.ToDomainModel(_context.SensorGlucose.Single(e => e.LegacyId == id));
         var store = new Mock<IEntryStore>();
-        store.Setup(s => s.GetForEditAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new EditedEntry(projected, null));
+        store.Setup(s => s.GetForEditAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new EditedEntry(EntryProjection.FromSensorGlucose(stored), stored, null));
         return new EntryService(store.Object, _decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<EntryService>.Instance);
     }
 

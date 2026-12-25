@@ -62,6 +62,17 @@ public class StateSpanRepositoryBlockTests : IDisposable
     };
 
     [Fact]
+    public async Task GetTakenKeysAsync_NamesAKeyWhoseDeletedSpanWasErased()
+    {
+        await BlockAsync(_context.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!, "override-erased");
+        await _spans.BulkUpsertAsync([Override("override-live")], WriteOrigin.Live);
+
+        var taken = await _spans.GetTakenKeysAsync(["override-erased", "override-live", "override-free"]);
+
+        taken.Should().BeEquivalentTo("override-erased", "override-live");
+    }
+
+    [Fact]
     public async Task BulkUpsertAsync_ABlockedLegacyId_WritesNothingAndIsSkipped()
     {
         await BlockAsync(_context.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!, "override-erased");

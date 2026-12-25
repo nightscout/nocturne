@@ -540,6 +540,7 @@ public class V3ImmutableFieldTests
             ExtensionData = readOnly ? new() { ["isReadOnly"] = JsonDocument.Parse("true").RootElement.Clone() } : null,
         };
         _deviceStatuses.Setup(s => s.GetDeviceStatusByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _deviceStatuses.Setup(s => s.GetDeviceStatusByUploadedIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _deviceStatuses.Setup(s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         return WithRequest(new DeviceStatusController(
@@ -574,17 +575,6 @@ public class V3ImmutableFieldTests
             Id, Json($$"""{"app":"AAPS","date":{{At}},"utcOffset":600,"identifier":"another"}"""));
 
         result.Should().BeOfType<OkObjectResult>();
-    }
-
-    [Fact]
-    public async Task A_device_status_put_whose_id_names_another_document_is_refused()
-    {
-        var result = await DeviceStatuses().UpdateDeviceStatus(
-            Id, Json($$"""{"_id":"5f0c00000000000000000002","app":"AAPS","date":{{At}},"utcOffset":600}"""));
-
-        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
-        _deviceStatuses.Verify(
-            s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

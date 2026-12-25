@@ -170,4 +170,35 @@ public class NutritionControllerTests
         updated.Carbs.Should().Be(carbs.ToDecimal());
         updated.TimeOffsetMinutes.Should().Be(30);
     }
+
+    [Theory]
+    [InlineData(null, 0, true)]
+    [InlineData(12, 12, false)]
+    [InlineData(0, 0, false)]
+    public async Task UpdateCarbIntakeFood_KeepsUnknownCarbsUntilSomebodyGivesThem(int? given, int carbs, bool unknown)
+    {
+        var carbId = Guid.NewGuid();
+        var existing = new TreatmentFood
+        {
+            Id = Guid.NewGuid(),
+            CarbIntakeId = carbId,
+            Portions = 1,
+            CarbsUnknown = true,
+            Note = "soup",
+        };
+        _foodServiceMock
+            .Setup(f => f.GetByCarbIntakeIdAsync(carbId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentFoodBreakdown { CarbIntakeId = carbId, Foods = [existing] });
+        TreatmentFood? updated = null;
+        _foodServiceMock
+            .Setup(f => f.UpdateAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()))
+            .Callback<TreatmentFood, CancellationToken>((e, _) => updated = e)
+            .ReturnsAsync((TreatmentFood e, CancellationToken _) => e);
+
+        await CreateController().UpdateCarbIntakeFood(
+            carbId, existing.Id, new CarbIntakeFoodRequest { Carbs = given, TimeOffsetMinutes = 5 });
+
+        (updated!.Carbs, updated.CarbsUnknown, updated.TimeOffsetMinutes, updated.Note)
+            .Should().Be((carbs, unknown, 5, "soup"));
+    }
 }

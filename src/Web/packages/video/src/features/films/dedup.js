@@ -44,7 +44,7 @@ export default {
         {
           element: '[data-slot="card-content"]',
           at: [0.97, 0.15],
-          note: "Reviewing keeps a record for you. It does not remove the readings from your reports.",
+          note: "If you accept one, statistics do not use its readings. Nocturne keeps the readings.",
         },
       ],
     },
