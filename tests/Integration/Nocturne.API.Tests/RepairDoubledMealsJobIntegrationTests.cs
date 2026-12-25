@@ -66,6 +66,9 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
         var dose = await InsertBolusAsync(key, group, _at.AddMinutes(1));
         var first = await InsertCarbsAsync(NewId(), group, _at.AddMinutes(1));
         await InsertCarbsAsync(key, sameGroup ? group : Guid.CreateVersion7(), _at.AddDays(2));
+        await ExecuteAsync(
+            "INSERT INTO bolus_calculations (id, tenant_id, correlation_id, carb_input, timestamp) VALUES (gen_random_uuid(), @tenant, @group, 30, @at)",
+            ("group", group), ("at", _at));
 
         await RunJobAsync();
 
@@ -92,6 +95,25 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task A_copy_with_a_pre_bolus_whose_bolus_has_a_calculation_with_carbs_stays()
+    {
+        await StoreFirstAsync(preBolus: 15);
+        var dose = (await LiveBolusesAsync()).Single();
+        await StoreCopyAsync(Meal(NewId(), preBolus: 15));
+        await ExecuteAsync(
+            """
+            INSERT INTO bolus_calculations (id, tenant_id, correlation_id, carb_input, timestamp)
+            SELECT gen_random_uuid(), tenant_id, correlation_id, 30, timestamp FROM boluses WHERE id <> @dose
+            """,
+            ("dose", dose));
+
+        await RunJobAsync();
+
+        (await LiveCarbsAsync()).Should().HaveCount(2);
+        (await LiveBolusesAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task Each_copy_of_a_meal_sent_again_twice_is_deleted_and_a_second_run_finds_nothing()
     {
         await StoreFirstAsync();
@@ -103,14 +125,12 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
 
         (await LiveCarbsAsync()).Should().Equal(first);
         (await LiveBolusesAsync()).Should().ContainSingle();
-        var summaries = await QueryAsync(
-            "SELECT entity_type, auth_type, changes ->> 'scope' FROM mutation_audit_log WHERE action = 'bulk_delete'",
-            r => (Type: r.GetString(0), Actor: r.GetString(1), Scope: r.GetString(2)));
-        summaries.Should().HaveCount(4).And.OnlyContain(s => s.Actor == "system" && s.Scope.Contains(first.ToString()));
+        var summaries = await SummariesAsync(first);
+        summaries.Should().HaveCount(4).And.OnlyContain(actor => actor == "system");
 
         await RunJobAsync();
 
-        (await QueryAsync("SELECT count(*) FROM mutation_audit_log WHERE action = 'bulk_delete'", r => r.GetInt64(0))).Should().Equal(4);
+        (await SummariesAsync(first)).Should().HaveCount(4);
     }
 
     [Fact]
@@ -153,8 +173,12 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
     [InlineData("UPDATE boluses SET data_source = 'csv-import' WHERE id = @dose", "an import wrote the first bolus")]
     [InlineData("UPDATE boluses SET sys_created_at = (SELECT sys_created_at FROM boluses WHERE id = @copyDose) - interval '50 minutes' WHERE id = @dose", "one late upload brought both boluses")]
     [InlineData("INSERT INTO boluses (id, tenant_id, correlation_id, insulin, automatic, timestamp) SELECT gen_random_uuid(), tenant_id, correlation_id, 1, false, timestamp FROM carb_intakes WHERE id = @copy", "the copy brought a second bolus")]
+    [InlineData("INSERT INTO boluses (id, tenant_id, correlation_id, insulin, automatic, timestamp, sys_created_at, writer_grant_id, data_source, insulin_type, insulin_context) SELECT gen_random_uuid(), tenant_id, correlation_id, insulin, false, timestamp, sys_created_at, writer_grant_id, data_source, insulin_type, insulin_context FROM boluses WHERE id = @copyDose", "the copy brought the bolus twice")]
     [InlineData("INSERT INTO bolus_calculations (id, tenant_id, correlation_id, carb_input, timestamp) SELECT gen_random_uuid(), tenant_id, correlation_id, 30, timestamp FROM carb_intakes WHERE id = @copy", "v1 would go on serving the calculation's carbs")]
     [InlineData("INSERT INTO treatment_foods (id, tenant_id, carb_intake_id, portions, carbs, time_offset_minutes) SELECT gen_random_uuid(), tenant_id, id, 1, 30, 0 FROM carb_intakes WHERE id = @copy", "a person recorded food on it")]
+    [InlineData("WITH calculation AS (INSERT INTO bolus_calculations (id, tenant_id, carb_input, timestamp) SELECT gen_random_uuid(), tenant_id, 30, timestamp FROM boluses WHERE id = @copyDose RETURNING id) UPDATE boluses SET bolus_calculation_id = (SELECT id FROM calculation) WHERE id = @copyDose", "v1 would go on serving the calculation its bolus names")]
+    [InlineData("INSERT INTO connector_food_entries (id, tenant_id, connector_source, external_entry_id, external_food_id, consumed_at, meal_name, carbs, protein, fat, energy, servings, matched_carb_intake_id) SELECT gen_random_uuid(), tenant_id, 'myfitnesspal-connector', 'entry', 'food', timestamp, 'Lunch', 30, 0, 0, 0, 1, id FROM carb_intakes WHERE id = @copy", "a food diary entry is matched to it")]
+    [InlineData("INSERT INTO site_placements (id, tenant_id, kind, body_site, placed_at, placed_at_set_by_user, removed_at_set_by_user, bolus_id) SELECT gen_random_uuid(), tenant_id, 'Injection', 'Abdomen', timestamp, false, false, id FROM boluses WHERE id = @copyDose", "an injection site is recorded on its bolus")]
     public async Task A_copy_that_is_not_proven_stays_whole(string change, string because)
     {
         await StoreFirstAsync();
@@ -208,6 +232,25 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
             await InsertBolusAsync(NewId(), Guid.CreateVersion7(), storedAt);
             await InsertCarbsAsync(NewId(), Guid.CreateVersion7(), storedAt);
         }
+
+        await RunJobAsync();
+
+        (await LiveCarbsAsync()).Should().HaveCount(2);
+        (await LiveBolusesAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task The_same_meal_on_another_site_is_no_first_copy()
+    {
+        var other = await AuthTestHelpers.SeedTenantAsync(Fixture, "doubled-" + NewId()[..8], "Doubled");
+        await StoreFirstAsync();
+        await ExecuteAsync(
+            """
+            UPDATE carb_intakes SET tenant_id = @other;
+            UPDATE boluses SET tenant_id = @other;
+            """,
+            ("other", other));
+        await StoreCopyAsync(Meal(NewId()));
 
         await RunJobAsync();
 
@@ -293,6 +336,12 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
         (await job.RunAsync(new JobRun(Main, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default))
             .Should().Be(JobOutcome.Done);
     }
+
+    /// <summary>The actor of each delete recorded as a copy of the carbs <paramref name="first"/>.</summary>
+    private Task<List<string>> SummariesAsync(Guid first) =>
+        QueryAsync(
+            $"SELECT auth_type FROM mutation_audit_log WHERE action = 'bulk_delete' AND changes ->> 'scope' LIKE '%first carbs {first}'",
+            r => r.GetString(0));
 
     private Task<List<Guid>> LiveCarbsAsync() => LiveAsync("carb_intakes");
 

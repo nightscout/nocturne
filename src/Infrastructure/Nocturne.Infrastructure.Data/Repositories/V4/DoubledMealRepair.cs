@@ -96,7 +96,7 @@ public sealed class DoubledMealRepair(INocturneDbContextFactory contexts) : IDou
                     {{Uploaded("o")}}
                     AND o.writer_grant_id IS NOT DISTINCT FROM c.writer_grant_id
                     AND o.sys_created_at BETWEEN c.sys_created_at - {{OneUpload}} AND c.sys_created_at + {{OneUpload}}
-                    AND NOT EXISTS (SELECT 1 FROM site_placements s WHERE s.tenant_id = o.tenant_id AND s.bolus_id = o.id)
+                    AND NOT EXISTS (SELECT 1 FROM site_placements s WHERE s.tenant_id = o.tenant_id AND s.bolus_id = o.id AND s.deleted_at IS NULL)
                     AND NOT EXISTS ({{LiveMate("boluses", "bolus", "o")}})
                     AND EXISTS (
                         SELECT 1 FROM doses d
