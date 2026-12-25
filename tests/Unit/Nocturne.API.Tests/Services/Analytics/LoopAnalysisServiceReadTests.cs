@@ -463,7 +463,11 @@ public class LoopAnalysisServiceReadTests
                 middle.AddHours(h), "loop://iPhone", true, AidAlgorithm.Loop, "[120,120,120,120,120,120,120]", null, null, null, null))]);
         var filter = new LoopAnalysisFilter
         {
-            From = From, To = To, Now = To.AddDays(1), ReadProfileNames = true, Masks = new LoopAnalysisMasks { ProfileName = filtered },
+            From = From,
+            To = To,
+            Now = To.AddDays(1),
+            ReadProfileNames = true,
+            Masks = new LoopAnalysisMasks { ProfileName = filtered },
         };
 
         var report = await Service().GetPredictionAccuracyAsync(filter, Utc);

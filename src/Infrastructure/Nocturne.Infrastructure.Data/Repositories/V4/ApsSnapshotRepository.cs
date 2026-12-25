@@ -259,7 +259,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     /// Loop is left out because its <see cref="ApsSnapshot.PredictedStartTimestamp"/> is the time of the reading
     /// it predicted from, which two runs can share.
     /// </remarks>
-    internal static List<LoopCycleColumns> OnePerRun(IEnumerable<LoopCycleColumns> uploads) =>
+    private static List<LoopCycleColumns> OnePerRun(IEnumerable<LoopCycleColumns> uploads) =>
     [
         .. uploads
             .OrderBy(u => u.Timestamp).ThenBy(u => u.Id)

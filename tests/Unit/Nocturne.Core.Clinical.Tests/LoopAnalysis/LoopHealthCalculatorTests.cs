@@ -257,7 +257,9 @@ public class LoopHealthCalculatorTests
         {
             StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
             EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(end).UtcDateTime,
-            Rate = rate, Origin = TempBasalOrigin.Algorithm, Device = "pump",
+            Rate = rate,
+            Origin = TempBasalOrigin.Algorithm,
+            Device = "pump",
         };
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(
             [Temp(from, from + 30 * Minute, 2.4), Temp(from + 30 * Minute, to, 1.0)], PumpSuspensions.None, to);
