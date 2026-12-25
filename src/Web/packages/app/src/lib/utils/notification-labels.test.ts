@@ -34,6 +34,22 @@ describe("resolveNotificationLabel", () => {
       [NotificationLabel.AlertPartlyUnevaluableSubtitle, checkSettings],
       [NotificationLabel.AlertRepeatUnevaluableSubtitle, checkSettings],
       [NotificationLabel.AlertNoLevelZeroChannelSubtitle, " Open the rule and check its channels."],
+      [
+        NotificationLabel.AlertOpenExerciseSubtitle,
+        " Open the rule to set the end. You must have the treatments.readwrite permission.",
+      ],
+      [
+        NotificationLabel.AlertOpenExerciseSilentSubtitle,
+        " Open the rule to set the end. You must have the treatments.readwrite permission.",
+      ],
+      [
+        NotificationLabel.AlertOpenPumpConnectionSubtitle,
+        " Open the rule to set the end. You must have the devices.readwrite permission.",
+      ],
+      [
+        NotificationLabel.AlertOpenPumpConnectionSilentSubtitle,
+        " Open the rule to set the end. You must have the devices.readwrite permission.",
+      ],
       [NotificationLabel.AlertHeldSubtitle, " Open the rule to see the cause."],
     ] as const;
 
@@ -112,6 +128,9 @@ describe("resolveNotificationLabel", () => {
           foodEntryCarbs: 30.4,
         })
       ).toBe("Breakfast · 30g carbs · via MyFitnessPal");
+      expect(text(NotificationLabel.MealMatchSuggestedSubtitle, { mealName: "Breakfast" })).toBe(
+        "Breakfast · carbs unknown · via MyFitnessPal"
+      );
       expect(text(NotificationLabel.MembershipRequested, { requesterName: "Ada" })).toBe(
         "Membership request from Ada"
       );

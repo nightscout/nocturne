@@ -49,7 +49,7 @@
     </RadioGroup.Root>
 
     {#if editor.severity !== AlertRuleSeverity.Critical}
-      <div class="flex min-h-11 items-center gap-3 @md:min-h-0" data-testid="alert-allow-dnd">
+      <div class="flex pointer-coarse:min-h-11 items-center gap-3" data-testid="alert-allow-dnd">
         <Checkbox
           id="alert-allow-dnd"
           checked={editor.allowThroughDnd}
@@ -71,6 +71,7 @@
       bind:channels={editor.channels}
       severity={editor.severity}
       condition={editor.condition}
+      renotify={editor.renotify}
     />
     <OpenOnlyWarning channels={editor.channels} canEdit />
   </section>

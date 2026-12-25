@@ -60,7 +60,7 @@ public interface IStatisticsService
     GlucoseManagementIndicator CalculateGMI(double meanGlucose);
 
     /// <summary>
-    /// Calculate Glycemic Risk Index (GRI) - composite risk score from 0-100
+    /// Calculate Glycemia Risk Index (GRI) - composite risk score from 0-100
     /// Formula: GRI = (3.0 × VLow%) + (2.4 × Low%) + (1.6 × VHigh%) + (0.8 × High%)
     /// </summary>
     GlycemicRiskIndex CalculateGRI(TimeInRangeMetrics timeInRange);
@@ -158,15 +158,15 @@ public interface IStatisticsService
     /// Calculate Mean Amplitude of Glycemic Excursions (MAGE).
     /// </summary>
     /// <param name="values">Glucose values in mg/dL.</param>
-    /// <returns>MAGE value in mg/dL.</returns>
-    double CalculateMAGE(IEnumerable<double> values);
+    /// <returns>MAGE value in mg/dL, or null for fewer than three values or when no excursion counts.</returns>
+    double? CalculateMAGE(IEnumerable<double> values);
 
     /// <summary>
     /// Calculate Average Daily Risk Range (ADRR) over tenant-local days.
     /// </summary>
     /// <param name="entries"><see cref="SensorGlucose"/> entries with timestamps.</param>
     /// <param name="timeZone">Tenant zone the days are bounded in.</param>
-    /// <returns>ADRR value, 0 when no day has a plausible reading, or null without a zone.</returns>
+    /// <returns>ADRR value, or null without a zone or when no day has a plausible reading.</returns>
     double? CalculateADRR(IEnumerable<SensorGlucose> entries, TimeZoneInfo? timeZone);
 
     /// <summary>
@@ -324,7 +324,7 @@ public interface IStatisticsService
     /// Calculate comprehensive insulin delivery statistics.
     /// Algorithm boluses count as bolus insulin. Basal data comes from TempBasals and basalInjections (MDI); pass empty collections if none are available.
     /// </summary>
-    /// <param name="suspensions">Time in them that no temp basal covers delivers no basal (<c>StatisticsService.ClipOverlappingTempBasals</c>).</param>
+    /// <param name="suspensions">See <c>StatisticsService.ClipOverlappingTempBasals</c>.</param>
     /// <param name="untilMills">Where a temp basal or suspension still running stops: now, or the window end when that comes first.</param>
     /// <param name="boluses">Manual boluses.</param>
     /// <param name="algorithmBoluses">Automatic boluses.</param>

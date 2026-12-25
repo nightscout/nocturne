@@ -20,7 +20,7 @@
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
   import { getV4ApiLimits } from "#lib/api/generated/metadatas.generated.remote.js";
   import { TimeZoneUnavailableReason } from "#lib/api/index.js";
-  import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
+  import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import { formatShortDate } from "#lib/utils/formatting.js";
   import type { ReportResult } from "@nocturne/charts/core";
   import { page } from "$app/state";
@@ -191,9 +191,7 @@
   }
 
   /** The member's builder takes the periods compared here, and their names. */
-  const canOpenAsCustom = $derived(
-    !!page.data.user && satisfiesAllScopes(page.data.effectivePermissions ?? [], ["reports.read"])
-  );
+  const canOpenAsCustom = $derived(canOpenReport("/reports/custom/new", reportViewer(page.data)));
   const openAsCustomHref = $derived(
     resolve("/(authenticated)/reports/custom/new") + openAsCustomQuery("comparison", {}, committed)
   );

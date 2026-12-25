@@ -420,6 +420,18 @@ the newest reading for an alert context by the tolerance, so a reading dated
 beyond it never becomes `last_reading_at` (engine-semantics.md §4). Additive,
 so `schema_version` stays 1.
 
+### Another alert's delivery
+
+`alert_state` takes the state `delivered`, true while the other alert is firing
+and its `active_alerts` entry carries `delivered_at`: when it first reached
+somebody outside the app, or a person acknowledged it (engine-semantics.md §4). A host that omits the member
+reads `delivered` as false, so it holds no rule back. Additive, so
+`schema_version` stays 1, but an engine from before it reads the state as
+`unknown_value` and cannot evaluate the rule at all. So the server gives Prelude
+`firing` in its place, until the app sends `Nocturne-Alert-States: delivered`
+on its rule requests to say that its engine has this version and that its
+context carries `delivered_at`.
+
 ### State threading
 
 - **`timers`** and **`not_true`** are per-rule: key is the condition path of
@@ -649,7 +661,7 @@ Request:
 Response:
 
 ```jsonc
-{ "schema_version": 1, "ok": true, "scope_class": "low" }
+{ "schema_version": 1, "ok": true, "scope_class": "low", "alerts_on": ["low"] }
 ```
 
 `scope_class` is one of `low | high | composite | undirected`. Unlike
@@ -658,6 +670,10 @@ an error** — `classify` silent-fails to `undirected` (all-only), the safe
 default that never lets a scoped mute silence an unclassifiable rule. Only a
 structurally malformed *envelope* (bad JSON, wrong `schema_version`) comes back
 as the error envelope.
+
+`alerts_on` lists what the rule has conditions on, whatever its class: `low`, `high`, `fall`, `rise`.
+"Below 70, or down more than 30 in 15 minutes" is `undirected`, so no scoped mute silences it, and it
+still alerts on `low` and `fall`.
 
 ## References wall clock (`nocturne_alerts_references_wall_clock`)
 
@@ -1138,7 +1154,8 @@ Request:
     }
   ],
   "include_ticks": false,                   // optional; default false
-  "until": "2026-01-06T00:00:00Z"           // optional; the window's end; see "Steps"
+  "until": "2026-01-06T00:00:00Z",          // optional; the window's end; see "Steps"
+  "undelivered_rule_ids": [ "…" ]           // optional; see "Active alerts"
 }
 ```
 
@@ -1158,7 +1175,10 @@ Request:
 - **Active alerts.** A tick context's `active_alerts` is replaced by the
   replay's own, and its `active_alerts_unknown` is not read: a rule is in it,
   `firing` from the instant an excursion opened, until the excursion closes.
-  An opening is visible to rules later in the order at the same instant.
+  An opening is visible to rules later in the order at the same instant. It is
+  delivered at the same instant when it is recorded as `fired`, unless
+  `undelivered_rule_ids` names its rule: one whose channels reach nobody
+  outside the app, which the host judges.
 - **No reading.** A context with neither `latest_timestamp` nor
   `last_reading_at` reads `last_reading_at` as the tick instant, so staleness
   and `signal_loss` see a fresh reading rather than none. Send the last

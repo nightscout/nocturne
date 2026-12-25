@@ -23,6 +23,9 @@
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
+
+  const print = new PrintMode();
 
   // Get shared date params from context (set by reports layout)
   // Default: 30 days to capture multiple site changes for meaningful analysis
@@ -51,6 +54,49 @@
     return formatShortDate(date, true);
   }
 </script>
+
+{#snippet explanation()}
+  <Card variant="info">
+    <CardHeader>
+      <CardTitle variant="info" class="flex items-center gap-2">
+        <HelpCircle class="h-5 w-5" />
+        Understanding this report
+      </CardTitle>
+    </CardHeader>
+    <CardContent size="sm" class="space-y-4">
+      <p>
+        <strong>What this shows:</strong>
+        This report takes the median of your glucose readings across all your site changes. The
+        bands show the 25th to 75th and 10th to 90th percentiles. Together, they show how your
+        glucose control changes as your infusion site ages.
+      </p>
+
+      <div class="grid gap-4 @lg:grid-cols-2 print:grid-cols-2">
+        <div>
+          <p class="font-medium">Before site change (left)</p>
+          <p class="text-info/80">
+            Shows glucose patterns in the hours before you changed your site.
+          </p>
+        </div>
+        <div>
+          <p class="font-medium">After site change (right)</p>
+          <p class="text-info/80">
+            Shows glucose patterns after the fresh site is inserted. Watch for improvements in
+            control indicating better insulin absorption.
+          </p>
+        </div>
+      </div>
+
+      <div class="border-t border-info/20 pt-3">
+        <p class="font-medium">What to look for</p>
+        <p class="text-info/80">
+          A consistent rise in the hours before site changes is a pattern worth discussing with your
+          care team.
+        </p>
+      </div>
+    </CardContent>
+  </Card>
+{/snippet}
 
 {#if siteChangeResource.current}
   <div class="@container space-y-8">
@@ -131,46 +177,7 @@
       </CardContent>
     </Card>
 
-    <Card variant="info">
-      <CardHeader>
-        <CardTitle variant="info" class="flex items-center gap-2">
-          <HelpCircle class="h-5 w-5" />
-          Understanding this report
-        </CardTitle>
-      </CardHeader>
-      <CardContent size="sm" class="space-y-4">
-        <p>
-          <strong>What this shows:</strong>
-          This report takes the median of your glucose readings across all your site changes. The
-          bands show the 25th to 75th and 10th to 90th percentiles. Together, they show how your
-          glucose control changes as your infusion site ages.
-        </p>
-
-        <div class="grid gap-4 @lg:grid-cols-2 print:grid-cols-2">
-          <div>
-            <p class="font-medium">Before site change (left)</p>
-            <p class="text-info/80">
-              Shows glucose patterns in the hours before you changed your site.
-            </p>
-          </div>
-          <div>
-            <p class="font-medium">After site change (right)</p>
-            <p class="text-info/80">
-              Shows glucose patterns after the fresh site is inserted. Watch for improvements in
-              control indicating better insulin absorption.
-            </p>
-          </div>
-        </div>
-
-        <div class="border-t border-info/20 pt-3">
-          <p class="font-medium">What to look for</p>
-          <p class="text-info/80">
-            A consistent rise in the hours before site changes is a pattern worth discussing with
-            your care team.
-          </p>
-        </div>
-      </CardContent>
-    </Card>
+    {#if !print.active}{@render explanation()}{/if}
 
     {#if analysis?.hasSufficientData && analysis?.summary}
       {@const summary = analysis.summary}
@@ -197,5 +204,7 @@
         </CardContent>
       </Card>
     {/if}
+
+    {#if print.active}{@render explanation()}{/if}
   </div>
 {/if}

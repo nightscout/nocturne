@@ -5,7 +5,9 @@ using Moq;
 using Nocturne.API.Services.Entries;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -15,7 +17,7 @@ namespace Nocturne.API.Tests.Services.Entries;
 /// <summary>
 /// Every entry write <see cref="EntryService"/> takes (a v1 upload, a v3 or socket create, a
 /// connector's entries, a migration import) drops the readings <see cref="FutureDatedReadings"/>
-/// refuses and stores the rest of the batch. A v1 upload still echoes the refused readings, since a
+/// refuses, keeps the cause in the rejected uploads and stores the rest of the batch. A v1 upload still echoes the refused readings, since a
 /// v1 uploader retries a batch whose response is shorter than the upload.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -23,6 +25,8 @@ public class EntryServiceFutureDatedTests
 {
     private readonly Mock<IEntryStore> _store = new();
     private readonly Mock<IEntryDecomposer> _decomposer = new();
+    private readonly Mock<IRejectedUploadRecorder> _rejected = new();
+    private readonly List<RefusedUpload> _kept = [];
     private readonly EntryService _sut;
     private List<Entry> _written = [];
 
@@ -31,7 +35,10 @@ public class EntryServiceFutureDatedTests
 
     /// <summary>One of the readings a faulty backfill dated 2161 (2161-02-18T20:30:31.776Z).</summary>
     private static Entry Backfilled() =>
-        new() { Id = "6b2177a5576f225474e518bf", Sgv = 400, Mills = 6031657831776, Type = "sgv" };
+        new() { Id = "6b2177a5576f225474e518bf", Sgv = 400, Mills = 6031657831776, Type = "sgv", DataSource = "src", App = "Trio", Device = "G6" };
+
+    private static readonly RefusedUpload FutureDate = new("entry", FutureDatedReadings.Message, "src", "Trio", "G6");
+
 
     private static Entry Current() =>
         new() { Id = "6b2177a5576f225474e518c4", Sgv = 120, Mills = Now, Type = "sgv" };
@@ -47,9 +54,13 @@ public class EntryServiceFutureDatedTests
             .ReturnsAsync((IReadOnlyList<EntryDuplicateProbe> probes, CancellationToken _) =>
                 probes.Select(_ => (StoredEntryMatch?)null).ToArray());
 
+        _rejected
+            .Setup(r => r.RecordAsync(It.IsAny<IReadOnlyList<RefusedUpload>>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyList<RefusedUpload> refused, CancellationToken _) => _kept.AddRange(refused));
+
         _sut = new EntryService(
             _store.Object, _decomposer.Object, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(),
-            new FakeTimeProvider(ServerTime), NullLogger<EntryService>.Instance);
+            new FakeTimeProvider(ServerTime), NullLogger<EntryService>.Instance, rejected: _rejected.Object);
     }
 
     [Fact]
@@ -62,6 +73,9 @@ public class EntryServiceFutureDatedTests
 
         _written.Should().Equal(current);
         upload.Response.Should().Equal(backfilled, current);
+        backfilled.Refusal.Should().Be(FutureDatedReadings.Message);
+        current.Refusal.Should().BeNull();
+        _kept.Should().Equal(FutureDate);
     }
 
     /// <summary>
@@ -102,6 +116,9 @@ public class EntryServiceFutureDatedTests
 
         _written.Should().Equal(current);
         written.Should().Equal(current);
+        written.Rejected.Should().ContainSingle().Which.Should().Match<BulkWriteRejection<Entry>>(
+            r => r.Index == 0 && r.Reason == FutureDatedReadings.Message);
+        _kept.Should().Equal(FutureDate);
     }
 
     [Fact]
@@ -120,9 +137,40 @@ public class EntryServiceFutureDatedTests
     {
         var current = Current();
 
-        await _sut.ImportEntriesAsync([Backfilled(), current]);
+        var result = await _sut.ImportEntriesAsync([Backfilled(), current]);
 
         _written.Should().Equal(current);
+        result.RefusedAlone.Should().Be(1, "an import counts it as failed");
+        result.SkippedUnsupported.Should().Be(0, "Nocturne stores readings");
+        _kept.Should().Equal(FutureDate);
+    }
+
+    [Fact]
+    public async Task AFutureDateOfAnUnknownType_IsNotTheCauseItIsLeftOut()
+    {
+        var unknown = Backfilled();
+        unknown.Type = "etc";
+
+        var result = await _sut.ImportEntriesAsync([unknown]);
+
+        _written.Should().Equal([unknown], "the decomposer counts the type it does not store");
+        result.RefusedAlone.Should().Be(0);
+        _kept.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AFutureDatedReadingWithATooLongId_IsRefusedOnce()
+    {
+        var both = Backfilled();
+        both.Id = new string('x', 5000);
+        var tooLong = Current();
+        tooLong.Id = new string('y', 5000);
+
+        var written = await _sut.CreateEntriesAsync([tooLong, both]);
+
+        written.Rejected.Select(r => r.Index).Should().Equal(0, 1);
+        written.Rejected[1].Reason.Should().Be(FutureDatedReadings.Message);
+        _kept.Should().HaveCount(2);
     }
 
     [Fact]

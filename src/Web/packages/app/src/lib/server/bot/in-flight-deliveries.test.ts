@@ -48,6 +48,22 @@ describe("the deliveries a stop waits for", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("makes the report of a known outcome once more, in place of the stop's failure", async () => {
+    const { api, markFailed } = client();
+    const report = vi.fn().mockResolvedValue(undefined);
+    void trackDelivery("reporting", api, (onOutcome) => {
+      onOutcome(report);
+      return pending().promise;
+    });
+
+    const draining = drainDeliveries(5_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await draining;
+
+    expect(report).toHaveBeenCalledOnce();
+    expect(markFailed).not.toHaveBeenCalled();
+  });
+
   it("records a delivery still in flight at the wait as failed with the stop's error, and only that one", async () => {
     const { api, markFailed } = client();
     const stuck = pending();

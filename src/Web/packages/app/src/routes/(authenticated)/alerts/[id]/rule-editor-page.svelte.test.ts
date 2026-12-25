@@ -1,9 +1,10 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SvelteMap } from "svelte/reactivity";
+import { toast } from "svelte-sonner";
 import { page as pageState } from "$app/state";
-import type { AlertRuleResponse } from "@nocturne/api-client";
+import { DndScope, type AlertRuleResponse } from "@nocturne/api-client";
 import {
   ALERT_SETTING_OPTIONS,
   TIGHT_ALERT_SETTING_OPTIONS,
@@ -38,7 +39,10 @@ const lastCover = {
 const stored = new SvelteMap<string, AlertRuleResponse>();
 let rules = [rule];
 let settingOptions = ALERT_SETTING_OPTIONS;
-const history = { items: [], totalCount: 0 };
+const openStates = new (class {
+  current = $state.raw<unknown[]>([]);
+})();
+let history = { items: [] as unknown[], totalCount: 0 };
 
 const refusal = vi.hoisted(() => ({
   error: new Error("network down") as unknown,
@@ -47,9 +51,15 @@ const refusal = vi.hoisted(() => ({
   /** The channels the answer says the test alert did not go to. */
   notSent: [] as unknown[],
   search: null as unknown,
+  /** What each history check asked. */
+  searched: [] as unknown[],
+  /** What each replay asked. */
+  replayed: [] as unknown[],
   update: (_input: unknown): Promise<unknown> => Promise.reject(refusal.error),
   remove: (): Promise<unknown> => Promise.reject(refusal.error),
 }));
+
+const relay = vi.hoisted(() => ({ requirement: "none" }));
 
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => rules),
@@ -68,7 +78,14 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   suggestAutoResolve: remoteCommand(() => Promise.resolve({ condition: null })),
   checkAutoResolveOverlap: remoteCommand(() => Promise.resolve({ overlaps: false })),
   classifyForecastUse: remoteCommand(() => Promise.resolve({ forecastUse: "none" })),
-  classifyRelayChannelRequirement: remoteCommand(() => Promise.resolve({ requirement: "none" })),
+  classifyRelayChannelRequirement: remoteCommand(() =>
+    Promise.resolve({ requirement: relay.requirement })
+  ),
+}));
+
+vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
+  getOpenStateSpans: () => remoteQuery(() => openStates.current),
+  updateStateSpan: remoteCommand((input) => refusal.update(input)),
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
@@ -77,10 +94,14 @@ vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/alertReplays.generated.remote.js", () => ({
   replay: remoteCommand(() => Promise.reject(refusal.error)),
-  replayDryRun: remoteCommand(() => Promise.reject(refusal.error)),
-  findFirings: remoteCommand(() =>
-    refusal.search ? Promise.resolve(refusal.search) : Promise.reject(refusal.error)
-  ),
+  replayDryRun: remoteCommand((request) => {
+    refusal.replayed.push(request);
+    return Promise.reject(refusal.error);
+  }),
+  findFirings: remoteCommand((request) => {
+    refusal.searched.push(request);
+    return refusal.search ? Promise.resolve(refusal.search) : Promise.reject(refusal.error);
+  }),
 }));
 
 vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", () => ({
@@ -90,7 +111,10 @@ vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/systems.generated.remote.js", () => ({
   getChannelStatuses: () =>
     remoteQuery(() => ({
-      channels: [{ channelType: "webhook", offered: true, requiresDestination: true }],
+      channels: [
+        { channelType: "webhook", offered: true, requiresDestination: true },
+        { channelType: "discord_channel", offered: true, viaRelay: true },
+      ],
     })),
 }));
 
@@ -119,15 +143,20 @@ describe("alert rule editor", () => {
   beforeEach(async () => {
     await page.viewport(1280, 900);
     refusal.error = new Error("network down");
+    relay.requirement = "none";
     refusal.testSends = false;
     refusal.notSent = [];
     refusal.search = null;
+    refusal.searched.length = 0;
+    refusal.replayed.length = 0;
+    history = { items: [], totalCount: 0 };
     refusal.update = () => Promise.reject(refusal.error);
     refusal.remove = () => Promise.reject(refusal.error);
     rule = original;
     otherRule = originalOther;
     rules = [original];
     stored.clear();
+    openStates.current = [];
     settingOptions = ALERT_SETTING_OPTIONS;
   });
 
@@ -266,6 +295,191 @@ describe("alert rule editor", () => {
       .toMatchTextContent("This alert would have started 2 times in the last 14 days.");
   });
 
+  describe("an edit while a save runs", () => {
+    const save = () => page.getByRole("button", { name: "Save" });
+    const name = () => page.getByLabelText("Name", { exact: true });
+    const threshold = (value: number) => ({
+      type: "threshold",
+      threshold: { operator: "<", value },
+    });
+
+    /** A save that waits for `answer`, with the bodies it was sent. */
+    function slowSave() {
+      let answer = () => {};
+      const sent: { request: Record<string, unknown> }[] = [];
+      refusal.update = (input) => {
+        sent.push(input as (typeof sent)[number]);
+        return new Promise((resolve) => (answer = () => resolve(undefined)));
+      };
+      return { sent, answer: () => answer() };
+    }
+
+    it("can still be saved, and is asked about on leaving", async () => {
+      const saving = slowSave();
+      openRule(RULE_ID);
+      await render(RuleEditorPage, {});
+      await name().fill("First");
+      await save().click();
+      await expect.poll(() => saving.sent.length).toBe(1);
+
+      await name().fill("Second");
+      saving.answer();
+
+      await expect.element(save()).toBeEnabled();
+      expect(saving.sent[0].request).toMatchObject({ name: "First" });
+      expect(tryToLeave("/alerts")).toBe(true);
+    });
+
+    it("leaves nothing to save when there was none", async () => {
+      const saving = slowSave();
+      openRule(RULE_ID);
+      await render(RuleEditorPage, {});
+      await name().fill("First");
+      await save().click();
+      await expect.poll(() => saving.sent.length).toBe(1);
+      saving.answer();
+
+      await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(tryToLeave("/alerts")).toBe(false);
+    });
+
+    it("counts a limit of a rule with more than one condition", async () => {
+      rule = {
+        ...original,
+        conditionType: "composite",
+        conditionParams: { operator: "or", conditions: [threshold(70), threshold(60)] },
+      } as unknown as AlertRuleResponse;
+      const saving = slowSave();
+      openRule(RULE_ID);
+      await render(RuleEditorPage, {});
+      const limit = page.getByRole("spinbutton", { name: "Value" }).first();
+      await limit.fill("65");
+      await save().click();
+      await expect.poll(() => saving.sent.length).toBe(1);
+
+      await limit.fill("55");
+      saving.answer();
+
+      await expect.element(save()).toBeEnabled();
+      expect(JSON.stringify(saving.sent[0].request.conditionParams)).toContain("65");
+      await save().click();
+      await expect.poll(() => saving.sent.length).toBe(2);
+      expect(JSON.stringify(saving.sent[1].request.conditionParams)).toContain("55");
+    });
+
+    it("does not show its refusal on another rule", async () => {
+      let refuse = () => {};
+      refusal.update = () =>
+        new Promise((_, reject) => (refuse = () => reject(new Error("network down"))));
+      openRule(RULE_ID);
+      await render(RuleEditorPage, {});
+      await name().fill("First");
+      await save().click();
+      await expect.element(save()).toBeDisabled();
+
+      openRule(OTHER_RULE_ID);
+      await expect.element(name()).toHaveValue("Other rule");
+      await name().fill("Edited");
+      const said = vi.spyOn(toast, "error");
+      refuse();
+
+      await expect
+        .poll(() => said.mock.calls)
+        .toEqual([["First: Failed to save the alert rule. Try again."]]);
+      await expect.element(save()).toBeEnabled();
+      expect(page.getByText(/Failed to save the alert rule/).elements()).toHaveLength(0);
+    });
+
+    it("does not mark another rule as saved", async () => {
+      const saving = slowSave();
+      openRule(RULE_ID);
+      await render(RuleEditorPage, {});
+      await name().fill("First");
+      await save().click();
+      await expect.poll(() => saving.sent.length).toBe(1);
+
+      openRule(OTHER_RULE_ID);
+      await expect.element(name()).toHaveValue("Other rule");
+      saving.answer();
+      await vi.waitFor(() => expect(tryToLeave("/alerts")).toBe(false));
+      await new Promise((done) => setTimeout(done, 50));
+      expect(tryToLeave("/alerts")).toBe(false);
+      await expect.element(save()).toBeDisabled();
+    });
+  });
+
+  it.each<[string, () => Promise<void>, object]>([
+    [
+      "Do Not Disturb is let through",
+      () => page.getByRole("checkbox", { name: "Also alert during Do Not Disturb" }).click(),
+      { allowThroughDnd: true },
+    ],
+    [
+      "the rule is made critical",
+      async () => {
+        await page.getByLabelText("Severity").click();
+        await page.getByRole("option", { name: "Critical" }).click();
+      },
+      { severity: "critical" },
+    ],
+  ])("checks the history again when %s", async (_, change, asked) => {
+    openRule(RULE_ID);
+    await render(RuleEditorPage, {});
+    await expect.poll(() => refusal.searched.length).toBe(1);
+
+    await change();
+
+    await expect.poll(() => refusal.searched.length, { timeout: 5000 }).toBe(2);
+    expect(refusal.searched[1]).toMatchObject({ rule: asked });
+  });
+
+  it("does not check the history again for a new name", async () => {
+    openRule(RULE_ID);
+    await render(RuleEditorPage, {});
+    await expect.poll(() => refusal.searched.length).toBe(1);
+
+    await page.getByLabelText("Name", { exact: true }).fill("Another name");
+    await new Promise((done) => setTimeout(done, 1200));
+
+    expect(refusal.searched).toHaveLength(1);
+  });
+
+  describe("in New York", () => {
+    beforeEach(() =>
+      cdp().send("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" })
+    );
+    afterEach(() => cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" }));
+
+    it.each(["2026-03-05T02:00:00Z", new Date("2026-03-05T02:00:00Z")])(
+      "replays the day the row shows for %s",
+      async (startedAt) => {
+        history = { items: [{ id: "h1", startedAt }], totalCount: 1 };
+        openRule(RULE_ID);
+        await render(RuleEditorPage, {});
+
+        const past = page.getByTitle("Replay this day");
+        await expect.element(past).toMatchTextContent(/Mar 4/);
+        await past.click();
+
+        await expect.poll(() => refusal.replayed.length).toBe(1);
+        expect(refusal.replayed[0]).toMatchObject({ date: "2026-03-04" });
+      }
+    );
+  });
+
+  it("keeps the smart snooze minutes when the field is emptied", async () => {
+    openRule(RULE_ID);
+    await render(RuleEditorPage, {});
+    await page.getByRole("switch", { name: "Enable smart snooze" }).click();
+    const minutes = page.getByLabelText("Extend by (minutes)");
+    await minutes.fill("20");
+
+    await minutes.fill("");
+    (minutes.element() as HTMLInputElement).blur();
+
+    await expect.element(minutes).toHaveValue(20);
+  });
+
   // A seeded condition replaced the engine's own rule (extend only while glucose moves back
   // toward range) with one the person did not choose: a low alert kept snoozing while falling.
   it("switches smart snooze on with no condition of its own", async () => {
@@ -289,6 +503,31 @@ describe("alert rule editor", () => {
     await expect
       .element(row.getByRole("button", { name: "Comparison" }))
       .toMatchTextContent("less than");
+  });
+
+  it("warns that an urgent low sends its first alert only through the relay", async () => {
+    relay.requirement = "non_relay_first";
+    rule = {
+      ...original,
+      severity: "critical",
+      renotify: { intervalMinutes: 10, steps: [{ after: 1, level: 1 }] },
+      channels: [
+        { id: "c1", channelType: "discord_channel", destination: "1234567890123456789" },
+        {
+          id: "c2",
+          channelType: "webhook",
+          destination: "https://example.test/hook",
+          fromLevel: 1,
+        },
+      ],
+    } as unknown as AlertRuleResponse;
+    openRule(RULE_ID);
+
+    await render(RuleEditorPage, {});
+
+    await expect
+      .element(page.getByTestId("relay-non-relay-first"))
+      .toMatchTextContent("An urgent low alert needs a channel that does not use Nocturne Relay.");
   });
 
   describe("a save refused over the repeat interval", () => {
@@ -543,6 +782,137 @@ describe("alert rule editor", () => {
       await expect.element(save()).toBeDisabled();
     });
 
+    const blocked = () => page.getByText(/You cannot save this rule until/);
+    const value = () =>
+      page.getByTestId("alert-condition-card").getByRole("spinbutton", { name: "Value" });
+
+    function storeStandIn() {
+      store(RULE_ID, {
+        conditionParams: { schema_version: 2, unknown: true },
+        reviewReasons: ["condition_type_unrecognized"],
+      });
+    }
+
+    it("cannot be saved with a stand-in condition after an edit of only the name", async () => {
+      storeStandIn();
+      const update = vi.fn(async (_input: unknown) => store(RULE_ID, {}));
+      refusal.update = update;
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await page.getByLabelText("Name").fill("Night low");
+      await expect.element(page.getByRole("heading", { name: "Night low" })).toBeVisible();
+      await expect.element(save()).toBeDisabled();
+      await expect.element(blocked()).toBeVisible();
+      await expect
+        .element(save())
+        .toHaveAccessibleDescription(/^You cannot save this rule until you change its conditions,/);
+
+      await value().fill("80");
+      await expect.element(blocked()).not.toBeInTheDocument();
+      await save().click();
+      await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+      expect(update.mock.calls[0][0]).toMatchObject({
+        request: { name: "Night low", conditionParams: { value: 80 } },
+      });
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("can be saved with the condition the form held after the person sets it again", async () => {
+      storeStandIn();
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      const field = value();
+      await expect.element(field).toBeVisible();
+      const held = (field.element() as HTMLInputElement).value;
+      await field.fill("90");
+      await field.fill(held);
+
+      await expect.element(save()).toBeEnabled();
+      expect(blocked().elements()).toHaveLength(0);
+    });
+
+    it("cannot be saved until the threshold that is not plausible differs", async () => {
+      store(RULE_ID, {
+        conditionParams: { operator: "<", value: 5 },
+        reviewReasons: ["legacy_threshold_implausible"],
+      });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await page.getByLabelText("Name").fill("Night low");
+      await expect.element(save()).toBeDisabled();
+      await expect
+        .element(blocked())
+        .toMatchTextContent(
+          "You cannot save this rule until you correct each glucose threshold that is missing or too low."
+        );
+
+      await value().fill("70");
+      await expect.element(save()).toBeEnabled();
+      await value().fill("5");
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("cannot be saved with smart snooze conditions in an old format until they change", async () => {
+      store(RULE_ID, {
+        clientConfiguration: { snooze: { smartSnooze: true, conditions: "old" } },
+        conditionIssues: [{ scope: "snooze", path: "snooze", reason: "unsupported_schema" }],
+      } as unknown as Partial<AlertRuleResponse>);
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await page.getByLabelText("Name").fill("Night low");
+      await value().fill("80");
+      await expect.element(save()).toBeDisabled();
+      await expect.element(blocked()).toMatchTextContent("smart snooze conditions");
+
+      const enabled = page.getByRole("switch", { name: "Enable smart snooze" });
+      await enabled.click();
+      await expect.element(save()).toBeEnabled();
+      await enabled.click();
+      await expect.element(save()).toBeDisabled();
+      await page.getByRole("button", { name: "Set your own conditions" }).click();
+      await expect.element(blocked()).toMatchTextContent("smart snooze conditions");
+    });
+
+    it("still cannot save a stand-in when another person repairs the rule meanwhile", async () => {
+      storeStandIn();
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await page.getByLabelText("Name").fill("Night low");
+      await expect.element(save()).toBeDisabled();
+      store(RULE_ID, {});
+
+      await expect
+        .element(page.getByText(/does not know the condition type/))
+        .not.toBeInTheDocument();
+      await expect.element(blocked()).toBeVisible();
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("does not block another rule that has nothing to change", async () => {
+      storeStandIn();
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await expect.element(blocked()).toBeVisible();
+      openRule(OTHER_RULE_ID);
+
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Other rule");
+      expect(blocked().elements()).toHaveLength(0);
+      await page.getByLabelText("Name").fill("Day low");
+      await expect.element(save()).toBeEnabled();
+    });
+
     it("says every reason, and needs an edit when one of them does", async () => {
       store(RULE_ID, { reviewReasons: ["severity_unrecognized", "legacy_threshold_implausible"] });
       openRule(RULE_ID);
@@ -583,7 +953,7 @@ describe("alert rule editor", () => {
       render(RuleEditorPage, {});
 
       await expect.element(review()).toMatchTextContent("Nocturne converted it.");
-      await page.getByLabelText("Name").fill("Night low");
+      await value().fill("80");
       await save().click();
 
       await expect.element(review()).not.toMatchTextContent("Nocturne converted it.");
@@ -605,6 +975,105 @@ describe("alert rule editor", () => {
 
       await expect.element(page.getByLabelText("Name")).toHaveValue("Other rule");
       expect(page.getByTestId("rule-review").elements()).toHaveLength(0);
+    });
+  });
+
+  describe("a state with no recorded end", () => {
+    const start = Date.now() - 30 * 3_600_000;
+    const exercise = {
+      id: "span-1",
+      category: "Exercise",
+      startMills: start,
+      endUnknown: true,
+      canEnd: true,
+    };
+    const region = () => page.getByRole("region", { name: "States with no recorded end" });
+
+    function openRuleReading(category: string, state?: string) {
+      stored.set(RULE_ID, {
+        ...original,
+        conditionType: "composite",
+        conditionParams: {
+          schema_version: 2,
+          operator: "and",
+          conditions: [
+            { type: "threshold", threshold: { operator: "<", value: 70 } },
+            {
+              type: "not",
+              not: {
+                child: {
+                  type: "state_span_active",
+                  state_span_active: { category, state, is_active: true },
+                },
+              },
+            },
+          ],
+        },
+      } as unknown as AlertRuleResponse);
+      openRule(RULE_ID);
+    }
+
+    const localInput = (mills: number) => {
+      const at = new Date(mills);
+      return new Date(mills - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    };
+
+    it("gets an end on the page of a rule that reads it", async () => {
+      openStates.current = [exercise];
+      const update = vi.fn(async (_input: unknown) => {
+        openStates.current = [];
+      });
+      refusal.update = update;
+      openRuleReading("Exercise");
+
+      render(RuleEditorPage, {});
+
+      await expect
+        .element(region())
+        .toMatchTextContent("Nocturne does not know if this state is still active");
+      await region()
+        .getByRole("button", { name: /^Set an end for Exercise/ })
+        .click();
+      const field = page.getByLabelText("End of the state");
+      const save = page.getByRole("button", { name: "Save end" });
+      await expect.element(save).toBeDisabled();
+      await field.fill(localInput(start - 3_600_000));
+      await expect.element(field).toHaveAccessibleDescription("The end must be after the start.");
+      await field.fill(localInput(Date.now() + 3_600_000));
+      await expect.element(save).toBeDisabled();
+
+      const end = localInput(start + 3_600_000);
+      await field.fill(end);
+      await save.click();
+
+      await expect.element(page.getByTestId("open-states")).not.toBeInTheDocument();
+      expect(update).toHaveBeenCalledExactlyOnceWith({
+        id: "span-1",
+        request: { endMills: new Date(end).getTime() },
+      });
+    });
+
+    it("names the permission to a reader who cannot end it", async () => {
+      openStates.current = [{ ...exercise, canEnd: false }];
+      openRuleReading("Exercise");
+
+      render(RuleEditorPage, {});
+
+      await expect.element(region()).toMatchTextContent("treatments.readwrite");
+      expect(page.getByRole("button", { name: /Set an end/ }).elements()).toHaveLength(0);
+    });
+
+    it("is not shown for a rule that reads another category or state", async () => {
+      openStates.current = [
+        { ...exercise, state: "Yoga" },
+        { ...exercise, id: "span-2", category: "PumpConnectivity", state: "Lost" },
+      ];
+      openRuleReading("Exercise", "Running");
+
+      render(RuleEditorPage, {});
+
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Nighttime low");
+      expect(page.getByTestId("open-states").elements()).toHaveLength(0);
     });
   });
 
@@ -730,5 +1199,32 @@ describe("alert rule editor", () => {
       await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
       await expect.element(warning()).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("a mute that does not silence the rule", () => {
+  it.each([
+    [[DndScope.Lows], ["A mute of lows does not silence this rule."]],
+    [
+      [DndScope.Lows, DndScope.Highs],
+      ["A mute of lows does not silence this rule.", "A mute of highs does not silence this rule."],
+    ],
+  ])("names %s", async (leftOnByMutes, lines) => {
+    stored.set(RULE_ID, { ...rule, leftOnByMutes } as AlertRuleResponse);
+    openRule(RULE_ID);
+    await render(RuleEditorPage);
+
+    const note = page.getByTestId("rule-left-on-by-mutes");
+    for (const line of lines) await expect.element(note.getByText(line)).toBeInTheDocument();
+    expect(note.getByRole("paragraph").elements()).toHaveLength(lines.length);
+  });
+
+  it("says nothing when there is none", async () => {
+    stored.set(RULE_ID, { ...rule, leftOnByMutes: [] } as AlertRuleResponse);
+    openRule(RULE_ID);
+    await render(RuleEditorPage);
+
+    await expect.element(page.getByTestId("alert-rule-fields")).toBeInTheDocument();
+    expect(page.getByTestId("rule-left-on-by-mutes").elements()).toHaveLength(0);
   });
 });

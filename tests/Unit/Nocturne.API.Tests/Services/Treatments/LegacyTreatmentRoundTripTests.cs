@@ -218,7 +218,9 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     [InlineData("tconnectsync-connector", 3.14, 0.64, """{"notes":"x"}""", 3.14, 0.64)]
     [InlineData("tconnectsync-connector", 3.14, null, """{"notes":"x"}""", 3.14, null)]
     [InlineData(null, 2.0, null, """{"notes":"x"}""", 2.0, null)]
-    [InlineData("tconnectsync-connector", 3.14, 0.64, """{"insulinRecommendationForCorrection":1}""", 1.0, 1.0)]
+    [InlineData("tconnectsync-connector", 3.14, 0.64, """{"insulinRecommendationForCorrection":1}""", 3.5, 1.0)]
+    [InlineData(null, 5.0, null, """{"insulinRecommendationForCorrection":1}""", 3.5, 1.0)]
+    [InlineData(null, 5.0, 1.0, """{"insulinRecommendationForCorrection":null}""", null, null)]
     public async Task ARecommendation_SurvivesAPatchThatLeavesItsPartsAsServed(
         string? source, double recommended, double? forCorrection, string patch, double? keptRecommended, double? keptForCorrection)
     {
@@ -240,6 +242,25 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             .Should().Be((keptRecommended, keptForCorrection, 2.5));
     }
 
+    /// <summary>A record a v4 client wrote has no legacy id, so v1 names it by its row.</summary>
+    [Fact]
+    public async Task TheWholeRecommendationOfAV4Client_IsNotServedAsACorrection_AndSurvivesAPatchOfAnotherField()
+    {
+        await _calculations.CreateAsync(new V4Models.BolusCalculation
+        {
+            Timestamp = DateTime.Parse(At, System.Globalization.CultureInfo.InvariantCulture).ToUniversalTime(),
+            InsulinRecommendation = 5,
+        }, WriteOrigin.Live);
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        served.InsulinRecommendationForCorrection.Should().BeNull();
+
+        await _service.PatchTreatmentAsync(served.Id!, JsonDocument.Parse("""{"notes":"x"}""").RootElement);
+
+        var stored = _context.BolusCalculations.AsNoTracking().Where(c => c.DeletedAt == null).ToList().Should().ContainSingle().Subject;
+        (stored.InsulinRecommendation, stored.InsulinRecommendationForCorrection).Should().Be((5, null));
+        MongoObjectId.IsStoredRowId(stored.LegacyId).Should().BeTrue("the migration knows an edited record of a client by it");
+    }
+
     /// <summary>A bolus and its calculation are one treatment in v1.</summary>
     [Fact]
     public async Task ARecommendation_ServedWithItsBolus_SurvivesAPatchOfAnotherField()
@@ -248,13 +269,22 @@ public class LegacyTreatmentRoundTripTests : IDisposable
         var group = Guid.CreateVersion7();
         await _bolusRepo.CreateAsync(new V4Models.Bolus
         {
-            LegacyId = "tandem_bolus_7", SyncIdentifier = "tandem_bolus_7", DataSource = "tconnectsync-connector",
-            Timestamp = at, CorrelationId = group, Insulin = 3.14,
+            LegacyId = "tandem_bolus_7",
+            SyncIdentifier = "tandem_bolus_7",
+            DataSource = "tconnectsync-connector",
+            Timestamp = at,
+            CorrelationId = group,
+            Insulin = 3.14,
         }, WriteOrigin.Live);
         await _calculations.CreateAsync(new V4Models.BolusCalculation
         {
-            LegacyId = "tandem_boluscalc_7", DataSource = "tconnectsync-connector", Timestamp = at, CorrelationId = group,
-            InsulinRecommendation = 3.14, InsulinRecommendationForCarbs = 2.5, InsulinRecommendationForCorrection = 0.64,
+            LegacyId = "tandem_boluscalc_7",
+            DataSource = "tconnectsync-connector",
+            Timestamp = at,
+            CorrelationId = group,
+            InsulinRecommendation = 3.14,
+            InsulinRecommendationForCarbs = 2.5,
+            InsulinRecommendationForCorrection = 0.64,
         }, WriteOrigin.Live);
         var served = (await ReadAsync()).Single(t => t.InsulinRecommendationForCarbs is not null);
         served.InsulinRecommendationForCorrection.Should().Be(0.64);
@@ -282,6 +312,36 @@ public class LegacyTreatmentRoundTripTests : IDisposable
         await _service.PatchTreatmentAsync(id, JsonDocument.Parse(patch).RootElement);
 
         Served((await ReadAsync()).Should().ContainSingle().Subject).TryGetProperty(name, out _).Should().BeFalse();
+    }
+
+    /// <summary>Served, any of them would make the bolus automatic again when a client sends it back.</summary>
+    [Theory]
+    [InlineData("SMB", "\"insulin\":1.5", "\"madeUp\":1", "Correction Bolus")]
+    [InlineData("Automatic Bolus", "\"insulin\":1.5", "\"madeUp\":1", "Correction Bolus")]
+    [InlineData("SMB", "\"insulin\":1.5,\"carbs\":20", "\"madeUp\":1", "Meal Bolus")]
+    [InlineData("Correction Bolus", "\"insulin\":1.5", "\"type\":\"SMB\"", "Correction Bolus")]
+    [InlineData("Correction Bolus", "\"insulin\":1.5", "\"type\":\"SMB\",\"app\":\"AAPS\"", "Correction Bolus")]
+    [InlineData("Correction Bolus", "\"insulin\":1.5", "\"isBasalInsulin\":true", "Correction Bolus")]
+    public async Task ABolusMadeManualThroughTheV4Record_IsNoLongerServedAsAnSmb_AndSurvivesAPatchOfAnotherField(
+        string eventType, string own, string extra, string servedAs)
+    {
+        await UploadAsync(UploadWith(eventType, own, extra));
+        var before = (await ReadAsync()).Should().ContainSingle().Subject;
+        (before.EventType, before.Automatic).Should().Be((eventType, true));
+        await using (var ctx = _db.CreateContext())
+        {
+            var bolus = await ctx.Boluses.SingleAsync();
+            (bolus.Automatic, bolus.BolusKind) = (false, nameof(V4Models.BolusKind.Manual));
+            await ctx.SaveChangesAsync();
+        }
+
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        (served.EventType, served.Automatic, served.BolusType).Should().Be((servedAs, false, null));
+
+        await _service.PatchTreatmentAsync(served.Id!, JsonDocument.Parse("""{"enteredBy":"someone"}""").RootElement);
+
+        var patched = (await ReadAsync()).Should().ContainSingle().Subject;
+        (patched.EnteredBy, patched.Automatic).Should().Be(("someone", false));
     }
 
     [Fact]
@@ -391,8 +451,11 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     {
         await UploadAsync(JsonSerializer.Serialize(new Dictionary<string, object?>
         {
-            ["eventType"] = "Correction Bolus", ["created_at"] = At, ["insulin"] = 2.0,
-            ["notes"] = "after the walk", ["syncIdentifier"] = "loop-sync-1",
+            ["eventType"] = "Correction Bolus",
+            ["created_at"] = At,
+            ["insulin"] = 2.0,
+            ["notes"] = "after the walk",
+            ["syncIdentifier"] = "loop-sync-1",
         }));
 
         var history = (await _service.GetTreatmentsModifiedSinceAsync(0)).ToList();
@@ -498,6 +561,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             (created.Id, (bool?)false),
             (noteId, (bool?)null),
         });
+        history.Should().OnlyContain(t => t.SrvModified > cursor, "a client resumes from the last stamp it was sent");
     }
 
     [Theory]
@@ -518,7 +582,10 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     {
         await UploadAsync(JsonSerializer.Serialize(new Dictionary<string, object?>
         {
-            ["eventType"] = "Temp Basal", ["created_at"] = At, ["duration"] = 30, ["absolute"] = 0.5,
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = At,
+            ["duration"] = 30,
+            ["absolute"] = 0.5,
             ["notes"] = "exercise",
         }));
 
@@ -617,7 +684,10 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     {
         var stored = new Treatment
         {
-            EventType = "Temporary Target", Mills = 1700000000000, Duration = 4.962561716636022, DurationIsUploaded = true,
+            EventType = "Temporary Target",
+            Mills = 1700000000000,
+            Duration = 4.962561716636022,
+            DurationIsUploaded = true,
         };
 
         TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse(patch).RootElement, Processing);
@@ -702,7 +772,32 @@ public class LegacyTreatmentRoundTripTests : IDisposable
         (await ReadAsync()).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("Correction Bolus", "\"insulin\":2", "\"notes\":\"after lunch\"")]
+    [InlineData("Bolus Wizard", "\"insulin\":1.1,\"carbs\":10", "\"CR\":9")]
+    public async Task ADeletedTreatment_IsListedOnce_WithItsDoseNotesAndRatio(string eventType, string own, string extra)
+    {
+        var created = await UploadAsync(UploadWith(eventType, own, extra));
+        var before = (await ReadAsync()).Should().ContainSingle().Subject;
+
+        (await _service.DeleteTreatmentAsync(created.Id!)).Should().BeTrue();
+
+        var deleted = (await ReadAsync("find[isValid]=false")).Should().ContainSingle().Subject;
+        (deleted.Id, deleted.Mills, deleted.EventType, deleted.Insulin, deleted.Carbs, deleted.Notes, deleted.CR)
+            .Should().Be((before.Id, before.Mills, eventType, before.Insulin, before.Carbs, before.Notes, before.CR));
+    }
+
     #endregion
+
+    /// <summary>Of a document from the v3 API or another server. A v1 upload takes its eventTime as its created_at first.</summary>
+    [Fact]
+    public async Task ATreatmentWithACreatedAtAndAnEventTime_IsStoredAtItsCreatedAt()
+    {
+        await UploadAsync(UploadWith("Correction Bolus", "\"insulin\":2", "\"eventTime\":\"2026-01-01T10:00:00.000Z\""));
+
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        served.Mills.Should().Be(DateTimeOffset.Parse(At).ToUnixTimeMilliseconds());
+    }
 
     #region The uploaded event type is served back (#2309)
 
@@ -715,6 +810,8 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     [InlineData("Snack Bolus", 1.0, 15.0)]
     [InlineData("Carb Correction", 1.5, null)]
     [InlineData("Correction Bolus", null, 20.0)]
+    [InlineData("correction bolus", 1.5, null)]
+    [InlineData("carb correction", null, 20.0)]
     public async Task UploadedEventType_IsServedBack(string eventType, double? insulin, double? carbs)
     {
         await UploadAsync(Upload(eventType, insulin, carbs));

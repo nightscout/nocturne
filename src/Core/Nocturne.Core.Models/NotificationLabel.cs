@@ -54,6 +54,15 @@ public enum NotificationLabel
     [EnumMember(Value = "open_connectors"), JsonStringEnumMemberName("open_connectors")]
     OpenConnectors,
 
+    [EnumMember(Value = "open_connector"), JsonStringEnumMemberName("open_connector")]
+    OpenConnector,
+
+    [EnumMember(Value = "mylife_cloud_ending"), JsonStringEnumMemberName("mylife_cloud_ending")]
+    MyLifeCloudEnding,
+
+    [EnumMember(Value = "mylife_cloud_ending_subtitle"), JsonStringEnumMemberName("mylife_cloud_ending_subtitle")]
+    MyLifeCloudEndingSubtitle,
+
     [EnumMember(Value = "open_alerts"), JsonStringEnumMemberName("open_alerts")]
     OpenAlerts,
 
@@ -81,6 +90,18 @@ public enum NotificationLabel
     /// </summary>
     [EnumMember(Value = "alert_forecast_off_subtitle"), JsonStringEnumMemberName("alert_forecast_off_subtitle")]
     AlertForecastOffSubtitle,
+
+    [EnumMember(Value = "alert_open_exercise_subtitle"), JsonStringEnumMemberName("alert_open_exercise_subtitle")]
+    AlertOpenExerciseSubtitle,
+
+    [EnumMember(Value = "alert_open_exercise_silent_subtitle"), JsonStringEnumMemberName("alert_open_exercise_silent_subtitle")]
+    AlertOpenExerciseSilentSubtitle,
+
+    [EnumMember(Value = "alert_open_pump_connection_subtitle"), JsonStringEnumMemberName("alert_open_pump_connection_subtitle")]
+    AlertOpenPumpConnectionSubtitle,
+
+    [EnumMember(Value = "alert_open_pump_connection_silent_subtitle"), JsonStringEnumMemberName("alert_open_pump_connection_silent_subtitle")]
+    AlertOpenPumpConnectionSilentSubtitle,
 
     [EnumMember(Value = "alert_channel_stopped"), JsonStringEnumMemberName("alert_channel_stopped")]
     AlertChannelStopped,

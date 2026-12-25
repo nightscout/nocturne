@@ -19,7 +19,7 @@
   import Lock from "@lucide/svelte/icons/lock";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, CannotChangeNote } from "#lib/components/shared/index.js";
   import { syringeArtwork } from "#lib/watercolour-icons.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { goto } from "$app/navigation";
@@ -99,6 +99,8 @@
         return "This is your default profile. Make another profile the default first, then delete this one.";
       case ProfileDeletionRefusal.DefaultLater:
         return `This profile becomes your default profile on ${formatMediumDateTime(standing.defaultFrom)}. Make another profile the default first, then delete this one.`;
+      case ProfileDeletionRefusal.DefaultPlanned:
+        return `A profile upload with a later start date has this profile as its default. You cannot delete this profile before ${formatMediumDateTime(standing.defaultUntil)}.`;
       default:
         return null;
     }
@@ -241,6 +243,10 @@
         {plural(profileNames.length, ["# profile", "# profiles"])}
       </Badge>
     </div>
+
+    {#if !canWrite}
+      <CannotChangeNote of="page" />
+    {/if}
 
     <RawMmolSchedulesAlert />
 

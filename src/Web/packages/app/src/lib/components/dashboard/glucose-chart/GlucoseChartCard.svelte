@@ -81,6 +81,10 @@
     plotSnapshot?: string | null;
     /** Keep the plot's size where the server reads it, to render the next document's snapshot. */
     recordsPlotSize?: boolean;
+    /** The legend's toggles, for a page whose charts share them; the chart's own when left out. */
+    legend?: ReturnType<typeof createLegendState>;
+    /** Heads the card in place of "Blood glucose". */
+    title?: string;
   }
 
   let {
@@ -98,6 +102,8 @@
     glucoseUnits,
     plotSnapshot,
     recordsPlotSize = false,
+    legend = createLegendState(),
+    title,
   }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
@@ -193,7 +199,6 @@
   // ===== POINT INSPECTION =====
   const inspection = createPointInspection(
     engine.finders,
-    () => engine.glucoseData,
     {
       iobData: () => engine.iobData,
       noInsulinActionTime: () => engine.noInsulinActionTime,
@@ -205,9 +210,6 @@
     canLogEvents,
     () => !!page.data.isShareHost
   );
-
-  // ===== LEGEND STATE =====
-  const legend = createLegendState();
 
   // ===== BRUSH / ZOOM =====
   let brushDomain = $state<[Date, Date] | null>(null);
@@ -331,7 +333,7 @@
     <CardHeader class="pb-2 px-1 @2xl/chart-card:px-6">
       <div class="flex items-center justify-between flex-wrap gap-2">
         <CardTitle class="flex items-center gap-2">
-          Blood glucose
+          {#if title}{title}{:else}Blood glucose{/if}
           {#if displayDemoMode}
             <Badge variant="demo">Demo</Badge>
           {/if}
@@ -447,7 +449,7 @@
       {@render chartBody()}
     </div>
   {:else}
-    <Card bareWhenNarrow class="@container">
+    <Card bareWhenNarrow size="compactPrint" class="@container">
       {@render chartBody()}
     </Card>
   {/if}
@@ -456,18 +458,19 @@
 <!-- The picker step of point inspection, marker disambiguation, and the entry editor. -->
 <ChartEntryActions bind:this={entryActions} {inspection} findNearby={findAllNearbyEntries} />
 
-{#if inspection.timestamp && inspection.glucosePoint && inspection.context}
+{#if inspection.timestamp && inspection.context}
   {#if glucoseInspectionDialog.component}
     <glucoseInspectionDialog.component
       {glucoseUnits}
       bind:open={glucoseInspectionDialog.open}
       timestamp={inspection.timestamp}
-      glucoseValue={inspection.glucosePoint.sgv}
-      outsideSensorRange={inspection.glucosePoint.outsideSensorRange}
-      glucoseColor={inspection.glucosePoint.color}
-      invalid={inspection.glucosePoint.invalid}
-      direction={inspection.glucosePoint.direction}
+      glucoseValue={inspection.glucosePoint?.sgv}
+      outsideSensorRange={inspection.glucosePoint?.outsideSensorRange}
+      glucoseColor={inspection.glucosePoint?.color}
+      invalid={inspection.glucosePoint?.invalid}
+      direction={inspection.glucosePoint?.direction}
       previousGlucoseValue={inspection.context.previousGlucoseValue}
+      minutesSincePrevious={inspection.context.minutesSincePrevious}
       dataSource={inspection.context.dataSource}
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
@@ -537,8 +540,8 @@
       noInsulinActionTime={inspection.context.noInsulinActionTime}
       cobMissingSettings={inspection.context.cobMissingSettings}
       cob={inspection.context.cob}
-      glucoseValue={inspection.glucosePoint.invalid ? undefined : inspection.glucosePoint.sgv}
-      outsideSensorRange={inspection.glucosePoint.outsideSensorRange}
+      glucoseValue={inspection.glucosePoint?.invalid ? undefined : inspection.glucosePoint?.sgv}
+      outsideSensorRange={inspection.glucosePoint?.outsideSensorRange}
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       hasGlucoseContext={true}
