@@ -27,6 +27,7 @@ public class MyLifeReadThroughTests
         [BolusAt(Now.AddMonths(-3)), BolusAt(Now.AddDays(-1))];
 
     private readonly List<Bolus> _boluses = [];
+    private readonly List<TempBasal> _basals = [];
     private readonly List<SensorGlucose> _readings = [];
     private readonly InMemoryConnectorStateStore _state = new();
     private readonly MyLifeConnectorConfiguration _config = new MyLifeConnectorConfiguration
@@ -40,6 +41,7 @@ public class MyLifeReadThroughTests
     private readonly MyLifeConnectorService _service;
     private MonthsAsked _source = null!;
     private bool _stores = true;
+    private Func<IReadOnlyList<TempBasal>, bool> _storesBasals = _ => true;
 
     public MyLifeReadThroughTests()
     {
@@ -54,6 +56,17 @@ public class MyLifeReadThroughTests
                     _boluses.AddRange(records);
                 return _stores;
             });
+
+        treatments.Setup(p => p.PublishTempBasalsAsync(
+                It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Returns(new InvocationFunc(call =>
+            {
+                var sent = ((IEnumerable<TempBasal>)call.Arguments[0]!).ToList();
+                var stored = _storesBasals(sent);
+                if (stored)
+                    _basals.AddRange(sent);
+                return Task.FromResult(stored);
+            }));
 
         var glucose = new Mock<IGlucosePublisher>();
         glucose.Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -244,6 +257,164 @@ public class MyLifeReadThroughTests
         _readings.Should().ContainSingle();
     }
 
+    /// <summary>The boluses move the newest stored record past the temp basals that were refused.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Temp_basals_that_were_refused_while_boluses_were_stored_are_read_again(bool afterAFullRead)
+    {
+        _config.Only(SyncDataType.Boluses, SyncDataType.StateSpans);
+        if (afterAFullRead)
+            await ScheduledAsync(succeeds: true);
+        _clock.Advance(TimeSpan.FromDays(61));
+        var later = _clock.GetUtcNow().UtcDateTime;
+        _events.AddRange([BasalAt(later.AddDays(-40)), BolusAt(later.AddHours(-1))]);
+        _storesBasals = _ => false;
+        await ScheduledAsync(succeeds: false);
+        await ScheduledAsync(succeeds: false);
+        _boluses.Should().Contain(bolus => bolus.Timestamp == later.AddHours(-1));
+        _storesBasals = _ => true;
+
+        await ScheduledAsync(succeeds: true);
+
+        _basals.Should().Contain(basal => basal.StartTimestamp == later.AddDays(-40));
+        await ScheduledAsync(succeeds: true);
+        _source.Since.Month.Should().Be(8, "a sync that stored everything is not read again");
+    }
+
+    /// <summary>A person's range can store the newest bolus too.</summary>
+    [Fact]
+    public async Task Temp_basals_that_a_range_did_not_store_are_read_by_the_next_sync()
+    {
+        _config.Only(SyncDataType.Boluses, SyncDataType.StateSpans);
+        await ScheduledAsync(succeeds: true);
+        _clock.Advance(TimeSpan.FromDays(61));
+        var later = _clock.GetUtcNow().UtcDateTime;
+        _events.AddRange([BasalAt(later.AddDays(-40)), BolusAt(later.AddHours(-1))]);
+        _storesBasals = _ => false;
+        await RangeAsync(later.AddDays(-2), later);
+        _storesBasals = _ => true;
+
+        await ScheduledAsync(succeeds: true);
+
+        _basals.Should().Contain(basal => basal.StartTimestamp == later.AddDays(-40));
+    }
+
+    /// <summary>What was not stored can lie after the end of a range that a person reads in between.</summary>
+    [Fact]
+    public async Task A_range_that_ends_early_leaves_the_rest_of_what_was_not_stored_to_the_next_sync()
+    {
+        _config.Only(SyncDataType.Boluses, SyncDataType.StateSpans);
+        await ScheduledAsync(succeeds: true);
+        _clock.Advance(TimeSpan.FromDays(61));
+        var later = _clock.GetUtcNow().UtcDateTime;
+        _events.AddRange([BasalAt(later.AddDays(-5)), BolusAt(later.AddHours(-1))]);
+        _storesBasals = _ => false;
+        await ScheduledAsync(succeeds: false);
+        _storesBasals = _ => true;
+        await RangeAsync(later.AddDays(-12), later.AddDays(-10));
+
+        await ScheduledAsync(succeeds: true);
+
+        _source.Since.Should().Be(later.AddDays(-10) - TempBasal.MaxDuration, "the range stored what is before its end");
+        _basals.Should().Contain(basal => basal.StartTimestamp == later.AddDays(-5));
+    }
+
+    [Fact]
+    public async Task A_sync_of_one_family_leaves_what_the_other_still_needs()
+    {
+        _config.Only(SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.StateSpans);
+        await ScheduledAsync(succeeds: true);
+        _clock.Advance(TimeSpan.FromDays(61));
+        var later = _clock.GetUtcNow().UtcDateTime;
+        _events.AddRange([BasalAt(later.AddDays(-40)), BolusAt(later.AddHours(-1)), ReadingAt(later.AddHours(-1))]);
+        _storesBasals = _ => false;
+        await ScheduledAsync(succeeds: false);
+        _storesBasals = _ => true;
+        await _service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, _config, CancellationToken.None);
+
+        await ScheduledAsync(succeeds: true);
+
+        _basals.Should().Contain(basal => basal.StartTimestamp == later.AddDays(-40));
+    }
+
+    [Fact]
+    public async Task A_sync_that_ends_between_two_types_is_read_again_from_its_start()
+    {
+        _config.Only(SyncDataType.Boluses, SyncDataType.StateSpans);
+        await ScheduledAsync(succeeds: true);
+        _events.AddRange([BasalAt(Now.AddHours(-20)), BolusAt(Now.AddHours(-1))]);
+        using var stopped = new CancellationTokenSource();
+        _storesBasals = _ =>
+        {
+            stopped.Cancel();
+            throw new OperationCanceledException(stopped.Token);
+        };
+        var run = () => _service.SyncDataAsync(_config, stopped.Token);
+        await run.Should().ThrowAsync<OperationCanceledException>();
+        _storesBasals = _ => true;
+
+        await ScheduledAsync(succeeds: true);
+
+        _basals.Should().Contain(basal => basal.StartTimestamp == Now.AddHours(-20));
+        _source.Since.Should().BeCloseTo(Now.AddDays(-1) - TempBasal.MaxDuration, TimeSpan.FromMinutes(10));
+    }
+
+    /// <summary>Only the months from the first one that was not stored on are needed again.</summary>
+    [Fact]
+    public async Task The_months_that_were_stored_before_the_failure_are_not_read_again()
+    {
+        _config.Only(SyncDataType.Boluses, SyncDataType.StateSpans);
+        _events.AddRange([BasalAt(Now.AddMonths(-3)), BasalAt(Now.AddMonths(-1)), BasalAt(Now.AddHours(-2))]);
+        _storesBasals = basals => basals.All(basal => basal.StartTimestamp.Month != 5);
+        await ScheduledAsync(succeeds: false);
+
+        await ScheduledAsync(succeeds: false);
+
+        _source.Since.Should().Be(new DateTime(2026, 5, 1) - TempBasal.MaxDuration);
+    }
+
+    /// <summary>A month that stays broken stops every sync, which must not store the month before it each time.</summary>
+    [Fact]
+    public async Task The_month_before_one_that_cannot_be_read_is_stored_once()
+    {
+        _config.Only(SyncDataType.Boluses);
+        _events.Add(BolusAt(Now.AddMonths(-2)));
+        _source.UnreadableMonth = "202605";
+        await ScheduledAsync(succeeds: false);
+        _boluses.Clear();
+        _boluses.Add(new Bolus { Timestamp = Now });
+
+        await ScheduledAsync(succeeds: false);
+
+        _boluses.Should().ContainSingle();
+        _source.Since.Should().Be(new DateTime(2026, 5, 1));
+    }
+
+    /// <summary>The start a person gave is the way past a month that stays broken, for the syncs after it too.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_sync_after_a_broken_month_was_passed_over_does_not_return_to_it(bool range)
+    {
+        _config.Only(SyncDataType.Boluses);
+        _source.UnreadableMonth = "202605";
+        await ScheduledAsync(succeeds: false);
+
+        await _service.SyncDataAsync(
+            new SyncRequest { From = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), To = range ? Now : null },
+            _config, CancellationToken.None);
+
+        (await FirstMonthAskedAsync()).Should().Be("202606");
+    }
+
+    private async Task ScheduledAsync(bool succeeds) =>
+        (await _service.SyncDataAsync(_config, CancellationToken.None)).Success.Should().Be(succeeds);
+
+    private Task<SyncResult> RangeAsync(DateTime from, DateTime to) =>
+        _service.SyncDataAsync(new SyncRequest { From = from, To = to }, _config, CancellationToken.None);
+
     private async Task<string> FirstMonthAskedAsync()
     {
         (await _service.SyncDataAsync(_config, CancellationToken.None)).Success.Should().BeTrue();
@@ -251,6 +422,8 @@ public class MyLifeReadThroughTests
     }
 
     private static MyLifeEvent BolusAt(DateTime at) => EventAt(MyLifeEventType.BolusNormal, at, "{\"AmountOfBolus\":2.5}", "2.5");
+
+    private static MyLifeEvent BasalAt(DateTime at) => EventAt(MyLifeEventType.BasalRate, at, "{\"BasalRate\":1.5}", "");
 
     private static MyLifeEvent ReadingAt(DateTime at) => EventAt(MyLifeEventType.Glucose, at, null, "120");
 
