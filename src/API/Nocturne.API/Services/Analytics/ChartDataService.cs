@@ -3,6 +3,7 @@ using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -30,6 +31,7 @@ public class ChartDataService : IChartDataService
     private readonly ITempBasalRepository _tempBasalRepository;
     private readonly IBolusRepository _bolusRepository;
     private readonly IStateSpanRepository _stateSpanRepository;
+    private readonly IBasalSegmentService _basalSegments;
     private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ChartDataService> _logger;
@@ -43,6 +45,7 @@ public class ChartDataService : IChartDataService
     /// <param name="tempBasalRepository">Repository for fetching temp basal records.</param>
     /// <param name="bolusRepository">Repository for the boluses that end a pump suspension still open.</param>
     /// <param name="stateSpanRepository">Repository for fetching the override spans that scale the scheduled basal.</param>
+    /// <param name="basalSegments">The schedule an extended bolus that a source reports as a temp basal runs above.</param>
     /// <param name="insulinDelivery">Tells whether a person with no known basal rate is on a pump.</param>
     /// <param name="timeProvider">The clock a temp basal still running stops at.</param>
     /// <param name="logger">The logger instance.</param>
@@ -53,6 +56,7 @@ public class ChartDataService : IChartDataService
         ITempBasalRepository tempBasalRepository,
         IBolusRepository bolusRepository,
         IStateSpanRepository stateSpanRepository,
+        IBasalSegmentService basalSegments,
         InsulinDeliveryReader insulinDelivery,
         TimeProvider timeProvider,
         ILogger<ChartDataService> logger
@@ -64,6 +68,7 @@ public class ChartDataService : IChartDataService
         _tempBasalRepository = tempBasalRepository;
         _bolusRepository = bolusRepository;
         _stateSpanRepository = stateSpanRepository;
+        _basalSegments = basalSegments;
         _insulinDelivery = insulinDelivery;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -153,16 +158,17 @@ public class ChartDataService : IChartDataService
     )
     {
         var window = new ChartDataContext { StartTime = startTime, EndTime = endTime }.SeriesWindow;
-        var tempBasals = (await _tempBasalRepository.GetAsync(
-            from: window.TempBasalReadStart.ToUtcDateTime(),
-            to: endTime.ToUtcDateTime(),
-            device: null,
-            source: null,
-            limit: TempBasalQueryLimit,
-            offset: 0,
-            descending: false,
-            ct: cancellationToken
-        )).ToList();
+        var tempBasals = (await ExtendedBolusCopies.ReadAsync(
+            await _tempBasalRepository.GetAsync(
+                from: window.TempBasalReadStart.ToUtcDateTime(),
+                to: endTime.ToUtcDateTime(),
+                device: null,
+                source: null,
+                limit: TempBasalQueryLimit,
+                offset: 0,
+                descending: false,
+                ct: cancellationToken),
+            _bolusRepository, _basalSegments, _stateSpanRepository, null, endTime.ToUtcDateTime(), cancellationToken)).TempBasals;
         var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
             _stateSpanRepository, _tempBasalRepository, _bolusRepository, window.InsulinReadStart.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken);
         return SelectDisplayTempBasals(
@@ -341,19 +347,21 @@ public class ChartDataService : IChartDataService
 
     /// <summary>
     /// The later of the newest pump status's contact (<see cref="PumpContactMills"/>) and
-    /// the end of the newest temp basal, or the start of an open one. A pump running its scheduled
-    /// basal has no temp basal to show for it, which AAPS leaves for long stretches while its
-    /// devicestatus keeps reporting the pump every loop, so the temp basals alone date the pump's
-    /// last contact to whenever the last one ended.
+    /// the end of the newest temp basal, or the start of an open one. When that status has the contact time of AAPS a
+    /// temp basal counts with its start: AAPS stores a running one with its planned end, which the pump may not have
+    /// been in contact for. A pump running its scheduled basal has no temp basal to show for it, which AAPS leaves for
+    /// long stretches while its devicestatus keeps reporting the pump every loop, so the temp basals alone date the
+    /// pump's last contact to whenever the last one ended.
     /// </summary>
     internal static long? LastPumpSyncMills(IEnumerable<TempBasal> tempBasals, PumpSnapshot? latestPump)
     {
+        var endIsPlanned = latestPump is not null && PumpStoredColumns.AapsLastContact(latestPump) is not null;
         long? latest = null;
         foreach (var tb in tempBasals)
         {
-            var end = tb.EndMills ?? tb.StartMills;
-            if (latest is null || end > latest)
-                latest = end;
+            var shown = endIsPlanned ? tb.StartMills : tb.EndMills ?? tb.StartMills;
+            if (latest is null || shown > latest)
+                latest = shown;
         }
 
         if (latestPump is not null)

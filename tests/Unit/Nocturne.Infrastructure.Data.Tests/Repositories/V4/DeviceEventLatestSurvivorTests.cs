@@ -159,7 +159,7 @@ public sealed partial class DeviceEventLatestSurvivorTests : IDisposable
         Group(survivor, Change(Reservoir, 10, copy: true, device: pump));
         Background(history, busy);
 
-        var latest = await _repository.GetLatestByEventTypesAsync([Reservoir], pump);
+        var latest = await _repository.GetLatestByEventTypesAsync([Reservoir], pump, null);
 
         latest!.Id.Should().Be(survivor.Id);
     }
@@ -173,7 +173,7 @@ public sealed partial class DeviceEventLatestSurvivorTests : IDisposable
         Group(survivor, Change(Reservoir, 10, copy: true));
         Background(history, busy);
 
-        new[] { first.Id, survivor.Id }.Should().Contain((await _repository.GetLatestByEventTypesAsync([Reservoir]))!.Id);
+        new[] { first.Id, survivor.Id }.Should().Contain((await _repository.GetLatestByEventTypesAsync([Reservoir], null, null))!.Id);
         new[] { first.Id, survivor.Id }.Should().Contain((await _repository.GetLatestOfAnyTypeAsync([Reservoir], null))!.Id);
     }
 
@@ -234,13 +234,13 @@ public sealed partial class DeviceEventLatestSurvivorTests : IDisposable
     {
         Background(history: false, busy: true);
 
-        (await _repository.GetLatestByEventTypesAsync([Reservoir])).Should().BeNull();
+        (await _repository.GetLatestByEventTypesAsync([Reservoir], null, null)).Should().BeNull();
         (await _repository.GetLatestOfAnyTypeAsync([Reservoir], null)).Should().BeNull();
     }
 
     private async Task LatestShouldBeAsync(DeviceEventEntity expected)
     {
-        (await _repository.GetLatestByEventTypesAsync([Reservoir]))!.Id.Should().Be(expected.Id);
+        (await _repository.GetLatestByEventTypesAsync([Reservoir], null, null))!.Id.Should().Be(expected.Id);
         (await _repository.GetLatestOfAnyTypeAsync([Reservoir], null))!.Id.Should().Be(expected.Id);
     }
 

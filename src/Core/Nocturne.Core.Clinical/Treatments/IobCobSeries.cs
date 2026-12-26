@@ -39,7 +39,7 @@ public readonly record struct IobCobTick(
 /// <para>
 /// Treatments are kept in time-sorted arrays and the active window is tracked with two-pointer
 /// indices that advance with each tick: only boluses and temp basals within DIA hours of the tick
-/// contribute to IOB, and only carb intakes within 6 hours to COB, so the inner-loop work is
+/// contribute to IOB, and only carb intakes within <see cref="IIobCobReader.CarbLookbackHours"/> to COB, so the inner-loop work is
 /// O(ticks + active window) rather than O(ticks × treatments). The window is the longest DIA in
 /// play: the timeline's longest over <c>[startTime, endTime]</c> or the DIA of any bolus's or temp basal's own curve
 /// (<see cref="LongestDiaMs"/>), which the calculator reads in preference. Temp basals and pump suspensions count as delivered
@@ -52,7 +52,8 @@ public readonly record struct IobCobTick(
 /// </remarks>
 public static class IobCobSeries
 {
-    private const long CobAbsorptionMs = 6L * 60 * 60 * 1000;
+    private const long CarbLookbackMs = IIobCobReader.CarbLookbackHours * LocalSlotBinning.HourMs;
+    private const long InsulinLookbackMs = IIobCobReader.InsulinLookbackHours * LocalSlotBinning.HourMs;
 
     /// <param name="suspensions">Read beside the temp basals; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
     /// <param name="timeline">Covers <see cref="IobCobSeriesWindow.TherapyStart"/> to <see cref="IobCobSeriesWindow.TimelineEnd"/>: insulin on board reads it at the tick, and carbs on board as <see cref="ICobCalculator.FromCarbIntakes"/> says.</param>
@@ -104,9 +105,11 @@ public static class IobCobSeries
             .ToList();
         var sortedTempBasals = StatisticsService.ClipOverlappingTempBasals(tempBasals ?? [], suspensions, Math.Min(endTime, nowMills));
 
-        var diaMs = LongestDiaMs(
-            given.Select(b => b.Bolus.InsulinContext).Concat(sortedTempBasals.Select(p => p.InsulinContext)),
-            timeline, startTime, endTime);
+        TreatmentInsulinContext?[] contexts =
+            [.. given.Select(b => b.Bolus.InsulinContext), .. sortedTempBasals.Select(p => p.InsulinContext)];
+        var diaMs = LongestDiaMs(contexts, timeline, startTime, endTime);
+        // The carb delay also reads the activity before the first tick, under the settings in force then.
+        var settled = new SettledInsulinActivity(InsulinLookbackMs - LongestDiaMs(contexts, timeline, long.MinValue, endTime));
 
         int insulinHi = 0,
             insulinLo = 0;
@@ -114,6 +117,8 @@ public static class IobCobSeries
             carbLo = 0;
         int basalHi = 0,
             basalLo = 0;
+        int carbInsulinLo = 0,
+            carbBasalLo = 0;
 
         for (long t = startTime; t <= endTime; t += intervalMs)
         {
@@ -130,18 +135,25 @@ public static class IobCobSeries
 
             while (insulinLo < insulinHi && sortedBoluses[insulinLo].Mills < t - diaMs)
                 insulinLo++;
-            while (carbLo < carbHi && sortedCarbs[carbLo].Mills < t - CobAbsorptionMs)
+            while (carbLo < carbHi && sortedCarbs[carbLo].Mills < t - CarbLookbackMs)
                 carbLo++;
             // Pieces do not overlap, so they end in the order they start.
             while (basalLo < basalHi && sortedTempBasals[basalLo].EndMills!.Value <= t - diaMs)
                 basalLo++;
+            while (carbInsulinLo < insulinHi && sortedBoluses[carbInsulinLo].Mills < t - InsulinLookbackMs)
+                carbInsulinLo++;
+            while (carbBasalLo < basalHi && sortedTempBasals[carbBasalLo].EndMills!.Value <= t - InsulinLookbackMs)
+                carbBasalLo++;
 
             var device = deviceReadings?.At(t, live: t <= nowMills && nowMills < t + intervalMs);
 
-            var actingBoluses = sortedBoluses.GetRange(insulinLo, insulinHi - insulinLo);
-            actingBoluses.AddRange(extendedBoluses
-                .Where(b => b.Bolus.Mills <= t && b.EndMills >= t - diaMs)
-                .Select(b => b.Bolus));
+            List<Bolus> BolusesSince(int lo, long since) =>
+            [
+                .. sortedBoluses.GetRange(lo, insulinHi - lo),
+                .. extendedBoluses.Where(b => b.Bolus.Mills <= t && b.EndMills >= since).Select(b => b.Bolus),
+            ];
+
+            var actingBoluses = BolusesSince(insulinLo, t - diaMs);
             var basalCount = basalHi - basalLo;
 
             double? iob;
@@ -182,18 +194,21 @@ public static class IobCobSeries
             }
             else
             {
+                // The carb delay reads the activity while the carbs were absorbed, so insulin that acts no more at the
+                // tick counts, as it does in a reading at one time.
                 var carbCount = carbHi - carbLo;
                 var cobResult = carbCount > 0
                     ? cobCalculator.FromCarbIntakes(
                         sortedCarbs.GetRange(carbLo, carbCount),
-                        actingBoluses,
-                        basalCount > 0
-                            ? sortedTempBasals.GetRange(basalLo, basalCount)
+                        BolusesSince(carbInsulinLo, t - InsulinLookbackMs),
+                        basalHi > carbBasalLo
+                            ? sortedTempBasals.GetRange(carbBasalLo, basalHi - carbBasalLo)
                             : null,
                         timeline,
                         scheduled.Under,
                         t,
-                        missing => cobMissingSettings = missing
+                        missing => cobMissingSettings = missing,
+                        settled
                     )
                     : new CobResult { Cob = 0 };
                 cob = cobResult?.Cob;

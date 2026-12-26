@@ -7,7 +7,11 @@ using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.LoopAnalysis;
 
-public readonly record struct GlucoseSample(long Mills, double Mgdl);
+/// <param name="OutsideSensorRange">See <see cref="SensorGlucose.OutsideSensorRange"/>.</param>
+public readonly record struct GlucoseSample(long Mills, double Mgdl, SensorRangeSide? OutsideSensorRange = null)
+{
+    public static GlucoseSample Of(SensorGlucose reading) => new(reading.Mills, reading.Mgdl, reading.OutsideSensorRange);
+}
 
 public readonly record struct CarbEvent(long Mills, double Grams, Guid? CorrelationId = null);
 
@@ -34,8 +38,8 @@ public sealed record DailyProfileInputs
     /// <summary>
     /// <see cref="LoopAnalysisFilter.HistoryVisibleFrom"/>. A calculated IOB or COB is a value only
     /// <see cref="LongestDiaMs"/>, and at least <see cref="DailyProfileCalculator.ActingMs"/>, after it, once no
-    /// hidden dose with a DIA up to that can still act. An extended bolus is hidden by its start, so one that ran on
-    /// past the edge can still act after that.
+    /// hidden dose with a DIA, or meal with an absorption, up to that can still act. An extended bolus is hidden by its
+    /// start, so one that ran on past the edge can still act after that.
     /// </summary>
     public long? HistoryVisibleFrom { get; init; }
 
@@ -92,8 +96,9 @@ public static class DailyProfileCalculator
     /// <summary>
     /// How long after a dose or carb entry it is taken to still act at least. Eight hours covers the
     /// longest DIA an AID profile commonly runs (Loop's and the oref systems' curves end by 6 to 8
-    /// hours) and the six hours <see cref="IobCobSeries"/> lets a carb entry absorb over. It decides where
-    /// Loop analysis takes a calculated insulin on board as a value (<see cref="DailyProfileInputs.Stands"/>), not how
+    /// hours) and the absorption of a common meal. Carbs that take longer still count in <see cref="IobCobSeries"/>, but
+    /// a clamped reader can take a zero where a hidden one is on board. It decides where
+    /// Loop analysis takes a calculated insulin or carbs on board as a value (<see cref="DailyProfileInputs.Stands"/>), not how
     /// long insulin counts in it: that is the DIA, over <see cref="IobCobSeriesWindow.InsulinReadStart"/>.
     /// </summary>
     public const long ActingMs = 8 * LocalSlotBinning.HourMs;

@@ -72,6 +72,7 @@ public sealed record AlertChannelSecret(
 /// <param name="ReviewReason">The review reasons as stored (<see cref="AlertRuleReviewReasons.Stored"/>), or null.</param>
 /// <param name="Channels">The rule's channels in <see cref="AlertRuleChannelSnapshot.SortOrder"/>.</param>
 /// <param name="Unreadable">The columns <see cref="Rule"/> shows a stand-in for.</param>
+/// <param name="StarterKind">The setup hub's starter rule it was made as, or null.</param>
 public sealed record AlertRuleRecord(
     AlertRuleSnapshot Rule,
     string? Description,
@@ -79,7 +80,8 @@ public sealed record AlertRuleRecord(
     string? ManagedBy,
     string? ReviewReason,
     IReadOnlyList<AlertRuleChannelSnapshot> Channels,
-    AlertRuleUnreadableValues Unreadable = AlertRuleUnreadableValues.None)
+    AlertRuleUnreadableValues Unreadable = AlertRuleUnreadableValues.None,
+    Alerts.StarterAlertKind? StarterKind = null)
 {
     /// <summary>
     /// Every review reason the rule's owner is shown: one for each stand-in <see cref="Rule"/> shows,
