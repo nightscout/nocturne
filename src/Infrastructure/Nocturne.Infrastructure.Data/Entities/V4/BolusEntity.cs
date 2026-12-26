@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
@@ -11,8 +12,14 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.Bolus
 /// </summary>
 [Table("boluses")]
-public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IDeviceAttributedEntity, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IPersonEditedEntity
+public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IDeviceAttributedEntity, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IPersonEditedEntity, IWireHashedKey
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("legacy_id_hash")]
+    [MaxLength(MongoObjectId.Length)]
+    public string? LegacyIdHash { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [ConcurrencyCheck]
@@ -109,6 +116,10 @@ public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinked
     /// </summary>
     [Column("insulin_context", TypeName = "jsonb")]
     public string? InsulinContextJson { get; set; }
+
+    /// <summary>Carries the flag of the record between the mappers (<see cref="Core.Models.V4.Bolus.KeepsStoredInsulin"/>); no column holds it.</summary>
+    [NotMapped]
+    public bool KeepsStoredInsulin { get; set; }
 
     /// <summary>
     /// Estimated unabsorbed insulin.

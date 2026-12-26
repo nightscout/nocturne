@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Xunit;
@@ -18,6 +19,7 @@ public class NightscoutDeviceStatusWriteBackSinkTests
 
     private static NightscoutDeviceStatusWriteBackSink Sink(HeldUpstream upstream) => new(
         upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(),
+        Mock.Of<IWriteBackSentIds<DeviceStatus>>(),
         NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
     private static DeviceStatus Edited(string? id) => new() { Id = id, Device = "loop", CreatedAt = "2026-12-01T08:00:00.000Z" };

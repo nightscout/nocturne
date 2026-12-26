@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Query;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
@@ -106,27 +107,87 @@ public static class LegacyWireIdLookups
         rows.Where(e => e.DeletedAt == null).Where(match)
             .Concat(rows.Where(e => e.DeletedAt != null).Where(match));
 
-    /// <summary>
-    /// The hash a treatment's legacy id goes upstream as (<see cref="MongoObjectId.Coerce"/>), or none
-    /// for an ObjectId or a uuid, which go as themselves and as their prefix.
-    /// </summary>
-    public static IEnumerable<string> HashedWireIds(string legacyId) =>
-        MongoObjectId.IsObjectId(legacyId) || Guid.TryParse(legacyId, out _) ? [] : [MongoObjectId.Coerce(legacyId)!];
-
-    /// <summary>
-    /// The legacy ids among <paramref name="windowLegacyIds"/>, the distinct legacy ids, live or deleted, of the
-    /// rows timed within the window, one of whose <paramref name="wiresOf"/> is one of <paramref name="ids"/>.
-    /// </summary>
-    public static async Task<IEnumerable<WireLegacyId>> ResolveWindowLegacyIdsAsync(
-        IQueryable<string> windowLegacyIds, IReadOnlyCollection<string> ids, Func<string, IEnumerable<string>> wiresOf, CancellationToken ct)
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolveHashedLegacyIdsAsync" />
+    /// <param name="rows">The table's rows, live or deleted, untracked.</param>
+    /// <param name="inWindow">
+    /// Whether a row is timed near the documents. It bounds only the search of rows whose hash is not stored yet.
+    /// </param>
+    /// <param name="ids">The ids a pulled copy names records by.</param>
+    /// <param name="ct">Stops the reads.</param>
+    /// <remarks>
+    /// The rows with no stored hash are hashed here. That goes once <see cref="Services.WireHashBackfill"/> has run on
+    /// every instance.
+    /// </remarks>
+    public static async Task<IEnumerable<WireLegacyId>> ResolveHashedLegacyIdsAsync<TEntity>(
+        IQueryable<TEntity> rows, Expression<Func<TEntity, bool>> inWindow, IReadOnlyCollection<string> ids, CancellationToken ct)
+        where TEntity : class, ILegacyIdentified
     {
-        var hashes = ids.Where(MongoObjectId.IsObjectId).ToHashSet(StringComparer.Ordinal);
-        if (hashes.Count == 0)
+        var hashes = ObjectIdsOf(ids);
+        if (hashes.Length == 0)
             return [];
 
-        return (await windowLegacyIds.ToListAsync(ct))
-            .SelectMany(legacyId => wiresOf(legacyId).Where(hashes.Contains).Select(wire => new WireLegacyId(wire, legacyId)))
+        var found = (await rows
+                .Where(e => EF.Property<string?>(e, nameof(IWireHashedKey.LegacyIdHash)) != null
+                    && hashes.Contains(EF.Property<string>(e, nameof(IWireHashedKey.LegacyIdHash))))
+                .Select(e => new { Hash = EF.Property<string>(e, nameof(IWireHashedKey.LegacyIdHash)), LegacyId = e.LegacyId! })
+                .Distinct()
+                .ToListAsync(ct))
+            .Select(r => new WireLegacyId(r.Hash, r.LegacyId))
             .ToList();
+        found.AddRange(await HashedHereAsync(
+            rows.Where(inWindow).Where(e => EF.Property<string?>(e, nameof(IWireHashedKey.LegacyIdHash)) == null), hashes, found,
+            legacyId => MongoObjectId.HashOf(legacyId) is { } hash ? [hash] : [], ct));
+        return found;
+    }
+
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolvePreBolusCarbsLegacyIdsAsync" />
+    /// <param name="rows">The carb intakes, live or deleted, untracked.</param>
+    /// <param name="inWindow">As in <see cref="ResolveHashedLegacyIdsAsync{TEntity}"/>.</param>
+    /// <param name="ids">The ids a pulled copy names records by.</param>
+    /// <param name="ct">Stops the reads.</param>
+    /// <remarks>
+    /// One hash is stored for each meal, of its legacy id as it is stored. Carbs sent while a uuid was kept in upper
+    /// case went under another, so a uuid is also hashed here in that form, within the window only.
+    /// </remarks>
+    public static async Task<IEnumerable<WireLegacyId>> ResolvePreBolusCarbsLegacyIdsAsync(
+        IQueryable<CarbIntakeEntity> rows, Expression<Func<CarbIntakeEntity, bool>> inWindow, IReadOnlyCollection<string> ids,
+        CancellationToken ct)
+    {
+        var hashes = ObjectIdsOf(ids);
+        if (hashes.Length == 0)
+            return [];
+
+        var found = (await rows
+                .Where(e => e.SplitCarbsHash != null && hashes.Contains(e.SplitCarbsHash))
+                .Select(e => new { Hash = e.SplitCarbsHash!, LegacyId = e.LegacyId! })
+                .Distinct()
+                .ToListAsync(ct))
+            .Select(r => new WireLegacyId(r.Hash, r.LegacyId))
+            .ToList();
+        found.AddRange(await HashedHereAsync(
+            rows.Where(inWindow).Where(e => e.SplitCarbsHash == null || e.LegacyId!.Length == 36 || e.LegacyId.Length == 32),
+            hashes, found, legacyId => PreBolusSplit.WriteBackCarbsIdLookupForms(legacyId).Select(id => MongoObjectId.HashOf(id)!), ct));
+        return found;
+    }
+
+    private static string[] ObjectIdsOf(IReadOnlyCollection<string> ids) =>
+        [.. ids.Where(MongoObjectId.IsObjectId).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>The legacy ids of <paramref name="rows"/> one of whose <paramref name="hashesOf"/> is a hash among <paramref name="hashes"/> that <paramref name="found"/> does not resolve.</summary>
+    private static async Task<List<WireLegacyId>> HashedHereAsync<TEntity>(
+        IQueryable<TEntity> rows, IEnumerable<string> hashes, IEnumerable<WireLegacyId> found,
+        Func<string, IEnumerable<string>> hashesOf, CancellationToken ct)
+        where TEntity : class, ILegacyIdentified
+    {
+        var left = hashes.Except(found.Select(f => f.WireId)).ToHashSet(StringComparer.Ordinal);
+        if (left.Count == 0)
+            return [];
+
+        return
+        [
+            .. (await rows.Where(e => e.LegacyId != null).Select(e => e.LegacyId!).Distinct().ToListAsync(ct))
+                .SelectMany(legacyId => hashesOf(legacyId).Where(left.Contains).Select(hash => new WireLegacyId(hash, legacyId))),
+        ];
     }
 
     /// <summary>Bounds the OR chain <see cref="IdInAnyRange{TEntity}"/> builds for one query.</summary>
