@@ -6,6 +6,7 @@ using Aspire.Hosting.Pipelines;
 using Aspire.Hosting.Publishing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using YamlDotNet.RepresentationModel;
 
 namespace Nocturne.Aspire.Host.Publishing;
@@ -95,6 +96,12 @@ public static class PostgresDataComposePublisherExtensions
             "        read_only: false",
             "        bind:",
             "          create_host_path: false",
+            // The probe volume of the main compose is on Docker's own disk, not on the one named here.
+            $"  {ServiceNames.NocturneApi}:",
+            "    environment:",
+            $"      {PublishedStack.DiskProbeVariable}: \"${{POSTGRES_DISK_PROBE_PATH:+{PublishedStack.DiskProbePath}}}\"",
+            "    volumes:",
+            $"      - \"${{POSTGRES_DISK_PROBE_PATH:-{PublishedStack.DiskProbeVolume}}}:{PublishedStack.DiskProbePath}:ro\"",
             "");
     }
 }

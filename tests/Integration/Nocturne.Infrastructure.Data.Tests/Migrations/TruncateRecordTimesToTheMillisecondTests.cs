@@ -100,6 +100,8 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("state_spans", "reopened_into_window", "boolean NOT NULL DEFAULT false"),
         ("heart_rates", "write_back_sent_fingerprint", "text"),
         ("step_counts", "write_back_sent_fingerprint", "text"),
+        ("heart_rates", "origin_source", "character varying(256)"),
+        ("step_counts", "origin_source", "character varying(256)"),
         ("boluses", "edited_fields", "text"),
         ("carb_intakes", "edited_fields", "text"),
         ("bg_checks", "edited_fields", "text"),

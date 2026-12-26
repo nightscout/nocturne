@@ -31,7 +31,7 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     }
 
     protected sealed override IOrderedQueryable<TEntity> NewestFirst(IQueryable<TEntity> query) =>
-        query.OrderByDescending(e => e.Timestamp);
+        query.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id);
 
     protected sealed override IQueryable<TEntity> ObservedIn(IQueryable<TEntity> query, DateTime from, DateTime to) =>
         query.Where(e => e.Timestamp >= from && e.Timestamp < to);
@@ -54,15 +54,23 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     public async Task<IReadOnlyList<TModel>> GetNewestFirstAsync(
         int count, int skip, DateTime? from, DateTime? to, HiddenSourceSpans hidden, CancellationToken ct = default)
     {
-        await using var lease = await OpenAsync(ct);
-        var db = lease.Context;
-        var query = WithoutHidden(Set(db).AsNoTracking().InWindow(from, to), hidden);
-
-        var entities = await NewestFirst(query)
-            .Skip(skip)
-            .Take(count)
-            .ToListAsync(ct);
+        var asked = new HistoryReadWindow.TimePage(from, to, count, skip, Descending: true);
+        // The held rows are those of every source.
+        var held = hidden.Sources.Count > 0
+            ? null
+            : await HistoryReadWindow.PageAsync(this, "all", asked, e => e.Timestamp, ReadAsync);
+        var entities = held ?? await ReadAsync(asked);
         return entities.Select(ToDomain).ToList();
+
+        async Task<List<TEntity>> ReadAsync(HistoryReadWindow.TimePage page)
+        {
+            await using var lease = await OpenAsync(ct);
+            var rows = WithoutHidden(Set(lease.Context).AsNoTracking().InWindow(page.From, page.To), hidden);
+            return await (page.Descending ? NewestFirst(rows) : rows.OrderBy(e => e.Timestamp).ThenBy(e => e.Id))
+                .Skip(page.Offset)
+                .Take(page.Limit)
+                .ToListAsync(ct);
+        }
     }
 
     /// <inheritdoc />
