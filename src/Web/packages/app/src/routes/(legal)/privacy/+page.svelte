@@ -258,7 +258,7 @@
 
 <ul>
   <li>Parents/guardians control all data for their children</li>
-  <li>No health data is sent to us (the developers)</li>
+  <li>Nocturne does not send health data to us (the developers) by itself</li>
   <li>All data stays within the family's or caregiver's control</li>
 </ul>
 

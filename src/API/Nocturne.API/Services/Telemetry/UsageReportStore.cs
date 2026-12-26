@@ -50,6 +50,10 @@ public sealed class UsageReportStore(INocturneDbContextFactory contexts, TimePro
     /// The state, made on the first call with a random id and time of day. Page views up to and
     /// including that day are settled: they were counted before the server said that it sends them.
     /// </summary>
+    /// <remarks>
+    /// The last minute of the day is never drawn: a run that comes some seconds late would count for the
+    /// next day.
+    /// </remarks>
     /// <returns>The state, and whether this call made it.</returns>
     public async Task<(UsageReportStateEntity State, bool Created)> GetOrCreateAsync(CancellationToken ct)
     {
@@ -57,7 +61,7 @@ public sealed class UsageReportStore(INocturneDbContextFactory contexts, TimePro
         var created = await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO usage_report_state (id, server_id, send_second, page_views_settled_through)
-            VALUES ({UsageReportStateEntity.SingletonId}, {Guid.NewGuid()}, {Random.Shared.Next(24 * 60 * 60)}, {Today()})
+            VALUES ({UsageReportStateEntity.SingletonId}, {Guid.NewGuid()}, {Random.Shared.Next(24 * 60 * 60 - 60)}, {Today()})
             ON CONFLICT (id) DO NOTHING
             """,
             ct);

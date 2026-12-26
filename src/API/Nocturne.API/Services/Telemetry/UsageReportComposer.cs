@@ -65,14 +65,16 @@ public sealed class UsageReportComposer(
         if (active.Count == 0 && all.Count > 0)
             return null;
 
+        var tracking = await store.IsTrackingOnAsync(ct);
+        var (state, _) = await store.GetOrCreateAsync(ct);
         var alwaysSent = new UsageReport
         {
-            Id = (await store.GetOrCreateAsync(ct)).State.ServerId,
+            Id = state.ServerId,
             Version = running.Version,
             ActiveTenants = active.Count,
             Domain = active.Count > DomainAboveTenants ? baseDomain.Value.SplitHostPort().Host?.ToLowerInvariant() : null,
         };
-        if (!await store.IsTrackingOnAsync(ct))
+        if (!tracking)
             return new ComposedUsageReport(alwaysSent, null);
 
         var report = alwaysSent with
@@ -82,7 +84,7 @@ public sealed class UsageReportComposer(
             Uploaders = await UploadersAsync(active, ct),
         };
 
-        var tracked = await WithPageViewsAsync(report, (await store.GetOrCreateAsync(ct)).State.PageViewsSettledThrough, ct);
+        var tracked = await WithPageViewsAsync(report, state.PageViewsSettledThrough, ct);
         return await store.IsTrackingOnAsync(ct) ? tracked : new ComposedUsageReport(alwaysSent, null);
     }
 

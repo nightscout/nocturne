@@ -19,6 +19,7 @@ using Nocturne.API.Services.Platform.Releases;
 using Nocturne.API.Services.Telemetry;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Telemetry;
@@ -213,23 +214,6 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
         _received.Select(IdOf).Distinct().Should().ContainSingle().Which.Should().NotBe(Guid.Empty.ToString());
     }
 
-    /// <summary>The last second of the day, which the scheduler's poll always reaches on the day after.</summary>
-    [Fact]
-    public async Task A_time_of_day_just_before_midnight_still_gives_a_report_every_day()
-    {
-        var api = Instance();
-        await FirstRunAsync(api, sendSecond: 24 * 60 * 60 - 1);
-        _clock.SetUtcNow(new DateTimeOffset(2026, 12, 27, 0, 0, 3, TimeSpan.Zero));
-        await RunDueAsync(api, dueNow: true);
-
-        for (var day = 2; day <= 4; day++)
-        {
-            _clock.Advance(TimeSpan.FromDays(1));
-            await RunDueAsync(api);
-            _received.Should().HaveCount(day);
-        }
-    }
-
     [Fact]
     public async Task A_server_that_is_off_every_night_at_its_time_sends_every_morning()
     {
@@ -299,6 +283,31 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
         await NextDayAsync(api);
 
         _received.Single().Should().NotContain("installType").And.NotContain("connectors").And.NotContain("pageViews");
+    }
+
+    [Fact]
+    public async Task A_tenant_that_cannot_be_read_leaves_the_rest_of_the_report()
+    {
+        await SeedTenantAsync();
+        var readable = await SeedTenantAsync();
+        await SeedGlucoseAsync(readable, device: "xDrip-LimiTTer", dataSource: null);
+        var api = Instance(overrides: s => s.AddScoped(provider =>
+        {
+            if (provider.GetRequiredService<ITenantAccessor>().TenantId == readable)
+                return (ISourceOwnedDataReader)provider.GetRequiredService<SourceOwnedDataRepository>();
+
+            var broken = new Mock<ISourceOwnedDataReader>();
+            broken.Setup(r => r.WriterBucketsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new NpgsqlException("timeout"));
+            return broken.Object;
+        }));
+        await FirstRunAsync(api);
+
+        await NextDayAsync(api);
+
+        using var report = JsonDocument.Parse(_received.Single());
+        report.RootElement.GetProperty("activeTenants").GetInt32().Should().Be(2);
+        report.RootElement.GetProperty("uploaders").GetProperty("xdrip").GetInt32().Should().Be(1);
     }
 
     /// <summary>The ledger row lost, or its lease run out with the answer: the day is still claimed.</summary>
