@@ -744,12 +744,13 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             null =>
             [
                 _repositories.Boluses, _repositories.CarbIntakes, _repositories.BGChecks, _repositories.DeviceEvents,
-                _repositories.TempBasals, _basalInjectionRepository,
+                _repositories.TempBasals, _basalInjectionRepository, _repositories.Notes,
             ],
             SyncDataType.Boluses => [_repositories.Boluses],
             SyncDataType.CarbIntake => [_repositories.CarbIntakes],
             SyncDataType.ManualBG or SyncDataType.BGChecks => [_repositories.BGChecks],
             SyncDataType.DeviceEvents => [_repositories.DeviceEvents],
+            SyncDataType.Notes => [_repositories.Notes],
             SyncDataType.TempBasals => [_repositories.TempBasals],
             SyncDataType.BasalInjections => [_basalInjectionRepository],
             _ => [],

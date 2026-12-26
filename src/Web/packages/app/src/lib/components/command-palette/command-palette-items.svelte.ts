@@ -745,3 +745,16 @@ export function paletteItemsFor(
   const all = [...paletteItems(words, stats), ...reportItems(viewer)];
   return tenantless ? filterTenantlessNav(all) : all;
 }
+
+/**
+ * Whether a viewer who may only read is offered an entry: one that their menu leads to
+ * (`readOnlyMenu`), or a setting of their own device. Every action writes.
+ */
+export function offeredReadOnly(
+  item: CommandPaletteItem,
+  inMenu: (href: string) => boolean
+): boolean {
+  if (item.group === "actions") return false;
+  const destination = item.href ?? item.linkedHref;
+  return destination === undefined || inMenu(destination);
+}

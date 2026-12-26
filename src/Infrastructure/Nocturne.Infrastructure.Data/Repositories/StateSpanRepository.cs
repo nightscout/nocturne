@@ -152,6 +152,7 @@ public class StateSpanRepository : IStateSpanRepository
                 deleted ?? [])
             {
                 Hidden = hidden,
+                Outranked = (moves ?? CopyMoves.None).Hidden,
                 Joined = (moves ?? CopyMoves.None).Joined,
                 Settled = settled,
                 Replaced = [.. beside.Where(row => hidden.Contains(row.Id)).Select(StateSpanMapper.ToDomainModel)],

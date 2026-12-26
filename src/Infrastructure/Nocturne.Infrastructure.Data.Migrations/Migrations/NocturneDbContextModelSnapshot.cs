@@ -11298,6 +11298,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("device");
 
+                    b.Property<string>("EditedFields")
+                        .IsConcurrencyToken()
+                        .HasColumnType("text")
+                        .HasColumnName("edited_fields");
+
                     b.Property<string>("EventType")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")

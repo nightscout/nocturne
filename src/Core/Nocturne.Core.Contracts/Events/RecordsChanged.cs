@@ -56,6 +56,12 @@ public sealed record RecordTypeChange(
     public IReadOnlyCollection<Guid> Hidden { get; init; } = [];
 
     /// <summary>
+    /// The records of <see cref="Hidden"/> that the write's linking hid. Reads showed the stored ones until then, also
+    /// one the write updated as well; every other record of <see cref="Hidden"/> was a copy before the write.
+    /// </summary>
+    public IReadOnlyCollection<Guid> Outranked { get; init; } = [];
+
+    /// <summary>
     /// The created records the write linked into a duplicate group that held another record already, whether
     /// reads hide them or show them in its place. Clients may hold that group, also where the writer cannot read it.
     /// A group whose other live records v1 and v3 never serve is one no client holds, so it is not counted, and neither

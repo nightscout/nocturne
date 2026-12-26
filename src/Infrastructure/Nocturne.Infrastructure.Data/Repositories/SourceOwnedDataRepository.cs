@@ -463,6 +463,15 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 
             await db.AuditedAllowReimportAsync(V4RecordTables.StatusExtrasLeftBy(db, selector), _audit, selector.Scope, ct);
 
+            // The food catalog is no V4 record table, and a purge leaves its foods, but a connector's write
+            // leaves out the ones a person deleted.
+            if (selector is RecordSelector.BySource { Source: var source })
+            {
+                if (await db.AuditedAllowReimportAsync(db.Foods.Where(f => f.ExternalSource == source), _audit, selector.Scope, ct) > 0)
+                    written.Add(typeof(Food));
+                await db.ReleaseAsync<FoodEntity>(selector, ct);
+            }
+
             var overrides = (await db.OverridesOpenedByAsync(selector, includingDeleted: true, ct)).Deleted;
             if (overrides.Length > 0 && await ReleaseOverridesAsync(overrides) > 0)
                 written.Add(typeof(StateSpan));

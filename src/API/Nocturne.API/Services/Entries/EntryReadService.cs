@@ -217,7 +217,8 @@ internal class EntryReadService : IEntryStore
 
     /// <inheritdoc />
     public async Task<EditedEntry?> GetUploadAsync(string id, CancellationToken ct = default) =>
-        await GetNamedByIdAsync(id, ct) is { } named && ProjectStored(named) is { } entry
+        await GetNamedByIdAsync(id, ct) is { } named
+            && (named is SensorGlucose reading ? EntryProjection.FromSensorGlucose(reading) : ProjectStored(named)) is { } entry
             ? new EditedEntry(entry, named, Primary: null)
             : null;
 

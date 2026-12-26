@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -40,12 +41,13 @@ public class CompressionLowRepository : ICompressionLowRepository
         if (nightOf.HasValue)
             query = query.Where(s => s.NightOf == nightOf.Value);
 
-        var entities = await query
+        var lows = await query
             .OrderByDescending(s => s.NightOf)
             .ThenByDescending(s => s.StartMills)
+            .WithLowestSide(db)
             .ToListAsync(cancellationToken);
 
-        return entities.Select(CompressionLowMapper.ToDomainModel);
+        return lows.Select(ToDomainModel);
     }
 
     /// <summary>
@@ -59,10 +61,19 @@ public class CompressionLowRepository : ICompressionLowRepository
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entity = await db.CompressionLowSuggestions
-            .FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
+        var low = await db.CompressionLowSuggestions
+            .Where(s => s.Id == id)
+            .WithLowestSide(db)
+            .FirstOrDefaultAsync(cancellationToken);
 
-        return entity != null ? CompressionLowMapper.ToDomainModel(entity) : null;
+        return low != null ? ToDomainModel(low) : null;
+    }
+
+    private static CompressionLowSuggestion ToDomainModel(CompressionLowRead low)
+    {
+        var model = CompressionLowMapper.ToDomainModel(low.Suggestion);
+        model.LowestOutsideSensorRange = low.LowestOutsideSensorRange;
+        return model;
     }
 
     /// <summary>

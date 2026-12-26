@@ -404,27 +404,36 @@ public class TreatmentPublisherTests
 
     [Theory]
     [InlineData(null, 1)]
-    [InlineData(SyncDataType.Boluses, 3)]
-    [InlineData(SyncDataType.CarbIntake, 2)]
-    [InlineData(SyncDataType.ManualBG, 4)]
-    [InlineData(SyncDataType.BGChecks, 4)]
-    [InlineData(SyncDataType.DeviceEvents, 1)]
+    [InlineData(SyncDataType.Boluses, 5)]
+    [InlineData(SyncDataType.CarbIntake, 4)]
+    [InlineData(SyncDataType.ManualBG, 6)]
+    [InlineData(SyncDataType.BGChecks, 6)]
+    [InlineData(SyncDataType.DeviceEvents, 3)]
     [InlineData(SyncDataType.BolusCalculations, null)]
-    [InlineData(SyncDataType.TempBasals, 5)]
-    [InlineData(SyncDataType.BasalInjections, 6)]
-    [InlineData(SyncDataType.Notes, null)]
+    [InlineData(SyncDataType.TempBasals, 7)]
+    [InlineData(SyncDataType.BasalInjections, 2)]
+    [InlineData(SyncDataType.Notes, 1)]
     public async Task GetMovedTreatmentPointAsync_IsTheTypesOwn_AndTheEarliestOfAllForEveryType(SyncDataType? type, int? expectedHour)
     {
-        _mockBolusRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(3));
-        _mockCarbIntakeRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
-        _mockBGCheckRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
-        _mockDeviceEventRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
-        _mockTempBasalRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(5));
-        _mockBasalInjectionRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(6));
+        _mockBolusRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(5));
+        _mockCarbIntakeRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
+        _mockBGCheckRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(6));
+        _mockDeviceEventRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(3));
+        _mockTempBasalRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(7));
+        _mockBasalInjectionRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
+        _mockNoteRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
 
         (await _publisher.GetMovedTreatmentPointAsync(type, "connector-a"))
             .Should().Be(expectedHour is { } hour ? PerTypeBase.AddHours(hour) : null);
         (await _publisher.GetMovedTreatmentPointAsync(type, "connector-b")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetMovedTreatmentPointAsync_ForEveryType_ReadsTheBasalInjectionsToo()
+    {
+        _mockBasalInjectionRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase);
+
+        (await _publisher.GetMovedTreatmentPointAsync(null, "connector-a")).Should().Be(PerTypeBase);
     }
 
     private static readonly DateTime PerTypeBase = new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);

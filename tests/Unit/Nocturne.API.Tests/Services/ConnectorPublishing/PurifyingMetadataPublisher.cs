@@ -42,7 +42,9 @@ internal static class PurifyingMetadataPublisher
         ISystemEventRepository? systemEvents = null,
         ISleepService? sleep = null,
         NocturneDbContext? activationContext = null,
-        ITenantOwnerResolver? tenantOwner = null)
+        ITenantOwnerResolver? tenantOwner = null,
+        AuditContext? audit = null,
+        PublishSkipTally? skips = null)
     {
         var contexts = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseInMemoryDatabase($"purifying-metadata-publisher-{Guid.NewGuid():N}").Options).AsFactory();
@@ -68,8 +70,8 @@ internal static class PurifyingMetadataPublisher
                 : ProfileActivationTestDeps.Writer(activationContext),
             Mock.Of<IBasalScheduleRepository>(),
             Mock.Of<ITherapySettingsRepository>(),
-            new AuditContext(),
-            new PublishSkipTally(),
+            audit ?? new AuditContext(),
+            skips ?? new PublishSkipTally(),
             Processing,
             NullLogger<MetadataPublisher>.Instance);
     }

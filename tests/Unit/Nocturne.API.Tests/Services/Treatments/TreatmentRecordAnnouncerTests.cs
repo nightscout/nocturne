@@ -187,6 +187,38 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         await HoldsWhatReadsServeAsync(1);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Carbs_that_a_better_source_reports_in_a_meal_leave_their_own_document(bool bolusFirst, bool sync)
+    {
+        var relayed = Carbs(Now);
+        relayed.DataSource = DataSources.TidepoolConnector;
+        await new Scope(this).Carbs.CreateAsync(relayed, WriteOrigin.Live);
+        var held = _sent.Single().Id;
+        var meal = Guid.NewGuid();
+        var carbs = Carbs(Now, meal);
+        carbs.DataSource = DataSources.MyLifeConnector;
+
+        Func<Scope, Task>[] writes =
+        [
+            scope => scope.Boluses.BulkCreateAsync([Bolus(Now, meal, DataSources.MyLifeConnector)], WriteOrigin.Live),
+            scope => scope.Carbs.BulkCreateAsync([carbs], WriteOrigin.Live),
+        ];
+        foreach (var write in bolusFirst ? writes : writes.Reverse())
+        {
+            if (sync)
+                await SyncAsync(write);
+            else
+                await write(new Scope(this));
+        }
+
+        _sent.Should().Contain(("delete", held));
+        await HoldsWhatReadsServeAsync(1);
+    }
+
     [Fact]
     public async Task A_record_sent_again_updates_its_treatment_once_and_an_unchanged_one_sends_nothing()
     {

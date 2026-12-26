@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
@@ -11,7 +12,7 @@
     bgLabel,
     formatCarbDisplay,
     formatInsulinDisplay,
-    formatLocale,
+    formatShortDate,
     time,
   } from "#lib/utils/formatting.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
@@ -95,6 +96,8 @@
     onEditEntry,
     glucoseUnits,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   const bolusSourceName = $derived(getDataSourceDisplayName(bolusDataSource));
   const carbName = $derived(carbMarkerName({ label: carbLabel, mealPeriod: carbMealPeriod }));
@@ -188,12 +191,9 @@
         {/if}
       </Dialog.Title>
       <Dialog.Description>
-        {time(timestamp, { seconds: true })}
+        {time(timestamp, { seconds: true, timeZone: zone.current })}
         &mdash;
-        {timestamp.toLocaleDateString(formatLocale(), {
-          month: "short",
-          day: "numeric",
-        })}
+        {formatShortDate(timestamp, false, zone.current)}
         {#if treatmentSummary}
           <span class="block text-xs mt-1">{treatmentSummary}</span>
         {/if}
@@ -363,7 +363,7 @@
                   {entrySummary(record)}
                 </div>
                 <div class="text-xs text-muted-foreground">
-                  {record.data.mills ? time(record.data.mills) : ""}
+                  {record.data.mills ? time(record.data.mills, { timeZone: zone.current }) : ""}
                 </div>
               </div>
               <Badge variant={category.badge}>

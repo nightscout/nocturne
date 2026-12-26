@@ -214,6 +214,7 @@ internal sealed class ServedRowChanges(
         {
             Groups = now.Groups,
             Untold = linked?.Untold ?? new HashSet<Guid>(),
+            Removed = linked?.Removed ?? [],
         };
 
         bool CarriesAWritten(Treatment t) =>

@@ -112,6 +112,7 @@ internal sealed class TreatmentRecordAnnouncer(
             Updated = updated,
             Deleted = deleted,
             Hidden = any ? [.. change.Hidden.Where(row => !left.Contains(row))] : [],
+            Outranked = any ? [.. change.Outranked.Where(row => !left.Contains(row))] : [],
             Joined = [.. change.Joined.Where(row => !left.Contains(row))],
             Vacated = [.. change.Vacated.Where(record => HiddenTreatmentCopies.RowOf(record) is not { } row || !left.Contains(row))],
         };

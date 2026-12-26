@@ -142,6 +142,10 @@ internal class TreatmentService : ITreatmentService
         _store.GetToEditAsync(id, cancellationToken);
 
     /// <inheritdoc />
+    public Task<Treatment?> GetWholeTreatmentToEditAsync(string id, CancellationToken cancellationToken = default) =>
+        _store.GetWholeToEditAsync(id, cancellationToken);
+
+    /// <inheritdoc />
     public Task<Treatment?> GetUploadBesideDoseAsync(
         Treatment dose, string eventType, CancellationToken cancellationToken = default) =>
         _store.GetUploadBesideDoseAsync(dose, eventType, cancellationToken);
@@ -951,12 +955,15 @@ internal class TreatmentService : ITreatmentService
     private async Task<Treatment?> UpdateAsync(
         string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken cancellationToken)
     {
+        if (treatment.HasDoseBeside && (treatment.Carbs is not null || treatment.Fat is not null || treatment.Protein is not null))
+            treatment.UnreadDoses &= ~UnreadDoses.Carbs;
+
         using var telling = _telling?.ByTheWriter();
         var began = BeginAnnouncedWrite();
         var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, mode, cancellationToken));
         if (updated is null) return null;
 
-        await AnnounceWrittenAsync(updated, began);
+        await AnnounceEditAsync(updated, treatment.Id, began);
 
         if (treatment.IsValid == false || UnreadDoseFields.LeftOut(treatment).Count == 0)
             return updated;
@@ -1015,11 +1022,16 @@ internal class TreatmentService : ITreatmentService
         var began = BeginAnnouncedWrite();
         var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
         {
+            // A client restates the type it reads, which is that of the dose alone when the upload is an exercise too.
+            var eventType = stored.EventType;
             ApplyJsonPatch(stored, patchData, _processing);
+            stored.EventType = eventType ?? stored.EventType;
+            if (JsonMergePatch.NamesOf(patchData).Any(name => name is "carbs" or "fat" or "protein"))
+                stored.UnreadDoses &= ~UnreadDoses.Carbs;
             merged = stored;
             (await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct)).ThrowIfRejected(0);
             return new TreatmentEdit(stored);
-        }, TreatmentWriteMode.Edit, cancellationToken));
+        }, TreatmentWriteMode.Patch, cancellationToken));
         if (existing is null) return null;
 
         // The merged record carries the upsert key, which the wire would coerce to a different
@@ -1034,7 +1046,7 @@ internal class TreatmentService : ITreatmentService
             served = existing;
         }
 
-        await AnnounceWrittenAsync(served, began);
+        await AnnounceEditAsync(served, existing.Id, began);
 
         return served;
     }
@@ -1045,10 +1057,38 @@ internal class TreatmentService : ITreatmentService
         _meals?.SendChangedByConnectorAsync(changed, deleted) ?? Task.CompletedTask;
 
     /// <summary>
+    /// <see cref="AnnounceWrittenAsync"/> of the edit written under <paramref name="key"/>, for each treatment reads serve
+    /// of its upload.
+    /// </summary>
+    private async Task AnnounceEditAsync(Treatment written, string? key, long began)
+    {
+        SplitUpload? split = null;
+        try
+        {
+            if (written.IsValid != false && key is { Length: > 0 })
+                split = await _store.GetSplitUploadAsync(key, CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "What is served beside the edited treatment {Id} could not be read", written.Id);
+        }
+
+        if (split is { Served: [var first, ..] })
+            await AnnounceWrittenAsync(first, began, [.. split.Served.Skip(1)], split.Upstream);
+        else
+            await AnnounceWrittenAsync(written, began);
+    }
+
+    /// <summary>
     /// Announces an edited treatment, or its delete when the edit carried <c>isValid: false</c>, which
     /// stores it deleted. Uncancellable, since the write has committed.
     /// </summary>
-    private async Task AnnounceWrittenAsync(Treatment written, long began)
+    /// <param name="written">The treatment as reads serve it.</param>
+    /// <param name="began"><see cref="BeginAnnouncedWrite"/> of the edit.</param>
+    /// <param name="beside">The other treatments reads serve of the same upload.</param>
+    /// <param name="whole">The upload as one document, to send upstream in place of <paramref name="written"/>.</param>
+    private async Task AnnounceWrittenAsync(
+        Treatment written, long began, IReadOnlyList<Treatment>? beside = null, Treatment? whole = null)
     {
         var copies = WrittenCopies();
         if (written.IsValid == false)
@@ -1061,10 +1101,12 @@ internal class TreatmentService : ITreatmentService
 
         var inserted = copies?.Inserted.SelectMany(ids => ids).ToHashSet();
         var told = await ServedAfterEditAsync(written, copies);
+        if (beside is { Count: > 0 })
+            told = told with { Changes = [.. told.Changes, .. beside.Select(other => new ServedChange(other, Created: false))] };
         var reshaped = await _told.TellWriteAsync(told, [], copies, began, inserted, inserted);
         var leadInserted = written.RecordId is { } lead && inserted?.Contains(lead) == true;
         await SendUpdatedUpstreamAsync(
-            written, copies, TakenOutOf(written, copies), GroupsByRow(told), began,
+            whole ?? written, copies, TakenOutOf(written, copies), GroupsByRow(told), began,
             byRow: leadInserted && written.EventType != TreatmentTypes.TempBasal && LacksItsCarbs(written));
         if (leadInserted)
             await SendMealsLeftUpstreamAsync(reshaped, copies, new HashSet<string?> { written.Id }, began);
@@ -1168,6 +1210,10 @@ internal class TreatmentService : ITreatmentService
 
         async Task<Treatment?> ReadAsync()
         {
+            if (written is { HasDoseBeside: true, LegacyId: { } upload }
+                && await _store.GetSplitUploadAsync(upload, CancellationToken.None) is { Upstream: { } whole })
+                return whole;
+
             var now = written is { Insulin: null, Carbs: not null, RecordId: { } carbs }
                 ? await _store.GetByIdAsync(carbs.ToString(), CancellationToken.None)
                 : null;

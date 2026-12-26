@@ -488,7 +488,7 @@ public class TreatmentServiceTests
     private void StoreEditsWith(string id, Treatment? stored) =>
         _mockStore
             .Setup(x => x.EditAsync(
-                id, It.IsAny<Func<Treatment, CancellationToken, Task<TreatmentEdit>>>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>()))
+                id, It.IsAny<Func<Treatment, CancellationToken, Task<TreatmentEdit>>>(), TreatmentWriteMode.Patch, It.IsAny<CancellationToken>()))
             .Returns<string, Func<Treatment, CancellationToken, Task<TreatmentEdit>>, TreatmentWriteMode, CancellationToken>(
                 async (_, write, _, ct) => stored is null ? null : (await write(stored, ct)).Served);
 

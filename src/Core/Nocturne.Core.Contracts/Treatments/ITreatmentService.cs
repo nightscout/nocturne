@@ -54,6 +54,13 @@ public interface ITreatmentService
     Task<Treatment?> GetTreatmentToEditAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <see cref="GetTreatmentToEditAsync"/> for a write that changes only the fields it names and stores the rest as read:
+    /// a dose sent as an exercise, a fingerstick or another event is stored as more than one record, and this has the
+    /// fields of all of them, under the event type that was sent.
+    /// </summary>
+    Task<Treatment?> GetWholeTreatmentToEditAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The upload <paramref name="dose"/> is a part of, as a treatment of <paramref name="eventType"/>, or null when it
     /// stored no record of that type. A treatment that holds a dose and is an exercise, an override or a fingerstick
     /// too is stored as more than one record under one legacy id, and that id reads the dose alone, under the dose's

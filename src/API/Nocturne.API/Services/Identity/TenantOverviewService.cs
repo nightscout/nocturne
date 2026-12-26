@@ -667,6 +667,7 @@ public partial class TenantOverviewService : ITenantOverviewService
     private sealed record PersonReads(
         DateTime NowUtc,
         SensorGlucose? Latest,
+        SensorGlucose? LastUsable,
         IReadOnlyList<SensorGlucose> Recent,
         int? ActiveAlertCount,
         AlertRuleSeverity? HighestSeverity,
@@ -732,6 +733,11 @@ public partial class TenantOverviewService : ITenantOverviewService
         var latest = await canonical.GetPrimaryAsync(nowUtc, ct)
             ?? (recent.Count > 0 ? recent[0] : await canonical.GetLatestTrustedAsync(ct));
 
+        // As for signal loss, a reading without a value does not end the silence since the last one that has one.
+        var lastUsable = latest is null || latest.HasUsableValue() ? latest
+            : recent.Find(r => r.HasUsableValue())
+                ?? await canonical.GetLatestUsableAsync(DateTime.UnixEpoch, latest.Timestamp, ct);
+
         await using var db = await services
             .GetRequiredService<INocturneDbContextFactory>()
             .CreateAsync(ct);
@@ -793,14 +799,14 @@ public partial class TenantOverviewService : ITenantOverviewService
         var goals = access.Goals ? await ReadGoalsAsync(services, ct) : null;
 
         // A rate on a reading older than the gap is not the person's rate now (CurrentStatusDataset.RowOf drops it), so it is not read.
-        var glucoseRate = latest is null || nowUtc - latest.Timestamp > ReadingTrend.MaxGap
+        var glucoseRate = lastUsable is null || nowUtc - lastUsable.Timestamp > ReadingTrend.MaxGap
             ? null
-            : (await ReadingTrend.ForAsync(latest, canonical, ct)).Rate;
+            : (await ReadingTrend.ForAsync(lastUsable, canonical, ct)).Rate;
         var glucoseChange = latest is null
             ? null
             : await CurrentGlucoseChange.ForAsync(latest, canonical, _logger, ct);
         return new PersonReads(
-            nowUtc, latest, recent, activeAlertCount, highestSeverity, activeAlertNames, trackers, activeTrackers, therapy, onBoard, devices, pump,
+            nowUtc, latest, lastUsable, recent, activeAlertCount, highestSeverity, activeAlertNames, trackers, activeTrackers, therapy, onBoard, devices, pump,
             thresholds, goals?.All,
             goals is { Dated: true } ? GoalJudge.TodayIn(goals.Zone, new DateTimeOffset(nowUtc)) : null, glucoseRate, glucoseChange);
     }
@@ -835,7 +841,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         if (rules is not null)
         {
             var judged = await rules.JudgeAsync(
-                readable, services, latest, reads.ActiveTrackers, reads.Pump, reads.OnBoard, ct, reads.Goals, reads.Today, reads.GlucoseRate);
+                readable, services, reads.LastUsable, reads.ActiveTrackers, reads.Pump, reads.OnBoard, ct, reads.Goals, reads.Today, reads.GlucoseRate);
             matchesFilters = judged.MatchesFilters;
             goals = judged.Goals;
             attention = attention

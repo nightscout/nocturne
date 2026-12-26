@@ -624,7 +624,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var grouped = members.Select(RecordId).ToHashSet();
         var records = new HashSet<Guid>(grouped);
         var replaced = members
-            .Where(m => hidden.Contains(m.Id) && !write.Inserted.Contains(m.Id) && !write.Updated.Contains(m.Id))
+            .Where(m => write.Linked.Outranked.Contains(m.Id) && !write.Inserted.Contains(m.Id))
             .Select(m => m.Record)
             .OfType<IV4Record>()
             .Where(r => r.CorrelationId is not null)
@@ -709,17 +709,14 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     private static async Task<IReadOnlyList<Treatment>> CarbsTakenIntoMealsAsync(
         NocturneDbContext db, CopyWrite write, IReadOnlyList<ShownCopies> groups, IReadOnlyList<Treatment> served, CancellationToken ct)
     {
-        var hidden = write.Linked.Hidden.SelectMany(ids => ids).ToHashSet();
         var shownBefore = new Dictionary<Guid, FetchedRecord?>();
         foreach (var group in groups.Where(g => g.Shown.Record is Bolus or CarbIntake))
         {
-            // The write names a copy it wrote over as hidden too, so one it only replaced tells first what was shown.
             var replaced = group.Members
-                .Where(m => m.Id != group.Shown.Id && hidden.Contains(m.Id) && !write.Inserted.Contains(m.Id))
-                .OrderBy(m => write.Updated.Contains(m.Id))
+                .Where(m => m.Id != group.Shown.Id && write.Linked.Outranked.Contains(m.Id) && !write.Inserted.Contains(m.Id))
                 .Select(m => (FetchedRecord?)m)
                 .FirstOrDefault();
-            if (write.Inserted.Contains(group.Shown.Id) || (replaced is { } was && !write.Updated.Contains(was.Id)))
+            if (write.Inserted.Contains(group.Shown.Id) || replaced is not null)
                 shownBefore[group.Shown.Id] = replaced;
         }
 

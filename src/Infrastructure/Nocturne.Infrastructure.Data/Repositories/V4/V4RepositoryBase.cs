@@ -112,14 +112,15 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         WriteOrigin origin,
         CancellationToken ct,
         bool reannounced = false,
-        IReadOnlyCollection<RegroupedRecord>? regrouped = null) =>
+        IReadOnlyCollection<RegroupedRecord>? regrouped = null,
+        IReadOnlyCollection<Guid>? outranked = null) =>
         _changes?.PublishAsync(
             new RecordsChanged(
             [
                 new RecordTypeChange(typeof(TModel), origin, created, updated, deleted)
                 {
                     Hidden = hidden, Joined = joined, DeletedCopies = deletedCopies, Vacated = vacated,
-                    Reannounced = reannounced, Regrouped = regrouped ?? [],
+                    Reannounced = reannounced, Regrouped = regrouped ?? [], Outranked = outranked ?? [],
                 },
                 .. (regrouped ?? []).Select(record => record.RecordType).Distinct().Where(type => type != typeof(TModel))
                     .Select(type => new RecordTypeChange(type, origin, [], [], [])),
@@ -161,7 +162,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// identity, whose values no one changed (<see cref="RecordTypeChange.Reannounced"/>): the upstream a
     /// <see cref="NightscoutPull"/> took one from still holds it, so its entry is announced as that pull.
     /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>, <c>joined</c> <see cref="RecordTypeChange.Joined"/>,
-    /// <c>deletedCopies</c> <see cref="RecordTypeChange.DeletedCopies"/>, <c>regrouped</c> <see cref="RecordTypeChange.Regrouped"/>.
+    /// <c>deletedCopies</c> <see cref="RecordTypeChange.DeletedCopies"/>, <c>regrouped</c> <see cref="RecordTypeChange.Regrouped"/>,
+    /// <c>outranked</c> <see cref="RecordTypeChange.Outranked"/>.
     /// </summary>
     protected async Task RaiseBroadcastAsync(
         IReadOnlyList<TModel> created,
@@ -175,10 +177,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyCollection<Guid>? hidden = null,
         IReadOnlyCollection<Guid>? joined = null,
         IReadOnlyCollection<Guid>? deletedCopies = null,
-        IReadOnlyCollection<RegroupedRecord>? regrouped = null)
+        IReadOnlyCollection<RegroupedRecord>? regrouped = null,
+        IReadOnlyCollection<Guid>? outranked = null)
     {
         await PublishAsync(
-            created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], vacated ?? [], origin, ct, reannounced, regrouped);
+            created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], vacated ?? [], origin, ct, reannounced, regrouped, outranked);
         await RaiseEntriesWrittenAsync(created, updated, deleted, vacated ?? [], ct);
         await RaiseEntriesProjectionAsync(created, updated, deleted, origin, reannounced, ct);
         await RaiseLiveCreatedAsync(created, origin, ct);
@@ -1105,7 +1108,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         await SaveWriteAsync(ctx, entity, null, flips, ct);
         var moves = await DedupCommittedAsync([entity], [], ct);
         var created = ToDomain(entity);
-        await RaiseBroadcastAsync([created], [], [], origin, ct, hidden: moves.Hidden, joined: moves.Joined);
+        await RaiseBroadcastAsync([created], [], [], origin, ct, hidden: moves.Hidden, joined: moves.Joined, outranked: moves.Hidden);
         if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
             await OnOutrankedAsync(moves.Hidden, ct);
         await AnnounceShownAsync(moves, [], flips.Demoted, origin, ct);
@@ -1127,7 +1130,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             ?? throw new RecreationBlockedException(typeof(TModel).Name, RecreationBlockedException.RecordIdIdentity(id));
         var moves = await DedupCommittedAsync([row], [], ct);
         var stored = ToDomain(row);
-        await RaiseBroadcastAsync([], [stored], [], origin, ct, hidden: [.. moves.Hidden, .. HiddenCopies([row])], joined: moves.Joined);
+        await RaiseBroadcastAsync([], [stored], [], origin, ct, hidden: [.. moves.Hidden, .. HiddenCopies([row])], joined: moves.Joined,
+            outranked: moves.Hidden);
         await AnnounceShownAsync(moves, [row], [], origin, ct);
         if (origin == WriteOrigin.Live)
         {
@@ -1418,7 +1422,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 origin, ct,
                 vacated: split.Vacated,
                 hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
-                joined: moves.Joined);
+                joined: moves.Joined,
+                outranked: moves.Hidden);
             await AnnounceShownAsync(moves, split.MateriallyChanged, [], origin, ct);
         }
 
@@ -1520,7 +1525,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var createdIds = created.Select(e => e.Id).ToHashSet();
         var updated = await LoadAsync(
             ctx, changed.Where(id => visible.Contains(id) && !createdIds.Contains(id)).ToList(), ct);
-        await RaiseBroadcastAsync(created.Select(ToDomain).ToList(), updated, [], origin, ct, reannounced: true, hidden: restore.Demoted);
+        await RaiseBroadcastAsync(created.Select(ToDomain).ToList(), updated, [], origin, ct, reannounced: true, hidden: restore.Demoted,
+            outranked: restore.Demoted);
 
         await AnnouncePromotedAsync(restore.StreamPromoted, candidates, origin, ct);
     }
@@ -2293,7 +2299,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     vacated: upserts.Vacated,
                     hidden: moves.HiddenWith(HiddenCopies(upserts.MateriallyChanged)),
                     joined: moves.Joined,
-                    regrouped: regrouped);
+                    regrouped: regrouped,
+                    outranked: moves.Hidden);
                 await AnnounceShownAsync(moves, upserts.MateriallyChanged, flips.Demoted, origin, ct);
                 if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
                     await OnOutrankedAsync(moves.Hidden, ct);

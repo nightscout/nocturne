@@ -30,6 +30,15 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="ITreatmentService.GetTreatmentToEditAsync"/>
     Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default);
 
+    /// <summary>
+    /// The upload stored under <paramref name="legacyId"/> as a dose and an exercise, a fingerstick or another event beside
+    /// it, or null when it is stored as one of the two.
+    /// </summary>
+    Task<SplitUpload?> GetSplitUploadAsync(string legacyId, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.GetWholeTreatmentToEditAsync"/>
+    Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.GetUploadBesideDoseAsync"/>
     Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct = default);
 
@@ -294,6 +303,19 @@ internal sealed record StoredUpload(Treatment Treatment, bool IsCopy);
 
 /// <summary>The document to send upstream, or none (<see cref="ITreatmentStore.GetUpstreamDocumentAsync"/>).</summary>
 internal sealed record UpstreamDocument(Treatment? Treatment);
+
+/// <summary>An upload that reads serve as more than one treatment.</summary>
+/// <param name="Whole">Its own records as one document.</param>
+/// <param name="Served">The treatments reads serve its own records as, the dose first. A dose that is a hidden copy is not among them.</param>
+internal sealed record SplitUpload(Treatment Whole, IReadOnlyList<Treatment> Served)
+{
+    /// <summary>
+    /// The document upstream holds of it, or null when its dose is served with a half that is not its own, which goes
+    /// upstream by rows (<see cref="Treatment.JoinsRecords"/>).
+    /// </summary>
+    public Treatment? Upstream =>
+        Served.Any(t => t.JoinsRecords || (t.CarbsRecordId is { } carbs && carbs != Whole.CarbsRecordId)) ? null : Whole;
+}
 
 /// <summary>What the write of <see cref="ITreatmentStore.EditAsync"/> answers.</summary>
 /// <param name="Served">The treatment the edit serves, or <c>null</c> when it serves none.</param>
