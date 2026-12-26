@@ -3,7 +3,7 @@ import { AcknowledgedCard, ActiveAlertsCard, AlertCard } from "./alert.js";
 import { cardButtons, cardFields, cardStyles, cardTexts, cardTitle } from "./card.test-utils.js";
 import { decodeActionValue, encodeTenantKey } from "../lib/action-value.js";
 import {
-  GlucoseDirection,
+  Direction,
   MissingTherapySetting,
   SensorRangeSide,
   StateSpanCategory,
@@ -734,9 +734,9 @@ describe("a reading past the sensor's range", () => {
     const card = GlucoseCard({
       unit: "mg/dL",
       reading: {
-        mgdl: 401,
+        sgv: 401,
         mills: Date.now(),
-        direction: GlucoseDirection.Flat,
+        direction: Direction.Flat,
         outsideSensorRange: SensorRangeSide.Above,
       },
     });
