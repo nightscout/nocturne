@@ -1,6 +1,6 @@
 import type {} from "@vitest/browser-playwright";
 import { resetLocalTimeZone } from "@internationalized/date";
-import { tick } from "svelte";
+import { tick, type Component } from "svelte";
 import { cdp, page, userEvent } from "vitest/browser";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { page as pageState } from "$app/state";
@@ -26,6 +26,7 @@ vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
 }));
 
 import { formatDateTimeCompact } from "#lib/utils/formatting.js";
+import RecordZone from "#lib/test-stubs/RecordZone.test-stub.svelte";
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
 import { BolusType, GlucoseType, GlucoseUnit } from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -70,14 +71,15 @@ describe("TreatmentEditDialog", () => {
     ["Pacific/Niue", "2026-02-28T21:30", "2026-02-28T23:50", Date.UTC(2026, 2, 1, 10, 50)],
   ])("shows and stores the time on the clock of %s", async (timeZone, shown, typed, stored) => {
     const onSave = vi.fn();
-    await renderDialog(TreatmentEditDialog, {
-      props: {
+    await renderDialog(RecordZone, {
+      component: TreatmentEditDialog as unknown as Component<Record<string, unknown>>,
+      given: {
         open: true,
         record: { kind: "carbs", data: { id: "c1", mills, carbs: 45 } },
         onClose: vi.fn(),
         onSave,
-        timeZone,
       },
+      zone: timeZone,
     });
 
     const input = page.getByLabelText("Date & time");
@@ -93,15 +95,16 @@ describe("TreatmentEditDialog", () => {
     const timeZone = "Asia/Kathmandu";
     const bolus: EntryRecord = { kind: "bolus", data: { id: "b1", mills, insulin: 2 } };
     const carbs: EntryRecord = { kind: "carbs", data: { id: "c1", mills, carbs: 45 } };
-    await renderDialog(TreatmentEditDialog, {
-      props: {
+    await renderDialog(RecordZone, {
+      component: TreatmentEditDialog as unknown as Component<Record<string, unknown>>,
+      given: {
         open: true,
         record: bolus,
         correlatedRecords: [carbs],
         onClose: vi.fn(),
         onSave: vi.fn(),
-        timeZone,
       },
+      zone: timeZone,
     });
 
     // The time of the record itself, and of each of the two in the panel.
@@ -955,5 +958,18 @@ describe("TreatmentEditDialog", () => {
       await page.getByText("Premix 30", { exact: true }).click();
       await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(null);
     });
+  });
+});
+
+describe("the time of a record", () => {
+  it("keeps the time when the date typed is not one", async () => {
+    const onSave = await openWith({ kind: "carbs", data: { id: "c1", mills, carbs: 45 } });
+
+    const time = page.getByLabelText("Date & time");
+    await time.fill("12026-03-01T10:00");
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave.mock.calls[0][0].data.mills).toBe(mills);
   });
 });
