@@ -281,20 +281,32 @@ public class SourcePaceTests
             _pace.NotBefore(Person(id)).Should().BeAfter(refused!.Value);
     }
 
-    /// <summary>A sync that signs in first sends several requests, which a full line would never leave room for.</summary>
-    [Fact]
-    public void AConnectionLimitedAgainAndAgain_HasFreeSlotsBeforeItsTurnAtALimitedAddress()
+    /// <summary>
+    /// A sync that signs in first sends several requests, which a full line would never leave room for. An
+    /// account that is refused at once, or for long, takes no more than its slot.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 3, true)]
+    [InlineData(true, SourcePace.MaxRoomySyncs + 1, false)]
+    [InlineData(false, 3, false)]
+    public void OnlyAConnectionAnsweredBeforeItsLimits_HasFreeSlotsBeforeItsTurn(bool answeredFirst, int limitedSyncs, bool hasRoom)
     {
         var people = Enumerable.Range(1, 12).ToArray();
         Answer(people);
-        foreach (var id in new[] { 1, 2, 3, 4, 1, 1 })
+        for (var sync = 0; sync < limitedSyncs; sync++)
+            Refuse(1);
+        if (answeredFirst)
+            _pace.Answered(Person(1), Now);
+        foreach (var id in new[] { 2, 3, 4 })
             Refuse(id);
 
-        var turn = _pace.RetryAt(Person(1))!.Value;
-        var others = people.Skip(4).Select(id => _pace.NextTurn(Person(id), Now)).ToList();
+        var far = Now.AddMinutes(20);
+        var slot = -(_pace.NextTurn(Person(5), far) - _pace.NextTurn(Person(6), far));
+        var turn = _pace.NextTurn(Person(1), Now.AddMinutes(10));
+        var justBefore = _pace.NextTurn(Person(7), turn - slot);
 
-        others.Should().Contain(other => other > turn, "the line is full around the turn");
-        others.Should().NotContain(other => other <= turn && turn - other <= SourcePace.MaxRoom * (SourcePace.Interval / 12));
+        slot.Should().BeGreaterThan(SourcePace.MaxOpenSlot, "the address is limited");
+        justBefore.Should().Be(hasRoom ? turn + slot : turn - slot);
     }
 
     [Fact]

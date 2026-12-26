@@ -63,9 +63,13 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
 
     /// <summary>
     ///     How many slots before its own a connection limited again and again has free at a limited address, so
-    ///     that a sync of several requests, as one that signs in first is, finds room for them.
+    ///     that a sync of several requests, as one that signs in first is, finds room for them. Only a
+    ///     connection that got an answer before its 429 has them, and only for <see cref="MaxRoomySyncs"/>
+    ///     limited syncs in a row, since an account that stays limited would take them from the others.
     /// </summary>
     internal const int MaxRoom = 2;
+
+    internal const int MaxRoomySyncs = 8;
 
     internal static readonly TimeSpan FirstHold = TimeSpan.FromSeconds(15);
 
@@ -121,7 +125,7 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
     internal void Answered(SourceConnection connection, DateTimeOffset askedAt)
     {
         if (_addressOf.TryGetValue(connection, out var address))
-            address.Answered(askedAt);
+            address.Answered(connection, askedAt);
     }
 
     /// <summary>
@@ -206,6 +210,9 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
             /// <summary>The limited syncs in a row.</summary>
             public int LimitedSyncs;
             public bool LimitedNow;
+
+            /// <summary>Whether it got an answer other than a 429 since its last sync that met no limit.</summary>
+            public bool WasAnswered;
         }
 
         public bool Asking(SourceConnection key, DateTimeOffset now)
@@ -235,10 +242,13 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
                 _connections.Remove(key);
         }
 
-        public void Answered(DateTimeOffset askedAt)
+        public void Answered(SourceConnection key, DateTimeOffset askedAt)
         {
             lock (_gate)
             {
+                if (_connections.TryGetValue(key, out var connection))
+                    connection.WasAnswered = true;
+
                 if (askedAt < _refusedAt)
                     return;
 
@@ -338,6 +348,7 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
                 if (!connection.LimitedNow)
                 {
                     connection.LimitedSyncs = 0;
+                    connection.WasAnswered = false;
                     connection.WorkedAt = now;
                 }
 
@@ -405,7 +416,9 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
         }
 
         private int RoomOf(Connection connection, DateTimeOffset now) =>
-            SpreadAt(now) > 0 ? Math.Clamp(connection.LimitedSyncs - 1, 0, MaxRoom) : 0;
+            SpreadAt(now) > 0 && connection.WasAnswered && connection.LimitedSyncs <= MaxRoomySyncs
+                ? Math.Clamp(connection.LimitedSyncs - 1, 0, MaxRoom)
+                : 0;
 
         /// <summary>
         ///     Takes the first slot at or after <paramref name="from"/> that is free, with <paramref name="room"/>

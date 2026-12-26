@@ -126,6 +126,24 @@ public class SharedSourceSyncTests
     }
 
     /// <summary>
+    /// Accounts that stay limited at an address that is limited too come back again and again, and take no
+    /// more of its room than their own.
+    /// </summary>
+    [Theory]
+    [InlineData(3, 1)]
+    [InlineData(5, 1)]
+    [InlineData(5, 2)]
+    public async Task AccountsRefusedForHoursAtALimitedAddress_LeaveEveryoneElseAReadingInTenMinutes(int limited, int seed)
+    {
+        var world = new World(Connections, new AddressLimit("bucket", Connections, sendsRetryAfter: false), seed: seed);
+        world.Share.AnswerFirst = (person, _) => person <= limited ? ShareStandIn.TooMany(null) : null;
+
+        await world.RunAsync(Simulated);
+
+        world.LongestWait(limited).Should().BeLessThan(TimeSpan.FromMinutes(10));
+    }
+
+    /// <summary>
     /// Accounts that are limited half of the time look most like an address that is. Everyone else still gets
     /// each reading at most a short hold later than without the pace.
     /// </summary>
