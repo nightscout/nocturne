@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { uniqueBy } from "#lib/utils/collections.js";
   import { DeviceEventType } from "#lib/api/index.js";
   import type {
@@ -33,9 +34,8 @@
   import Database from "@lucide/svelte/icons/database";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import WandSparkles from "@lucide/svelte/icons/wand-sparkles";
-  import { fromAbsolute, getLocalTimeZone } from "@internationalized/date";
+  import { clockInputMills, clockInputValue } from "#lib/utils/clock-input.js";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
-  import { timeOnDay } from "#lib/utils/date-range.js";
   import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
   import { getCatalog } from "#lib/api/generated/insulinCatalogs.generated.remote.js";
@@ -68,11 +68,6 @@
      * dismissal via an opaque history flag.
      */
     historyParam?: DialogHistoryParam;
-    /**
-     * The patient's zone, where the page around the dialog reads its times in it; else the
-     * viewer's.
-     */
-    timeZone?: string;
   }
 
   let {
@@ -84,8 +79,9 @@
     onSave,
     onDelete,
     historyParam,
-    timeZone,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   // On mobile, present the editor as a bottom sheet instead of a centered dialog.
   const isMobile = new IsMobile();
@@ -436,18 +432,7 @@
 
   function formatMills(mills: number | undefined): string {
     if (!mills) return "\u2014";
-    return formatDateTimeCompact(mills, timeZone);
-  }
-
-  // The input's value names no zone, so it has to be read back in the one it was written in.
-  const inputZone = $derived(timeZone ?? getLocalTimeZone());
-
-  function millsToInputValue(mills: number): string {
-    return fromAbsolute(mills, inputZone).toString().slice(0, 16);
-  }
-
-  function inputValueToMills(value: string): number | undefined {
-    return timeOnDay(value, value.slice(11, 16), inputZone)?.getTime();
+    return formatDateTimeCompact(mills, zone.current);
   }
 </script>
 
@@ -520,13 +505,14 @@
         <Input
           id="datetime"
           type="datetime-local"
-          value={millsToInputValue(editMills)}
+          value={clockInputValue(editMills, zone.current)}
           onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
-            editMills = inputValueToMills(e.currentTarget.value) ?? editMills;
+            const at = clockInputMills(e.currentTarget.value, zone.current);
+            if (!Number.isNaN(at)) editMills = at;
           }}
         />
-        {#if timeZone}
-          <TimeZoneLine {timeZone} />
+        {#if zone.current}
+          <TimeZoneLine />
         {/if}
       </div>
 
@@ -580,7 +566,6 @@
         records={correlationGroup}
         activeRecordId={activeRecord?.data.id ?? ""}
         onSwitch={switchToRecord}
-        {timeZone}
       />
 
       <Dialog.Footer class="gap-2">
