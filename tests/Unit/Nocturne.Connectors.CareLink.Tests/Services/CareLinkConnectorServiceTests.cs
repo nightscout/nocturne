@@ -1817,9 +1817,10 @@ public partial class CareLinkConnectorServiceTests
                     .ReturnsAsync(true);
                 treatments
                     .Setup(p => p.RedateTempBasalsAsync(
-                        It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>()))
-                    .Callback<IEnumerable<TempBasal>, string, CancellationToken, IReadOnlySet<string>?>(
-                        (batch, _, _, _) => RedatedTempBasals.AddRange(batch))
+                        It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(),
+                        It.IsAny<IReadOnlyDictionary<string, DateTime>?>()))
+                    .Callback<IEnumerable<TempBasal>, string, CancellationToken, IReadOnlySet<string>?, IReadOnlyDictionary<string, DateTime>?>(
+                        (batch, _, _, _, _) => RedatedTempBasals.AddRange(batch))
                     .ReturnsAsync(true);
                 treatments
                     .Setup(p => p.PublishTempBasalsAsync(
