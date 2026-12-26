@@ -157,17 +157,16 @@ internal sealed class InAppProvider(
     /// </summary>
     private async Task<string> GlucoseTextAsync(Guid subjectId, decimal mgdl, CancellationToken ct)
     {
-        var inMgdl = mgdl.ToString("0", CultureInfo.InvariantCulture);
         try
         {
             return glucoseUnits is not null && await glucoseUnits.UsesMmolAsync(subjectId, ct)
-                ? $"{GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.Mmol).ToString("0.0", CultureInfo.InvariantCulture)} mmol/L"
-                : inMgdl;
+                ? GlucoseUnits.ToText(mgdl, GlucoseUnit.Mmol)
+                : mgdl.ToString("0", CultureInfo.InvariantCulture);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             logger.LogWarning(ex, "The glucose units of {UserId} could not be read; the alert is sent in mg/dL", subjectId);
-            return $"{inMgdl} mg/dL";
+            return GlucoseUnits.ToText(mgdl, GlucoseUnit.MgDl);
         }
     }
 

@@ -17,7 +17,7 @@
   import { cn, type WithoutChildrenOrChild } from "../../../utils";
   import type { ButtonVariant } from "../button/index.js";
   import type { Snippet } from "svelte";
-  import { isEqualMonth, type DateValue } from "@internationalized/date";
+  import { isEqualMonth, isSameDay, type DateValue } from "@internationalized/date";
 
   let {
     ref = $bindable(null),
@@ -34,6 +34,7 @@
     yearFormat = "numeric",
     day,
     disableDaysOutsideMonth = false,
+    today,
     ...restProps
   }: WithoutChildrenOrChild<RangeCalendarPrimitive.RootProps> & {
     buttonVariant?: ButtonVariant;
@@ -43,6 +44,8 @@
     monthFormat?: RangeCalendarPrimitive.MonthSelectProps["monthFormat"];
     yearFormat?: RangeCalendarPrimitive.YearSelectProps["yearFormat"];
     day?: Snippet<[{ day: DateValue; outsideMonth: boolean }]>;
+    /** The day to mark as today; the viewer's when not given. */
+    today?: DateValue;
   } = $props();
 
   const monthFormat = $derived.by(() => {
@@ -111,7 +114,7 @@
                           outsideMonth: !isEqualMonth(date, month.value),
                         })}
                       {:else}
-                        <Day />
+                        <Day isToday={today && isSameDay(date, today)} />
                       {/if}
                     </Cell>
                   {/each}

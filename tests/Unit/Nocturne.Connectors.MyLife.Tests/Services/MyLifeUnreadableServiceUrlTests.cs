@@ -38,6 +38,7 @@ public class MyLifeUnreadableServiceUrlTests
                 It.IsAny<DateTime?>(),
                 "Not syncing: a stored address does not decrypt under the instance key.",
                 ConnectorSyncReason.UnreadableAddress,
+                It.IsAny<ConnectorFailedRead?>(),
                 It.IsAny<DateTime?>(),
                 false,
                 It.IsAny<CancellationToken>()),

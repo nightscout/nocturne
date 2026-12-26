@@ -304,7 +304,8 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
                 SerializeMetadata(req.Metadata),
                 Secret: req.Secret is null ? null : EncryptSecret(req.Secret),
                 KeepsStoredSecret: req.Secret is null,
-                FromLevel: req.FromLevel);
+                FromLevel: req.FromLevel,
+                SendsFollowUps: req.ChannelType == ChannelType.Webhook ? req.SendsFollowUps : null);
         }).ToList();
     }
 
