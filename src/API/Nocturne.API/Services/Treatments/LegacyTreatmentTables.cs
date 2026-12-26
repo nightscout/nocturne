@@ -88,6 +88,12 @@ internal sealed record ShownCopies(FetchedRecord Shown, IReadOnlyList<FetchedRec
 internal readonly record struct RowBeforeDelete(
     FetchedRecord Shown, FetchedRecord? Left, IReadOnlyList<FetchedRecord> Hidden, bool Unfilled = false);
 
+/// <summary>
+/// A duplicate group whose primary reads hide: the correlation it is served with, and its records they show, with the
+/// time of each, through which the group is served.
+/// </summary>
+internal sealed record HiddenPrimary(Guid? CorrelationId, IReadOnlyList<(DateTime At, FetchedRecord Row)> Shown);
+
 /// <summary>Food breakdown rows for the carb intakes of one projected page, keyed by carb intake.</summary>
 internal sealed class CarbFoodIndex
 {
@@ -277,11 +283,12 @@ internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
     );
 
     /// <summary>
-    /// Whether a duplicate flag disagrees with its link (<see cref="DuplicateGroupServing.AnyMisflaggedAsync{TEntity}"/>)
-    /// on a live record of <paramref name="shown"/>, on one reads hide in a window, bounds inclusive, or on one they
-    /// hide that carries one of <paramref name="correlationIds"/>.
+    /// The duplicate groups whose live primary reads hide, though its link says they show it
+    /// (<see cref="DuplicateGroupServing.HiddenPrimariesAsync{TEntity}"/>): those of <paramref name="shown"/>, those with
+    /// a primary in a window, bounds inclusive, and those with a primary that carries one of
+    /// <paramref name="correlationIds"/>. There are none while the flags agree with the links.
     /// </summary>
-    Task<bool> MisflaggedAsync(
+    Task<IReadOnlyList<HiddenPrimary>> HiddenPrimariesAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> shown,
         IReadOnlyCollection<Guid> correlationIds,
@@ -576,7 +583,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     }
 
     /// <inheritdoc />
-    public async Task<bool> MisflaggedAsync(
+    public async Task<IReadOnlyList<HiddenPrimary>> HiddenPrimariesAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> shown,
         IReadOnlyCollection<Guid> correlationIds,
@@ -599,7 +606,12 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
                 ct));
         }
 
-        return await DuplicateGroupServing.AnyMisflaggedAsync<TEntity>(context, ids, ct);
+        return
+        [
+            .. (await DuplicateGroupServing.HiddenPrimariesAsync<TEntity>(context, ids, ct)).Select(group => new HiddenPrimary(
+                toRecord(group.Primary).CorrelationId,
+                [.. group.Members.Where(m => !m.IsDuplicate).Select(m => (m.Timestamp, Fetch(m)))])),
+        ];
     }
 
     /// <inheritdoc />
@@ -1188,14 +1200,14 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
 
     /// <inheritdoc />
     /// <remarks>An activation is never linked as a duplicate.</remarks>
-    public Task<bool> MisflaggedAsync(
+    public Task<IReadOnlyList<HiddenPrimary>> HiddenPrimariesAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> shown,
         IReadOnlyCollection<Guid> correlationIds,
         DateTime? from,
         DateTime? to,
         CancellationToken ct
-    ) => Task.FromResult(false);
+    ) => Task.FromResult<IReadOnlyList<HiddenPrimary>>([]);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> LiveByTreatmentKeyAsync(

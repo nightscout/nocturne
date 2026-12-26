@@ -461,14 +461,17 @@ public static class DuplicateGroupServing
     }
 
     /// <summary>
-    /// Whether the duplicate flag of a live record among <paramref name="recordIds"/> disagrees with its link, for a
-    /// read that is only right while they agree. The daily audit
-    /// (<see cref="DuplicateReconciler.AuditDuplicateFlagsAsync(CancellationToken)"/>) repairs such a record.
+    /// The groups of <see cref="GroupsOfAsync{TEntity}"/> whose primary is flagged as a copy. A read reaches such a
+    /// group only through another record of it. The daily audit
+    /// (<see cref="DuplicateReconciler.AuditDuplicateFlagsAsync(CancellationToken)"/>) repairs the flags, so the groups
+    /// are read only when a flag of <paramref name="recordIds"/> is wrong.
     /// </summary>
-    public static Task<bool> AnyMisflaggedAsync<TEntity>(
+    public static async Task<IReadOnlyList<LiveDuplicateGroup<TEntity>>> HiddenPrimariesAsync<TEntity>(
         NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
-        where TEntity : class, IDuplicateFlagged =>
-        DuplicateGroupPrimaries.AnyDisagreeingAsync<TEntity>(ctx, [.. recordIds], ct);
+        where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped =>
+        await DuplicateGroupPrimaries.AnyDisagreeingAsync<TEntity>(ctx, [.. recordIds], ct)
+            ? [.. (await GroupsOfAsync<TEntity>(ctx, recordIds, ct)).Where(group => group.Primary.IsDuplicate)]
+            : [];
 
     /// <summary><paramref name="recordIds"/> and every record linked with one of them, live or deleted.</summary>
     public static async Task<IReadOnlyCollection<Guid>> WithLinkedAsync<TEntity>(

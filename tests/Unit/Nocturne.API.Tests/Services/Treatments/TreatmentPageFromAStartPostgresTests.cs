@@ -314,21 +314,25 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
         notes.Bounded.Should().Equal(true, false);
     }
 
+    /// <summary>The kinds of group <see cref="HidePrimaryAsync"/> seeds.</summary>
+    public static readonly TheoryData<string> HiddenPrimaries =
+    [
+        "a dose whose other record is before the start",
+        "a temp basal whose other record is before the start",
+        "carbs whose bolus is before the start",
+        "a bolus whose carbs are before the start",
+        "a bolus whose carbs and their other record are before the start",
+        "carbs that move past the window, with a bolus before the start",
+        "carbs whose bolus is before the start and hidden too",
+    ];
+
     /// <summary>
-    /// The primary of a group is flagged, so reads reach it only through the other record, which is not. A page of 300
-    /// starts about a day before the newest dose.
+    /// Seeds a group whose primary is flagged, so reads reach it only through the other record, which is not. A page
+    /// of 300 starts about a day before the newest dose.
     /// </summary>
-    [Theory]
-    [InlineData("a dose whose other record is before the start")]
-    [InlineData("a temp basal whose other record is before the start")]
-    [InlineData("carbs whose bolus is before the start")]
-    [InlineData("a bolus whose carbs are before the start")]
-    [InlineData("a bolus whose carbs and their other record are before the start")]
-    [InlineData("carbs that move past the window, with a bolus before the start")]
-    public async Task APageNearAWronglyFlaggedPrimaryIsWhatTheUnlimitedReadBeginsWith(string flagged)
+    /// <returns>The end of the window to read.</returns>
+    private async Task<DateTime?> HidePrimaryAsync(Guid tenant, string flagged)
     {
-        var tenant = await TenantAsync();
-        await SeedAsync(tenant, doses: 1500);
         var (inside, before) = (Newest.AddHours(-2).AddSeconds(30), Newest.AddDays(-3).AddSeconds(30));
         var (apart, meal) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         DateTime? to = null;
@@ -362,6 +366,12 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
                 await GroupAsync(tenant, RecordType.CarbIntake,
                     (CarbRow(tenant, "first", before, apart), false), (CarbRow(tenant, "primary", before, meal), true));
                 break;
+            case "carbs whose bolus is before the start and hidden too":
+                await GroupAsync(tenant, RecordType.CarbIntake,
+                    (CarbRow(tenant, "first", inside, apart), false), (CarbRow(tenant, "primary", inside, meal), true));
+                await GroupAsync(tenant, RecordType.Bolus,
+                    (BolusRow(tenant, "partner-first", before), false), (BolusRow(tenant, "partner", before, meal), true));
+                break;
             default:
                 to = inside.AddMinutes(1);
                 partner = BolusRow(tenant, "partner", before, meal);
@@ -377,12 +387,43 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             await db.SaveChangesAsync();
         }
 
+        return to;
+    }
+
+    [Theory]
+    [MemberData(nameof(HiddenPrimaries))]
+    public async Task APageNearAWronglyFlaggedPrimaryIsWhatTheUnlimitedReadBeginsWith(string flagged)
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant, doses: 1500);
+        var to = await HidePrimaryAsync(tenant, flagged);
         var notes = new NotePages();
 
         var page = await ReadAsync(Projection(tenant, notes), 300, 300, to: to);
 
         page.Should().HaveCount(300).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 300, to: to));
-        notes.Bounded.Should().Equal(true, false);
+        notes.Bounded.Should().Equal(true);
+    }
+
+    [Theory]
+    [MemberData(nameof(HiddenPrimaries))]
+    public async Task ACountInPagesNearAWronglyFlaggedPrimaryIsTheLengthOfTheUnlimitedRead(string flagged)
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant, doses: 300);
+        var to = await HidePrimaryAsync(tenant, flagged);
+        var projection = Projection(tenant);
+        projection.CountPageSize = 40;
+        var counted = new List<string>();
+
+        var count = await projection.CountMatchingTreatmentsAsync(null, to, includeDeleted: false, treatment =>
+        {
+            counted.Add(JsonSerializer.Serialize(treatment));
+            return true;
+        });
+
+        counted.Should().BeEquivalentTo(await ReadAsync(Projection(tenant), int.MaxValue, int.MaxValue, to: to));
+        count.Should().Be(counted.Count);
     }
 
     [Fact]
