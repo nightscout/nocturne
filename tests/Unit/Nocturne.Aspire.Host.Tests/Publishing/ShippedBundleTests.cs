@@ -43,6 +43,37 @@ public class ShippedBundleTests
         Text(environment["DOTNET_GCConserveMemory"]).Should().Be("5");
     }
 
+    private static readonly string[] PostgresSettings = ["max_connections=130", "random_page_cost=1.1"];
+
+    [Theory]
+    [MemberData(nameof(Bundles))]
+    public void PostgresRunsWithTheShippedSettings(string bundle)
+    {
+        var command = (YamlSequenceNode)ShippedService(bundle, "nocturne-postgres-server")["command"];
+
+        command.Select(Text).Should().Equal(PostgresSettings.SelectMany(setting => new[] { "-c", setting }));
+    }
+
+    [Fact]
+    public void TheHomeAssistantAppRunsPostgresWithTheShippedSettings()
+    {
+        var args = File.ReadAllLines(Path.Combine(
+            RepoTree.Root, "deploy", "home-assistant", "nocturne", "rootfs", "usr", "share", "nocturne", "postgres.args"));
+
+        args.Should().Equal(PostgresSettings.SelectMany(setting => new[] { "-c", setting }));
+    }
+
+    [Fact]
+    public void TheHelmChartsBundledDatabaseRunsWithTheShippedSettings()
+    {
+        var values = Root(File.ReadAllText(Path.Combine(RepoTree.Root, "deploy", "helm", "nocturne", "values.yaml")));
+        var configuration = Text(values["postgresql"]["primary"]["extendedConfiguration"])!;
+
+        configuration.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Replace(" = ", "="))
+            .Should().Equal(PostgresSettings);
+    }
+
     [Theory]
     [MemberData(nameof(Bundles))]
     public void TheApiTakesTheDataProtectionKeyFromTheEnvFile(string bundle)
@@ -70,6 +101,19 @@ public class ShippedBundleTests
             .Where(line => line.StartsWith("Strict-Transport-Security", StringComparison.Ordinal));
 
         hsts.Should().ContainSingle().Which.Should().Be("Strict-Transport-Security \"max-age=31536000\"");
+    }
+
+    [Theory]
+    [MemberData(nameof(Bundles))]
+    public void WatchtowerReachesTheSocketThatTheEnvFileNames(string bundle)
+    {
+        var watchtower = ShippedService(bundle, "watchtower");
+
+        var mount = (YamlMappingNode)((YamlSequenceNode)watchtower["volumes"]).Children.Should().ContainSingle().Which;
+        Text(mount["source"]).Should().Be("${DOCKER_SOCKET_PATH:-/var/run/docker.sock}");
+        Text(mount["target"]).Should().Be("/var/run/docker.sock");
+        ((YamlSequenceNode)watchtower["security_opt"]).Select(Text).Should().Equal("label=disable");
+        Text(((YamlMappingNode)watchtower["environment"])["WATCHTOWER_DISABLE_MEMORY_SWAPPINESS"]).Should().Be("true");
     }
 
     /// <summary>The reason is on <c>GatewayHost</c> in <c>src/Gateway</c>.</summary>

@@ -239,6 +239,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddTransient<IJobLedger, JobLedgerRepository>();
         services.AddTransient<IDeletionAttribution, DeletionAttributionRepository>();
+        services.AddTransient<IDeletedTreatmentsReader, DeletedTreatmentsReader>();
         services.AddTransient<ITenantUsageReader, TenantUsageReader>();
         services.AddTransient<IPageViewCountStore, PageViewCountRepository>();
         services.AddScoped<SourceOwnedDataRepository>();
@@ -265,6 +266,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IBolusRepository, BolusRepository>();
         services.AddScoped<IBasalInjectionRepository, BasalInjectionRepository>();
         services.AddScoped<ISitePlacementRepository, SitePlacementRepository>();
+        services.AddScoped<IAidConfigurationRepository, AidConfigurationRepository>();
         services.AddScoped<ITempBasalRepository, TempBasalRepository>();
         services.AddScoped<IProfileActivationRepository, ProfileActivationRepository>();
         services.AddScoped<ICarbIntakeRepository, CarbIntakeRepository>();

@@ -14,7 +14,6 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
-using Nocturne.API.Services.Wrapped;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Authorization;
@@ -37,7 +36,7 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 [ClientPropertyName("uiSettings")]
 [Authorize]
 [ErrorEnvelope]
-[ClearsTenantCache(WrappedLimits.CacheFamily)]
+[ClearsTenantCache(TenantCacheFamily.Wrapped)]
 public class UISettingsController : ControllerBase, IWriteScopedController
 {
     /// <summary>
@@ -411,9 +410,10 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     /// </summary>
     /// <remarks>
     /// The tenant's Do not disturb, the recurring schedule or a manual mute of every alert, is the
-    /// alarm's quiet hours.
+    /// alarm's quiet hours. The alert of a critical rule passes Do not disturb, so it has none.
     /// </remarks>
     /// <param name="urgency">Whether the alarm is a warning or an urgent alarm</param>
+    /// <param name="ruleAlert">Whether it sounds the alert of a rule, urgent for a critical rule</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The alarm to raise</returns>
     [HttpGet("notifications/alarms/effective")]
@@ -424,6 +424,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     [ProducesResponseType(500)]
     public async Task<ActionResult<EffectiveAlarm>> GetEffectiveAlarm(
         [FromQuery, BindRequired] AlarmUrgency urgency,
+        [FromQuery] bool ruleAlert = false,
         CancellationToken cancellationToken = default
     )
     {
@@ -441,7 +442,8 @@ public class UISettingsController : ControllerBase, IWriteScopedController
             var config = await _settingsService.GetAlarmConfigurationAsync(cancellationToken);
             var zone = (await _clock.ResolveAsync(cancellationToken)).Zone;
             var now = _time.GetUtcNow();
-            var quietHours = (await _doNotDisturb.ReadAsync(now.UtcDateTime, ct: cancellationToken)).Active;
+            var passesDoNotDisturb = ruleAlert && urgency == AlarmUrgency.Urgent;
+            var quietHours = !passesDoNotDisturb && (await _doNotDisturb.ReadAsync(now.UtcDateTime, ct: cancellationToken)).Active;
 
             return Ok(AlarmProfileSelection.Resolve(config, urgency, now, zone, quietHours));
         }

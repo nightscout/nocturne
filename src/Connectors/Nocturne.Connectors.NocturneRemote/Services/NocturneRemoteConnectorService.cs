@@ -31,6 +31,9 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     /// <summary>The ids of the foods this run read from the remote.</summary>
     private IReadOnlyList<string> _remoteFoods = [];
 
+    /// <summary>What the records of this run refer to (<see cref="CopyInsulinsAsync"/>, <see cref="CopyDevicesAsync"/>).</summary>
+    private PatientLinks _links = PatientLinks.None;
+
     public NocturneRemoteConnectorService(
         HttpClient httpClient,
         IConnectorServerResolver<NocturneRemoteConnectorConfiguration> serverResolver,
@@ -261,7 +264,30 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         var crawledTypes = new List<CrawledType>();
 
         var access = new ReadAccess();
-        var (links, held) = await CopyPatientRecordAsync(activeTypes, access, config, result, cancellationToken);
+        IReadOnlySet<SyncDataType> held = new HashSet<SyncDataType>();
+        var (devicesCopied, insulinsCopied) = (false, false);
+        await UseKnownDevicesAsync(activeTypes, cancellationToken);
+
+        async Task CopyDevicesOnceAsync()
+        {
+            if (devicesCopied)
+                return;
+
+            _links = _links with { Devices = await CopyDevicesAsync(activeTypes, access, config, result, cancellationToken) };
+            devicesCopied = true;
+        }
+
+        async Task CopyPatientRecordOnceAsync()
+        {
+            if (!insulinsCopied)
+            {
+                (var insulins, held) = await CopyInsulinsAsync(activeTypes, access, config, result, cancellationToken);
+                _links = _links with { Insulins = insulins };
+                insulinsCopied = true;
+            }
+
+            await CopyDevicesOnceAsync();
+        }
 
         // Glucose resolves its bound through GlucoseFromAsync, and every other type through
         // ResumeFrom from the request and its own resume point, because each is fetched from its
@@ -289,11 +315,17 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             var crawled = await CrawlAsync(type, from, request.To,
                 (pageFrom, pageTo) => FetchPagesAsync<T>(endpoint, pageFrom, pageTo, config, cancellationToken),
                 r => r.Timestamp,
-                async page => await PublishByRouteAsync(
-                    ImportHelper.PrepareForImport(await WithoutReplacementsAsync(
-                        endpoint, page, page.Select(record => record.Id.ToString()).ToHashSet(StringComparer.Ordinal), config,
-                        cancellationToken), links),
-                    config, cancellationToken),
+                async page =>
+                {
+                    if (page.Any(NamesANewDevice))
+                        await CopyDevicesOnceAsync();
+
+                    return await PublishByRouteAsync(
+                        ImportHelper.PrepareForImport(await WithoutReplacementsAsync(
+                            endpoint, page, page.Select(record => record.Id.ToString()).ToHashSet(StringComparer.Ordinal), config,
+                            cancellationToken), _links),
+                        config, cancellationToken);
+                },
                 config, result, cancellationToken);
             Crawled(type, from, crawled);
         }
@@ -305,7 +337,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         }
 
         async Task CrawlTempBasalsAsync(DateTime? from) =>
-            Crawled(SyncDataType.TempBasals, from, await SyncTempBasalsAsync(from, request.To, links, config, result, cancellationToken));
+            Crawled(SyncDataType.TempBasals, from, await SyncTempBasalsAsync(from, request.To, config, result, cancellationToken));
 
         async Task CrawlTypeAsync(SyncDataType type, Func<DateTime?, Task<PagedCrawlOutcome>> crawl)
         {
@@ -383,11 +415,15 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         }
 
         // After activity, or a run that ends between them would move the activity point past what it did not read.
-        foreach (var type in activeTypes
-            .Where(type => !PatientRecordTypes.Contains(type) && !held.Contains(type))
-            .OrderBy(MovesActivityPoint.Contains))
+        foreach (var type in activeTypes.Except(PatientRecordTypes).OrderBy(MovesActivityPoint.Contains))
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            // A new reading does not wait for the insulins and devices of the remote.
+            if (type != SyncDataType.Glucose)
+                await CopyPatientRecordOnceAsync();
+            if (held.Contains(type))
+                continue;
 
             try
             {
@@ -423,17 +459,19 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, type.ToString(), ex);
+                RecordTypeSyncError(result, type, ex);
             }
         }
 
+        await CopyPatientRecordOnceAsync();
+
         try
         {
-            await CompareAsync(crawledTypes, activeTypes, request, links, config, result, cancellationToken);
+            await CompareAsync(crawledTypes, activeTypes, request, config, result, cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
-            RecordTypeSyncError(result, "comparison", ex);
+            RecordStepSyncError(result, "comparison", ex);
         }
 
         result.TypesNotPermitted.AddRange(access.Refused);
@@ -473,7 +511,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     ///     no more of them are to come. A crawl that stops earlier leaves them to the one that resumes there.
     /// </remarks>
     private Task<PagedCrawlOutcome> SyncTempBasalsAsync(
-        DateTime? from, DateTime? to, PatientLinks links, NocturneRemoteConnectorConfiguration config, SyncResult result,
+        DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
         CancellationToken ct)
     {
         IReadOnlySet<string> pageBefore = new HashSet<string>();
@@ -482,7 +520,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             PagesAsync,
             span => span.StartTimestamp,
             page => PublishByRouteAsync(
-                ImportHelper.PrepareForImport(page, links), config, ct, publish: Recorrecting ? null : PublishPageAsync),
+                ImportHelper.PrepareForImport(page, _links), config, ct, publish: Recorrecting ? null : PublishPageAsync),
             config, result, ct);
 
         async IAsyncEnumerable<TempBasal[]> PagesAsync(DateTime? pageFrom, DateTime? pageTo)

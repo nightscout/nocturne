@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
@@ -39,6 +40,7 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
     private readonly Mock<IDeviceService> _deviceService = new();
     private readonly Mock<IDeviceReattributionService> _reattribution = new();
     private readonly Mock<ISensorSessionInferenceRunner> _inference = new();
+    private readonly Mock<IPrimaryCgm> _primaryCgm = new();
 
     private NocturneDbContext Context(Guid tenant) => TestContexts.Context(database.AppConnectionString, tenant);
 
@@ -51,6 +53,9 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
         return tenant;
     }
 
+    private PatientDeviceRepository Devices(Guid tenant) =>
+        new(new SuppliedContextFactory(() => Context(tenant)), NullLogger<PatientDeviceRepository>.Instance, TimeProvider.System);
+
     private DevicePublisher Publisher(Guid tenant)
     {
         var accessor = new SettableTenantAccessor(new Core.Contracts.Multitenancy.TenantContext(tenant, "m", "M", true, IsDemo: false));
@@ -58,9 +63,9 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
             Mock.Of<IDeviceStatusService>(), Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(),
             new PatientDeviceHistory(
                 _deviceService.Object, _reattribution.Object, _inference.Object, accessor, NullLogger<PatientDeviceHistory>.Instance),
+            _primaryCgm.Object,
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(),
-            new PatientDeviceRepository(
-                new SuppliedContextFactory(() => Context(tenant)), NullLogger<PatientDeviceRepository>.Instance, TimeProvider.System),
+            Devices(tenant),
             Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(),
             Mock.Of<IDecomposedDeviceStatusKeys>(), new FakeTimeProvider(Now), new PublishSkipTally(), accessor,
             Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
@@ -133,7 +138,9 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
     {
         var tenant = await SeedTenantAsync();
         var (kept, ended, unfinished) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        (await Publisher(tenant).HasPatientDevicesAsync()).Should().BeFalse();
         await MirrorAsync(Publisher(tenant), [], Device(kept), Device(ended), Device(unfinished));
+        (await Publisher(tenant).HasPatientDevicesAsync()).Should().BeTrue();
         _reattribution.Invocations.Clear();
 
         var rows = await MirrorAsync(
@@ -161,6 +168,37 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
             .Should().NotBeNull();
 
         _reattribution.Invocations.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task TheCgmAPersonNamedThePrimaryHereStaysBeforeEveryOtherCopy()
+    {
+        var tenant = await SeedTenantAsync();
+        var (named, other) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        PatientDevice Cgm(Guid id, int rank)
+        {
+            var device = Device(id, DeviceCategory.CGM, serial: $"SN-{id}");
+            device.Rank = rank;
+            return device;
+        }
+        var copy = (await MirrorAsync(Publisher(tenant), [], Cgm(named, 1), Cgm(other, 0)))!.HeldCopyOf(named)!.Value;
+        await Devices(tenant).NamePrimaryAsync(copy, WriteOrigin.Live);
+        var seen = Guid.CreateVersion7();
+        await using (var db = Context(tenant))
+        {
+            db.Devices.Add(new DeviceEntity { Id = seen, TenantId = tenant, Category = "CGM", Type = "Tandem Mobi", Serial = "SN-1" });
+            await db.SaveChangesAsync();
+        }
+        _deviceService
+            .Setup(d => d.ResolveAsync(It.IsAny<DeviceCategory>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(seen);
+        _primaryCgm
+            .Setup(p => p.KeepFirstAsync(It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Returns((WriteOrigin origin, CancellationToken ct) => Devices(tenant).MoveFirstAsync(copy, origin, ct));
+
+        await MirrorAsync(Publisher(tenant), [named, other], Cgm(named, 1), Cgm(other, -5));
+
+        (await StoredAsync(tenant)).OrderBy(d => d.Rank).Select(d => d.Id).First().Should().Be(copy);
     }
 
     [Fact]

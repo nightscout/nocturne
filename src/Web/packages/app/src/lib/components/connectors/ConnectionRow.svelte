@@ -85,7 +85,7 @@
 
       {#if connection.status === ConnectionStatus.Error}
         <span class="block text-sm text-destructive">
-          {syncReasonText(connection.errorReason)}
+          {syncReasonText(connection.errorReason, connection.sourceEnd, connection.errorRead)}
         </span>
       {/if}
       <TypesNotPermittedNote

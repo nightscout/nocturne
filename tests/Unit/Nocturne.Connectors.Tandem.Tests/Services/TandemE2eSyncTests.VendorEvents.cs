@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
@@ -35,6 +36,7 @@ public partial class TandemE2eSyncTests
     }
 
     [Theory]
+    [InlineData(11, DeviceEventType.PumpSuspend)]
     [InlineData(12, DeviceEventType.PumpResume)]
     [InlineData(212, DeviceEventType.SensorStart)]
     [InlineData(213, DeviceEventType.SensorStart)]
@@ -46,9 +48,21 @@ public partial class TandemE2eSyncTests
     [InlineData(405, DeviceEventType.SensorStop)]
     [InlineData(447, DeviceEventType.SensorStop)]
     [InlineData(486, DeviceEventType.SensorStop)]
-    public async Task A_sync_stores_a_resume_and_the_start_and_stop_of_every_sensor(int eventCode, DeviceEventType type) =>
+    public async Task A_sync_stores_a_suspension_a_resume_and_the_start_and_stop_of_every_sensor(int eventCode, DeviceEventType type) =>
         (await StoredFrom(SyncDataType.DeviceEvents, Logs.Event(eventCode, 1, "2026-05-14T10:00:00", "{}")))
             .DeviceEvents.Should().ContainSingle().Which.EventType.Should().Be(type);
+
+    [Fact]
+    public async Task An_event_of_an_unknown_code_does_not_stop_the_sync_of_a_pump_in_a_later_sequence_group()
+    {
+        var logs = new TandemPumpLogJson("e2e-device-assignment-id", sequenceGroup: 7);
+        var fixture = new Fixture(pumpLogsJson: PumpLogsOf(
+            logs.Event(9999, 1, "2026-05-14T10:00:00", "{}"), logs.Basal(2, "2026-05-14T11:00:00")));
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        PositionOf(fixture).Should().Be(new TandemPosition(7, 2, Utc(2026, 5, 14, 15, 0, 0)));
+    }
 
     [Theory]
     [InlineData(6, """{"malfId": 9}""", SystemEventType.Hazard, "9")]

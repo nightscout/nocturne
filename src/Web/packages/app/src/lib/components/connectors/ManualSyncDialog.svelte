@@ -180,7 +180,8 @@
                       </p>
                       {#if !result.success}
                         <p class="text-xs text-muted-foreground">
-                          {manualSyncRefusals[connectorId] ?? syncReasonText(result.reason)}
+                          {manualSyncRefusals[connectorId] ??
+                            syncReasonText(result.reason, result.sourceEnd, result.failedRead)}
                         </p>
                       {/if}
                       <SyncedTotal
@@ -196,8 +197,10 @@
                         refused={result.itemsRefused}
                         unreadable={result.itemsUnreadable}
                         dosesUnreadable={result.dosesUnreadable}
+                        foodsNotToldApart={result.foodsNotToldApart}
                         carbsInExchanges={result.carbsInExchanges}
                         unreadableBasalPrograms={result.unreadableBasalPrograms}
+                        unansweredDays={result.unansweredDays}
                         heldByAnotherSource={result.itemsHeldByAnotherSource}
                         historyToCome={result.historyToCome}
                         class="text-xs text-muted-foreground"

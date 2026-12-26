@@ -98,6 +98,9 @@ public interface IDevicePublisher
         string source,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Whether the tenant has any patient device.</summary>
+    Task<bool> HasPatientDevicesAsync(CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Returns the timestamp of the most recent device-status record for the current tenant,
     /// used by connectors to resume catch-up from where they left off, or <c>null</c> if none is at

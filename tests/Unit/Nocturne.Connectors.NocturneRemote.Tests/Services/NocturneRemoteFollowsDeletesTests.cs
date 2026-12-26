@@ -89,6 +89,22 @@ public class NocturneRemoteFollowsDeletesTests
         mirror.Log.Should().ContainInOrder($"delete {old}", $"publish {replacement}");
     }
 
+    /// <summary>A record the comparison stores is prepared apart from those of the crawl.</summary>
+    [Fact]
+    public async Task ARecordStoredInPlaceOfADeletedOne_RefersToTheCopyOfItsDevice()
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddHours(-20));
+        mirror.OnlyHere(Now.AddHours(-10));
+        var replacement = mirror.OnlyThere(Now.AddHours(-10));
+        mirror.Both(Now.AddMinutes(-5));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        mirror.Published.OfType<Bolus>().Where(bolus => bolus.LegacyId == replacement)
+            .Should().ContainSingle().Which.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(FakeRemote.Pump));
+    }
+
     [Fact]
     public async Task ARecordAPersonDeletedHere_IsNotStoredAgain()
     {
@@ -958,6 +974,8 @@ public class NocturneRemoteFollowsDeletesTests
 
         public List<string> Log { get; } = [];
 
+        public List<IV4Record> Published { get; } = [];
+
         public List<string> Deleted => [.. Log.Where(e => e.StartsWith("delete ", StringComparison.Ordinal)).Select(e => e[7..])];
 
         public bool IsShared(string entry) => _stored.ContainsKey(entry[(entry.IndexOf(' ') + 1)..]);
@@ -1086,6 +1104,7 @@ public class NocturneRemoteFollowsDeletesTests
             foreach (var record in records)
             {
                 Log.Add($"publish {record.LegacyId}");
+                Published.Add(record);
                 if (!_deletedByPerson.ContainsKey(record.LegacyId!) && !Refused.Contains(record.LegacyId!))
                     _stored.TryAdd(record.LegacyId!, new CopiedRecord(record.LegacyId!, record.Timestamp, false));
             }
@@ -1126,7 +1145,8 @@ public class NocturneRemoteFollowsDeletesTests
             metadata.Setup(p => p.PublishNotesAsync(It.IsAny<IEnumerable<Note>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Returns((IEnumerable<Note> records, string _, WriteOrigin _, CancellationToken _) => StoreAsync(records));
             var device = new Mock<IDevicePublisher>();
-            device.SetReturnsDefault(Task.FromResult<MirroredRows?>(MirroredRows.None));
+            device.SetReturnsDefault(Task.FromResult<MirroredRows?>(new MirroredRows(
+                StoringConnectorPublisher.CopyIdOf, new HashSet<Guid> { StoringConnectorPublisher.CopyIdOf(FakeRemote.Pump) })));
             device.Setup(p => p.PublishDeviceEventsAsync(It.IsAny<IEnumerable<DeviceEvent>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Returns((IEnumerable<DeviceEvent> records, string _, WriteOrigin _, CancellationToken _) => StoreAsync(records));
 
@@ -1163,6 +1183,8 @@ public class NocturneRemoteFollowsDeletesTests
     /// <summary>A remote with one collection, which lists and finds records as the V4 API does.</summary>
     private sealed class FakeRemote(string endpoint) : HttpMessageHandler
     {
+        public static readonly Guid Pump = Guid.Parse("0199aaaa-0000-7000-8000-000000000002");
+
         public Dictionary<string, DateTime> Records { get; } = [];
 
         /// <summary>Records found by id and not listed.</summary>
@@ -1212,6 +1234,11 @@ public class NocturneRemoteFollowsDeletesTests
                 });
             }
 
+            if (uri.AbsolutePath == NocturneRemoteConstants.PatientInsulins)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = Json("[]") });
+            if (uri.AbsolutePath == NocturneRemoteConstants.PatientDevices)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = Json($$"""[{"id":"{{Pump}}"}]""") });
+
             if ((Unavailable && uri.AbsolutePath == endpoint) || FailingLists.Contains(uri.AbsolutePath))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
 
@@ -1242,6 +1269,7 @@ public class NocturneRemoteFollowsDeletesTests
             ["timestamp"] = at,
             ["startTimestamp"] = at,
             ["insulin"] = Insulin.GetValueOrDefault(id),
+            ["patientDeviceId"] = Pump,
         };
 
         private HttpStatusCode Lookup(string id)

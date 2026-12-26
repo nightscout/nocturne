@@ -6,6 +6,9 @@ import {
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
+  ConnectorRead,
+  ConnectorSourceEnd,
+  ConnectorSyncReason,
   ConnectorTimeZoneSource,
   type Connection,
 } from "@nocturne/api-client";
@@ -225,6 +228,36 @@ describe("ConnectionDetailDialog", () => {
     expect(page.getByRole("button", { name: "Sync now" }).elements()).toHaveLength(0);
   });
 
+  it("names the read that failed after the error", async () => {
+    await renderDialog(
+      {
+        ...dexcom,
+        status: ConnectionStatus.Error,
+        errorReason: ConnectorSyncReason.SourceUnavailable,
+        errorRead: { read: ConnectorRead.Treatments, status: 503 },
+      },
+      SETTINGS
+    );
+
+    await expect.element(page.getByText("(Treatments, 503)")).toBeVisible();
+  });
+
+  it("says that the source ended beside why the sync failed", async () => {
+    await renderDialog(
+      {
+        ...dexcom,
+        status: ConnectionStatus.Error,
+        errorReason: ConnectorSyncReason.SourceUnreachable,
+        sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+      },
+      SETTINGS
+    );
+
+    await expect
+      .element(page.getByText(/The service did not answer.*mylife Cloud ends/))
+      .toBeVisible();
+  });
+
   it("says a stopped connector syncs but brings no readings", async () => {
     await renderDialog({ ...dexcom, status: ConnectionStatus.Stopped }, SETTINGS);
 
@@ -280,6 +313,28 @@ describe("ConnectionDetailDialog", () => {
 
     await expect.element(page.getByText("Dexcom").first()).toBeVisible();
     expect(page.getByText("Time zone").elements()).toHaveLength(0);
+  });
+
+  it("names the last upload from the pump beside a good sync", async () => {
+    await renderDialog(
+      {
+        ...dexcom,
+        lastSyncAt: new Date().toISOString(),
+        lastPumpUploadAt: new Date(Date.now() - 6 * 3_600_000).toISOString(),
+      },
+      SETTINGS
+    );
+
+    await expect
+      .element(page.getByText(/^\s*Last upload from the pump\s+6h ago\s*$/))
+      .toBeVisible();
+  });
+
+  it("shows no pump upload for a connector that records none", async () => {
+    await renderDialog(dexcom, SETTINGS);
+
+    await expect.element(page.getByText("Dexcom").first()).toBeVisible();
+    expect(page.getByText("Last upload from the pump").elements()).toHaveLength(0);
   });
 
   it("tells a caretaker why the data delete is not theirs", async () => {

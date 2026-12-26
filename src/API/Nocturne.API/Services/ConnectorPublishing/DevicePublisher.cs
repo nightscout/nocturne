@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -33,6 +34,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     private readonly IDeviceEventRepository _deviceEventRepository;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
     private readonly IPatientDeviceHistory _patientDeviceHistory;
+    private readonly IPrimaryCgm _primaryCgm;
     private readonly IApsSnapshotRepository _apsSnapshotRepository;
     private readonly IPatientDeviceRepository _patientDeviceRepository;
     private readonly IPumpSnapshotRepository _pumpSnapshotRepository;
@@ -46,6 +48,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         IDeviceEventRepository deviceEventRepository,
         IPatientDeviceStamper patientDeviceStamper,
         IPatientDeviceHistory patientDeviceHistory,
+        IPrimaryCgm primaryCgm,
         IAuditContext auditContext,
         IApsSnapshotRepository apsSnapshotRepository,
         IPatientDeviceRepository patientDeviceRepository,
@@ -64,6 +67,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         _deviceEventRepository = deviceEventRepository ?? throw new ArgumentNullException(nameof(deviceEventRepository));
         _patientDeviceStamper = patientDeviceStamper ?? throw new ArgumentNullException(nameof(patientDeviceStamper));
         _patientDeviceHistory = patientDeviceHistory ?? throw new ArgumentNullException(nameof(patientDeviceHistory));
+        _primaryCgm = primaryCgm ?? throw new ArgumentNullException(nameof(primaryCgm));
         _apsSnapshotRepository = apsSnapshotRepository ?? throw new ArgumentNullException(nameof(apsSnapshotRepository));
         _patientDeviceRepository = patientDeviceRepository ?? throw new ArgumentNullException(nameof(patientDeviceRepository));
         _pumpSnapshotRepository = pumpSnapshotRepository ?? throw new ArgumentNullException(nameof(pumpSnapshotRepository));
@@ -170,6 +174,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                     await _patientDeviceRepository.UpdateAsync(copy.Id, copy, WriteOrigin.Backfill, cancellationToken);
                 }
 
+                // After the updates above, which write the rank a copy was sent with.
+                await _primaryCgm.KeepFirstAsync(WriteOrigin.Backfill, cancellationToken);
+
                 // Once all are stored: a record that two of them could have sent is given to neither.
                 foreach (var (sourceId, previous, copy) in mirrored.Written)
                     await _patientDeviceHistory.ExplainAsync(
@@ -183,6 +190,10 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             return null;
         }
     }
+
+    /// <inheritdoc />
+    public async Task<bool> HasPatientDevicesAsync(CancellationToken cancellationToken = default) =>
+        (await _patientDeviceRepository.GetAllAsync(cancellationToken)).Any();
 
     /// <summary>The end of a device no longer used, or now, so a device that ended long ago is not one seen today.</summary>
     private DateTimeOffset LastUsed(PatientDevice device)

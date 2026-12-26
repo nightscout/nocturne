@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Services.Caching;
-using Nocturne.API.Services.Wrapped;
 using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Configuration;
@@ -205,5 +204,5 @@ public class UISettingsControllerSectionTests
     [Fact]
     public void ASavedChoiceOfTheHealthSourcesClearsTheYearInReview() =>
         typeof(UISettingsController).GetCustomAttribute<ClearsTenantCacheAttribute>()!.Families
-            .Should().Contain(WrappedLimits.CacheFamily);
+            .Should().Contain(TenantCacheFamily.Wrapped);
 }

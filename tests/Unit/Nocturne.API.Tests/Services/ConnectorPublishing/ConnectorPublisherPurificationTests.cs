@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Audit;
 using Nocturne.Core.Contracts.Treatments;
 using FluentAssertions;
@@ -71,7 +72,7 @@ public class ConnectorPublisherPurificationTests
             .Callback((IEnumerable<DeviceEvent> batch, WriteOrigin _, CancellationToken _) => written.AddRange(batch))
             .ReturnsAsync((IEnumerable<DeviceEvent> batch, WriteOrigin _, CancellationToken _) => new BulkWrite<DeviceEvent>([.. batch], 0));
         var publisher = new DevicePublisher(
-            Mock.Of<IDeviceStatusService>(), events.Object, Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(),
+            Mock.Of<IDeviceStatusService>(), events.Object, Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(),
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(),
             Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System, new PublishSkipTally(),
             new SettableTenantAccessor(), PurifyingMetadataPublisher.Processing, NullLogger<DevicePublisher>.Instance);
@@ -168,7 +169,7 @@ public class ConnectorPublisherPurificationTests
             .Callback((PatientDevice device, WriteOrigin _, CancellationToken _) => written.Add(device))
             .ReturnsAsync((PatientDevice device, WriteOrigin _, CancellationToken _) => device);
         var publisher = new DevicePublisher(
-            Mock.Of<IDeviceStatusService>(), Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(),
+            Mock.Of<IDeviceStatusService>(), Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(),
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(), devices.Object,
             Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System, new PublishSkipTally(),
             new SettableTenantAccessor(), PurifyingMetadataPublisher.Processing, NullLogger<DevicePublisher>.Instance);

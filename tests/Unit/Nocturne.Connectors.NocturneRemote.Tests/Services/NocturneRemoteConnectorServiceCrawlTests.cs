@@ -107,7 +107,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         await new ServiceFixture(handler, config).Service.SyncDataAsync(config, CancellationToken.None);
 
         int FirstRead(string endpoint) => handler.Requests.ToList().FindIndex(1, url => url.Contains(endpoint));
-        FirstRead(NocturneRemoteConstants.SensorGlucose).Should().Be(3, "only the sign-in check and the insulins and devices the records refer to come before it");
+        FirstRead(NocturneRemoteConstants.SensorGlucose).Should().Be(1, "only the sign-in check comes before it");
         FirstRead(NocturneRemoteConstants.Activity).Should().BeGreaterThan(0)
             .And.BeLessThan(FirstRead(NocturneRemoteConstants.HeartRate))
             .And.BeLessThan(FirstRead(NocturneRemoteConstants.StateSpans));

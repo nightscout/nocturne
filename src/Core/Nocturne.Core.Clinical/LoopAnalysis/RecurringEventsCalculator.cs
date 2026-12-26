@@ -318,7 +318,7 @@ internal readonly record struct ExerciseSessions(int Checked, int NotChecked);
 
 /// <summary>A low or a high, as <see cref="GlucoseEpisodes"/> finds it.</summary>
 /// <param name="Extreme">The lowest reading of a low, or the highest of a high.</param>
-internal readonly record struct GlucoseExcursion(long Start, long End, double Extreme)
+internal readonly record struct GlucoseExcursion(long Start, long End, GlucoseSample Extreme)
 {
     public double Minutes => (End - Start) / (double)LocalSlotBinning.MinuteMs;
 }
@@ -358,13 +358,13 @@ internal sealed class RecurringEventsContext
                 .Where(g => GlucoseStatistics.IsPlausibleReading(g.Mgdl) && !exclusions.Contains(g.Mills))
                 .OrderBy(g => g.Mills),
         ];
-        _sensor = [.. Readings.Select(r => new SensorGlucose { Timestamp = r.Mills.ToUtcDateTime(), Mgdl = r.Mgdl })];
+        _sensor = [.. Readings.Select(r => new SensorGlucose { Timestamp = r.Mills.ToUtcDateTime(), Mgdl = r.Mgdl, OutsideSensorRange = r.OutsideSensorRange })];
 
         var lows = new List<GlucoseExcursion>();
         var highs = new List<GlucoseExcursion>();
         foreach (var episode in GlucoseEpisodes.Find(_sensor, new GlycemicThresholds()))
         {
-            var excursion = new GlucoseExcursion(episode.StartAt.ToMills(), episode.EndAt.ToMills(), episode.Extreme.Mgdl);
+            var excursion = new GlucoseExcursion(episode.StartAt.ToMills(), episode.EndAt.ToMills(), GlucoseSample.Of(episode.Extreme));
             (episode.BelowRange ? lows : highs).Add(excursion);
         }
         Lows = lows;
@@ -447,12 +447,13 @@ internal sealed class RecurringEventsContext
         return i >= 0 && Readings[i].Mills >= from ? Readings[i] : null;
     }
 
-    /// <summary>The highest reading in <c>[from, to]</c>, the first of equals.</summary>
+    /// <summary>The highest reading in <c>[from, to]</c>, the first of equals, a stand-in before a measured one.</summary>
     public GlucoseSample? Peak(long from, long to)
     {
         GlucoseSample? peak = null;
         foreach (var reading in ReadingsBetween(from, to))
-            if (peak is null || reading.Mgdl > peak.Value.Mgdl)
+            if (peak is not { } highest || reading.Mgdl > highest.Mgdl
+                || (reading.Mgdl == highest.Mgdl && reading.OutsideSensorRange.WinsTieOver(highest.OutsideSensorRange)))
                 peak = reading;
         return peak;
     }

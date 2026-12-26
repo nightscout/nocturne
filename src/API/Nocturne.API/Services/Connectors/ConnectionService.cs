@@ -106,6 +106,8 @@ public class ConnectionService(
             var connection = FromConnector(status, owned, androidApsDevices);
             connection.TimeZone = ConnectorTimeZone.FromStored(
                 await ReadVendorStateAsync(status, ConnectorTimeZone.VendorStateKey, ct));
+            connection.LastPumpUploadAt = ConnectorLastUpload.FromStored(
+                await ReadVendorStateAsync(status, ConnectorLastUpload.VendorStateKey, ct))?.UploadedAt;
             connection.TypesNotPermitted = ConnectorTypesNotPermitted.FromStored(
                 await ReadVendorStateAsync(status, ConnectorTypesNotPermitted.VendorStateKey, ct));
             connections.Add(connection);
@@ -334,7 +336,8 @@ public class ConnectionService(
             Status = status.Status,
         };
         if (connection.Status == ConnectionStatus.Error)
-            connection.ErrorReason = status.StateReason;
+            (connection.ErrorReason, connection.ErrorRead, connection.SourceEnd) =
+                (status.StateReason, status.StateRead, status.SourceEnd);
 
         ApplyRecords(connection, buckets, androidApsDevices);
         foreach (var stream in connection.Streams)
