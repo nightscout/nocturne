@@ -33,8 +33,8 @@ public interface ICopiedRecords
 
     /// <summary>
     ///     Gives each live record of <paramref name="source"/> that a record names by legacy id the time and the values
-    ///     of that record, where they differ. What a person edited stays: the field where the table marks edited fields,
-    ///     else the whole record.
+    ///     of that record, where they differ. What a person edited stays: the field where the marks name every
+    ///     edit, else the whole record (<see cref="IPartlyMarkedEdits"/>).
     /// </summary>
     /// <returns>Whether the store took the corrections.</returns>
     Task<bool> CorrectAsync<T>(

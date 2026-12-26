@@ -134,7 +134,7 @@ internal static class GlucoseNumberFacts
             if (grid.Count < nth)
                 continue;
             var reading = nth - 1;
-            return new MilestoneFact(nth, grid.LocalTimeOfReading(reading), ScaledRounding.Round(grid.Mgdl[reading], 1));
+            return new MilestoneFact(nth, grid.LocalTimeOfReading(reading), ScaledRounding.Round(grid.Mgdl[reading], 1), grid.Side[reading]);
         }
         return null;
     }

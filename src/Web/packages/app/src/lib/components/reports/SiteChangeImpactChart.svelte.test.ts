@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { afterEach, describe, it, expect } from "vitest";
-import type { SiteChangeImpactAnalysis } from "#lib/api/index.js";
+import { SensorRangeSide, type SiteChangeImpactAnalysis } from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import Harness from "./SiteChangeImpactNarrowHarness.test.svelte";
 
@@ -94,5 +94,48 @@ describe("SiteChangeImpactChart summary", () => {
     await expect
       .element(page.getByTestId("chart-summary"))
       .toMatchTextContent(/glucose around a site change/);
+  });
+});
+
+describe("SiteChangeImpactChart with readings past the range of the sensor", () => {
+  const { Above } = SensorRangeSide;
+  const past = (): SiteChangeImpactAnalysis => {
+    const site = analysis(12, 24);
+    return {
+      ...site,
+      dataPoints: site.dataPoints!.map((point) => ({
+        ...point,
+        percentile90: 401,
+        outsideSensorRange: { p90: Above },
+      })),
+      summary: {
+        avgGlucoseBeforeChange: 150,
+        avgGlucoseAfterChange: 190,
+        timeInRangeBeforeChange: 60,
+        timeInRangeAfterChange: 50,
+        afterOutsideSensorRange: { belowPercent: 0, abovePercent: 12 },
+      },
+    };
+  };
+
+  it("marks only the average that rests on them, and says how many there are", async () => {
+    await render(Harness, { props: { analysis: past(), width: 480 } });
+
+    await expect.element(page.getByText("≈190")).toBeVisible();
+    await expect.element(page.getByText("150", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("After the site change")).toBeVisible();
+    expect(page.getByText("Before the site change").query()).toBeNull();
+    expect(page.getByTestId("sensor-range-note").elements()).toHaveLength(1);
+  });
+
+  it("says HIGH in the tooltip for a percentile that is a stand-in, and the number for the others", async () => {
+    const { container } = await render(Harness, { props: { analysis: past(), width: 480 } });
+
+    await expect.poll(() => container.querySelector(".lc-tooltip-context")).not.toBeNull();
+    await userEvent.hover(container.querySelector(".lc-tooltip-context")!);
+    await expect.element(page.getByText("HIGH", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("90th percentile", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("135", { exact: true })).toBeVisible();
+    expect(page.getByText("401", { exact: true }).query()).toBeNull();
   });
 });

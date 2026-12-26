@@ -19,6 +19,7 @@ using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.Services;
 using Nocturne.Infrastructure.Cache.Abstractions;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -43,6 +44,7 @@ public class DataOverviewServiceTests : IDisposable
     private readonly CategoryReadContext _readContext = new();
     private readonly Mock<INocturneDbContextFactory> _factory = new();
     private readonly ListLogger<DataOverviewService> _logger = new();
+    private readonly ListLogger<DataOverviewReader> _readerLogger = new();
     private SqliteTestDatabase? _sqlite;
     private readonly string _dbName = $"data_overview_{Guid.NewGuid()}";
     private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
@@ -98,7 +100,7 @@ public class DataOverviewServiceTests : IDisposable
 
         mockStatisticsService.WithRealTimeInRange();
         _service = new DataOverviewService(
-            _factory.Object,
+            DataOverviewReaders.Over(_factory.Object, _readerLogger),
             new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
             mockStatisticsService.Object,
             Mock.Of<IPatientRecordRepository>(),
@@ -494,7 +496,7 @@ public class DataOverviewServiceTests : IDisposable
         var reader = InsulinDeliveryReaders.Over(tempBasals: temps.Object, stateSpans: spans.Object,
             basalSegments: segments.Object, basalInjections: injections.Object, time: time);
         return new DataOverviewService(
-            _factory.Object,
+            DataOverviewReaders.Over(_factory.Object, _readerLogger),
             new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
             new Mock<IStatisticsService>().WithRealTimeInRange().Object,
             Mock.Of<IPatientRecordRepository>(),
@@ -603,7 +605,7 @@ public class DataOverviewServiceTests : IDisposable
         var statistics = new Mock<IStatisticsService>();
         statistics.Setup(s => s.HourlyBandThresholds(It.IsAny<DiabetesPopulation>())).Returns(ServedThresholds);
         var service = new DataOverviewService(
-            _factory.Object,
+            DataOverviewReaders.Over(_factory.Object, _readerLogger),
             new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
             statistics.Object,
             Mock.Of<IPatientRecordRepository>(),
@@ -630,7 +632,7 @@ public class DataOverviewServiceTests : IDisposable
         var patientRecords = new Mock<IPatientRecordRepository>();
         patientRecords.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
         var service = new DataOverviewService(
-            _factory.Object,
+            DataOverviewReaders.Over(_factory.Object, _readerLogger),
             new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
             statistics.Object,
             patientRecords.Object,
@@ -677,7 +679,7 @@ public class DataOverviewServiceTests : IDisposable
     public async Task GetAvailableYearsAsync_ServesTheCachedExtent_WithoutRereadingTheTables()
     {
         var service = new DataOverviewService(
-            _factory.Object,
+            DataOverviewReaders.Over(_factory.Object, _readerLogger),
             new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
             Mock.Of<IStatisticsService>(),
             Mock.Of<IPatientRecordRepository>(),
@@ -2149,7 +2151,7 @@ public class DataOverviewServiceTests : IDisposable
         patientRecords = new Mock<IPatientRecordRepository>();
         patientRecords.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
         return new DataOverviewService(
-            _factory.Object,
+            DataOverviewReaders.Over(_factory.Object, _readerLogger),
             new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
             new StatisticsService(TimeProvider.System),
             patientRecords.Object,
@@ -2443,6 +2445,22 @@ public class DataOverviewServiceTests : IDisposable
             .Which.Should().Match<GriTimelinePeriod>(p => p.AverageGlucoseMgdl == 154.0 && p.ReadingCount == 72);
     }
 
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetAvailableYearsAsync_OneTableFails_KeepsTheYearsAndSourcesOfTheRest()
+    {
+        await using var seed = UseSqlite(new FailedReads(nameof(MeterGlucoseEntity)));
+        await SeedGlucoseAsync(seed, sensorMgdl: 154.0, meterMgdl: 400.0);
+        seed.Notes.Add(new NoteEntity { Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc), DataSource = "app" });
+        await seed.SaveChangesAsync();
+
+        var result = await _service.GetAvailableYearsAsync();
+
+        result.Years.Should().StartWith([2024, 2025]);
+        result.AvailableDataSources.Should().Equal("app", "dexcom");
+        _readerLogger.Warnings.Should().HaveCount(2);
+    }
+
     [Theory]
     [Trait("Category", "Unit")]
     [InlineData("years")]
@@ -2464,6 +2482,7 @@ public class DataOverviewServiceTests : IDisposable
         await call.Should().ThrowAsync<OperationCanceledException>();
         reads.Count.Should().Be(1);
         _logger.Warnings.Should().BeEmpty();
+        _readerLogger.Warnings.Should().BeEmpty();
     }
 
     /// <summary>Seeds <paramref name="readings"/> hourly readings per non-null source.</summary>

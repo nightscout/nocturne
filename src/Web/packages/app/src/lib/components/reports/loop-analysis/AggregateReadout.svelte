@@ -2,6 +2,7 @@
 <script lang="ts">
   import type { LoopAnalysisAggregate } from "#lib/api/index.js";
   import { plural } from "#lib/utils/plural.js";
+  import { meanText, percentileText } from "./aggregate-text.js";
 
   interface Props {
     label?: string | null;
@@ -31,8 +32,12 @@
     { key: "p50", label: "Median" },
     { key: "p25", label: "P25" },
     { key: "p10", label: "P10" },
-    { key: "mean", label: "Mean" },
   ] as const);
+  const estimates = $derived(
+    [value, showComparison ? comparison : null].some(
+      (v) => v?.meanIsEstimate || v?.percentilesAreEstimates
+    )
+  );
 
   const show = (v: number | null | undefined) => (v == null ? "–" : format(v));
 </script>
@@ -79,12 +84,23 @@
         {#each rows as row (row.key)}
           <tr>
             <th class="pr-3 text-left font-normal text-muted-foreground">{row.label}</th>
-            <td class="text-right">{show(value?.[row.key])}</td>
+            <td class="text-right">{value ? percentileText(value, row.key, format) : "–"}</td>
             {#if showComparison}
-              <td class="pl-3 text-right text-muted-foreground">{show(comparison?.[row.key])}</td>
+              <td class="pl-3 text-right text-muted-foreground">
+                {comparison ? percentileText(comparison, row.key, format) : "–"}
+              </td>
             {/if}
           </tr>
         {/each}
+        <tr>
+          <th class="pr-3 text-left font-normal text-muted-foreground">Mean</th>
+          <td class="text-right">{value ? meanText(value, format) : "–"}</td>
+          {#if showComparison}
+            <td class="pl-3 text-right text-muted-foreground">
+              {comparison ? meanText(comparison, format) : "–"}
+            </td>
+          {/if}
+        </tr>
         <tr>
           <th class="pr-3 text-left font-normal text-muted-foreground">n</th>
           <td class="text-right">{@render count(value?.n)}</td>
@@ -94,6 +110,11 @@
         </tr>
       </tbody>
     </table>
+    {#if estimates}
+      <p class="text-muted-foreground">
+        ≈ shows an estimate. The sensor showed LOW or HIGH for some readings.
+      </p>
+    {/if}
     {#if value?.sparse}
       <p class="text-muted-foreground">
         {#if counts === "events"}
