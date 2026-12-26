@@ -285,6 +285,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         }
         var info = await LinkedRecordTypes.LoadRecordInfoAsync(db, recordType, referencedIds, ct);
 
+        // A record not stored yet (CopiesOfUnstoredAsync) is judged as it will be once it is.
+        foreach (var record in records)
+            info.TryAdd(record.RecordId, new RecordInfo(record.Criteria, IsDeleted: false));
+
         bool Matches(Guid recordId, MatchCriteria criteria) =>
             info.TryGetValue(recordId, out var candidate)
             && !candidate.IsDeleted
@@ -295,7 +299,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 ? SourcesHeldAgainst(members, new LinkedRecordTypes.GroupMember(record.RecordId, record.DataSource), info)
                 : null;
 
-        // Without its members read, a group counts as one that is served.
+        // A member whose record no longer exists is not in info, and counts as one that is served.
         bool HoldsServedRecord(Guid canonical) =>
             !groupMembers.TryGetValue(canonical, out var members)
             || members.Any(m => !info.TryGetValue(m.RecordId, out var member) || !(member.IsDeleted || member.NeverServed));

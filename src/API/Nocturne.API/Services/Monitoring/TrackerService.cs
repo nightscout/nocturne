@@ -54,7 +54,7 @@ public interface ITrackerService
 
     /// <summary>
     /// Deletes the definition and its managed rules in one transaction, then broadcasts it. If the delete
-    /// fails, the tracker and its rules stay.
+    /// fails, the tracker and its rules stay, and an open alert of a rule is closed and can open again.
     /// </summary>
     /// <returns>False when there is no such definition.</returns>
     Task<bool> DeleteDefinitionAsync(Guid id, CancellationToken ct);
@@ -294,8 +294,8 @@ public sealed class TrackerService(
         if (rules is null)
             return false;
 
-        await ruleSync.FinishDeleteAsync(rules, CancellationToken.None);
         await broadcast.BroadcastTrackerDefinitionUpdateAsync(id);
+        await ruleSync.FinishDeleteAsync(rules, CancellationToken.None);
 
         logger.LogInformation("Deleted tracker definition {Id}", id);
         return true;

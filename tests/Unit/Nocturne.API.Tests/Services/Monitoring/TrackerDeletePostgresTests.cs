@@ -91,6 +91,16 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
     {
         await SeedTenantAsync(_tenant);
         _references.Setup(r => r.FindReferencingRulesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _excursions.Setup(e => e.ForceCloseAsync(It.IsAny<Guid>(), It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid rule, ExcursionCloseReason _, CancellationToken _) => RequireUnlocked(rule));
+    }
+
+    /// <summary>The close of an alert writes on a connection of its own, which a row the delete holds would block for good.</summary>
+    private void RequireUnlocked(Guid rule)
+    {
+        using var db = TestContexts.Context(database.AppConnectionString, _tenant);
+        db.Database.SqlQueryRaw<Guid>("SELECT id AS \"Value\" FROM alert_rules WHERE id = {0} FOR KEY SHARE NOWAIT", rule)
+            .ToList().Should().ContainSingle();
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -206,6 +216,14 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
             .Select(r => (r.Id, r.IsEnabled))];
     }
 
+    private async Task<(bool Enabled, string? ManagedBy)?> StoredAsync(Guid rule)
+    {
+        await using var db = Context(_tenant);
+        return await db.AlertRules.AsNoTracking().SingleOrDefaultAsync(r => r.Id == rule) is { } stored
+            ? (stored.IsEnabled, stored.ManagedBy)
+            : null;
+    }
+
     private async Task<bool> ExistsAsync(Guid definition)
     {
         await using var db = Context(_tenant);
@@ -291,7 +309,8 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
 
         await delete();
 
-        (await RulesAsync(definition)).Should().Equal((named, false));
+        (await RulesAsync(definition)).Should().BeEmpty();
+        (await StoredAsync(named)).Should().Be((false, (string?)null), "a person can then delete it");
         storedAtClose.Should().Equal([false], "the close follows the commit");
     }
 
@@ -402,18 +421,19 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
     }
 
     [Fact]
-    public async Task The_daily_job_deletes_a_rule_kept_for_another_rule_once_none_names_it()
+    public async Task The_daily_job_leaves_a_rule_kept_for_another_rule_that_a_person_turned_on_again()
     {
         var definition = await SeedTrackerAsync();
         var named = (await RulesAsync(definition))[0].Id;
         _references.Setup(r => r.FindReferencingRulesAsync(named, It.IsAny<CancellationToken>())).ReturnsAsync([Guid.NewGuid()]);
-        await Service().DeleteDefinitionAsync(definition, default);
-
+        await DeleteDefinitionAloneAsync(definition);
         await RunJobAsync();
-        (await RulesAsync(definition)).Should().Equal((named, false));
-
+        (await StoredAsync(named)).Should().Be((false, (string?)null));
+        await new AlertRuleRepository(Contexts(), TimeProvider.System).SetEnabledAsync(named, true, default);
         _references.Setup(r => r.FindReferencingRulesAsync(named, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
         await RunJobAsync();
-        (await RulesAsync(definition)).Should().BeEmpty();
+
+        (await StoredAsync(named)).Should().Be((true, (string?)null));
     }
 }

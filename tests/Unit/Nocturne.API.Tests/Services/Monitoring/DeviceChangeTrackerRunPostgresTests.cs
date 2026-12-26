@@ -931,6 +931,21 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
     }
 
     [Theory]
+    [InlineData(150, -60)]
+    [InlineData(20, -10)]
+    public async Task A_manual_start_replaces_one_deleted_beside_the_inferred_copy_of_its_change(int deletedAfter, int startedAfter)
+    {
+        await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        var mistaken = await Events().CreateAsync(Entry(deletedAfter, DataSources.Tracker), WriteOrigin.Live);
+        await Events().DeleteAsync(mistaken.Id, WriteOrigin.Live);
+        var at = ChangedAt.AddMinutes(startedAfter);
+
+        (await StartManuallyAsync(at)).Started.Should().NotBeNull();
+
+        await OneRunSinceAsync(at, startedBy: null);
+    }
+
+    [Theory]
     [InlineData(-20, 1)]
     [InlineData(-300, 1)]
     [InlineData(14400, 0)]

@@ -14,8 +14,8 @@ namespace Nocturne.API.Services.Monitoring;
 /// </summary>
 /// <remarks>
 /// The trackers controller syncs on every definition write, so a daily pass only finds what a lost
-/// rule or an interrupted delete left. A definition that fails is logged and the rest are still handled; the run then fails
-/// with the first error, so the ledger retries it.
+/// threshold rule or an interrupted delete left. A definition that fails is logged and the rest are
+/// still handled; the run then fails with the first error, so the ledger retries it.
 /// </remarks>
 /// <seealso cref="TrackerAlertRuleSyncService"/>
 [WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Writes only the alert rules of trackers. The guard reads the device events the tracker repository looks up as written, hence the declaration.")]
