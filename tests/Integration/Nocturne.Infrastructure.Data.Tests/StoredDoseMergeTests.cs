@@ -2,6 +2,7 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -47,6 +48,98 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
 
         (await RunAsync(tenant)).Should().Be(1);
         (await db.Boluses.AsNoTracking().CountAsync(b => !b.IsDuplicate)).Should().Be(5, "a second run changes nothing");
+    }
+
+    private const string Tidepool = DataSources.TidepoolConnector;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheCopiesTidepoolHoldsOfOneDoseBecomeOne(bool linked)
+    {
+        var tenant = await SeedTenantAsync();
+        BolusEntity[] copies =
+            [Bolus(tenant, Tidepool, 0, 1.00), Bolus(tenant, Tidepool, 0, 1.00), Bolus(tenant, Tidepool, 0, 1.00)];
+        copies[1].Automatic = true;
+        await SeedAsync(tenant, linked,
+        [
+            .. copies,
+            Bolus(tenant, DataSources.NightscoutConnector, 5, 1.00),
+            Bolus(tenant, Tidepool, 1, 1.00),
+            Bolus(tenant, Tidepool, 0, 1.05),
+            Bolus(tenant, "a", 7200, 3.00), Bolus(tenant, "a", 7200, 3.00),
+        ]);
+
+        await RunAsync(tenant);
+
+        await using var db = Context(tenant);
+        var counted = await db.Boluses.AsNoTracking().Where(b => !b.IsDuplicate).ToListAsync();
+        counted.Select(b => (Seconds: (b.Timestamp - Day).TotalSeconds, b.Insulin)).Should()
+            .BeEquivalentTo([(0.0, 1.00), (1.0, 1.00), (0.0, 1.05), (7200.0, 3.00), (7200.0, 3.00)]);
+        var dose = counted.Single(b => copies.Any(c => c.Id == b.Id)).Id;
+
+        await RunAsync(tenant);
+
+        var again = await db.Boluses.AsNoTracking().Where(b => !b.IsDuplicate).Select(b => b.Id).ToListAsync();
+        again.Should().BeEquivalentTo(counted.Select(b => b.Id), "a second run changes nothing").And.Contain(dose);
+    }
+
+    /// <summary>A person's own records: the job neither hides one nor hides another record behind one.</summary>
+    [Fact]
+    public async Task ACopyAPersonEditedDeletedOrRestoredIsLeftAlone()
+    {
+        var tenant = await SeedTenantAsync();
+        BolusEntity Of(int seconds, Action<BolusEntity>? change = null)
+        {
+            var bolus = Bolus(tenant, Tidepool, seconds, 1.00);
+            change?.Invoke(bolus);
+            return bolus;
+        }
+
+        var restored = Of(10_800);
+        await SeedAsync(tenant, linked: false,
+            Of(0, b => b.EditedFields = [nameof(BolusEntity.BolusType)]), Of(0),
+            Of(3600, b => b.EditedFields = [nameof(BolusEntity.Timestamp)]), Of(3600),
+            Of(7200, b => b.DeletedAt = DateTime.UtcNow), Of(7200),
+            restored, Of(10_800),
+            Of(14_400), Of(14_400));
+        await using (var db = Context(tenant))
+        {
+            db.MutationAuditLog.Add(new MutationAuditLogEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, EntityType = "Bolus", EntityId = restored.Id, Action = "restore",
+                CreatedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await RunAsync(tenant);
+        await RunAsync(tenant);
+
+        await using var check = Context(tenant);
+        (await check.Boluses.AsNoTracking().Where(b => !b.IsDuplicate).OrderBy(b => b.Timestamp).Select(b => b.Timestamp).ToListAsync())
+            .Select(at => (int)(at - Day).TotalSeconds).Should().Equal(0, 0, 3600, 3600, 7200, 10_800, 10_800, 14_400);
+        (await check.LinkedRecords.AsNoTracking().CountAsync()).Should().Be(2, "only the last pair was joined");
+    }
+
+    [Fact]
+    public async Task ACopyHiddenBehindAnotherSourcesDriftedRecordTakesTheOthersIn()
+    {
+        var tenant = await SeedTenantAsync();
+        var (lead, hidden, apart) = (Bolus(tenant, "mylife-connector", 0, 1.00), Bolus(tenant, Tidepool, 300, 1.00), Bolus(tenant, Tidepool, 300, 1.00));
+        await SeedAsync(tenant, linked: true, lead, hidden, apart);
+        await using (var db = Context(tenant))
+        {
+            var group = (await db.LinkedRecords.AsNoTracking().SingleAsync(l => l.RecordId == lead.Id)).CanonicalId;
+            await db.LinkedRecords.Where(l => l.RecordId == hidden.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.CanonicalId, group).SetProperty(l => l.IsPrimary, false));
+            await db.Boluses.Where(b => b.Id == hidden.Id).ExecuteUpdateAsync(s => s.SetProperty(b => b.IsDuplicate, true));
+        }
+
+        await RunAsync(tenant);
+
+        await using var check = Context(tenant);
+        (await check.Boluses.AsNoTracking().Where(b => !b.IsDuplicate).Select(b => b.Id).ToListAsync()).Should().Equal(lead.Id);
     }
 
     /// <summary>One slice per page, so each resumes from the cursor of the one before, across both types.</summary>

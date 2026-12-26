@@ -266,10 +266,35 @@ public class CrossSourceIngestDedupTests : IDisposable
     }
 
     [Fact]
-    public async Task TwoTidepoolBolusesOfOneSizeAtOneSecond_StayTwoDoses()
+    public async Task ATidepoolBolusSeveralAppsUploaded_IsOneDose()
     {
         await _boluses.BulkCreateAsync(
             [Bolus(1.2, EventTime, Connector, "tidepool_b1"), Bolus(1.2, EventTime, Connector, "tidepool_b2")],
+            WriteOrigin.Live);
+        await _boluses.BulkCreateAsync([Bolus(1.2, EventTime, Connector, "tidepool_b3")], WriteOrigin.Live);
+
+        (await VisibleBolusesAsync()).Should().ContainSingle().Which.LegacyId.Should().Be("tidepool_b1");
+    }
+
+    [Theory]
+    [InlineData(1, 1.2)]
+    [InlineData(1000, 1.2)]
+    [InlineData(0, 1.25)]
+    [InlineData(0, 1.201)]
+    public async Task TwoTidepoolBolusesAtAnotherTimeOrOfAnotherSize_StayTwoDoses(int millis, double insulin)
+    {
+        await _boluses.BulkCreateAsync(
+            [Bolus(1.2, EventTime, Connector, "tidepool_b1"), Bolus(insulin, EventTime.AddMilliseconds(millis), Connector, "tidepool_b2")],
+            WriteOrigin.Live);
+
+        (await VisibleBolusesAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task TwoBolusesOfOneSizeAtOneTime_FromAnotherConnector_StayTwoDoses()
+    {
+        await _boluses.BulkCreateAsync(
+            [Bolus(1.2, EventTime, "glooko-connector", "g1"), Bolus(1.2, EventTime, "glooko-connector", "g2")],
             WriteOrigin.Live);
 
         (await VisibleBolusesAsync()).Should().HaveCount(2);
