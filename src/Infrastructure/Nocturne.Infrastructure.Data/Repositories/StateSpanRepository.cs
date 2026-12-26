@@ -532,7 +532,7 @@ public class StateSpanRepository : IStateSpanRepository
             if (entity is null)
                 continue;
 
-            // A fold works for Nocturne, whoever's request it runs in.
+            // A fold works for Nocturne, not for the person whose request it can run in.
             var (sent, endBy) = PersonEdits.Onto(entity, stateSpan, writer: null, SpanEndBy.Fold);
             mapped.Add((entity, sent, endBy));
             entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, sent));
@@ -609,7 +609,7 @@ public class StateSpanRepository : IStateSpanRepository
                 row => row.Id,
                 row => PersonEdits.Onto(
                     row, moved.Contains(row.Id) ? TimesAndStateOf(row, sent[row.LegacyId!]) : sent[row.LegacyId!],
-                    _auditContext, SpanEndBy.Upload));
+                    writer: null, SpanEndBy.Upload));
             var vacated = new List<StateSpan>();
             foreach (var row in rows)
             {
@@ -884,7 +884,7 @@ public class StateSpanRepository : IStateSpanRepository
         IReadOnlySet<StateSpanCategory>? writable = null)
     {
         var guarded = (keyed || UpstreamFingerprintScope.IsConnectorPublish) && !NightscoutPull.IsUnderWay;
-        // A fold's rebuild keeps the metadata, and works for Nocturne, whoever's request it runs in.
+        // Only a rebuild of the folds keeps the metadata, and it works for Nocturne.
         var writer = keepsMetadata ? null : _auditContext;
         AtRecordTime(stateSpans);
         var originalIds = stateSpans

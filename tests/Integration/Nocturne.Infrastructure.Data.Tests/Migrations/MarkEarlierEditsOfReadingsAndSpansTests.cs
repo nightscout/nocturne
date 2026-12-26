@@ -37,7 +37,11 @@ public class MarkEarlierEditsOfReadingsAndSpansTests(MarkEarlierEditsOfReadingsA
 
     private static SensorGlucoseEntity Reading(string source = DataSources.GlookoConnector) => SensorGlucoseMapper.ToEntity(new SensorGlucose
     {
-        Timestamp = Noon, DataSource = source, LegacyId = $"{Guid.NewGuid():N}", Mgdl = 100, Direction = GlucoseDirection.Flat,
+        Timestamp = Noon,
+        DataSource = source,
+        LegacyId = $"{Guid.NewGuid():N}",
+        Mgdl = 100,
+        Direction = GlucoseDirection.Flat,
     });
 
     private static StateSpanEntity Ride(string source = DataSources.GlookoConnector)
