@@ -34,6 +34,9 @@ internal sealed record ProfileActivationSettlement(
 /// back to the permanent profile when a temporary one runs out; any other request in between leaves
 /// it unconfirmed. Several may confirm one request.
 ///
+/// One never in force (<see cref="ProfileActivation.IsNeverInForce"/>) ends where it starts and is outside its family:
+/// it ends no other activation, bounds none, and is confirmed by none.
+///
 /// These ends are what the newest-start-wins selection reads, so removing an activation settles again
 /// every neighbour it ended or that confirmed it (<see cref="ResettleAfterRemovalAsync"/>).
 /// </remarks>
@@ -144,7 +147,7 @@ public sealed class ProfileActivationWriter
             activation.RequestedActivationId = settlement.Confirms.GetValueOrDefault(activation.Id);
             family.Put(activation);
             family.Apply(settlement, except: activation.Id);
-            if (stored is not null && (MovedFrom(stored, activation) || BecameBounded(stored, activation)))
+            if (stored is not null && (MovedFrom(stored, activation) || EndsFewer(stored, activation)))
                 family.Resettle([stored], family.Members);
         }
     }
@@ -367,9 +370,14 @@ public sealed class ProfileActivationWriter
         IEnumerable<ProfileActivation> requested)
     {
         var family = ProfileActivationSource.KeyOf(written);
-        bool InFamily(ProfileActivation a) => a.Id != written.Id && ProfileActivationSource.KeyOf(a) == family;
+        bool InFamily(ProfileActivation a) =>
+            a.Id != written.Id && !a.IsNeverInForce && ProfileActivationSource.KeyOf(a) == family;
 
         var start = written.StartTimestamp;
+        if (written.IsNeverInForce)
+            return new ProfileActivationSettlement(
+                new Dictionary<Guid, DateTime?> { [written.Id] = start }, new Dictionary<Guid, Guid?>());
+
         var after = later.Where(InFamily).OrderBy(a => a.StartTimestamp).ThenBy(a => a.Id).ToList();
         var ends = new Dictionary<Guid, DateTime?>();
         var confirms = new Dictionary<Guid, Guid?>();
@@ -477,8 +485,9 @@ public sealed class ProfileActivationWriter
         || stored.Phase != written.Phase
         || ProfileActivationSource.KeyOf(stored) != ProfileActivationSource.KeyOf(written);
 
-    private static bool BecameBounded(ProfileActivation stored, ProfileActivation written) =>
-        !stored.IsBounded && written.IsBounded;
+    /// <summary>Whether <paramref name="stored"/> ended activations that <paramref name="written"/>, in its place, does not.</summary>
+    private static bool EndsFewer(ProfileActivation stored, ProfileActivation written) =>
+        (!stored.IsBounded && written.IsBounded) || (!stored.IsNeverInForce && written.IsNeverInForce);
 
     private static bool Runs(ProfileActivation a, ProfileActivation b) =>
         a.BaseProfileName == b.BaseProfileName && a.Percentage == b.Percentage && a.TimeshiftMs == b.TimeshiftMs;
