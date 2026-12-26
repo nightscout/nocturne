@@ -347,19 +347,21 @@ public class ChartDataService : IChartDataService
 
     /// <summary>
     /// The later of the newest pump status's contact (<see cref="PumpContactMills"/>) and
-    /// the end of the newest temp basal, or the start of an open one. A pump running its scheduled
-    /// basal has no temp basal to show for it, which AAPS leaves for long stretches while its
-    /// devicestatus keeps reporting the pump every loop, so the temp basals alone date the pump's
-    /// last contact to whenever the last one ended.
+    /// the end of the newest temp basal, or the start of an open one. When that status has the contact time of AAPS a
+    /// temp basal counts with its start: AAPS stores a running one with its planned end, which the pump may not have
+    /// been in contact for. A pump running its scheduled basal has no temp basal to show for it, which AAPS leaves for
+    /// long stretches while its devicestatus keeps reporting the pump every loop, so the temp basals alone date the
+    /// pump's last contact to whenever the last one ended.
     /// </summary>
     internal static long? LastPumpSyncMills(IEnumerable<TempBasal> tempBasals, PumpSnapshot? latestPump)
     {
+        var endIsPlanned = latestPump is not null && PumpStoredColumns.AapsLastContact(latestPump) is not null;
         long? latest = null;
         foreach (var tb in tempBasals)
         {
-            var end = tb.EndMills ?? tb.StartMills;
-            if (latest is null || end > latest)
-                latest = end;
+            var shown = endIsPlanned ? tb.StartMills : tb.EndMills ?? tb.StartMills;
+            if (latest is null || shown > latest)
+                latest = shown;
         }
 
         if (latestPump is not null)
