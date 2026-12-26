@@ -581,4 +581,20 @@ public class StoredLegacySocketCollectionsTests
     {
         new FoodSocketCollection(Mock.Of<IFoodService>(), FoodProcessing).Permits(null, new HashSet<string>()).Should().BeTrue();
     }
+
+    /// <summary>The id of an upload mostly names nothing, and a read by id then hashes every stored id.</summary>
+    [Fact]
+    public async Task A_dbAdd_of_an_entry_looks_its_id_up_as_the_id_of_an_upload()
+    {
+        const string id = "5e00000000000000000000a1";
+        var entries = new Mock<IEntryService>();
+        entries.Setup(e => e.GetUploadedEntryAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Entry { Id = id, Type = "sgv" });
+
+        var added = await new EntrySocketCollection(entries.Object, FoodProcessing)
+            .AddAsync(new JsonObject { ["_id"] = id, ["type"] = "sgv" }, CancellationToken.None);
+
+        added.Should().BeEmpty();
+        entries.Verify(e => e.GetEntryByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 }

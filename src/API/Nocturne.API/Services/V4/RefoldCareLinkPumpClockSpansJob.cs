@@ -15,8 +15,9 @@ namespace Nocturne.API.Services.V4;
 /// <para>The first run finds the first misdated snapshot and the window. The window starts no later than
 /// the earliest the spans of that snapshot can start, its clock read as it was stored, and an hour earlier
 /// for a change of offset after it, so a span before the window that a misdated transition ended is in it.
-/// The runs after correct <see cref="ClocksPerRun"/> snapshots each, by row id, which the cursor holds
-/// (<see cref="JobCursor.Id"/>, <see cref="Guid.Empty"/> before the first); the rest is
+/// The runs after correct <see cref="ClocksPerRun"/> snapshots each, by date and row id, which the cursor holds
+/// (<see cref="JobCursor.Id"/> is <see cref="Guid.Empty"/> before the first). An id with no date is a place in the order
+/// of row ids, which an older version walked by, so the walk starts again; the rest is
 /// <see cref="PumpModeSpanRefold.RunAsync"/>. A corrected clock names the instant the snapshot is dated,
 /// so a run again finds nothing to correct.</para>
 /// <para>It does not start while <see cref="RefoldCutShortPumpModeSpansJob"/> has still to run for the tenant
@@ -42,17 +43,18 @@ internal sealed class RefoldCareLinkPumpClockSpansJob(
         var statuses = run.Services.GetRequiredService<IDeviceStatusService>();
         if (run.Cursor is { Page: { } startMinute } cursor)
         {
-            if (cursor.Id is not { } after)
+            if (cursor.Id is not { } id)
             {
                 return await PumpModeSpanRefold.RunAsync(
                     run, startMinute, cursor.At, PumpFoldSpans.SuspensionsAndLoopModes, moveEndsWithStarts: true,
                     inputsPerRun, logger, ct);
             }
 
+            (DateTime, Guid)? after = cursor.At is { } at ? (at.UtcDateTime, id) : null;
             var (last, written) = await statuses.CorrectCareLinkClocksAsync(after, clocksPerRun, ct);
             logger.LogInformation(
                 "Corrected {Count} CareLink pump clock(s) for tenant {TenantId}", written, run.RequiredTenant.TenantId);
-            return JobOutcome.Resume(new JobCursor(Id: last, Page: startMinute), run.StartedAt);
+            return JobOutcome.Resume(CorrectedTo(last, startMinute), run.StartedAt);
         }
 
         if (await statuses.FindFirstMisdatedCareLinkClockAsync(ct) is not { } misdated)
@@ -67,4 +69,8 @@ internal sealed class RefoldCareLinkPumpClockSpansJob(
             run.Services.GetRequiredService<IStateSpanRepository>(), statuses, earliest, PumpFoldSpans.SuspensionsAndLoopModes, ct);
         return JobOutcome.Resume(new JobCursor(Id: Guid.Empty, Page: PumpModeSpanRefold.WholeMinutes(start)), run.StartedAt);
     }
+
+    private static JobCursor CorrectedTo((DateTime At, Guid Id)? last, int startMinute) => last is var (at, id)
+        ? new JobCursor(At: new DateTimeOffset(at, TimeSpan.Zero), Id: id, Page: startMinute)
+        : new JobCursor(Page: startMinute);
 }

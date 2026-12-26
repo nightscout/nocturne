@@ -207,6 +207,29 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <inheritdoc />
+    public Task<int> WithdrawDosesAsync(
+        SyncDataType type, string source, IReadOnlySet<string> keys, CancellationToken cancellationToken = default)
+        => type switch
+        {
+            SyncDataType.Boluses => WithdrawAsync(_repositories.Boluses, source, keys, cancellationToken),
+            SyncDataType.CarbIntake => WithdrawAsync(_repositories.CarbIntakes, source, keys, cancellationToken),
+            SyncDataType.BasalInjections => WithdrawAsync(_basalInjectionRepository, source, keys, cancellationToken),
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a dose or carbs."),
+        };
+
+    private async Task<int> WithdrawAsync<TRecord>(
+        ISyncKeyedRepository<TRecord> repository, string source, IReadOnlySet<string> keys, CancellationToken cancellationToken)
+        where TRecord : class, IV4Record
+    {
+        IReadOnlyList<TRecord> deleted;
+        using (PushSystemAudit())
+            deleted = await repository.WithdrawUneditedAsync(source, keys, WriteOrigin.Live, cancellationToken);
+        if (deleted.Count > 0)
+            await _treatmentService.SendChangedByConnectorAsync([], deleted);
+        return deleted.Count;
+    }
+
+    /// <inheritdoc />
     public Task<int> DeleteUnchangedBolusesAsync(
         IReadOnlyList<Bolus> rows, string source, CancellationToken cancellationToken = default)
         => DeleteUnchangedAsync(
@@ -489,6 +512,79 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         return newest;
     }
 
+    /// <inheritdoc />
+    public async Task<int> CorrectTempBasalsAsync(
+        IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        var sent = records.Where(record => record.LegacyId is not null)
+            .ToLookup(record => record.LegacyId!, StringComparer.Ordinal);
+        var stored = await StoredRedate.ReadAsync(
+            _repositories.TempBasals, sent.Select(same => same.Key), source, cancellationToken);
+        List<TempBasal> corrected = [];
+        List<TempBasal> newRates = [];
+        foreach (var (legacyId, row) in stored)
+        {
+            if (ChangeOf(row, [.. sent[legacyId]]) is not { } record)
+                continue;
+
+            if (record.Rate is { } rate && !KeepsRate(row, record))
+            {
+                (row.Rate, row.Origin, row.OriginEvidence) = (rate, record.Origin, record.OriginEvidence);
+                newRates.Add(row);
+            }
+
+            if (LengthOf(record) is { } length && !KeepsLength(row, record))
+                row.EndTimestamp = row.StartTimestamp + length;
+            corrected.Add(row);
+        }
+
+        if (corrected.Count == 0)
+            return 0;
+
+        List<TempBasal> written = [];
+        using (PushSystemAudit())
+        {
+            await ReportedTempBasals.SettleAsync(_basalRateResolver, newRates, cancellationToken);
+            foreach (var rows in corrected.Chunk(StoredRedate.WriteChunk))
+            {
+                // An upsert would insert a row deleted since it was read.
+                var live = await StoredRedate.ReadAsync(
+                    _repositories.TempBasals, rows.Select(row => row.LegacyId!), source, cancellationToken);
+                written.AddRange((await _repositories.TempBasals.BulkUpsertAsync(
+                    rows.Where(row => live.ContainsKey(row.LegacyId!)), origin, cancellationToken)).Updated);
+            }
+        }
+
+        Logger.LogInformation(
+            "Gave {Count} stored temp basals of {Source} the rate or length the source now sends", written.Count, source);
+        await _treatmentService.SendChangedByConnectorAsync(written, []);
+        return written.Count;
+    }
+
+    /// <summary>
+    /// The one of <paramref name="records"/> that <paramref name="row"/> follows, or null when it stays as it is, by the
+    /// rule of <see cref="ITreatmentPublisher.CorrectTempBasalsAsync"/>.
+    /// </summary>
+    private static TempBasal? ChangeOf(TempBasal row, List<TempBasal> records)
+    {
+        var withLength = records.Where(record => LengthOf(record) is not null).ToList();
+        if (withLength.Count > 0)
+            records = withLength;
+        else if (LengthOf(row) is not null)
+            return null;
+
+        return records.Exists(record => KeepsRate(row, record) && KeepsLength(row, record)) ? null : records[0];
+    }
+
+    private static bool KeepsRate(IPersonEditable row, TempBasal record) =>
+        record.Rate is null || record.Rate == ((TempBasal)row).Rate || row.HoldsEdit(nameof(TempBasal.Rate));
+
+    private static bool KeepsLength(IPersonEditable row, TempBasal record) =>
+        LengthOf(record) is null || LengthOf(record) == LengthOf((TempBasal)row)
+        || row.HoldsEdit(nameof(TempBasal.EndTimestamp));
+
+    private static TimeSpan? LengthOf(TempBasal span) => span.EndTimestamp - span.StartTimestamp;
+
     public Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default,
         IReadOnlySet<string>? keepLengthOf = null, IReadOnlyDictionary<string, DateTime>? movesFrom = null)
@@ -639,11 +735,17 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     {
         IPersonEditedRepository[] repositories = type switch
         {
-            null => [_repositories.Boluses, _repositories.CarbIntakes, _repositories.BGChecks, _repositories.DeviceEvents],
+            null =>
+            [
+                _repositories.Boluses, _repositories.CarbIntakes, _repositories.BGChecks, _repositories.DeviceEvents,
+                _repositories.TempBasals, _basalInjectionRepository,
+            ],
             SyncDataType.Boluses => [_repositories.Boluses],
             SyncDataType.CarbIntake => [_repositories.CarbIntakes],
             SyncDataType.ManualBG or SyncDataType.BGChecks => [_repositories.BGChecks],
             SyncDataType.DeviceEvents => [_repositories.DeviceEvents],
+            SyncDataType.TempBasals => [_repositories.TempBasals],
+            SyncDataType.BasalInjections => [_basalInjectionRepository],
             _ => [],
         };
 
