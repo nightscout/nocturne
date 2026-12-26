@@ -46,6 +46,25 @@ public class MyLifePumpSettingsMapperProfileTests
     }
 
     [Fact]
+    public void MapToProfiles_AReadoutOrProgramWithNothingInItLeavesTheOthers()
+    {
+        var readouts = MyLifeArchives.Readouts(
+            """
+            [{"Id":"empty"},
+             {"Id":"r","ActiveBasalProgramName":"A","BasalPrograms":[
+               {"BasalProgramName":null,"BasalProgramEntries":[{"Hour":0,"Minute":0,"BasalRateUnitsPerHour":"0.5"}]},
+               {"BasalProgramName":"B"},
+               {"BasalProgramName":"A","BasalProgramEntries":[{"Hour":0,"Minute":0,"BasalRateUnitsPerHour":"0.8"}]}]}]
+            """);
+
+        var profile = MyLifePumpSettingsMapper.MapToProfiles(readouts).Should().ContainSingle().Subject;
+
+        profile.Id.Should().Be("r");
+        profile.Store.Keys.Should().BeEquivalentTo("A", "B");
+        profile.Store["A"].Basal!.Select(e => e.Value).Should().Equal(0.8);
+    }
+
+    [Fact]
     public void MapToProfiles_KeepsTheStartOfEachSegmentAndDatesTheDocumentByItsUpload()
     {
         var upload = MyLifeArchives.Ticks(new DateTime(2026, 4, 1, 10, 0, 0, DateTimeKind.Utc));

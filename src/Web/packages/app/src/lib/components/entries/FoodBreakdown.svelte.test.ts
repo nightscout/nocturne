@@ -2,14 +2,14 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 
+const updateCarbIntakeFood = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 let breakdownImpl: () => Promise<unknown>;
-const updateFood = vi.hoisted(() => vi.fn(async (_input: unknown) => ({})));
 
 vi.mock("#lib/api/generated/nutritions.generated.remote.js", () => ({
   getCarbIntakeFoods: () => createQueryResource(() => breakdownImpl()),
   addCarbIntakeFood: () => Promise.resolve({}),
   deleteCarbIntakeFood: () => Promise.resolve({}),
-  updateCarbIntakeFood: updateFood,
+  updateCarbIntakeFood,
 }));
 vi.mock("#lib/api/generated/foods.generated.remote.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -53,9 +53,26 @@ describe("FoodBreakdown", () => {
     await expect.element(page.getByText("Could not load food breakdown.")).toBeVisible();
   });
 
+  it("sends a cleared note as an empty text, which removes it", async () => {
+    const entry = { id: "e1", carbs: 15, note: "With butter" };
+    breakdownImpl = () =>
+      Promise.resolve({ foods: [entry], attributedCarbs: 15, unspecifiedCarbs: 25 });
+    const { container } = await render(FoodBreakdown, {
+      props: { carbIntakeId: "carb-1", totalCarbs: 40 },
+    });
+
+    await expect.element(page.getByText("With butter")).toBeVisible();
+    container.querySelector(".lucide-pencil")!.closest("button")!.click();
+    await page.getByLabelText("Note").fill(" ");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await vi.waitFor(() => expect(updateCarbIntakeFood).toHaveBeenCalledOnce());
+    expect(updateCarbIntakeFood.mock.calls[0][0].request.note).toBe("");
+  });
+
   describe("of a stored 60 g entry with 20 g of toast and 12 g of milk", () => {
     beforeEach(() => {
-      updateFood.mockClear();
+      updateCarbIntakeFood.mockClear();
       const toast = { id: "e1", foodId: "f1", foodName: "Toast", portions: 2, carbsPerPortion: 10 };
       const milk = { id: "e2", foodId: "f2", foodName: "Milk", portions: 1, carbsPerPortion: 12 };
       breakdownImpl = async () => ({
@@ -113,8 +130,8 @@ describe("FoodBreakdown", () => {
       await expect.element(portions).toHaveValue(4.8);
       await dialog.getByRole("button", { name: "Save" }).click();
 
-      await vi.waitFor(() => expect(updateFood).toHaveBeenCalledOnce());
-      expect(updateFood.mock.calls[0]).toEqual([
+      await vi.waitFor(() => expect(updateCarbIntakeFood).toHaveBeenCalledOnce());
+      expect(updateCarbIntakeFood.mock.calls[0]).toEqual([
         {
           id: "carb-1",
           foodEntryId: "e1",
@@ -122,7 +139,7 @@ describe("FoodBreakdown", () => {
             foodId: "f1",
             carbs: 48,
             timeOffsetMinutes: 30,
-            note: null,
+            note: "",
             inputMode: CarbIntakeFoodInputMode.Carbs,
           },
         },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorRead, ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { knownSyncReasonText, syncReasonText } from "./connector-sync-reason.svelte";
 
 const generic = "The last sync failed. Try again, or check the connector settings.";
@@ -7,6 +7,34 @@ const generic = "The last sync failed. Try again, or check the connector setting
 describe("connector sync reasons", () => {
   it.each(Object.values(ConnectorSyncReason))("has a sentence for %s", (reason) => {
     expect(knownSyncReasonText(reason)).toBeTruthy();
+  });
+
+  it.each([
+    [{ read: ConnectorRead.Profiles, status: 400 }, " (Profiles, 400)"],
+    [{ read: ConnectorRead.Treatments, status: 503 }, " (Treatments, 503)"],
+    [{ read: ConnectorRead.DeviceStatus }, " (Device status)"],
+    [{ read: ConnectorRead.Profiles, status: null }, " (Profiles)"],
+    [null, ""],
+    [undefined, ""],
+  ])("names the failed read %j after the sentence", (failedRead, suffix) => {
+    expect(syncReasonText(ConnectorSyncReason.FetchFailed, null, failedRead as never)).toBe(
+      `${syncReasonText(ConnectorSyncReason.FetchFailed)}${suffix}`
+    );
+  });
+
+  it("names the failed read before it says that the source ends", () => {
+    expect(
+      syncReasonText(ConnectorSyncReason.SourceUnavailable, ConnectorSourceEnd.MyLifeCloud, {
+        read: ConnectorRead.Glucose,
+        status: 503,
+      })
+    ).toMatch(/next sync\. \(Glucose, 503\) mylife Cloud ends/);
+  });
+
+  it.each(Object.values(ConnectorRead))("has a name of its own for a read of %s", (read) => {
+    expect(syncReasonText(ConnectorSyncReason.FetchFailed, null, { read })).not.toMatch(
+      /Legacy|\([A-Z][a-z]+[A-Z]/
+    );
   });
 
   it.each([null, undefined, "", "NotAReason"])("shows the generic line for %j", (reason) => {
@@ -70,6 +98,8 @@ describe("connector sync reasons", () => {
     [ConnectorSyncReason.TwiistFollowsNobody, "Nobody shares Twiist data"],
     [ConnectorSyncReason.TwiistFollowsSeveral, "from more than one person"],
     [ConnectorSyncReason.MyLifePatientUnknown, "set Patient ID"],
+    [ConnectorSyncReason.TandemNoPump, "has no pump"],
+    [ConnectorSyncReason.TandemPumpUnknown, "Correct the serial number"],
   ])("names the follow problem for %s", (reason, words) => {
     expect(syncReasonText(reason)).toContain(words);
   });

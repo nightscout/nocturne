@@ -37,6 +37,7 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
       { href: "/docs/installation", label: "Overview" },
       { href: "/docs/installation/install-script", label: "Install script" },
       { href: "/docs/installation/docker-compose", label: "Docker Compose" },
+      { href: "/docs/installation/podman", label: "Podman" },
       { href: "/docs/installation/portainer", label: "Portainer" },
       { href: "/docs/installation/oracle-cloud", label: "Oracle Cloud" },
       { href: "/docs/installation/proxmox", label: "Proxmox VE" },
@@ -193,6 +194,8 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
       { href: "/docs/connecting-apps", label: "App authorization (PKCE)" },
       { href: "/docs/connecting-apps/device-flow", label: "Mobile & device flow" },
       { href: "/docs/connecting-apps/aid-app-keys", label: "API keys for AID apps" },
+      { href: "/docs/connecting-apps/n8n", label: "n8n & automation tools" },
+      { href: "/docs/connecting-apps/alexa", label: "Alexa" },
     ],
   },
   {

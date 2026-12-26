@@ -13,6 +13,12 @@ public interface IMetadataPublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Whether a live profile of <paramref name="source"/> is stored. A read that fails throws, so a caller never
+    /// takes the failure for a source with no stored profile.
+    /// </summary>
+    Task<bool> HoldsProfileAsync(string source, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Every live basal schedule that <paramref name="source"/> stored for a profile in
     /// <paramref name="profileNames"/>, each keyed by its document and name (<see cref="LegacyIdCase.DocumentKey"/>).
     /// A read that fails throws, so a caller never takes the failure for a source with no stored schedules.
@@ -38,6 +44,19 @@ public interface IMetadataPublisher
     /// </summary>
     Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(
         string source,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.GetTakenIdsAsync"/>
+    Task<IReadOnlyDictionary<string, string?>> GetTakenFoodEntryIdsAsync(
+        string source,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Each of <paramref name="mealNames"/> as a food entry published with it holds it, to compare it with a stored one.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string>> GetMealNamesAsStoredAsync(
+        IReadOnlyCollection<string> mealNames,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -131,6 +150,16 @@ public interface IMetadataPublisher
     /// </summary>
     Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
         IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Withdraws the live state spans <paramref name="source"/> stored under <paramref name="originalIds"/>, because the
+    /// source deleted the records that reported them.
+    /// </summary>
+    /// <returns>How many spans were withdrawn.</returns>
+    Task<int> WithdrawStateSpansAsync(
+        string source,
+        IReadOnlySet<string> originalIds,
         CancellationToken cancellationToken = default);
 
     /// <summary>

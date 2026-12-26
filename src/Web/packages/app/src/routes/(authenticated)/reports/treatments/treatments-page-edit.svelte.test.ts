@@ -11,7 +11,7 @@ const mills = Date.UTC(2026, 2, 1, 8, 30);
 
 vi.mock("svelte-sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("./data.remote", async () => {
-  const { remoteForm, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
     getTreatmentsData: () =>
       remoteQuery(() => ({
@@ -28,8 +28,7 @@ vi.mock("./data.remote", async () => {
         temporaryTargets: [],
         dateRange: { from: "2026-03-01", to: "2026-03-01", dayCount: 1 },
       })),
-    deleteEntryForm: remoteForm(),
-    bulkDeleteEntries: vi.fn(),
+    deleteLogRecords: vi.fn(),
     createEntry,
     updateEntry,
   };

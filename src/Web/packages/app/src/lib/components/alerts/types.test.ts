@@ -51,18 +51,6 @@ import {
 import type { AlertRuleResponse } from "@nocturne/api-client";
 
 describe("defaultClientConfig", () => {
-  it("returns valid audio defaults", () => {
-    const config = defaultClientConfig();
-
-    expect(config.audio.enabled).toBe(true);
-    expect(config.audio.sound).toBe("alarm-default");
-    expect(config.audio.customSoundId).toBeNull();
-    expect(config.audio.ascending).toBe(false);
-    expect(config.audio.startVolume).toBe(50);
-    expect(config.audio.maxVolume).toBe(80);
-    expect(config.audio.repeatCount).toBe(2);
-  });
-
   it("returns valid visual defaults", () => {
     const config = defaultClientConfig();
 
@@ -544,6 +532,19 @@ describe("parseRule", () => {
     expect(state.clientConfig.snooze.smartSnoozeExtendMinutes).toBe(10);
   });
 
+  it("saves a rule without the sound settings an earlier release stored on it", () => {
+    const state = parseRule({
+      name: "Low Alert",
+      conditionType: "threshold",
+      conditionParams: { operator: "<", value: 70 },
+      clientConfiguration: { audio: { customSoundId: "custom-1" }, snooze: { maxCount: 5 } },
+    } as never);
+
+    const { clientConfiguration } = buildBody(state);
+    expect(Object.keys(clientConfiguration).sort()).toEqual(["snooze", "visual"]);
+    expect(clientConfiguration.snooze.maxCount).toBe(5);
+  });
+
   it("stamps a distinct _uid on every node of a reloaded snooze group", () => {
     const state = parseRule({
       name: "Snooze",
@@ -695,8 +696,6 @@ describe("parseRule", () => {
       clientConfiguration: undefined,
     });
 
-    expect(state.clientConfig.audio.enabled).toBe(true);
-    expect(state.clientConfig.audio.sound).toBe("alarm-default");
     expect(state.clientConfig.visual.flashEnabled).toBe(false);
     expect(state.clientConfig.snooze.defaultMinutes).toBe(15);
   });
@@ -736,6 +735,44 @@ describe("applyChannelDestination", () => {
     state.channels = [webhookChannel({ hasSecret: true })];
     applyChannelDestination(state.channels[0], "https://elsewhere.example.com/hook");
     expect(buildBody(state).channels[0].secret).toBe("");
+  });
+
+  it("turns end and acknowledge messages off once a stored address is edited", () => {
+    const channel = toChannelDef({
+      channelType: ChannelType.Webhook,
+      destination: "https://receiver.example.com/hook",
+      sendsFollowUps: true,
+    });
+    applyChannelDestination(channel, channel.destination ?? "");
+    expect(toChannelRequest(channel).sendsFollowUps).toBe(true);
+
+    applyChannelDestination(channel, "https://elsewhere.example.com/hook");
+    expect(toChannelRequest(channel).sendsFollowUps).toBe(false);
+  });
+
+  it("keeps end and acknowledge messages turned on for the address being typed", () => {
+    const channel = webhookChannel({ destination: "", sendsFollowUps: true });
+    applyChannelDestination(channel, "https://receiver.example.com/hook");
+    expect(toChannelRequest(channel).sendsFollowUps).toBe(true);
+  });
+});
+
+describe("toChannelRequest end and acknowledge messages", () => {
+  it("sends them off for a webhook that nobody turned them on for", () => {
+    const request = toChannelRequest({
+      channelType: ChannelType.Webhook,
+      destination: "https://a",
+    });
+    expect(request.sendsFollowUps).toBe(false);
+  });
+
+  it("says nothing of them for another channel type", () => {
+    const request = toChannelRequest({
+      channelType: ChannelType.InApp,
+      destination: "",
+      sendsFollowUps: true,
+    });
+    expect(request.sendsFollowUps).toBeUndefined();
   });
 });
 

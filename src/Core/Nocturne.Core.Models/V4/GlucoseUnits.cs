@@ -1,3 +1,4 @@
+using System.Globalization;
 using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models.V4;
@@ -37,4 +38,13 @@ public static class GlucoseUnits
         unit == GlucoseUnit.Mmol
             ? ScaledRounding.Round(mgdl / GlucoseConstants.MgdlPerMmol, 1)
             : Math.Round(mgdl);
+
+    /// <summary>
+    /// A mg/dL value as text in <paramref name="unit"/> with the unit named, always with a point:
+    /// "3.4 mmol/L" or "61 mg/dL".
+    /// </summary>
+    public static string ToText(decimal mgdl, GlucoseUnit unit) =>
+        unit == GlucoseUnit.Mmol
+            ? $"{FromMgdl((double)mgdl, unit).ToString("0.0", CultureInfo.InvariantCulture)} mmol/L"
+            : $"{mgdl.ToString("0", CultureInfo.InvariantCulture)} mg/dL";
 }

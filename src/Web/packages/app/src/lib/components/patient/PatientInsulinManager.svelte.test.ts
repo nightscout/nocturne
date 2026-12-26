@@ -329,6 +329,84 @@ describe("PatientInsulinManager", () => {
     });
   });
 
+  describe("a value between the round ones", () => {
+    const dia = page.getByLabelText("Duration of insulin action");
+    const peak = page.getByLabelText("Peak");
+    const concentration = page.getByLabelText("Concentration");
+
+    it.each(["inline", "dialog"] as const)("is saved for a new insulin, %s", async (variant) => {
+      await render(PatientInsulinManager, { variant });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      if (variant === "dialog") await overlayFocused();
+      else {
+        await page.getByLabelText("Category").click();
+        await page.getByRole("option", { name: /Rapid acting/ }).click();
+      }
+      await page.getByLabelText("Brand / name").fill("Diluted");
+      await dia.fill("4.2");
+      await peak.fill("52");
+      await concentration.fill("40");
+      const add = variant === "dialog" ? "Add Insulin" : "Add insulin";
+      await page.getByRole("button", { name: add, exact: true }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0]).toMatchObject({
+        dia: 4.2,
+        peak: 52,
+        concentration: 40,
+      });
+    });
+
+    const stored = {
+      id: "0192f0e4-0000-7000-8000-000000000003",
+      name: "Diluted",
+      insulinCategory: "RapidActing",
+      role: "Bolus",
+      isOwnInsulin: true,
+    };
+
+    it.each([
+      { dia: 4.25, peak: 52, concentration: 10 },
+      { dia: 0, peak: 0, concentration: undefined },
+    ])("does not hold the save of another change, %o", async (values) => {
+      insulinsCurrent = [{ ...stored, ...values }];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await overlayFocused();
+      await expect.element(dia).toHaveValue(values.dia || null);
+      await expect.element(peak).toHaveValue(values.peak || null);
+      await page.getByLabelText("Notes").fill("Mixed at home");
+      await page.getByRole("button", { name: "Update Insulin" }).click();
+
+      await vi.waitFor(() => expect(updateInsulin).toHaveBeenCalledOnce());
+      const { request } = updateInsulin.mock.calls[0][0];
+      expect(request.notes).toBe("Mixed at home");
+      expect(request.dia).toBe(values.dia || undefined);
+      expect(request.peak).toBe(values.peak || undefined);
+      expect(request.concentration).toBe(values.concentration);
+    });
+
+    it.each([
+      [dia, "0.4"],
+      [dia, "49"],
+      [peak, "-5"],
+      [peak, "52.5"],
+      [concentration, "0"],
+      [concentration, "40.5"],
+    ])("is refused when the API cannot take it, %#", async (field, value) => {
+      insulinsCurrent = [{ ...stored, dia: 4, peak: 55, concentration: 100 }];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await overlayFocused();
+      await field.fill(value);
+
+      await expect.element(field).toBeInvalid();
+    });
+  });
+
   describe("own insulin", () => {
     const ownLabel = "This is my own insulin, not a catalog one";
 

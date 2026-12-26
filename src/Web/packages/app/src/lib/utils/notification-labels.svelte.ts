@@ -16,7 +16,8 @@ import { metadataNumber, metadataText } from "./notification-metadata.js";
 // subtitle, and action labels (the backend has no copy layer; per project
 // convention strings live on the frontend). This maps those keys to human text.
 // Any value not in the map is returned unchanged, so notifications that already
-// carry human-readable text render as-is.
+// carry human-readable text render as-is. The desktop app shows a shorter text
+// of its own: see DeviceNotificationText in the API.
 const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.CompressionLowDetected]: "Compression low detected",
   [NotificationLabel.CompressionLowDetectedSubtitle]:
@@ -97,6 +98,9 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.MuteForMe]: "Mute for me",
   [NotificationLabel.Accept]: "Accept",
   [NotificationLabel.ManageKeys]: "Manage keys",
+  [NotificationLabel.RotateApiKey]: "Rotate your API key",
+  [NotificationLabel.RotateApiKeySubtitle]:
+    "Your API key has full access. Create a key for each device, and give each key only the access that it needs.",
   [NotificationLabel.MembershipApproved]: "Your membership request was approved",
   [NotificationLabel.MembershipDenied]: "Your membership request was denied",
   [NotificationLabel.DeclaredZoneChangedSubtitle]:
