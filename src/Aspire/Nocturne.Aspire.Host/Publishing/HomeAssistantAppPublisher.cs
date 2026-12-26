@@ -257,6 +257,9 @@ internal static class HomeAssistantApp
     public const string PostgresInitName = "postgres-init.sh";
 
     private const string Loopback = "127.0.0.1";
+
+    /// <summary>The app's one volume, which holds the database.</summary>
+    private const string Data = "/data";
     private const string Api = "nocturne-api";
     private const string Web = "nocturne-web";
     private const string Postgres = "nocturne-postgres-server";
@@ -278,12 +281,13 @@ internal static class HomeAssistantApp
 
     /// <summary>
     /// The keys of each compose service the app reads or reproduces otherwise: the Postgres data
-    /// volume is <c>/data/postgres</c> and its init script config is <see cref="PostgresInitName"/>.
+    /// volume is <c>/data/postgres</c>, the API's disk probe is <see cref="Data"/>, and the init script config is
+    /// <see cref="PostgresInitName"/>.
     /// A key outside these (a new volume, a command, an env_file) is something the app would drop.
     /// </summary>
     private static readonly Dictionary<string, HashSet<string>> ReadKeys = new()
     {
-        [Api] = ["environment", "expose"],
+        [Api] = ["environment", "expose", "volumes"],
         [Web] = ["environment", "expose"],
         [Postgres] = ["environment", "expose", "command", "configs", "volumes"],
         [Gateway] = ["environment", "expose", "command", "entrypoint"],
@@ -340,6 +344,7 @@ internal static class HomeAssistantApp
                 env["ASPNETCORE_URLS"] = $"http://{Loopback}:{AppPorts[Api]}";
                 env["DOTNET_RUNNING_IN_CONTAINER"] = "true";
                 env[Nocturne.Core.Constants.ServiceNames.ConfigKeys.InstallType] = "home-assistant";
+                env[PublishedStack.DiskProbeVariable] = Data;
                 break;
             case Web:
                 env["PORT"] = AppPorts[Web].ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -456,8 +461,18 @@ internal static class HomeAssistantApp
                     throw new InvalidOperationException(
                         $"[home-assistant-app] {name} sets {setting} in the compose, which the app does not reproduce.");
             }
+
+            if (name == Api && ((YamlMappingNode)node).Children.TryGetValue("volumes", out var volumes)
+                && ((YamlSequenceNode)volumes).FirstOrDefault(v => !IsDiskProbe(v)) is { } unread)
+                throw new InvalidOperationException(
+                    $"[home-assistant-app] {name} mounts {unread} in the compose, which the app does not reproduce.");
         }
     }
+
+    private static bool IsDiskProbe(YamlNode volume)
+        => volume is YamlMappingNode mount
+            && mount.Children.TryGetValue("target", out var target)
+            && target is YamlScalarNode { Value: PublishedStack.DiskProbePath };
 
     private static YamlMappingNode Service(YamlMappingNode services, string name)
         => services.Children.TryGetValue(new YamlScalarNode(name), out var node)

@@ -156,7 +156,10 @@ public class PatientInsulinRepository : IPatientInsulinRepository
     /// </summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The primary bolus insulin, or null if none found.</returns>
-    public async Task<PatientInsulin?> GetPrimaryBolusInsulinAsync(CancellationToken ct = default)
+    public Task<PatientInsulin?> GetPrimaryBolusInsulinAsync(CancellationToken ct = default) =>
+        HistoryReadWindow.HeldAsync(this, "primary bolus insulin", () => ReadPrimaryBolusInsulinAsync(ct));
+
+    private async Task<PatientInsulin?> ReadPrimaryBolusInsulinAsync(CancellationToken ct)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var entity = await ctx.PatientInsulins

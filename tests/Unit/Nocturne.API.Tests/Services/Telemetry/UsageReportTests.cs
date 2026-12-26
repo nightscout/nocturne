@@ -12,7 +12,6 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Telemetry;
 using Nocturne.Core.Models.Connectors;
-using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Telemetry;
@@ -98,19 +97,6 @@ public class UsageReportTests
         through.Should().NotBeNull().And.BeBefore(day.AddDays(30)).And.BeAfter(day);
         filled.PageViews!.Should().HaveCount((through!.Value.DayNumber - day.DayNumber + 1) * PageRouteIds.All.Count);
         filled.PageViews![0].Date.Should().Be(day);
-    }
-
-    [Theory]
-    [InlineData(12, 0, 13 * 3600, "2026-12-26T13:00:00Z")]
-    [InlineData(12, 1, 13 * 3600, "2026-12-27T13:00:00Z")]
-    [InlineData(23, 30, 1800, "2026-12-27T00:30:00Z")]
-    [InlineData(23, 30, 1799, "2026-12-28T00:29:59Z")]
-    public void The_first_report_goes_out_at_the_drawn_time_at_least_an_hour_later(int hour, int minute, int second, string due)
-    {
-        var now = new DateTimeOffset(2026, 12, 26, hour, minute, 0, TimeSpan.Zero);
-
-        UsageReportJob.FirstDue(new UsageReportStateEntity { SendSecond = second }, now)
-            .Should().Be(DateTimeOffset.Parse(due, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Fact]

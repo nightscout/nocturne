@@ -7,8 +7,8 @@ using Nocturne.Infrastructure.Data.Entities;
 namespace Nocturne.API.Services.Telemetry;
 
 /// <summary>
-/// Sends the <see cref="UsageReport"/> to the <see cref="UsageReportReceiver"/> once a day, at the time
-/// of day the server drew on its first run.
+/// Sends the <see cref="UsageReport"/> to the <see cref="UsageReportReceiver"/>: the first within an hour
+/// after the server first starts with this job, then one a day at the time of day the server drew.
 /// </summary>
 /// <remarks>
 /// The job ledger gives the run to one instance. The day is claimed before the send, so a run that is
@@ -27,8 +27,11 @@ public sealed class UsageReportJob(
 
     internal const string HttpClientName = "usage-report";
 
-    /// <summary>The first report waits at least this long, so a stack that is only tried out sends none.</summary>
-    internal static readonly TimeSpan FirstReportAfter = TimeSpan.FromHours(1);
+    /// <summary>
+    /// The first report goes out at a random moment below this, so servers that update together do not
+    /// all send at once. The few minutes short of an hour cover the start itself.
+    /// </summary>
+    internal static readonly TimeSpan FirstReportWithin = TimeSpan.FromMinutes(55);
 
     internal static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(10);
 
@@ -50,7 +53,7 @@ public sealed class UsageReportJob(
         {
             var (state, created) = await store.GetOrCreateAsync(ct);
             if (created)
-                return JobOutcome.Resume(null, FirstDue(state, now));
+                return JobOutcome.Resume(null, now + Random.Shared.NextDouble() * FirstReportWithin);
 
             // Not always tomorrow's time: a server that is off at that time would send only every second day.
             next = NextAt(state, now);
@@ -87,9 +90,6 @@ public sealed class UsageReportJob(
 
         await store.RecordSentAsync(body, composed.SettledThrough, ct);
     }
-
-    internal static DateTimeOffset FirstDue(UsageReportStateEntity state, DateTimeOffset now) =>
-        NextAt(state, now + FirstReportAfter - TimeSpan.FromTicks(1));
 
     /// <summary>The first time after <paramref name="now"/> at the server's time of day.</summary>
     private static DateTimeOffset NextAt(UsageReportStateEntity state, DateTimeOffset now)

@@ -196,12 +196,58 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
     }
 
     [Fact]
+    public async Task The_first_report_goes_out_at_a_random_moment_of_the_first_hour_and_then_one_a_day_at_the_drawn_time()
+    {
+        var delays = new List<TimeSpan>();
+        for (var server = 0; server < 5; server++)
+        {
+            await using (var reset = TestContexts.Context(database.AppConnectionString))
+            {
+                await reset.JobLedger.ExecuteDeleteAsync();
+                await reset.UsageReportStates.ExecuteDeleteAsync();
+            }
+
+            await RunDueAsync(Instance());
+            delays.Add(await NextDueAsync() - _clock.GetUtcNow());
+        }
+
+        delays.Should().OnlyContain(d => d >= TimeSpan.Zero && d < TimeSpan.FromHours(1));
+        delays.Distinct().Should().HaveCountGreaterThan(1);
+        _received.Should().BeEmpty();
+        var first = await NextDueAsync();
+        await using (var db = TestContexts.Context(database.AppConnectionString))
+            await db.UsageReportStates.ExecuteUpdateAsync(s => s.SetProperty(r => r.SendSecond, 18 * 60 * 60));
+
+        await Instance().Scheduler.EnrolAsync(default);
+        (await NextDueAsync()).Should().Be(first, "a restart keeps the moment");
+        _clock.Advance(TimeSpan.FromHours(1));
+        await RunDueAsync(Instance());
+        _received.Should().ContainSingle();
+        await RunDueAsync(Instance());
+        _clock.SetUtcNow(Start.AddHours(6));
+        await RunDueAsync(Instance());
+        _received.Should().ContainSingle("a restart, and the drawn time later that day, send no second one");
+
+        (await NextDueAsync()).Should().Be(Start.AddDays(1).AddHours(6));
+        _clock.SetUtcNow(Start.AddDays(1).AddHours(6));
+        await RunDueAsync(Instance());
+        _received.Should().HaveCount(2);
+    }
+
+    private async Task<DateTimeOffset> NextDueAsync()
+    {
+        await using var db = TestContexts.Context(database.AppConnectionString);
+        var due = await db.JobLedger.Where(j => j.Job == UsageReportJob.JobName).Select(j => j.NextDueAt).SingleAsync();
+        return new DateTimeOffset(DateTime.SpecifyKind(due!.Value, DateTimeKind.Utc));
+    }
+
+    [Fact]
     public async Task Two_instances_and_a_restart_send_one_report_a_day_under_one_id()
     {
         var one = Instance();
         var two = Instance();
         await FirstRunAsync(one);
-        _received.Should().BeEmpty("the first run only draws the time of day");
+        _received.Should().BeEmpty("the first run only draws the id and the times");
 
         for (var day = 1; day <= 3; day++)
         {
@@ -477,7 +523,7 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
 
     private static UsageReportStore Store(Api api) => api.Services.GetRequiredService<UsageReportStore>();
 
-    /// <summary>Draws the id and the time of day, and moves the clock to that time on the first day.</summary>
+    /// <summary>The run that draws, with the first report put off to noon of the next day.</summary>
     private async Task FirstRunAsync(Api api, int sendSecond = 12 * 60 * 60)
     {
         await RunDueAsync(api);

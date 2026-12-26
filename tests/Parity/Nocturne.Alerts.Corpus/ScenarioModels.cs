@@ -350,6 +350,13 @@ public sealed record ExpectedRuleResult
     public List<ExpectedMetPoint>? MetBy { get; init; }
 
     /// <summary>
+    /// The alerts that hold the rule back; carried only when one does
+    /// (docs/alerts/engine-semantics.md §7.1).
+    /// </summary>
+    [JsonPropertyName("held_back_by")]
+    public List<Guid>? HeldBackBy { get; init; }
+
+    /// <summary>
     /// Tracker transition: <c>none | opened | continues | hysteresis_started |
     /// hysteresis_resumed | closed</c>.
     /// </summary>

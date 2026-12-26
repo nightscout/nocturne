@@ -191,6 +191,30 @@ public class HomeAssistantAppTests
     }
 
     [Fact]
+    public void TheApiReadsTheFreeSpaceOfTheAppsOwnVolume()
+    {
+        var compose = Compose
+            .Replace("      HTTP_PORTS: \"8080\"\n", "      HTTP_PORTS: \"8080\"\n      DbSize__DataPath: \"/var/lib/nocturne-disk-probe\"\n")
+            .Replace("  nocturne-api:\n    environment:", "  nocturne-api:\n    volumes: [{ type: volume, source: nocturne-disk-probe, target: /var/lib/nocturne-disk-probe }]\n    environment:");
+        compose.Should().Contain("DbSize__DataPath").And.Contain("source: nocturne-disk-probe");
+
+        Env(Render(compose)["api.env"])["DbSize__DataPath"].Should().Be("/data");
+        Env(Render()["api.env"])["DbSize__DataPath"].Should().Be("/data", "the app always knows its volume");
+    }
+
+    [Theory]
+    [InlineData("{ type: volume, source: uploads, target: /app/uploads }")]
+    [InlineData("\"uploads:/app/uploads\"")]
+    public void AnyOtherVolumeOfTheApiFailsThePublish(string volume)
+    {
+        var compose = Compose.Replace("  nocturne-api:\n    environment:", $"  nocturne-api:\n    volumes: [{volume}]\n    environment:");
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*nocturne-api mounts*/app/uploads*does not reproduce*");
+    }
+
+    [Fact]
     public void AUrlOfAServiceWithoutAPortFailsThePublish()
     {
         var compose = Compose.Replace("\"http://nocturne-web:8000\"", "\"http://nocturne-web\"");

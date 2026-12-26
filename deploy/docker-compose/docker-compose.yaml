@@ -57,6 +57,7 @@ services:
       DATA_PROTECTION_KEY: "${DATA_PROTECTION_KEY}"
       Telemetry__PageCounts__Enabled: "${PAGE_COUNTS_ENABLED}"
       NOCTURNE_INSTALL_TYPE: "${NOCTURNE_INSTALL_TYPE}"
+      DbSize__DataPath: "/var/lib/nocturne-disk-probe"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT}"
       OTEL_EXPORTER_OTLP_PROTOCOL: "${OTEL_EXPORTER_OTLP_PROTOCOL}"
       ConnectionStrings__nocturne-postgres: "Host=nocturne-postgres-server;Port=5432;Database=nocturne;Username=nocturne_app;Password=${POSTGRES_APP_PASSWORD}"
@@ -68,6 +69,11 @@ services:
       ReleaseCheck__Watchtower__PollIntervalSeconds: "${WATCHTOWER_POLL_INTERVAL}"
     expose:
     - "8080"
+    volumes:
+    - type: "volume"
+      target: "/var/lib/nocturne-disk-probe"
+      source: "nocturne-disk-probe"
+      read_only: true
     depends_on:
       nocturne-postgres-server:
         condition: service_healthy
@@ -306,6 +312,8 @@ volumes:
   caddy-data:
     driver: "local"
   caddy-config:
+    driver: "local"
+  nocturne-disk-probe:
     driver: "local"
 configs:
   nocturne-init:
