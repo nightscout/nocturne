@@ -113,19 +113,21 @@ public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx
     }
 
     /// <summary>
-    /// The one report is the first snapshot, which says suspended, so its expiry and what is stored after the last
-    /// snapshot are searched too.
+    /// The one snapshot asked about says suspended. Behind a long silence the last report is searched back to the start of
+    /// the history; right behind that report it only repeats it, and what is stored after it is searched to the end.
     /// </summary>
-    [Fact]
-    public async Task The_state_changes_of_the_pump_are_read_a_page_at_a_time()
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(Rows / 2 - 1, 0)]
+    public async Task The_state_changes_of_the_pump_are_read_a_page_at_a_time(int lastReport, int changes)
     {
-        var tenant = await SeedPumpHistoryAsync($"CASE WHEN g IN (1, {Rows / 2}) THEN 'Pump suspended' END");
+        var tenant = await SeedPumpHistoryAsync($"CASE WHEN g IN ({lastReport}, {Rows / 2}) THEN 'Pump suspended' END");
         await using var conn = await PinnedAsync(tenant);
         var capture = new QueryPlans.LastReaderCapture();
 
         (await Repository(conn, tenant, capture).GetStateChangesAsync(
             DateTime.UnixEpoch, Start.AddMinutes(Rows / 2 - 1), Start.AddMinutes(Rows / 2), TimeSpan.FromDays(300)))
-            .Should().ContainSingle("the snapshot before it does not say");
+            .Should().HaveCount(changes);
 
         (await RowsReadAsync(conn, capture, "pump_snapshots")).Should().OnlyContain(rows => rows <= Page + PastPage);
     }
