@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +8,7 @@ using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -39,6 +41,10 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// documents do not change, but a history client is sent each rewritten row once more, as a save stamps it.
 /// A second run reads the same rows and writes nothing.
 /// </para>
+/// <para>
+/// The cursor is the date and row id of the last record read, in the phase at <see cref="JobCursor.Page"/>. One with no
+/// date is a place in the order of row ids, which an older version walked by, so its phase starts again.
+/// </para>
 /// </remarks>
 [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Links AAPS boluses, profile switches and temp basals to the patient insulin their icfg label names and clears the curve (Dia and Peak of insulin_context) the legacy write invented. The insulin amount, time, duration, rate and identity columns are untouched; a rewritten row is stamped for history only.")]
 internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob> logger, int pagesPerRun = AapsIcfgInsulinRepairJob.PagesPerRun)
@@ -55,7 +61,12 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
     private const int ActivationPhase = 1;
     private const int TempBasalPhase = 2;
 
-    private static readonly string NoInsulin = Guid.Empty.ToString();
+    /// <summary>An insulin context linked to no patient insulin.</summary>
+    private const string Unlinked = """{"PatientInsulinId": "00000000-0000-0000-0000-000000000000"}""";
+
+    private const string UnlinkedSnapshot = $$"""{"Insulin": {{Unlinked}}}""";
+
+    private const string UnlinkedInvention = $$"""{"PatientInsulinId": "00000000-0000-0000-0000-000000000000", "Curve": "{{InventedCurve}}"}""";
 
     public string Name => JobName;
 
@@ -67,7 +78,8 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         var insulins = (await run.Services.GetRequiredService<IPatientInsulinRepository>().GetAllAsync(ct)).ToList();
         var contexts = run.Services.GetRequiredService<INocturneDbContextFactory>();
 
-        var (phase, after) = (run.Cursor?.Page ?? BolusPhase, run.Cursor?.Id ?? Guid.Empty);
+        var phase = run.Cursor?.Page ?? BolusPhase;
+        var after = run.Cursor is { At: { } at, Id: { } id } ? new TimedKey(at.UtcDateTime, id) : TimedKey.Start;
         var total = default(Repaired);
         for (var pages = 0; pages < pagesPerRun; pages++)
         {
@@ -80,13 +92,13 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
             };
             total += page;
 
-            if (last is { } id)
+            if (last is { } key)
             {
-                after = id;
+                after = key;
                 await Task.Delay(page.Written > 0 ? TenantSweepPaging.PauseAfterWrite : TenantSweepPaging.PauseAfterRead, ct);
             }
             else if (phase != TempBasalPhase)
-                (phase, after) = (phase + 1, Guid.Empty);
+                (phase, after) = (phase + 1, TimedKey.Start);
             else
             {
                 await ReportAsync(run, tenantId, total, ct);
@@ -95,7 +107,7 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         }
 
         await ReportAsync(run, tenantId, total, ct);
-        return JobOutcome.Resume(new JobCursor(Id: after, Page: phase), run.StartedAt);
+        return JobOutcome.Resume(new JobCursor(At: new DateTimeOffset(after.At, TimeSpan.Zero), Id: after.Id, Page: phase), run.StartedAt);
     }
 
     internal static TreatmentInsulinContext ClearInventedCurve(TreatmentInsulinContext context) =>
@@ -103,39 +115,34 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
             ? context with { Curve = null }
             : context;
 
-    private static Task<(Guid? Last, Repaired Repaired)> RepairBolusPageAsync(
-        NocturneDbContext db, IReadOnlyList<PatientInsulin> insulins, Guid after, CancellationToken ct) =>
+    private static Task<(TimedKey? Last, Repaired Repaired)> RepairBolusPageAsync(
+        NocturneDbContext db, IReadOnlyList<PatientInsulin> insulins, TimedKey after, CancellationToken ct) =>
         RepairPageAsync(
-            db,
-            db.Boluses
-                .FromSql(LiveRows.Apply(db.TenantId, $"""
-                    SELECT * FROM boluses b
-                    WHERE LIVE_ROWS(b)
-                      AND (lower(app) = 'aaps' OR lower(device) LIKE 'openaps://androidaps%')
-                      AND insulin_context ->> 'PatientInsulinId' = {NoInsulin}
-                    """,
-                    // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                    "b"))
-                .Where(b => b.Id > after)
-                .OrderBy(b => b.Id),
-            b => b.Id,
+            db, db.Boluses,
+            b => (b.App!.ToLower() == "aaps" || b.Device!.ToLower().StartsWith("openaps://androidaps"))
+                && EF.Functions.JsonContains(b.InsulinContextJson!, Unlinked),
+            after,
             b => JsonSerializer.Deserialize<TreatmentInsulinContext>(b.InsulinContextJson!)!,
             (b, context) => b.InsulinContextJson = JsonSerializer.Serialize(context),
             insulins, InsulinRole.Bolus,
             (linked, unmatched, cleared) => new Repaired(Linked: linked, Unmatched: unmatched, Cleared: cleared),
             ct);
 
-    private static async Task<(Guid? Last, Repaired Repaired)> RepairPageAsync<T>(
-        NocturneDbContext db, IQueryable<T> candidates, Func<T, Guid> idOf, Func<T, TreatmentInsulinContext> read,
-        Action<T, TreatmentInsulinContext> write, IReadOnlyList<PatientInsulin> insulins, InsulinRole role,
-        Func<int, int, int, Repaired> counts, CancellationToken ct)
+    private static async Task<(TimedKey? Last, Repaired Repaired)> RepairPageAsync<T>(
+        NocturneDbContext db, IQueryable<T> rows, Expression<Func<T, bool>> candidate, TimedKey after,
+        Func<T, TreatmentInsulinContext> read, Action<T, TreatmentInsulinContext> write,
+        IReadOnlyList<PatientInsulin> insulins, InsulinRole role, Func<int, int, int, Repaired> counts, CancellationToken ct)
+        where T : class, IV4TimeSeriesEntity
     {
-        var page = await candidates.Take(TenantSweepPaging.PageSize).ToListAsync(ct);
-        if (page.Count == 0)
-            return (null, default);
-
+        var page = await rows.After(after).ReadPageAsync(
+            TenantSweepPaging.PageSize, r => new TimedKey(r.Timestamp, r.Id), candidate, ct);
         var repaired = default(Repaired);
-        foreach (var row in page)
+        if (page.Found.Count == 0)
+            return (page.Next, repaired);
+
+        Guid[] ids = [.. page.Found.Select(key => key.Id)];
+        foreach (var row in await db.ReadPlannedForAsync(
+            ids.Length, token => rows.Where(candidate).Where(r => ids.Contains(r.Id)).ToListAsync(token), ct))
         {
             var stored = read(row);
             var (context, linked, unmatched, cleared) = RepairContext(stored, insulins, role);
@@ -145,7 +152,7 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         }
 
         await db.SaveChangesAsync(ct);
-        return (idOf(page[^1]), repaired);
+        return (page.Next, repaired);
     }
 
     private static (TreatmentInsulinContext Context, int Linked, int Unmatched, int Cleared) RepairContext(
@@ -162,22 +169,13 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         return (context, 0, context.NamesAnInsulin() ? 1 : 0, cleared);
     }
 
-    private static Task<(Guid? Last, Repaired Repaired)> RepairActivationPageAsync(
-        NocturneDbContext db, IReadOnlyList<PatientInsulin> insulins, Guid after, CancellationToken ct) =>
+    private static Task<(TimedKey? Last, Repaired Repaired)> RepairActivationPageAsync(
+        NocturneDbContext db, IReadOnlyList<PatientInsulin> insulins, TimedKey after, CancellationToken ct) =>
         RepairPageAsync(
-            db,
-            db.ProfileActivations
-                .FromSql(LiveRows.Apply(db.TenantId, $"""
-                    SELECT * FROM profile_activations a
-                    WHERE LIVE_ROWS(a)
-                      AND (lower(app) = 'aaps' OR lower(entered_by) LIKE 'openaps://androidaps%')
-                      AND snapshot -> 'Insulin' ->> 'PatientInsulinId' = {NoInsulin}
-                    """,
-                    // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                    "a"))
-                .Where(a => a.Id > after)
-                .OrderBy(a => a.Id),
-            a => a.Id,
+            db, db.ProfileActivations,
+            a => (a.App!.ToLower() == "aaps" || a.EnteredBy!.ToLower().StartsWith("openaps://androidaps"))
+                && EF.Functions.JsonContains(a.SnapshotJson!, UnlinkedSnapshot),
+            after,
             a => JsonNode.Parse(a.SnapshotJson!)!["Insulin"].Deserialize<TreatmentInsulinContext>()!,
             (a, context) =>
             {
@@ -190,24 +188,12 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
                 new Repaired(LinkedActivations: linked, UnmatchedActivations: unmatched, ClearedActivations: cleared),
             ct);
 
-    private static Task<(Guid? Last, Repaired Repaired)> RepairTempBasalPageAsync(
-        NocturneDbContext db, IReadOnlyList<PatientInsulin> insulins, Guid after, CancellationToken ct) =>
+    private static Task<(TimedKey? Last, Repaired Repaired)> RepairTempBasalPageAsync(
+        NocturneDbContext db, IReadOnlyList<PatientInsulin> insulins, TimedKey after, CancellationToken ct) =>
         RepairPageAsync(
-            db,
-            db.TempBasals
-                .FromSql(LiveRows.Apply(db.TenantId, $"""
-                    SELECT * FROM temp_basals t
-                    WHERE LIVE_ROWS(t)
-                      AND insulin_context ->> 'PatientInsulinId' = {NoInsulin}
-                      AND insulin_context ->> 'Curve' = {InventedCurve}
-                      AND (insulin_context ->> 'Dia')::numeric > 0
-                      AND (insulin_context ->> 'Peak')::numeric > 0
-                    """,
-                    // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                    "t"))
-                .Where(t => t.Id > after)
-                .OrderBy(t => t.Id),
-            t => t.Id,
+            db, db.TempBasals,
+            t => EF.Functions.JsonContains(t.InsulinContextJson!, UnlinkedInvention),
+            after,
             t => JsonSerializer.Deserialize<TreatmentInsulinContext>(t.InsulinContextJson!)!,
             (t, context) => t.InsulinContextJson = JsonSerializer.Serialize(context),
             insulins, InsulinRole.Basal,

@@ -28,6 +28,9 @@ internal interface IV4ToLegacyProjectionService
         CancellationToken ct = default
     );
 
+    /// <inheritdoc cref="ITreatmentService.GetDosesByRangeAsync"/>
+    Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
+
     /// <summary>
     /// The treatments that start exactly at one of <paramref name="instants"/>, each served as a read
     /// of its instant alone serves it: a bolus and a carb intake at different instants are not paired.
@@ -43,6 +46,13 @@ internal interface IV4ToLegacyProjectionService
     /// </summary>
     Task<IReadOnlyList<Treatment>> GetProjectedTogetherAsync(
         IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
+
+    /// <summary>
+    /// The treatments reads serve from the boluses, carb intakes and calculations of <paramref name="correlationIds"/>,
+    /// whatever their times.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetProjectedOfCorrelationsAsync(
+        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetLatestTreatmentOfTypeAsync"/>
     /// <remarks>Served by an index seek, not a scan of the window.</remarks>
@@ -86,11 +96,10 @@ internal interface IV4ToLegacyProjectionService
     Task<bool> HoldsStateSpanTreatmentIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// For each of <paramref name="records"/> that a by-id read, edit or delete naming it does not reach
-    /// itself, keyed by its id, the id of the record it reaches: the primary of the duplicate group served
-    /// under its identity. One read per table.
+    /// The live duplicate group of each of <paramref name="records"/> that is in one, keyed by the record's id. One
+    /// read per table.
     /// </summary>
-    Task<IReadOnlyDictionary<Guid, Guid>> GetServedPrimaryIdsAsync(
+    Task<IReadOnlyDictionary<Guid, ServedGroup>> GetServedGroupsAsync(
         IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
 
     /// <summary>

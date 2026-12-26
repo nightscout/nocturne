@@ -132,7 +132,7 @@ public class V3CursorETagTests
 
         var projectionService = new Mock<IProfileProjectionService>();
         projectionService
-            .Setup(s => s.GetProfilesModifiedSinceAsync(cursor, 10, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetProfilesModifiedSinceAsync(cursor, 1000, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ModifiedSincePage<Profile>(
                 [new Profile { SrvModified = older }, new Profile { SrvModified = newer }], newer));
 

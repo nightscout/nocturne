@@ -99,8 +99,8 @@ export function createPointInspection(
    * than inspection there (logging an entry at that time).
    */
   alwaysPick: () => boolean = () => false,
-  /** The chart is on a public share. */
-  shared: () => boolean = () => false
+  /** `basalMayBeHidden` of the viewer. */
+  basalHidden: () => boolean = () => false
 ): PointInspection {
   let timestamp = $state<Date | null>(null);
   let glucosePoint = $state<InspectedGlucose | null>(null);
@@ -137,7 +137,7 @@ export function createPointInspection(
       opts.push({
         type: "delivery",
         label: "Delivery",
-        preview: noBasalScheduleLabel(shared()),
+        preview: noBasalScheduleLabel(basalHidden()),
       });
     }
 

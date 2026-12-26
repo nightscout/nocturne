@@ -7,6 +7,7 @@ using Moq;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.API.Tests.Services.Connectors;
 using Xunit;
 using Nocturne.Core.Models.Authorization;
 
@@ -86,7 +87,7 @@ public class GoogleHealthGenericWriteTests
     {
         var service = new Mock<IConnectorConfigurationService>();
 
-        var result = await NewController(service).DeleteConfiguration(connectorName, CancellationToken.None);
+        var result = await NewController(service).DeleteConfiguration(connectorName, NoUnreadRecords.Instance, CancellationToken.None);
 
         AssertGrantRefusal(result);
         service.Verify(s => s.DeleteConfigurationAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -98,7 +99,7 @@ public class GoogleHealthGenericWriteTests
         var service = new Mock<IConnectorConfigurationService>();
         service.Setup(s => s.DeleteConfigurationAsync("Dexcom", It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
-        var result = await NewController(service).DeleteConfiguration("Dexcom", CancellationToken.None);
+        var result = await NewController(service).DeleteConfiguration("Dexcom", NoUnreadRecords.Instance, CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
     }

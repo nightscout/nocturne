@@ -65,9 +65,10 @@ internal sealed class CopiedRecords(
             return true;
 
         Purify(records);
+        var marksEveryEdit = typeof(IPersonEditable).IsAssignableFrom(typeof(T)) && !typeof(IPartlyMarkedEdits).IsAssignableFrom(typeof(T));
         return await RedateAsync(
             records, RepositoryOf<T>(), source, CopiedValues.Take, cancellationToken,
-            beforeWrite: typeof(IPersonEditable).IsAssignableFrom(typeof(T)) ? null : LeaveEditedAsync, origin: WriteOrigin.Live);
+            beforeWrite: marksEveryEdit ? null : LeaveEditedAsync, origin: WriteOrigin.Live);
 
         // After the rows are read, so an edit saved since is not written over.
         async Task LeaveEditedAsync(List<T> rows, CancellationToken ct)

@@ -67,6 +67,17 @@ public class Treatment : ProcessableDocumentBase
     public Guid? CalculationRecordId { get; set; }
 
     /// <summary>
+    /// The duplicate group the treatment is served for, on a temp basal found by its id. Null on one with no copy, on
+    /// every other treatment, and on those of a list. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public TreatmentCopies? Copies { get; set; }
+
+    /// <summary>The id of the record the treatment is read from, while <see cref="Id"/> names the whole duplicate group.</summary>
+    public string? OwnId() =>
+        Copies is { } copies && RecordId is { } record && copies.Ids.TryGetValue(record, out var own) ? own : Id;
+
+    /// <summary>
     /// The carbs a meal is served with that were not sent in one document with its insulin: a person or another upload
     /// put the two together. Null for a meal sent as one. Never on the wire.
     /// </summary>
@@ -1046,6 +1057,20 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonIgnore]
     public bool CarbsAreTakenAway { get; set; }
+
+    /// <summary>
+    /// Whether the treatment was read, to be edited, without carbs stored with its bolus that reads show another source's
+    /// copy of. A write of it leaves those: whoever changed it was not shown them. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public bool LeavesHiddenCarbs { get; set; }
+
+    /// <summary>
+    /// Whether it was put together from a dose and the exercise, fingerstick or other event stored beside it, to be
+    /// changed in part. What it holds of the dose is then written even alone, which an upload of that event type is not.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasDoseBeside { get; set; }
 
     /// <summary>
     /// Whether it is served from a bolus and carbs that are not one record of one writer: they have ids of their own,

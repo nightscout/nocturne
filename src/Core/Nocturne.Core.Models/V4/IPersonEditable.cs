@@ -15,3 +15,11 @@ public interface IPersonEditable
     /// <summary>Whether a person changed <paramref name="field"/>.</summary>
     bool HoldsEdit(string field) => EditedFields?.Contains(field) == true;
 }
+
+/// <summary>
+/// Marks a record, and the row it is stored in, whose type began to mark edits when a person's edits were already read
+/// from the audit log. The marks do not name every edit of a row: one from before is only in the log, or nowhere once the
+/// log let go of it. So the correction and the delete of a copied record leave one that a person edited whole, marked or
+/// not. The write of a record that is read again goes by the marks alone.
+/// </summary>
+public interface IPartlyMarkedEdits;

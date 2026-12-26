@@ -12,6 +12,7 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
+  import HealthSourceNote from "#lib/components/connectors/HealthSourceNote.svelte";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog/confirm-dialog.svelte";
   import {
     Card,
@@ -47,10 +48,18 @@
   import GoogleHealthCategoryTable from "./GoogleHealthCategoryTable.svelte";
   import GoogleHealthSyncProgress from "./GoogleHealthSyncProgress.svelte";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { getStatus as getConnectorStatuses } from "#lib/api/generated/connectorStatus.generated.remote.js";
+  import UnreadRecordsNote from "#lib/components/connectors/UnreadRecordsNote.svelte";
+  import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
+  import { page } from "$app/state";
   import { knownSyncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { formatList } from "#lib/utils/formatting.js";
 
+  const CONNECTOR_ID = "googlehealth";
+
   let status = $state<GoogleHealthStatus | null>(null);
+  const connectorStatuses = getConnectorStatuses();
+  const unread = $derived(connectorStatuses.current?.find((s) => s.id === CONNECTOR_ID)?.unread);
   let importFrom = $state(""),
     historyDays = $state(7);
   let selected = $state<string[]>([
@@ -103,7 +112,12 @@
     }
   }
 
+  function refreshUnread() {
+    connectorStatuses.refresh().catch(() => {});
+  }
+
   async function refresh() {
+    refreshUnread();
     status = await fresh(getGoogleHealth());
     selected = status.configured ? (status.selectedTypes ?? []) : selected;
     historyDays = status.historyDays ?? 7;
@@ -143,6 +157,7 @@
   async function syncNow() {
     try {
       status = await syncGoogleHealth();
+      refreshUnread();
       notice = status.isSyncing ? "importRunning" : status.errorCode ? null : "importCompleted";
     } catch (error) {
       if (!isGoogleHealthAlreadyRunningError(error)) throw error;
@@ -198,6 +213,7 @@
           const next = await fresh(getGoogleHealth());
           if (disposed) return;
           status = next;
+          if (wasSyncing && !next.isSyncing) refreshUnread();
           if (wasSyncing && !next.isSyncing && importFrom === day(previousImportFrom))
             importFrom = day(next.importFrom);
           if (notice === "statusUnavailable") notice = null;
@@ -281,6 +297,17 @@
       </p>
     </div>
   {/if}
+  {#if unread}
+    <UnreadRecordsNote
+      connectorId={CONNECTOR_ID}
+      {unread}
+      canDismiss={canSetUpConnectors(
+        page.data.effectivePermissions,
+        page.data.refusedAsDemoSubject
+      )}
+    />
+  {/if}
+
   {#if status?.isSyncing}
     <GoogleHealthSyncProgress {status} />
   {/if}
@@ -473,14 +500,7 @@
               {/each}
             </div>
           {/if}
-          {#if selected.includes("steps") || selected.includes("heart-rate")}
-            <p class="rounded-lg border p-4 text-sm">
-              Import your steps and your heart rate from one source only. With two sources, the same
-              steps count two times, and your average heart rate can be wrong. If xDrip+, Glooko or
-              an Oura import also adds them, clear Steps and Heart rate here, then save. This
-              changes new data only. Days that already have two sources stay as they are.
-            </p>
-          {/if}
+          <HealthSourceNote dataSource="google-health-connector" />
           {#if selected.includes("nutrition-log")}
             <div class="space-y-2 rounded-lg border p-4">
               <div class="flex items-center justify-between gap-4">

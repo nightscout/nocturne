@@ -213,7 +213,7 @@ public partial class NocturneRemoteConnectorService
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
-            RecordTypeSyncError(result, type.ToString(), ex);
+            RecordTypeSyncError(result, type, ex);
             failed = true;
         }
         finally

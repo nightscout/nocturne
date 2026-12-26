@@ -15,6 +15,7 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -63,6 +64,27 @@ public class GlookoSsv2SyncTests
         // Final advanced cursor persisted exactly once.
         cursorStore.Vendor.Should().ContainKey("/api/v2/cgm/egvs")
             .WhoseValue.Deserialize<GlookoSsv2Cursor>().Should().Be(new GlookoSsv2Cursor("2026-06-03T00:00:00.000Z", "g3"));
+    }
+
+    /// <summary>A bulk upload gives many records one update time, so only the guid tells the pages apart.</summary>
+    [Fact]
+    public async Task Ssv2_ReadsOnAfterTheLastRecordOfAPage_AndKeepsTheLastRecordItWasNamed()
+    {
+        const string upload = "2026-06-01T00:00:00.000Z";
+        var published = new List<SensorGlucose>();
+        var state = new InMemoryConnectorStateStore();
+        var handler = new RoutingHandler(path => !path.Contains("/api/v2/cgm/egvs") ? Json("{\"lastPage\":true}")
+            : QueryValue(path, "lastGuid") switch
+            {
+                ZeroGuid => EgvPage(["e1"], upload, "g500", lastPage: false),
+                "g500" => EgvPage(["e2"], upload, "g900", lastPage: false),
+                _ => Json("{\"egvs\":[{\"guid\":\"e3\",\"displayTime\":\"2026-06-01T09:00:00.000Z\",\"glucoseValue\":10000}],\"lastPage\":true}"),
+            });
+
+        await BuildService(handler, state, CapturePublisher(published)).SyncDataAsync(GlucoseRequest(), Config(), CancellationToken.None);
+
+        published.Select(g => g.LegacyId).Should().Equal("glooko_egv_e1", "glooko_egv_e2", "glooko_egv_e3");
+        state.Vendor["/api/v2/cgm/egvs"].Deserialize<GlookoSsv2Cursor>().Should().Be(new GlookoSsv2Cursor(upload, "g900"));
     }
 
     /// <summary>
@@ -274,10 +296,11 @@ public class GlookoSsv2SyncTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().Contain("Failed to fetch Glucose");
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
     }
 
     [Fact]
-    public async Task Ssv2_InjectionBasalsFeedFails_WhileOnlyBolusesRequested_IsNotReported()
+    public async Task Ssv2_InjectionBasalsFeed_WhileOnlyBolusesRequested_IsNotRead()
     {
         var handler = new RoutingHandler(path =>
         {
@@ -289,8 +312,8 @@ public class GlookoSsv2SyncTests
         var result = await BuildService(handler, new InMemoryConnectorStateStore(), CapturePublisher(new List<SensorGlucose>()))
             .SyncDataAsync(new SyncRequest { DataTypes = [SyncDataType.Boluses] }, Config(), CancellationToken.None);
 
-        handler.RequestedPaths.Should().Contain(p => p.Contains("/api/v2/pumps/injection_basals"),
-            "the pen basal feed is fetched whenever Boluses or BasalInjections is on");
+        handler.RequestedPaths.Should().Contain(p => p.Contains("/api/v2/pumps/injection_boluses"));
+        handler.RequestedPaths.Should().NotContain(p => p.Contains("/api/v2/pumps/injection_basals"));
         result.Success.Should().BeTrue("a feed whose records belong to an inactive type must not fail the sync");
         result.Errors.Should().BeEmpty();
     }
@@ -318,6 +341,39 @@ public class GlookoSsv2SyncTests
 
             var result = await BuildService(handler, new StoringConnectorPublisher())
                 .SyncDataAsync(new SyncRequest { DataTypes = [type] }, config, CancellationToken.None);
+
+            result.Success.Should().BeTrue();
+            return result.DosesUnreadable;
+        }
+    }
+
+    [Theory]
+    [InlineData("injection_basals", "injectionBasals", "\"timestamp\":\"2026-06-03T00:00:00.000Z\"", "softDeleted")]
+    [InlineData("injection_boluses", "injectionBoluses", "\"timestamp\":\"2026-06-03T00:00:00.000Z\"", "softDeleted")]
+    [InlineData("insulin_events", "insulinEvents", "\"insulin_type\":\"fast_acting\"", "soft_deleted")]
+    [InlineData("extended_boluses", "extendedBoluses", "\"timestamp\":\"2026-06-03T00:00:00.000Z\"", "softDeleted")]
+    public async Task Ssv2_ADoseWithNoAmount_StandsUntilGlookoDeletesIt(
+        string path, string property, string dose, string deletedField)
+    {
+        var store = new StoringConnectorPublisher();
+
+        (await SyncAsync(deleted: false)).Should().Be(1);
+        store.Unread.Standing.Should().ContainSingle();
+
+        (await SyncAsync(deleted: true)).Should().Be(0);
+        store.Unread.Standing.Should().BeEmpty();
+
+        async Task<int> SyncAsync(bool deleted)
+        {
+            var config = Config();
+            config.SyncBasalInjections = true;
+            var record = $"{{\"guid\":\"dose-1\",{dose},\"{deletedField}\":{(deleted ? "true" : "false")}}}";
+            var handler = new RoutingHandler(requested => Json(requested.Contains($"/{path}")
+                ? $"{{\"{property}\":[{record}],\"lastPage\":true}}"
+                : "{\"lastPage\":true}"));
+
+            var result = await BuildService(handler, store).SyncDataAsync(
+                new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.BasalInjections] }, config, CancellationToken.None);
 
             result.Success.Should().BeTrue();
             return result.DosesUnreadable;
@@ -422,7 +478,8 @@ public class GlookoSsv2SyncTests
             .ReturnsAsync(false);
 
         await BuildService(handler, cursorStore, publisher)
-            .SyncDataAsync(GlucoseRequest(), Config(), CancellationToken.None);
+            .SyncDataAsync(
+                new SyncRequest { DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses] }, Config(), CancellationToken.None);
 
         egvsRequests.Should().BeGreaterThan(1, "the forbidden response must have forced a second pass");
         cursorStore.Vendor.Should().NotContainKey("/api/v2/cgm/egvs",
@@ -449,16 +506,16 @@ public class GlookoSsv2SyncTests
         var rejecting = BatchPublisher(manualBgLands: false);
         await BuildService(handler, cursorStore, rejecting).SyncDataAsync(request, Config(), CancellationToken.None);
 
-        cursorStore.Vendor.Should().NotContainKey("/api/v2/pumps/normal_boluses");
-        cursorStore.Vendor.Should().NotContainKey("/api/v2/readings",
+        cursorStore.Vendor.Should().NotContainKey(GlookoConstants.Ssv2CursorKey(GlookoConstants.NormalBolusesPath, SyncDataType.Boluses));
+        cursorStore.Vendor.Should().NotContainKey(GlookoConstants.Ssv2CursorKey(GlookoConstants.MeterReadingsPath, SyncDataType.ManualBG),
             "one rejected publish in the batch holds back every feed that fed it");
 
         await BuildService(handler, cursorStore, BatchPublisher(manualBgLands: true))
             .SyncDataAsync(request, Config(), CancellationToken.None);
 
-        cursorStore.Vendor.Should().ContainKey("/api/v2/pumps/normal_boluses")
+        cursorStore.Vendor.Should().ContainKey(GlookoConstants.Ssv2CursorKey(GlookoConstants.NormalBolusesPath, SyncDataType.Boluses))
             .WhoseValue.Deserialize<GlookoSsv2Cursor>().Should().Be(new GlookoSsv2Cursor("2026-06-05T00:00:00.000Z", "b1"));
-        cursorStore.Vendor.Should().ContainKey("/api/v2/readings")
+        cursorStore.Vendor.Should().ContainKey(GlookoConstants.Ssv2CursorKey(GlookoConstants.MeterReadingsPath, SyncDataType.ManualBG))
             .WhoseValue.Deserialize<GlookoSsv2Cursor>().Should().Be(new GlookoSsv2Cursor("2026-06-06T00:00:00.000Z", "r1"));
     }
 

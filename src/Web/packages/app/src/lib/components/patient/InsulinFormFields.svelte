@@ -272,7 +272,7 @@
           id="insulin-dia"
           type="number"
           bind:value={dia}
-          step={0.5}
+          step="any"
           min={0.5}
           max={48}
           class="flex-1"
@@ -284,7 +284,7 @@
     <div class="space-y-2">
       <Label for="insulin-peak">Peak</Label>
       <div class="flex items-center gap-2">
-        <Input id="insulin-peak" type="number" bind:value={peak} step={5} min={0} class="flex-1" />
+        <Input id="insulin-peak" type="number" bind:value={peak} step={1} min={0} class="flex-1" />
         <span class="text-sm text-muted-foreground whitespace-nowrap">min</span>
       </div>
     </div>
@@ -297,8 +297,8 @@
           id="insulin-concentration"
           type="number"
           bind:value={concentration}
-          step={100}
-          min={100}
+          step={1}
+          min={1}
           class="flex-1"
         />
       </div>

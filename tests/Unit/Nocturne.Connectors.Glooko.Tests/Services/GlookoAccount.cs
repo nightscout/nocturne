@@ -4,7 +4,7 @@ using System.Net;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
@@ -14,11 +14,13 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Services;
@@ -93,22 +95,28 @@ internal sealed class GlookoAccount
         _service = new GlookoConnectorService(
             new HttpClient(_glooko),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
-            NullLogger<GlookoConnectorService>.Instance,
+            new LoggerFactory([Log]).CreateLogger<GlookoConnectorService>(),
             Mock.Of<IRetryDelayStrategy>(),
             new StaticGlookoTokenProvider(Clock),
             Clock,
             publisher.Object,
+            mealMatchLinker: Linker.Object,
             timezoneTimelineService: timeline.Object,
             deviceClockService: DeviceClock.Object,
             endpointPause: TimeSpan.Zero,
             therapySettings: settings.Object);
     }
 
+    public ListLoggerProvider Log { get; } = new();
+
     /// <summary>What Glooko answers, by path. A path that is missing holds no records.</summary>
     public Dictionary<string, string> Answers { get; init; } = [];
 
     /// <summary>The paths that answer with an error.</summary>
     public Dictionary<string, HttpStatusCode> Fails { get; } = [];
+
+    /// <summary>What happens at Glooko after it answered a request with 403, as a new sign-in finds it.</summary>
+    public Action? AfterForbidden { get; set; }
 
     /// <summary>The path whose next request finds the session ended, or null.</summary>
     public string? SessionEndsAt { get; set; }
@@ -135,8 +143,21 @@ internal sealed class GlookoAccount
     /// <summary>Whether the store refuses a batch of records.</summary>
     public Func<IReadOnlyList<object>, bool> Refuses { get; set; } = _ => false;
 
+    /// <summary>The state the food catalog gives each entry it takes, or null when it names none of them.</summary>
+    public ConnectorFoodEntryStatus? FoodStatus { get; set; }
+
+    /// <summary>Whether the store cannot say which carb intakes it holds.</summary>
+    public bool CarbLookupFails { get; set; }
+
+    public Mock<IMealMatchLinker> Linker { get; } = new();
+
     public List<(object Record, WriteOrigin? Origin)> Published { get; } = [];
     public List<object> Moved { get; } = [];
+
+    /// <summary>The basals whose rate and length a sync gave to their stored rows, where they differ.</summary>
+    public List<TempBasal> Corrected { get; } = [];
+
+    public bool RefusesCorrections { get; set; }
 
     /// <summary>The ids of the rows a sync removed by id.</summary>
     public List<string> Removed { get; } = [];
@@ -194,7 +215,11 @@ internal sealed class GlookoAccount
         }
 
         if (Fails.TryGetValue(uri.AbsolutePath, out var status))
+        {
+            if (status == HttpStatusCode.Forbidden)
+                AfterForbidden?.Invoke();
             return FakeHttpHandler.Status(status);
+        }
 
         var query = Query(uri);
         if (!Answers.TryGetValue(uri.AbsolutePath, out var json)
@@ -265,9 +290,46 @@ internal sealed class GlookoAccount
 
             if (returned == typeof(Task<IReadOnlyList<ConnectorFoodEntry>>))
             {
+                if (_account.Refuses(records!))
+                    return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>?>(null);
                 Keep(records!);
-                return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
+                return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>?>(_account.FoodStatus is { } status
+                    ? [.. records!.Cast<ConnectorFoodEntryImport>().Select(food => new ConnectorFoodEntry
+                        { Id = Guid.CreateVersion7(), ExternalEntryId = food.ExternalEntryId, Carbs = food.Carbs, Status = status })]
+                    : []);
             }
+
+            if (method.Name == nameof(ITreatmentPublisher.CorrectTempBasalsAsync))
+            {
+                if (_account.RefusesCorrections)
+                    return Task.FromException<int>(new ConnectorStoreUnavailableException("down", new TimeoutException()));
+                _account.Corrected.AddRange(records!.Cast<TempBasal>());
+            }
+
+            if (method.Name == nameof(IMetadataPublisher.GetMealNamesAsStoredAsync))
+                return Task.FromResult<IReadOnlyDictionary<string, string>>(records!.Cast<string>().ToDictionary(name => name));
+
+            if (method.Name == nameof(IMetadataPublisher.GetTakenFoodEntryIdsAsync))
+            {
+                var asked = args!.OfType<IReadOnlyCollection<string>>().Single();
+                return Task.FromResult<IReadOnlyDictionary<string, string?>>(_account.Of<ConnectorFoodEntryImport>()
+                    .Where(food => asked.Contains(food.ExternalEntryId)).DistinctBy(food => food.ExternalEntryId)
+                    .ToDictionary(food => food.ExternalEntryId, food => food.MealName));
+            }
+
+            if (method.Name == nameof(ITreatmentPublisher.GetHeldCarbIntakeIdsAsync))
+                return Task.FromResult(new HeldLegacyIds(
+                    _account.Of<CarbIntake>().Select(carb => carb.LegacyId!).Where(records!.Contains).ToHashSet(), new HashSet<string>()));
+
+            if (returned == typeof(Task<IReadOnlyDictionary<string, string?>>))
+                return Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
+
+            if (returned == typeof(Task<IReadOnlyDictionary<string, CarbIntake>>))
+                return _account.CarbLookupFails
+                    ? Task.FromException<IReadOnlyDictionary<string, CarbIntake>>(new TimeoutException())
+                    : Task.FromResult<IReadOnlyDictionary<string, CarbIntake>>(_account.Of<CarbIntake>()
+                        .Where(carb => records!.Contains(carb.LegacyId!)).DistinctBy(carb => carb.LegacyId)
+                        .ToDictionary(carb => carb.LegacyId!));
 
             if (returned == typeof(Task<int>) && args?.OfType<IReadOnlySet<string>>().FirstOrDefault() is { } ids)
                 _account.Removed.AddRange(ids);

@@ -275,6 +275,20 @@ public sealed class OverlappingWritesTests
         first.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Unknown, "a client dropped the update");
     }
 
+    [Fact]
+    public void A_look_takes_only_what_another_write_noted_since_the_last_one()
+    {
+        var writer = Writer();
+        var since = writer.Begin();
+        writer.Note([Row]);
+        writer.TakeMoved([Row], ref since).Should().BeEmpty("a write does not overlap itself");
+
+        Writer().Note([Row, OtherRow]);
+
+        writer.TakeMoved([Row], ref since).Should().Equal(Row);
+        writer.TakeMoved([Row], ref since).Should().BeEmpty();
+    }
+
     private OverlappingWrites Writer(Guid? tenant = null) => new(
         _recent, SettableTenantAccessor.Resolved(tenant ?? Tenant), NullLogger<OverlappingWrites>.Instance);
 

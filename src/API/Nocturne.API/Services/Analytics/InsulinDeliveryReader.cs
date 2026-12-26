@@ -111,7 +111,7 @@ public sealed class InsulinDeliveryReader(
         return new BasalRecords(
             from,
             to,
-            await temps,
+            (await ReadExtendedBolusCopiesAsync(await temps, dataSources, to, ct)).TempBasals,
             await algorithmBoluses,
             await suspensions,
             (await injections).Where(i => dataSources is null || (i.DataSource is { } source && dataSources.Contains(source))));
@@ -147,17 +147,18 @@ public sealed class InsulinDeliveryReader(
         DateTime from, DateTime to, int tempBasalLimit, CancellationToken ct)
     {
         var readStart = StatisticsService.TempBasalReadStart(from);
-        var temps = (await tempBasalRepository.GetAsync(readStart, to, null, null, tempBasalLimit, 0, false, ct)).ToList();
+        var stored = (await tempBasalRepository.GetAsync(readStart, to, null, null, tempBasalLimit, 0, false, ct)).ToList();
+        var copies = await ReadExtendedBolusCopiesAsync(stored, null, to, ct, givenAfter: from);
         var records = new BasalRecords(
             from,
             to,
-            temps,
+            copies.TempBasals,
             await bolusRepository.GetAlgorithmTimesAsync(readStart, to, null, ct),
             await ReadPumpSuspensionsAsync(from, to, ct),
             []);
         var delivered = await records.DeliverAsync(ScheduleOver(from, to), to.ToMills(), ct);
         return new PumpDelivered(
-            delivered.Pieces.Sum(p => StatisticsService.GetTempBasalInsulin(p) ?? 0), delivered.UncountedTime, temps.Count);
+            delivered.Pieces.Sum(p => StatisticsService.GetTempBasalInsulin(p) ?? 0), delivered.UncountedTime, stored.Count, copies);
     }
 
     /// <summary>
@@ -175,8 +176,21 @@ public sealed class InsulinDeliveryReader(
     /// repository windows on a temp's start, and one begun before the window can still be running in
     /// it. <see cref="StatisticsService.DeliveredWithin"/> cuts each to the window.
     /// </remarks>
-    public Task<IEnumerable<TempBasal>> ReadTempBasalsAsync(DateTime from, DateTime to, CancellationToken ct) =>
-        ReadTempBasalsAsync(tempBasalRepository, from, to, ct);
+    public Task<List<TempBasal>> ReadTempBasalsAsync(DateTime from, DateTime to, CancellationToken ct) =>
+        ReadTempBasalsAsync(tempBasalRepository, bolusRepository, basalSegments, stateSpanRepository, from, to, ct);
+
+    /// <summary>
+    /// The records <see cref="ReadTempBasalsAsync(DateTime, DateTime, CancellationToken)"/> reads, as they are stored, for
+    /// a caller that writes one back.
+    /// </summary>
+    public async Task<List<TempBasal>> ReadStoredTempBasalsAsync(DateTime from, DateTime to, CancellationToken ct) =>
+        [.. await StoredTempBasalsAsync(tempBasalRepository, from, to, ct)];
+
+    private Task<ExtendedBolusCopies> ReadExtendedBolusCopiesAsync(
+        IEnumerable<TempBasal> temps, IReadOnlyCollection<string>? dataSources, DateTime to, CancellationToken ct,
+        DateTime? givenAfter = null) =>
+        ExtendedBolusCopies.ReadAsync(
+            temps, bolusRepository, basalSegments, stateSpanRepository, dataSources, to, ct, givenAfter);
 
     /// <summary>The temp basal that started last at or before <paramref name="to"/>, however long ago; null when there is none.</summary>
     public async Task<TempBasal?> ReadNewestTempBasalAsync(DateTime to, CancellationToken ct) =>
@@ -190,7 +204,7 @@ public sealed class InsulinDeliveryReader(
     /// <inheritdoc cref="StatisticsService.ReadPumpSuspensionsAsync"/>
     public Task<PumpSuspensions> ReadPumpSuspensionsAsync(DateTime windowStart, DateTime to, CancellationToken ct) =>
         StatisticsService.ReadPumpSuspensionsAsync(
-            stateSpanRepository, tempBasalRepository, bolusRepository, windowStart, to, ct);
+            stateSpanRepository, tempBasalRepository, bolusRepository, pumpSnapshotRepository, windowStart, to, ct);
 
     /// <summary>
     /// The <paramref name="spans"/> that are not ended by <paramref name="now"/> (<see cref="PumpSuspensions.EndOf"/>):
@@ -209,7 +223,18 @@ public sealed class InsulinDeliveryReader(
     }
 
     /// <inheritdoc cref="ReadTempBasalsAsync(DateTime, DateTime, CancellationToken)"/>
-    public static Task<IEnumerable<TempBasal>> ReadTempBasalsAsync(
+    public static async Task<List<TempBasal>> ReadTempBasalsAsync(
+        ITempBasalRepository repository,
+        IBolusRepository boluses,
+        IBasalSegmentService basalSegments,
+        IStateSpanRepository stateSpans,
+        DateTime from,
+        DateTime to,
+        CancellationToken ct) =>
+        (await ExtendedBolusCopies.ReadAsync(
+            await StoredTempBasalsAsync(repository, from, to, ct), boluses, basalSegments, stateSpans, null, to, ct)).TempBasals;
+
+    private static Task<IEnumerable<TempBasal>> StoredTempBasalsAsync(
         ITempBasalRepository repository, DateTime from, DateTime to, CancellationToken ct) =>
         repository.GetAsync(
             StatisticsService.TempBasalReadStart(from), to, null, null, int.MaxValue, descending: false, ct: ct);
@@ -360,9 +385,9 @@ public sealed class InsulinDeliveryReader(
         var basalTask = ReadBasalCoreAsync(from, to, ct);
         await Task.WhenAll([manualTask, basalTask, .. alongside]);
 
-        var (basal, algorithmBoluses) = await basalTask;
+        var (basal, algorithmBoluses, copies) = await basalTask;
         return new InsulinRecords(
-            GivenSoFar(await manualTask),
+            GivenSoFar(copies.Split(await manualTask)),
             GivenSoFar(algorithmBoluses.Where(b => b.Timestamp >= from)),
             basal);
     }
@@ -371,7 +396,7 @@ public sealed class InsulinDeliveryReader(
     /// <see cref="ReadBasalAsync"/>, with the algorithm boluses it read, which begin at
     /// <see cref="BasalRecords.ReadStart"/> and not at the window.
     /// </summary>
-    private async Task<(BasalRecords Basal, List<Bolus> AlgorithmBoluses)> ReadBasalCoreAsync(
+    private async Task<(BasalRecords Basal, List<Bolus> AlgorithmBoluses, ExtendedBolusCopies Copies)> ReadBasalCoreAsync(
         DateTime from, DateTime to, CancellationToken ct)
     {
         var readStart = BasalRecords.ReadStart(from);
@@ -384,9 +409,10 @@ public sealed class InsulinDeliveryReader(
         await Task.WhenAll(algorithmTask, tempBasalTask, suspensionTask, injectionTask);
 
         var algorithmBoluses = (await algorithmTask).ToList();
+        var copies = await ReadExtendedBolusCopiesAsync(await tempBasalTask, null, to, ct);
         var basal = new BasalRecords(
-            from, to, await tempBasalTask, algorithmBoluses.Select(b => b.Timestamp), await suspensionTask, await injectionTask);
-        return (basal, algorithmBoluses);
+            from, to, copies.TempBasals, algorithmBoluses.Select(b => b.Timestamp), await suspensionTask, await injectionTask);
+        return (basal, algorithmBoluses, copies);
     }
 
     /// <summary>

@@ -13,6 +13,12 @@ public interface IMetadataPublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Whether a live profile of <paramref name="source"/> is stored. A read that fails throws, so a caller never
+    /// takes the failure for a source with no stored profile.
+    /// </summary>
+    Task<bool> HoldsProfileAsync(string source, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Every live basal schedule that <paramref name="source"/> stored for a profile in
     /// <paramref name="profileNames"/>, each keyed by its document and name (<see cref="LegacyIdCase.DocumentKey"/>).
     /// A read that fails throws, so a caller never takes the failure for a source with no stored schedules.
@@ -37,6 +43,28 @@ public interface IMetadataPublisher
     /// read that fails throws, so a caller never takes the failure for a source with no stored entries.
     /// </summary>
     Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.GetTakenIdsAsync"/>
+    Task<IReadOnlyDictionary<string, string?>> GetTakenFoodEntryIdsAsync(
+        string source,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Each of <paramref name="mealNames"/> as a food entry published with it holds it, to compare it with a stored one.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string>> GetMealNamesAsStoredAsync(
+        IReadOnlyCollection<string> mealNames,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The food entries of <paramref name="source"/> among <paramref name="externalEntryIds"/> that are linked to
+    /// a live carb intake, with the legacy id of that intake, null when it has none. A read that fails throws.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        IReadOnlyCollection<string> externalEntryIds,
         string source,
         CancellationToken cancellationToken = default);
 
@@ -73,6 +101,16 @@ public interface IMetadataPublisher
         DateTimeOffset to,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Withdraws the food entries of <paramref name="source"/> under <paramref name="externalEntryIds"/>, which
+    /// the source says that it deleted, with their match suggestions.
+    /// </summary>
+    /// <returns>The number of entries withdrawn. A failure of the store is thrown.</returns>
+    Task<int> WithdrawConnectorFoodEntriesAsync(
+        string source,
+        IReadOnlySet<string> externalEntryIds,
+        CancellationToken cancellationToken = default);
 
     Task<bool> PublishActivityAsync(
         IEnumerable<Activity> activities,

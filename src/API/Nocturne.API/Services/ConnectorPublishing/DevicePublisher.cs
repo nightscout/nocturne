@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -60,8 +61,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
-        ILogger<DevicePublisher> logger)
-        : base(auditContext, skips, tenantAccessor, processing, logger)
+        ILogger<DevicePublisher> logger,
+        IRejectedUploadRecorder? rejected = null)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected)
     {
         _deviceStatuses = deviceStatuses ?? throw new ArgumentNullException(nameof(deviceStatuses));
         _deviceEventRepository = deviceEventRepository ?? throw new ArgumentNullException(nameof(deviceEventRepository));
@@ -102,13 +104,13 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                 {
                     // Upsert on the connector's deterministic Id so re-syncs update the same row.
                     var existing = await _patientDeviceRepository.GetByIdAsync(device.Id, cancellationToken);
-                    if (existing != null)
-                        await _patientDeviceRepository.UpdateAsync(
-                            device.Id, WithStoredValues(device, existing), origin, cancellationToken);
-                    else if (await _patientDeviceRepository.IsDeletedAsync(device.Id, cancellationToken))
+                    if (existing is null && await _patientDeviceRepository.IsDeletedAsync(device.Id, cancellationToken))
                         skippedDeleted++;
                     else
-                        await _patientDeviceRepository.CreateAsync(device, origin, cancellationToken);
+                        await WriteRefusingAsync(device, source, () => existing is null
+                            ? _patientDeviceRepository.CreateAsync(device, origin, cancellationToken)
+                            : _patientDeviceRepository.UpdateAsync(
+                                device.Id, WithStoredValues(device, existing), origin, cancellationToken));
                 }
             }
 
@@ -385,7 +387,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     /// <inheritdoc />
     /// <remarks>
     /// A status goes whole, with its extras and the override it opened, as a delete by id takes it
-    /// (<see cref="IDeviceStatusService.DeleteDeviceStatusAsync"/>).
+    /// (<see cref="IDeviceStatusService.DeleteDeviceStatusHereAsync"/>).
     /// </remarks>
     public async Task<int> DeleteDeviceStatusesAsync(
         string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
@@ -396,7 +398,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         {
             foreach (var id in stored)
             {
-                if (await _deviceStatuses.DeleteDeviceStatusAsync(id, cancellationToken))
+                if (await _deviceStatuses.DeleteDeviceStatusHereAsync(id, cancellationToken))
                     deleted++;
             }
         }

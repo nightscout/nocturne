@@ -794,10 +794,13 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         _upstream.Writes.Should().HaveCount(writes);
     }
 
-    /// <summary>A sweep of the records their source no longer holds, which no person asked for.</summary>
+    /// <summary>
+    /// A sweep of the records their source no longer holds, which no person asked for. A treatment leaves Nightscout, where a
+    /// loop app would count its dose.
+    /// </summary>
     [Theory]
     [MemberData(nameof(Fingerprinted))]
-    public async Task ASystemDeleteOfARecordNocturneSent_StaysHere(string name)
+    public async Task ASystemDeleteOfARecordNocturneSent_StaysHere_ButForATreatment(string name)
     {
         const string source = "sweeping-connector";
         var kind = Kinds[name];
@@ -836,25 +839,16 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         }
 
         (await StoredAsync(kind)).Should().BeEmpty();
+        if (kind.Collection == "treatments")
+        {
+            (await UpstreamAsync(kind)).Should().BeEmpty();
+            return;
+        }
+
         (await OneUpstreamAsync(kind)).Should().Be(40);
         _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
-    }
-
-    [Theory]
-    [MemberData(nameof(Fingerprinted))]
-    public async Task ADeleteOfAPulledRecord_LeavesNightscoutsOriginal(string name)
-    {
-        var kind = Kinds[name];
-        await WriteUpstreamAsync(kind, kind.Document(_at, 40));
         await SyncAsync();
-        await EditAsync(kind, 45);
-        var id = (string)(await StoredAsync(kind)).Single()["_id"]!;
-
-        await DeleteAsync($"/api/v1/{kind.Collection}/{id}");
-
-        (await StoredAsync(kind)).Should().BeEmpty();
-        (await UpstreamAsync(kind)).Should().ContainSingle();
-        _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
+        (await StoredAsync(kind)).Should().HaveCount(kind.Collection == "entries" || name == "activity" ? 0 : 1);
     }
 
     [Theory]
@@ -890,12 +884,12 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await StoredAsync(kind)).Should().BeEmpty();
     }
 
-    /// <summary>A migration stores the documents of an export and sends none of them.</summary>
+    /// <summary>The document an uploader sent to both under one id, which the first edit Nightscout accepted was written onto.</summary>
     [Theory]
     [InlineData("sgv")]
     [InlineData("activity")]
     [InlineData("heart rate")]
-    public async Task ADeleteOfAnImportedRecordNocturneEdited_LeavesTheOriginal(string name)
+    public async Task ADeleteOfAnUploadNightscoutHeldFromItsApp_LeavesTheOriginal(string name)
     {
         var kind = Kinds[name];
         await WriteUpstreamAsync(kind, kind.Document(_at, 40));

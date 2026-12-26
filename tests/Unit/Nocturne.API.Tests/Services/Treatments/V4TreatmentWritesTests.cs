@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
@@ -29,10 +30,30 @@ public class V4TreatmentWritesTests
     private readonly HashSet<Guid> _connectors = [];
     private readonly HashSet<Guid> _unsent = [];
 
+    private readonly RecentWrites _recent = new(TimeProvider.System);
+
+    /// <summary>What another write does while the first document is on its way.</summary>
+    private Action? _duringTheSend;
+    private Guid? _moved;
+    private Func<V4TreatmentWrites> _sender = null!;
+    private Task _waiting = Task.CompletedTask;
+
     private readonly Bolus _bolus = new() { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = Guid.CreateVersion7() };
 
+    public V4TreatmentWritesTests() => Removes(_ => true);
+
+    /// <summary>Has each deleted row that <paramref name="removed"/> picks give the document of its own key.</summary>
+    private void Removes(Func<Guid, bool> removed) =>
+        _sent.Setup(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, bool _, CancellationToken _) =>
+            [
+                .. ids.Where(removed).Select(id => new DeletedDocument(id, new SentDocument(_keys.GetValueOrDefault(id) ?? id.ToString(), IsNocturnes: true), HeldLive: false)),
+            ]);
+
+    private readonly Dictionary<Guid, string> _keys = [];
+
     private readonly Guid _tenant = Guid.CreateVersion7();
-    private readonly List<IReadOnlyCollection<string>> _absorbed = [];
+    private readonly List<IReadOnlyCollection<SentDocument>> _absorbed = [];
     private readonly List<Treatment> _creates = [];
     private IReadOnlyList<IV4Record> _stored = [];
     private Func<Treatment, Task> _answer = _ => Task.CompletedTask;
@@ -72,16 +93,21 @@ public class V4TreatmentWritesTests
         _upstream.Setup(u => u.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyList<Treatment> sent, CancellationToken _) => _creates.AddRange(sent))
             .Returns(Task.CompletedTask);
-        _upstream.Setup(u => u.AbsorbAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (Treatment sent, IReadOnlyCollection<string> absorbed, CancellationToken _) =>
+        _upstream.Setup(u => u.AbsorbAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<SentDocument>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Treatment sent, IReadOnlyCollection<SentDocument> absorbed, CancellationToken _) =>
             {
                 await _answer(sent);
                 _updates.Add(sent);
                 _absorbed.Add(absorbed);
+                if (_duringTheSend is not { } change)
+                    return true;
+                _duringTheSend = null;
+                change();
+                Writes().Note([_moved ?? _bolus.Id]);
                 return true;
             });
 
-        await new V4TreatmentWrites(
+        _sender = () => new V4TreatmentWrites(
             _store.Object,
             new LegacyTreatmentRepositories(
                 _boluses.Object, _carbs.Object, Mock.Of<IBGCheckRepository>(), Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(),
@@ -89,7 +115,10 @@ public class V4TreatmentWritesTests
                 Mock.Of<ISitePlacementRepository>()),
             _sent.Object,
             Mock.Of<ITenantAccessor>(t => t.TenantId == _tenant),
-            _upstream.Object).SendAsync(changes);
+            _upstream.Object,
+            Writes());
+        await _sender().SendAsync(changes);
+        await _waiting;
     }
 
     private List<T> InGroups<T>(IEnumerable<Guid> groups) where T : IV4Record =>
@@ -101,7 +130,9 @@ public class V4TreatmentWritesTests
     /// <summary>The treatment reads serve a stored row as: a dose with its group's other half and calculation.</summary>
     private Treatment? ServedAs(Guid id)
     {
-        var row = _stored.Single(r => r.Id == id);
+        if (_stored.FirstOrDefault(r => r.Id == id) is not { } row)
+            return null;
+
         var group = _stored.Where(r => r.Id == id || (r.CorrelationId is not null && r.CorrelationId == row.CorrelationId)).ToList();
         var dose = row is BolusCalculation calculation ? LegacyTreatmentTables.DoseOf(calculation, group) : row;
         if (dose is CarbIntake carbs && carbs == LegacyTreatmentTables.MealHalf(group.OfType<CarbIntake>()))
@@ -162,6 +193,112 @@ public class V4TreatmentWritesTests
         var sent = _updates.Should().ContainSingle().Subject;
         sent.Insulin.Should().Be(4);
         sent.Carbs.Should().BeNull();
+    }
+
+    private OverlappingWrites Writes() => new(_recent, Mock.Of<ITenantAccessor>(t => t.TenantId == _tenant), NullLogger<OverlappingWrites>.Instance);
+
+    [Fact]
+    public async Task AMealEditedDuringItsSend_IsSentAgainAsItIsStored()
+    {
+        _duringTheSend = () => _bolus.Insulin = 6;
+
+        await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
+
+        _updates.Select(t => t.Insulin).Should().Equal(4, 6);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AMealDeletedDuringItsSend_LeavesNoCopy_WhenTheStoreNamesOne(bool named)
+    {
+        var key = _bolus.Id.ToString();
+        _duringTheSend = () => _stored = [];
+        Removes(id => named && id == _bolus.Id);
+
+        await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
+
+        _updates.Should().ContainSingle();
+        _upstream.Verify(u => u.DeleteUpstreamAsync(
+            It.Is<Treatment>(t => t.RecordId == _bolus.Id), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Single().Id == key),
+            It.IsAny<CancellationToken>()), Times.Exactly(named ? 1 : 0));
+    }
+
+    [Fact]
+    public async Task ARowAWaitingActionWrote_IsSentByThatActionAlone()
+    {
+        _duringTheSend = () =>
+        {
+            _bolus.Insulin = 6;
+            _waiting = _sender().SendAsync(Edited(6));
+        };
+
+        await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
+
+        _updates.Select(t => t.Insulin).Should().Equal(4, 6);
+    }
+
+    /// <summary>The waiting action finds nothing of its row to send.</summary>
+    [Fact]
+    public async Task ARowAWaitingActionWrote_ThatIsDeletedSince_LeavesNoCopy()
+    {
+        var key = _bolus.Id.ToString();
+        _duringTheSend = () =>
+        {
+            _waiting = _sender().SendAsync(Edited(6));
+            _stored = [];
+        };
+        await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
+
+        _upstream.Verify(u => u.DeleteUpstreamAsync(
+            It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Single().Id == key), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CarbsAWaitingActionWrote_ThatAreTakenOutSince_LeaveTheMeal()
+    {
+        var carbs = Carbs("phone");
+        carbs.LegacyId = _bolus.LegacyId = "meal";
+        _moved = carbs.Id;
+        _duringTheSend = () =>
+        {
+            _waiting = _sender().SendAsync(EditedCarbs(carbs));
+            _stored = [_bolus];
+        };
+
+        await SendAsync(carbs, EditedCarbs(carbs));
+
+        _updates.Select(t => (t.Insulin, t.Carbs)).Should().Equal((4d, 25d), (4d, null));
+    }
+
+    private static V4TreatmentChanges EditedCarbs(CarbIntake carbs)
+    {
+        var changes = Collecting();
+        changes.Regrouped(carbs, null);
+        return changes;
+    }
+
+    /// <summary>The edit was of the carbs alone, and the write that dropped them names no copy to remove: the bolus holds the document.</summary>
+    [Fact]
+    public async Task AMealThatLosesItsCarbsDuringItsSend_IsSentAgainWithoutThem()
+    {
+        var carbs = Carbs("phone");
+        carbs.LegacyId = _bolus.LegacyId = "meal";
+        _moved = carbs.Id;
+        _duringTheSend = () => _stored = [_bolus];
+
+        await SendAsync(carbs, EditedCarbs(carbs));
+
+        _updates.Select(t => (t.Insulin, t.Carbs)).Should().Equal((4d, 25d), (4d, null));
+    }
+
+    [Fact]
+    public async Task AMealNothingChangesDuringItsSend_IsSentOnce()
+    {
+        await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
+
+        _updates.Should().ContainSingle();
+        _sent.Verify(s => s.GetDeletedDocumentsAsync(It.Is<IReadOnlyCollection<Guid>>(asked => asked.Count > 0), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]
@@ -258,6 +395,20 @@ public class V4TreatmentWritesTests
         _updates.Should().ContainSingle().Which.CarriedRows!.Contains(calculation.Id).Should().Be(ofItsDose);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyADoseThatLeavesAGroup_HasTheRestOfItSentAgain(bool dose)
+    {
+        var changes = Collecting();
+        var (id, group) = (Guid.CreateVersion7(), Guid.NewGuid());
+
+        changes.Regrouped(dose ? new Bolus { Id = id, Timestamp = At } : new Note { Id = id, Timestamp = At }, group);
+
+        changes.Written.Should().ContainKey(id);
+        changes.LeftGroups.Keys.Should().HaveCount(dose ? 1 : 0);
+    }
+
     [Fact]
     public async Task AddedCarbs_TakeThePlaceOfTheDocumentOfACalculationThatWasSentApart()
     {
@@ -273,7 +424,7 @@ public class V4TreatmentWritesTests
 
         _updates.Select(t => (t.Insulin, t.Carbs, t.CR)).Should().Equal(((double?)null, 25d, (double?)null));
         _upstream.Verify(
-            u => u.AbsorbAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Contains("calculation")), It.IsAny<CancellationToken>()),
+            u => u.AbsorbAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Any(k => k.Id == "calculation")), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -355,7 +506,7 @@ public class V4TreatmentWritesTests
 
         _updates.Should().BeEmpty();
         _upstream.Verify(
-            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Contains(deleted.Id.ToString())), It.IsAny<CancellationToken>()),
+            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Any(k => k.Id == deleted.Id.ToString())), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -374,10 +525,10 @@ public class V4TreatmentWritesTests
 
         _upstream.Verify(
             u => u.AbsorbAsync(
-                It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Contains(deleted.Id.ToString())), It.IsAny<CancellationToken>()),
+                It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Any(k => k.Id == deleted.Id.ToString())), It.IsAny<CancellationToken>()),
             Times.Exactly(anothers is null ? 0 : 1));
         _upstream.Verify(
-            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<SentDocument>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     /// <summary>A second upload can bring the dose back before the send of its take-back reads what is stored.</summary>
@@ -389,6 +540,7 @@ public class V4TreatmentWritesTests
         var deleted = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, LegacyId = "app-1" };
         var again = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, LegacyId = "app-1" };
         _unsent.Add(again.Id);
+        _keys[deleted.Id] = "app-1";
         _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<Guid>());
         var changes = new V4TreatmentChanges(
@@ -403,8 +555,115 @@ public class V4TreatmentWritesTests
         await SendAsync(changes, stored);
 
         _upstream.Verify(
-            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Single() == "app-1"), It.IsAny<CancellationToken>()),
+            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Single().Id == "app-1"), It.IsAny<CancellationToken>()),
             Times.Exactly(sentAgain ? 0 : 1));
+    }
+
+    /// <summary>
+    /// A connector deletes the bolus of an id and keeps its carbs. What it stored is never sent, so the document of the id was
+    /// the bolus's; one a person wrote may be in it.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task ABolusAConnectorDeletes_LosesTheDocumentOfItsId_UnlessWhatIsLeftMayHoldIt(bool carbsAreTheConnectors, int removals)
+    {
+        var deleted = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, LegacyId = "event-1", DataSource = "pump-connector" };
+        var left = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 40, LegacyId = "event-1", DataSource = "pump-connector" };
+        _unsent.Add(left.Id);
+        if (carbsAreTheConnectors)
+            _connectors.Add(left.Id);
+        _sent.Setup(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, bool _, CancellationToken _) =>
+                ids.Contains(deleted.Id) ? [new DeletedDocument(deleted.Id, new SentDocument("event-1", IsNocturnes: true), HeldLive: true)] : []);
+        _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { OnlySent = true, AreTakenBack = true };
+        changes.Deleted[deleted.Id] = V4TreatmentChanges.RowOf(deleted)!;
+
+        await SendAsync(changes, left);
+
+        _upstream.Verify(
+            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Single().Id == "event-1"), It.IsAny<CancellationToken>()),
+            Times.Exactly(removals));
+    }
+
+    /// <summary>
+    /// A dose a pump never had sent takes the place of the app's document that had stayed for it. Once the app has sent its
+    /// own again, that has the document, and the pump's is as little sent as any other of a connector.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACorrectionByAConnector_TakesThePlaceOfTheDocumentThatStayed(bool sentAgain)
+    {
+        var again = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "app-1" };
+        var pump = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 3, LegacyId = "pump-1", DataSource = "pump-connector" };
+        var other = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 5, LegacyId = "pump-2", DataSource = "pump-connector" };
+        _unsent.UnionWith([pump.Id, other.Id]);
+        _connectors.UnionWith([pump.Id, other.Id]);
+        SentDocument stayed = new("app-1", IsNocturnes: true);
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { OnlySent = true, Stayed = new Dictionary<Guid, IReadOnlyList<SentDocument>> { [pump.Id] = [stayed] } };
+        changes.Written[pump.Id] = V4TreatmentChanges.RowOf(pump)!;
+        changes.Written[other.Id] = V4TreatmentChanges.RowOf(other)!;
+
+        await SendAsync(changes, sentAgain ? [pump, other, again] : [pump, other]);
+
+        if (sentAgain)
+        {
+            _updates.Should().BeEmpty();
+            return;
+        }
+
+        _updates.Should().ContainSingle().Which.Insulin.Should().Be(3);
+        _absorbed.Should().ContainSingle().Which.Should().Equal(stayed);
+    }
+
+    /// <summary>The document sent carries what the app sent again, so the app's own would count that twice.</summary>
+    [Fact]
+    public async Task ACorrectionByAConnector_ThatCarriesWhatTheAppSentAgain_TakesThePlaceOfItsDocument()
+    {
+        var pump = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 3, LegacyId = "pump-1", DataSource = "pump-connector", CorrelationId = Guid.CreateVersion7() };
+        var again = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 20, LegacyId = "app-1", DataSource = "phone", CorrelationId = pump.CorrelationId };
+        _upstream.Setup(u => u.HoldsAnothersAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        SentDocument stayed = new("app-1", IsNocturnes: true);
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { OnlySent = true, Stayed = new Dictionary<Guid, IReadOnlyList<SentDocument>> { [pump.Id] = [stayed] } };
+        changes.Written[pump.Id] = V4TreatmentChanges.RowOf(pump)!;
+
+        await SendAsync(changes, pump, again);
+
+        var sent = _updates.Should().ContainSingle().Subject;
+        (sent.Insulin, sent.Carbs).Should().Be((3, 20));
+        _absorbed.Should().ContainSingle().Which.Should().Equal(stayed);
+    }
+
+    /// <summary>An app sends its dose again while the document of the one it took back is removed, which may have taken the new one.</summary>
+    [Fact]
+    public async Task ADoseStoredAgainDuringARemoval_IsSentAgain()
+    {
+        var deleted = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, LegacyId = "app-1" };
+        var again = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4.5, LegacyId = "app-1" };
+        _unsent.Add(again.Id);
+        _keys[deleted.Id] = "app-1";
+        _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        _upstream.Setup(u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<SentDocument>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _stored = [again])
+            .Returns(Task.CompletedTask);
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { Touched = new HashSet<Guid>(), AreTakenBack = true };
+        changes.Deleted[deleted.Id] = V4TreatmentChanges.RowOf(deleted)!;
+
+        await SendAsync(changes);
+
+        _updates.Should().ContainSingle().Which.Insulin.Should().Be(4.5);
     }
 
     private static void Wrote(V4TreatmentChanges changes, params IV4Record[] records)

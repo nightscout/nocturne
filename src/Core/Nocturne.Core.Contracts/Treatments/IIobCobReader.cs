@@ -9,8 +9,18 @@ namespace Nocturne.Core.Contracts.Treatments;
 /// </summary>
 public interface IIobCobReader
 {
-    /// <summary>Hours of carb intakes read.</summary>
-    const int CarbLookbackHours = 6;
+    /// <summary>
+    /// Hours of carb intakes read before a reading at one time, and counted at each tick of a series. How long carbs
+    /// are on board follows from the absorption rate, the insulin and the meals before them, so this only has to be
+    /// longer than that: a meal that is still absorbed after it is cut short.
+    /// </summary>
+    const int CarbLookbackHours = 24;
+
+    /// <summary>
+    /// Hours after a carb intake in which it stands behind a COB of zero, and in which a setting it lacks makes the
+    /// COB unknown whether or not it can still be on board.
+    /// </summary>
+    const int RecentCarbHours = 6;
 
     /// <summary>
     /// Hours of insulin read before a reading at one time, and before the first tick of a series. The insulin action
@@ -19,8 +29,8 @@ public interface IIobCobReader
     const int InsulinLookbackHours = 24;
 
     /// <summary>
-    /// The treatments that can still be on board at <paramref name="at"/>: boluses dated in the
-    /// look-back before it and extended ones still running at its start, temp basals that began early
+    /// The treatments that can still be on board at <paramref name="at"/>: boluses and carb intakes dated in the
+    /// look-back of each before it and extended ones still running at its start, temp basals that began early
     /// enough to still be running in it, the pump suspensions over the time those temp basals are read
     /// over, and none after it.
     /// </summary>
@@ -39,8 +49,9 @@ public interface IIobCobReader
 
     /// <summary>
     /// The live <see cref="ReadTotalAsync"/> calculated at <paramref name="now"/> and never answered from the
-    /// cache, for a caller that reads because something was just recorded. The answer replaces the cached one,
-    /// unless that one is of a later instant.
+    /// cache, so a dose counts on the next read. Every read of one person's current totals uses it; the cached one
+    /// is for a read that spans people or many figures. The answer replaces the cached one, unless that one is of a
+    /// later instant.
     /// </summary>
     Task<IobCobReading> ReadFreshTotalAsync(long now, CancellationToken ct = default);
 
@@ -55,7 +66,29 @@ public interface IIobCobReader
 
 /// <summary>The treatments the totals are calculated from.</summary>
 public sealed record IobCobInputs(
-    List<Bolus> Boluses, List<TempBasal> TempBasals, List<CarbIntake> CarbIntakes, PumpSuspensions Suspensions);
+    List<Bolus> Boluses, List<TempBasal> TempBasals, List<CarbIntake> CarbIntakes, PumpSuspensions Suspensions)
+{
+    /// <summary>
+    /// Whether insulin that the history clamp hides from the reader could still act, so that no insulin on board is
+    /// calculated from <see cref="Boluses"/> and <see cref="TempBasals"/>. Set by the reader for a clamped caller only.
+    /// </summary>
+    public bool LacksHiddenInsulin { get; init; }
+
+    /// <summary>As <see cref="LacksHiddenInsulin"/>, for carbs on board.</summary>
+    public bool LacksHiddenCarbs { get; init; }
+
+    /// <summary>
+    /// <paramref name="iob"/>, less what was calculated in it when <see cref="LacksHiddenInsulin"/>: a device's keeps its
+    /// own total, and any other is unknown.
+    /// </summary>
+    public IobResult Whole(IobResult iob) =>
+        !LacksHiddenInsulin ? iob
+        : iob.ReportedByDevice ? iob.WithoutTreatmentIob()
+        : new IobResult();
+
+    /// <summary><paramref name="cob"/>, or null when it was calculated and <see cref="LacksHiddenCarbs"/>.</summary>
+    public CobResult? Whole(CobResult? cob) => LacksHiddenCarbs && cob is not { ReportedByDevice: true } ? null : cob;
+}
 
 /// <summary>The totals at an instant and the treatments they were calculated from.</summary>
 /// <param name="Cob">Null when the COB calculation failed, so a COB failure does not take the IOB
@@ -84,16 +117,20 @@ public sealed record IobCobReading(IobResult Iob, CobResult? Cob, IobCobInputs I
     /// Whether <see cref="Iob"/> is unknown because no insulin action time is set (no insulin, or
     /// one with no action time) while insulin with no curve of its own is on board.
     /// </summary>
-    public bool NoInsulinActionTime => Iob.Iob is null;
+    public bool NoInsulinActionTime => Iob.Iob is null && !Inputs.LacksHiddenInsulin;
 
     /// <summary>
-    /// The settings whose absence made <see cref="Cob"/> null; null when it is known, a device's, or the
-    /// calculation failed. Set by the reader from <see cref="ICobCalculator.CalculateTotalAsync"/>.
+    /// The settings whose absence made <see cref="Cob"/> null; null when it is known, a device's, the
+    /// calculation failed, or <see cref="IobCobInputs.LacksHiddenCarbs"/>. Set by the reader from <see cref="ICobCalculator.CalculateTotalAsync"/>.
     /// </summary>
     public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; init; }
 
     /// <summary>
-    /// Whether anything stood behind <see cref="Cob"/>: a device total, or a carb intake in the window.
+    /// Whether anything stood behind <see cref="Cob"/>: a device total, carbs still on board, or a carb intake of the
+    /// last <see cref="IIobCobReader.RecentCarbHours"/>. <see cref="Inputs"/> also holds carbs absorbed long ago.
     /// </summary>
-    public bool HasCob => Cob is not null && (Cob.ReportedByDevice || Inputs.CarbIntakes.Count > 0);
+    public bool HasCob => Cob is not null
+        && (Cob.ReportedByDevice
+            || (Inputs.CarbIntakes.Count > 0 && Cob.Cob > 0)
+            || Inputs.CarbIntakes.Any(c => c.Mills >= At - IIobCobReader.RecentCarbHours * 3_600_000L));
 }

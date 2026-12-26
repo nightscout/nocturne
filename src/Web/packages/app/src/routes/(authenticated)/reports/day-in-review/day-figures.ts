@@ -17,6 +17,8 @@ export function glucoseFigure(
   figure: "mean" | "median" | "standardDeviation"
 ): string {
   const mgdl = stats?.[figure];
+  const side = figure === "median" ? stats?.percentiles?.outsideSensorRange?.p50 : undefined;
+  if (hasReadings(stats) && mgdl != null && side) return shownGlucose(mgdl, side);
   return hasReadings(stats) && mgdl != null ? `${bgText(mgdl)} ${bgLabel()}` : NO_FIGURE;
 }
 

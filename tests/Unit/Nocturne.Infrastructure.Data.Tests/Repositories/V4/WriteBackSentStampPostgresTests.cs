@@ -2,18 +2,20 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
 
 /// <summary>
-/// What write-back sent is kept on the live rows of the record it sent and on no others, on PostgreSQL under
-/// the runtime role: over the tables an entry, an activity and a treatment are stored in.
+/// What write-back sent is kept on the live rows of the record it sent, or on a treatment's own row deleted during
+/// the send, and on no others, on PostgreSQL under the runtime role: over the tables an entry, an activity and a treatment are stored in.
 /// </summary>
 [Trait("Category", "Integration")]
 public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Database database)
@@ -28,6 +30,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     private readonly FakeTimeProvider _time = new(Now);
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly Statements _statements = new();
+    private bool _seeded;
 
     public sealed class Database() : MigratedDatabase("write_back_sent_stamp");
 
@@ -103,10 +106,12 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
     private async Task StoreAsync(params IWriteBackFingerprinted[] rows)
     {
-        await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
+        if (!_seeded)
         {
+            await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
             await conn.OpenAsync();
             await conn.SeedTenantAsync(_tenant, $"sent-{_tenant:N}", "write-back-sent-test");
+            _seeded = true;
         }
 
         await using var db = Context();
@@ -182,9 +187,9 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await StoreAsync(named, inUuid, own, never, refused, deleted);
         var keys = (IWriteBackSentKeys)Keys(table);
 
-        (await keys.GetSentKeysAsync(["named", uuid.Contains('-') ? uuid.ToUpperInvariant() : uuid, own.Id.ToString(), "never", "refused", "deleted"]))
-            .Should().BeEquivalentTo(["named", uuid, own.Id.ToString()]);
-        (await keys.GetSentKeysAsync([named.Id.ToString()])).Should().Equal(["named"], "a V4 delete names the row, and upstream its legacy id");
+        (await keys.GetSentDocumentsAsync(["named", uuid.Contains('-') ? uuid.ToUpperInvariant() : uuid, own.Id.ToString(), "never", "refused", "deleted"]))
+            .Should().BeEquivalentTo([Own("named"), Own(uuid), Own(own.Id.ToString())]);
+        (await keys.GetSentDocumentsAsync([named.Id.ToString()])).Should().Equal([Own("named")], "a V4 delete names the row, and upstream its legacy id");
     }
 
     [Theory]
@@ -195,19 +200,102 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     [InlineData("heart rate")]
     [InlineData("steps")]
     [InlineData("sleep")]
-    public async Task A_record_the_Nightscout_connector_pulled_has_no_key_to_delete(string table)
+    public async Task A_record_that_was_pulled_or_imported_names_its_original_once_upstream_accepted_a_send_of_it(string table)
     {
-        var row = Row(table, "pulled");
-        row.WriteBackSentFingerprint = Sent;
-        await StoreAsync(row);
-        await using (var db = Context())
+        foreach (var source in (string[])[DataSources.NightscoutConnector, DataSources.NightscoutApiImport, DataSources.MongoDbImport])
+        {
+            var (sentId, neverId) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
+            var (sent, never) = (Row(table, sentId), Row(table, neverId));
+            sent.WriteBackSentFingerprint = Sent;
+            await StoreAsync(sent, never);
+            await SetSourceAsync(table, source, sent, never);
+
+            (await ((IWriteBackSentKeys)Keys(table)).GetSentDocumentsAsync([sentId, neverId]))
+                .Should().Equal(Original(sentId));
+        }
+    }
+
+    private static SentDocument Own(string key) => new(key, IsNocturnes: true);
+
+    private static SentDocument Original(string key) => new(key, IsNocturnes: false);
+
+    private async Task SetSourceAsync(string table, string source, params IWriteBackFingerprinted[] rows)
+    {
+        await using var db = Context();
+        foreach (var row in rows)
         {
             db.Attach(row);
-            db.Entry(row).Property(table == "span" ? "Source" : "DataSource").CurrentValue = DataSources.NightscoutConnector;
-            await db.SaveChangesAsync();
+            db.Entry(row).Property(table == "span" ? "Source" : "DataSource").CurrentValue = source;
         }
 
-        (await ((IWriteBackSentKeys)Keys(table)).GetSentKeysAsync(["pulled"])).Should().BeEmpty();
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>A person's delete takes the copies other sources reported, which lists do not show.</summary>
+    [Theory]
+    [InlineData("sgv", "sensorglucose")]
+    [InlineData("span", "statespan")]
+    public async Task A_delete_names_the_documents_of_the_copies_it_takes(string table, string recordType)
+    {
+        var (shown, hidden) = (Row(table, "shown"), Row(table, "hidden"));
+        hidden.WriteBackSentFingerprint = Sent;
+        await StoreAsync(shown, hidden);
+        await LinkAsync(recordType, shown, hidden);
+
+        (await ((IWriteBackSentKeys)Keys(table)).GetSentDocumentsAsync(["shown"])).Should().Equal(Own("hidden"));
+    }
+
+    private async Task LinkAsync(string recordType, params IWriteBackFingerprinted[] rows)
+    {
+        var group = Guid.CreateVersion7();
+        await using var db = Context();
+        db.LinkedRecords.AddRange(rows.Select((row, i) => new LinkedRecordEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            CanonicalId = group,
+            RecordType = recordType,
+            RecordId = row.Id,
+            SourceTimestamp = Now.ToUnixTimeMilliseconds(),
+            DataSource = "any",
+            IsPrimary = i == 0,
+        }));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// What stands of a removal upstream answered: no document, and echoes for an hour. A send accepted while it ran may
+    /// have stored the document again.
+    /// </summary>
+    [Theory]
+    [InlineData("sgv", true, false)]
+    [InlineData("span", true, false)]
+    [InlineData("heart rate", true, false)]
+    [InlineData("sleep", true, false)]
+    [InlineData("bolus", true, false)]
+    [InlineData("bolus", false, false)]
+    [InlineData("bolus", true, true)]
+    public async Task A_removal_is_kept_on_the_deleted_rows_once_upstream_answers_it(string table, bool answered, bool sentMeanwhile)
+    {
+        var (deleted, live) = (Row(table, "record"), Row(table, "live"));
+        deleted.WriteBackSentFingerprint = live.WriteBackSentFingerprint = Sent;
+        ((ISoftDeletable)deleted).DeletedAt = Now.UtcDateTime;
+        await StoreAsync(deleted, live);
+        var keys = Keys(table);
+
+        (await keys.RecordRemovalAsync("record", async () =>
+        {
+            if (sentMeanwhile)
+                await keys.RecordSentAsync([new WriteBackSentRecord("record", deleted.Id, [Earlier])]);
+            return answered;
+        })).Should().Be(answered);
+        await keys.RecordRemovalAsync("live", () => Task.FromResult(true));
+
+        var kept = (await KeptAsync(table, deleted))!;
+        WriteBackFingerprint.SendAccepted(kept).Should().Be(!answered || sentMeanwhile);
+        WriteBackFingerprint.MayBeSent(kept, Sent, Now).Should().BeTrue();
+        WriteBackFingerprint.MayBeSent(kept, Sent, Now + WriteBackFingerprint.EarlierSendLife).Should().Be(!answered);
+        (await KeptAsync(table, live)).Should().Be(Sent);
     }
 
     /// <summary>An uploader may send a uuid in upper case, and the row stores it in lower case.</summary>
@@ -379,7 +467,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await Keys("bolus").RecordSentAsync([new WriteBackSentRecord("bolus", bolus.Id, [Sent]) { Rows = [bolus.Id, carbs.Id] }]);
 
         (await KeptAsync("bolus", bolus)).Should().Be(Sent);
-        (await KeptAsync("carbs", carbs)).Should().Be(Sent);
+        (await KeptAsync("carbs", carbs)).Should().Be(WriteBackFingerprint.OnlyCarried + Sent, "its own document took nothing");
     }
 
     /// <summary>The source of a half added to a connector's treatment is the connector's too.</summary>
@@ -460,6 +548,338 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
         WriteBackFingerprint.MayBeSent((await KeptAsync("bolus", replacedOnly))!, Replaced, Now).Should().BeTrue();
         (await keys.GetSentRowsAsync([accepted.Id, replacedOnly.Id, none.Id])).Should().BeEquivalentTo([accepted.Id]);
+    }
+
+    /// <summary>Deletes a stored bolus as a person does or, when <paramref name="byPerson"/> is false, as the system does.</summary>
+    private async Task DeleteAsync(IWriteBackFingerprinted row, bool byPerson = true)
+    {
+        await using var db = Context();
+        (await db.Boluses.Where(b => b.Id == row.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(b => b.DeletedAt, Now.UtcDateTime)
+            .SetProperty(b => EF.Property<bool>(b, NocturneDbContext.DeletedByUserProperty), byPerson))).Should().Be(1);
+    }
+
+    /// <summary>An older deleted row under the same id is another record's, and its send was its own.</summary>
+    [Fact]
+    public async Task A_send_accepted_after_its_treatment_was_deleted_is_kept_on_the_deleted_row_it_was_sent_from()
+    {
+        var older = Row("bolus", "record");
+        await StoreAsync(older);
+        await DeleteAsync(older);
+        var deleted = Row("bolus", "record");
+        await StoreAsync(deleted);
+        await DeleteAsync(deleted);
+
+        await Keys("bolus").RecordSentAsync([new WriteBackSentRecord("record", deleted.Id, [Sent])]);
+
+        (await KeptAsync("bolus", deleted)).Should().Be(Sent);
+        (await KeptAsync("bolus", older)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_deleted_row_keeps_no_send_under_another_id_and_names_no_copy_while_a_live_row_holds_its_id()
+    {
+        var replaced = Row("bolus", "record");
+        await StoreAsync(replaced);
+        await DeleteAsync(replaced);
+        var live = Row("bolus", "record");
+        var rekeyed = Row("bolus", "rekeyed");
+        await StoreAsync(live, rekeyed);
+        await DeleteAsync(rekeyed);
+
+        await Keys("bolus").RecordSentAsync(
+            [new WriteBackSentRecord("record", replaced.Id, [Sent]), new WriteBackSentRecord("sent-as", rekeyed.Id, [Sent])]);
+
+        (await KeptAsync("bolus", live)).Should().Be(Sent);
+        (await DeletedAsync(replaced)).Should().BeEmpty();
+        (await KeptAsync("bolus", rekeyed)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_send_only_begun_is_not_kept_on_a_deleted_row()
+    {
+        var deleted = Row("bolus", "record");
+        await StoreAsync(deleted);
+        await DeleteAsync(deleted);
+
+        await Keys("bolus").RecordSendingAsync([new WriteBackSentRecord("record", deleted.Id, [Sent], Replaced)]);
+
+        (await KeptAsync("bolus", deleted)).Should().BeNull();
+    }
+
+    private Task<IReadOnlyList<DeletedDocument>> DeletedAsync(params IWriteBackFingerprinted[] rows) =>
+        new DecomposedTreatmentKeys(Contexts(), _time).GetDeletedDocumentsAsync([.. rows.Select(r => r.Id)]);
+
+    private static IWriteBackFingerprinted BolusFrom(string? source, string? legacyId, string? kept = Sent)
+    {
+        var row = (BolusEntity)Row("bolus", legacyId);
+        (row.DataSource, row.WriteBackSentFingerprint) = (source, kept);
+        return row;
+    }
+
+    [Fact]
+    public async Task The_documents_deleted_treatments_leave_are_those_upstream_accepted_a_send_onto()
+    {
+        var byPerson = BolusFrom("app", "by-person");
+        var bySystem = BolusFrom("app", "by-system");
+        var neverAccepted = BolusFrom("app", "never-accepted", kept: null);
+        var pulled = BolusFrom(DataSources.NightscoutConnector, "pulled");
+        var pulledCarried = BolusFrom(DataSources.NightscoutConnector, "pulled-carried", WriteBackFingerprint.OnlyCarried + Sent);
+        var pulledBySystem = BolusFrom(DataSources.NightscoutConnector, "pulled-by-system");
+        var imported = BolusFrom(DataSources.NightscoutApiImport, "imported");
+        var importedCarried = BolusFrom(DataSources.MongoDbImport, "imported-carried", WriteBackFingerprint.OnlyCarried + Sent);
+        var unkeyed = BolusFrom(null, null);
+        var storedAgain = BolusFrom("app", "stored-again");
+        var live = BolusFrom("app", "live");
+        IWriteBackFingerprinted[] bySystems = [bySystem, pulledBySystem];
+        IWriteBackFingerprinted[] rows =
+            [byPerson, bySystem, neverAccepted, pulled, pulledCarried, pulledBySystem, imported, importedCarried, unkeyed, storedAgain, live];
+        await StoreAsync(rows);
+        foreach (var row in rows.Where(r => r != live))
+            await DeleteAsync(row, byPerson: !bySystems.Contains(row));
+        await StoreAsync(Row("bolus", "stored-again"));
+
+        (await DeletedAsync(rows)).Should().BeEquivalentTo(
+        [
+            new DeletedDocument(byPerson.Id, Own("by-person"), false),
+            new DeletedDocument(bySystem.Id, Own("by-system"), false),
+            new DeletedDocument(pulled.Id, Original("pulled"), false),
+            new DeletedDocument(imported.Id, Original("imported"), false),
+            new DeletedDocument(importedCarried.Id, Own("imported-carried"), false),
+            new DeletedDocument(unkeyed.Id, Own(unkeyed.Id.ToString()), false),
+            new DeletedDocument(storedAgain.Id, Own("stored-again"), HeldLive: true),
+        ]);
+        (await DeletedAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A row stored before a carried send said so reads as sent, so of two such originals of one dose neither is certain.
+    /// </summary>
+    [Theory]
+    [InlineData(Sent, new string[0])]
+    [InlineData(WriteBackFingerprint.OnlyCarried + Sent, new[] { "first" })]
+    [InlineData(null, new[] { "first" })]
+    public async Task Of_two_originals_of_one_dose_only_one_that_surely_took_a_send_goes(string? keptBySecond, string[] gone)
+    {
+        var first = BolusFrom(DataSources.NightscoutConnector, "first");
+        var second = BolusFrom(DataSources.NightscoutConnector, "second", keptBySecond);
+        await StoreAsync(first, second);
+        await LinkAsync("bolus", first, second);
+        await DeleteAsync(first);
+        await DeleteAsync(second);
+
+        (await DeletedAsync(first, second)).Select(d => d.Document).Should().Equal(gone.Select(Original));
+    }
+
+    /// <summary>
+    /// An app takes back a dose a pump still reports, by an upload or, as its person's delete, over the socket. Its document
+    /// stays for the pump's record: an edit of that goes to it, and it goes with the last record of the dose.
+    /// </summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task A_document_that_stayed_for_another_copy_is_that_copys(bool overSocket, bool lastByPerson)
+    {
+        var app = BolusFrom("app", "app-1");
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        await StoreAsync(app, pump);
+        await LinkAsync("bolus", app, pump);
+        await DeleteAsync(app, byPerson: overSocket);
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+
+        (await DeletedAsync(app)).Should().BeEmpty("the pump still reports the dose");
+        (await keys.GetHeldCopyKeyAsync(pump.Id)).Should().Be("app-1");
+        (await keys.GetStayedDocumentsAsync([pump.Id, app.Id])).Should().ContainSingle().Which.Should().Match<KeyValuePair<Guid, IReadOnlyList<SentDocument>>>(
+            stayed => stayed.Key == pump.Id && stayed.Value.Single() == Own("app-1"));
+        (await keys.GetSentRowsAsync([pump.Id])).Should().Equal(pump.Id);
+
+        await keys.RecordSentAsync([new WriteBackSentRecord("app-1", pump.Id, [Earlier]) { Rows = [pump.Id] }]);
+        WriteBackFingerprint.Sends((await KeptAsync("bolus", app))!).First().Should().Equal(Earlier);
+        (await KeptAsync("bolus", pump)).Should().StartWith(WriteBackFingerprint.OnlyCarried);
+        (await keys.GetHeldCopyKeyAsync(pump.Id)).Should().Be("app-1", "the pump's record still has no document of its own");
+
+        await DeleteAsync(pump, lastByPerson);
+        (await DeletedAsync(pump)).Select(d => d.Document).Should().BeEquivalentTo([Own("pump-1"), Own("app-1")]);
+
+        await keys.RecordRemovalAsync("app-1", () => Task.FromResult(true));
+        (await DeletedAsync(pump)).Select(d => d.Document).Should().Equal(Own("pump-1"));
+    }
+
+    /// <summary>Of two pumps that report the dose, one corrects it. The document is the other's then.</summary>
+    [Fact]
+    public async Task A_document_that_stayed_for_two_copies_is_not_that_of_one_alone()
+    {
+        var app = BolusFrom("app", "app-1");
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        var second = BolusFrom("second-pump", "second-1", kept: null);
+        await StoreAsync(app, pump, second);
+        await LinkAsync("bolus", app, pump, second);
+        await DeleteAsync(app, byPerson: false);
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+
+        (await keys.GetStayedDocumentsAsync([pump.Id])).Should().BeEmpty();
+        (await keys.GetStayedDocumentsAsync([pump.Id, second.Id])).Keys.Should().BeEquivalentTo([pump.Id, second.Id]);
+    }
+
+    /// <summary>What Nocturne inferred beside a change a person logged stays when they delete it, and was never sent.</summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, DataSources.SensorSessionInference)]
+    [InlineData(false, "pump")]
+    public async Task An_inferred_copy_keeps_no_document(bool inferred, string? source)
+    {
+        DeviceEventEntity Change(string? legacyId) =>
+            new() { Id = Guid.CreateVersion7(), TenantId = _tenant, Timestamp = Now.UtcDateTime, EventType = "SensorStart", LegacyId = legacyId };
+        var logged = Change("logged");
+        logged.WriteBackSentFingerprint = Sent;
+        var beside = Change(null);
+        (beside.IsInferred, beside.DataSource) = (inferred, source);
+        await StoreAsync(logged, beside);
+        await LinkAsync("deviceevent", logged, beside);
+        await using (var db = Context())
+        {
+            await db.DeviceEvents.Where(e => e.Id == logged.Id).ExecuteUpdateAsync(u => u
+                .SetProperty(e => e.DeletedAt, Now.UtcDateTime)
+                .SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), true));
+        }
+
+        var reported = source == "pump";
+
+        (await DeletedAsync(logged)).Select(d => d.Document).Should().Equal(reported ? [] : [Own("logged")]);
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsWithLiveCopiesAsync([logged.Id])).Should().Equal(reported ? [logged.Id] : Array.Empty<Guid>());
+    }
+
+    [Theory]
+    [InlineData("sent by its own send")]
+    [InlineData("its key is live again")]
+    [InlineData("pulled")]
+    public async Task A_document_does_not_stay_for_a_copy_when(string otherwise)
+    {
+        var app = BolusFrom(otherwise == "pulled" ? DataSources.NightscoutConnector : "app", "app-1");
+        var pump = BolusFrom("pump", "pump-1", kept: otherwise == "sent by its own send" ? Sent : null);
+        await StoreAsync(app, pump);
+        await LinkAsync("bolus", app, pump);
+        await DeleteAsync(app, byPerson: false);
+        if (otherwise == "its key is live again")
+            await StoreAsync(BolusFrom("app", "app-1", kept: null));
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetHeldCopyKeyAsync(pump.Id)).Should().BeNull();
+    }
+
+    /// <summary>The halves of a meal can hold different ids and be sent as one document, which still holds the live half.</summary>
+    [Fact]
+    public async Task A_deleted_bolus_names_no_copy_while_the_carbs_asked_about_with_it_are_live()
+    {
+        var bolus = Row("bolus", "meal");
+        bolus.WriteBackSentFingerprint = Sent;
+        var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, LegacyId = "carbs" };
+        await StoreAsync(bolus, carbs);
+        await DeleteAsync(bolus);
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+
+        (await keys.GetDeletedDocumentsAsync([bolus.Id, carbs.Id], asOneDocument: true)).Should().BeEmpty();
+        (await keys.GetDeletedDocumentsAsync([bolus.Id], asOneDocument: true)).Select(d => d.Document).Should().Equal(Own("meal"));
+    }
+
+    /// <summary>
+    /// The document of a meal is found by its bolus, so the bolus keeps the send while the carbs it carried are live. One
+    /// sent as half of its id names no legacy id.
+    /// </summary>
+    [Theory]
+    [InlineData("meal")]
+    [InlineData(null)]
+    public async Task A_bolus_deleted_during_the_send_of_its_meal_keeps_the_send_beside_its_live_carbs(string? sentUnder)
+    {
+        var bolus = Row("bolus", "meal");
+        var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, LegacyId = "carbs" };
+        await StoreAsync(bolus, carbs);
+        await DeleteAsync(bolus);
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+
+        await keys.RecordSentAsync([new WriteBackSentRecord(sentUnder, bolus.Id, [Sent]) { Rows = [bolus.Id, carbs.Id] }]);
+
+        (await keys.GetSentRowsAsync([carbs.Id])).Should().Equal(carbs.Id);
+        (await keys.GetSentDeletedRowsAsync([bolus.Id])).Should().Equal(bolus.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_span_deleted_during_its_send_names_the_copy_unless_a_live_span_holds_its_id(bool storedAgain)
+    {
+        StateSpanEntity Span() => new()
+        {
+            Id = Guid.CreateVersion7(),
+            Category = nameof(StateSpanCategory.Override),
+            State = "Custom",
+            StartTimestamp = Now.UtcDateTime,
+            LegacyId = "span",
+        };
+        var span = Span();
+        await StoreAsync(span);
+        await using (var db = Context())
+        {
+            await db.StateSpans.Where(s => s.Id == span.Id).ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.DeletedAt, Now.UtcDateTime)
+                .SetProperty(s => EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty), true));
+        }
+        if (storedAgain)
+            await StoreAsync(Span());
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+
+        await keys.RecordSentAsync([new WriteBackSentRecord("span", span.Id, [Sent])]);
+
+        (await keys.GetDeletedDocumentsAsync([span.Id])).Select(d => d.Document).Should().Equal(storedAgain ? [] : [Own("span")]);
+    }
+
+    /// <summary>A person's delete reports none of the copies that the history clamp hid from them.</summary>
+    [Theory]
+    [InlineData(DataSources.NightscoutConnector, Sent, true)]
+    [InlineData(DataSources.NightscoutConnector, WriteBackFingerprint.OnlyCarried + Sent, false)]
+    [InlineData("app", Sent, true)]
+    public async Task A_delete_names_the_documents_of_the_copies_it_does_not_report(string source, string kept, bool goes)
+    {
+        var shown = BolusFrom("pump", "shown", kept: null);
+        var unreported = BolusFrom(source, "unreported", kept);
+        await StoreAsync(shown, unreported);
+        await LinkAsync("bolus", shown, unreported);
+        await DeleteAsync(shown);
+        await DeleteAsync(unreported);
+
+        (await DeletedAsync(shown)).Should().Equal(
+            goes ? [new DeletedDocument(shown.Id, source == "app" ? Own("unreported") : Original("unreported"), false)] : Array.Empty<DeletedDocument>());
+    }
+
+    /// <summary>Carbs entered in Nocturne can hold an empty legacy id. They count as sent, and name no document.</summary>
+    [Fact]
+    public async Task A_sent_row_with_an_empty_legacy_id_is_sent_and_names_no_document()
+    {
+        var row = BolusFrom("app", "");
+        await StoreAsync(row);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetSentRowsAsync([row.Id])).Should().Equal(row.Id);
+        await DeleteAsync(row);
+        (await DeletedAsync(row)).Should().BeEmpty();
+    }
+
+    /// <summary>What the clamp hides decides here, and none of it is answered to the reader.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_reader_whose_history_is_clamped_is_named_the_same_documents(bool heldLiveBeforeTheClamp)
+    {
+        var deleted = BolusFrom("app", "record");
+        await StoreAsync(deleted);
+        await DeleteAsync(deleted);
+        if (heldLiveBeforeTheClamp)
+            await StoreAsync(BolusFrom("app", "record", kept: null));
+        var clamp = new CategoryReadContext();
+        clamp.ClampMemberHistory();
+        var clamped = new DecomposedTreatmentKeys(new SuppliedContextFactory(() => Context().ReadingFrom(reader: clamp)), _time);
+
+        (await clamped.GetDeletedDocumentsAsync([deleted.Id])).Should().Equal(new DeletedDocument(deleted.Id, Own("record"), heldLiveBeforeTheClamp));
     }
 
     /// <summary>

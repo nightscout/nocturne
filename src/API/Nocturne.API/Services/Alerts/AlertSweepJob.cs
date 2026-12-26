@@ -136,6 +136,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                      (EvaluateLostReadingAsync, "evaluating a reading no evaluation completed for"),
                      (EvaluateWallClockRulesAsync, "evaluating wall-clock rules"),
                      (CheckHeldRulesAsync, "checking held rules"),
+                     (EndHoldBacksOfRulesNotEvaluatedAsync, "ending hold-backs of rules that are not evaluated"),
                      (EvaluateAutoResolveAsync, "evaluating auto-resolve"),
                      (CheckSupersessionAsync, "checking superseded alerts"),
                      (CheckRepeatsAsync, "sending due repeats"),
@@ -955,6 +956,22 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             .CheckAsync(await sweep.EnabledRulesAsync(ct), ct);
 
     /// <summary>
+    /// Ends what is recorded to hold back a rule that no pass evaluates any more, since only an evaluation of the
+    /// rule would: one that is off, or that <see cref="RuleReferenceResolver.FilterEvaluable"/> drops.
+    /// </summary>
+    private static async Task EndHoldBacksOfRulesNotEvaluatedAsync(Sweep sweep, CancellationToken ct)
+    {
+        if (await sweep.Repository.GetHoldBacksAsync(ct) is not { Count: > 0 } holdBacks)
+            return;
+        var evaluated = RuleReferenceResolver.FilterEvaluable(await sweep.EnabledRulesAsync(ct))
+            .Select(rule => rule.Id)
+            .ToHashSet();
+        var ended = holdBacks.Select(rule => rule.Key).Where(id => !evaluated.Contains(id)).ToList();
+        if (ended.Count > 0)
+            await sweep.Repository.EndHoldBacksAsync(ended, sweep.Now, ct);
+    }
+
+    /// <summary>
     /// Evaluates every enabled rule that <see cref="RuleTrees.ReferencesWallClock"/> selects
     /// through the orchestrator's full pipeline. Those conditions change truth with the clock
     /// alone, so between readings, or with no readings at all, only this pass moves them. The
@@ -1173,6 +1190,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         {
             if ((await sweep.SelectionAsync(ct)).Selected is not { } newest
                 || !AlertReadings.HasValue(newest)
+                || StoredAfterSilence.Is(newest)
                 || sweep.Now - newest.CreatedAt > Freshness(rule))
                 continue;
 

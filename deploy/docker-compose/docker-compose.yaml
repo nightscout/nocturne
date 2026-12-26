@@ -4,6 +4,8 @@ services:
     command:
     - "-c"
     - "max_connections=130"
+    - "-c"
+    - "random_page_cost=1.1"
     environment:
       POSTGRES_HOST_AUTH_METHOD: "scram-sha-256"
       POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
@@ -54,6 +56,7 @@ services:
       INSTANCE_KEY: "${INSTANCE_KEY}"
       DATA_PROTECTION_KEY: "${DATA_PROTECTION_KEY}"
       Telemetry__PageCounts__Enabled: "${PAGE_COUNTS_ENABLED}"
+      DbSize__DataPath: "/var/lib/nocturne-disk-probe"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT}"
       OTEL_EXPORTER_OTLP_PROTOCOL: "${OTEL_EXPORTER_OTLP_PROTOCOL}"
       ConnectionStrings__nocturne-postgres: "Host=nocturne-postgres-server;Port=5432;Database=nocturne;Username=nocturne_app;Password=${POSTGRES_APP_PASSWORD}"
@@ -65,6 +68,11 @@ services:
       ReleaseCheck__Watchtower__PollIntervalSeconds: "${WATCHTOWER_POLL_INTERVAL}"
     expose:
     - "8080"
+    volumes:
+    - type: "volume"
+      target: "/var/lib/nocturne-disk-probe"
+      source: "nocturne-disk-probe"
+      read_only: true
     depends_on:
       nocturne-postgres-server:
         condition: service_healthy
@@ -303,6 +311,8 @@ volumes:
   caddy-data:
     driver: "local"
   caddy-config:
+    driver: "local"
+  nocturne-disk-probe:
     driver: "local"
 configs:
   nocturne-init:

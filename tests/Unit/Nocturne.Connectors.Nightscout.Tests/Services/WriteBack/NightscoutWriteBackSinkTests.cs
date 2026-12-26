@@ -560,6 +560,7 @@ public class NightscoutWriteBackSinkTests
             CreateLoader(_config).Object,
             Breaker,
             Mock.Of<ITenantAccessor>(),
+            Mock.Of<IWriteBackSentIds<DeviceStatus>>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new[] { new DeviceStatus { Id = id, Device = "loop" } });
@@ -577,7 +578,7 @@ public class NightscoutWriteBackSinkTests
         CreateLoader(_config).Object,
         Breaker,
         Mock.Of<ITenantAccessor>(),
-        Mock.Of<IWriteBackSentRecords>(),
+        SentRecords.None,
         NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
     /// <summary>
@@ -639,7 +640,12 @@ public class NightscoutWriteBackSinkTests
 
     private static Treatment Edit(string? legacyId) => new()
     {
-        Id = RecordUuid, LegacyId = legacyId, RecordId = Guid.Parse(RecordUuid), EventType = "Correction Bolus", Insulin = 2, DataSource = "nocturne",
+        Id = RecordUuid,
+        LegacyId = legacyId,
+        RecordId = Guid.Parse(RecordUuid),
+        EventType = "Correction Bolus",
+        Insulin = 2,
+        DataSource = "nocturne",
     };
 
     /// <summary>The last body sent: the one document of a POST, or the document a PUT sent.</summary>
@@ -966,6 +972,7 @@ public class NightscoutWriteBackSinkTests
             CreateLoader(_config).Object,
             Breaker,
             Mock.Of<ITenantAccessor>(),
+            Mock.Of<IWriteBackSentIds<DeviceStatus>>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new[]
@@ -994,6 +1001,7 @@ public class NightscoutWriteBackSinkTests
             CreateLoader(_config).Object,
             Breaker,
             Mock.Of<ITenantAccessor>(),
+            Mock.Of<IWriteBackSentIds<DeviceStatus>>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new DeviceStatus { Id = "loop_status_1", Device = "loop" });
@@ -1037,7 +1045,8 @@ public class NightscoutWriteBackSinkTests
         NightscoutCircuitBreaker circuitBreaker,
         Nocturne.Core.Contracts.Multitenancy.ITenantAccessor tenant)
         : NightscoutDeviceStatusWriteBackSink(
-            httpClient, configLoader, circuitBreaker, tenant, NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance)
+            httpClient, configLoader, circuitBreaker, tenant, Mock.Of<IWriteBackSentIds<DeviceStatus>>(),
+            NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance)
     {
         public List<DeviceStatus> Written { get; } = [];
 
@@ -1060,6 +1069,7 @@ public class NightscoutWriteBackSinkTests
             CreateLoader(_config).Object,
             Breaker,
             Mock.Of<ITenantAccessor>(),
+            Mock.Of<IWriteBackSentIds<DeviceStatus>>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new[] { new DeviceStatus { Id = "a", Device = "loop" }, new DeviceStatus { Id = "b", Device = "loop" } });

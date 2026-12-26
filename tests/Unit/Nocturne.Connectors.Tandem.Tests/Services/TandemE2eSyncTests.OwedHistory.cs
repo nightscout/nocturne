@@ -241,6 +241,30 @@ public partial class TandemE2eSyncTests
         Read(fixture).Should().Equal(["2026-05-15"], "readings before the resume point were not asked for");
     }
 
+    [Theory]
+    [InlineData("2026-05-15T09:01:00", 1)]
+    [InlineData("2026-05-05T09:01:00", 0)]
+    public async Task A_range_of_one_type_counts_the_boluses_with_no_amount_from_the_resume_point_on(string at, int counted)
+    {
+        var storedUpTo = Utc(2026, 5, 12, 0, 0, 0);
+        var fixture = new Fixture(
+            PumperUpTo("2026-05-20T10:00:00", first: "2026-01-01T00:00:00"),
+            PumpLogsOf(
+                Logs.Basal(1201, "2026-05-15T08:00:00"), Logs.Basal(1202, "2026-05-15T09:00:00"),
+                Completed(20, 1204, at, 1).Replace("\"insulinDelivered\"", "\"unknown\"")),
+            latestEntry: storedUpTo, latestTreatment: storedUpTo, clock: At(5, 20, 15));
+
+        var result = await fixture.RunAsync(new SyncRequest
+        {
+            From = Utc(2026, 4, 20, 0, 0, 0),
+            To = Utc(2026, 5, 17, 0, 0, 0),
+            DataTypes = [SyncDataType.TempBasals],
+        });
+
+        (result.Success, result.DosesUnreadable).Should().Be((true, counted));
+        fixture.Publisher.Boluses.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_range_of_one_type_below_the_resume_point_stores_that_type_alone()
     {

@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -45,6 +46,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private readonly IDeviceService _deviceService;
     private readonly IAuditContext _auditContext;
     private readonly ILoopClosedLoopStamper _closedLoop;
+    private readonly AidConfigurationRecorder _configurations;
     private readonly PumpModeFolder _pumpModes;
     private readonly TimeProvider _time;
 
@@ -64,6 +66,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         IDeviceService deviceService,
         IAuditContext auditContext,
         ILoopClosedLoopStamper closedLoop,
+        AidConfigurationRecorder configurations,
         TimeProvider timeProvider,
         ILogger<DeviceStatusDecomposer> logger)
         : base(logger)
@@ -77,6 +80,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         _deviceService = deviceService;
         _auditContext = auditContext;
         _closedLoop = closedLoop;
+        _configurations = configurations;
         _pumpModes = new PumpModeFolder(pumpRepo, stateSpanService);
         _time = timeProvider;
     }
@@ -97,9 +101,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// </para>
     /// </remarks>
     public async Task<V4Models.DecompositionResult?> ReplaceAsync(
-        string storedId, DeviceStatus ds, WriteOrigin origin, CancellationToken ct = default)
+        string storedId, DeviceStatus ds, WriteOrigin origin, CancellationToken ct = default, Guid? anchorId = null)
     {
-        if (await LoadStoredGroupAsync(storedId, ct) is not { } group)
+        if (await LoadStoredGroupAsync(storedId, anchorId, ct) is not { } group)
             return null;
 
         NormalizeMills(ds);
@@ -286,6 +290,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             extras["insulinPen"] = ds.InsulinPen;
         if (ds.MmTune != null)
             extras["mmtune"] = ds.MmTune;
+        // Beside an uploader the snapshot holds it; one made for this value alone would read as an uploader.
+        if (ds.IsCharging is { } charging && !HasUploader(ds))
+            extras["isCharging"] = charging;
         // RileyLinks live on the Loop object, which is already fully serialized into
         // ApsSnapshot.LoopJson when ds.Loop is present — no need to duplicate here.
 
@@ -337,21 +344,28 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// anchor's uuid), to the snapshots stored for it. A sibling is found under the anchor's legacy id
     /// first, so a group whose correlation ids have forked still converges on one row per table.
     /// </summary>
-    private async Task<StoredGroup?> LoadStoredGroupAsync(string storedId, CancellationToken ct)
+    /// <remarks>
+    /// One status's legacy id can be the uuid of another's row, so a status that was read is resolved by
+    /// <paramref name="anchorId"/>, the row it was read from (<see cref="DeviceStatus.AnchorId"/>), alone.
+    /// </remarks>
+    private async Task<StoredGroup?> LoadStoredGroupAsync(string storedId, Guid? anchorId, CancellationToken ct)
     {
-        V4Models.IV4Record? anchor = await _apsRepo.GetByLegacyIdAsync(storedId, ct)
-            ?? (V4Models.IV4Record?)await _pumpRepo.GetByLegacyIdAsync(storedId, ct)
-            ?? await _uploaderRepo.GetByLegacyIdAsync(storedId, ct);
-        if (anchor is null && Guid.TryParse(storedId, out var uuid))
+        V4Models.IV4Record? anchor = anchorId is not null
+            ? null
+            : await _apsRepo.GetByLegacyIdAsync(storedId, ct)
+                ?? (V4Models.IV4Record?)await _pumpRepo.GetByLegacyIdAsync(storedId, ct)
+                ?? await _uploaderRepo.GetByLegacyIdAsync(storedId, ct);
+        var rowId = anchorId ?? (Guid.TryParse(storedId, out var uuid) ? uuid : null);
+        if (anchor is null && rowId is { } row)
         {
-            anchor = await _apsRepo.GetByIdAsync(uuid, ct)
-                ?? (V4Models.IV4Record?)await _pumpRepo.GetByIdAsync(uuid, ct)
-                ?? await _uploaderRepo.GetByIdAsync(uuid, ct);
+            anchor = await _apsRepo.GetByIdAsync(row, ct)
+                ?? (V4Models.IV4Record?)await _pumpRepo.GetByIdAsync(row, ct)
+                ?? await _uploaderRepo.GetByIdAsync(row, ct);
         }
 
         if (anchor is null)
         {
-            return Guid.TryParse(storedId, out var extrasId) && await _extrasRepo.GetByIdAsync(extrasId, ct) is { } extras
+            return rowId is { } extrasId && await _extrasRepo.GetByIdAsync(extrasId, ct) is { } extras
                 ? new StoredGroup(
                     MongoObjectId.FromGuid(extras.Id), extras.CorrelationId, extras.Timestamp, Aps: null, Pump: null, Uploader: null)
                 {
@@ -1099,6 +1113,18 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             ],
             ct);
 
+    /// <inheritdoc />
+    public async Task SettleServedIdsAsync(IReadOnlyList<DeviceStatus> statuses, CancellationToken ct = default)
+    {
+        foreach (var ds in statuses.Where(s => MongoObjectId.IsObjectId(s.Id)))
+            NormalizeMills(ds);
+
+        await SettleServedIdsAsync(
+            statuses, ResolveTimestamp,
+            [_apsRepo.ResolveHashedLegacyIdsAsync, _pumpRepo.ResolveHashedLegacyIdsAsync, _uploaderRepo.ResolveHashedLegacyIdsAsync],
+            ct);
+    }
+
     /// <summary>
     /// The snapshot tables a status's stored correlation id is read from, in the APS, pump, uploader
     /// order <see cref="DeleteStoredAsync"/> prefers. The group's extras row carries no legacy id
@@ -1152,7 +1178,16 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         await FoldOverridesAsync(batch, spans, result, result.SpanOwners, ct);
         await _pumpModes.FoldAsync(result.StoredRecords.OfType<V4Models.PumpSnapshot>(), spans, result.SpanOwners, ct);
         await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
+        await RecordConfigurationsAsync();
         return result;
+
+        // Of the extras stored, as those of a status deleted here before are withheld. The result can hold earlier batches.
+        Task RecordConfigurationsAsync()
+        {
+            var groups = models.Select(m => m.Extras?.CorrelationId).OfType<Guid>().ToHashSet();
+            return _configurations.RecordAsync(
+                result.StoredRecords.OfType<V4Models.DeviceStatusExtras>().Where(e => groups.Contains(e.CorrelationId)), ct);
+        }
     }
 
     /// <summary>
@@ -1257,8 +1292,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     }
 
     /// <inheritdoc />
-    public Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(Guid afterId, int count, CancellationToken ct = default) =>
-        _pumpRepo.CorrectClocksAsync(DataSources.CareLinkConnector, afterId, count, CareLinkPumpClocks.Corrected, ct);
+    public Task<((DateTime At, Guid Id)? Last, int Written)> CorrectCareLinkClocksAsync(
+        (DateTime At, Guid Id)? after, int count, CancellationToken ct = default) =>
+        _pumpRepo.CorrectClocksAsync(DataSources.CareLinkConnector, after, count, CareLinkPumpClocks.Corrected, ct);
 
     /// <summary>
     /// The pump and uploader device of each status, resolved with its CGM in one call, so each device's
@@ -1910,7 +1946,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             Name = ds.Uploader?.Name,
             Battery = ds.ReportedUploaderBattery,
             BatteryVoltage = ds.Uploader?.BatteryVoltage,
-            IsCharging = ds.IsCharging ?? ds.Uploader?.IsCharging,
+            IsCharging = ds.ReportedCharging(),
             Temperature = ds.Uploader?.Temperature,
             Type = ds.Uploader?.Type,
             HasUploaderBlock = ds.Uploader is not null,
@@ -2015,9 +2051,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// group; the rest (a status stored without one) by id. Deletes take the caller's attribution, so a
     /// user's delete leaves tombstones that refuse a re-upload.
     /// </remarks>
-    public async Task<int> DeleteStoredAsync(string storedId, WriteOrigin origin, CancellationToken ct = default)
+    public async Task<int> DeleteStoredAsync(
+        string storedId, WriteOrigin origin, CancellationToken ct = default, Guid? anchorId = null)
     {
-        if (await LoadStoredGroupAsync(storedId, ct) is not { } group)
+        if (await LoadStoredGroupAsync(storedId, anchorId, ct) is not { } group)
             return 0;
 
         var deleted = 0;

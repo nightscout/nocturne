@@ -380,7 +380,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, type.ToString(), ex);
+                RecordTypeSyncError(result, type, ex);
             }
         }
 
@@ -392,7 +392,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
-            RecordTypeSyncError(result, "comparison", ex);
+            RecordStepSyncError(result, "comparison", ex);
         }
 
         result.TypesNotPermitted.AddRange(access.Refused);

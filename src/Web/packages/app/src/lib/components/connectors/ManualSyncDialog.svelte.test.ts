@@ -1,4 +1,4 @@
-import { ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorRead, ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
@@ -68,6 +68,18 @@ describe("ManualSyncDialog", () => {
       .toBeVisible();
     expect(page.getByText("raw vendor text").elements()).toHaveLength(0);
     await expect.element(page.getByText(/\dms$/)).not.toBeInTheDocument();
+  });
+
+  it("names the read that failed and the number of the answer", async () => {
+    await renderDialog({
+      gluroo: {
+        success: false,
+        reason: ConnectorSyncReason.FetchFailed,
+        failedRead: { read: ConnectorRead.Profiles, status: 400 },
+      },
+    });
+
+    await expect.element(page.getByText("(Profiles, 400)")).toBeVisible();
   });
 
   it("says that the source ended beside why the sync failed", async () => {
@@ -217,7 +229,9 @@ describe("ManualSyncDialog", () => {
 
     await expect
       .element(
-        page.getByText(/1 dose was not added or updated because Nocturne could not read the amount/)
+        page.getByText(
+          /1 dose was not added or updated because Nocturne could not read the amount or the time/
+        )
       )
       .toBeVisible();
   });
@@ -234,6 +248,18 @@ describe("ManualSyncDialog", () => {
     await expect
       .element(page.getByText(/The token has no right to read sleep sessions/))
       .toBeVisible();
+  });
+
+  it("names the days the source did not answer for", async () => {
+    await renderDialog({
+      tandem: {
+        success: true,
+        itemsSynced: { Boluses: 12 },
+        unansweredDays: [{ from: "2026-03-29", through: "2026-04-25" }],
+      },
+    });
+
+    await expect.element(page.getByText(/The source did not send the data for/)).toBeVisible();
   });
 
   it("says that the next syncs get what a sync left out", async () => {

@@ -264,6 +264,26 @@ public class TreatmentReadServiceTests
     }
 
     [Fact]
+    public async Task GetByIdAsync_TempBasalWithNoCopy_LooksItsGroupUpOnce()
+    {
+        var tempBasal = new TempBasal
+        {
+            Id = Guid.CreateVersion7(),
+            LegacyId = "loop-1",
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(1000).UtcDateTime,
+            Rate = 1,
+        };
+        _tempBasalRepo.Setup(r => r.GetByLegacyIdAsync("loop-1", It.IsAny<CancellationToken>())).ReturnsAsync(tempBasal);
+
+        var read = await _service.GetByIdAsync("loop-1");
+
+        read!.Id.Should().Be(tempBasal.Id.ToString());
+        read.Copies.Should().BeNull();
+        _projection.Invocations.Should().ContainSingle()
+            .Which.Method.Name.Should().Be(nameof(IV4ToLegacyProjectionService.GetServedGroupsAsync));
+    }
+
+    [Fact]
     public async Task GetByIdAsync_NotFound_ReturnsNull()
     {
         _bolusRepo.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Bolus?)null);
@@ -924,7 +944,7 @@ public class TreatmentReadServiceTests
             .Setup(p => p.DeleteByLegacyIdAsync("t1", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(3);
 
-        var result = await _service.DeleteAsync("t1", findUpstreamCopies: false);
+        var result = await _service.DeleteAsync("t1");
 
         result.Should().NotBeNull();
         _decomposer.Verify(p => p.DeleteByLegacyIdAsync("t1", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -933,7 +953,7 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task DeleteAsync_NothingStoredUnderTheId_DeletesNothing()
     {
-        var result = await _service.DeleteAsync("t1", findUpstreamCopies: false);
+        var result = await _service.DeleteAsync("t1");
 
         result.Should().BeNull();
         _decomposer.Verify(
@@ -1115,7 +1135,7 @@ public class TreatmentReadServiceTests
             .Setup(p => p.DeleteByLegacyIdAsync(storedId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
-        var result = await _service.DeleteAsync(echoed, findUpstreamCopies: false);
+        var result = await _service.DeleteAsync(echoed);
 
         result.Should().NotBeNull();
     }
@@ -1151,7 +1171,7 @@ public class TreatmentReadServiceTests
             .Setup(p => p.DeleteByLegacyIdAsync(wireId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
-        await _service.DeleteAsync(wireId, findUpstreamCopies: false);
+        await _service.DeleteAsync(wireId);
 
         _decomposer.Verify(
             p => p.DeleteByLegacyIdAsync("bolus-legacy", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
@@ -1178,7 +1198,7 @@ public class TreatmentReadServiceTests
             .Setup(p => p.DeleteByLegacyIdAsync("syn-meal-1", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(2); // both siblings
 
-        var result = await _service.DeleteAsync(wireId, findUpstreamCopies: false);
+        var result = await _service.DeleteAsync(wireId);
 
         result.Should().NotBeNull();
         _decomposer.Verify(
@@ -1232,7 +1252,7 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task DeleteAsync_UnknownObjectId_ScansEachTableOnce()
     {
-        (await _service.DeleteAsync("0123456789abcdef01234567", findUpstreamCopies: false)).Should().BeNull();
+        (await _service.DeleteAsync("0123456789abcdef01234567")).Should().BeNull();
 
         VerifyOneHashScanPerTable();
     }

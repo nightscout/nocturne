@@ -29,7 +29,10 @@ namespace Nocturne.API.Controllers.V4.Glucose;
 [Route("api/v4/glucose/calibrations")]
 [RequireScope(Scope.GlucoseRead)]
 [Produces("application/json")]
-public class CalibrationController(ICalibrationRepository repo, IUpstreamDeletion<Entry>? upstreamDeletion = null)
+public class CalibrationController(
+    ICalibrationRepository repo,
+    TimeProvider time,
+    IUpstreamDeletion<Entry>? upstreamDeletion = null)
     : V4CrudControllerBase<Calibration, UpsertCalibrationRequest, UpsertCalibrationRequest, ICalibrationRepository>(repo)
 {
     /// <inheritdoc/>
@@ -43,6 +46,9 @@ public class CalibrationController(ICalibrationRepository repo, IUpstreamDeletio
 
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Calibration", "calibrations");
+
+    /// <inheritdoc/>
+    protected override TimeProvider? FutureDatedClock => time;
 
     /// <inheritdoc/>
     /// <remarks>

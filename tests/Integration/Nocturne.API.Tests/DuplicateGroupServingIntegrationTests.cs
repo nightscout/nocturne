@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
@@ -81,6 +83,55 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         var rows = await db.SensorGlucose.AsNoTracking().ToDictionaryAsync(r => r.Id);
         rows[device.Id].Mgdl.Should().Be(150, "an edit naming the group's id is written onto its primary");
+        rows[relay.Id].Mgdl.Should().Be(relay.Mgdl);
+    }
+
+    /// <summary>The relay's reading by its uploaded id, by its row's id, and by its time with no id.</summary>
+    [Theory]
+    [InlineData("legacy id", true)]
+    [InlineData("legacy id", false)]
+    [InlineData("row id", true)]
+    [InlineData("time", true)]
+    [InlineData("time", false)]
+    public async Task A_v3_reading_sent_again_changes_the_uploaders_own_reading(string by, bool relayFirst)
+    {
+        var (relay, device) = await SeedReadingsAsync(relayFirst);
+        var id = by switch { "legacy id" => RelayLegacyId, "row id" => relay.Id.ToString(), _ => null };
+        var document = new JsonObject { ["type"] = "sgv", ["sgv"] = 140, ["date"] = AtMills, ["utcOffset"] = 0 };
+        if (id is not null)
+            document["identifier"] = id;
+
+        var answer = await AuthenticatedClient.PostAsJsonAsync("/api/v3/entries", document);
+
+        var body = await answer.Content.ReadAsStringAsync();
+        answer.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        JsonNode.Parse(body)!["isDeduplication"]!.GetValue<bool>().Should().BeTrue();
+        JsonNode.Parse(body)!["identifier"]!.GetValue<string>().Should().Be(RelayLegacyId);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var rows = await db.SensorGlucose.AsNoTracking().ToDictionaryAsync(r => r.Id);
+        rows.Should().HaveCount(2);
+        rows[relay.Id].Mgdl.Should().Be(140);
+        rows[device.Id].Mgdl.Should().Be(device.Mgdl, "the device's reading is another source's");
+        rows[device.Id].Timestamp.Should().Be(device.Timestamp);
+    }
+
+    [Theory]
+    [InlineData("PUT")]
+    [InlineData("PATCH")]
+    public async Task A_v3_edit_naming_the_first_arrival_changes_the_reading_shown(string method)
+    {
+        var (relay, device) = await SeedReadingsAsync(relayFirst: true);
+        var document = new JsonObject { ["sgv"] = 140 };
+        if (method == "PUT")
+            (document["type"], document["date"]) = ("sgv", new DateTimeOffset(device.Timestamp).ToUnixTimeMilliseconds());
+
+        var answer = await AuthenticatedClient.SendAsync(
+            new HttpRequestMessage(new HttpMethod(method), $"/api/v3/entries/{RelayLegacyId}") { Content = JsonContent.Create(document) });
+
+        answer.StatusCode.Should().Be(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync());
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var rows = await db.SensorGlucose.AsNoTracking().ToDictionaryAsync(r => r.Id);
+        rows[device.Id].Mgdl.Should().Be(140);
         rows[relay.Id].Mgdl.Should().Be(relay.Mgdl);
     }
 
@@ -772,6 +823,47 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         told.Removed.Select(t => t.Id).Should().Equal(hoursAgo < 24 ? [carbs.Id] : []);
     }
 
+    /// <summary>The device's record is shown under the id of the relay's, which arrived first.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_deleted_temp_basal_with_a_copy_leaves_a_client_under_the_id_lists_serve(bool byItsOwnId)
+    {
+        var client = new ClientDocuments();
+        await UploadToAsync(client, OldDose(RelayLegacyId, "Temp Basal", DataSources.TidepoolConnector));
+        await UploadToAsync(client, OldDose(DeviceLegacyId, "Temp Basal", DataSources.MyLifeConnector));
+        (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(RelayLegacyId);
+        client.Documents.Select(t => t.Id).Should().Equal(RelayLegacyId);
+        var id = byItsOwnId ? DeviceLegacyId : RelayLegacyId;
+
+        (await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(id)))!.Id
+            .Should().Be(RelayLegacyId);
+        await InScopeAsync(s => ActivatorUtilities.CreateInstance<TreatmentService>(s, (IDataEventSink<Treatment>)client).DeleteTreatmentAsync(id));
+
+        client.Documents.Should().BeEmpty();
+        client.Deleted.Should().Equal(RelayLegacyId, DeviceLegacyId);
+        (await ServedSpansAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>The other source still reports the dose, so clients go on holding it once.</summary>
+    [Theory]
+    [InlineData(DeviceLegacyId, RelayLegacyId)]
+    [InlineData(RelayLegacyId, DeviceLegacyId)]
+    public async Task A_temp_basal_one_source_takes_back_stays_with_a_client_once(string takenBack, string left)
+    {
+        var client = new ClientDocuments();
+        await UploadToAsync(client, OldDose(RelayLegacyId, "Temp Basal", DataSources.TidepoolConnector));
+        await UploadToAsync(client, OldDose(DeviceLegacyId, "Temp Basal", DataSources.MyLifeConnector));
+        var invalid = OldDose(takenBack, "Temp Basal", DataSources.MyLifeConnector);
+        invalid.IsValid = false;
+
+        await UploadToAsync(client, invalid);
+
+        client.Deleted.Should().Equal(takenBack);
+        client.Documents.Select(t => t.Id).Should().Equal(left);
+        (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(left);
+    }
+
     /// <summary>The clamp hides the group the meal's bolus is a copy in, and every row the meal wrote.</summary>
     [Fact]
     public async Task A_clamped_writers_old_meal_with_a_hidden_bolus_is_announced_as_its_carbs()
@@ -916,6 +1008,8 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
     {
         public List<Treatment> Documents { get; init; } = [];
 
+        public List<string> Deleted { get; } = [];
+
         public Func<Task>? BeforeTheFirstSend { get; set; }
 
         public async Task OnServedChangedAsync(
@@ -928,6 +1022,7 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
                 await act();
             }
 
+            Deleted.AddRange(removed.Select(treatment => treatment.Id!));
             Documents.RemoveAll(held => removed.Any(treatment => treatment.Id == held.Id));
             Documents.AddRange(created);
             foreach (var update in updated)

@@ -4,7 +4,7 @@
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { resolve } from "$app/paths";
   import { labelFor } from "#lib/components/ui/enum-value.js";
-  import { formatMediumDate } from "#lib/utils/formatting.js";
+  import { formatMediumDate, formatMediumDay } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
@@ -41,7 +41,7 @@
   import { deviceCategoryLabels, aidAlgorithmLabels } from "./labels.svelte";
   import { DeviceListState } from "./state.svelte";
   import { FormError, describeSubmitError, useSubmission } from "#lib/forms/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import DeviceNameCombobox from "./DeviceNameCombobox.svelte";
   import { trackerNote } from "./device-catalog.svelte.js";
   import UsageDateFields from "./UsageDateFields.svelte";
@@ -77,12 +77,6 @@
   };
 
   // ── Helpers ──────────────────────────────────────────────────────
-
-  function formatDate(date: Date | string | undefined): string {
-    if (!date) return "";
-    const d = new Date(date);
-    return formatMediumDate(d);
-  }
 
   // ── Inline variant state ────────────────────────────────────────
 
@@ -310,7 +304,11 @@
 {#if variant === "inline"}
   <!-- ── Inline variant (wizard-style) ─────────────────────────── -->
 
-  {#if deviceList.items.length > 0}
+  {#if deviceList.failed}
+    <ReadFailed compact message="Could not load the devices. Reload the page to try again." />
+  {:else if deviceList.pending}
+    <ReadPending />
+  {:else if deviceList.items.length > 0}
     <div class="space-y-3">
       {#each deviceList.items as device (device.id)}
         <Card.Root>
@@ -502,7 +500,11 @@
     </Alert.Root>
   {/if}
 
-  {#if deviceList.items.length === 0}
+  {#if deviceList.failed}
+    <ReadFailed compact message="Could not load the devices. Reload the page to try again." />
+  {:else if deviceList.pending}
+    <ReadPending />
+  {:else if deviceList.items.length === 0}
     <EmptyState
       art="cgm-sensor"
       variant="outline"
@@ -537,10 +539,10 @@
                 <span>AID: {aidAlgorithmLabels()[device.aidAlgorithm] ?? device.aidAlgorithm}</span>
               {/if}
               {#if device.startDate}
-                <span>From {formatDate(device.startDate)}</span>
+                <span>From {formatMediumDay(device.startDate)}</span>
               {/if}
               {#if device.endDate}
-                <span>Until {formatDate(device.endDate)}</span>
+                <span>Until {formatMediumDay(device.endDate)}</span>
               {/if}
               {#if device.serialNumber}
                 <span class="font-mono">SN: {device.serialNumber}</span>

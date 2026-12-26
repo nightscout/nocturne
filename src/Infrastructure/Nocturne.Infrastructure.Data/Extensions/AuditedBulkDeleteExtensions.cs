@@ -101,6 +101,8 @@ public static class AuditedBulkDeleteExtensions
     /// operation as a whole is NOT atomic — a failure part-way leaves earlier pages deleted (and
     /// audited). Re-running the same call resumes, because the deleted rows no longer match.
     /// Unattributed/system deletes skip the snapshots entirely and issue a single delete statement.
+    /// A page is not planned for its ids (<see cref="ArrayFilterPlans"/>): its delete searches the primary key in a
+    /// generic plan too, on tables without statistics as well, so the setting would only cost the planning.
     /// </remarks>
     public static async Task<int> AuditedExecuteDeleteAsync<T>(
         this NocturneDbContext context,
@@ -519,7 +521,8 @@ public static class AuditedBulkDeleteExtensions
     /// <summary>
     /// Clears <c>deleted_by_user</c> on the user tombstones among <paramref name="query"/>, so a resync
     /// re-creates their records (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>),
-    /// and records one <c>allow_reimport</c> summary row for <paramref name="scope"/>. The rows stay
+    /// also from the documents write-back sent of them, which are forgotten
+    /// (<see cref="Core.Contracts.V4.Repositories.WriteBackSendable.Swept"/>), and records one <c>allow_reimport</c> summary row for <paramref name="scope"/>. The rows stay
     /// deleted.
     /// </summary>
     /// <returns>The number of tombstones released.</returns>
@@ -532,7 +535,12 @@ public static class AuditedBulkDeleteExtensions
         => await context.ExecuteInTransactionAsync(async token =>
         {
             var released = await query.UserTombstones().ExecuteUpdateAsync(
-                s => s.SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), false), token);
+                s =>
+                {
+                    s.SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), false);
+                    if (typeof(IWriteBackFingerprinted).IsAssignableFrom(typeof(T)))
+                        s.SetProperty(e => EF.Property<string?>(e, nameof(IWriteBackFingerprinted.WriteBackSentFingerprint)), (string?)null);
+                }, token);
             await WriteBulkSummaryAsync<T>(context, "allow_reimport", released, scope, auditContext, token);
             return released;
         }, ct: ct);
