@@ -59,9 +59,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         var parameters = ParseV3QueryParameters();
 
         var find = FindQuery
-            .ParseDeviceStatus(
-                ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-                    ?? ConvertV3FilterToV1Find(parameters.Filter))
+            .ParseDeviceStatus(FindOf(parameters))
             .WithFieldRenamed("identifier", "_id")
             .OnlyValid();
 
@@ -464,10 +462,31 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [ErrorEnvelope]
     public Task<ActionResult> GetDeviceStatusHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    )
-        =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get device status records written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of device status records to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/devicestatus/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.DevicesRead)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetDeviceStatusHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3ClockHistoryResponseAsync(
             "devicestatus",
             lastModified,

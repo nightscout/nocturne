@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
@@ -103,6 +104,40 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await RankedDocumentIds(ctx).FirstOrDefaultAsync(ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>A document is dated by the row its document-level fields are served from: the default's, else the newest.</remarks>
+    public async Task<IReadOnlyList<ProfileDocumentDate>> GetDocumentDatesAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = await StoredDocuments(DocumentRows(ctx))
+            .Select(d => new
+            {
+                d.Key,
+                d.Row.IsDefault,
+                d.Row.Timestamp,
+                d.Row.ProfileName,
+                Date = Jsonb.Text(d.Row.AdditionalPropertiesJson, ProfileUploaderFields.DateKey),
+            })
+            .ToListAsync(ct);
+
+        return
+        [
+            .. rows.GroupBy(row => row.Key, StringComparer.Ordinal).Select(document =>
+            {
+                var head = document
+                    .OrderByDescending(row => row.IsDefault)
+                    .ThenByDescending(row => row.Timestamp)
+                    .ThenBy(row => row.ProfileName, StringComparer.Ordinal)
+                    .First();
+                var start = head.Timestamp.ToMills();
+                return new ProfileDocumentDate(
+                    document.Key,
+                    long.TryParse(head.Date, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var date) ? date : start,
+                    start);
+            }),
+        ];
     }
 
     /// <inheritdoc />

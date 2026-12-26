@@ -254,6 +254,10 @@ public class ProfileProjectionService : IProfileProjectionService
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<ProfileDocumentDate>> GetProfileDatesAsync(CancellationToken ct = default) =>
+        _therapyRepo.GetDocumentDatesAsync(ct);
+
+    /// <inheritdoc />
     public async Task<IEnumerable<Profile>> GetStoredProfilesAsync(
         int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default)
     {
