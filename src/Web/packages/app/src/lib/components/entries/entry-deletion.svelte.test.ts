@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-import type { LogCategoryId } from "#lib/constants/entry-categories.js";
 
 type ToastOptions = { action: { label: string; onClick: () => Promise<void> } };
 const toasts = vi.hoisted(() => ({
@@ -31,11 +30,12 @@ vi.mock("#lib/api/generated/bgChecks.generated.remote.js", () => remote("bgCheck
 vi.mock("#lib/api/generated/notes.generated.remote.js", () => remote("notes"));
 vi.mock("#lib/api/generated/deviceEvents.generated.remote.js", () => remote("deviceEvents"));
 vi.mock("#lib/api/generated/basalInjections.generated.remote.js", () => remote("basalInjections"));
+vi.mock("#lib/api/generated/tempBasals.generated.remote.js", () => remote("tempBasals"));
 vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
   bulkRestoreStateSpans: (ids: string[]) => restored("stateSpans", ids),
 }));
 
-import { offerUndo, type LoggedRecord } from "./entry-deletion.svelte";
+import { offerUndo, type LoggedRecord, type RestorableKind } from "./entry-deletion.svelte";
 
 const noteTreatmentWrite = vi.fn();
 const store = { noteTreatmentWrite } as unknown as RealtimeStore;
@@ -53,7 +53,7 @@ describe("the Undo of a delete", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
-  it.each<[LogCategoryId, string, string]>([
+  it.each<[RestorableKind, string, string]>([
     ["bolus", "bolus", "a bolus"],
     ["carbs", "carbIntakes", "a carb entry"],
     ["bgCheck", "bgChecks", "a BG check"],
@@ -61,6 +61,7 @@ describe("the Undo of a delete", () => {
     ["deviceEvent", "deviceEvents", "a device event"],
     ["basalInjection", "basalInjections", "a long-acting injection"],
     ["override", "stateSpans", "an override"],
+    ["tempBasal", "tempBasals", "a temp basal"],
     ["temporaryTarget", "stateSpans", "a temporary target"],
   ])("names a record of kind %s and restores it through %s", async (kind, module, name) => {
     const { message, undo } = offer([{ kind, id: "x-1" }]);

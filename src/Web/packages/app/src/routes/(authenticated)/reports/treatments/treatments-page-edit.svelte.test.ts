@@ -35,7 +35,7 @@ vi.mock("./data.remote", async () => {
 });
 vi.mock("#lib/api/generated/treatmentLogs.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return { getStats: () => remoteQuery(() => ({ counts: {} })) };
+  return { getStats: () => remoteQuery(() => ({ counts: {} })), getDeleted: vi.fn() };
 });
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
   const { remoteForm, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");

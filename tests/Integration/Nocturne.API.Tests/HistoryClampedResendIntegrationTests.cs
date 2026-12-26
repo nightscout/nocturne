@@ -1316,6 +1316,18 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         NeitherHolds("""[{"created_at":"2026-12-10T01:02:12.375Z","srvCreated":1760112375,"rate":12.375}]""", broadcasts, Amount("2.375"));
     }
 
+    [Theory]
+    [InlineData("""{"created_at":"2026-12-21T23:50:58.430Z","carbs":null}""", false)]
+    [InlineData("""{"created_at":"2026-12-21T23:50:58.43+01:00","carbs":null}""", false)]
+    [InlineData("""{"carbs":58.43}""", true)]
+    [InlineData("""{"carbs":58.430}""", true)]
+    [InlineData("""{"notes":"58.430"}""", true)]
+    [InlineData("""{"notes":"23:50 58.43 g"}""", true)]
+    [InlineData("""{"notes":"dinner 2:58.43"}""", true)]
+    [InlineData("""{"created_at":"2026-12-21T23:50:58.430Z","carbs":58.43}""", true)]
+    public void A_hidden_amount_that_can_be_the_seconds_of_a_time_is_found_only_outside_one(string body, bool found) =>
+        Amount("58.43").Pattern.IsMatch(body).Should().Be(found);
+
     private async Task BolusResentUnderTheIdOfATempBasalWritesNothingAsync(DateTime at)
     {
         var id = NewLegacyId();
@@ -1862,11 +1874,11 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     private sealed record Hidden(string Text, Regex Pattern);
 
     /// <summary>
-    /// An amount not bounded by other digits: a time's milliseconds always follow a seconds digit, and
-    /// times and ids hold no other dot, so neither can spell it.
+    /// An amount not bounded by other digits and not the seconds of a time, which follow its hour and minute.
+    /// Times and ids hold no other dot, so neither can spell it.
     /// </summary>
     private static Hidden Amount(string value) =>
-        new(value, new Regex($@"(?<![0-9.]){Regex.Escape(value)}0*(?![0-9])", RegexOptions.CultureInvariant));
+        new(value, new Regex($@"(?<![0-9.]|[0-9]{{2}}:[0-9]{{2}}:){Regex.Escape(value)}0*(?![0-9])", RegexOptions.CultureInvariant));
 
     private static Hidden Key(string value) => new(value, new Regex(Regex.Escape(value), RegexOptions.CultureInvariant));
 
