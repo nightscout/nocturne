@@ -21,7 +21,7 @@ internal static class MyLifeSyncHarness
 {
     public const string ServiceUrl = "https://svc.example";
 
-    public static (MyLifeConnectorService Service, IMyLifeSessionCache SessionCache,
+    public static (MyLifeConnectorService Service, IConnectorTokenCache TokenCache,
         MyLifeAuthTokenProvider TokenProvider) BuildService(
         HttpClient http,
         Guid tenantId,
@@ -35,14 +35,13 @@ internal static class MyLifeSyncHarness
         var tenantAccessor = SettableTenantAccessor.Resolved(tenantId);
 
         var soapClient = new MyLifeSoapClient(http, NullLogger<MyLifeSoapClient>.Instance);
-        var sessionCache = new MyLifeSessionCache();
+        var tokenCache = new ConnectorTokenCache(clock ?? TimeProvider.System);
         var tokenProvider = new MyLifeAuthTokenProvider(
             http,
-            new ConnectorTokenCache(clock ?? TimeProvider.System),
+            tokenCache,
             resolver,
             tenantAccessor,
             soapClient,
-            sessionCache,
             NullLogger<MyLifeAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             clock ?? TimeProvider.System);
@@ -56,13 +55,11 @@ internal static class MyLifeSyncHarness
             Mock.Of<IRetryDelayStrategy>(),
             tokenProvider,
             new MyLifeEventProcessor(),
-            sessionCache,
-            tenantAccessor,
             syncService,
             clock ?? TimeProvider.System,
             publisher);
 
-        return (service, sessionCache, tokenProvider);
+        return (service, tokenCache, tokenProvider);
     }
 }
 
@@ -81,6 +78,9 @@ internal sealed class SoapStubHandler(
 
     /// <summary>The patient and the token that each request for the data of a patient named.</summary>
     public List<(string Operation, string PatientId, string AuthToken)> Asked { get; } = [];
+
+    /// <summary>Runs before each request is answered, with its SOAPAction.</summary>
+    public Func<string, Task>? BeforeAnswer { get; set; }
 
     /// <summary>The key of the pump settings in <see cref="Answers"/>.</summary>
     public const string PumpSettings = "pump-settings";
@@ -104,6 +104,9 @@ internal sealed class SoapStubHandler(
         var sent = XDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
         if (sent.Descendants(Service + "patientId").SingleOrDefault() is { } patient)
             Asked.Add((patient.Parent!.Name.LocalName, patient.Value, patient.Parent.Element(Service + "authToken")!.Value));
+
+        if (BeforeAnswer is { } before)
+            await before(action);
 
         var (status, body) = Respond(action);
         var key = PumpSettings;
