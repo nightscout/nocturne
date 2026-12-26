@@ -63,14 +63,14 @@ public class ResponseCachePolicyTests
         cache.Duration.Should().Be(0);
     }
 
-    /// <summary>These bodies carry working access tokens.</summary>
-    [Theory]
-    [InlineData(typeof(AuthorizationController), nameof(AuthorizationController.GetAllSubjects))]
-    [InlineData(typeof(AuthorizationController), nameof(AuthorizationController.CreateSubject))]
-    [InlineData(typeof(AuthorizationController), nameof(AuthorizationController.UpdateSubject))]
-    public void AnswersWithATokenAreNeverStored(Type controller, string action)
+    /// <summary>
+    /// The list carries working access tokens. The writes that do set the header themselves, which
+    /// <c>NightscoutSubjectTokenIntegrationTests</c> pins.
+    /// </summary>
+    [Fact]
+    public void TheListOfSubjects_IsNeverStored()
     {
-        var cache = CacheOn(controller, action);
+        var cache = CacheOn(typeof(AuthorizationController), nameof(AuthorizationController.GetAllSubjects));
 
         cache.NoStore.Should().BeTrue();
         cache.Location.Should().Be(ResponseCacheLocation.None);
