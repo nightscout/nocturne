@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V2;
 using Nocturne.API.Extensions;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Xunit;
@@ -53,7 +54,7 @@ public class AuthorizationManagementControllerTests
                 AccessToken = "token2",
             },
         };
-        _mockAuthorizationService.Setup(s => s.GetAllSubjectsAsync()).ReturnsAsync(subjects);
+        _mockAuthorizationService.Setup(s => s.GetAllSubjectsAsync(It.IsAny<SubjectTokenCeiling?>())).ReturnsAsync(subjects);
 
         // Act
         var result = await _controller.GetAllSubjects();
@@ -63,6 +64,18 @@ public class AuthorizationManagementControllerTests
         var returnedSubjects = Assert.IsType<List<Subject>>(okResult.Value);
         Assert.Equal(2, returnedSubjects.Count);
         Assert.Equal("Test Subject 1", returnedSubjects[0].Name);
+    }
+
+    [Fact]
+    public async Task GetAllSubjects_ByACallerWhoseGrantWasRevokedDuringTheRequest_ShowsNoToken()
+    {
+        _controller.HttpContext.PresentRevokedGrant(Guid.CreateVersion7());
+        _mockAuthorizationService.Setup(s => s.GetAllSubjectsAsync(null)).ReturnsAsync([]);
+
+        var result = await _controller.GetAllSubjects();
+
+        Assert.IsType<OkObjectResult>(result.Result);
+        _mockAuthorizationService.Verify(s => s.GetAllSubjectsAsync(null), Times.Once);
     }
 
     [Fact]
@@ -84,7 +97,7 @@ public class AuthorizationManagementControllerTests
             Modified = DateTime.UtcNow,
         };
         _mockAuthorizationService
-            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>()))
+            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>(), It.IsAny<string?>()))
             .ReturnsAsync(createdSubject);
 
         // Act
@@ -102,7 +115,7 @@ public class AuthorizationManagementControllerTests
     public async Task CreateSubject_ByAMakerRemovedBeforeTheTokenIsStored_Returns403()
     {
         _mockAuthorizationService
-            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>()))
+            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>(), It.IsAny<string?>()))
             .ThrowsAsync(new MemberAccessChangedException());
 
         var result = await _controller.CreateSubject(new Subject { Name = "Removed" });
@@ -139,7 +152,7 @@ public class AuthorizationManagementControllerTests
             Roles = new List<string> { "user" },
         };
         _mockAuthorizationService
-            .Setup(s => s.UpdateSubjectAsync(It.IsAny<Subject>()))
+            .Setup(s => s.UpdateSubjectAsync(It.IsAny<Subject>(), It.IsAny<SubjectTokenCeiling?>()))
             .ReturnsAsync(subjectToUpdate);
 
         // Act
@@ -172,7 +185,7 @@ public class AuthorizationManagementControllerTests
         // Arrange
         var subjectToUpdate = new Subject { Id = "nonexistent", Name = "Test Subject" };
         _mockAuthorizationService
-            .Setup(s => s.UpdateSubjectAsync(It.IsAny<Subject>()))
+            .Setup(s => s.UpdateSubjectAsync(It.IsAny<Subject>(), It.IsAny<SubjectTokenCeiling?>()))
             .ReturnsAsync((Subject?)null);
 
         // Act

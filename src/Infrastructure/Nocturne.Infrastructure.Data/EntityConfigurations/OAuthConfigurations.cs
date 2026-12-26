@@ -71,7 +71,7 @@ internal sealed class OAuthGrantEntityConfiguration : IEntityTypeConfiguration<O
         // A legacy Nightscout subject token is matched by digest prefix, not equality. A default
         // btree on a collated text column cannot answer LIKE 'abc%', so without varchar_pattern_ops
         // this index is unusable and an unauthenticated ?token= miss becomes a sequential scan of
-        // every grant on the instance. Filtered to the small imported-token population.
+        // every grant on the instance. Filtered to the small population of tokens of that form.
         entity
             .HasIndex(g => g.LegacyTokenDigest)
             .HasDatabaseName("ix_oauth_grants_legacy_token_digest")

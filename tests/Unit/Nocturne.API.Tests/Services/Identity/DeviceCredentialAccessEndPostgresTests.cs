@@ -161,7 +161,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             Mock.Of<ICategoryReadContext>(),
             new FakeTimeProvider(Now));
 
-        var created = await service.CreateSubjectAsync(new LegacySubject { Name = "Camp uploader", Roles = ["readable"] }, maker);
+        var created = await service.CreateSubjectAsync(new LegacySubject { Name = "Camp uploader", Roles = ["readable"] }, maker, hashedSecret: null);
         return (Guid.Parse(created.Id!), created.AccessToken!);
     }
 

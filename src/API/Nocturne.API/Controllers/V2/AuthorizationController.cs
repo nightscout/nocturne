@@ -134,13 +134,15 @@ public class AuthorizationController : ControllerBase
 
     // Subject management endpoints
     /// <summary>
-    /// Get all subjects (users/devices)
+    /// Get all subjects (users/devices), newest first. A subject carries its access token when the
+    /// caller could create that token, and has no <c>accessToken</c> otherwise.
     /// </summary>
     /// <returns>List of all subjects</returns>
     [HttpGet("subjects")]
     [RequireSuperuser]
     [NightscoutEndpoint("/api/v2/authorization/subjects")]
     [RemoteQuery]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(List<Subject>), 200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
@@ -149,7 +151,8 @@ public class AuthorizationController : ControllerBase
     {
         _logger.LogDebug("Get all subjects requested");
 
-        var subjects = await _authorizationService.GetAllSubjectsAsync();
+        var subjects = await _authorizationService.GetAllSubjectsAsync(
+            await HttpContext.SubjectTokenCeilingAsync(HttpContext.RequestAborted));
 
         _logger.LogDebug("Successfully returned {Count} subjects", subjects.Count);
         return Ok(subjects);
@@ -162,7 +165,7 @@ public class AuthorizationController : ControllerBase
     /// <returns>Created subject</returns>
     [HttpPost("subjects")]
     [RequireSuperuser]
-    // A subject minted here carries a plaintext access token and any global role named in
+    // A subject minted here carries its access token and any global role named in
     // the body, and its own is_demo_subject is false — so without this the shared demo
     // account could launder itself into an unflagged credential that [DenyDemoSubject]
     // waves through.
@@ -195,7 +198,9 @@ public class AuthorizationController : ControllerBase
         try
         {
             createdSubject = await _authorizationService.CreateSubjectAsync(
-                subject, await HttpContext.CredentialMakerAsync(HttpContext.RequestAborted));
+                subject,
+                await HttpContext.CredentialMakerAsync(HttpContext.RequestAborted),
+                HttpContext.GetApiSecretHash());
         }
         catch (MemberAccessChangedException)
         {
@@ -207,6 +212,7 @@ public class AuthorizationController : ControllerBase
             createdSubject.Name,
             createdSubject.Id
         );
+        ForbidStoringToken();
         return CreatedAtAction(nameof(GetAllSubjects), createdSubject);
     }
 
@@ -244,7 +250,8 @@ public class AuthorizationController : ControllerBase
             return Problem(detail: "Subject ID is required for update", statusCode: 400, title: "Bad Request");
         }
 
-        var updatedSubject = await _authorizationService.UpdateSubjectAsync(subject);
+        var updatedSubject = await _authorizationService.UpdateSubjectAsync(
+            subject, await HttpContext.SubjectTokenCeilingAsync(HttpContext.RequestAborted));
 
         if (updatedSubject == null)
         {
@@ -253,6 +260,7 @@ public class AuthorizationController : ControllerBase
         }
 
         _logger.LogDebug("Successfully updated subject: {Id}", updatedSubject.Id);
+        ForbidStoringToken();
         return Ok(updatedSubject);
     }
 
@@ -285,6 +293,12 @@ public class AuthorizationController : ControllerBase
         _logger.LogDebug("Successfully deleted subject: {Id}", id);
         return NoContent();
     }
+
+    /// <summary>
+    /// Marks a write's answer that carries a token. A <see cref="ResponseCacheAttribute"/> would mark the
+    /// refusals too, and tell a deactivated caller's from an anonymous one's.
+    /// </summary>
+    private void ForbidStoringToken() => Response.Headers.CacheControl = "no-store";
 
     // Role management endpoints
     /// <summary>
