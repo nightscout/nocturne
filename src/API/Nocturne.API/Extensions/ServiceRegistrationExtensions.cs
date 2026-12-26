@@ -12,6 +12,7 @@ using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.AidDetection;
+using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Analytics;
@@ -553,6 +554,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<KeyRingNoticeJob>();
         services.AddSingleton<IDatabaseDisk, DatabaseDisk>();
         services.AddScheduledJob<LowDiskNoticeJob>();
+        services.AddScheduledJob<MyLifeEndingNoticeJob>();
 
         services.AddScoped<ITranslationDraftService, TranslationDraftService>();
 
@@ -945,6 +947,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IDataExclusionService, DataExclusionService>();
         services.AddScoped<DataExclusionCacheInvalidation>();
         services.AddScoped<ISleepService, SleepService>();
+        services.AddScoped<CallerWeekStart>();
         services.AddScoped<ISleepReportService, SleepReportService>();
         services.AddScoped<IDeviceStatusService, DeviceStatusService>();
         services.AddScoped<IDeviceStatusStore, DeviceStatusProjectionService>();
@@ -1015,6 +1018,7 @@ public static class ServiceRegistrationExtensions
                 sinks,
                 sp.GetService<ILogger<CompositeDataEventSink<Activity>>>());
         });
+        services.AddScoped<IHealthSourceRule, HealthSourceRule>();
         services.AddScoped<IHeartRateService, HeartRateService>();
         services.AddScoped<IBodyWeightService, BodyWeightService>();
         services.AddScoped<IFluidIntakeService, FluidIntakeService>();
@@ -1035,6 +1039,7 @@ public static class ServiceRegistrationExtensions
 
         // Canonical glucose stream (single-stream view for v1/v3, alarms, unfiltered analytics)
         services.AddScoped<ICanonicalGlucoseService, CanonicalGlucoseService>();
+        services.AddScoped<IPrimaryCgm, PrimaryCgm>();
 
         // Coach marks
         services.AddScoped<ICoachMarkService, CoachMarkService>();
@@ -1141,6 +1146,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<RangeAnalyticsReader>();
         services.AddScoped<ReviewFiguresReader>();
         services.AddScoped<PunchCardReader>();
+        services.AddScoped<TimeInRangeTrendReader>();
 
         // V4 Decomposers
         services.AddScoped<IEntryDecomposer, EntryDecomposer>();
@@ -1160,6 +1166,10 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<LegacyIdCaseProfileBackfillJob>();
         services.AddScoped<PumpModeFolder>();
         services.AddScoped<IPumpModeFolder, WrittenPumpModeFolder>();
+        services.AddScoped<AidConfigurationRecorder>();
+        services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<AidConfigurationRecorder>());
+        services.AddScoped<AidConfigurationHistoryReader>();
+        services.AddScheduledJob<AidConfigurationBackfillJob>();
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScoped<IStatusOverrideKeeper, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
@@ -1167,6 +1177,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
         services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
+        services.AddScheduledJob<BackfillAapsPumpModesJob>();
         services.AddScheduledJob<RestoreCutTreatmentOverridesJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
         services.AddScoped<IProfileDecomposer, ProfileDecomposer>();
@@ -1360,6 +1371,7 @@ public static class ServiceRegistrationExtensions
         services.AddAlertDeliveryClient(Nocturne.API.Services.Alerts.Providers.ChatBotProvider.HttpClientName);
 
         // Chat identity
+        services.AddScoped<Nocturne.API.Services.Chat.ChatDisplays>();
         services.AddScoped<Nocturne.API.Services.Chat.ChatIdentityService>();
         services.AddScoped<Nocturne.API.Services.Chat.ChatIdentityDirectoryService>();
         services.AddScoped<Nocturne.API.Services.Chat.ChatIdentityPendingLinkService>();
@@ -1369,6 +1381,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<BotHealthService>();
 
         // Setup hub and notification wiring for alerts
+        services.AddScoped<AlertDeliveryCheck>();
         services.AddScoped<ISetupHubItem, AlertsItem>();
         services.AddScoped<AlertSetupService>();
         services.AddScoped<INotificationActionHandler, AlertActionHandler>();
@@ -1448,6 +1461,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ITreatmentPublisher, TreatmentPublisher>();
         services.AddScoped<IDevicePublisher, DevicePublisher>();
         services.AddScoped<IMetadataPublisher, MetadataPublisher>();
+        services.AddScoped<ICopiedRecords, CopiedRecords>();
         services.AddScoped<IConnectorPublisher, InProcessConnectorPublisher>();
         services.AddConnectors(
             configuration,

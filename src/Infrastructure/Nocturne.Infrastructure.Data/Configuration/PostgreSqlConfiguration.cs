@@ -108,8 +108,8 @@ public class PostgreSqlConfiguration
     public int IdleInTransactionTimeoutSeconds { get; set; } = 600;
 
     /// <summary>
-    /// How far v3 history stays behind its newest deliverable stamp, in milliseconds; see
-    /// <see cref="HistoryCommitMargin"/>.
+    /// The <see cref="HistoryCommitMargin"/>, in milliseconds: how far v3 history, and <c>Last-Modified</c> on v1 profile
+    /// reads and on v3 reads of one food or settings document, stay behind the newest write.
     /// </summary>
     public int HistoryCommitMarginMilliseconds { get; set; } = (int)HistoryCommitMargin.Default.TotalMilliseconds;
 

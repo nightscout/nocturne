@@ -18,6 +18,7 @@
   import { page } from "$app/state";
   import {
     reportsOverviewScopes,
+    reportViewer,
     visibleReportCategories,
   } from "#lib/navigation/report-navigation.svelte.js";
   import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
@@ -47,11 +48,7 @@
   const reportsParams = requireDateParamsContext(14);
 
   const grantedScopes = $derived(page.data.effectivePermissions ?? []);
-  const viewer = $derived({
-    grantedScopes,
-    anonymous: !page.data.user,
-  });
-  const categories = $derived(visibleReportCategories(viewer));
+  const categories = $derived(visibleReportCategories(reportViewer(page.data)));
   const visibleHrefs = $derived(new Set(categories.flatMap((c) => c.reports).map((r) => r.href)));
 
   const canLoadSummary = $derived(satisfiesAllScopes(grantedScopes, reportsOverviewScopes));

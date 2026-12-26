@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { toast } from "svelte-sonner";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { resolve } from "$app/paths";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
@@ -24,6 +26,8 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Save from "@lucide/svelte/icons/save";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
+  import * as Alert from "#lib/components/ui/alert/index.js";
+  import Star from "@lucide/svelte/icons/star";
   import ChevronUp from "@lucide/svelte/icons/chevron-up";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import {
@@ -32,6 +36,7 @@
     type DeviceCatalogEntry,
     DeviceCategory,
     AidAlgorithm,
+    PrimaryCgmState,
   } from "#lib/api/index.js";
   import { deviceCategoryLabels, aidAlgorithmLabels } from "./labels.svelte";
   import { DeviceListState } from "./state.svelte";
@@ -49,6 +54,10 @@
   }
 
   let { variant = "dialog" }: Props = $props();
+
+  const canWrite = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "devices.readwrite")
+  );
 
   const sensorChangeSettingsHref = resolve("/(authenticated)/settings/data-quality");
 
@@ -229,6 +238,55 @@
     if (target < 0 || target >= ids.length) return;
     [ids[index], ids[target]] = [ids[target], ids[index]];
     await deviceList.reorder(ids);
+  }
+
+  /** Whether a CGM can take this place: none goes before the primary, which the server keeps first. */
+  function canMove(index: number, direction: -1 | 1): boolean {
+    const devices = deviceList.items;
+    const [before, after] = [devices[index], devices[index + direction]];
+    if (!after) return false;
+    const passed = direction === 1 ? before : after;
+    const passes = direction === 1 ? after : before;
+    return !(passed.id === deviceList.primaryId && passes.deviceCategory === DeviceCategory.CGM);
+  }
+
+  // ── Primary CGM ─────────────────────────────────────────────────
+
+  let toName = $state.raw<PatientDevice | null>(null);
+  let isNaming = $state(false);
+  let namingError = $state<string | null>(null);
+
+  const primary = $derived(deviceList.primary);
+  const nextPrimaries = $derived(
+    primary?.state === PrimaryCgmState.NotInUse
+      ? deviceList.items.filter((d) => d.id && primary.cgmsInUse?.includes(d.id))
+      : []
+  );
+
+  function canBePrimary(device: PatientDevice): boolean {
+    return (
+      !!device.id && device.id !== deviceList.primaryId && !!primary?.cgmsInUse?.includes(device.id)
+    );
+  }
+
+  function askToName(device: PatientDevice) {
+    namingError = null;
+    toName = device;
+  }
+
+  async function namePrimary(id: string | null) {
+    isNaming = true;
+    namingError = null;
+    try {
+      await deviceList.namePrimary(id);
+      toName = null;
+    } catch (err) {
+      const reason = describeSubmitError(err, "We could not change the primary CGM.");
+      if (toName) namingError = reason;
+      else toast.error("We could not change the primary CGM.", { description: reason });
+    } finally {
+      isNaming = false;
+    }
   }
 
   // ── Discovered sources ──────────────────────────────────────────
@@ -419,18 +477,43 @@
 {:else}
   <!-- ── Dialog variant (settings-style) ───────────────────────── -->
 
+  {#if canWrite && nextPrimaries.length > 0}
+    <Alert.Root variant="info" class="mb-3">
+      <Star />
+      <Alert.Title>Your primary CGM is not in use: {primary?.name ?? "Unknown device"}</Alert.Title>
+      <Alert.Description>
+        <p>Which CGM is the new primary?</p>
+        <div class="flex flex-wrap gap-2 pt-2">
+          {#each nextPrimaries as device (device.id)}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isNaming}
+              onclick={() => askToName(device)}
+            >
+              {deviceName(device)}
+            </Button>
+          {/each}
+          <Button size="sm" variant="ghost" disabled={isNaming} onclick={() => namePrimary(null)}>
+            No primary CGM
+          </Button>
+        </div>
+      </Alert.Description>
+    </Alert.Root>
+  {/if}
+
   {#if deviceList.items.length === 0}
     <EmptyState
       art="cgm-sensor"
       variant="outline"
       title="No devices added yet"
-      body="Add your first device to get started."
+      body={canWrite ? "Add your first device to get started." : undefined}
     />
   {:else}
     <div class="space-y-3">
       {#each deviceList.items as device, i (device.id)}
-        <div class="flex items-center justify-between rounded-lg border p-3">
-          <div class="space-y-1 min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border p-3">
+          <div class="min-w-0 grow basis-48 space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-medium text-sm">
                 {device.manufacturer ?? "Unknown"}
@@ -441,6 +524,12 @@
               </Badge>
               {#if device.isCurrent}
                 <Badge variant="success">Current</Badge>
+              {/if}
+              {#if device.id && device.id === deviceList.primaryId}
+                <Badge>Primary CGM</Badge>
+                {#if primary?.state === PrimaryCgmState.NotSending}
+                  <Badge variant="warning">Not sending</Badge>
+                {/if}
               {/if}
             </div>
             <div class="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
@@ -460,59 +549,92 @@
                 <a class="underline" href={sensorChangeSettingsHref}>Sensor change detection</a>
               {/if}
             </div>
-          </div>
-          <div class="flex items-center gap-1 ml-2">
-            {#if deviceList.items.length > 1}
-              <div class="flex flex-col">
+            {#if device.id && device.id === deviceList.primaryId}
+              <p class="text-xs text-muted-foreground">
+                {#if primary?.state === PrimaryCgmState.NotSending}
+                  It sent no usable reading in the last 12 minutes. Until it sends one, alerts and
+                  the current glucose use the newest reading of any CGM.
+                {:else}
+                  Alerts and the current glucose use this CGM.
+                {/if}
+              </p>
+              {#if canWrite}
                 <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Move device up in priority"
-                  disabled={i === 0}
-                  onclick={() => moveDevice(i, -1)}
+                  variant="link"
+                  size="inline-xs"
+                  disabled={isNaming}
+                  onclick={() => namePrimary(null)}
                 >
-                  <ChevronUp class="h-4 w-4" />
+                  Remove as primary
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Move device down in priority"
-                  disabled={i === deviceList.items.length - 1}
-                  onclick={() => moveDevice(i, 1)}
-                >
-                  <ChevronDown class="h-4 w-4" />
-                </Button>
-              </div>
+              {/if}
+            {:else if canWrite && canBePrimary(device)}
+              <Button
+                variant="link"
+                size="inline-xs"
+                disabled={isNaming}
+                onclick={() => askToName(device)}
+              >
+                Make primary
+              </Button>
             {/if}
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Edit device"
-              onclick={() => openDialog(device)}
-            >
-              <Pencil class="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Delete {deviceName(device)}"
-              onclick={() => askToDelete(device)}
-            >
-              <Trash2 class="h-4 w-4 text-destructive" />
-            </Button>
           </div>
+          {#if canWrite}
+            <div class="ml-auto flex items-center gap-1">
+              {#if deviceList.items.length > 1}
+                <div class="flex flex-col">
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Move device up in priority"
+                    disabled={!canMove(i, -1)}
+                    onclick={() => moveDevice(i, -1)}
+                  >
+                    <ChevronUp class="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Move device down in priority"
+                    disabled={!canMove(i, 1)}
+                    onclick={() => moveDevice(i, 1)}
+                  >
+                    <ChevronDown class="h-4 w-4" />
+                  </Button>
+                </div>
+              {/if}
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Edit device"
+                onclick={() => openDialog(device)}
+              >
+                <Pencil class="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Delete {deviceName(device)}"
+                onclick={() => askToDelete(device)}
+              >
+                <Trash2 class="h-4 w-4 text-destructive" />
+              </Button>
+            </div>
+          {/if}
         </div>
       {/each}
     </div>
   {/if}
 
   <!-- Add button for dialog variant -->
-  <div class="pt-2">
-    <Button size="sm" onclick={() => openDialog()}>
-      <Plus class="mr-2 h-4 w-4" />
-      Add device
-    </Button>
-  </div>
+  {#if canWrite}
+    <div class="pt-2">
+      <Button size="sm" onclick={() => openDialog()}>
+        <Plus class="mr-2 h-4 w-4" />
+        Add device
+      </Button>
+    </div>
+  {/if}
 
   <!-- Discovered sources: unattributed streams seen recently -->
   {#if deviceList.discoveredSources.length > 0}
@@ -520,8 +642,10 @@
       <div>
         <h4 class="text-sm font-medium">Discovered sources</h4>
         <p class="text-xs text-muted-foreground">
-          Streams seen in recent readings that are not linked to a device yet. Register one to
-          attribute its readings.
+          Streams seen in recent readings that are not linked to a device yet.
+          {#if canWrite}
+            Register one to attribute its readings.
+          {/if}
         </p>
       </div>
       <div class="space-y-2">
@@ -548,14 +672,16 @@
                 <span>Last seen {formatLastSeen(source.lastSeen)}</span>
               </div>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              class="ml-2 shrink-0"
-              onclick={() => registerDiscovered(source)}
-            >
-              Register as device
-            </Button>
+            {#if canWrite}
+              <Button
+                variant="outline"
+                size="sm"
+                class="ml-2 shrink-0"
+                onclick={() => registerDiscovered(source)}
+              >
+                Register as device
+              </Button>
+            {/if}
           </div>
         {/each}
       </div>
@@ -723,6 +849,31 @@
     </Dialog.Content>
   </Dialog.Root>
 {/if}
+
+<ConfirmDialog
+  open={toName !== null}
+  onOpenChange={(open) => {
+    if (!open) toName = null;
+  }}
+  title="Make this the primary CGM"
+  confirmLabel="Make primary"
+  busy={isNaming}
+  onConfirm={() => namePrimary(toName?.id ?? null)}
+>
+  {#snippet description()}
+    Alerts and the current glucose use <strong>{toName ? deviceName(toName) : ""}</strong> while it
+    sends usable readings, also when another CGM has a newer one. If it sends none for 12 minutes,
+    they use the newest reading of any CGM.
+  {/snippet}
+
+  <p class="text-sm text-muted-foreground">
+    The primary CGM moves to the top of the list, so charts and reports use it first. Averages of
+    past days with two CGMs can change a little.
+  </p>
+  {#if namingError}
+    <p role="alert" class="text-sm text-destructive">{namingError}</p>
+  {/if}
+</ConfirmDialog>
 
 <ConfirmDialog
   open={toDelete !== null}

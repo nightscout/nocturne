@@ -33,6 +33,10 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.DatabaseDiskLowSubtitle]:
     "Less than 2 GB is free on the disk that holds the database. When the disk is full, Nocturne stops: it stores no readings and sends no alerts. Make space on this disk.",
   [NotificationLabel.OpenConnectors]: "Open connectors",
+  [NotificationLabel.OpenConnector]: "Open the connector",
+  [NotificationLabel.MyLifeCloudEnding]: "mylife Cloud ends",
+  [NotificationLabel.MyLifeCloudEndingSubtitle]:
+    "The end date is December 31, 2026 in Australia and Canada, and soon in other countries. Open the mylife connector to copy your older history while mylife Cloud answers. The page also tells you how to get new data through Glooko.",
   [NotificationLabel.OpenAlerts]: "Open alerts",
   [NotificationLabel.AlertUnevaluableSubtitle]:
     "This rule cannot run as set, so it sends no alerts.",
@@ -166,8 +170,9 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
       return mealMatchText(values);
     case NotificationLabel.MealMatchSuggestedSubtitle: {
       const meal = metadataText(metadata, "mealName");
+      if (!meal) return undefined;
       const grams = metadataNumber(metadata, "foodEntryCarbs");
-      if (!meal || grams === undefined) return undefined;
+      if (grams === undefined) return `${meal} · carbs unknown · via MyFitnessPal`;
       const carbs = grams.toLocaleString(format.locale, { maximumFractionDigits: 0 });
       return `${meal} · ${carbs}g carbs · via MyFitnessPal`;
     }

@@ -36,7 +36,7 @@ public class UpdateCarbIntakeRequest : IV4RecordHeader
     /// <summary>
     /// Amount of carbohydrates consumed in grams.
     /// </summary>
-    public double Carbs { get; set; }
+    public required double Carbs { get; set; }
 
     /// <summary>
     /// Minutes from bolus time to expected carb absorption start (pre-bolus offset).

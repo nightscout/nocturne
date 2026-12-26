@@ -237,7 +237,7 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         { "entries", $"type=sgv&sgv=123&date={Recent.ToUnixTimeMilliseconds()}", "sgv", "123" },
         { "treatments", $"eventType=Correction+Bolus&insulin=1.5&created_at={RecentText}", "insulin", "1.5" },
-        { "devicestatus", $"device=form&created_at={RecentText}&uploader[battery]=55", "uploaderBattery", "55" },
+        { "devicestatus", $"device=form&created_at={RecentText}&uploader[battery]=55", "uploader", """{"battery":55}""" },
         { "food", "type=quickpick&name=Form&hidden=false&position=2&foods[0][name]=Apple&foods[0][gi]=2", "position", "2" },
         { "activity", $"type=walk&duration=30&created_at={RecentText}", "duration", "30" },
     };
