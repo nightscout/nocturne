@@ -189,13 +189,15 @@ internal static class TeamAudit
 
     /// <summary>
     /// Stages an owner's stop of <paramref name="subjectId"/> at <paramref name="tenantId"/> through any team,
-    /// set or removed: <see cref="AuthAuditEventType.TeamStaffBlocked"/> or <see cref="AuthAuditEventType.TeamStaffUnblocked"/>.
+    /// set or removed: <see cref="AuthAuditEventType.TeamStaffBlocked"/> or <see cref="AuthAuditEventType.TeamStaffUnblocked"/>,
+    /// attributed to <paramref name="source"/>, or the scope's actor when it is null.
     /// </summary>
-    public static void StageStaffBlock(NocturneDbContext db, string eventType, Guid tenantId, Guid subjectId) =>
+    public static void StageStaffBlock(
+        NocturneDbContext db, string eventType, Guid tenantId, Guid subjectId, MemberAccessSource? source = null) =>
         AuthAuditRows.Stage(db, eventType, tenantId, teamId: null, subjectId, new Dictionary<string, object?>
         {
             [AuthAuditKind.Key] = AuthAuditKind.TeamAccess,
-        });
+        }, source);
 
     public static void StageGroupCreated(NocturneDbContext db, Guid teamId, Guid groupId, string name) =>
         Stage(db, AuthAuditEventType.TeamGroupCreated, teamId, null, new() { [GroupKey] = groupId.ToString(), [NameKey] = name });

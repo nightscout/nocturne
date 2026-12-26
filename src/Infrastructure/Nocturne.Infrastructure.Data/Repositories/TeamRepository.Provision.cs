@@ -83,21 +83,24 @@ public partial class TeamRepository
     /// Locks and reads what removing a team the instance keeps itself ends, on <paramref name="unit"/>, which must not be
     /// pinned to a tenant: the team, whose members, groups, rules and access go with it by cascade, and the team reasons
     /// that stand on its access. Unlike <see cref="LockTeamDeletionAsync"/>, no manager is asked, since the instance
-    /// made it, and no site owner is sent a staff notice. Null when there is no such team.
+    /// made it, and no site owner is sent a staff notice. It has no changes when there is no such team, and is null when
+    /// a staff member joined between the read of the staff and the locks: the caller runs it again.
     /// </summary>
     /// <remarks>
     /// It removes any team it is given, so its callers are pinned by <c>ProvisionedTeamRemovalAllowlistTests</c>.
     /// </remarks>
-    public static async Task<TeamReasonChanges?> LockProvisionedRemovalAsync(DbUnitOfWork unit, Guid teamId, CancellationToken ct)
+    public static async Task<(bool Removed, TeamReasonChanges? Changes)?> LockProvisionedRemovalAsync(
+        DbUnitOfWork unit, Guid teamId, CancellationToken ct)
     {
         var db = unit.Context;
-        await db.LockTeamManagersAsync(teamId, ct);
+        if (!await LockStaffAndManagersAsync(db, teamId, ct))
+            return null;
 
         var team = await db.Teams.FirstOrDefaultAsync(t => t.Id == teamId, ct);
         if (team is null)
-            return null;
+            return (false, null);
 
-        return (await LockedRemovalAsync(unit, team, ct)).Changes;
+        return (true, (await LockedRemovalAsync(unit, team, ct)).Changes);
     }
 
     /// <summary>

@@ -20,7 +20,7 @@ internal sealed record MemberAccessTeam(Guid Id, string Name);
 
 /// <summary>
 /// The one writer of the <c>auth_audit_log</c> rows that record a change to what a member can read:
-/// the membership starting and ending, the roles they hold, their direct permissions, their 24-hour
+/// the membership starting, ending and being paused or resumed, the roles they hold, their direct permissions, their 24-hour
 /// history limit, the date their access ends and the permissions a role itself grants.
 /// </summary>
 /// <remarks>
@@ -28,6 +28,8 @@ internal sealed record MemberAccessTeam(Guid Id, string Name);
 /// write that fails leaves no row. A membership added is one <see cref="AuthAuditEventType.MemberJoined"/>
 /// row before its other rows, and one removed is one <see cref="AuthAuditEventType.MemberRemoved"/> row
 /// after them, both staged by <see cref="MembershipReasons"/> and naming how under <c>how</c>.
+/// A membership paused is one <see cref="AuthAuditEventType.MemberPaused"/> row and one resumed one
+/// <see cref="AuthAuditEventType.MemberResumed"/> row, naming nothing more.
 /// A role or permission is one row per item:
 /// <see cref="AuthAuditEventType.RoleRemoved"/> for each the change took away, then
 /// <see cref="AuthAuditEventType.RoleAssigned"/> for each it gave, named in the details under
@@ -146,6 +148,11 @@ internal static class MemberAccessAudit
 
         Add(db, AuthAuditEventType.MemberRemoved, tenantId, team?.Id, subjectId, details, source);
     }
+
+    /// <summary>Stages the row of a membership being paused, or resumed when <paramref name="paused"/> is false.</summary>
+    public static void StagePause(NocturneDbContext db, Guid tenantId, Guid subjectId, bool paused) =>
+        Add(db, paused ? AuthAuditEventType.MemberPaused : AuthAuditEventType.MemberResumed, tenantId, subjectId,
+            new Dictionary<string, object?> { [AuthAuditKind.Key] = AuthAuditKind.Tenant }, source: null);
 
     /// <summary>Stages a row for each role slug in <paramref name="removed"/>, then each in <paramref name="added"/>.</summary>
     public static void StageRoles(

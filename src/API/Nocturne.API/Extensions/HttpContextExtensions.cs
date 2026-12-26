@@ -501,11 +501,11 @@ public static class HttpContextExtensions
 
     /// <summary>The refusal of a change to the whole access of a member who holds a permission the caller could not grant.</summary>
     public const string MemberHoldsMoreDetail =
-        "This member has a permission that you cannot give, so you cannot remove them or change their end date or 24-hour limit.";
+        "This member has a permission that you cannot give, so you cannot remove, pause or resume them, or change their end date or 24-hour limit.";
 
     /// <summary>The refusal of any change to the access of a member with full history by a caller who can give only the last 24 hours.</summary>
     public const string MemberReadsMoreHistoryDetail =
-        "This member can see more history than you can give, so you cannot change their access or remove them.";
+        "This member can see more history than you can give, so you cannot change, pause or resume their access, or remove them.";
 
     /// <summary>The refusal of taking a permission the caller could not grant from a member or a role.</summary>
     public const string UngrantablePermissionRemovalDetail = "Cannot remove a permission you cannot grant.";

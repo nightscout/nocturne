@@ -56,6 +56,21 @@ public sealed class RelayOnlyOwnerException(Guid subjectId) : InvalidOperationEx
 }
 
 /// <summary>
+/// A membership write would have given the owner role to a member whose access is paused: an owner cannot be paused,
+/// so somebody resumes the member first.
+/// </summary>
+public sealed class PausedOwnerException(Guid subjectId) : InvalidOperationException(Detail)
+{
+    /// <summary>The refusal a caller reads.</summary>
+    public const string Detail = "This person's access is paused. Resume it before they become an owner.";
+
+    /// <summary>The <c>error</c> code of the refusal, which the web reads.</summary>
+    public const string Code = "member_paused";
+
+    public Guid SubjectId { get; } = subjectId;
+}
+
+/// <summary>
 /// Whether an account is an active account of a person who signs in on this server: the loaded form
 /// of the standing rule <c>OrphanedSubjectFilter</c> applies in SQL.
 /// </summary>

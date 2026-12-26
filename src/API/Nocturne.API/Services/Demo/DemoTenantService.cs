@@ -588,7 +588,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
         TeamReasonWrites.RunAsync<bool>(
             "demo clinic teardown",
             token => DbUnitOfWork.OpenPlatformAsync(_factory, token),
-            async (unit, token) => (true, await TeamRepository.LockProvisionedRemovalAsync(unit, teamId, token)),
+            (unit, token) => TeamRepository.LockProvisionedRemovalAsync(unit, teamId, token),
             _grantRevocation,
             _time.GetUtcNow().UtcDateTime,
             ct);

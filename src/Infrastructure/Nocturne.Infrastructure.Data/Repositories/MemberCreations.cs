@@ -108,7 +108,7 @@ public static class MemberCreations
     /// the tenant, before the credential is staged.
     /// </remarks>
     /// <exception cref="InvalidOperationException">No transaction is open on the unit.</exception>
-    /// <exception cref="MemberAccessChangedException">The maker was read as a member and is one no longer.</exception>
+    /// <exception cref="MemberAccessChangedException">The maker was read as a member and is one no longer, or is paused.</exception>
     public static Task<CredentialMaker> LockMakerAsync(DbUnitOfWork unit, CredentialMaker maker, CancellationToken ct) =>
         LockMakerAsync(unit.Context, maker, ct);
 
@@ -116,27 +116,33 @@ public static class MemberCreations
     internal static async Task<CredentialMaker> LockMakerAsync(NocturneDbContext db, CredentialMaker maker, CancellationToken ct)
     {
         await LockMemberAsync(db, db.TenantId, maker.SubjectId, ct);
-        return await UnderMembershipAsync(db, maker, ct);
+        return await UnderMembershipAsync(db, maker, forImport: false, ct);
     }
 
-    /// <summary><paramref name="maker"/> against their membership, whose lock the caller holds.</summary>
-    private static async Task<CredentialMaker> UnderMembershipAsync(NocturneDbContext db, CredentialMaker maker, CancellationToken ct)
+    /// <summary>
+    /// <paramref name="maker"/> against their membership, whose lock the caller holds. An import belongs to the site, so
+    /// one goes on while its starter is paused; nothing else a paused member would make is stored.
+    /// </summary>
+    private static async Task<CredentialMaker> UnderMembershipAsync(
+        NocturneDbContext db, CredentialMaker maker, bool forImport, CancellationToken ct)
     {
         var tenantId = db.TenantId;
         var membership = await db.TenantMembers.AsNoTracking()
             .Where(m => m.TenantId == tenantId && m.SubjectId == maker.SubjectId)
-            .Select(m => new { m.AccessEndsAt })
+            .Select(m => new { m.AccessEndsAt, m.PausedAt })
             .FirstOrDefaultAsync(ct);
+        if (maker.ReadAsMember && (membership is null || (membership.PausedAt is not null && !forImport)))
+            throw new MemberAccessChangedException();
         if (membership is null)
-            return maker.ReadAsMember ? throw new MemberAccessChangedException() : maker;
+            return maker;
         return maker with { AccessEndsAt = TimeBounds.Earlier(maker.AccessEndsAt, membership.AccessEndsAt) };
     }
 
     /// <summary>
     /// Holds <paramref name="keeperSubjectId"/>'s row and membership lock on <paramref name="unit"/>, as
     /// <see cref="LockMakerAsync(DbUnitOfWork, CredentialMaker, CancellationToken)"/> does, for a keep of a device
-    /// credential the unit is about to stage, and refuses a keeper read as a member whose direct reason is now gone
-    /// or has an end. A keeper never read as a member, such as a platform caller, is not refused.
+    /// credential the unit is about to stage, and refuses a keeper read as a member who is now paused, or whose direct
+    /// reason is gone or has an end. A keeper never read as a member, such as a platform caller, is not refused.
     /// </summary>
     /// <remarks>
     /// The request let the keeper keep only while their direct reason had no end (the caller's grant ceiling), and
@@ -161,12 +167,13 @@ public static class MemberCreations
             .Select(m => new
             {
                 m.AccessEndsAt,
+                m.PausedAt,
                 m.LimitTo24Hours,
                 m.Subject!.Kind,
                 Reasons = m.Reasons.AsQueryable().Select(MembershipReasonColumns.Of).ToList(),
             })
             .FirstOrDefaultAsync(ct);
-        if (membership is null
+        if (membership is not { PausedAt: null }
             || MembershipReasonColumns.DirectAccess(
                     membership.Reasons,
                     new TenantMemberAccess(new HashSet<string>(), membership.LimitTo24Hours, membership.AccessEndsAt),
@@ -200,7 +207,7 @@ public static class MemberCreations
         var starter = await run
             .Select(r => new CredentialMaker(subjectId, r.StarterAccessEndsAt, r.StarterReadAsMember))
             .FirstAsync(ct);
-        return await UnderMembershipAsync(db, starter, ct);
+        return await UnderMembershipAsync(db, starter, forImport: true, ct);
     }
 
     /// <summary>

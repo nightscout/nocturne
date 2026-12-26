@@ -301,6 +301,8 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             SubjectId = member.SubjectId,
             Label = member.Label,
             Username = member.Username,
+            PausedAt = member.Pause?.At,
+            PausedBySubjectId = member.Pause?.By,
         };
         var grant = GrantOf(member);
         var source = SourceOf(member);
@@ -744,6 +746,46 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         return new AccessEndChange(outcome, loweredTo);
     }
 
+    /// <summary>
+    /// The pause a direct membership of <paramref name="subjectId"/> must start with: that of the membership it adds to
+    /// or replaces, or else the one a stop stands in for (<see cref="TeamSiteBlockEntity.PausedAt"/>), which passes to
+    /// the membership with what this unit commits. Null when they are not paused. The caller holds the site's team
+    /// access lock and the membership's lock.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The repository is not over a unit.</exception>
+    public async Task<MembershipPause?> TakeStandingPauseAsync(Guid tenantId, Guid subjectId, CancellationToken ct)
+    {
+        var db = (_unit ?? throw new InvalidOperationException(
+            "A pause passes to a membership in the commit that adds it, so it needs the caller's unit of work.")).Context;
+        if (await FindMemberAsync(tenantId, subjectId, ct) is { } member)
+            return member.Pause;
+
+        var stop = await db.TeamSiteBlocks.FirstOrDefaultAsync(
+            b => b.TenantId == tenantId && b.SubjectId == subjectId && b.PausedAt != null, ct);
+        if (stop is not { PausedAt: { } pausedAt })
+            return null;
+
+        stop.PausedAt = null;
+        return new MembershipPause(pausedAt, stop.CreatedBySubjectId);
+    }
+
+    /// <summary>
+    /// Stages on this repository's unit that the membership is paused as <paramref name="pause"/> says, or resumed when
+    /// it is null, with its audit row. The caller holds what <see cref="LockOwnerChangeAsync"/> takes, has read the
+    /// member under it, and calls this only for a change: a membership that is already as asked writes no row.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The repository is not over a unit, or there is no such member.</exception>
+    public async Task SetPauseAsync(Guid tenantId, Guid memberId, MembershipPause? pause, DateTime now, CancellationToken ct)
+    {
+        var db = (_unit ?? throw new InvalidOperationException(
+            "A pause runs on a repository over a unit, whose owner decides it under the site's locks.")).Context;
+        var member = await db.TenantMembers.FirstOrDefaultAsync(m => m.TenantId == tenantId && m.Id == memberId, ct)
+            ?? throw new InvalidOperationException($"Member {memberId} was not found under its locks.");
+        MemberAccessAudit.StagePause(db, tenantId, member.SubjectId, paused: pause is not null);
+        await MembershipReasons.SetPauseAsync(db, member, pause, ct);
+        member.SysUpdatedAt = now;
+    }
+
     /// <inheritdoc/>
     public virtual async Task<bool> SetUsernameAsync(Guid tenantId, Guid memberId, string? username, CancellationToken ct)
     {
@@ -900,6 +942,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
                     RolePermissions = m.MemberRoles.Select(mr => mr.TenantRole.Permissions).ToList(),
                     LimitTo24Hours = (bool?)m.LimitTo24Hours,
                     AccessEndsAt = m.AccessEndsAt,
+                    PausedAt = m.PausedAt,
                     NextReasonLapseAt = m.NextReasonLapseAt,
                     LastUsedAt = m.LastUsedAt,
                     Reasons = m.Reasons.AsQueryable()
@@ -923,6 +966,8 @@ public class TenantMembershipRepository : ITenantMembershipRepository
 
         public DateTime? AccessEndsAt { get; init; }
 
+        public DateTime? PausedAt { get; init; }
+
         public DateTime? NextReasonLapseAt { get; init; }
 
         public DateTime? LastUsedAt { get; init; }
@@ -942,12 +987,12 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         }
 
         /// <summary>
-        /// <see cref="Facts"/> of a row that may have ended or be due, read with the reasons of a due one: null when
-        /// it has ended, and for a due row what recomputing it would give (<see cref="MembershipSum"/>).
+        /// <see cref="Facts"/> of a row that may have ended, be paused or be due, read with the reasons of a due one:
+        /// null when it has ended or is paused, and for a due row what recomputing it would give (<see cref="MembershipSum"/>).
         /// </summary>
         public TenantMembershipFacts? FactsUnderLocks(DateTime now)
         {
-            if (MemberId is not { } id || MembershipLiveness.HasEnded(AccessEndsAt, now))
+            if (MemberId is not { } id || PausedAt is not null || MembershipLiveness.HasEnded(AccessEndsAt, now))
                 return null;
             if (!MembershipLiveness.IsDue(NextReasonLapseAt, now))
                 return Facts(now);
@@ -1062,7 +1107,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
 
     /// <summary>
     /// Whether a person on the tenant who is not in <paramref name="stuck"/>, and whose membership
-    /// has not ended at <paramref name="now"/>, holds <see cref="Scope.MembersManage"/>, read only for
+    /// is in force at <paramref name="now"/>, holds <see cref="Scope.MembersManage"/>, read only for
     /// a site with a stuck member.
     /// </summary>
     /// <remarks>
@@ -1514,7 +1559,10 @@ public class TenantMembershipRepository : ITenantMembershipRepository
                     r.DirectPermissions?.ToList(),
                     r.LimitTo24Hours,
                     r.AccessEndsAt))
-                .ToList());
+                .ToList())
+        {
+            Pause = m.PausedAt is { } pausedAt ? new MembershipPause(pausedAt, m.PausedBySubjectId) : null,
+        };
 
     private static TenantRoleRecord ToRole(TenantRoleEntity role, int memberCount) => new(
         role.Id,

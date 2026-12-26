@@ -12,7 +12,8 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Services.Identity;
 
 /// <summary>
-/// Every change to a person's direct membership of a site: the join, the removal and the edit of what it gives.
+/// Every change to a person's direct membership of a site: the join, the removal and the edit of what it gives. Also
+/// the pause and the resume of a membership, direct or through a team.
 /// A caller says who, where and what; this decides it on what is stored under the locks, commits it with the
 /// person's team reasons brought into line, and then drops their cached sessions and recounts the site's
 /// waiting staff.
@@ -56,6 +57,7 @@ public sealed class DirectMembership(
     /// <param name="caller">The member who lets them in; null when no member does, or when what they give was judged before, as an invite's is.</param>
     /// <param name="ct">Stops the join before it is committed.</param>
     /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the join was judged on.</exception>
+    /// <exception cref="PausedOwnerException">The person is paused, and the join gives them the owner role.</exception>
     /// <exception cref="DbUpdateException">
     /// The join could not be stored, a member username taken since it was chosen included
     /// (<see cref="AccessRequestUsername.RetryAsync"/>).
@@ -75,6 +77,10 @@ public sealed class DirectMembership(
                 var subject = await writers.Accounts.GetAsync(subjectId, token)
                     ?? throw new RefusedCommitException<DirectJoin>(DirectJoin.SubjectGone);
                 var member = await admit(writers, subject, token);
+
+                // Read before the ended membership it is on may go: a person who joins again stays paused.
+                if (await writers.Members.TakeStandingPauseAsync(tenantId, subjectId, token) is { } pause)
+                    member = member with { Pause = pause };
 
                 var replaced = await ReplaceEndedAsync(writers, tenantId, subjectId, now, token)
                     ?? throw new RefusedCommitException<DirectJoin>(DirectJoin.AlreadyMember);
@@ -193,6 +199,57 @@ public sealed class DirectMembership(
         {
             return refused.Refusal;
         }
+    }
+
+    /// <inheritdoc cref="ITenantService.SetMemberPausedAsync"/>
+    public async Task<MemberPauseOutcome> SetPausedAsync(
+        Guid tenantId, Guid memberId, bool paused, Func<TenantMemberRecord, bool>? allows, CallerStanding? caller,
+        CancellationToken ct)
+    {
+        if (await new TenantMembershipRepository(contexts, linkRoute).GetMemberAsync(tenantId, memberId, ct) is not { SubjectId: var subjectId })
+            return MemberPauseOutcome.NotFound;
+
+        try
+        {
+            await CommitAsync(tenantId, subjectId, caller, at: null, async (writers, now, token) =>
+            {
+                var member = await writers.Members.GetMemberAsync(tenantId, memberId, token);
+                if (await PauseRefusalAsync(writers, member, paused, allows, caller, now, token) is { } refusal)
+                    throw new RefusedCommitException<MemberPauseOutcome>(refusal);
+
+                await writers.Members.SetPauseAsync(
+                    tenantId, memberId, paused ? new MembershipPause(now, caller?.SubjectId) : null, now, token);
+                // Their guest links stop and work again with the membership, so no cached answer about one may stand.
+                return await new OAuthGrantRepository(writers.Unit).GetLiveGuestLinksCreatedByAsync(subjectId, now, token);
+            }, ct);
+            return MemberPauseOutcome.Done;
+        }
+        catch (RefusedCommitException<MemberPauseOutcome> refused)
+        {
+            return refused.Refusal;
+        }
+    }
+
+    /// <summary>
+    /// Why <paramref name="member"/>, read under the locks, is not paused or resumed, null to go on. Already as asked is
+    /// the caller's desired end state, <see cref="MemberPauseOutcome.Done"/>, but only for a caller who may ask.
+    /// </summary>
+    private static async Task<MemberPauseOutcome?> PauseRefusalAsync(
+        DirectMembershipWriters writers, TenantMemberRecord? member, bool paused, Func<TenantMemberRecord, bool>? allows,
+        CallerStanding? caller, DateTime now, CancellationToken ct)
+    {
+        if (member is null)
+            return MemberPauseOutcome.NotFound;
+        if (member.IsSystemSubject)
+            return MemberPauseOutcome.SystemSubject;
+        if (paused && member.IsOwner)
+            return MemberPauseOutcome.Owner;
+        if (allows?.Invoke(member) == false)
+            return MemberPauseOutcome.NotAllowed;
+        if (member.IsOfTeam && caller is not null
+            && !await TeamRepository.IsDirectOwnerAsync(writers.Unit, member.TenantId, caller.SubjectId, now, ct))
+            return MemberPauseOutcome.OwnerOnly;
+        return member.Pause is not null == paused ? MemberPauseOutcome.Done : null;
     }
 
     /// <summary>Stages each part of <paramref name="change"/> and returns the grants a new end date capped.</summary>

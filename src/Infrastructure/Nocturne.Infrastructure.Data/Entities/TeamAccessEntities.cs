@@ -216,7 +216,8 @@ public class TeamSiteDeclineEntity : ISystemCreated
 }
 
 /// <summary>
-/// An owner's stop of one subject at a site, whatever team they reach it through: while it stands, no
+/// The stop of one subject at a site, by an owner or in place of the pause of a member whose last access came from a
+/// team that is gone (<see cref="PausedAt"/>), whatever team they reach it through: while it stands, no
 /// <see cref="TeamSiteStaffEntity"/> row of theirs at the site gives a team reason (<see cref="Services.TeamReasons.GivesReason"/>).
 /// Not <c>ITenantScoped</c>, like <see cref="TeamTenantAccessEntity"/>, since a team's managers count it
 /// across sites; its <c>tenant_pin</c> policy shows a context pinned to a tenant only that tenant's rows.
@@ -243,11 +244,22 @@ public class TeamSiteBlockEntity : ISystemCreated
 
     public SubjectEntity? Subject { get; set; }
 
-    /// <summary>The owner who set it; null once that subject is deleted.</summary>
+    /// <summary>
+    /// The owner who set it, or who paused the member it stands in for; null once that subject is deleted, and for a
+    /// pause that no member set or whose setter could not be named.
+    /// </summary>
     [Column("created_by_subject_id")]
     public Guid? CreatedBySubjectId { get; set; }
 
     public SubjectEntity? CreatedBy { get; set; }
+
+    /// <summary>
+    /// When the membership this stop replaced was paused, in UTC; null for a stop of a person who was not paused, and once a direct
+    /// membership of the subject carries the pause again. While it is set, a direct membership starts paused, so
+    /// leaving the team is no way out of a pause.
+    /// </summary>
+    [Column("paused_at")]
+    public DateTime? PausedAt { get; set; }
 
     [Column("sys_created_at")]
     public DateTime SysCreatedAt { get; set; }

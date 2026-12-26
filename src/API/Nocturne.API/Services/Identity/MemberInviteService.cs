@@ -46,6 +46,9 @@ public class MemberInviteService : IMemberInviteService
     private static readonly AcceptMemberInviteResult AccepterGone =
         new(false, "not_found", "Your account no longer exists.");
 
+    private static readonly AcceptMemberInviteResult AccepterPaused =
+        new(false, PausedOwnerException.Code, "Your access to this site is paused.");
+
     private readonly ITenantMembershipRepository _members;
     private readonly IMemberInviteRepository _invites;
     private readonly ISubjectRepository _subjects;
@@ -265,6 +268,10 @@ public class MemberInviteService : IMemberInviteService
         catch (DbUpdateException ex) when (ex.IsMemberUsernameViolation())
         {
             return UsernameTaken;
+        }
+        catch (PausedOwnerException)
+        {
+            return AccepterPaused;
         }
 
         switch (join)

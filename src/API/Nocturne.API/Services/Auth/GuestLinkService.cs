@@ -186,7 +186,11 @@ public class GuestLinkService : IGuestLinkService
 
         if (grant is null)
         {
-            return new GuestLinkActivationResult(false, null, "Invalid or expired code");
+            return new GuestLinkActivationResult(
+                false, null,
+                await _grants.IsGuestCodePausedAsync(hash, now, ct)
+                    ? "This guest link does not work now. Try again later."
+                    : "Invalid or expired code");
         }
 
         _logger.LogInformation("Guest link {GrantId} activated", grant.Id);
@@ -195,17 +199,19 @@ public class GuestLinkService : IGuestLinkService
     }
 
     /// <inheritdoc />
-    public async Task<GuestSessionInfo?> ValidateSessionAsync(Guid grantId, CancellationToken ct = default)
+    public async Task<GuestSessionInfo?> ValidateSessionAsync(Guid grantId, CancellationToken ct = default) =>
+        (await ReadSessionAsync(grantId, ct)).Session;
+
+    /// <inheritdoc />
+    public async Task<GuestSessionReading> ReadSessionAsync(Guid grantId, CancellationToken ct = default)
     {
-        var now = Now();
+        if (await FindGuestAsync(_grants, grantId, ct) is not { IsRevoked: false, ExpiresAt: not null, ActivatedAt: not null } grant
+            || OAuthGrantState.IsExpiredAt(grant.ExpiresAt, Now()))
+            return new GuestSessionReading(null, Paused: false);
 
-        var grant = await FindGuestAsync(_grants, grantId, ct);
-
-        if (grant is null || grant.IsRevoked || grant.ExpiresAt is null
-            || OAuthGrantState.IsExpiredAt(grant.ExpiresAt, now) || grant.ActivatedAt is null)
-            return null;
-
-        return ToSession(grant);
+        return await _grants.IsMadeByPausedMemberAsync(grantId, ct)
+            ? new GuestSessionReading(null, Paused: true)
+            : new GuestSessionReading(ToSession(grant), Paused: false);
     }
 
     /// <inheritdoc />

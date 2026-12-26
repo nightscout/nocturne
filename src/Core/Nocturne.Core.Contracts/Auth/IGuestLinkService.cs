@@ -56,7 +56,18 @@ public interface IGuestLinkService
         string? userAgent,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// What the redeemed link <paramref name="grantId"/> reads, or null when it reads nothing now: it is revoked or
+    /// expired, or the access of the member who made it is paused.
+    /// </summary>
     Task<GuestSessionInfo?> ValidateSessionAsync(Guid grantId, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="ValidateSessionAsync"/>, telling a link that is gone from one that works again when the access of the
+    /// member who made it is resumed. Both are told from one read of the pause, so a resume that commits meanwhile
+    /// cannot make a paused link look gone.
+    /// </summary>
+    Task<GuestSessionReading> ReadSessionAsync(Guid grantId, CancellationToken ct = default);
 
     Task<IReadOnlyList<GuestLinkInfo>> GetGuestLinksAsync(
         Guid dataOwnerSubjectId,
@@ -68,11 +79,14 @@ public interface IGuestLinkService
     Task<bool> DismissAsync(Guid grantId, Guid requestingSubjectId, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether the current tenant has a guest code that can still be redeemed: not yet used,
-    /// revoked or expired.
+    /// Whether the current tenant has a guest code that can be redeemed now: not yet used,
+    /// revoked or expired, and not made by a member whose access is paused.
     /// </summary>
     Task<bool> HasRedeemableCodeAsync(CancellationToken ct = default);
 }
+
+/// <summary>What a redeemed guest link reads now, and, when that is nothing, whether only a pause stops it.</summary>
+public sealed record GuestSessionReading(GuestSessionInfo? Session, bool Paused);
 
 public record GuestLinkCreationResult(string Code, string FullUrl, GuestLinkInfo Info);
 
