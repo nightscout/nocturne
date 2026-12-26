@@ -1528,7 +1528,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         IReadOnlyCollection<string> keys, SpanState spans, CancellationToken ct)
     {
         var moved = new HashSet<string>(StringComparer.Ordinal);
-        if (keys.Count == 0 || spans[StateSpanCategory.Override].Count == 0)
+        if (keys.Count + spans[StateSpanCategory.Override].Count < 2 || keys.Count == 0)
             return moved;
 
         var held = spans[StateSpanCategory.Override].Select(s => s.OriginalId).ToHashSet(StringComparer.Ordinal);
