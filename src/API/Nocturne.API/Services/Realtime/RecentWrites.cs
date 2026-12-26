@@ -151,6 +151,18 @@ internal sealed class RecentWrites(TimeProvider clock)
         }
     }
 
+    /// <summary>The documents clients were told of <paramref name="rows"/> in after <paramref name="since"/>, and still hold.</summary>
+    public IReadOnlyList<(Guid Row, string Document)> ToldIn(Guid tenant, long since, IReadOnlyCollection<Guid> rows)
+    {
+        lock (_gate)
+        {
+            return _tenants.TryGetValue(tenant, out var held)
+                ? [.. rows.Select(held.Rows.GetValueOrDefault).OfType<RowNote>()
+                    .Where(note => note.Document is not null && note.ToldAt > since).Select(note => (note.Row, note.Document!))]
+                : [];
+        }
+    }
+
     /// <summary>Notes that the creates <paramref name="writer"/> was to send are sent, or failed.</summary>
     /// <returns>
     /// The documents another write deleted meanwhile. Clients can have received the two in either order, so those are

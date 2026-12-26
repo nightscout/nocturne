@@ -329,54 +329,78 @@ public sealed class ServedRowChangesTests : IDisposable
         return orders;
     }
 
+    public static TheoryData<string, bool, bool, bool> Pairs()
+    {
+        var data = new TheoryData<string, bool, bool, bool>();
+        foreach (var pair in new[] { "meal", "dose+note", "carbs+note", "dose+calculation", "carbs+calculation" })
+            foreach (var one in new[] { true, false })
+                foreach (var other in new[] { true, false })
+                    foreach (var noted in new[] { true, false })
+                        data.Add(pair, one, other, noted);
+        return data;
+    }
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Probe(bool noted)
+    [MemberData(nameof(Pairs))]
+    public async Task Probe(string pair, bool one, bool other, bool noted)
     {
         var wrong = new List<string>();
         foreach (var order in Orders())
         {
             using var test = new ServedRowChangesTests();
-            foreach (var delete in new[] { true, false })
+            var (first, second) = await test.PairAsync(pair);
+            if (!one)
+                await test.DeleteAsync(first.Model, first.Id, () => first.Write(true));
+            if (!other)
+                await test.DeleteAsync(second.Model, second.Id, () => second.Write(true));
+            test._sent.Clear();
+            await test.InOrderAsync(order, noted, first with { Live = one }, second with { Live = other });
+            try
             {
-                try
-                {
-                    if (delete)
-                        await test.MealAsync();
-                    await test.InOrderAsync(order, delete, noted);
-                    await test.HoldsWhatReadsServeAsync(delete ? 0 : 1);
-                }
-                catch (Xunit.Sdk.XunitException)
-                {
-                    wrong.Add($"{order} {(delete ? "delete" : "restore")} v1 {string.Join(", ", test._v1.Select(d => JsonSerializer.Deserialize<Treatment>(d.Json)!).Select(t => $"{t.Insulin}U/{t.Carbs}g"))} sent {string.Join(",", test._sent.Select(x => x.Action + x.Id[^3..]))}");
-                    break;
-                }
-                test._sent.Clear();
+                await test.HoldsWhatReadsServeAsync(one || other ? (one && other ? 0 : 1) : (await test._service.GetTreatmentsAsync(find: null, count: 9)).Count());
+            }
+            catch (Xunit.Sdk.XunitException)
+            {
+                wrong.Add($"{pair} {one} {other} {noted} {order} v1 {string.Join(", ", test._v1.Select(d => JsonSerializer.Deserialize<Treatment>(d.Json)!).Select(t => $"{t.EventType} {t.Insulin}U/{t.Carbs}g/{t.Notes}"))} sent {string.Join(",", test._sent.Select(x => x.Action + x.Id[^3..]))}");
             }
         }
 
         wrong.Should().BeEmpty("\n" + string.Join("\n", wrong) + "\n");
     }
 
-    private Guid _bolus, _carb;
+    private sealed record Part(Type Model, Guid Id, Func<bool, Task> Write, bool Live = true);
 
-    private async Task MealAsync()
+    private async Task<(Part, Part)> PairAsync(string pair)
     {
-        await UploadAsync(Dose("Meal Bolus", First));
-        _bolus = await SingleIdAsync(db => db.Boluses.Select(b => b.Id));
-        _carb = await SingleIdAsync(db => db.CarbIntakes.Select(c => c.Id));
+        var dose = pair switch
+        {
+            "meal" => Dose("Meal Bolus", First),
+            "dose+note" => Dose("Correction Bolus", First),
+            "carbs+note" => Dose("Carb Correction", First),
+            "dose+calculation" => Wizard(),
+            _ => Dose("Bolus Wizard", First),
+        };
+        if (pair == "carbs+calculation")
+            (dose.Insulin, dose.InsulinOnBoard) = (null, 0.7);
+        if (pair.EndsWith("note"))
+            dose.Notes = "before lunch";
+        await UploadAsync(dose);
+        async Task<Part> Bolus() { var id = await SingleIdAsync(db => db.Boluses.Select(b => b.Id)); return new(typeof(Bolus), id, d => d ? _boluses.DeleteAsync(id, WriteOrigin.Live) : _boluses.RestoreAsync(id, WriteOrigin.Live)); }
+        async Task<Part> Carbs() { var id = await SingleIdAsync(db => db.CarbIntakes.Select(b => b.Id)); return new(typeof(CarbIntake), id, d => d ? _carbs.DeleteAsync(id, WriteOrigin.Live) : _carbs.RestoreAsync(id, WriteOrigin.Live)); }
+        async Task<Part> Notes() { var id = await SingleIdAsync(db => db.Notes.Select(b => b.Id)); return new(typeof(Note), id, d => d ? _notes.DeleteAsync(id, WriteOrigin.Live) : _notes.RestoreAsync(id, WriteOrigin.Live)); }
+        async Task<Part> Calc() { var id = await SingleIdAsync(db => db.BolusCalculations.Select(b => b.Id)); return new(typeof(BolusCalculation), id, d => d ? _calculations.DeleteAsync(id, WriteOrigin.Live) : _calculations.RestoreAsync(id, WriteOrigin.Live)); }
+        return (pair.StartsWith("carbs") ? await Carbs() : await Bolus(), pair == "meal" ? await Carbs() : pair.EndsWith("note") ? await Notes() : await Calc());
     }
 
-    private async Task InOrderAsync(string order, bool delete, bool noted)
+    private async Task InOrderAsync(string order, bool noted, Part one, Part other)
     {
         var a = new Steps();
         var b = new Steps();
-        a.Task = StepwiseAsync(a, typeof(Bolus), _bolus, noted, () => delete ? _boluses.DeleteAsync(_bolus, WriteOrigin.Live) : _boluses.RestoreAsync(_bolus, WriteOrigin.Live));
-        b.Task = StepwiseAsync(b, typeof(CarbIntake), _carb, noted, () => delete ? _carbs.DeleteAsync(_carb, WriteOrigin.Live) : _carbs.RestoreAsync(_carb, WriteOrigin.Live));
+        a.Task = StepwiseAsync(a, one.Model, one.Id, noted, () => one.Write(one.Live));
+        b.Task = StepwiseAsync(b, other.Model, other.Id, noted, () => other.Write(other.Live));
         foreach (var step in order)
             await (step == 'a' ? a : b).NextAsync();
-        await Task.WhenAll(a.Task, b.Task);
+        await Task.WhenAll(a.Task, b.Task).WaitAsync(TimeSpan.FromSeconds(20));
     }
 
     private async Task StepwiseAsync(Steps steps, Type model, Guid id, bool noted, Func<Task> write)

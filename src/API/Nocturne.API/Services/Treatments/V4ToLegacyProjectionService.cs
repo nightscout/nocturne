@@ -524,48 +524,59 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// A record holding a Note is found before the meals, since its treatment can be one, and the Notes last, since
-    /// they are served as part of whatever was found.
-    /// </remarks>
     public async Task<ServedRows> GetServedAroundAsync(
         IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.LookUpPlannedForAsync(rows.Count, async token =>
         {
-            var noteTable = LegacyTreatmentTables.KeyedTableOf<Note>();
-            var around = await WithCopiesAsync(db, rows, token);
-            var noteKeys = around.Select(r => r.Record).OfType<Note>().Select(n => n.LegacyId).OfType<string>().Distinct().ToList();
-            if (noteKeys.Count > 0)
-            {
-                foreach (var table in LegacyTreatmentTables.All.Where(t => t != noteTable))
-                    around.AddRange(await table.LiveByTreatmentKeyAsync(db, noteKeys, token));
-            }
-
-            around.AddRange(await PartnersAsync(db, around, token));
-            var correlationIds = around.Select(r => (r.Record as IV4Record)?.CorrelationId).OfType<Guid>().Distinct().ToList();
-            if (correlationIds.Count > 0)
-                around.AddRange(await LegacyTreatmentTables.KeyedTableOf<BolusCalculation>().LiveByCorrelationAsync(db, correlationIds, token));
-            var keys = around.Select(r => LegacyTreatmentTables.ServedKey(r.Record)).OfType<string>().Distinct().ToList();
-            if (keys.Count > 0)
-                around.AddRange(await noteTable.LiveByTreatmentKeyAsync(db, keys, token));
-
-            var found = RowsOf(around);
+            var found = await AroundAsync(db, rows, token);
             return new ServedRows(rows, found, await AssembleAsync(db, await ShownAsync(db, found, token), token));
         }, ct);
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// What is around the rows is looked up again: another write can have stored or restored a part of their treatments
+    /// since <paramref name="before"/>, the other half of a meal for example.
+    /// </remarks>
     public async Task<IReadOnlyList<Treatment>> GetServedNowAsync(ServedRows before, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.LookUpPlannedForAsync(before.Around.Count, async token =>
         {
-            var rows = RowsOf(await WithCopiesAsync(db, before.Written, token));
+            var rows = await AroundAsync(db, before.Written, token);
             rows.UnionWith(before.Around);
             return await AssembleAsync(db, await ShownAsync(db, rows, token), token);
         }, ct);
+    }
+
+    /// <summary>The rows a write of <paramref name="rows"/> can change the serving of, themselves included.</summary>
+    /// <remarks>
+    /// A record holding a Note is found before the meals, since its treatment can be one, and the Notes last, since
+    /// they are served as part of whatever was found.
+    /// </remarks>
+    private static async Task<HashSet<StoredTreatmentRow>> AroundAsync(
+        NocturneDbContext db, IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct)
+    {
+        var noteTable = LegacyTreatmentTables.KeyedTableOf<Note>();
+        var around = await WithCopiesAsync(db, rows, ct);
+        var noteKeys = around.Select(r => r.Record).OfType<Note>().Select(n => n.LegacyId).OfType<string>().Distinct().ToList();
+        if (noteKeys.Count > 0)
+        {
+            foreach (var table in LegacyTreatmentTables.All.Where(t => t != noteTable))
+                around.AddRange(await table.LiveByTreatmentKeyAsync(db, noteKeys, ct));
+        }
+
+        around.AddRange(await PartnersAsync(db, around, ct));
+        var correlationIds = around.Select(r => (r.Record as IV4Record)?.CorrelationId).OfType<Guid>().Distinct().ToList();
+        if (correlationIds.Count > 0)
+            around.AddRange(await LegacyTreatmentTables.KeyedTableOf<BolusCalculation>().LiveByCorrelationAsync(db, correlationIds, ct));
+        var keys = around.Select(r => LegacyTreatmentTables.ServedKey(r.Record)).OfType<string>().Distinct().ToList();
+        if (keys.Count > 0)
+            around.AddRange(await noteTable.LiveByTreatmentKeyAsync(db, keys, ct));
+
+        return RowsOf(around);
     }
 
     private static HashSet<StoredTreatmentRow> RowsOf(IEnumerable<FetchedRecord> records) =>
