@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261226071000_AddChatRetryAndRelayNotices")]
-    partial class AddChatRetryAndRelayNotices
+    [Migration("20261226070800_AddTreatmentWireHashes")]
+    partial class AddTreatmentWireHashes
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -227,10 +227,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("resolved_told_at");
 
-                    b.Property<DateTime?>("RetryAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("retry_at");
-
                     b.Property<int>("RetryCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -259,15 +255,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasIndex("AlertRuleChannelId");
 
-                    b.HasIndex("TenantId")
-                        .HasDatabaseName("IX_alert_deliveries_tenant_id");
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("Status", "CreatedAt")
                         .HasDatabaseName("ix_alert_deliveries_status_created_at");
-
-                    b.HasIndex("TenantId", "RetryAt")
-                        .HasDatabaseName("ix_alert_deliveries_tenant_retry_at")
-                        .HasFilter("retry_at IS NOT NULL");
 
                     b.ToTable("alert_deliveries", (string)null);
                 });
@@ -556,59 +547,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ix_alert_excursion_receipts_tenant_excursion_actor");
 
                     b.ToTable("alert_excursion_receipts");
-                });
-
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertHoldBackEntity", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("AlertRuleId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("alert_rule_id");
-
-                    b.Property<DateTime?>("EndedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("ended_at");
-
-                    b.Property<Guid>("HeldBackById")
-                        .HasColumnType("uuid")
-                        .HasColumnName("held_back_by_id");
-
-                    b.Property<string>("HeldBackByName")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)")
-                        .HasColumnName("held_back_by_name");
-
-                    b.Property<DateTime>("StartedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("started_at");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TenantId")
-                        .HasDatabaseName("ix_alert_hold_backs_tenant_open")
-                        .HasFilter("ended_at IS NULL");
-
-                    b.HasIndex("AlertRuleId", "HeldBackById")
-                        .IsUnique()
-                        .HasDatabaseName("ux_alert_hold_backs_open")
-                        .HasFilter("ended_at IS NULL");
-
-                    b.HasIndex("AlertRuleId", "StartedAt")
-                        .HasDatabaseName("ix_alert_hold_backs_rule_started_at");
-
-                    b.HasIndex("TenantId", "StartedAt")
-                        .HasDatabaseName("ix_alert_hold_backs_tenant_started_at");
-
-                    b.ToTable("alert_hold_backs");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertInstanceEntity", b =>
@@ -5552,87 +5490,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("relay_link_proofs");
                 });
 
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RelayNoticeDeliveryEntity", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<int>("Attempts")
-                        .HasColumnType("integer")
-                        .HasColumnName("attempts");
-
-                    b.Property<string>("Cause")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("cause");
-
-                    b.Property<string>("ChannelType")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("channel_type");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
-
-                    b.Property<string>("Destination")
-                        .IsRequired()
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)")
-                        .HasColumnName("destination");
-
-                    b.Property<DateTime?>("HandedOverAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("handed_over_at");
-
-                    b.Property<string>("Kind")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("kind");
-
-                    b.Property<string>("LastError")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("last_error");
-
-                    b.Property<DateTime?>("NextTryAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("next_try_at");
-
-                    b.Property<DateTime>("OutageAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("outage_at");
-
-                    b.Property<DateTime>("Since")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("since");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasDefaultValue("pending")
-                        .HasColumnName("status");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TenantId")
-                        .HasDatabaseName("ix_relay_notice_deliveries_tenant_id");
-
-                    b.ToTable("relay_notice_deliveries");
-                });
-
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RelayRegistrationEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6529,6 +6386,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("original_id");
+
+                    b.Property<string>("LegacyIdHash")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("legacy_id_hash");
 
                     b.Property<string>("MetadataJson")
                         .HasColumnType("jsonb")
@@ -9546,6 +9408,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
+                    b.Property<string>("LegacyIdHash")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("legacy_id_hash");
+
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -10005,6 +9872,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
+                    b.Property<string>("LegacyIdHash")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("legacy_id_hash");
+
                     b.Property<double?>("PreBolus")
                         .HasColumnType("double precision")
                         .HasColumnName("pre_bolus");
@@ -10205,6 +10077,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
+
+                    b.Property<string>("LegacyIdHash")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("legacy_id_hash");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
@@ -10549,9 +10426,19 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
+                    b.Property<string>("LegacyIdHash")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("legacy_id_hash");
+
                     b.Property<double?>("ProteinGrams")
                         .HasColumnType("double precision")
                         .HasColumnName("protein_grams");
+
+                    b.Property<string>("SplitCarbsHash")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("split_carbs_hash");
 
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
@@ -10907,6 +10794,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
+
+                    b.Property<string>("LegacyIdHash")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("legacy_id_hash");
 
                     b.Property<string>("Notes")
                         .HasColumnType("text")
@@ -11293,6 +11185,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
+
+                    b.Property<string>("LegacyIdHash")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("legacy_id_hash");
 
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
@@ -11777,6 +11674,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
+
+                    b.Property<string>("LegacyIdHash")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("legacy_id_hash");
 
                     b.Property<string>("Origin")
                         .IsRequired()
@@ -13141,6 +13043,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
+                    b.Property<string>("LegacyIdHash")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("legacy_id_hash");
+
                     b.Property<string>("Origin")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -13997,23 +13904,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Navigation("AlertExcursion");
                 });
 
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertHoldBackEntity", b =>
-                {
-                    b.HasOne("Nocturne.Infrastructure.Data.Entities.AlertRuleEntity", "AlertRule")
-                        .WithMany()
-                        .HasForeignKey("AlertRuleId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("AlertRule");
-                });
-
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertInstanceEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.AlertExcursionEntity", "AlertExcursion")
@@ -14694,15 +14584,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RejectedUploadEntity", b =>
-                {
-                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RelayNoticeDeliveryEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
                         .WithMany()

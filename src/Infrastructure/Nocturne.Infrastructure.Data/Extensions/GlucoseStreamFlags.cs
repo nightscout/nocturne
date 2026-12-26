@@ -239,8 +239,11 @@ internal static class GlucoseStreamFlags
 
             var stale = Differing(page, devices ?? []);
             if (stale.Count > 0)
-                changed += (await ctx.ExecuteInTransactionAsync(
-                    token => RecomputeAsync(ctx, stale.Select(r => r.Timestamp), stamp, stampIfRequested: !stamp, token), ct: ct)).Changed;
+                changed += (await ctx.ExecuteInTransactionAsync(async token =>
+                {
+                    await ctx.PlanForEachArrayAsync(stale.Count, token);
+                    return await RecomputeAsync(ctx, stale.Select(r => r.Timestamp), stamp, stampIfRequested: !stamp, token);
+                }, ct: ct)).Changed;
 
             if (!full)
                 return changed;

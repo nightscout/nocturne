@@ -458,6 +458,74 @@ describe("chart data engine — predictions", () => {
   });
 });
 
+describe("chart data engine: the forecast of the newest reading", () => {
+  const start = Date.UTC(2026, 2, 4, 10, 1);
+  const answer = (eventualBg: number) => remoteQuery(() => ({ eventualBg }));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(start);
+    vi.mocked(getPredictionStatus).mockImplementation((() => pendingQuery()) as never);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.mocked(getPredictionStatus).mockImplementation((() =>
+      remoteQuery(() => ({ available: false }))) as never);
+    vi.mocked(getChartData).mockImplementation((() => remoteQuery(() => served)) as never);
+  });
+
+  /** Reads `first` for the window, then `second` for the newer reading that joins it. */
+  async function readTwice(first: object, second: object) {
+    vi.mocked(getPredictions)
+      .mockImplementationOnce((() => first) as never)
+      .mockImplementationOnce((() => second) as never);
+    const withReadings = (...minutesAgo: number[]) => ({
+      ...transformChartData({
+        maxBasalRate: 0,
+        maxIob: 0,
+        minIob: 0,
+        maxCob: 0,
+        glucoseData: minutesAgo.map((minutes) => ({ time: start - minutes * MINUTE, sgv: 120 })),
+      }),
+      readAt: Date.now(),
+    });
+    const options = $state<ChartDataEngineOptions>({
+      focusHours: 3,
+      initialChartData: withReadings(6),
+    });
+    let engine!: ChartDataView;
+    await render(Harness, {
+      props: { entries: [], options, onengine: (e: ChartDataView) => (engine = e) },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const before = engine.predictionData?.eventualBg;
+    options.initialChartData = withReadings(6, 1);
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+    return { engine, before };
+  }
+
+  it("is removed, with the reason, when the read for the newer reading fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { engine, before } = await readTwice(answer(150), remoteQueryError(new Error("down")));
+
+    expect(before).toBe(150);
+    expect(engine.predictionData).toBeNull();
+    expect(engine.predictionError).toBe("Predictions are unavailable right now.");
+  });
+
+  it("is not replaced by the answer for an older reading that comes later", async () => {
+    const late = deferredQuery<{ eventualBg: number }>();
+    const { engine } = await readTwice(late.query, answer(90));
+
+    late.settle({ eventualBg: 150 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(engine.predictionData?.eventualBg).toBe(90);
+  });
+});
+
 describe("chart data engine — refused fetch", () => {
   it("surfaces the API's reason for refusing the range", async () => {
     const detail = "Date range must not exceed 366 days.";
@@ -1125,6 +1193,24 @@ describe("chart data engine: refresh of a live window", () => {
       store.boluses = [{ id: "new" }];
       await pass(store, 3 * SECOND);
       expect(calls()).toBe(4);
+    });
+
+    it("draws the range chosen last, though the answer for the one before comes later", async () => {
+      const endingDaysAgo = (days: number) => ({
+        from: new Date(Date.now() - (days + 1) * 24 * HOUR),
+        to: new Date(Date.now() - days * 24 * HOUR),
+      });
+      const slow = deferredQuery<Served>();
+      const options = own({ dateRange: endingDaysAgo(3) });
+      const { engine, store } = await mountOwn(options, slow.query);
+
+      options.dateRange = endingDaysAgo(2);
+      await pass(store, SECOND);
+      expect(insulinOf(engine)).toEqual([2]);
+      slow.settle(pageData(99));
+      await pass(store, SECOND);
+
+      expect(insulinOf(engine)).toEqual([2]);
     });
 
     it("reads a range named after the live window was read", async () => {

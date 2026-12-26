@@ -469,6 +469,24 @@ describe("RuleTruths", () => {
     expect(compose(r, log, queryAt)).toBe(true);
   });
 
+  it("sustained-of-composite: false until the group has been true for the time", () => {
+    const r = rule("rsoc2", and(sustained(5, and(leaf("threshold"), leaf("trend")))));
+    const minute = 60_000;
+    const log = logFrom([
+      { ruleId: "rsoc2", leafId: 0, points: [[0, true]] },
+      {
+        ruleId: "rsoc2",
+        leafId: 1,
+        points: [
+          [0, false],
+          [20 * minute, true],
+        ],
+      },
+    ]);
+    expect(compose(r, log, 23 * minute)).toBe(false);
+    expect(compose(r, log, 25 * minute)).toBe(true);
+  });
+
   it("alert_state delivered reads the replay's own answer, not whether the other rule is true", () => {
     const x = rule("Xd", and(leaf("threshold")));
     const y = rule("Yd", and(alertState("Xd", "delivered")));

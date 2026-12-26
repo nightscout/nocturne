@@ -19,8 +19,10 @@ import {
   AlertReplayEventKind,
   AlertRuleSeverity,
   type AlertReplayResult,
+  type AlertRuleResponse,
 } from "@nocturne/api-client";
 import Harness from "./ReplayViewHarness.test.svelte";
+import { nodeFromApi } from "./types";
 
 function transformed() {
   return transformChartData({
@@ -48,6 +50,38 @@ let consoleError: ReturnType<typeof vi.spyOn> | undefined;
 afterEach(() => {
   consoleError?.mockRestore();
   consoleError = undefined;
+});
+
+describe("ReplayView events", () => {
+  it.each([
+    [AlertReplayEventKind.Fired, "Warning", "lucide-bell"],
+    [AlertReplayEventKind.SuppressedByDnd, "DND", "lucide-bell-off"],
+    [AlertReplayEventKind.Superseded, "Silent", "lucide-bell-off"],
+  ])("lists an alert at the start of the window: %s as %s", async (kind, label, icon) => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+
+    await render(Harness, {
+      props: {
+        result: {
+          ...window(0),
+          events: [
+            {
+              at: new Date(start).toISOString(),
+              ruleId: "R1",
+              ruleName: "Night low",
+              severity: AlertRuleSeverity.Warning,
+              kind,
+            },
+          ],
+        },
+      },
+    });
+
+    const list = page.getByTestId("replay-events");
+    await expect.element(list).toMatchTextContent("Night low");
+    await expect.element(list.getByText(label, { exact: true })).toBeVisible();
+    expect(list.element().querySelector("svg")?.classList.contains(icon)).toBe(true);
+  });
 });
 
 describe("ReplayView rules", () => {
@@ -81,6 +115,30 @@ describe("ReplayView rules", () => {
     });
 
     await expect.element(page.getByTestId("rule-status-pip")).toHaveAttribute("data-truth", truth);
+  });
+
+  it("shows the edited conditions on the edited rule only", async () => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+    const saved = (id: string, name: string): AlertRuleResponse => ({
+      id,
+      name,
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+    });
+
+    await render(Harness, {
+      props: {
+        result: window(0),
+        rules: [saved("R1", "Night low"), saved("R2", "Day low")],
+        editingRuleId: "R1",
+        editingTree: nodeFromApi("threshold", { operator: "<", value: 60 })!,
+        fixedRules: true,
+      },
+    });
+
+    const conditions = page.getByTestId("rule-leaf");
+    await expect.element(conditions.first()).toMatchTextContent("Glucose below 60 mg/dL");
+    await expect.element(conditions.nth(1)).toMatchTextContent("Glucose below 70 mg/dL");
   });
 });
 

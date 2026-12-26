@@ -61,10 +61,13 @@ vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
 
 let dndSettings: TenantAlertSettingsResponse | null = null;
 let channelStatuses: ChannelStatusEntry[] = [];
+let dndUpdates: unknown[] = [];
 
 vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
   get: () => remoteQuery(() => dndSettings),
-  update: remoteCommand(() => undefined),
+  update: remoteCommand((request) => {
+    dndUpdates.push(request);
+  }),
   getRelayFallback: () => remoteQuery(() => ({ channels: [], allowedChannelTypes: [] })),
   updateRelayFallback: remoteCommand(() => undefined),
 }));
@@ -92,6 +95,7 @@ describe("alerts page", () => {
     rules = [lowRule];
     dndSettings = null;
     channelStatuses = [];
+    dndUpdates = [];
     activeAlerts = [];
     alertHistory = { items: [], totalCount: 0, startedCount: 0 };
     historyAsked = [];
@@ -205,6 +209,29 @@ describe("alerts page", () => {
 
     await expect.element(page.getByText(/Do not disturb is on/)).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Disable" })).toBeVisible();
+  });
+
+  it("turns off a manual mute and keeps the quiet hours", async () => {
+    pageState.data = { effectivePermissions: ["alerts.readwrite"] };
+    dndSettings = {
+      dndManualActive: true,
+      dndManualUntil: "2099-01-01T00:00:00Z",
+      dndScheduleEnabled: true,
+      dndScheduleStart: "22:00",
+      dndScheduleEnd: "06:00",
+    };
+
+    await render(AlertsPage, {});
+    await page.getByRole("button", { name: "Disable" }).click();
+
+    await expect.poll(() => dndUpdates).toHaveLength(1);
+    expect(dndUpdates[0]).toEqual({
+      dndManualActive: false,
+      dndManualUntil: undefined,
+      dndScheduleEnabled: true,
+      dndScheduleStart: "22:00",
+      dndScheduleEnd: "06:00",
+    });
   });
 
   it("shows no Do not disturb notice for a schedule that is not in effect", async () => {
