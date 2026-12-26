@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.Extensions.Caching.Memory;
 using Nocturne.API.Services.Caching;
 using Nocturne.Infrastructure.Cache.Abstractions;
 
@@ -28,5 +29,39 @@ public class CacheClearGuardTests
         uses.SelectMany(use => use.Members).Should().Equal(
             [$"{Flights}: CacheFlights.{nameof(CacheFlights.RemoveByPatternAsync)}"],
             "a clear made anywhere else lets a load in progress cache what the clear removed");
+    }
+
+    /// <summary>
+    /// What stores in <see cref="IMemoryCache"/> beside <see cref="MemoryCacheLoads"/> keeps values that no write evicts:
+    /// each lives to its end, or is removed by the one flow that made it.
+    /// </summary>
+    [Fact]
+    public void OnlyMemoryCacheLoadsEvictsFromOrFillsTheMemoryCacheWithWhatAWriteReplaces()
+    {
+        string[] names = [nameof(IMemoryCache.Remove), nameof(IMemoryCache.CreateEntry), nameof(CacheExtensions.Set),
+            nameof(CacheExtensions.GetOrCreate), nameof(CacheExtensions.GetOrCreateAsync)];
+        var compilation = RepoCompilation.Under("src");
+        var uses = RepoSources.Src
+            .Where(file => file.Path.StartsWith("src/API/", StringComparison.Ordinal))
+            .Select(file => compilation.MembersUsing(file, names, symbol =>
+                names.Any(name => symbol.IsMemberOrImplementation(typeof(IMemoryCache), name)
+                    || symbol.IsMemberOrImplementation(typeof(CacheExtensions), name))))
+            .ToList();
+
+        uses.SelectMany(use => use.Members).Select(use => use.Split(": ")[1]).Should().BeEquivalentTo(
+            [
+                "MemoryCacheLoads.LoadAsync",
+                "MemoryCacheLoads.Evict",
+                "TenantCache.GetOrCreateLocalAsync",
+                "TenantCache.SetLocal",
+                "CareLinkConnectController.Start",
+                "CareLinkConnectController.Complete",
+                "DatabaseCapacityController.Get",
+                "DeviceActionProvider.WithinRateLimit",
+                "ScalarAuthProvider.EnsureScalarClientAsync",
+                "ScalarAuthProvider.GetDemoBearerTokenAsync",
+                "SkippedTreatmentMemo.IsFirst",
+            ],
+            "a value a write evicts goes through MemoryCacheLoads, or a load in progress stores what the write replaced");
     }
 }
