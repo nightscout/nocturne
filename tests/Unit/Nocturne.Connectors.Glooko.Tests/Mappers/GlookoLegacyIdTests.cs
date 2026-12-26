@@ -113,6 +113,8 @@ public class GlookoLegacyIdTests
             "glooko_4cbbee06f06b7d61452d21647171407474e106bf",
             "glooko_food_food-1",
             "glooko_4a9ba130561a4e74092a6432e1950b7f283ba7e7");
+        boluses.Single().SyncIdentifier.Should().Be(boluses.Single().LegacyId);
+        carbs[0].SyncIdentifier.Should().Be(carbs[0].LegacyId);
         Treatments().MapBatchData(new GlookoBatchData { Foods = batch.Foods }).carbs.Select(c => c.LegacyId)
             .Should().Equal("glooko_food_food-1", "glooko_4a9ba130561a4e74092a6432e1950b7f283ba7e7");
     }
@@ -153,11 +155,13 @@ public class GlookoLegacyIdTests
         var (_, carbs, _) = Treatments().MapBatchData(batch);
         var entries = Treatments().MapFoodsToConnectorEntries(batch);
 
-        carbs.Select(c => c.LegacyId).First().Should().Be("glooko_4a9ba130561a4e74092a6432e1950b7f283ba7e7");
+        carbs.Select(c => c.LegacyId).Should().Equal(
+            "glooko_4a9ba130561a4e74092a6432e1950b7f283ba7e7",
+            "glooko_61a4b9b10ddaea241d72640489f784e500c2168f",
+            "glooko_8701562a5f8d55f1b8ec7cdd360d70932ccc5b87");
         entries.Select(e => e.Entry.ExternalEntryId).First().Should().Be("glooko_food_639129672000000000_25.5");
         entries.Select(e => e.Entry.ExternalEntryId).Skip(1).Should().Equal(
             "glooko_food_639129672000000000_25.5_occurrence:1", "glooko_food_639129672000000000_25.5_occurrence:2");
-        carbs.Select(c => c.LegacyId).Should().OnlyHaveUniqueItems();
         entries.Select(e => e.Entry.ExternalEntryId).Should().OnlyHaveUniqueItems();
         entries.Select(e => e.CarbIntakeLegacyId).Should().Equal(carbs.Select(c => c.LegacyId));
     }
@@ -289,7 +293,7 @@ public class GlookoLegacyIdTests
                             new GlookoV3HistoryFood { Name = "Toast", Carbs = 20 },
                             new GlookoV3HistoryFood { Name = "Toast", Carbs = 20 },
                             new GlookoV3HistoryFood { Name = "Jam", Carbs = 10 },
-                            new GlookoV3HistoryFood { Guid = "f-1", Name = "Toast", Carbs = 20 },
+                            new GlookoV3HistoryFood { Guid = "f-1", Name = "Toast", Carbs = 10 },
                         ],
                     },
                 },
@@ -475,13 +479,23 @@ public class GlookoLegacyIdTests
     {
         var graph = Graph(new GlookoV3Series
         {
-            DeliveredBolus = [new GlookoV3BolusDataPoint { X = V3X, Data = new GlookoV3BolusData { DeliveredUnits = 2.5, CarbsInput = 30 } }],
+            DeliveredBolus =
+            [
+                new GlookoV3BolusDataPoint { X = V3X, Data = new GlookoV3BolusData { DeliveredUnits = 2.5, CarbsInput = 30 } },
+                new GlookoV3BolusDataPoint { X = V3X + 60, Y = 2.5, Data = new GlookoV3BolusData { DeliveredUnits = 2.5 } },
+                new GlookoV3BolusDataPoint { X = V3X + 120, Y = 3.5 },
+            ],
         });
 
         var (boluses, carbs, _) = Treatments().MapV3Boluses(graph);
 
-        boluses.Single().LegacyId.Should().Be("glooko_262f5fdf3e9707419938112b85d8316df5802b38");
+        boluses.Select(b => b.LegacyId).Should().Equal(
+            "glooko_262f5fdf3e9707419938112b85d8316df5802b38",
+            "glooko_0cd59a48ef55a7ecd9c1dd3b19d69e4f2c444299",
+            "glooko_b949582b8723055058010cf1918ec62df6c67d80");
+        boluses.Should().OnlyContain(b => b.SyncIdentifier == b.LegacyId);
         carbs.Single().LegacyId.Should().Be("glooko_c37c8ac91def8511fdb149b21b4db429a35eb003");
+        carbs.Single().SyncIdentifier.Should().Be(carbs.Single().LegacyId);
     }
 
     [Fact]
@@ -547,6 +561,7 @@ public class GlookoLegacyIdTests
         var (injectedBasals, injectedBoluses) = Treatments().MapSsv2InjectionInsulin(basals, boluses);
         injectedBasals.Select(b => b.LegacyId)
             .Should().Equal("glooko_injection_basal_ib-1", "glooko_afe1fc4150a3a2164352cae73f09c14773843423");
+        injectedBasals.Should().OnlyContain(b => b.SyncIdentifier == b.LegacyId);
         injectedBoluses.Select(b => b.LegacyId)
             .Should().Equal("glooko_injection_bolus_ibo-1", "glooko_c1866c1d9aa0566f8e7d8002bce7f3869555ca3a");
 
@@ -605,12 +620,31 @@ public class GlookoLegacyIdTests
     [Fact]
     public void StateSpansKeys()
     {
+        GlookoV3PumpModeDataPoint[] mode = [new() { X = V3X, Duration = 3600 }];
         var graph = Graph(new GlookoV3Series
         {
             SuspendBasal = [new GlookoV3BasalDataPoint { X = V3X, Duration = 600 }],
             LgsPlgs = [new GlookoV3LgsPlgsDataPoint { X = V3X + 1, Duration = 600 }],
-            PumpCamapsEaseOffMode = [new GlookoV3PumpModeDataPoint { X = V3X, Type = "ease_off", Duration = 3600 }],
-            PumpCamapsNoPumpConnectivityMode = [new GlookoV3PumpModeDataPoint { X = V3X, Type = "no_pump_connectivity", Duration = 3600 }],
+            PumpCamapsAutomaticMode = mode,
+            PumpCamapsManualMode = mode,
+            PumpCamapsBoostMode = mode,
+            PumpCamapsEaseOffMode = mode,
+            PumpCamapsLibertyMode = mode,
+            PumpCamapsPumpDeliverySuspendedMode = mode,
+            PumpControliqAutomaticMode = mode,
+            PumpControliqManualMode = mode,
+            PumpControliqSleepMode = mode,
+            PumpControliqExerciseMode = mode,
+            PumpOp5AutomaticMode = mode,
+            PumpOp5ManualMode = mode,
+            PumpOp5LimitedMode = mode,
+            PumpOp5HypoprotectMode = mode,
+            PumpBasaliqAutomaticMode = mode,
+            PumpBasaliqManualMode = mode,
+            PumpGenericAutomaticMode = mode,
+            PumpGenericManualMode = mode,
+            PumpCamapsNoPumpConnectivityMode = mode,
+            PumpCamapsBluetoothTurnedOffMode = mode,
         });
         var batch = new GlookoBatchData
         {
@@ -620,7 +654,27 @@ public class GlookoLegacyIdTests
         StateSpans().TransformV3ToStateSpans(graph).Select(s => s.OriginalId)
             .Should().Equal("glooko_suspend_1779230416", "glooko_lgsplgs_1779230417");
         StateSpans().TransformV3PumpModeToStateSpans(graph).Select(s => s.OriginalId)
-            .Should().Equal("glooko_pumpmode_camaps_easeoff_1779230416", "glooko_pumpconn_camaps_no_pump_1779230416");
+            .Should().Equal(
+                "glooko_pumpmode_camaps_automatic_1779230416",
+                "glooko_pumpmode_camaps_manual_1779230416",
+                "glooko_pumpmode_camaps_boost_1779230416",
+                "glooko_pumpmode_camaps_easeoff_1779230416",
+                "glooko_pumpmode_camaps_liberty_1779230416",
+                "glooko_pumpmode_camaps_suspended_1779230416",
+                "glooko_pumpmode_controliq_automatic_1779230416",
+                "glooko_pumpmode_controliq_manual_1779230416",
+                "glooko_pumpmode_controliq_sleep_1779230416",
+                "glooko_pumpmode_controliq_exercise_1779230416",
+                "glooko_pumpmode_op5_automatic_1779230416",
+                "glooko_pumpmode_op5_manual_1779230416",
+                "glooko_pumpmode_op5_limited_1779230416",
+                "glooko_pumpmode_op5_hypoprotect_1779230416",
+                "glooko_pumpmode_basaliq_automatic_1779230416",
+                "glooko_pumpmode_basaliq_manual_1779230416",
+                "glooko_pumpmode_generic_automatic_1779230416",
+                "glooko_pumpmode_generic_manual_1779230416",
+                "glooko_pumpconn_camaps_no_pump_1779230416",
+                "glooko_pumpconn_camaps_bt_off_1779230416");
         StateSpans().TransformV2ToStateSpans(batch).Select(s => s.OriginalId).Should().Equal("glooko_v2_suspend_639129744000000000");
     }
 
