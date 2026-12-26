@@ -64,6 +64,15 @@ public class GlookoSystemEventMapperSsv2AlarmTests
     }
 
     [Fact]
+    public void Transform_WithoutAValue_TakesTheTypeAsTheCode()
+    {
+        var alarm = Alarm("hazard", value: null);
+        alarm.AlarmType = "occlusion";
+
+        _mapper.TransformSsv2AlarmsToSystemEvents([alarm]).Should().ContainSingle().Which.Code.Should().Be("occlusion");
+    }
+
+    [Fact]
     public void Transform_SkipsSoftDeletedAndMissingTimestamp()
     {
         var events = _mapper.TransformSsv2AlarmsToSystemEvents([

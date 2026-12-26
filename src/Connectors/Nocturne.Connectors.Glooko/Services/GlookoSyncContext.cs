@@ -34,6 +34,7 @@ internal sealed class GlookoSyncContext
         StepCountMapper = new GlookoStepCountMapper(connectorSource, TimeMapper, logger);
         HeartRateMapper = new GlookoHeartRateMapper(connectorSource, TimeMapper, logger);
         SettingsProfileMapper = new GlookoSettingsProfileMapper(connectorSource, logger, clock);
+        ClockCheck = new GlookoClockCheck(TimeMapper);
     }
 
     internal GlookoConnectorConfiguration Config { get; }
@@ -59,6 +60,9 @@ internal sealed class GlookoSyncContext
     internal GlookoStepCountMapper StepCountMapper { get; }
     internal GlookoHeartRateMapper HeartRateMapper { get; }
     internal GlookoSettingsProfileMapper SettingsProfileMapper { get; }
+
+    /// <summary>Which clock the fields fit that this run read.</summary>
+    internal GlookoClockCheck ClockCheck { get; }
 
     /// <summary>Glooko's session cookie, which doubles as this run's auth token. Null until authenticated.</summary>
     internal string? SessionCookie { get; set; }
@@ -124,6 +128,9 @@ internal sealed class GlookoSyncContext
     ///     The SSV2 feeds the current pass reads for a type that is behind: records of a long time ago, which are no news.
     /// </summary>
     internal HashSet<string> FeedsCatchingUp { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The foods and meals this run read, but for those of a pass that starts again.</summary>
+    internal GlookoFoodCounts FoodCounts { get; set; } = new();
 
     /// <summary>The V3 basal series this run has already warned are missing.</summary>
     internal HashSet<string> MissingSeriesWarned { get; } = new(StringComparer.Ordinal);

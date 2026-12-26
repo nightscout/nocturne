@@ -39,18 +39,19 @@ internal class MealMatchLinker(
         }
 
         var assigned = carbs ?? foodEntry.Carbs;
+        var portions = FoodPortions.Scale(foodEntry.Servings, foodEntry.Carbs, assigned);
         var treatmentFood = new TreatmentFood
         {
             Id = foodEntryId,
             CarbIntakeId = carbIntakeId,
             FoodId = foodEntry.FoodId,
-            Portions = foodEntry.Servings,
+            Portions = portions,
             Carbs = assigned ?? 0,
             CarbsUnknown = assigned is null,
             TimeOffsetMinutes = timeOffsetMinutes,
             Note = foodEntry.FoodId is null ? foodEntry.FoodName : null,
             FoodName = foodEntry.FoodName ?? foodEntry.MealName,
-            CarbsPerPortion = foodEntry.Servings > 0 ? assigned / foodEntry.Servings : null,
+            CarbsPerPortion = portions > 0 ? assigned / portions : null,
         };
 
         var outcome = await foodEntryRepository.AcceptMatchAsync(foodEntryId, treatmentFood, ct);

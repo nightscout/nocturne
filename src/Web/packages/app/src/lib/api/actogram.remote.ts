@@ -45,6 +45,7 @@ async function readActogram(
       sgv,
       color: getGlucoseColor(sgv, thresholds),
       startsRun: p.startsRun,
+      outsideSensorRange: p.outsideSensorRange,
     };
   });
 

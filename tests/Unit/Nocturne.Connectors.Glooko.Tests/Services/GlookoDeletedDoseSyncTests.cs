@@ -167,6 +167,23 @@ public class GlookoDeletedDoseSyncTests
         account.Removed.Should().BeEquivalentTo([second, secondEntry]);
     }
 
+    /// <summary>Without a guid the two share all but their name, and an answer that lacks one does not say that it is gone.</summary>
+    [Fact]
+    public async Task A_food_sent_again_without_its_twin_removes_nothing()
+    {
+        const string toast = """ "timestamp":"2026-07-20T10:00:00Z","carbs":30,"name":"Toast" """;
+        const string jam = """ "timestamp":"2026-07-20T10:00:00Z","carbs":30,"name":"Jam" """;
+        var account = await ReadOnAsync(
+            GlookoConstants.FoodsPath, "foods", [Record(toast), Record(jam)], [Record(toast)],
+            Page("foods", "c2", Record(toast), Record(jam)));
+        StoredKeys(account).Should().HaveCount(4);
+
+        (await account.SyncAsync()).Success.Should().BeTrue();
+
+        account.Removed.Should().BeEmpty();
+        StoredKeys(account).Should().HaveCount(4);
+    }
+
     /// <summary>The last version of a record that changed while its feed was read holds.</summary>
     [Theory]
     [InlineData(true)]

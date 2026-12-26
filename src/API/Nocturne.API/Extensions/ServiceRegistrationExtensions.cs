@@ -12,6 +12,7 @@ using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.AidDetection;
+using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Analytics;
@@ -513,6 +514,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IStatisticsService, StatisticsService>();
         services.AddScoped<ISensorIntegrityService, SensorIntegrityService>();
         services.AddScoped<IErroneousReadingsService, ErroneousReadingsService>();
+        services.AddScoped<GlucoseGapsService>();
 
         // Analytics
         services.Configure<AnalyticsConfiguration>(
@@ -1003,6 +1005,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IMealMatchLinker, MealMatchLinker>();
         services.AddScoped<IMealMatchingService, MealMatchingService>();
         services.AddScoped<IMealReadService, MealReadService>();
+        services.AddScoped<INoteAuthors, NoteAuthors>();
 
         // Activity and health metric services
         services.AddScoped<IActivityService, ActivityService>();
@@ -1015,6 +1018,7 @@ public static class ServiceRegistrationExtensions
                 sinks,
                 sp.GetService<ILogger<CompositeDataEventSink<Activity>>>());
         });
+        services.AddScoped<IHealthSourceRule, HealthSourceRule>();
         services.AddScoped<IHeartRateService, HeartRateService>();
         services.AddScoped<IBodyWeightService, BodyWeightService>();
         services.AddScoped<IFluidIntakeService, FluidIntakeService>();
@@ -1035,6 +1039,7 @@ public static class ServiceRegistrationExtensions
 
         // Canonical glucose stream (single-stream view for v1/v3, alarms, unfiltered analytics)
         services.AddScoped<ICanonicalGlucoseService, CanonicalGlucoseService>();
+        services.AddScoped<IPrimaryCgm, PrimaryCgm>();
 
         // Coach marks
         services.AddScoped<ICoachMarkService, CoachMarkService>();
@@ -1081,6 +1086,7 @@ public static class ServiceRegistrationExtensions
         });
 
         services.AddScoped<IChartDataAssembler, DashboardChartDataAssembler>();
+        services.AddScoped<IChartNotes, ChartNotes>();
         services.AddScoped<IChartDataService, ChartDataService>();
         services.AddScoped<IActogramReportService, ActogramReportService>();
         services.AddScoped<IShareClockReader, ShareClockReader>();
@@ -1161,10 +1167,16 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<LegacyIdCaseProfileBackfillJob>();
         services.AddScoped<PumpModeFolder>();
         services.AddScoped<IPumpModeFolder, WrittenPumpModeFolder>();
+        services.AddScoped<AidConfigurationRecorder>();
+        services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<AidConfigurationRecorder>());
+        services.AddScoped<AidConfigurationHistoryReader>();
+        services.AddScheduledJob<AidConfigurationBackfillJob>();
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScoped<IStatusOverrideKeeper, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
+        services.AddScheduledJob<AapsScheduledRateJob>();
+        services.AddScheduledJob<AapsScheduledRateBackfillJob>();
         services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
         services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
@@ -1337,6 +1349,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IAlertRepeatCheck, AlertRepeatCheck>();
         services.AddScoped<IMutedAlertCheck, MutedAlertCheck>();
         services.AddScoped<IExcursionResolutionHandler, ExcursionResolutionHandler>();
+        services.AddScoped<IWebhookFollowUps, WebhookFollowUps>();
         services.AddScoped<IExcursionOpenedHandler, ExcursionOpenedHandler>();
         services.AddScoped<IAcknowledgementEndedHandler, AcknowledgementEndedHandler>();
         services.AddScoped<IEngineAlarmRelay, EngineAlarmRelay>();
@@ -1372,6 +1385,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<BotHealthService>();
 
         // Setup hub and notification wiring for alerts
+        services.AddScoped<AlertDeliveryCheck>();
         services.AddScoped<ISetupHubItem, AlertsItem>();
         services.AddScoped<AlertSetupService>();
         services.AddScoped<INotificationActionHandler, AlertActionHandler>();
@@ -1400,6 +1414,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<DuplicateFlagAuditJob>();
         services.AddScheduledJob<DeduplicationRunJob>();
         services.AddScheduledJob<RelayPrimaryRepickJob>();
+        services.AddScheduledJob<StoredDoseMergeJob>();
         services.AddScheduledJob<GlucoseStreamRecomputeJob>();
         // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
         services.AddScheduledJob<GlucoseStreamRequestedRecomputeJob>();

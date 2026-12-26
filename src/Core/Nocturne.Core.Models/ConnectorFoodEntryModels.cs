@@ -155,7 +155,7 @@ public class ConnectorFoodEntry
     [JsonPropertyName("status")]
     public ConnectorFoodEntryStatus Status { get; set; } = ConnectorFoodEntryStatus.Pending;
 
-    /// <summary>The carb intake the entry is a food line of, while <see cref="Status"/> is Matched; null otherwise or when not recorded</summary>
+    /// <summary>The carb intake the entry is a food line of, while <see cref="Status"/> is Matched, or was before a delete of the connector's data; null otherwise or when not recorded</summary>
     [JsonPropertyName("matchedCarbIntakeId")]
     public Guid? MatchedCarbIntakeId { get; set; }
 
@@ -179,6 +179,13 @@ public class ConnectorFoodEntryImport
     /// <summary>ID of the food log entry in the external system (used for deduplication)</summary>
     [JsonPropertyName("externalEntryId")]
     public string ExternalEntryId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The ids the entry can be stored under from the time its carbs were unknown, when <see cref="ExternalEntryId"/>
+    /// holds the carbs, those of the entry or the total of its meal. The first entry stored under one of them takes <see cref="ExternalEntryId"/>.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> UnmeasuredEntryIds { get; set; } = [];
 
     /// <summary>ID of the food item in the external system's food database</summary>
     [JsonPropertyName("externalFoodId")]
@@ -263,6 +270,27 @@ public class ConnectorFoodEntryImport
     public bool BringsItsCarbs { get; set; }
 
     /// <summary>
+    /// An id that entries of several meals shared, which this one can be stored under. A row found there takes
+    /// <see cref="ExternalEntryId"/> in place, when it is of the meal of this entry and that id is free.
+    /// </summary>
+    [JsonIgnore]
+    public string? FormerExternalEntryId { get; set; }
+
+    /// <summary>
+    /// The legacy id of the carb intake the source stores the carbs of the entry in, which tells the meal of a row under
+    /// <see cref="FormerExternalEntryId"/>. Nothing reads it without one.
+    /// </summary>
+    [JsonIgnore]
+    public string? CarbIntakeLegacyId { get; set; }
+
+    /// <summary>
+    /// Whether the entry is older than a scheduled run reads, and is read again after a delete. Stored as new, it
+    /// waits for a match and raises no suggestion of its own: the suggestions of years would push out today's.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsHistory { get; set; }
+
+    /// <summary>
     /// Optional food details for upsert/deduplication of the food item in the Nocturne food database.
     /// When provided, Nocturne will create or update a <see cref="Food"/> record using the external food data.
     /// </summary>
@@ -316,6 +344,15 @@ public class ConnectorFoodImport
     /// <summary>Unit of measurement for the portion (e.g., "g", "ml", "oz")</summary>
     [JsonPropertyName("unit")]
     public string? Unit { get; set; }
+
+    /// <summary>
+    /// Whether the source describes the food in the serving last logged, and not always in the same one. A stored
+    /// food then keeps the size it was first stored with, since the food lines of earlier meals count portions of
+    /// that size; an entry of another size counts portions of the stored one, and only an import of the stored size
+    /// corrects its values.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsLoggedSize { get; set; }
 }
 
 /// <summary>One nutrient amount a connector reported for a food entry.</summary>

@@ -4,6 +4,7 @@
    * the glucose under them, and the pump, life and device lanes, all on one time axis. Change marks
    * run through every lane.
    */
+  import { estimated, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import {
     ProfileAttribute,
     type StateSpanCategory,
@@ -388,7 +389,11 @@
           return {
             key,
             label: "Glucose",
-            value: average ? `${bgText(average.v)} ${bgLabel()}` : null,
+            value: average
+              ? average.side
+                ? shownGlucose(average.v, average.side)
+                : `${estimated(bgText(average.v), average.isEstimate)} ${bgLabel()}`
+              : null,
             detail: null,
           };
         }

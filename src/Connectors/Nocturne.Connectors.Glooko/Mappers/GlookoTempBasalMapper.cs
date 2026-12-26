@@ -170,6 +170,7 @@ public class GlookoTempBasalMapper
     {
         var tempBasals = new List<TempBasal>();
         var skipped = 0;
+        var generalStarts = new Dictionary<string, DateTime>();
         var deletedIds = new HashSet<string>();
 
         if (batchData == null)
@@ -244,7 +245,7 @@ public class GlookoTempBasalMapper
             batchData.SuspendBasals?.Length ?? 0
         );
 
-        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, DeletedIds = deletedIds };
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, GeneralStarts = generalStarts, DeletedIds = deletedIds };
 
         IReadOnlyList<GlookoV2Span<T>> Read<T>(T?[]? records, string recordType, GlookoTempBasalId kind)
             where T : class, IGlookoV2Span
@@ -252,6 +253,9 @@ public class GlookoTempBasalMapper
             var feed = _v2Spans.Read(records, recordType);
             skipped += feed.Skipped;
             deletedIds.UnionWith(feed.Deleted.Select(raw => kind.Of(raw.Ticks)));
+            foreach (var span in feed.Spans)
+                if (span.GeneralStart is { } general)
+                    generalStarts[kind.Of(span.Raw.Ticks, span.Again)] = general;
             return feed.Spans;
         }
     }

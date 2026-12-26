@@ -538,8 +538,12 @@ public class TreatmentPublisherTests
             .ReturnsAsync((Func<long, double?>)(mills => mills < step.ToMills() ? 1.0 : 0.6));
         TempBasal At(double hours, double rate) => new()
         {
-            Id = Guid.NewGuid(), StartTimestamp = step.AddHours(hours), Rate = rate, ScheduledRate = rate,
-            Origin = TempBasalOrigin.Scheduled, DataSource = "glooko-connector",
+            Id = Guid.NewGuid(),
+            StartTimestamp = step.AddHours(hours),
+            Rate = rate,
+            ScheduledRate = rate,
+            Origin = TempBasalOrigin.Scheduled,
+            DataSource = "glooko-connector",
         };
         var records = new List<TempBasal> { At(-1, 1.0), At(0, 0.6), At(1, 1.0) };
 

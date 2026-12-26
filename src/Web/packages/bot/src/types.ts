@@ -10,10 +10,10 @@ import type {
   HeartbeatRequest,
   MarkDeliveredRequest,
   MarkFailedRequest,
-  PaginatedResponseOfSensorGlucose,
   PendingDeliveryResponse,
   PendingLinkResponse,
   ActiveExcursionResponse,
+  V4SummaryResponse,
 } from "@nocturne/api-client";
 import type { ReaderDisplay } from "./lib/reader-display.js";
 
@@ -23,16 +23,13 @@ import type { ReaderDisplay } from "./lib/reader-display.js";
  * `locals.apiClient` which satisfies this interface.
  */
 export interface BotApiClient {
-  sensorGlucose: {
-    /** The readings that count, newest first: never one the sensor or uploader marked invalid. */
-    getTrusted(
-      from?: string | null,
-      to?: string | null,
-      limit?: number,
-      offset?: number,
-      sort?: string,
+  summary: {
+    /** Its `current` is the reading that alerts and Nocturne's own screens show as the glucose now. */
+    getSummary(
+      hours?: number,
+      includePredictions?: boolean,
       signal?: AbortSignal
-    ): Promise<PaginatedResponseOfSensorGlucose>;
+    ): Promise<V4SummaryResponse>;
   };
   alerts: {
     /** Null when the response body is empty or its status is unmapped. */
@@ -104,9 +101,10 @@ export interface BotApiClient {
 
 /**
  * `acknowledged` stopped the alert for everyone, `muted` for the linked member only, and `closed`
- * means it had already ended.
+ * means it had already ended. `sent_again` answers only a request that says when it was given,
+ * which a chat button does not.
  */
-export type AcknowledgementOutcome = `${AlertAcknowledgementOutcome}`;
+export type AcknowledgementOutcome = Exclude<`${AlertAcknowledgementOutcome}`, "sent_again">;
 
 /**
  * An `acknowledged` result names who the API recorded as acknowledging, which is someone other than

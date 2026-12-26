@@ -45,6 +45,15 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
     private string? _profileZone;
     private double[] _boluses = [];
 
+    /// <summary>How many hours the pump's clock is behind the general time of a V2 basal, or null when Glooko sends no pump time.</summary>
+    private double? _pumpBehind;
+
+    private int _offset;
+
+    /// <summary>The hours at which every V2 basal feed also holds a deleted record.</summary>
+    private double[] _deleted = [];
+    private readonly InMemoryConnectorStateStore _state = new();
+
     /// <summary>The amounts of each V3 bolus, or null for none beside its graph value.</summary>
     private object? _bolusData;
 
@@ -63,7 +72,7 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
         var publisher = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisher.SetupGet(p => p.IsAvailable).Returns(true);
         publisher.SetupGet(p => p.Treatments).Returns(_store.Publisher);
-        publisher.SetupGet(p => p.State).Returns(new InMemoryConnectorStateStore());
+        publisher.SetupGet(p => p.State).Returns(_state);
         var history = new Mock<ITimezoneTimelineService>();
         history.Setup(h => h.GetTimelineAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => _history);
         history.Setup(h => h.EnsureOriginAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -124,7 +133,14 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
         return FakeHttpHandler.Json(JsonSerializer.Serialize(new Dictionary<string, object>
         {
             [property.Records] = Hours(path)
-                .Select(hour => (object?)new { timestamp = Wall(hour), rate = _sent.Rate, duration = _sent.Seconds })
+                .Select(hour => (object?)new
+                {
+                    timestamp = Wall(hour),
+                    pumpTimestamp = _pumpBehind is { } behind ? Wall(hour - behind) : null,
+                    rate = _sent.Rate,
+                    duration = _sent.Seconds,
+                })
+                .Concat(_deleted.Select(hour => (object?)new { timestamp = Wall(hour), rate = 3, duration = 60, softDeleted = true }))
                 .Concat(Unreadable(path)),
             ["lastPage"] = true,
             ["lastUpdatedAt"] = "2026-12-05T00:00:00.000Z",
@@ -154,6 +170,7 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
                 Email = "user@example.com",
                 Password = "secret",
                 Server = GlookoConstants.RegionEU,
+                TimezoneOffset = _offset,
                 UseV3Api = api == Api.V3,
                 UseSsv2Sync = api == Api.Ssv2,
             },
@@ -174,6 +191,84 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
         V2,
         V3,
         Ssv2,
+    }
+
+    [Theory]
+    [InlineData(Api.V2, 10)]
+    [InlineData(Api.Ssv2, 10)]
+    [InlineData(Api.V2, -5)]
+    [InlineData(Api.Ssv2, -5)]
+    public async Task A_stored_basal_moves_to_the_pump_clock_when_it_is_read_again_and_is_stored_once(Api api, int zone)
+    {
+        _offset = zone;
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 11, 12];
+        _feeds[GlookoConstants.TemporaryBasalsPath] = [10.5];
+        _feeds[GlookoConstants.SuspendBasalsPath] = [11.5];
+        await SyncAsync(api, ranged: true);
+        var ids = await IdsAsync(deleted: false);
+
+        _pumpBehind = 1;
+        (await SyncAsync(api, ranged: true)).Success.Should().BeTrue();
+
+        (await StartsAsync()).Should().Equal(new[] { 9, 9.5, 10, 10.5, 11 }.Select(hour => Midnight.AddHours(hour - zone)));
+        (await IdsAsync(deleted: false)).Should().BeEquivalentTo(ids);
+        (await IdsAsync(deleted: true)).Should().BeEmpty();
+        (await _store.Context.TempBasals.AsNoTracking().ToListAsync()).Should()
+            .OnlyContain(span => span.EndTimestamp == span.Timestamp.AddMinutes(10));
+    }
+
+    [Fact]
+    public async Task A_move_the_store_refuses_fails_the_run_and_keeps_the_cursor_for_the_next()
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 11];
+        await SyncAsync(Api.Ssv2, ranged: true);
+        _pumpBehind = 1;
+
+        // The move settles before the publish does, so only the move meets the fault.
+        _store.WhileSettling = () =>
+        {
+            _store.WhileSettling = null;
+            throw new StoreDown();
+        };
+        (await SyncAsync(Api.Ssv2, ranged: false)).Success.Should().BeFalse();
+        _state.Vendor.Should().NotContainKey(GlookoConstants.Ssv2CursorKey(GlookoConstants.ScheduledBasalsPath, SyncDataType.TempBasals));
+
+        (await SyncAsync(Api.Ssv2, ranged: false)).Success.Should().BeTrue();
+        (await StartsAsync()).Should().Equal(Midnight.AddHours(9), Midnight.AddHours(10));
+    }
+
+    [Fact]
+    public async Task A_basal_put_in_place_of_a_deleted_one_is_stored_at_the_pump_clock()
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 12];
+        await SyncAsync(Api.Ssv2, ranged: true);
+        await _store.Context.TempBasals.ExecuteUpdateAsync(set => set.SetProperty(span => span.Rate, 3));
+        _pumpBehind = 1;
+        _deleted = [10];
+
+        (await SyncAsync(Api.Ssv2, ranged: false)).Success.Should().BeTrue();
+
+        (await _store.Context.TempBasals.AsNoTracking().OrderBy(span => span.Timestamp).ToListAsync())
+            .Select(span => (span.Timestamp, span.Rate)).Should()
+            .Equal((Midnight.AddHours(9), (double?)1), (Midnight.AddHours(11), 1));
+    }
+
+    private sealed class StoreDown() : System.Data.Common.DbException("The store is down.");
+
+    [Fact]
+    public async Task A_basal_a_person_moved_stays_when_it_is_read_again()
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 12];
+        _pumpBehind = 1;
+        await SyncAsync(Api.V2, ranged: true);
+        var edited = Midnight.AddHours(9.25);
+        var stored = await _store.Context.TempBasals.SingleAsync(span => span.Timestamp == Midnight.AddHours(9));
+        stored.Timestamp = edited;
+        await _store.Context.SaveChangesAsync();
+
+        (await SyncAsync(Api.V2, ranged: true)).Success.Should().BeTrue();
+
+        (await StartsAsync()).Should().Equal(edited, Midnight.AddHours(11));
     }
 
     [Fact]
@@ -304,6 +399,36 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
         _store.Changes.Clear();
         await SyncAsync(api, ranged: true);
         _store.Changes.Changes.Should().NotContain(change => change.HasRecords, "an unchanged basal is not written again");
+    }
+
+    [Theory]
+    [InlineData(Api.V2)]
+    [InlineData(Api.Ssv2)]
+    public async Task A_basal_stored_at_its_general_time_takes_the_pump_clock_and_the_new_values_at_once(Api api)
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 11];
+        await SyncAsync(api, ranged: true);
+
+        _pumpBehind = 1;
+        _sent = (0.5, 900);
+        (await SyncAsync(api, ranged: true)).Success.Should().BeTrue();
+
+        (await BasalsAsync()).Should().Equal((9, 0.5, 900), (10, 0.5, 900));
+    }
+
+    /// <summary>The read goes to hour 96. By its general time the basal ends an hour before that, and by the pump's clock at it.</summary>
+    [Fact]
+    public async Task A_basal_that_reaches_the_end_of_the_range_by_the_pump_clock_keeps_its_stored_length()
+    {
+        _pumpBehind = -1;
+        _sent = (1, 7200);
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [93, 94];
+        await SyncAsync(Api.V2, ranged: true);
+
+        _sent = (1, 3600);
+        await SyncAsync(Api.V2, ranged: true);
+
+        (await BasalsAsync()).Should().Equal((94, 1, 3600), (95, 1, 7200));
     }
 
     /// <summary>The range ends at hour 72, and Glooko may cut off there what it sends of a basal that runs on.</summary>

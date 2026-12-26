@@ -243,7 +243,9 @@ internal sealed class AlertInstancesDataset : LaneDataset<AlertInstancesParamete
             .OrderBy(i => i.TriggeredAt).Take(limit)
             .Select(i => new
             {
-                i.TriggeredAt, i.SnoozeCount, Rule = i.AlertExcursion!.AlertRule!.Name,
+                i.TriggeredAt,
+                i.SnoozeCount,
+                Rule = i.AlertExcursion!.AlertRule!.Name,
                 Severity = (AlertRuleSeverity?)i.AlertExcursion.AlertRule.Severity,
             })
             .ToListAsync(cancellationToken);
@@ -482,7 +484,7 @@ internal sealed class GlucoseEpisodesDataset : LaneDataset<GlucoseEpisodesParame
                 (false, true) => ("Very high", ChartColor.GlucoseVeryHigh),
                 (false, false) => ("High", ChartColor.GlucoseHigh),
             };
-            var extreme = $"{(e.BelowRange ? "lowest" : "highest")} {GlucoseSummary.Format(e.Extreme.Mgdl, useMmol)} {ReportFacts.GlucoseUnit(useMmol)}";
+            var extreme = $"{(e.BelowRange ? "lowest" : "highest")} {GlucoseSummary.WithUnit(e.Extreme.Mgdl, e.Extreme.OutsideSensorRange, useMmol)}";
             return new Span(e.BelowRange ? "Lows" : "Highs", $"{kind}, {extreme}", Mills(e.StartAt), Mills(e.EndAt), color);
         });
 }

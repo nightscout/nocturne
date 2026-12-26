@@ -246,33 +246,38 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             .Should().BeEmpty("the refusal comes before either half is written");
     }
 
-    [Fact]
-    public async Task A_resent_profile_switch_stored_before_the_window_stays_as_stored_and_is_answered()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_resent_profile_switch_stored_before_the_window_stays_as_stored_and_is_answered(bool movedIntoTheWindow)
     {
         var at = ThreeDaysAgo();
+        var resentAt = movedIntoTheWindow ? DateTime.UtcNow.AddHours(-1) : at;
         var id = NewLegacyId();
-        object Treatment(double percentage) => new
+        object Treatment(double percentage, DateTime time) => new
         {
             _id = id,
             eventType = "Profile Switch",
             profile = "Day",
             percentage,
             duration = 60,
-            created_at = Iso(at),
+            created_at = Iso(time),
             enteredBy = "loop",
         };
-        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Treatment(110) });
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Treatment(110, at) });
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
 
-        var posted = await PostAsync(clamped, "/api/v1/treatments", new[] { Treatment(120) });
-        var put = await clamped.PutAsJsonAsync("/api/v1/treatments", Treatment(130));
+        var posted = await PostAsync(clamped, "/api/v1/treatments", new[] { Treatment(120, resentAt) });
+        var put = await clamped.PutAsJsonAsync("/api/v1/treatments", Treatment(130, resentAt));
 
-        JsonNode.Parse(posted)!.AsArray().Should().ContainSingle();
+        JsonNode.Parse(posted)!.AsArray().Should().ContainSingle()
+            .Which!.AsObject().ContainsKey(TreatmentEcho.RefusalMember).Should().BeFalse();
         put.StatusCode.Should().Be(HttpStatusCode.OK);
         JsonNode.Parse(await put.Content.ReadAsStringAsync()).Should().BeOfType<JsonObject>(
             "a v1 save answers an empty array only for a treatment the user deleted");
         (await ColumnAsync<int>(LiveActivationPercentage, id)).Should().Equal(
             [110], "a hidden activation's neighbours need a settle a clamped write cannot read");
+        (await ColumnAsync<DateTime?>(LiveActivationEnd, id)).Should().Equal([at.AddHours(1)]);
     }
 
     [Fact]
@@ -580,26 +585,32 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Hidden_meal_carbs_stay_when_another_bolus_of_their_group_is_resent(bool keyed)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Hidden_meal_carbs_stay_when_another_bolus_of_their_group_is_resent(bool keyed, bool besideTheirRefusedMeal)
     {
         var at = ThreeDaysAgo();
         var (bolusKey, correction, group) = (NewLegacyId(), NewLegacyId(), Guid.CreateVersion7());
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
         await SeedKeyedApartMealAsync(
             at, bolusKey, carbsKey: keyed ? NewLegacyId() : "", group, carbs: 40, writer: await GrantAsync(clamped: true));
+        // Beside the refused meal its id is the older one, so the order of the ids does not name the bolus of the carbs.
+        var correctionRow = besideTheirRefusedMeal ? Guid.CreateVersion7(DateTimeOffset.UtcNow.AddHours(-1)) : Guid.CreateVersion7();
         await ExecuteAsync(
             """
             INSERT INTO boluses (id, tenant_id, legacy_id, data_source, correlation_id, insulin, automatic, "timestamp")
             VALUES (@id, @tenant, @key, 'loop', @group, 0.5, false, @at)
             """,
-            correction, ("id", Guid.CreateVersion7()), ("group", group), ("at", at));
+            correction, ("id", correctionRow), ("group", group), ("at", at));
+        object Dose(string id, double insulin, DateTime time) =>
+            new { _id = id, eventType = "Correction Bolus", insulin, created_at = Iso(time), enteredBy = "loop" };
+        var resent = Dose(correction, 0.5, at);
 
-        await PostAsync(clamped, "/api/v1/treatments", new[]
-        {
-            new { _id = correction, eventType = "Correction Bolus", insulin = 0.5, created_at = Iso(at), enteredBy = "loop" },
-        });
+        await PostAsync(clamped, "/api/v1/treatments", besideTheirRefusedMeal
+            ? new[] { Dose(bolusKey, 2, DateTime.UtcNow.AddHours(-1)), resent }
+            : [resent]);
 
         (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().Equal([40.0]);
     }
@@ -1193,8 +1204,10 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     /// The new carbs hold the sync key of the hidden carbs the batch re-types. Were those left for the drop, the
     /// new carbs would be written onto them, under their legacy id, and be deleted with them.
     /// </summary>
-    [Fact]
-    public async Task New_carbs_with_the_sync_key_of_carbs_retyped_before_the_window_are_stored_under_their_own_id()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task New_carbs_with_the_sync_key_of_carbs_retyped_before_the_window_are_stored_under_their_own_id(bool inTheWindow)
     {
         var at = ThreeDaysAgo();
         var (retyped, added) = (NewLegacyId(), NewLegacyId());
@@ -1212,7 +1225,13 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         await PostAsync(clamped, "/api/v1/treatments", new[]
         {
             Sourced(new { _id = retyped, eventType = "Note", notes = "re-typed", created_at = Iso(at) }, "loop"),
-            Sourced(new { _id = added, eventType = "Carb Correction", carbs, syncIdentifier, created_at = Iso(at) }, "loop"),
+            Sourced(
+                new
+                {
+                    _id = added, eventType = "Carb Correction", carbs, syncIdentifier,
+                    created_at = Iso(inTheWindow ? DateTime.UtcNow.AddHours(-1) : at),
+                },
+                "loop"),
         });
 
         (await ColumnAsync<string>(LiveCarbKeys, carbs)).Should().Equal([added]);
@@ -1296,6 +1315,18 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         key.Should().Throw<Xunit.Sdk.XunitException>();
         NeitherHolds("""[{"created_at":"2026-12-10T01:02:12.375Z","srvCreated":1760112375,"rate":12.375}]""", broadcasts, Amount("2.375"));
     }
+
+    [Theory]
+    [InlineData("""{"created_at":"2026-12-21T23:50:58.430Z","carbs":null}""", false)]
+    [InlineData("""{"created_at":"2026-12-21T23:50:58.43+01:00","carbs":null}""", false)]
+    [InlineData("""{"carbs":58.43}""", true)]
+    [InlineData("""{"carbs":58.430}""", true)]
+    [InlineData("""{"notes":"58.430"}""", true)]
+    [InlineData("""{"notes":"23:50 58.43 g"}""", true)]
+    [InlineData("""{"notes":"dinner 2:58.43"}""", true)]
+    [InlineData("""{"created_at":"2026-12-21T23:50:58.430Z","carbs":58.43}""", true)]
+    public void A_hidden_amount_that_can_be_the_seconds_of_a_time_is_found_only_outside_one(string body, bool found) =>
+        Amount("58.43").Pattern.IsMatch(body).Should().Be(found);
 
     private async Task BolusResentUnderTheIdOfATempBasalWritesNothingAsync(DateTime at)
     {
@@ -1491,17 +1522,21 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_split_meal_whose_bolus_would_move_into_the_window_stores_neither_half(bool put)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task A_split_meal_whose_bolus_would_move_into_the_window_stores_neither_half(bool put, bool underItsId)
     {
         var id = NewLegacyId();
         var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
         var (source, syncIdentifier) = ($"stored-{NewLegacyId()}", $"sync-{NewLegacyId()}");
         await SeedBolusAsync(ThreeDaysAgo(), id, source, syncIdentifier);
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
-        var meal = Sourced(PreBolusMeal(DateTime.UtcNow.AddHours(-2), insulin, carbs), "loop");
-        meal["_id"] = id;
+        var meal = Sourced(PreBolusMeal(DateTime.UtcNow.AddHours(-2), insulin, carbs), underItsId ? "loop" : source);
+        meal["_id"] = underItsId ? id : NewLegacyId();
+        if (!underItsId)
+            meal["syncIdentifier"] = syncIdentifier;
 
         var response = put
             ? await clamped.PutAsJsonAsync("/api/v1/treatments", meal)
@@ -1839,11 +1874,11 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     private sealed record Hidden(string Text, Regex Pattern);
 
     /// <summary>
-    /// An amount not bounded by other digits: a time's milliseconds always follow a seconds digit, and
-    /// times and ids hold no other dot, so neither can spell it.
+    /// An amount not bounded by other digits and not the seconds of a time, which follow its hour and minute.
+    /// Times and ids hold no other dot, so neither can spell it.
     /// </summary>
     private static Hidden Amount(string value) =>
-        new(value, new Regex($@"(?<![0-9.]){Regex.Escape(value)}0*(?![0-9])", RegexOptions.CultureInvariant));
+        new(value, new Regex($@"(?<![0-9.]|[0-9]{{2}}:[0-9]{{2}}:){Regex.Escape(value)}0*(?![0-9])", RegexOptions.CultureInvariant));
 
     private static Hidden Key(string value) => new(value, new Regex(Regex.Escape(value), RegexOptions.CultureInvariant));
 

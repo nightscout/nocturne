@@ -24,7 +24,7 @@
   } from "#lib/api/index.js";
   import { insulinCategoryLabels, insulinRoleLabels } from "./labels.svelte";
   import { InsulinListState } from "./state.svelte";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { syringeArtwork } from "#lib/watercolour-icons.js";
   import InsulinFormFields from "./InsulinFormFields.svelte";
   import { endsBeforeStart } from "./usage-dates";
@@ -97,6 +97,7 @@
     inlineDia = null;
     inlinePeak = null;
     inlineCurve = "";
+    inlineConcentration = null;
   }
 
   function onInlineFormulationChange() {
@@ -171,6 +172,7 @@
     insulinDia = null;
     insulinPeak = null;
     insulinCurve = "";
+    insulinConcentration = null;
   }
 
   function onDialogFormulationChange() {
@@ -197,8 +199,9 @@
       insulinEndDate = insulin.endDate ? new Date(insulin.endDate).toISOString().split("T")[0] : "";
       insulinIsCurrent = insulin.isCurrent ?? true;
       insulinNotes = insulin.notes ?? "";
-      insulinDia = insulin.dia ?? null;
-      insulinPeak = insulin.peak ?? null;
+      // The API answers 0 for a time that is not set.
+      insulinDia = insulin.dia || null;
+      insulinPeak = insulin.peak || null;
       insulinCurve = insulin.curve ?? "";
       insulinConcentration = insulin.concentration ?? null;
       insulinRole = insulin.role ?? InsulinRole.Bolus;
@@ -257,7 +260,11 @@
 {#if variant === "inline"}
   <!-- ── Inline variant (wizard-style) ─────────────────────────── -->
 
-  {#if insulinList.items.length > 0}
+  {#if insulinList.failed}
+    <ReadFailed compact message="Could not load the insulins. Reload the page to try again." />
+  {:else if insulinList.pending}
+    <ReadPending />
+  {:else if insulinList.items.length > 0}
     <div class="space-y-3">
       {#each insulinList.items as insulin (insulin.id)}
         <Card.Root>
@@ -389,7 +396,11 @@
 {:else}
   <!-- ── Dialog variant (settings-style) ───────────────────────── -->
 
-  {#if insulinList.items.length === 0}
+  {#if insulinList.failed}
+    <ReadFailed compact message="Could not load the insulins. Reload the page to try again." />
+  {:else if insulinList.pending}
+    <ReadPending />
+  {:else if insulinList.items.length === 0}
     <EmptyState
       art={syringeArtwork}
       variant="outline"
@@ -399,8 +410,8 @@
   {:else}
     <div class="space-y-3">
       {#each insulinList.items as insulin (insulin.id)}
-        <div class="flex items-center justify-between rounded-lg border p-3">
-          <div class="space-y-1 min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border p-3">
+          <div class="min-w-0 grow basis-48 space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-medium text-sm">
                 {insulin.name ?? "Unnamed"}
@@ -434,7 +445,7 @@
             </div>
           </div>
           {#if canWrite}
-            <div class="flex items-center gap-1 ml-2">
+            <div class="ml-auto flex items-center gap-1">
               <Button
                 variant="ghost"
                 size="icon"

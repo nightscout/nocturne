@@ -22,6 +22,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -295,7 +296,7 @@ public class AlertRulesController : ControllerBase
     /// </summary>
     [HttpPost]
     [RequireScope(Scope.AlertsReadWrite)]
-    [RemoteCommand(Invalidates = ["GetRules"])]
+    [RemoteCommand(Invalidates = ["GetRules", "SetupHub_GetSetupHub"])]
     [ProducesResponseType(typeof(AlertRuleResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<AlertRuleResponse>> CreateRule(
@@ -381,7 +382,7 @@ public class AlertRulesController : ControllerBase
     /// </summary>
     [HttpPut("{id:guid}")]
     [RequireScope(Scope.AlertsReadWrite)]
-    [RemoteCommand(Invalidates = ["GetRules", "GetRule"])]
+    [RemoteCommand(Invalidates = ["GetRules", "GetRule", "SetupHub_GetSetupHub"])]
     [ProducesResponseType(typeof(AlertRuleResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -505,7 +506,7 @@ public class AlertRulesController : ControllerBase
     /// </summary>
     [HttpDelete("{id:guid}")]
     [RequireScope(Scope.AlertsReadWrite)]
-    [RemoteCommand(Invalidates = ["GetRules"])]
+    [RemoteCommand(Invalidates = ["GetRules", "SetupHub_GetSetupHub"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ReferencingRulesResponse), StatusCodes.Status409Conflict)]
@@ -555,7 +556,7 @@ public class AlertRulesController : ControllerBase
     /// </summary>
     [HttpPut("{id:guid}/enabled")]
     [RequireScope(Scope.AlertsReadWrite)]
-    [RemoteCommand(Invalidates = ["GetRules", "GetRule"])]
+    [RemoteCommand(Invalidates = ["GetRules", "GetRule", "SetupHub_GetSetupHub"])]
     [ProducesResponseType(typeof(AlertRuleResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -584,7 +585,7 @@ public class AlertRulesController : ControllerBase
     /// </summary>
     [HttpPost("{ruleId:guid}/channels/{channelId:guid}/keep")]
     [RequireScope(Scope.AlertsReadWrite)]
-    [RemoteCommand(Invalidates = ["GetRules", "GetRule"])]
+    [RemoteCommand(Invalidates = ["GetRules", "GetRule", "SetupHub_GetSetupHub"])]
     [ErrorEnvelope]
     [ProducesResponseType(typeof(AlertRuleResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1040,7 +1041,22 @@ public class AlertRulesController : ControllerBase
             new(
                 conditionParams is not null ? JsonSerializer.Serialize(conditionParams) : "{}",
                 autoResolveParams is not null ? JsonSerializer.Serialize(autoResolveParams) : null,
-                clientConfiguration is not null ? JsonSerializer.Serialize(clientConfiguration) : null);
+                clientConfiguration is not null ? WithoutAudio(JsonSerializer.SerializeToElement(clientConfiguration)) : null);
+
+        /// <summary>
+        /// An alert sounds as the alarm profile of its urgency says (<see cref="AlarmProfileSelection"/>), so
+        /// a sound setting an older client sends with a rule is dropped rather than stored for nothing to play.
+        /// </summary>
+        private static string WithoutAudio(JsonElement configuration)
+        {
+            if (configuration.ValueKind != JsonValueKind.Object || !configuration.TryGetProperty("audio", out _))
+                return JsonSerializer.Serialize(configuration);
+
+            var kept = new Dictionary<string, JsonElement>();
+            foreach (var property in configuration.EnumerateObject().Where(p => p.Name != "audio"))
+                kept[property.Name] = property.Value;
+            return JsonSerializer.Serialize(kept);
+        }
     }
 
     #endregion

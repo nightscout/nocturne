@@ -56,6 +56,42 @@ describe("GlucoseResponseChart peak and nadir", () => {
   });
 });
 
+describe("GlucoseResponseChart forecast", () => {
+  const forecast = (isEstimate: boolean, values: number[]) =>
+    render(GlucoseResponseChart, {
+      glucoseData: [reading(0), reading(5)],
+      centerTime: new Date(base),
+      thresholds: null,
+      predictionData: {
+        timestamp: new Date(base),
+        isEstimate,
+        curves: {
+          main: values.map((value, i) => ({ timestamp: base + (i + 1) * 300_000, value })),
+          iobOnly: [],
+          uam: [],
+          cob: [],
+          zeroTemp: [],
+        },
+      } as never,
+    });
+  const mark = (container: HTMLElement) =>
+    container.querySelector("[data-testid=forecast-estimate]")?.textContent?.trim();
+
+  it("is named an estimate when it starts from a reading past the sensor's range", async () => {
+    const { container } = await forecast(true, [120, 130]);
+    await expect.poll(() => mark(container)).toBe("Forecast (estimate)");
+  });
+
+  it.each([
+    [false, [120, 130]],
+    [true, []],
+  ])("has no such name when the mark is %s and the curve is %j", async (isEstimate, values) => {
+    const { container } = await forecast(isEstimate, values);
+    await expect.poll(() => container.querySelectorAll("circle, path").length).toBeGreaterThan(0);
+    expect(mark(container)).toBeUndefined();
+  });
+});
+
 describe("GlucoseResponseChart axis", () => {
   const ticks = (container: HTMLElement) =>
     Array.from(container.querySelectorAll(".lc-axis-tick-label"))
