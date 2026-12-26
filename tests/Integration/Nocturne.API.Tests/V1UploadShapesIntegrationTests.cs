@@ -454,8 +454,7 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
             response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
 
-        using var stranger = Fixture.CreateClient();
-        using var refused = await stranger.PostAsJsonAsync("/api/v3/treatments", dose);
+        using var refused = await ApiClient.PostAsJsonAsync("/api/v3/treatments", dose);
         refused.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         (await RejectedAsync()).Should().BeEmpty();
