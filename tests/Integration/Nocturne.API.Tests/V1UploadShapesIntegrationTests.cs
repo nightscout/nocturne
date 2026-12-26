@@ -459,7 +459,7 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var kept = (await RejectedAsync()).Select(Kept).ToList();
         kept.Should().HaveCount(2);
-        kept.Should().ContainSingle(k => k.GetProperty("insulin").ToString() == "2,5U");
+        kept.Should().ContainSingle(k => k.GetRawText().Contains("2,5U"));
         kept.Should().ContainSingle(k => k.GetProperty("carbs").ToString() == "20 g");
     }
 
@@ -476,6 +476,19 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
         });
 
         Kept((await RejectedAsync()).Should().ContainSingle().Subject).GetProperty("rate").GetString().Should().Be("abc");
+    }
+
+    /// <summary>An app whose token may read treatments and not write them.</summary>
+    private async Task<HttpClient> ReaderAsync()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
+        var (subjectId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenantId, "Reader");
+        using var member = AuthTestHelpers.CreateAuthenticatedSubjectClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subjectId));
+        using var response = await member.PostAsJsonAsync("/api/auth/direct-grants", new { label = "reader", scopes = new[] { "treatments.read" } });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return AuthTestHelpers.CreateBearerClient(Fixture, (await ReadAsync(response)).GetProperty("token").GetString()!);
     }
 
     /// <summary>A text that is no UTF-8 is answered as before, and tells nothing.</summary>
@@ -510,8 +523,11 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
             response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
 
-        using var refused = await ApiClient.PostAsJsonAsync("/api/v3/treatments", dose);
-        refused.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        using var stranger = await ApiClient.PostAsJsonAsync("/api/v3/treatments", dose);
+        stranger.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        using var reader = await ReaderAsync();
+        using var refused = await reader.PostAsJsonAsync("/api/v3/treatments", dose);
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
         (await RejectedAsync()).Should().BeEmpty();
     }

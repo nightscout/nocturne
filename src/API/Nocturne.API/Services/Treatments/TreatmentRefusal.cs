@@ -98,6 +98,8 @@ internal static class TreatmentRefusal
             return null;
 
         var shown = stored.ShallowCopy();
+        // As a patch that is stored names it, which is the id its app gave it.
+        shown.Id = stored.LegacyId ?? stored.Id;
         UnreadDoseFields.KeepSent(shown, change, field => Refuses(readWith, field));
         return Refused(logger, 0, shown, "refused the change; the stored treatment is as it was") is { } refused
             ? refused with { Change = string.Join(",", UnreadDoseFields.LostOfSent(shown)) }
