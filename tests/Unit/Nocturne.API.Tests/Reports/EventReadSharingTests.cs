@@ -193,7 +193,7 @@ public class EventReadSharingTests
     }
 
     /// <summary>One panel over three low starts, two of them past the sensor's range at the start and at the lowest.</summary>
-    private static async Task<ReportPanelResult> LowsPanel(string panel)
+    private static async Task<ReportPanelResult> LowsPanel(string panel, int events = 3)
     {
         var harness = new RecordDatasetTests.Harness();
         EventResponseEvent Low(int day, double start, double nadir, bool past) => new()
@@ -228,7 +228,7 @@ public class EventReadSharingTests
                             Slots = [new EventResponseSlot { Glucose = StandInAt(new() { P50 = SensorRangeSide.Below }) }],
                         },
                     ],
-                    Events = [Low(20, 39, 39, true), Low(21, 40, 39, true), Low(22, 69, 60, false)],
+                    Events = [.. new[] { Low(20, 39, 39, true), Low(21, 40, 39, true), Low(22, 69, 60, false) }.Take(events)],
                 },
             });
         var (runner, context, _) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
@@ -238,11 +238,11 @@ public class EventReadSharingTests
 
     private static LoopAnalysisAggregate StandInAt(GlucosePercentileSides sides) => new() { P50 = 39, P90 = 401, N = 3, OutsideSensorRange = sides };
 
-    private static async Task<ReportLayerResult> LowsLayer(string dataset, string mark, string parameters = "", string bindings = "") =>
+    private static async Task<ReportLayerResult> LowsLayer(string dataset, string mark, string parameters = "", string bindings = "", int events = 3) =>
         (await LowsPanel($$"""
             { "kind": "chart", "tracks": [ { "layers": [
               { "dataset": { "name": "{{dataset}}", "cohorts": [ { "anchor": "LowStart" } ] {{parameters}} }, "mark": "{{mark}}" {{bindings}} } ] } ] }
-            """)).Tracks![0].Layers[0];
+            """, events)).Tracks![0].Layers[0];
 
     [Fact]
     public async Task The_event_rows_say_LOW_for_a_start_a_lowest_and_a_median_that_are_stand_ins()
@@ -262,6 +262,10 @@ public class EventReadSharingTests
         fitted.Rows!.Select(r => (r.GetValueOrDefault("startGlucoseSensorRange"), r.GetValueOrDefault("nadirSensorRange")))
             .Should().Equal(("LOW", "LOW"), ("LOW", "LOW"), (null, null));
         fitted.Sentence.Should().EndWith("so some points and the line are estimates.");
+
+        var tooFew = await LowsLayer(
+            "event_outcomes", "points", bindings: """, "bindings": { "x": "startGlucose", "y": ["nadir"], "fit": "nadirFit" }""", events: 2);
+        tooFew.Sentence.Should().Contain("a line needs at least").And.EndWith("so some points are estimates.");
 
         var byTime = await LowsLayer("event_outcomes", "points", bindings: """, "bindings": { "x": "timeOfDay", "y": ["drop"] }""");
         byTime.Sentence.Should().EndWith("so some points are estimates.");
