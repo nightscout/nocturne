@@ -132,20 +132,33 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
                 var meal = i % 9 == 0 ? Guid.CreateVersion7() : (Guid?)null;
                 db.Boluses.Add(new BolusEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, Timestamp = at, Insulin = 1 + i % 4, CorrelationId = meal,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    LegacyId = key,
+                    Timestamp = at,
+                    Insulin = 1 + i % 4,
+                    CorrelationId = meal,
                 });
                 if (meal is not null)
                 {
                     db.CarbIntakes.Add(new CarbIntakeEntity
                     {
-                        Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, CorrelationId = meal, Carbs = 20 + i % 7,
+                        Id = Guid.CreateVersion7(),
+                        TenantId = tenant,
+                        LegacyId = key,
+                        CorrelationId = meal,
+                        Carbs = 20 + i % 7,
                         Timestamp = at.AddHours(i % 72 - 48),
                     });
                     if (i % 27 == 0)
                     {
                         db.Boluses.Add(new BolusEntity
                         {
-                            Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"larger-{i}", CorrelationId = meal, Insulin = 9,
+                            Id = Guid.CreateVersion7(),
+                            TenantId = tenant,
+                            LegacyId = $"larger-{i}",
+                            CorrelationId = meal,
+                            Insulin = 9,
                             Timestamp = at.AddHours(-30),
                         });
                     }
@@ -155,8 +168,13 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             {
                 db.TempBasals.Add(new TempBasalEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, Timestamp = at, EndTimestamp = at.AddMinutes(5),
-                    Rate = i % 5 * 0.1, Origin = "Algorithm",
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    LegacyId = key,
+                    Timestamp = at,
+                    EndTimestamp = at.AddMinutes(5),
+                    Rate = i % 5 * 0.1,
+                    Origin = "Algorithm",
                 });
             }
 
@@ -164,7 +182,11 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             {
                 db.Boluses.Add(new BolusEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"same-time-{i}", Timestamp = at, Insulin = 0.1,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    LegacyId = $"same-time-{i}",
+                    Timestamp = at,
+                    Insulin = 0.1,
                 });
             }
 
@@ -178,7 +200,11 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             db.Notes.Add(Note(tenant, $"note-{i}", at));
             db.CarbIntakes.Add(new CarbIntakeEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"carbs-{i}", Timestamp = at.AddMinutes(1), Carbs = 5,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                LegacyId = $"carbs-{i}",
+                Timestamp = at.AddMinutes(1),
+                Carbs = 5,
             });
         }
 
@@ -196,8 +222,14 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             pair[1].SysCreatedAt = pair[0].SysCreatedAt.AddDays(-1);
             db.LinkedRecords.AddRange(pair.Select((t, i) => new LinkedRecordEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, CanonicalId = group, RecordType = RecordTypeKeys.Key(RecordType.TempBasal),
-                RecordId = t.Id, SourceTimestamp = t.Timestamp.ToMills(), DataSource = $"source-{i}", IsPrimary = i == 0,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                CanonicalId = group,
+                RecordType = RecordTypeKeys.Key(RecordType.TempBasal),
+                RecordId = t.Id,
+                SourceTimestamp = t.Timestamp.ToMills(),
+                DataSource = $"source-{i}",
+                IsPrimary = i == 0,
             }));
         }
 
@@ -217,8 +249,14 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
         var group = Guid.CreateVersion7();
         db.LinkedRecords.AddRange(new[] { first.Row, primary.Row }.Select((row, i) => new LinkedRecordEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, CanonicalId = group, RecordType = RecordTypeKeys.Key(type),
-            RecordId = row.Id, SourceTimestamp = row.Timestamp.ToMills(), DataSource = $"source-{i}", IsPrimary = i == 1,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            CanonicalId = group,
+            RecordType = RecordTypeKeys.Key(type),
+            RecordId = row.Id,
+            SourceTimestamp = row.Timestamp.ToMills(),
+            DataSource = $"source-{i}",
+            IsPrimary = i == 1,
         }));
         await db.SaveChangesAsync();
         foreach (var (row, flagged) in new[] { first, primary })
@@ -287,11 +325,21 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
         {
             db.Boluses.Add(new BolusEntity
             {
-                Id = bolus, TenantId = tenant, Timestamp = Newest.AddMinutes(-10), Insulin = 2, CorrelationId = meal, DeletedAt = Newest,
+                Id = bolus,
+                TenantId = tenant,
+                Timestamp = Newest.AddMinutes(-10),
+                Insulin = 2,
+                CorrelationId = meal,
+                DeletedAt = Newest,
             });
             db.CarbIntakes.Add(new CarbIntakeEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = Newest.AddDays(-10), Carbs = 30, CorrelationId = meal, DeletedAt = Newest,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                Timestamp = Newest.AddDays(-10),
+                Carbs = 30,
+                CorrelationId = meal,
+                DeletedAt = Newest,
             });
             await db.SaveChangesAsync();
         }
@@ -364,8 +412,13 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             case "a temp basal whose other record is before the start":
                 TempBasalEntity Temp(string key, DateTime at) => new()
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, Timestamp = at, EndTimestamp = at.AddMinutes(5),
-                    Rate = 7, Origin = "Algorithm",
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    LegacyId = key,
+                    Timestamp = at,
+                    EndTimestamp = at.AddMinutes(5),
+                    Rate = 7,
+                    Origin = "Algorithm",
                 };
                 await GroupAsync(tenant, RecordType.TempBasal, (Temp("first", before), false), (Temp("primary", inside), true));
                 break;

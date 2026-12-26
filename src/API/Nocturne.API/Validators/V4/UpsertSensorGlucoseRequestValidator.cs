@@ -11,7 +11,7 @@ namespace Nocturne.API.Validators.V4;
 /// <list type="bullet">
 /// <item><description>Timestamp must be a valid non-default <see cref="DateTimeOffset"/>.</description></item>
 /// <item><description>The header rules of <see cref="RecordColumnRules"/>: caps on DataSource, SyncIdentifier, Device and App, and DataSource required when SyncIdentifier is supplied.</description></item>
-/// <item><description>Mgdl must be between 0 and 10,000 (mg/dL range guard).</description></item>
+/// <item><description>Mgdl must be between 0 and 10,000 (mg/dL range guard), and is required unless SmoothedMgdl or UnsmoothedMgdl is sent.</description></item>
 /// <item><description>Direction, when provided, must be a valid <see cref="Core.Models.V4.GlucoseDirection"/> enum value.</description></item>
 /// <item><description>Quality, when provided, must be a valid <see cref="Core.Models.V4.SensorGlucoseQuality"/>; SensorStatus is capped at its column's width.</description></item>
 /// <item><description>OutsideSensorRange, when provided, must be a valid <see cref="Core.Models.V4.SensorRangeSide"/>.</description></item>

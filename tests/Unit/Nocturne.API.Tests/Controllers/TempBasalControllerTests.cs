@@ -498,7 +498,12 @@ public class TempBasalControllerTests
             CorrelationId = correlationId,
             InsulinContext = new TreatmentInsulinContext
             {
-                PatientInsulinId = Guid.NewGuid(), InsulinName = "Rapid", Dia = 5, Peak = 55, Curve = "rapid-acting", Concentration = 100,
+                PatientInsulinId = Guid.NewGuid(),
+                InsulinName = "Rapid",
+                Dia = 5,
+                Peak = 55,
+                Curve = "rapid-acting",
+                Concentration = 100,
             },
             Origin = TempBasalOrigin.Algorithm,
             OriginEvidence = TempBasalOriginEvidence.Reported,
