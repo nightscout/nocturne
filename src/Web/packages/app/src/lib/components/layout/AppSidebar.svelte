@@ -1,6 +1,5 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
 
   import * as Sidebar from "#lib/components/ui/sidebar/index.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
@@ -23,6 +22,7 @@
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
   import {
     buildAppNavigation,
+    navViewer,
     type NavItem,
     type NavLink,
   } from "#lib/navigation/app-navigation.svelte.js";
@@ -126,11 +126,7 @@
 
   const navigation: NavItem[] = $derived(
     buildAppNavigation({
-      user,
-      isGuestSession,
-      isPlatformAdmin,
-      canReadTeams: demoSubjectAccess(page.data).canReadTeams,
-      grantedScopes: page.data.effectivePermissions ?? [],
+      ...navViewer({ user, isGuestSession, isPlatformAdmin }, page.data),
       tenantCount: tenantTargets.length,
       tenantless,
       wrappedAvailable: wrapped.year !== null,
