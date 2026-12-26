@@ -58,6 +58,8 @@ internal abstract class ConnectorPublisherBase
     /// than a bulk create. Same scope <see cref="PublishAsync"/> writes under, so a connector write
     /// is never attributed to whichever user's request happened to trigger the sync.
     /// </summary>
+    protected IDisposable PushSystemAudit() => SystemAuditScope.Push(_auditContext);
+
     /// <summary>
     /// Runs <paramref name="delete"/> over <paramref name="legacyIds"/> in parts that name each row they delete. A delete of
     /// more rows than <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/> names none, so the documents
@@ -70,8 +72,6 @@ internal abstract class ConnectorPublisherBase
             deleted += await delete(part.ToHashSet(StringComparer.Ordinal));
         return deleted;
     }
-
-    protected IDisposable PushSystemAudit() => SystemAuditScope.Push(_auditContext);
 
     /// <summary>
     /// Records what a write this base does not itself perform left out because the user had deleted

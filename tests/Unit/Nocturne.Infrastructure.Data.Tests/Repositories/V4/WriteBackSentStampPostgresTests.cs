@@ -802,10 +802,29 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await DeleteAsync(app, byPerson: false);
         await LeaveAsync(pump);
         await LinkAsync("bolus", other, pump);
+        (await DeletedAsync(pump, other)).Should().BeEmpty("both are live");
 
         await DeleteAsync(pump, byPerson: false);
 
+        (await DeletedAsync(other)).Should().BeEmpty();
         (await DeletedAsync(pump)).Select(d => d.Document).Should().Equal(goes ? [Own("app-1")] : []);
+    }
+
+    /// <summary>A new report of the dose is written in place of a document whose copies the writer's clamp hides.</summary>
+    [Fact]
+    public async Task A_document_stayed_for_a_dose_that_a_clamped_writer_reports_again()
+    {
+        var app = BolusFrom("app", "app-1");
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        var again = BolusFrom("app", "app-2", kept: null);
+        await StoreAsync(app, pump, again);
+        await LinkAsync("bolus", app, pump, again);
+        await DeleteAsync(app, byPerson: false);
+        var clamp = new CategoryReadContext();
+        clamp.ClampMemberHistory();
+        var clamped = new DecomposedTreatmentKeys(new SuppliedContextFactory(() => Context().ReadingFrom(reader: clamp)), _time);
+
+        (await clamped.GetSentRowsAsync([again.Id])).Should().Equal(again.Id);
     }
 
     /// <summary>The app's document stays that of the copy left in the group, and two that leave together are not both written onto it.</summary>

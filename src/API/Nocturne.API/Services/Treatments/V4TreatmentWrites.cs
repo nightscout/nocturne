@@ -198,12 +198,13 @@ internal sealed class V4TreatmentWrites(
             break;
         }
 
-        // Of a record another source still reports, only what it had left behind goes.
+        // Of a record another source still reports, only what it had left behind goes. Its own document stays, also when what
+        // was stored beside it under the same key is reported by none.
         List<(Row Row, SentDocument Document)> absorbedByNone =
         [
             .. await AbsorbDeletedAsync(outgoing, rows, connectors, unsure, changes, ct),
             .. (await sentRecords.GetDeletedDocumentsAsync(stillReported.Keys, ct: ct))
-                .Where(gone => !gone.HeldLive).Select(gone => (stillReported[gone.Row], gone.Document)),
+                .Where(gone => !gone.HeldLive && takenBack.All(r => r.Key != gone.Document.Id)).Select(gone => (stillReported[gone.Row], gone.Document)),
         ];
 
         // A v1 or v3 write can store new rows for a treatment upstream holds as another kind, so it looks for the document.

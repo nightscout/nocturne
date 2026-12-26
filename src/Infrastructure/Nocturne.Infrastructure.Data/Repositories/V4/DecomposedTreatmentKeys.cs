@@ -591,8 +591,8 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     /// <remarks>
-    /// Reads under the caller's history clamp: the rows it is asked about are ones the caller has just
-    /// read.
+    /// Reads past the caller's history clamp, which can hide the copy a document stayed of. The caller names the rows and
+    /// learns no other.
     /// </remarks>
     public async Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
     {
@@ -601,9 +601,11 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
         await using var db = await contexts.CreateAsync(ct);
         Guid[] ids = [.. rowIds];
-        return (await KeptSendsAsync(db, ids, deleted: false, byPerson: null, ct)).Select(send => send.Id)
-            .Concat((await StayedKeysAsync(db, ids, ct)).Keys)
-            .ToHashSet();
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token => (await KeptSendsAsync(db, ids, deleted: false, byPerson: null, token)).Select(send => send.Id)
+                .Concat((await StayedKeysAsync(db, ids, token)).Keys)
+                .ToHashSet(),
+            ct);
     }
 
     /// <inheritdoc />
@@ -836,8 +838,12 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         {
             var ofTheirOwn = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, ct))
                 .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).SelectMany(send => groups[send.Id]).ToHashSet();
-            List<GroupLink> beside = [.. left.Where(l => reported.Contains(l.CanonicalId) && ofTheirOwn.Contains(l.CanonicalId))];
-            documents.AddRange((await StayedBesideAsync(db, ids, beside, ct)).Select(send => (AskedRowOf(send), send.Document)));
+            var askedDeleted = ids.Where(id => !live.Contains(id)).SelectMany(id => groups[id].Select(group => (Group: group, Id: id)))
+                .ToLookup(row => row.Group, row => row.Id);
+            List<GroupLink> beside =
+                [.. left.Where(l => reported.Contains(l.CanonicalId) && ofTheirOwn.Contains(l.CanonicalId) && askedDeleted.Contains(l.CanonicalId))];
+            documents.AddRange((await StayedBesideAsync(db, ids, beside, ct))
+                .Select(send => (askedDeleted[beside.First(l => l.RecordId == send.Id).CanonicalId].First(), send.Document)));
         }
 
         if (documents.Count == 0)
