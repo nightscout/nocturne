@@ -214,6 +214,8 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         var stored = await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion);
         stored.AcknowledgedBy.Should().Be("alex");
         stored.AcknowledgedAt.Should().Be(Now);
+        (await db.AlertExcursionReceipts.Select(r => r.ActorId).ToListAsync())
+            .Should().BeEquivalentTo([alex, sam], "both saw the alert, whoever was first");
     }
 
     [Fact]
