@@ -27,6 +27,12 @@ internal interface IEntryDecomposer
     Task<DecompositionResult> EditAsync(Entry entry, IV4Record stored, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
+    /// Gives each of the uploaded <paramref name="entries"/> whose id is the ObjectId a stored text id is served as
+    /// (<see cref="MongoObjectId.Coerce"/>) that stored id, looking only among the ids stored about its time.
+    /// </summary>
+    Task SettleServedIdsAsync(IEnumerable<Entry> entries, CancellationToken ct = default);
+
+    /// <summary>
     /// Deletes all v4 records that were decomposed from a legacy Entry with the given ID.
     /// </summary>
     /// <param name="legacyId">The legacy Entry ID</param>

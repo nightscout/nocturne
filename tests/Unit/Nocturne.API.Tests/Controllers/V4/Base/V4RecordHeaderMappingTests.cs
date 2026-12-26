@@ -4,8 +4,10 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Devices;
+using Nocturne.API.Controllers.V4.Health;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.ProfileActivations;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -99,6 +101,42 @@ public class V4RecordHeaderMappingTests
             .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IV4RecordHeader).IsAssignableFrom(t));
 
         all.Should().OnlyContain(t => covered.Contains(t), "a request type with a record header ships with a mapping test");
+    }
+
+    [Theory]
+    [InlineData("2026-12-10T20:00:00-08:00", null, -480)]
+    [InlineData("2026-12-10T20:00:00+09:30", null, 570)]
+    [InlineData("2026-12-10T20:00:00Z", null, null)]
+    [InlineData("2026-12-10T20:00:00-08:00", 60, 60)]
+    [InlineData("2026-12-10T20:00:00-08:00", 0, 0)]
+    public void ARecordKeepsTheOffsetWrittenInItsTimestamp_WhenNoneIsSent(string timestamp, int? utcOffset, int? expected)
+    {
+        var at = DateTimeOffset.Parse(timestamp, System.Globalization.CultureInfo.InvariantCulture);
+
+        new BasalInjection()
+            .WithHeaderFrom(new CreateBasalInjectionRequest { Timestamp = at, UtcOffset = utcOffset, Units = 12 })
+            .UtcOffset.Should().Be(expected);
+        ((HeartRate)Invoke(typeof(HeartRateController), "ToModel", new UpsertHeartRateRequest { Timestamp = at, UtcOffset = utcOffset, Bpm = 60 }))
+            .UtcOffset.Should().Be(expected);
+        ((StepCount)Invoke(typeof(StepCountController), "ToModel", new UpsertStepCountRequest { Timestamp = at, UtcOffset = utcOffset, Metric = 100 }))
+            .UtcOffset.Should().Be(expected);
+        ((FluidIntake)Invoke(typeof(FluidIntakeController), "ToModel", new UpsertFluidIntakeRequest { Timestamp = at, UtcOffset = utcOffset, VolumeMl = 250 }))
+            .UtcOffset.Should().Be(expected);
+    }
+
+    [Fact]
+    public void APumpClockWithNoZone_KeepsThePumpsOwnOffset_WhereThePhoneIsInAnotherZone()
+    {
+        var method = typeof(PumpSnapshotController).GetMethod("MapToModel", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        var model = (PumpSnapshot)method.Invoke(null, [new UpsertPumpSnapshotRequest
+        {
+            Timestamp = new DateTimeOffset(2026, 12, 10, 20, 0, 0, TimeSpan.FromHours(-7)),
+            Clock = "2026-12-10T19:00:00",
+        }])!;
+
+        model.Clock.Should().Be("2026-12-10T19:00:00.000-08:00");
+        model.UtcOffset.Should().Be(-420);
     }
 
     [Fact]

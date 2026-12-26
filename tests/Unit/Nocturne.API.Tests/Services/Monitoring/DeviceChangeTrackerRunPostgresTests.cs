@@ -351,7 +351,7 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
     }
 
     private TrackerService Service(bool linked = true) =>
-        new(Trackers(), _broadcast.Object, Mock.Of<ITrackerAlertRuleSyncService>(), Mock.Of<IAlertRepository>(),
+        new(Trackers(), Trackers(), _broadcast.Object, Mock.Of<ITrackerAlertRuleSyncService>(), Mock.Of<IAlertRepository>(),
             new SettableTenantAccessor(), Mock.Of<IAlertAcknowledgementService>(),
             new TrackerDeviceEventWriter(Events(linked), Mock.Of<IPatientDeviceStamper>(), NullLogger<TrackerDeviceEventWriter>.Instance),
             TimeProvider.System, NullLogger<TrackerService>.Instance);
@@ -572,22 +572,284 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
         (await read.DeviceEvents.CountAsync()).Should().Be(1);
     }
 
+    private static DeviceEvent Recorded(DeviceEventType type, DateTime at, string source = DataSources.MyLifeConnector) =>
+        new() { Timestamp = at, EventType = type, DataSource = source };
+
     [Theory]
-    [InlineData(-5)]
-    [InlineData(-300)]
-    public async Task A_manual_start_before_a_recorded_change_of_its_own_rank_is_the_one_run(int secondsAfter)
+    [InlineData(-5, true)]
+    [InlineData(-300, true)]
+    [InlineData(10, true)]
+    [InlineData(300, true)]
+    [InlineData(-5, false)]
+    [InlineData(-300, false)]
+    [InlineData(10, false)]
+    [InlineData(300, false)]
+    public async Task A_manual_start_beside_a_recorded_change_of_its_own_rank_is_the_one_run(int secondsAfter, bool recordedFirst)
     {
         await SetDefinitionAsync(d => (d.TriggerEventTypes, d.StartEventType) = ("""["Site Change"]""", "Site Change"));
-        var recorded = Entry(0, DataSources.MyLifeConnector);
-        recorded.EventType = DeviceEventType.SiteChange;
-        await Events().CreateAsync(recorded, WriteOrigin.Live);
+        var recorded = Recorded(DeviceEventType.SiteChange, ChangedAt);
+        if (recordedFirst)
+            await Events().CreateAsync(recorded, WriteOrigin.Live);
         var at = ChangedAt.AddSeconds(secondsAfter);
 
         (await StartManuallyAsync(at)).Started.Should().NotBeNull();
+        if (!recordedFirst)
+            await Events().CreateAsync(recorded, WriteOrigin.Live);
 
         await OneRunSinceAsync(at, startedBy: null);
         await Trigger().OnReplayedAsync([await StoredAsync(DataSources.MyLifeConnector)]);
         await OneRunSinceAsync(at, startedBy: null);
+    }
+
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(30, true)]
+    [InlineData(10, false)]
+    [InlineData(30, false)]
+    public async Task An_entry_deleted_and_entered_again_at_another_time_is_the_one_run(int minutesAfter, bool inferredFirst)
+    {
+        if (inferredFirst)
+            await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        var mistaken = await Events().CreateAsync(Entry(20), WriteOrigin.Live);
+        await Events().DeleteAsync(mistaken.Id, WriteOrigin.Live);
+
+        var entry = await Events().CreateAsync(Entry(minutesAfter), WriteOrigin.Live);
+        if (!inferredFirst)
+            await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+
+        await OneRunSinceAsync(entry.Timestamp, entry.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_entry_entered_again_further_from_the_deleted_one_than_the_window_is_the_one_run(bool live)
+    {
+        await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        var mistaken = await Events().CreateAsync(Entry(150), WriteOrigin.Live);
+        await OneRunSinceAsync(mistaken.Timestamp, mistaken.Id);
+        await Events().DeleteAsync(mistaken.Id, WriteOrigin.Live);
+
+        var entry = await Events().CreateAsync(Entry(-60), live ? WriteOrigin.Live : WriteOrigin.Backfill);
+
+        await OneRunSinceAsync(entry.Timestamp, entry.Id);
+    }
+
+    [Fact]
+    public async Task An_entry_further_from_another_of_its_source_than_the_window_is_a_change_of_its_own()
+    {
+        await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        var first = await Events().CreateAsync(Entry(150), WriteOrigin.Live);
+
+        var second = await Events().CreateAsync(Entry(-60), WriteOrigin.Live);
+
+        await using var db = await _contexts.CreateAsync();
+        (await db.DeviceEvents.Where(e => !e.IsDuplicate).Select(e => e.Id).ToListAsync())
+            .Should().BeEquivalentTo([first.Id, second.Id]);
+        await OneRunSinceAsync(first.Timestamp, first.Id);
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(480)]
+    public async Task A_merge_joins_no_change_to_a_deleted_one_that_nothing_else_describes(int secondsAfter)
+    {
+        var deleted = await ApartAsync(Recorded(DeviceEventType.SiteChange, ChangedAt));
+        await Events(reacts: false).DeleteAsync(deleted.Id, WriteOrigin.Live);
+        await ApartAsync(Recorded(DeviceEventType.SiteChange, ChangedAt.AddSeconds(secondsAfter)));
+
+        (await DeduplicationModules.Reconciler(_contexts, reactor: Trigger()).MergeAllAsync(RecordType.DeviceEvent, default))
+            .Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_merge_gives_the_run_to_an_entry_that_replaces_a_deleted_one()
+    {
+        await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        var mistaken = await Events().CreateAsync(Entry(20), WriteOrigin.Live);
+        await Events().DeleteAsync(mistaken.Id, WriteOrigin.Live);
+        var entry = await ApartAsync(Entry(10));
+
+        await MergeAsync();
+
+        await OneRunSinceAsync(entry.Timestamp, entry.Id);
+    }
+
+    private Task EndsOnSensorStopAsync() =>
+        SetDefinitionAsync(d => (d.TriggerEventTypes, d.EndEventTypes) = ("""["Sensor Start"]""", """["Sensor Stop"]"""));
+
+    public enum Repick { MergeCopyFirst, MergeSurvivorFirst, Import }
+
+    /// <summary>A stop that a relay sends, and the stop of the device itself, which stands for both.</summary>
+    private static (DeviceEvent Copy, DeviceEvent Own) Stops(int ownMinutesAfter) => (
+        Recorded(DeviceEventType.SensorStop, ChangedAt, DuplicateMatching.RelaysOf(RecordType.DeviceEvent).First()),
+        Recorded(DeviceEventType.SensorStop, ChangedAt.AddMinutes(ownMinutesAfter)));
+
+    [Theory]
+    [InlineData(-5, 120, true)]
+    [InlineData(5, 120, true)]
+    [InlineData(5, 2, false)]
+    public async Task A_live_end_moves_the_end_its_copy_gave_a_run_that_a_later_one_followed(
+        int ownMinutesAfter, int nextMinutesAfter, bool moves)
+    {
+        await EndsOnSensorStopAsync();
+        var (sent, sentLater) = Stops(ownMinutesAfter);
+        var copy = await Events().CreateAsync(sent, WriteOrigin.Live);
+        var next = ChangedAt.AddMinutes(nextMinutesAfter);
+        await Trackers().StartInstanceAsync(_definition, "owner", startedAt: next);
+        _broadcasts.Clear();
+
+        var own = await Events().CreateAsync(sentLater, WriteOrigin.Live);
+
+        (await RunsAsync()).Should().Equal(
+            new Run(PreviousStart, moves ? own.Timestamp : copy.Timestamp, null), new Run(next, null, null));
+        var ended = (await Trackers().GetCompletedInstancesAsync()).Single();
+        ended.CompleteTreatmentId.Should().Be((moves ? own : copy).Id.ToString());
+        _broadcasts.Should().Equal(moves ? [(TrackerRealtimeAction.Complete, ended.Id)] : []);
+        await Trigger().OnCreatedAsync([own]);
+        (await Trackers().GetActiveInstancesForDefinitionAsync(_definition)).Should().ContainSingle("one stop ends one run");
+    }
+
+    [Theory]
+    [InlineData(TransactionFault.BeforeCommit)]
+    [InlineData(TransactionFault.AfterCommit)]
+    public async Task A_live_end_moves_an_end_once_when_its_commit_reports_a_failure(TransactionFault failure)
+    {
+        await EndsOnSensorStopAsync();
+        var (copy, sent) = Stops(-5);
+        await Events().CreateAsync(copy, WriteOrigin.Live);
+        await Trackers().StartInstanceAsync(_definition, "owner", startedAt: ChangedAt.AddHours(2));
+        var own = await Events(reacts: false).CreateAsync(sent, WriteOrigin.Live);
+        _broadcasts.Clear();
+        // The copy's undo commits first, and finds nothing to reopen.
+        var fault = new FirstTransactionFault(failure, passing: 1);
+        var trackers = new TrackerRepository(
+            new SuppliedContextFactory(() => TestContexts.Context(
+                database.AppConnectionString, _tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))),
+            TimeProvider.System);
+
+        await Trigger(trackers).OnCreatedAsync([own]);
+
+        fault.Fired.Should().BeTrue();
+        var ended = (await Trackers().GetCompletedInstancesAsync()).Single();
+        ended.CompletedAt.Should().Be(own.Timestamp);
+        _broadcasts.Should().Equal((TrackerRealtimeAction.Complete, ended.Id));
+    }
+
+    [Fact]
+    public async Task A_live_end_keeps_the_reason_and_the_notes_a_person_gave_a_run_that_a_later_one_followed()
+    {
+        await EndsOnSensorStopAsync();
+        var (copy, own) = Stops(-5);
+        await Events().CreateAsync(copy, WriteOrigin.Live);
+        await using (var db = await _contexts.CreateAsync())
+            await db.TrackerInstances.ExecuteUpdateAsync(s => s
+                .SetProperty(i => i.CompletionReason, CompletionReason.Failed).SetProperty(i => i.CompletionNotes, "fell off"));
+        await Trackers().StartInstanceAsync(_definition, "owner", startedAt: ChangedAt.AddHours(2));
+
+        await Events().CreateAsync(own, WriteOrigin.Live);
+
+        var ended = (await Trackers().GetCompletedInstancesAsync()).Single();
+        (ended.CompletedAt, ended.CompletionReason, ended.CompletionNotes).Should().Be((own.Timestamp, CompletionReason.Failed, "fell off"));
+    }
+
+    [Theory]
+    [InlineData(Repick.MergeCopyFirst, false)]
+    [InlineData(Repick.MergeCopyFirst, true)]
+    [InlineData(Repick.MergeSurvivorFirst, false)]
+    [InlineData(Repick.Import, false)]
+    [InlineData(Repick.Import, true)]
+    public async Task An_end_that_another_record_comes_to_stand_for_moves_to_it(Repick how, bool followed)
+    {
+        await EndsOnSensorStopAsync();
+        DeviceEvent Copy() => Recorded(DeviceEventType.SensorStop, ChangedAt, DataSources.DexcomConnector);
+        DeviceEvent Survivor() => Recorded(DeviceEventType.SensorStop, ChangedAt.AddMinutes(-5));
+        var next = ChangedAt.AddHours(2);
+        DeviceEvent survivor;
+        if (how == Repick.MergeSurvivorFirst)
+        {
+            survivor = await ApartAsync(Survivor(), reacts: true);
+            await ApartAsync(Copy(), reacts: true);
+        }
+        else
+        {
+            var copy = how == Repick.Import
+                ? await Events().CreateAsync(Copy(), WriteOrigin.Live)
+                : await ApartAsync(Copy(), reacts: true);
+            (await RunsAsync()).Should().Equal(new Run(PreviousStart, ChangedAt, null));
+            (await Trigger().GetReactedAsync([copy.Id])).Should().Equal(copy.Id);
+            if (followed)
+                await Trackers().StartInstanceAsync(_definition, "owner", startedAt: next);
+            survivor = how == Repick.Import
+                ? await Events().CreateAsync(Survivor(), WriteOrigin.Backfill)
+                : await ApartAsync(Survivor());
+        }
+        _broadcasts.Clear();
+
+        if (how != Repick.Import)
+            await MergeAsync();
+
+        var expected = new List<Run> { new(PreviousStart, survivor.Timestamp, null) };
+        if (followed)
+            expected.Add(new Run(next, null, null));
+        (await RunsAsync()).Should().Equal(expected);
+        await using var db = await _contexts.CreateAsync();
+        var ended = await db.TrackerInstances.SingleAsync(i => i.CompletedAt != null);
+        ended.CompleteTreatmentId.Should().Be(survivor.Id.ToString());
+        ended.CompletionReason.Should().Be(TrackerSchedule.ReasonForReplacement(72, PreviousStart, survivor.Timestamp));
+        if (how != Repick.Import)
+            _broadcasts.Should().Equal(how == Repick.MergeCopyFirst ? [(TrackerRealtimeAction.Complete, ended.Id)] : []);
+    }
+
+    [Theory]
+    [InlineData("before the run started")]
+    [InlineData("after the next run started")]
+    [InlineData("the tracker no longer ends on it")]
+    [InlineData("the notes are for another tracker")]
+    public async Task A_merged_end_stays_where_the_survivors_time_cannot_be_the_end(string because)
+    {
+        await EndsOnSensorStopAsync();
+        var copy = await ApartAsync(Recorded(DeviceEventType.SensorStop, ChangedAt, DataSources.DexcomConnector), reacts: true);
+        var survivor = await ApartAsync(Recorded(DeviceEventType.SensorStop, ChangedAt.AddMinutes(-5)));
+        switch (because)
+        {
+            case "before the run started":
+                await using (var db = await _contexts.CreateAsync())
+                    await db.TrackerInstances.ExecuteUpdateAsync(s => s.SetProperty(i => i.StartedAt, ChangedAt.AddMinutes(-2)));
+                break;
+            case "after the next run started":
+                await Trackers().StartInstanceAsync(_definition, "owner", startedAt: ChangedAt.AddMinutes(-7));
+                break;
+            case "the tracker no longer ends on it":
+                await SetDefinitionAsync(d => d.EndEventTypes = "[]");
+                break;
+            default:
+                await SetDefinitionAsync(d => d.TriggerNotesContains = "left");
+                break;
+        }
+        var before = await RunsAsync();
+
+        await MergeAsync();
+
+        (await RunsAsync()).Should().Equal(before);
+        (await Trigger().GetReactedAsync([copy.Id, survivor.Id])).Should().Equal(copy.Id);
+    }
+
+    [Fact]
+    public async Task A_merged_end_keeps_the_reason_and_the_notes_a_person_gave_it()
+    {
+        await EndsOnSensorStopAsync();
+        await ApartAsync(Recorded(DeviceEventType.SensorStop, ChangedAt, DataSources.DexcomConnector), reacts: true);
+        await using (var db = await _contexts.CreateAsync())
+            await db.TrackerInstances.ExecuteUpdateAsync(s => s
+                .SetProperty(i => i.CompletionReason, CompletionReason.Failed).SetProperty(i => i.CompletionNotes, "fell off"));
+        await ApartAsync(Recorded(DeviceEventType.SensorStop, ChangedAt.AddMinutes(-5)));
+
+        await MergeAsync();
+
+        var ended = (await Trackers().GetCompletedInstancesAsync()).Single();
+        ended.CompletedAt.Should().Be(ChangedAt.AddMinutes(-5));
+        (ended.CompletionReason, ended.CompletionNotes).Should().Be((CompletionReason.Failed, "fell off"));
     }
 
     [Theory]
@@ -666,6 +928,21 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
 
         var written = await Events(reacts: false).CreateAsync(manual, WriteOrigin.Live);
         foretold.Should().Equal((await Events().WithCopiesAsync([written.Id])).Except([written.Id]));
+    }
+
+    [Theory]
+    [InlineData(150, -60)]
+    [InlineData(20, -10)]
+    public async Task A_manual_start_replaces_one_deleted_beside_the_inferred_copy_of_its_change(int deletedAfter, int startedAfter)
+    {
+        await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        var mistaken = await Events().CreateAsync(Entry(deletedAfter, DataSources.Tracker), WriteOrigin.Live);
+        await Events().DeleteAsync(mistaken.Id, WriteOrigin.Live);
+        var at = ChangedAt.AddMinutes(startedAfter);
+
+        (await StartManuallyAsync(at)).Started.Should().NotBeNull();
+
+        await OneRunSinceAsync(at, startedBy: null);
     }
 
     [Theory]
@@ -935,6 +1212,127 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
         await ReplaceAsync(Keyed(Entry(3000), "new"), WriteOrigin.Backfill);
 
         await OneRunSinceAsync(entry.Timestamp, entry.Id);
+    }
+
+    /// <summary>A change older than the history a limited member may read, and still in the previous run.</summary>
+    private static readonly DateTime BeforeTheLimit = ChangedAt.AddHours(-24);
+
+    /// <summary>Runs <paramref name="work"/> as a member who may read the last 24 hours only.</summary>
+    private async Task LimitedAsync(Func<Task> work)
+    {
+        var full = _context.ReadContext;
+        var limited = new CategoryReadContext();
+        limited.ClampMemberHistory();
+        _context.ReadContext = new TenantReadContext(null, limited, null);
+        try
+        {
+            await using (var db = await _contexts.CreateAsync())
+                (await db.DeviceEvents.AnyAsync(e => e.Timestamp <= BeforeTheLimit.AddHours(1)))
+                    .Should().BeFalse("the member may not read the change");
+            await work();
+        }
+        finally
+        {
+            _context.ReadContext = full;
+        }
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(-20)]
+    public async Task A_member_with_limited_history_who_starts_a_run_for_an_old_change_takes_back_its_copys_run(int minutesAfter)
+    {
+        await Events().CreateAsync(Inferred(BeforeTheLimit), WriteOrigin.Live);
+        var at = BeforeTheLimit.AddMinutes(minutesAfter);
+
+        await LimitedAsync(async () => (await StartManuallyAsync(at)).Started.Should().NotBeNull());
+
+        await OneRunSinceAsync(at, startedBy: null);
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(-20)]
+    public async Task An_old_entry_of_a_member_with_limited_history_takes_the_run_of_its_copy(int minutesAfter)
+    {
+        await Events().CreateAsync(Inferred(BeforeTheLimit), WriteOrigin.Live);
+        var sent = Entry(minutesAfter);
+        sent.Timestamp = BeforeTheLimit.AddMinutes(minutesAfter);
+        DeviceEvent entry = null!;
+
+        await LimitedAsync(async () => entry = await Events().CreateAsync(sent, WriteOrigin.Live));
+
+        await OneRunSinceAsync(sent.Timestamp, entry.Id);
+    }
+
+    [Fact]
+    public async Task A_change_sent_again_by_a_member_with_limited_history_starts_no_run_beside_the_manual_one()
+    {
+        await SetDefinitionAsync(d => (d.TriggerEventTypes, d.StartEventType) = ("""["Site Change"]""", "Site Change"));
+        var recorded = await Events().CreateAsync(Recorded(DeviceEventType.SiteChange, BeforeTheLimit), WriteOrigin.Live);
+        var at = BeforeTheLimit.AddSeconds(-5);
+        await StartManuallyAsync(at);
+
+        await LimitedAsync(() => Trigger().OnCreatedAsync([recorded]));
+
+        await OneRunSinceAsync(at, startedBy: null);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task An_old_end_sent_by_a_member_with_limited_history_moves_the_end_its_copy_gave(WriteOrigin origin)
+    {
+        await EndsOnSensorStopAsync();
+        await Events().CreateAsync(Recorded(DeviceEventType.SensorStop, BeforeTheLimit, DataSources.DexcomConnector), WriteOrigin.Live);
+        var at = BeforeTheLimit.AddMinutes(-5);
+
+        await LimitedAsync(() => Events().CreateAsync(Recorded(DeviceEventType.SensorStop, at), origin));
+
+        (await RunsAsync()).Should().Equal(new Run(PreviousStart, at, null));
+    }
+
+    [Fact]
+    public async Task A_merge_for_a_member_with_limited_history_takes_back_the_copys_run_before_a_manual_one_that_has_ended()
+    {
+        await ApartAsync(Inferred(BeforeTheLimit), reacts: true);
+        var at = BeforeTheLimit.AddMinutes(20);
+        var manual = (await Service(linked: false).StartInstanceAsync(_definition, "owner", null, null, at, null, null, default)).Started!;
+        DeviceEvent recorded;
+        await using (var db = await _contexts.CreateAsync())
+        {
+            recorded = DeviceEventMapper.ToDomainModel(
+                await db.DeviceEvents.SingleAsync(e => e.SyncIdentifier == TrackerDeviceEventWriter.StartKey(manual.Id)));
+            var group = Guid.CreateVersion7();
+            await LinkApartAsync(recorded);
+            await db.LinkedRecords.ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.CanonicalId, group).SetProperty(l => l.IsPrimary, l => l.RecordId == recorded.Id));
+        }
+        var end = BeforeTheLimit.AddHours(2);
+        await Trackers().CompleteInstanceAsync(manual.Id, CompletionReason.Completed, completedAt: end);
+        (await RunsAsync()).Should().HaveCount(3);
+
+        await LimitedAsync(async () =>
+        {
+            (await Trackers().GetInstanceByIdAsync(manual.Id)).Should().BeNull("the member may not read the run");
+            await Trigger().OnRepickedAsync([recorded]);
+        });
+
+        (await RunsAsync()).Should().Equal(new Run(PreviousStart, at, null), new Run(at, end, null));
+    }
+
+    [Fact]
+    public async Task A_replay_by_a_member_with_limited_history_starts_no_run_for_a_change_before_a_run_that_has_ended()
+    {
+        var entry = Entry(0);
+        entry.Timestamp = BeforeTheLimit.AddHours(-5);
+        entry = await Events(reacts: false).CreateAsync(entry, WriteOrigin.Live);
+        var running = (await Trackers().GetActiveInstancesForDefinitionAsync(_definition)).Single();
+        await Trackers().CompleteInstanceAsync(running.Id, CompletionReason.Completed, completedAt: BeforeTheLimit);
+
+        await LimitedAsync(() => Trigger().OnReplayedAsync([entry]));
+
+        (await RunsAsync()).Should().Equal(new Run(PreviousStart, BeforeTheLimit, null));
     }
 
     [Fact]

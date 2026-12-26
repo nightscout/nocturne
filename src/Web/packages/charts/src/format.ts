@@ -104,6 +104,7 @@ export function formatWeekdayDate(date: Date | string | number, format: ChartFor
     weekday: "short",
     month: "short",
     day: "numeric",
+    timeZone: format.timeZone,
   });
 }
 

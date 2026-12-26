@@ -12,7 +12,8 @@ namespace Nocturne.API.Services.Alerts;
 /// orchestrator's per-reading state machine or <see cref="AlertSweepJob"/>'s
 /// periodic run): stamps <c>resolution_reason</c> on instances, expires their
 /// pending deliveries, deletes members' mutes of the excursion, broadcasts
-/// <c>alert_resolved</c>, archives the in-app notifications and clears the alarm, then records that
+/// <c>alert_resolved</c>, tells the webhooks that ask for it (<see cref="IWebhookFollowUps"/>), archives
+/// the in-app notifications and clears the alarm, then records that
 /// the close it was handed owes no more work, while its stamp still holds
 /// (<see cref="IAlertRepository.SettleTransitionAsync"/>).
 /// </summary>
@@ -54,7 +55,8 @@ internal sealed class ExcursionResolutionHandler(
     IInAppNotificationService notificationService,
     IEngineAlarmRelay alarmRelay,
     TimeProvider timeProvider,
-    ILogger<ExcursionResolutionHandler> logger)
+    ILogger<ExcursionResolutionHandler> logger,
+    IWebhookFollowUps? followUps = null)
     : IExcursionResolutionHandler
 {
     public async Task<bool> CloseAgainIfEndedAsync(Guid excursionId, Guid tenantId, CancellationToken ct)
@@ -125,6 +127,9 @@ internal sealed class ExcursionResolutionHandler(
         {
             logger.LogWarning(ex, "Failed to broadcast alert_resolved for excursion {ExcursionId}", excursionId);
         }
+
+        if (followUps is not null)
+            await followUps.ResolvedAsync(excursionId);
 
         // A rule that could not be read leaves the kind of excursion unknown, so both kinds of
         // notification it may have made are archived.

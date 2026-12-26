@@ -33,7 +33,12 @@
     ruleReviewMessage,
     type RulePart,
   } from "#lib/components/alerts/ruleReview.js";
-  import { holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
+  import {
+    heldBackText,
+    holdFactLines,
+    holdSinceText,
+  } from "#lib/components/alerts/holdText.svelte.js";
+  import Hand from "@lucide/svelte/icons/hand";
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
@@ -69,7 +74,7 @@
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
 
   import { EditorActionBar } from "#lib/components/layout/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import ConditionNumberInput from "#lib/components/alerts/ConditionNumberInput.svelte";
   import RuleBuilder from "#lib/components/alerts/RuleBuilder.svelte";
   import AutoResolveSection from "#lib/components/alerts/AutoResolveSection.svelte";
@@ -148,7 +153,6 @@
     otherRules.map((r) => ({ id: r.id ?? "", name: r.name ?? unnamedLabel() }))
   );
   const history = $derived<HistoryExcursionResponse[]>(historyQuery.current?.items ?? []);
-  const historyLoading = $derived(historyQuery.current === undefined);
 
   // Ready once the rule has seeded the editor, not when `ruleQuery.current` is set: the derived
   // can re-run and hand the template a fresh query that never starts, while the seeding effect
@@ -477,6 +481,23 @@
         {#each holdFactLines(hold) as line (line)}
           <p>{line}</p>
         {/each}
+      </div>
+    </div>
+  {/if}
+
+  {#if ruleQuery.current?.heldBackBy?.length}
+    <div
+      class="mb-4 flex items-start gap-2 rounded-md border p-3 text-sm"
+      data-testid="rule-held-back"
+    >
+      <Hand class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <div>
+        {#each ruleQuery.current.heldBackBy as holdBack (holdBack.alertRuleId)}
+          <p>{heldBackText(holdBack)}</p>
+        {/each}
+        <p class="text-muted-foreground">
+          The condition of this rule would be true if it did not wait for another alert.
+        </p>
       </div>
     </div>
   {/if}
@@ -832,10 +853,13 @@
           </CardDescription>
         </CardHeader>
         <CardContent class="space-y-1.5">
-          {#if historyLoading}
-            <div class="flex items-center justify-center py-4 text-muted-foreground">
-              <Loader2 class="h-4 w-4 animate-spin" />
-            </div>
+          {#if historyQuery.current === undefined && historyQuery.error}
+            <ReadFailed
+              compact
+              message="Could not load the past alerts. Reload the page to try again."
+            />
+          {:else if historyQuery.current === undefined}
+            <ReadPending />
           {:else if history.length === 0}
             <EmptyState
               art="clock"

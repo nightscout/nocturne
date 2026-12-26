@@ -9,7 +9,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Clock from "@lucide/svelte/icons/clock";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
   import { list, revoke, revokeAll } from "#lib/api/generated/trustedDevices.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -93,7 +93,11 @@
 
   <MessageBanner message={message.current} />
 
-  {#if devices.length === 0}
+  {#if devicesQuery.current === undefined && devicesQuery.error}
+    <ReadFailed message="Could not load the trusted devices. Reload the page to try again." />
+  {:else if devicesQuery.current === undefined}
+    <ReadPending />
+  {:else if devices.length === 0}
     <EmptyState
       art="phone"
       variant="card"

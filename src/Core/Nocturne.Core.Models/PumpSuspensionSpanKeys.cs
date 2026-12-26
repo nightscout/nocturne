@@ -19,6 +19,10 @@ public static class PumpSuspensionSpanKeys
     /// <summary>The key of the span the pump snapshot <paramref name="snapshotId"/> opens.</summary>
     public static string OfStatus(Guid snapshotId) => StatusPrefix + snapshotId;
 
+    /// <summary>Whether a pump snapshot opened <paramref name="span"/>.</summary>
+    public static bool IsOfStatus(StateSpan span) =>
+        span.OriginalId?.StartsWith(StatusPrefix, StringComparison.Ordinal) == true;
+
     /// <summary>The key of the span the Pump Suspend device event stored under <paramref name="legacyId"/> opens.</summary>
     public static string OfDeviceEvent(string legacyId) => DeviceEventPrefix + LegacyIdCase.Stored(legacyId);
 

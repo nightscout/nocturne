@@ -48,6 +48,7 @@
   import SlotLine from "./SlotLine.svelte";
   import SlotBars, { type SlotBar } from "./SlotBars.svelte";
   import AggregateReadout from "./AggregateReadout.svelte";
+  import { percentileText } from "./aggregate-text.js";
   import SlotDays from "./SlotDays.svelte";
   import { TimeOfDayCursor } from "./time-of-day-cursor.svelte";
   import { loopAnalysisMark } from "./loop-analysis-tour.svelte";
@@ -301,7 +302,8 @@
   ): string {
     if (!value) return "No data at this time";
     const n = counts === "readings" ? readingsText(value.n) : daysText(value.n ?? 0);
-    return `Median ${format(value.p50 ?? 0)} ${unit}, ${n}`;
+    const median = percentileText(value, "p50", (v) => `${format(v)} ${unit}`);
+    return `Median ${median}, ${n}`;
   }
 
   function describeEvents(series: DailyProfileSlot["carbs"], unit: string): string {

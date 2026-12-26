@@ -50,6 +50,10 @@ pub struct Env<'a> {
     /// Whether the node being evaluated is under an odd number of `not`s, so
     /// a margin moves its limit toward the leaf's false side.
     pub(crate) negated: bool,
+    /// The alerts that hold nothing back: an `alert_state` leaf over one,
+    /// under an odd number of `not`s, reads false (see
+    /// [`held_back_by`](crate::engine::Evaluation::held_back_by)).
+    pub(crate) released: &'a [Uuid],
     pub(crate) ctx: &'a SensorContext,
     pub(crate) timers: &'a mut TimerStore,
     clock_anomaly: ClockAnomalies,
@@ -72,6 +76,7 @@ impl<'a> Env<'a> {
             first_evaluation_bound: None,
             excursion_open: false,
             negated: false,
+            released: &[],
             ctx,
             timers,
             clock_anomaly: ClockAnomalies::default(),
@@ -107,6 +112,12 @@ impl<'a> Env<'a> {
             excursion_open,
             ..self
         }
+    }
+
+    /// See [`Env::released`].
+    #[must_use]
+    pub(crate) fn with_released(self, released: &'a [Uuid]) -> Self {
+        Self { released, ..self }
     }
 
     /// The limit `p` compares against in this environment.
@@ -338,6 +349,9 @@ fn eval_payload_held(payload: &Payload, path: &str, env: &mut Env) -> Held {
         Payload::GlucoseExtreme(p) => window::glucose_extreme(p, env),
         Payload::EventualGlucose(_) | Payload::CarbsRequired(_) => {
             determination::determined(payload, env).0
+        }
+        Payload::AlertState(p) if env.negated && env.released.contains(&p.alert_id) => {
+            Truth::False.into()
         }
         Payload::SignalLoss(_)
         | Payload::Staleness(_)
