@@ -1032,7 +1032,7 @@ public class PropertiesServiceTests
         var reader = new Mock<IIobCobReader>();
         reader
             .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [], PumpSuspensions.None) 
+            .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [], PumpSuspensions.None)
             {
                 LacksHiddenCarbs = lacksHiddenCarbs,
                 LacksHiddenInsulin = lacksHiddenInsulin,

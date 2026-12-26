@@ -145,7 +145,9 @@ public class PredictionService : IPredictionService
         var hasCarbRatio = profile.CarbRatio is not null;
 
         var insulin = await _iobCob.ReadInputsAsync(nowMills, cancellationToken);
-        if (insulin.LacksHiddenInsulin)
+        // Carbs on board come from the insulin that acted since each meal. A forecast without them, but with the insulin
+        // given for them, would show a low that is not coming.
+        if (insulin.LacksHiddenInsulin || (hasCarbRatio && insulin.LacksHiddenCarbs))
             throw new NoForecastToGiveException("Insulin older than the history this reader may see can still act");
         var extended = insulin.Boluses
             .Select(b => (b.Id, Delivery: BolusDelivery.Of(b)))
@@ -172,8 +174,7 @@ public class PredictionService : IPredictionService
         var iobData = CalculateIob(profile, orefTreatments, now)
             ?? throw new NoForecastToGiveException("oref could not calculate IOB, so there is no forecast");
 
-        // Carbs on board come from the insulin that acted since each meal, so hidden insulin leaves them unknown.
-        var cob = hasCarbRatio && !insulin.LacksHiddenCarbs ? CobOfEveryMeal(profile, orefGlucose, orefTreatments, now) : null;
+        var cob = hasCarbRatio ? CobOfEveryMeal(profile, orefGlucose, orefTreatments, now) : null;
 
         // Current temp basal (simplified - no active temp)
         var currentTemp = new OrefModels.CurrentTemp { Rate = profile.CurrentBasal, Duration = 0 };

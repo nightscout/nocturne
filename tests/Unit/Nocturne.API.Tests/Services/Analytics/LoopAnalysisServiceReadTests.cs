@@ -355,11 +355,18 @@ public class LoopAnalysisServiceReadTests
     {
         var hidden = new Bolus
         {
-            Timestamp = From.AddMinutes(-1), Insulin = 24, BolusType = Nocturne.Core.Models.V4.BolusType.Square, Duration = 720,
+            Timestamp = From.AddMinutes(-1),
+            Insulin = 24,
+            BolusType = Nocturne.Core.Models.V4.BolusType.Square,
+            Duration = 720,
         };
         var hiddenTemp = new TempBasal
         {
-            StartTimestamp = From.AddMinutes(-1), EndTimestamp = From.AddHours(12), Rate = 5, ScheduledRate = 1, Origin = TempBasalOrigin.Manual,
+            StartTimestamp = From.AddMinutes(-1),
+            EndTimestamp = From.AddHours(12),
+            Rate = 5,
+            ScheduledRate = 1,
+            Origin = TempBasalOrigin.Manual,
         };
         var shown = new Bolus { Timestamp = From.AddHours(16), Insulin = 3 };
 

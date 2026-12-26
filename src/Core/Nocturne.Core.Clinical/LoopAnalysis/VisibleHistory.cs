@@ -44,7 +44,8 @@ public static class VisibleHistory
     /// </summary>
     /// <remarks>
     /// How long a hidden meal takes has no limit, so a value can lack one that is still absorbed at
-    /// <paramref name="insulinReadableFrom"/>, 12 hours and an insulin action time after the edge.
+    /// <paramref name="insulinReadableFrom"/>, 12 hours and an insulin action time after the edge, or the end of a visible
+    /// one that hidden doses or meals delayed.
     /// </remarks>
     /// <param name="mills">The time of the value, in Unix milliseconds.</param>
     /// <param name="insulinReadableFrom"><see cref="InsulinReadableFrom"/>.</param>

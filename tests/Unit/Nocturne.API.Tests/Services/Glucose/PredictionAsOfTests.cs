@@ -80,16 +80,12 @@ public class PredictionAsOfTests
         forecast.CurrentBg.Should().Be(minutesAgo == 0 ? 401 : 150, "the stand-in is still what the forecast starts from");
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CarbsBesideInsulinTheClampHides_AreNotCountedInTheForecast(bool lacksHiddenCarbs)
+    [Fact]
+    public async Task CarbsBesideInsulinTheClampHides_LeaveNoForecast()
     {
-        var enoughForCob = Enumerable.Range(0, 60).Select(i => new Entry { Mgdl = 150, Mills = AsOfMills - i * 5 * Minute }).ToArray();
+        var forecast = () => new Run(lacksHiddenCarbs: true).Service.GetPredictionsAsync(asOf: AsOf);
 
-        var forecast = await new Run(lacksHiddenCarbs, enoughForCob).Service.GetPredictionsAsync(asOf: AsOf);
-
-        (forecast.Cob is null, forecast.CarbsNotCounted).Should().Be((lacksHiddenCarbs, lacksHiddenCarbs));
+        await forecast.Should().ThrowAsync<NoForecastToGiveException>();
     }
 
     private sealed class Run
