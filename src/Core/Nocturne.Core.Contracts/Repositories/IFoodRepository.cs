@@ -58,6 +58,7 @@ public interface IFoodRepository
     /// <summary>
     /// Create multiple food entries. Foods of one batch that share an id are one food, the last posted;
     /// each is answered as that food. An import (<see cref="WriteOrigin.Backfill"/>) is not announced to clients.
+    /// A connector's write leaves a food a person deleted deleted, and answers it with <c>isValid: false</c>.
     /// </summary>
     Task<IEnumerable<Food>> CreateFoodAsync(
         IEnumerable<Food> foods,
@@ -76,7 +77,7 @@ public interface IFoodRepository
 
     /// <summary>
     /// Stores <paramref name="foods"/> as rows already deleted, so only v3 history serves them, with
-    /// <c>isValid: false</c>. <see cref="CreateFoodAsync"/> of the same id restores the row.
+    /// <c>isValid: false</c>. <see cref="CreateFoodAsync"/> of the same id restores the row, unless a person deleted it and a connector writes.
     /// </summary>
     /// <returns>The foods as stored, in order.</returns>
     Task<IReadOnlyList<Food>> StoreDeletedAsync(

@@ -183,8 +183,13 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         var foodList = foods.ToList();
         try
         {
-            var written = await _foodService.CreateFoodAsync(foodList, FoodWriteMode.Native, cancellationToken);
-            RecordRefused(written.Rejected.Count);
+            using (PushSystemAudit())
+            {
+                var written = await _foodService.CreateFoodAsync(foodList, FoodWriteMode.Native, cancellationToken);
+                RecordRefused(written.Rejected.Count);
+                RecordSkippedDeleted(written.SkippedDeleted);
+            }
+
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))

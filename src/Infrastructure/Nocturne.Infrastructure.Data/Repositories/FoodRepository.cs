@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
@@ -269,7 +270,9 @@ public class FoodRepository : IFoodRepository
     /// <remarks>
     /// A food that replaces a live one is published as updated; one that restores a deleted food, as created.
     /// A food an erased food's block holds (<see cref="RecreationBlockStore"/>) is not written and is
-    /// answered as given. Foods of one batch that share an id are one food, the last posted: each is answered
+    /// answered as given. A connector's write (<see cref="AuditContextExtensions.IsSystemWriter"/>) does not
+    /// restore a food a person deleted, and is answered with <c>isValid: false</c> for that food and for a held
+    /// one. An app's create does restore it, as in Nightscout. Foods of one batch that share an id are one food, the last posted: each is answered
     /// as that food, and it is published once.
     /// </remarks>
     public async Task<IEnumerable<Food>> CreateFoodAsync(
@@ -285,6 +288,8 @@ public class FoodRepository : IFoodRepository
         var given = foods.ToList();
         var entities = given.Select(FoodMapper.ToEntity).ToList();
         var held = await HeldAsync(db, entities.Select(e => e.Id), entities.Select(e => e.OriginalId).OfType<string>(), cancellationToken);
+
+        var ofSystem = db.AuditContext.IsSystemWriter();
 
         var chosen = new Dictionary<Guid, FoodEntity>();
 
@@ -304,12 +309,17 @@ public class FoodRepository : IFoodRepository
 
             // A deleted food keeps its row and key, so re-creating it restores that row, as a
             // Nightscout v3 create replaces the deleted document it matches.
-            var existingEntity = await db.Foods.IncludingDeleted().FirstOrDefaultAsync(
-                f => f.Id == entityId || (originalId != null && f.OriginalId == originalId),
-                cancellationToken
-            );
+            var existingEntity = await db.Foods.IncludingDeleted()
+                .Where(f => f.Id == entityId || (originalId != null && f.OriginalId == originalId))
+                .OrderBy(f => f.DeletedAt != null)
+                .FirstOrDefaultAsync(cancellationToken);
 
-            if (existingEntity != null)
+            if (existingEntity is { DeletedAt: not null } && ofSystem && db.BlocksRecreation(existingEntity))
+            {
+                blocked.Add(entity);
+                resultEntities.Add(entity);
+            }
+            else if (existingEntity != null)
             {
                 // Through the mapper rather than CurrentValues.SetValues: a row matched on its
                 // OriginalId has its own primary key, and copying the derived one onto it throws.
@@ -340,6 +350,9 @@ public class FoodRepository : IFoodRepository
         var written = resultEntities.Select(FoodMapper.ToDomainModel).ToList();
         foreach (var (food, row) in given.Zip(written))
             row.DataSource = food.DataSource ?? row.DataSource;
+        if (ofSystem)
+            foreach (var (food, entity) in written.Zip(resultEntities).Where(w => blocked.Contains(w.Second)))
+                food.IsValid = false;
         var lastCopy = new Dictionary<FoodEntity, int>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < resultEntities.Count; i++)
             lastCopy[resultEntities[i]] = i;
