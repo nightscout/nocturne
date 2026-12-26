@@ -404,11 +404,11 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
     }
 
     /// <summary>
-    /// The deleted row keeps the send, so a restore of it reads as a record that was sent: its edit is stored upstream
-    /// once, and its delete removes that copy.
+    /// The removal took the copy, so a restore of the deleted row reads as a record that upstream does not hold: its edit
+    /// is stored upstream once, and its delete removes that copy.
     /// </summary>
     [Fact]
-    public async Task AnUploadDeletedDuringItsSend_ThenRestored_IsEditedAndDeletedUpstreamAsOneThatWasSent()
+    public async Task AnUploadDeletedDuringItsSend_ThenRestored_IsStoredUpstreamByItsEdit_AndDeletedThere()
     {
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
@@ -423,7 +423,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             var id = await db.Boluses.IncludingDeleted().Where(b => b.LegacyId == legacyId).Select(b => b.Id).SingleAsync();
             await scope.ServiceProvider.GetRequiredService<IBolusRepository>().RestoreAsync(id, WriteOrigin.Live);
         }
-        WriteBackFingerprint.SendAccepted(await KeptAsync(legacyId)).Should().BeTrue();
+        WriteBackFingerprint.SendAccepted(await KeptAsync(legacyId)).Should().BeFalse();
 
         await EditAsync(upstream, legacyId, slot, 1.2);
         Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
@@ -722,8 +722,9 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
     }
 
+    /// <summary>The delete takes all that is stored under the id, so the document of the note goes with the note.</summary>
     [Fact]
-    public async Task ATreatmentNeverSent_WhoseIdANoteUpstreamAcceptedHolds_DeletedByItsId_SendsNothingUpstream()
+    public async Task ATreatmentNeverSent_WhoseIdANoteUpstreamAcceptedHolds_DeletedByItsId_LosesTheNotesCopy()
     {
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
@@ -753,8 +754,10 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
 
         (await DeleteAsync(upstream, legacyId)).Should().BeTrue();
 
-        Deletes(upstream).Should().Be(0);
-        Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
+        Deletes(upstream).Should().Be(1);
+        Identifiers(upstream).Should().Equal(AnotherClient);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Notes.AnyAsync(n => n.LegacyId == legacyId)).Should().BeFalse();
     }
 
     /// <summary>An edit upstream accepted made the pulled document one Nocturne wrote.</summary>
@@ -812,7 +815,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
     }
 
     [Fact]
-    public async Task AnUploadBesideAnotherSourcesCopy_TakenBackByItsApp_LosesItsOwnCopyUpstream()
+    public async Task AnUploadBesideAnotherSourcesCopy_TakenBackByItsApp_KeepsItsCopyForThatOne()
     {
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
@@ -830,8 +833,8 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
 
         (await WithWriteBackAsync(upstream, s => s.TakeBackTreatmentAsync(legacyId))).Should().BeTrue();
 
-        Deletes(upstream).Should().Be(1);
-        Identifiers(upstream).Should().Contain(AnotherClient).And.NotContain(legacyId);
+        Deletes(upstream).Should().Be(0);
+        Identifiers(upstream).Should().Contain([AnotherClient, legacyId]);
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Boluses.Where(b => b.LegacyId == pumpId || b.LegacyId == legacyId).Select(b => b.LegacyId).ToListAsync()).Should().Equal(pumpId);
     }
