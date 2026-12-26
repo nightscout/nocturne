@@ -22,6 +22,9 @@ public sealed class TandemBolusResult
     /// </summary>
     public List<FeedRecord> Doses { get; } = [];
 
+    /// <summary>The sequence number of each end of an extended part read without the completion of its bolus, by its key in <see cref="Doses"/>.</summary>
+    public Dictionary<string, string> EndsAlone { get; } = [];
+
     /// <summary>
     /// The boluses of <see cref="Boluses"/> put together from some of their events alone, by legacy id, with what they lack.
     /// </summary>
@@ -40,6 +43,8 @@ public sealed class TandemBolusResult
         since.CarbIntakes.AddRange(CarbIntakes.Where(record => record.Timestamp >= from));
         since.BolusCalculations.AddRange(BolusCalculations.Where(record => record.Timestamp >= from));
         since.Doses.AddRange(Doses.Where(dose => dose.At is null || dose.At >= from));
+        foreach (var (key, sequence) in EndsAlone)
+            since.EndsAlone[key] = sequence;
         foreach (var (id, part) in InPart)
             since.InPart[id] = part;
         since.CalculationsInPart.UnionWith(CalculationsInPart);
@@ -128,7 +133,11 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             if (!group.TryGetValue(Completion, out var completed))
             {
                 if (bolex is not null)
+                {
                     LeaveOut(bolex, Amount(bolex, "InsulinDelivered"));
+                    result.EndsAlone[DoseKeyOf(pump, bolex)] = bolex.SeqNum.ToString();
+                }
+
                 continue;
             }
 

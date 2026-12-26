@@ -103,18 +103,22 @@ public partial class TandemConnectorService
     }
 
     /// <summary>
-    /// <paramref name="doses"/> without each unread one that is in none of <paramref name="read"/> and has a stored row:
-    /// an earlier sync read that bolus, and the end of its extended part came without the day it was requested on.
+    /// <paramref name="doses"/> without the end of each extended part, of <paramref name="endsAlone"/>, whose stored bolus
+    /// has that part: as it was programmed, or with this very end. A row of the immediate part alone lacks it.
     /// </summary>
-    private async Task<List<FeedRecord>> WithoutStoredAsync(
-        List<FeedRecord> doses, IReadOnlyList<Bolus> read, CancellationToken cancellationToken)
+    private async Task<List<FeedRecord>> WithoutStoredEndsAsync(
+        List<FeedRecord> doses, IReadOnlyDictionary<string, string> endsAlone, CancellationToken cancellationToken)
     {
-        var ids = doses.Where(dose => dose.IsUnread).Select(dose => dose.Key).Except(read.Select(bolus => bolus.LegacyId!)).ToList();
+        var ids = doses.Where(dose => dose.IsUnread && endsAlone.ContainsKey(dose.Key)).Select(dose => dose.Key).ToList();
         if (ids.Count == 0 || Publisher is not { IsAvailable: true } publisher)
             return doses;
 
         var stored = await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, ids, cancellationToken);
-        return [.. doses.Where(dose => !dose.IsUnread || !ids.Contains(dose.Key) || !stored.ContainsKey(dose.Key))];
+        return
+        [
+            .. doses.Where(dose => !dose.IsUnread || !endsAlone.TryGetValue(dose.Key, out var end)
+                || !stored.TryGetValue(dose.Key, out var row) || (row.Delivered is not null && !EventsOf(row).Contains(end))),
+        ];
     }
 
     private static HashSet<string> EventsOf(Bolus bolus) =>

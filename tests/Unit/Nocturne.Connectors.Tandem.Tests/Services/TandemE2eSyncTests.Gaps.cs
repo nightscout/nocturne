@@ -467,19 +467,29 @@ public partial class TandemE2eSyncTests
         store.Unread.Standing.Should().BeEmpty();
     }
 
+    /// <summary>The bolus is stored with its extended part as programmed, with its end, with its immediate part alone, or not.</summary>
     [Theory]
-    [InlineData(true, 0)]
-    [InlineData(false, 1)]
-    public async Task The_end_of_an_extended_bolus_read_alone_is_no_missing_dose_when_the_bolus_is_stored(bool stored, int missing)
+    [InlineData("running", 0)]
+    [InlineData("ended", 0)]
+    [InlineData("immediate", 1)]
+    [InlineData("none", 1)]
+    public async Task The_end_of_an_extended_bolus_read_alone_is_a_missing_dose_unless_the_stored_bolus_has_that_part(string stored, int missing)
     {
         var store = new StoringConnectorPublisher();
         async Task<SyncResult> SyncAsync(params string[] log) => (await RunOverAsync(store, log)).Result;
-        if (stored)
-            await SyncAsync(
-                [.. Request(1100, "2026-05-15T22:00:00", 0, 0, options: 1, percentNow: 25, minutes: 180),
-                 Completed(20, 1110, "2026-05-15T22:01:00", 1)]);
+        string[] given =
+            [.. Request(1100, "2026-05-15T22:00:00", 0, 0, options: 1, percentNow: 25, minutes: 180), Completed(20, 1110, "2026-05-15T22:01:00", 1)];
+        string[]? before = stored switch
+        {
+            "running" => [.. given, ExtendedPart],
+            "ended" => [.. given, ExtendedPart, ExtendedEnd],
+            "immediate" => given,
+            _ => null,
+        };
+        if (before is not null)
+            await SyncAsync(before);
 
-        var result = await SyncAsync(Completed(21, 1300, "2026-05-16T01:01:00", 3));
+        var result = await SyncAsync(ExtendedEnd);
 
         result.DosesUnreadable.Should().Be(missing);
         store.Unread.Standing.Should().HaveCount(missing);
