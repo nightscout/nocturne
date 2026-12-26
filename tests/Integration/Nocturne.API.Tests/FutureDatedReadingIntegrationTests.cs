@@ -90,6 +90,52 @@ public class FutureDatedReadingIntegrationTests(ApiIntegrationTestFixture fixtur
     }
 
     [Theory]
+    [InlineData("v1 PUT")]
+    [InlineData("socket dbUpdate")]
+    public async Task An_edit_that_dates_a_reading_too_far_ahead_changes_nothing(string path)
+    {
+        var id = MongoObjectId.NewObjectId();
+        var stored = _now.AddMinutes(-5).ToUnixTimeMilliseconds();
+        JsonObject Dated(long date) => new()
+        {
+            ["type"] = "sgv",
+            ["sgv"] = 120,
+            ["date"] = date,
+            ["device"] = "G7",
+        };
+        var posted = Dated(stored);
+        posted["_id"] = id;
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/entries", new JsonArray(posted))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var ahead = _now.AddYears(5).ToUnixTimeMilliseconds();
+        if (path == "v1 PUT")
+        {
+            var response = await AuthenticatedClient.PutAsJsonAsync($"/api/v1/entries/{id}", Dated(ahead));
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await response.Content.ReadAsStringAsync()).Should().Contain(FutureDatedReadings.Message);
+        }
+        else
+        {
+            var response = await AuthenticatedClient.PostAsJsonAsync("/api/v4/legacy-socket", new JsonObject
+            {
+                ["event"] = "dbUpdate",
+                ["message"] = new JsonObject
+                {
+                    ["collection"] = "entries",
+                    ["_id"] = id,
+                    ["data"] = new JsonObject { ["date"] = ahead },
+                },
+                ["authorized"] = true,
+            });
+            (await response.Content.ReadAsStringAsync()).Should().Contain("Unable to process update");
+        }
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.SensorGlucose.SingleAsync()).Timestamp.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(stored).UtcDateTime);
+        await ShouldListAsync("api", 1);
+    }
+
+    [Theory]
     [InlineData("sensor", "mgdl")]
     [InlineData("meter", "mgdl")]
     [InlineData("calibrations", "slope")]

@@ -300,9 +300,9 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     /// (<see cref="FoodLogForms"/>).
     /// </remarks>
     protected override Task<int> SaveWriteAsync(
-        NocturneDbContext ctx, CarbIntakeEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct) =>
+        NocturneDbContext ctx, CarbIntakeEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct) =>
         ctx.Entry(written).State != EntityState.Added || !FoodLogForms.Has(written.SyncIdentifier)
-            ? base.SaveWriteAsync(ctx, written, vacatedAt, promoted, ct)
+            ? base.SaveWriteAsync(ctx, written, vacatedAt, flips, ct)
             : ctx.ExecuteInTransactionJudgedByCommitAsync(
                 async token =>
                 {
@@ -310,7 +310,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
                     var live = await ctx.LiveFoodLogKeysAsync([written.SyncIdentifier!], token);
                     if (live.Any(key => key.DataSource == written.DataSource))
                         throw RecreationBlockedException.ForSyncKey(nameof(CarbIntake), written.DataSource!, written.SyncIdentifier!);
-                    return await base.SaveWriteAsync(ctx, written, vacatedAt, promoted, token);
+                    return await base.SaveWriteAsync(ctx, written, vacatedAt, flips, token);
                 },
                 standsWithoutCheck: _ => false,
                 ct: ct);
