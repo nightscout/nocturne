@@ -155,25 +155,44 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// <remarks>Matches the jsonb boolean, so a string <c>"false"</c> is not taken for it.</remarks>
     public async Task<IReadOnlyList<string>> GetLiveInvalidLegacyIdsAsync(CancellationToken ct = default)
     {
+        const string invalid = """{"isValid": false}""";
+        string[] categories = [.. TreatmentSpanCategories];
         await using var db = await contexts.CreateAsync(ct);
-        return await db.Database.SqlQuery<string>(LiveRows.Apply(db.TenantId, $"""
-            SELECT legacy_id AS "Value" FROM temp_basals t
-            WHERE LIVE_ROWS(t) AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
-            UNION
-            SELECT legacy_id FROM profile_activations p
-            WHERE LIVE_ROWS(p) AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
-            UNION
-            SELECT original_id FROM state_spans s
-            WHERE LIVE_ROWS(s) AND original_id IS NOT NULL
-              AND category = ANY({TreatmentSpanCategories.ToArray()})
-              AND (metadata -> 'isValid') = 'false'::jsonb
-            """,
-            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-            "t",
-            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-            "p",
-            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-            "s")).OrderBy(id => id).ToListAsync(ct);
+        var ids = new SortedSet<string>(StringComparer.Ordinal);
+        await foreach (var row in RowsReadPaging.SearchAsync(
+            KeyedRow.Start, key => db.TempBasals.AsNoTracking().After(key.Position), SearchPage,
+            t => new KeyedRow(t.Timestamp, t.Id, t.LegacyId),
+            t => t.LegacyId != null && EF.Functions.JsonContains(t.AdditionalPropertiesJson!, invalid), ct))
+            ids.Add(row.LegacyId!);
+        await foreach (var row in RowsReadPaging.SearchAsync(
+            KeyedRow.Start, key => db.ProfileActivations.AsNoTracking().After(key.Position), SearchPage,
+            p => new KeyedRow(p.Timestamp, p.Id, p.LegacyId),
+            p => p.LegacyId != null && EF.Functions.JsonContains(p.AdditionalPropertiesJson!, invalid), ct))
+            ids.Add(row.LegacyId!);
+        await foreach (var row in RowsReadPaging.SearchAsync(
+            KeyedRow.Start, SpansAfter, SearchPage,
+            s => new KeyedRow(s.StartTimestamp, s.Id, s.LegacyId),
+            s => s.LegacyId != null && categories.Contains(s.Category) && EF.Functions.JsonContains(s.MetadataJson!, invalid), ct))
+            ids.Add(row.LegacyId!);
+        return [.. ids];
+
+        IOrderedQueryable<StateSpanEntity> SpansAfter(KeyedRow key)
+        {
+            var (at, id, _) = key;
+            return db.StateSpans.AsNoTracking()
+                .Where(s => s.StartTimestamp >= at && (s.StartTimestamp > at || s.Id > id))
+                .OrderBy(s => s.StartTimestamp).ThenBy(s => s.Id);
+        }
+    }
+
+    /// <summary>Rows a statement of <see cref="GetLiveInvalidLegacyIdsAsync"/> reads, each with its JSON.</summary>
+    private const int SearchPage = 5_000;
+
+    private readonly record struct KeyedRow(DateTime At, Guid Id, string? LegacyId)
+    {
+        public static readonly KeyedRow Start = new(TimedKey.Start.At, TimedKey.Start.Id, null);
+
+        public TimedKey Position => new(At, Id);
     }
 
     /// <inheritdoc />

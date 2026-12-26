@@ -136,9 +136,20 @@ public static class LegacyWireIdLookups
             .ToList();
         found.AddRange(await HashedHereAsync(
             rows.Where(inWindow).Where(e => EF.Property<string?>(e, nameof(IWireHashedKey.LegacyIdHash)) == null), hashes, found,
-            legacyId => MongoObjectId.HashOf(legacyId) is { } hash ? [hash] : [], ct));
+            HashOf, ct));
         return found;
     }
+
+    /// <summary>
+    /// <see cref="ResolveHashedLegacyIdsAsync{TEntity}"/> over a table that keeps no hash: each legacy id of
+    /// <paramref name="rows"/> is hashed here, so the caller bounds them.
+    /// </summary>
+    public static async Task<IEnumerable<WireLegacyId>> HashLegacyIdsAsync<TEntity>(
+        IQueryable<TEntity> rows, IReadOnlyCollection<string> ids, CancellationToken ct)
+        where TEntity : class, ILegacyIdentified =>
+        await HashedHereAsync(rows, ObjectIdsOf(ids), found: [], HashOf, ct);
+
+    private static IEnumerable<string> HashOf(string legacyId) => MongoObjectId.HashOf(legacyId) is { } hash ? [hash] : [];
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolvePreBolusCarbsLegacyIdsAsync" />
     /// <param name="rows">The carb intakes, live or deleted, untracked.</param>

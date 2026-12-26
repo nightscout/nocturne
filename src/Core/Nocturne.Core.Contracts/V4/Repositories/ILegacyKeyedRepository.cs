@@ -350,9 +350,8 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <c>identifier</c> alike, so the copy a pull brings back names the record by the hash alone. The hash is stored
     /// beside the key, so the record is found whatever time its copy was moved to. A record stored before the hash was
     /// kept is found only when it is timed within <paramref name="from"/> and <paramref name="to"/>, until its hash is
-    /// filled in. Only the tables a treatment is stored in keep one.
+    /// filled in. Only the tables a treatment is stored in keep one; a record of any other table is always found by its time.
     /// </remarks>
-    /// <exception cref="NotSupportedException">The table keeps no hash.</exception>
     Task<IEnumerable<WireLegacyId>> ResolveHashedLegacyIdsAsync(
         IReadOnlyCollection<string> ids, DateTime from, DateTime to, CancellationToken ct = default);
 

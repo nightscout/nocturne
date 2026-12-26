@@ -953,7 +953,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
     /// <summary>
     ///     Publishes a batch of glucose readings that can reach far back. The ones older than
-    ///     <see cref="LiveGlucoseSpan"/> are written as a backfill, so months of them are neither broadcast nor
+    ///     <see cref="LiveSpan"/> are written as a backfill, so months of them are neither broadcast nor
     ///     written back to Nightscout one by one.
     /// </summary>
     /// <remarks>
@@ -969,7 +969,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         CancellationToken cancellationToken)
     {
         var origin = await GlucosePublishOriginAsync();
-        var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveGlucoseSpan;
+        var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveSpan;
         var recent = readings.Where(r => r.Timestamp >= liveFrom).ToList();
         var older = readings.Where(r => r.Timestamp < liveFrom).ToList();
 
@@ -980,8 +980,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         return (recentLanded || recent.Count == 0) && (olderLanded || older.Count == 0);
     }
 
-    /// <summary>How far back a reading or a dose is still published live, so alerts and followers see it.</summary>
-    protected static readonly TimeSpan LiveGlucoseSpan = TimeSpan.FromHours(24);
+    /// <summary>How far back a record that a run reads again or late is still published live, so alerts and followers see it.</summary>
+    protected static readonly TimeSpan LiveSpan = TimeSpan.FromHours(24);
 
     /// <summary>
     ///     Publishes through a route that hands back its publisher's result, for a caller that needs

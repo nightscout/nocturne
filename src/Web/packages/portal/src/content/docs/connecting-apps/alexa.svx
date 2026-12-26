@@ -35,7 +35,6 @@ The pump and loop answers need an app that uploads that data.
 
 - Alexa only answers questions. Nocturne does not make an Echo speak an alert.
 - With Nightscout's skill template, "loop forecast" gets the same answer as "forecast".
-- The forecast is always in mg/dL, also when your site uses mmol/L.
 - "Raw bg" and the metrics of Nightscout's `xdripjs` plugin, such as "cgm mode", have no answer.
   [Issue 7203](https://github.com/nightscout/nocturne/issues/7203) tracks them.
 - Google Home does not work.

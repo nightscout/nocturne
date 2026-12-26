@@ -383,6 +383,21 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     }
 
     [Fact]
+    public async Task ADoseItsSourceWithdraws_LeavesNightscout()
+    {
+        await WithTenantScopeAsync(services => services.GetRequiredService<IBolusRepository>().CreateAsync(
+            new Bolus { Timestamp = _at.UtcDateTime, Insulin = 2, LegacyId = "dose", SyncIdentifier = "dose", DataSource = Pump, Device = Pump }, WriteOrigin.Live));
+        await V4Async(HttpMethod.Put, $"{Boluses}/{(string)(await OneV4Async(Boluses))["id"]!}", BolusOf(3));
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await db.Boluses.ExecuteUpdateAsync(u => u.SetProperty(b => b.EditedFields, (string[]?)null));
+        (await HeldAsync()).Should().Equal((3, 0));
+
+        (await PublishingAsync(p => p.Treatments.WithdrawDosesAsync(SyncDataType.Boluses, Pump, new HashSet<string> { "dose" }))).Should().Be(1);
+
+        (await HeldAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task TheSurplusCarbsOfAMealAConnectorReports_LeaveNightscout()
     {
         CarbIntake Carbs(string id, double grams) => new()
