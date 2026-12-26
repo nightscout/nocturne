@@ -226,6 +226,7 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
 
     /// <summary>The source repositories over <paramref name="factory"/>, as the API registers them.</summary>
     internal static ReportSourceRepositories Repositories(INocturneDbContextFactory factory) => new(
+        new NoHiddenSources(),
         new HeartRateRepository(factory, TimeProvider.System),
         new StepCountRepository(factory, TimeProvider.System),
         new FluidIntakeRepository(factory, TimeProvider.System),

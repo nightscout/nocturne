@@ -110,25 +110,28 @@ public class GlookoConnectorServiceFoodAttributionTests
     }
 
     [Theory]
-    [InlineData(false, "null", null)]
-    [InlineData(false, "0", 0)]
-    [InlineData(true, "null", null)]
-    [InlineData(true, "0", 0)]
-    public async Task SyncDataAsync_SendsAFoodWithTheCarbsGlookoGives(bool useV3Api, string foodCarbs, int? carbs)
+    [InlineData(false, "null", SyncDataType.Food, null, 1)]
+    [InlineData(false, "null", SyncDataType.CarbIntake, null, 0)]
+    [InlineData(false, "null", SyncDataType.TempBasals, null, 0)]
+    [InlineData(false, "0", SyncDataType.Food, 0, 1)]
+    [InlineData(true, "null", SyncDataType.Food, null, 1)]
+    [InlineData(true, "0", SyncDataType.Food, 0, 1)]
+    public async Task SyncDataAsync_SendsAFoodWithTheCarbsGlookoGives(
+        bool useV3Api, string foodCarbs, SyncDataType type, int? carbs, int sent)
     {
         var harness = new Harness();
         var service = GlookoSyncHarness.Service(
             new GlookoEndpointHandler(withHistoryMeals: useV3Api, foodCarbs: foodCarbs), publisher: harness.Publisher);
 
         var result = await service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Food], From = DateTime.UtcNow.AddDays(-3) },
+            new SyncRequest { DataTypes = [type], From = DateTime.UtcNow.AddDays(-3) },
             GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
 
         result.Success.Should().BeTrue();
         result.ItemsUnreadable.Should().Be(0);
         harness.Metadata.Verify(m => m.PublishConnectorFoodEntriesAsync(
             It.Is<IEnumerable<ConnectorFoodEntryImport>>(e => e.Single().Carbs == carbs), It.IsAny<string>(),
-            It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Exactly(sent));
     }
 
     [Theory]

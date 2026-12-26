@@ -434,6 +434,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<SitePlacementEntity> SitePlacements { get; set; }
 
+    public DbSet<AidConfigurationEntity> AidConfigurations { get; set; }
+
     public DbSet<CarbIntakeEntity> CarbIntakes { get; set; }
 
     public DbSet<BGCheckEntity> BGChecks { get; set; }
@@ -1189,6 +1191,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             ApplyLegacyIdCase(entry);
             if (isAdded && entry.Entity is IWriterStamped { WriterGrantId: null } written)
                 written.WriterGrantId = AuditContext?.WriterGrantId;
+            if (isAdded && entry.Entity is IMemberStamped { CreatedBySubjectId: null } authored && AuditContext.IsPerson())
+                authored.CreatedBySubjectId = AuditContext!.SubjectId;
 
             // Update timestamps are stamped on insert and on real modifications only. An
             // unchanged tracked row is left alone rather than rewritten on every save, and a row

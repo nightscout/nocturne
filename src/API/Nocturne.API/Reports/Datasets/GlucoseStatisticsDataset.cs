@@ -136,6 +136,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         .. ComparisonFigures.Select(ComparisonField),
         BasalEstimatedField,
         BasalScheduleMissingField,
+        .. SensorRangeShareFields.Of("covered time"),
     ];
 
     /// <summary>
@@ -178,6 +179,9 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     internal static readonly IReadOnlyList<PeriodComparisonDataset.Figure> ComparisonFigures =
         [.. PeriodComparisonDataset.Figures.Where(f => f.Description is not null)];
 
+    /// <summary>The word a median that is a stand-in shows in place of its number.</summary>
+    private const string MedianWord = "medianSensorRange";
+
     /// <summary>
     /// A figure of how much data there is, like <see cref="CoverageField"/>, and an insulin figure, like <c>tdd</c>,
     /// are judged without a coverage.
@@ -194,7 +198,8 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         },
         figure.Description!,
         figure.Insulin ? Scope.TreatmentsRead : null,
-        figure.Color)
+        figure.Color,
+        WordField: figure.Metric == PeriodComparisonMetric.Median ? MedianWord : null)
     {
         OnRequest = true,
         FlagFact = figure.Insulin || figure.Group == PeriodComparisonDataset.DataQualityGroup ? ReportFlagFact.Period : GlucoseFact,
@@ -309,6 +314,8 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
             ["targetHigh"] = ReportGlucose.Scale(thresholds.TargetTop, useMmol),
         };
 
+        SensorRangeShareFields.Put(row, analysis.TimeInRange.OutsideSensorRange, count > 0);
+        var estimate = SensorRangeShareFields.Note(analysis.TimeInRange.OutsideSensorRange);
         row[CoverageField] = IfAny(ScaledRounding.Round(analysis.DataQuality.CgmActivePercent, 1));
 
         if (therapy && ownRange)
@@ -341,6 +348,8 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         foreach (var figure in ComparisonFigures.Where(f => insulinRead || !f.Insulin))
             row[figure.Key] = PeriodComparisonDataset.Finite(PeriodComparisonCalculator.Value(period, figure.Metric, units));
 
+        row[MedianWord] = analysis.BasicStats.Percentiles.OutsideSensorRange?.P50?.ToShownText();
+
         IReadOnlyList<ReportOmittedField> omitted =
         [
             .. treatments ? [] : InsulinFields.Concat(AskedInsulin(request.Fields)).Select(f => new ReportOmittedField(f, Scope.TreatmentsRead)),
@@ -350,9 +359,10 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         return new ReportDatasetOutput
         {
             Rows = [row],
-            Summary = Summarise(row, request.From, request.To, useMmol, [.. omitted.Select(o => o.Field)], request.Clock),
+            Summary = Summarise(row, request.From, request.To, useMmol, [.. omitted.Select(o => o.Field)], request.Clock)
+                + (estimate is null ? "" : "\n" + estimate),
             Facts = FactsOf(row, useMmol),
-            Sentence = SentenceOf(row, useMmol, insulinRead),
+            Sentence = SentenceOf(row, useMmol, insulinRead) + (estimate is null ? "" : " " + estimate),
             Context = $"{ReportFacts.Window(request.From, request.To, request.Clock)}. {ReportFacts.Plural(count, "reading")}.",
             Omitted = omitted,
         };

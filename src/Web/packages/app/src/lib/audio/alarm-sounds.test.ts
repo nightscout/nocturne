@@ -382,7 +382,13 @@ describe("a sound that plays until it is stopped", () => {
   /** Plays the custom sound as one of 2 s, each play answered by `answer`. */
   async function customEndless(answer: (play: number) => Promise<void>, options: object = {}) {
     const p = await loadPlayer();
-    const state = { plays: 0, done: false, error: undefined as unknown, pause: () => {} };
+    const state = {
+      plays: 0,
+      done: false,
+      error: undefined as unknown,
+      pause: () => {},
+      fail: () => {},
+    };
     vi.stubGlobal(
       "Audio",
       class extends FakeAudio {
@@ -390,6 +396,7 @@ describe("a sound that plays until it is stopped", () => {
         play = async () => {
           this.paused = false;
           state.pause = () => (this.paused = true);
+          state.fail = () => this.onerror?.();
           try {
             await answer(++state.plays);
           } catch (err) {
@@ -406,7 +413,7 @@ describe("a sound that plays until it is stopped", () => {
       (err: unknown) => (state.error = err)
     );
     await p.flush();
-    return { state, playback };
+    return { p, state, playback };
   }
 
   it("plays a custom sound again and again until it is stopped", async () => {
@@ -449,9 +456,51 @@ describe("a sound that plays until it is stopped", () => {
     playback.stop();
   });
 
-  it("reports a custom sound that cannot play at all, and one held back that is not endless", async () => {
-    const broken = await customEndless(() => refusal("NotSupportedError"));
-    expect(broken.state.error).toMatchObject({ name: "NotSupportedError" });
+  it.each([
+    ["cannot be decoded", () => refusal("NotSupportedError"), () => {}],
+    ["breaks off", () => Promise.resolve(), (fail: () => void) => fail()],
+  ])(
+    "plays the default sound until it is stopped in place of a custom sound that %s, and vibrates once",
+    async (_name, answer, then) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { p, state, playback } = await customEndless(answer, { vibrate: true });
+      then(state.fail);
+      await p.flush();
+      expect(p.vibrate.mock.calls.filter(([pattern]) => Array.isArray(pattern))).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      const { oscillators } = FakeAudioContext;
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(FakeAudioContext.oscillators).toBeGreaterThan(oscillators);
+      expect(state).toMatchObject({ plays: 1, done: false, error: undefined });
+      expect(p.locks).toHaveLength(1);
+      expect(p.locks[0].release).not.toHaveBeenCalled();
+
+      playback.stop();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(state.done).toBe(true);
+      expect(p.locks[0].release).toHaveBeenCalled();
+    }
+  );
+
+  it("plays nothing in place of a broken custom sound that was stopped", async () => {
+    const { state, playback } = await customEndless(async () => {});
+    const { oscillators } = FakeAudioContext;
+    state.fail();
+    playback.stop();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(FakeAudioContext.oscillators).toBe(oscillators);
+    expect(state.done).toBe(true);
+  });
+
+  it("reports a custom sound that a preview cannot play, and one held back that is not endless", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { p } = await customEndless(() => refusal("NotSupportedError"));
+    p.stopAlarmSound();
+    await expect(p.previewAlarmSound(CUSTOM_ID)).rejects.toMatchObject({
+      name: "NotSupportedError",
+    });
 
     const once = await customEndless(() => refusal("NotAllowedError"), { untilStopped: false });
     expect(once.state.error).toMatchObject({ name: "NotAllowedError" });

@@ -63,6 +63,9 @@ public class HistoryClampLiftAllowlistTests
         // A run completed at a time before the clamp's window: it targets only running instances, which the clamp
         // shows, and reads back only the one it completed.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.CompleteInstanceAsync",
+        // A report is compared with the period of the configuration history it falls in, hidden or not, and changes it.
+        // No row is answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/AidConfigurationRepository.cs: AidConfigurationRepository.RecordAsync",
         // The run a taken-back run had replaced can have ended before the clamp's window. The read only decides whether
         // a start is refused and what it completes; the revert gives back only runs that are running again.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.GetCompletedByAsync",
@@ -96,7 +99,7 @@ public class HistoryClampLiftAllowlistTests
         // the tenant, and overwrites it with the writer's record. The answer carries only what the writer sent, and
         // a V4 row the clamp hides keeps its correlation id (KeptCorrelationIds).
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/ActivityRecordRepository.cs: ActivityRecordRepository.WriteHealthSeriesAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/ActivityRecordRepository.cs: ActivityRecordRepository.ResolveAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesUpsertPlan.cs: HealthSeriesUpsertPlan.StoredKeys.ReadAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpsertAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SleepSessionRepository.cs: SleepSessionRepository.SaveAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SleepSessionRepository.cs: SleepSessionRepository.UpsertSessionAsync",
@@ -137,9 +140,11 @@ public class HistoryClampLiftAllowlistTests
         // The meal endpoint's recreation check agrees with the lifted sync-key match it guards; it returns a
         // bool the write's own refusal already gives.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.IsRecreationBlockedAsync",
+        // A save of sleep asks which deleted night its id names, as the upsert after it matches; it returns only a bool.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/ActivityRecordRepository.cs: ActivityRecordRepository.IsSleepDeletedByUserAsync",
         // The stored times a sync-key upsert moves only key cache clears and never reach the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.GetUpsertTargetTimestampsAsync",
-        // Each glucose stream's first arrival feeds only replay's internal classification of readings as
+        // Each glucose stream's first arrival feeds only the internal classification of readings as
         // live arrivals or imported history; no row of it reaches the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SensorGlucoseRepository.cs: SensorGlucoseRepository.GetStreamFirstArrivalsAsync",
         // A decomposer writes a re-sent record into its stored group whether or not the clamp hides it: the

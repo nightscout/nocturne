@@ -176,13 +176,18 @@ public class GlookoConnectorServiceFetchFailureTests
     /// The V2 foods endpoint only enriches V3 food entries with externalId and brand, so its failure
     /// is sticky rather than fatal: the entries still publish, and still count.
     /// </summary>
-    [Fact]
-    public async Task SyncDataAsync_WhenTheFoodMetadataFetchFails_ReportsFailureAndStillPublishesFood()
+    [Theory]
+    [InlineData(false, ConnectorSyncReason.SourceUnavailable)]
+    [InlineData(true, ConnectorSyncReason.AccessRefused)]
+    public async Task SyncDataAsync_WhenTheFoodMetadataFetchFails_ReportsFailureAndStillPublishesFood(
+        bool forbidden, ConnectorSyncReason reason)
     {
         var (publisher, metadata) = BuildFoodPublisher();
         var service = GlookoSyncHarness.Service(
             new GlookoEndpointHandler(
-                failingPaths: [GlookoConstants.FoodsPath], withHistoryMeals: true),
+                failingPaths: forbidden ? [] : [GlookoConstants.FoodsPath],
+                forbiddenPaths: forbidden ? [GlookoConstants.FoodsPath] : [],
+                withHistoryMeals: true),
             rejected: null, publisher);
 
         var result = await service.SyncDataAsync(
@@ -197,7 +202,23 @@ public class GlookoConnectorServiceFetchFailureTests
             "the entries must still reach the catalog, or the assertions below prove nothing");
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().Be("Failed to fetch Food");
+        result.Reason.Should().Be(reason);
         result.ItemsSynced[SyncDataType.Food].Should().Be(1);
+    }
+
+    /// <summary>A sign-in on V2 can succeed without the code that names the patient in every request.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheSessionNamesNoPatient_AsksForNothingAndFails()
+    {
+        var handler = new GlookoEndpointHandler();
+        var service = GlookoSyncHarness.Service(handler, tokenProvider: new StaticGlookoTokenProvider(withoutPatient: true));
+
+        var result = await service.SyncDataAsync(
+            Request(SyncDataType.Boluses), GlookoSyncHarness.Config(useV3Api: false), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+        handler.WindowCount.Should().Be(0);
     }
 
     // ── Test infrastructure ─────────────────────────────────────────────

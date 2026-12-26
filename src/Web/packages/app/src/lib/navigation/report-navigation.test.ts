@@ -131,6 +131,7 @@ describe("visibleReportSubRoutes", () => {
       [
         "compression-lows",
         "erroneous-readings",
+        "gaps",
         "sensor-integrity",
         "cgm-comparison",
         "rejected-uploads",
@@ -139,17 +140,17 @@ describe("visibleReportSubRoutes", () => {
     [
       "an owner limited to 24 hours",
       { grantedScopes: OWNER, anonymous: false, limitTo24Hours: true },
-      ["compression-lows", "erroneous-readings", "sensor-integrity", "cgm-comparison"],
+      ["compression-lows", "erroneous-readings", "gaps", "sensor-integrity", "cgm-comparison"],
     ],
     [
       "a member without treatments.read",
       { grantedScopes: VIEWER, anonymous: false },
-      ["compression-lows", "erroneous-readings", "sensor-integrity", "cgm-comparison"],
+      ["compression-lows", "erroneous-readings", "gaps", "sensor-integrity", "cgm-comparison"],
     ],
     [
       "a member without reports.read",
       { grantedScopes: ["glucose.read", "treatments.read"], anonymous: false },
-      ["compression-lows", "erroneous-readings"],
+      ["compression-lows", "erroneous-readings", "gaps"],
     ],
     [
       "a member without glucose.read",
@@ -365,6 +366,7 @@ describe("reportSubRouteTitle", () => {
   it.each([
     ["/reports/data-quality/compression-lows", "Compression lows"],
     ["/reports/data-quality/erroneous-readings", "Erroneous readings"],
+    ["/reports/data-quality/gaps", "Gaps and late data"],
     ["/reports/data-quality/sensor-integrity", "Signal integrity"],
     ["/reports/data-quality/cgm-comparison", "CGM comparison"],
     ["/reports/data-quality/rejected-uploads", "Rejected uploads"],
