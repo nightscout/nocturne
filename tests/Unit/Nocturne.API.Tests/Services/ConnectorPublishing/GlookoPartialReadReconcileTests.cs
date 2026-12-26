@@ -22,7 +22,6 @@ using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Tests.Shared.Connectors;
-using GlookoUserData = Nocturne.Connectors.Glooko.Services.GlookoUserData;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -89,7 +88,7 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
             NullLogger<GlookoConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            new SignedInTokenProvider(),
+            new SignedInGlookoTokenProvider(),
             _clock,
             publisher.Object,
             timezoneTimelineService: history.Object,
@@ -125,6 +124,8 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
                     .Append(new("deliveredBolus", _boluses.Select(hour => (object?)new { x = Unix(hour), y = 2.5, data = _bolusData })))
                     .ToDictionary(),
             }));
+        if (path == GlookoConstants.V3HistoriesPath)
+            return FakeHttpHandler.Json("""{"histories":[]}""");
         if (!Feeds.TryGetValue(path, out var property))
             return FakeHttpHandler.Json("{}");
         if (_failing.Contains(path))
@@ -446,21 +447,21 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
         (await BasalsAsync()).Should().Equal((94, 1, 3600), (95, 1, 7200));
     }
 
-    /// <summary>The range ends at hour 72, and Glooko may cut off there what it sends of a basal that runs on.</summary>
+    /// <summary>The V3 read goes to hour 96.5, and Glooko may cut off there what it sends of a basal that runs on.</summary>
     [Theory]
     [InlineData(0)]
     [InlineData(789)]
-    public async Task A_basal_that_reaches_the_end_of_the_range_keeps_its_stored_length(int milliseconds)
+    public async Task A_basal_that_reaches_the_end_of_the_read_keeps_its_stored_length(int milliseconds)
     {
         _end = _end.AddMilliseconds(milliseconds);
         _sent = (1, 7200);
-        _feeds[GlookoConstants.ScheduledBasalsPath] = [94, 95];
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [94.5, 95.5];
         await SyncAsync(Api.V3, ranged: true);
 
         _sent = (1, 3600);
         await SyncAsync(Api.V3, ranged: true);
 
-        (await BasalsAsync()).Should().Equal((94, 1, 3600), (95, 1, 7200));
+        (await BasalsAsync()).Should().Equal((94.5, 1, 3600), (95.5, 1, 7200));
     }
 
     /// <remarks>
@@ -703,20 +704,4 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
 
     private async Task<List<DateTime>> BolusesAsync() =>
         await _store.Context.Boluses.AsNoTracking().Select(b => b.Timestamp).ToListAsync();
-
-    private sealed class SignedInTokenProvider() : GlookoAuthTokenProvider(
-        new HttpClient(), new ConnectorTokenCache(TimeProvider.System),
-        new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null), ResolvedTenant.Accessor(),
-        NullLogger<GlookoAuthTokenProvider>.Instance, Mock.Of<IRetryDelayStrategy>(), TimeProvider.System)
-    {
-        protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
-            GlookoConnectorConfiguration config, CancellationToken cancellationToken) =>
-            Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>((
-                "session", DateTime.UtcNow.AddHours(1),
-                new Dictionary<string, string>
-                {
-                    ["UserData"] = JsonSerializer.Serialize(
-                        new GlookoUserData { User = new GlookoUserLogin { GlookoCode = "eu-test-code" } }),
-                }));
-    }
 }

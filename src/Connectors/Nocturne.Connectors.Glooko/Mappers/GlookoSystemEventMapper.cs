@@ -34,7 +34,8 @@ public class GlookoSystemEventMapper
         var series = graphData.Series;
 
         if (series.PumpAlarm != null)
-            foreach (var alarm in ConnectorFaults.NonNullRecords(series.PumpAlarm, _logger, _connectorSource, "V3 pumpAlarm"))
+            foreach (var (alarm, legacyId) in WithIds(
+                ConnectorFaults.NonNullRecords(series.PumpAlarm, _logger, _connectorSource, "V3 pumpAlarm")))
             {
                 var timestamp = _timeMapper.GetCorrectedGlookoTime(alarm.X);
 
@@ -43,22 +44,20 @@ public class GlookoSystemEventMapper
                 // this payload, so reading only those produced an Info "Unknown alarm" for every alarm
                 // and lost occlusion/battery hazards entirely. Prefer the real fields, keep the legacy
                 // ones as fallbacks, and fall back to the keyword heuristic only when severity is absent.
-                var name = alarm.Name ?? alarm.Label ?? alarm.AlarmType;
+                var name = NameOf(alarm);
+                var description = FirstText(name, alarm.Data?.AlarmDescription);
                 var eventType = !string.IsNullOrWhiteSpace(alarm.AlarmSeverity)
                     ? MapAlarmSeverity(alarm.AlarmSeverity)
-                    : DetermineAlarmEventType(alarm.Name ?? alarm.AlarmType, alarm.Data?.AlarmCode);
+                    : DetermineAlarmEventType(description, alarm.Data?.AlarmCode);
 
                 events.Add(
                     new SystemEvent
                     {
-                        OriginalId = LegacyIds.Of("alarm", alarm.X),
+                        OriginalId = legacyId,
                         EventType = eventType,
                         Category = SystemEventCategory.Pump,
                         Code = name ?? alarm.Data?.AlarmCode,
-                        Description =
-                            name
-                            ?? alarm.Data?.AlarmDescription
-                            ?? "Unknown alarm",
+                        Description = description ?? "Unknown alarm",
                         Mills = timestamp.ToMills(),
                         Metadata = new Dictionary<string, object>
                         {
@@ -78,6 +77,28 @@ public class GlookoSystemEventMapper
 
         return events;
     }
+
+    /// <summary>
+    /// Each alarm with the id it is stored under: its time in seconds, and its rank among the different alarms of that
+    /// second, of which the first has no suffix. The rank follows what the alarms say and not their order, so another
+    /// sync gives the same ids. An alarm sent twice counts once.
+    /// </summary>
+    private static IEnumerable<(GlookoV3AlarmDataPoint Alarm, string LegacyId)> WithIds(
+        IEnumerable<GlookoV3AlarmDataPoint> alarms) =>
+        alarms
+            .GroupBy(alarm => alarm.X)
+            .SelectMany(second => second
+                .DistinctBy(alarm => (NameOf(alarm), alarm.AlarmSeverity, alarm.Data?.AlarmCode, alarm.Data?.AlarmDescription))
+                .OrderBy(NameOf, StringComparer.Ordinal)
+                .ThenBy(alarm => alarm.AlarmSeverity, StringComparer.Ordinal)
+                .ThenBy(alarm => alarm.Data?.AlarmCode, StringComparer.Ordinal)
+                .ThenBy(alarm => alarm.Data?.AlarmDescription, StringComparer.Ordinal)
+                .Select((alarm, rank) => (
+                    alarm, rank == 0 ? LegacyIds.Of("alarm", alarm.X) : LegacyIds.Of("alarm", alarm.X, rank))));
+
+    private static string? NameOf(GlookoV3AlarmDataPoint alarm) => FirstText(alarm.Name, alarm.Label, alarm.AlarmType);
+
+    private static string? FirstText(params string?[] texts) => texts.FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
 
     /// <summary>
     /// Maps the SSV2 <c>pumps/alarms</c> feed to <see cref="SystemEvent"/>s — the SSV2 counterpart to the

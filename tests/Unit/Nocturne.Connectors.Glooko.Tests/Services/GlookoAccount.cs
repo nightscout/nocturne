@@ -115,6 +115,12 @@ internal sealed class GlookoAccount
     /// <summary>The paths that answer with an error.</summary>
     public Dictionary<string, HttpStatusCode> Fails { get; } = [];
 
+    /// <summary>The histories answer as it is, with no window applied, or null.</summary>
+    public string? RawHistories { get; set; }
+
+    /// <summary>The graph answer as it is, with no series left out and no window applied, or null.</summary>
+    public string? RawGraph { get; set; }
+
     /// <summary>What happens at Glooko after it answered a request with 403, as a new sign-in finds it.</summary>
     public Action? AfterForbidden { get; set; }
 
@@ -148,6 +154,9 @@ internal sealed class GlookoAccount
 
     /// <summary>Whether the store cannot say which carb intakes it holds.</summary>
     public bool CarbLookupFails { get; set; }
+
+    /// <summary>Whether the store cannot list the carbs it holds between two times.</summary>
+    public bool CarbRangeFails { get; set; }
 
     public Mock<IMealMatchLinker> Linker { get; } = new();
 
@@ -220,6 +229,12 @@ internal sealed class GlookoAccount
                 AfterForbidden?.Invoke();
             return FakeHttpHandler.Status(status);
         }
+
+        if (uri.AbsolutePath == Histories && (RawHistories ?? (Answers.ContainsKey(Histories) ? null : """{"histories":[]}""")) is { } raw)
+            return FakeHttpHandler.Json(raw);
+
+        if (uri.AbsolutePath == Graph && RawGraph is not null)
+            return FakeHttpHandler.Json(RawGraph);
 
         var query = Query(uri);
         if (!Answers.TryGetValue(uri.AbsolutePath, out var json)
@@ -298,6 +313,9 @@ internal sealed class GlookoAccount
                         { Id = Guid.CreateVersion7(), ExternalEntryId = food.ExternalEntryId, Carbs = food.Carbs, Status = status })]
                     : []);
             }
+
+            if (_account.CarbRangeFails && returned == typeof(Task<IReadOnlyList<CarbIntake>>))
+                return Task.FromException<IReadOnlyList<CarbIntake>>(new ConnectorStoreUnavailableException("down", new TimeoutException()));
 
             if (method.Name == nameof(ITreatmentPublisher.CorrectTempBasalsAsync))
             {

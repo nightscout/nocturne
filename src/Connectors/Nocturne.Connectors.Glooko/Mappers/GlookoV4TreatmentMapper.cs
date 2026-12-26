@@ -822,6 +822,35 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             ? LegacyIds.Of("v3meal", mealGuid)
             : LegacyIds.Hashed("v3meal_raw", rawTimestamp.Ticks, $"carbs:{totalCarbs}");
 
+    /// <summary>
+    /// The legacy id of the carb intake a point of the graph series carbAll is stored under. For the time and carbs of
+    /// a history meal it is the id that meal has when it was stored from the graph instead. The graph counts whole
+    /// seconds, so a fraction of one is dropped.
+    /// </summary>
+    public static string GraphCarbIntakeLegacyId(DateTime rawTimestamp, double carbs) =>
+        LegacyIds.Hashed("v3_carball", WholeSecond(rawTimestamp).Ticks, $"carbs:{carbs}");
+
+    /// <summary>
+    /// Whether two carb intakes stored at one time with the same carbs are one history meal, stored under
+    /// <paramref name="mealLegacyId"/>, and its point of the graph, stored under <paramref name="graphLegacyId"/>.
+    /// </summary>
+    /// <remarks>
+    /// The ids hold the wall clock Glooko sent and the rows hold the instant, so every offset a time zone can have is
+    /// tried. A bolus or a food of the same time and carbs has an id of another kind, which no offset gives.
+    /// </remarks>
+    public static bool IsMealAndItsGraphPoint(string mealLegacyId, string graphLegacyId, DateTime timestamp, double carbs)
+    {
+        for (var offset = TimeSpan.FromHours(-12); offset <= TimeSpan.FromHours(14); offset += TimeSpan.FromMinutes(15))
+        {
+            var raw = timestamp + offset;
+            if (GraphCarbIntakeLegacyId(raw, carbs) == graphLegacyId)
+                return LegacyIds.KeyAfter("v3meal", mealLegacyId) is not null
+                    || MealCarbIntakeLegacyId(null, raw, carbs) == mealLegacyId;
+        }
+
+        return false;
+    }
+
     private IReadOnlyList<T> Records<T>(IEnumerable<T?>? records, string recordType) where T : class =>
         ConnectorFaults.NonNullRecords(records, _logger, _connectorSource, recordType);
 
@@ -1134,7 +1163,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 carbs.Add(new CarbIntake
                 {
                     Timestamp = correctedTimestamp,
-                    LegacyId = LegacyIds.Hashed("v3_carball", rawTimestamp.Ticks, $"carbs:{carbValue}"),
+                    LegacyId = GraphCarbIntakeLegacyId(rawTimestamp, carbValue),
                     Device = _connectorSource,
                     Carbs = carbValue,
                 });
@@ -1221,13 +1250,85 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     }
 
     /// <summary>
+    /// The carbs of a live meal: its total; without one, the grams of the graph point at its time; without that, the sum
+    /// of its live foods. Null when none is known, also when one food has no carbs value: a sum too low would stand for
+    /// the meal for good, since a stored meal is not written again.
+    /// </summary>
+    private static double? MealCarbs(GlookoV3HistoryMeal meal, IReadOnlyDictionary<long, double> graph)
+    {
+        if (meal.Carbs is not null)
+            return meal.Carbs;
+        if (UploaderTimestamp.TryParse(meal.Timestamp, out var at)
+            && graph.TryGetValue(at.ToUnixTimeSeconds(), out var drawn))
+            return drawn;
+
+        var foods = LiveFoods(meal).ToList();
+        return foods.Count > 0 && foods.All(food => food.Carbs is not null)
+            ? (double)foods.Sum(food => food.Carbs!.Value.ToDecimal())
+            : null;
+    }
+
+    /// <summary>
+    /// The grams of the graph's carb points by the second they are at. A second with two different points, or with two
+    /// live meals, is left out: which grams are whose is not known.
+    /// </summary>
+    private static Dictionary<long, double> GraphCarbs(GlookoV3GraphResponse? graphData, GlookoV3HistoriesResponse historiesData)
+    {
+        var shared = ExtractMeals(historiesData)
+            .Where(meal => meal.SoftDeleted != true)
+            .Select(meal => UploaderTimestamp.TryParse(meal.Timestamp, out var at) ? at.ToUnixTimeSeconds() : (long?)null)
+            .OfType<long>().GroupBy(at => at).Where(second => second.Count() > 1).Select(second => second.Key).ToHashSet();
+
+        return (graphData?.Series?.CarbAll ?? []).OfType<GlookoV3CarbDataPoint>()
+            .Where(point => point.ActualCarbs > 0 && !shared.Contains(point.X))
+            .GroupBy(point => point.X, point => point.ActualCarbs!.Value)
+            .Where(second => second.Distinct().Count() == 1)
+            .ToDictionary(second => second.Key, second => second.First());
+    }
+
+    private static DateTime WholeSecond(DateTime at) => at.AddTicks(-(at.Ticks % TimeSpan.TicksPerSecond));
+
+    private static IEnumerable<GlookoV3HistoryFood> LiveFoods(GlookoV3HistoryMeal meal) =>
+        (meal.Foods ?? []).OfType<GlookoV3HistoryFood>().Where(food => food.SoftDeleted != true);
+
+    /// <summary>Whether a live meal of <paramref name="historiesData"/> has a live food.</summary>
+    public static bool HasFoods(GlookoV3HistoriesResponse historiesData) =>
+        ExtractMeals(historiesData).Any(meal => meal.SoftDeleted != true && LiveFoods(meal).Any());
+
+    /// <summary>
+    /// The meals of <paramref name="historiesData"/>. <see cref="MapV3HistoryMeals"/> leaves out a live one whose carbs
+    /// are not known (<see cref="MealCarbs"/>).
+    /// </summary>
+    /// <param name="storesFoods">Whether the foods are stored, so a meal with foods is kept as foods with unknown carbs.</param>
+    public IReadOnlyList<FeedRecord> MealRecords(
+        GlookoV3HistoriesResponse historiesData, GlookoV3GraphResponse graphData, bool storesFoods)
+    {
+        var graph = GraphCarbs(graphData, historiesData);
+        return
+        [
+            .. ExtractMeals(historiesData).Select(meal => Served(
+                "history meal", meal.Guid, null, meal.Timestamp, meal.SoftDeleted != true,
+                MealCarbs(meal, graph) is null && !(storesFoods && LiveFoods(meal).Any()))),
+        ];
+    }
+
+    /// <summary>
     /// Maps V3 history meals to CarbIntake records.
-    /// Each meal becomes one CarbIntake using the meal-level totals.
+    /// Each meal becomes one CarbIntake with the carbs of the whole meal (<see cref="MealCarbs"/>).
     /// Uses the meal guid for stable LegacyId correlation with food entries.
     /// </summary>
-    public List<CarbIntake> MapV3HistoryMealsToCarbIntakes(GlookoV3HistoriesResponse historiesData)
+    public List<CarbIntake> MapV3HistoryMealsToCarbIntakes(GlookoV3HistoriesResponse historiesData) =>
+        [.. MapV3HistoryMeals(historiesData).Select(meal => meal.Carbs)];
+
+    /// <summary>
+    /// As <see cref="MapV3HistoryMealsToCarbIntakes"/>, each with the id the meal has when it was stored from the graph
+    /// (<see cref="GraphCarbIntakeLegacyId"/>).
+    /// </summary>
+    public List<(CarbIntake Carbs, string GraphLegacyId)> MapV3HistoryMeals(
+        GlookoV3HistoriesResponse historiesData, GlookoV3GraphResponse? graphData = null)
     {
-        var carbs = new List<CarbIntake>();
+        var graph = GraphCarbs(graphData, historiesData);
+        var carbs = new List<(CarbIntake Carbs, string GraphLegacyId)>();
         if (historiesData?.Histories == null) return carbs;
 
         foreach (var meal in ExtractMeals(historiesData))
@@ -1236,18 +1337,19 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             {
                 if (meal.SoftDeleted == true) continue;
 
-                var totalCarbs = meal.Carbs ?? 0;
-                if (totalCarbs <= 0) continue;
+                if (MealCarbs(meal, graph) is not ({ } totalCarbs and > 0)) continue;
 
                 if (ParseRawHistoryTimestamp(meal.Timestamp) is not { } rawTimestamp) continue;
 
-                carbs.Add(new CarbIntake
-                {
-                    Timestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp),
-                    LegacyId = MealCarbIntakeLegacyId(meal.Guid, rawTimestamp, totalCarbs),
-                    Device = _connectorSource,
-                    Carbs = totalCarbs,
-                });
+                carbs.Add((
+                    new CarbIntake
+                    {
+                        Timestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp),
+                        LegacyId = MealCarbIntakeLegacyId(meal.Guid, rawTimestamp, totalCarbs),
+                        Device = _connectorSource,
+                        Carbs = totalCarbs,
+                    },
+                    GraphCarbIntakeLegacyId(rawTimestamp, totalCarbs)));
             }
             catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
             {
@@ -1262,9 +1364,6 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         return carbs;
     }
 
-    public static bool HasMealFoods(GlookoV3HistoriesResponse historiesData) =>
-        ExtractMeals(historiesData).Any(meal => meal.Foods is { Length: > 0 });
-
     /// <summary>
     /// Maps V3 history meals to ConnectorFoodEntryImport records for the food catalog pipeline.
     /// Each food item within a meal becomes a separate ConnectorFoodEntryImport.
@@ -1274,8 +1373,10 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// </summary>
     public List<GlookoFoodEntryImport> MapV3HistoryMealsToConnectorEntries(
         GlookoV3HistoriesResponse historiesData,
-        GlookoFood[]? v2Foods = null)
+        GlookoFood[]? v2Foods = null,
+        GlookoV3GraphResponse? graphData = null)
     {
+        var graph = GraphCarbs(graphData, historiesData);
         var results = new List<GlookoFoodEntryImport>();
         if (historiesData?.Histories == null) return results;
 
@@ -1291,7 +1392,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         }
 
         var timesWithoutTotal = ExtractMeals(historiesData)
-            .Where(meal => meal.SoftDeleted != true && string.IsNullOrEmpty(meal.Guid) && meal.Carbs is not > 0)
+            .Where(meal => meal.SoftDeleted != true && string.IsNullOrEmpty(meal.Guid) && MealCarbs(meal, graph) is not > 0)
             .Select(meal => meal.Timestamp)
             .ToHashSet(StringComparer.Ordinal);
 
@@ -1307,12 +1408,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
                 var mealLabel = meal.MealType ?? "Meal";
                 var consumedAt = new DateTimeOffset(_timeMapper.GetCorrectedGlookoTime(rawTimestamp), TimeSpan.Zero);
-                var mealCarbLegacyId = MealCarbIntakeLegacyId(meal.Guid, rawTimestamp, meal.Carbs ?? 0);
+                var mealCarbs = MealCarbs(meal, graph) ?? 0;
+                var mealCarbLegacyId = MealCarbIntakeLegacyId(meal.Guid, rawTimestamp, mealCarbs);
 
                 var mealKey = string.IsNullOrEmpty(meal.Guid) ? mealCarbLegacyId : meal.Guid;
 
                 // The key of a meal without a guid holds its total, so its foods had another id before Glooko sent one.
-                var keyWithoutTotal = string.IsNullOrEmpty(meal.Guid) && meal.Carbs is > 0 && !timesWithoutTotal.Contains(meal.Timestamp)
+                var keyWithoutTotal = string.IsNullOrEmpty(meal.Guid) && mealCarbs > 0 && !timesWithoutTotal.Contains(meal.Timestamp)
                     ? MealCarbIntakeLegacyId(null, rawTimestamp, 0)
                     : null;
 

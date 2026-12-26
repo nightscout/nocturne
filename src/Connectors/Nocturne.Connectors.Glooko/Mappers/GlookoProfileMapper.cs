@@ -277,27 +277,23 @@ public class GlookoProfileMapper
 
     private static List<TimeValue> MapSegmentsToTimeValues(IReadOnlyList<GlookoV3SegmentData> segments)
     {
-        var timeValues = new List<TimeValue>();
-
-        foreach (var segment in segments)
-        {
-            // Filter out zero-duration segments (sometimes Glooko returns duplicates)
-            if (segment.Duration <= 0 && segments.Count > 1)
-                continue;
-
-            var tv = HoursToTimeValue(segment.SegmentStart, segment.Value);
-            timeValues.Add(tv);
-        }
-
-        return timeValues;
+        return [.. WithLength(segments, segment => segment.Duration)
+            .Select(segment => HoursToTimeValue(segment.SegmentStart, segment.Value))];
     }
+
+    /// <summary>
+    ///     The segments with a length: Glooko sometimes sends a segment twice, once with none. When none has a length,
+    ///     the lengths tell nothing and every segment counts.
+    /// </summary>
+    private static IEnumerable<T> WithLength<T>(IReadOnlyList<T> segments, Func<T, double> duration) =>
+        segments.Any(segment => duration(segment) > 0) ? segments.Where(segment => duration(segment) > 0) : segments;
 
     private static void MapTargetBgSegments(ProfileData profileData, IReadOnlyList<GlookoV3TargetBgSegmentData> segments)
     {
         var targetLow = new List<TimeValue>();
         var targetHigh = new List<TimeValue>();
 
-        foreach (var segment in segments)
+        foreach (var segment in WithLength(segments, segment => segment.Duration))
         {
             // When valueLow/valueHigh are 0, Glooko uses the single "value" as the target
             var low = segment.ValueLow > 0 ? segment.ValueLow : segment.Value;

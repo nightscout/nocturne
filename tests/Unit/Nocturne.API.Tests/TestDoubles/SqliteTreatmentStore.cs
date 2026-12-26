@@ -47,7 +47,7 @@ internal sealed class SqliteTreatmentStore : IDisposable
             });
         TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, Changes);
         var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, Changes);
-        var carbIntakes = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes);
+        var carbIntakes = CarbIntakes = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes);
         var treatments = new Mock<ITreatmentService>().RunsConnectorWrites(SentToWriteBack.AddRange);
         treatments
             .Setup(t => t.DeleteFromSourceAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
@@ -77,6 +77,8 @@ internal sealed class SqliteTreatmentStore : IDisposable
     public TreatmentPublisher Publisher { get; }
 
     public TempBasalRepository TempBasals { get; }
+
+    public CarbIntakeRepository CarbIntakes { get; }
 
     /// <summary>What the temp basal writes announced.</summary>
     public RecordingRecordChanges Changes { get; } = new();
