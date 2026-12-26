@@ -25,6 +25,16 @@ export function localDayEnd(dateStr: string): Date {
 }
 
 /**
+ * The offset of `timeZone` at an instant, or of the browser's zone when absent, in minutes east of
+ * UTC, as a v4 `utcOffset` is.
+ */
+export function utcOffsetAt(mills: number, timeZone?: string): number {
+  return timeZone === undefined
+    ? -new Date(mills).getTimezoneOffset()
+    : fromAbsolute(mills, timeZone).offset / 60_000;
+}
+
+/**
  * Offset of `timeZone` at an instant, in ms (positive east of UTC), derived via formatToParts so no
  * locale-dependent string parsing is involved.
  */

@@ -18,10 +18,17 @@ public static class V4RecordHeaderMapping
         where TModel : IV4Record
     {
         model.Timestamp = request.Timestamp.UtcDateTime;
-        model.UtcOffset = request.UtcOffset;
+        model.UtcOffset = request.UtcOffset ?? request.Timestamp.WrittenOffsetMinutes();
         model.Device = request.Device;
         model.App = request.App;
         model.DataSource = request.DataSource;
         return model;
     }
+
+    /// <summary>
+    /// The offset a client wrote in <paramref name="timestamp"/>, in minutes, or null when that is zero: clients
+    /// write any instant in UTC, so a zero offset says nothing about where the person was.
+    /// </summary>
+    public static int? WrittenOffsetMinutes(this DateTimeOffset timestamp) =>
+        timestamp.Offset == TimeSpan.Zero ? null : (int)timestamp.Offset.TotalMinutes;
 }

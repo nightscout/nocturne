@@ -5,9 +5,9 @@
  * rejected) and expect an ISO `timestamp` rather than `mills` — so the shaping happens here, once,
  * in one place.
  */
-import { fromAbsolute } from "@internationalized/date";
 import { BolusType } from "#lib/api/index.js";
 import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
+import { utcOffsetAt } from "#lib/utils/timezone.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
 const APP = "Nocturne Web";
@@ -17,7 +17,7 @@ function common(data: EntryRecord["data"], timeZone: string) {
   const mills = data.mills ?? Date.now();
   return {
     timestamp: new Date(mills).toISOString(),
-    utcOffset: data.utcOffset ?? fromAbsolute(mills, timeZone).offset / 60_000,
+    utcOffset: data.utcOffset ?? utcOffsetAt(mills, timeZone),
     app: APP,
   };
 }

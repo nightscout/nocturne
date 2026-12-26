@@ -47,6 +47,7 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { untrack } from "svelte";
   import { randomUUID } from "#lib/utils/index.js";
+  import { utcOffsetAt } from "#lib/utils/timezone.js";
   import { canWriteEntryKind } from "./can-log-events";
   import { keepsInsulin, toUpdateRequest } from "./entry-update-request";
   import { missingBolusParts } from "./extended-bolus-parts.svelte";
@@ -198,6 +199,11 @@
     return stored === undefined ? mills : stored + moved;
   }
   const timestampOf = (kind: EntryCategoryId) => new Date(millsOf(kind)).toISOString();
+  /** A record the dialog opened on keeps its offset, also when it has none. */
+  function utcOffsetOf(kind: EntryCategoryId): number | undefined {
+    const opened = openedRecord(kind);
+    return opened ? opened.data.utcOffset : utcOffsetAt(millsOf(kind), zone.current);
+  }
 
   let carbsPendingFoods = $state<PendingFood[]>([]);
 
@@ -850,6 +856,7 @@
           ...toUpdateRequest.bolus({
             ...sections.bolus,
             mills: millsOf("bolus"),
+            utcOffset: utcOffsetOf("bolus"),
             duration: bolusDuration,
             insulinContext: bolusInsulinContext,
           }),
@@ -858,6 +865,12 @@
       />
     {:else}
       <input {...createBolusForm.fields.timestamp.as("hidden", timestampOf("bolus"))} />
+      <input
+        {...createBolusForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("bolus"), zone.current)
+        )}
+      />
       {#if correlationId}
         <input {...createBolusForm.fields.correlationId.as("hidden", correlationId)} />
       {/if}
@@ -918,12 +931,22 @@
       <RequestFields
         fields={updateCarbIntakeForm.fields.request}
         request={{
-          ...toUpdateRequest.carbs({ ...sections.carbs, mills: millsOf("carbs") }),
+          ...toUpdateRequest.carbs({
+            ...sections.carbs,
+            mills: millsOf("carbs"),
+            utcOffset: utcOffsetOf("carbs"),
+          }),
           correlationId,
         }}
       />
     {:else}
       <input {...createCarbIntakeForm.fields.timestamp.as("hidden", timestampOf("carbs"))} />
+      <input
+        {...createCarbIntakeForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("carbs"), zone.current)
+        )}
+      />
       {#if correlationId}
         <input {...createCarbIntakeForm.fields.correlationId.as("hidden", correlationId)} />
       {/if}
@@ -963,10 +986,20 @@
       <input {...updateBGCheckForm.fields.id.as("hidden", existingBGCheck.id)} />
       <RequestFields
         fields={updateBGCheckForm.fields.request}
-        request={toUpdateRequest.bgCheck({ ...sections.bgCheck, mills: millsOf("bgCheck") })}
+        request={toUpdateRequest.bgCheck({
+          ...sections.bgCheck,
+          mills: millsOf("bgCheck"),
+          utcOffset: utcOffsetOf("bgCheck"),
+        })}
       />
     {:else}
       <input {...createBGCheckForm.fields.timestamp.as("hidden", timestampOf("bgCheck"))} />
+      <input
+        {...createBGCheckForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("bgCheck"), zone.current)
+        )}
+      />
       <input {...createBGCheckForm.fields.glucose.as("hidden", sections.bgCheck?.glucose ?? 0)} />
       <input
         {...createBGCheckForm.fields.glucoseType.as(
@@ -1001,7 +1034,11 @@
       <RequestFields
         fields={updateNoteForm.fields.request}
         request={{
-          ...toUpdateRequest.note({ ...sections.note, mills: millsOf("note") }),
+          ...toUpdateRequest.note({
+            ...sections.note,
+            mills: millsOf("note"),
+            utcOffset: utcOffsetOf("note"),
+          }),
           correlationId,
         }}
       />
@@ -1010,6 +1047,12 @@
         <input {...createNoteForm.fields.correlationId.as("hidden", correlationId)} />
       {/if}
       <input {...createNoteForm.fields.timestamp.as("hidden", timestampOf("note"))} />
+      <input
+        {...createNoteForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("note"), zone.current)
+        )}
+      />
       <input {...createNoteForm.fields.text.as("hidden", sections.note?.text ?? "")} />
       <input
         {...createNoteForm.fields.isAnnouncement.as(
@@ -1044,10 +1087,17 @@
         request={toUpdateRequest.deviceEvent({
           ...sections.deviceEvent,
           mills: millsOf("deviceEvent"),
+          utcOffset: utcOffsetOf("deviceEvent"),
         })}
       />
     {:else}
       <input {...createDeviceEventForm.fields.timestamp.as("hidden", timestampOf("deviceEvent"))} />
+      <input
+        {...createDeviceEventForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("deviceEvent"), zone.current)
+        )}
+      />
       <input
         {...createDeviceEventForm.fields.eventType.as(
           "hidden",
@@ -1088,6 +1138,7 @@
           ...toUpdateRequest.basalInjection({
             ...sections.basalInjection,
             mills: millsOf("basalInjection"),
+            utcOffset: utcOffsetOf("basalInjection"),
             units: sections.basalInjection?.units ?? 0,
           }),
           correlationId,
@@ -1096,6 +1147,12 @@
     {:else}
       <input
         {...createBasalInjectionForm.fields.timestamp.as("hidden", timestampOf("basalInjection"))}
+      />
+      <input
+        {...createBasalInjectionForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("basalInjection"), zone.current)
+        )}
       />
       {#if correlationId}
         <input {...createBasalInjectionForm.fields.correlationId.as("hidden", correlationId)} />
@@ -1236,6 +1293,7 @@
               <BasalInjectionSection
                 bind:injection={sections.basalInjection}
                 mills={millsOf("basalInjection")}
+                utcOffset={utcOffsetOf("basalInjection")}
                 onRemove={
                   canRemoveSection("basalInjection")
                     ? () => removeSection("basalInjection")
