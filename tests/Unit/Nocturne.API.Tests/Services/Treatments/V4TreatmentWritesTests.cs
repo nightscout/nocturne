@@ -643,6 +643,29 @@ public class V4TreatmentWritesTests
         _absorbed.Should().ContainSingle().Which.Should().Equal(stayed);
     }
 
+    /// <summary>An app sends its dose again while the document of the one it took back is removed, which may have taken the new one.</summary>
+    [Fact]
+    public async Task ADoseStoredAgainDuringARemoval_IsSentAgain()
+    {
+        var deleted = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, LegacyId = "app-1" };
+        var again = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4.5, LegacyId = "app-1" };
+        _unsent.Add(again.Id);
+        _keys[deleted.Id] = "app-1";
+        _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        _upstream.Setup(u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<SentDocument>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _stored = [again])
+            .Returns(Task.CompletedTask);
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { Touched = new HashSet<Guid>(), AreTakenBack = true };
+        changes.Deleted[deleted.Id] = V4TreatmentChanges.RowOf(deleted)!;
+
+        await SendAsync(changes);
+
+        _updates.Should().ContainSingle().Which.Insulin.Should().Be(4.5);
+    }
+
     private static void Wrote(V4TreatmentChanges changes, params IV4Record[] records)
     {
         foreach (var record in records)
