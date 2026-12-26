@@ -224,7 +224,6 @@ pub async fn get_valid_token(client: &reqwest::Client) -> Result<(String, String
     LINK.valid_token(client).await
 }
 
-/// Where the secret of the link is kept.
 trait SecretStore {
     fn read(&self) -> Result<Option<String>, String>;
     fn write(&self, secret: &str) -> Result<(), String>;
@@ -671,8 +670,24 @@ mod tests {
         }
     }
 
-    fn new_link() -> StoredCreds {
-        creds("https://new.example", "new", now_unix() + 3600)
+    const OLD_SERVER: &str = "https://old.example";
+    const NEW_SERVER: &str = "https://new.example";
+
+    fn new_link(api_url: &str) -> StoredCreds {
+        creds(api_url, "new", now_unix() + 3600)
+    }
+
+    /// Fails, where `accept` would wait forever for a request that a broken refresh never sends.
+    fn accept_soon(listener: &std::net::TcpListener) -> std::net::TcpStream {
+        listener.set_nonblocking(true).unwrap();
+        for _ in 0..1000 {
+            if let Ok((socket, _)) = listener.accept() {
+                socket.set_nonblocking(false).unwrap();
+                return socket;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("no refresh request arrived");
     }
 
     /// Asks a link whose access token has expired for a token. Its server runs `meanwhile` once it has
@@ -690,7 +705,7 @@ mod tests {
 
         let server_link = link.clone();
         let server = std::thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
+            let mut socket = accept_soon(&listener);
             let mut request = Vec::new();
             let mut buf = [0u8; 1024];
             while !String::from_utf8_lossy(&request).contains("refresh_token=old-rt") {
@@ -750,17 +765,29 @@ mod tests {
     async fn a_refresh_that_ends_after_a_new_link_returns_the_new_link() {
         for answer in [REFRESHED, REFUSED] {
             let (outcome, stored) =
-                refresh_while(answer, |link| link.replace(&new_link()).unwrap()).await;
+                refresh_while(answer, |link| link.replace(&new_link(NEW_SERVER)).unwrap()).await;
 
             assert_eq!(
                 outcome.unwrap(),
-                ("https://new.example".to_string(), "new-at".to_string())
+                (NEW_SERVER.to_string(), "new-at".to_string())
             );
             assert_eq!(stored.unwrap().access_token, "new-at");
         }
     }
 
-    /// Holds up a read until `clear` has had time to run, if nothing makes `clear` wait.
+    #[tokio::test]
+    async fn a_new_link_to_the_same_server_also_outlives_the_refresh_of_the_old_one() {
+        let (outcome, stored) = refresh_while(REFRESHED, |link| {
+            let server = link.load().unwrap().api_url;
+            link.replace(&new_link(&server)).unwrap()
+        })
+        .await;
+
+        assert_eq!(outcome.unwrap().1, "new-at");
+        assert_eq!(stored.unwrap().access_token, "new-at");
+    }
+
+    /// Holds up a read until another change has had time to run, if nothing makes that change wait.
     struct SlowRead {
         secrets: Memory,
         reading: std::sync::mpsc::SyncSender<()>,
@@ -769,7 +796,7 @@ mod tests {
     impl SecretStore for SlowRead {
         fn read(&self) -> Result<Option<String>, String> {
             let secret = self.secrets.read();
-            let _ = self.reading.send(());
+            let _ = self.reading.try_send(());
             std::thread::sleep(Duration::from_millis(200));
             secret
         }
@@ -783,22 +810,39 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_unlink_cannot_fall_between_the_check_and_the_write_of_a_refresh() {
+    /// Runs `change` between the check and the write of a refresh, if nothing makes it wait.
+    fn stored_after_change_during_settle(
+        change: impl FnOnce(&Link<SlowRead>),
+    ) -> Option<StoredCreds> {
         let (reading, is_reading) = std::sync::mpsc::sync_channel(1);
         let link = Link::new(SlowRead {
             secrets: Memory::default(),
             reading,
         });
-        let old = creds("https://old.example", "old", 0);
+        let old = creds(OLD_SERVER, "old", 0);
         link.replace(&old).unwrap();
 
         std::thread::scope(|scope| {
-            scope.spawn(|| link.settle_refresh(&old, Ok(new_link())));
-            is_reading.recv().unwrap();
-            link.clear().unwrap();
+            let refreshed = creds(OLD_SERVER, "refreshed", now_unix() + 3600);
+            scope.spawn(|| link.settle_refresh(&old, Ok(refreshed)));
+            is_reading.recv_timeout(Duration::from_secs(10)).unwrap();
+            change(&link);
         });
+        link.load()
+    }
 
-        assert_eq!(link.secrets.secrets.read().unwrap(), None);
+    #[test]
+    fn an_unlink_cannot_fall_between_the_check_and_the_write_of_a_refresh() {
+        let stored = stored_after_change_during_settle(|link| link.clear().unwrap());
+
+        assert_eq!(stored, None);
+    }
+
+    #[test]
+    fn a_new_link_cannot_fall_between_the_check_and_the_write_of_a_refresh() {
+        let stored =
+            stored_after_change_during_settle(|link| link.replace(&new_link(NEW_SERVER)).unwrap());
+
+        assert_eq!(stored.unwrap().access_token, "new-at");
     }
 }
