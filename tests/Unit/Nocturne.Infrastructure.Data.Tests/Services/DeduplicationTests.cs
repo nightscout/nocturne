@@ -1000,6 +1000,50 @@ public class DeduplicationTests : IDisposable
         }
     }
 
+    /// <summary>The other source's record matches the hidden copy only, and is earlier than both.</summary>
+    [Theory]
+    [InlineData(-300_000)]
+    [InlineData(-10_000)]
+    public async Task ACopyFromAnotherSourceThatComesLater_DoesNotHideAPersonsCorrection(long offsetMillis)
+    {
+        await using var context = NewContext();
+        var changed = CreateBolus(WideBase, 2.0, Tidepool);
+        await LinkAsync(context, [changed, CreateBolus(WideBase, 2.0, Tidepool)]);
+        changed.Insulin = 1;
+        changed.EditedFields = [nameof(BolusEntity.Insulin)];
+        await context.SaveChangesAsync();
+
+        var links = await LinkAsync(context, [CreateBolus(WideBase + offsetMillis, 2.0, "mylife-connector")]);
+
+        links.Values.Select(l => l.Group).Distinct().Should().ContainSingle();
+        links.Single(l => l.Value.Primary).Key.Should().Be(changed.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwoCopiesOfWhichAPersonRestoredOne_StayApart_AndALaterCopyJoins(bool restoredFirst)
+    {
+        await using var context = NewContext();
+        var restored = CreateBolus(WideBase, 2.0, Tidepool);
+        var beside = CreateBolus(WideBase, 2.0, Tidepool);
+        context.Boluses.AddRange(restored, beside);
+        await context.SaveChangesAsync();
+        context.MutationAuditLog.Add(new MutationAuditLogEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TestTenantId, EntityType = "Bolus", EntityId = restored.Id, Action = "restore",
+            CreatedAt = DateTime.UtcNow.AddSeconds(1),
+        });
+        await context.SaveChangesAsync();
+
+        var links = await LinkAsync(context, restoredFirst ? [[restored, beside]] : [[beside, restored]]);
+        links.Values.Count(l => l.Primary).Should().Be(2);
+
+        var later = CreateBolus(WideBase, 2.0, Tidepool);
+        later.SysCreatedAt = DateTime.UtcNow.AddHours(1);
+        (await LinkAsync(context, [later]))[later.Id].Primary.Should().BeFalse();
+    }
+
     [Fact]
     public async Task ACopyOfTheSecondOfTwoDosesAnOldGroupHolds_StaysADoseOfItsOwn()
     {
@@ -1724,11 +1768,7 @@ public class DeduplicationTests : IDisposable
         [RecordType.DeviceEvent] = (at, source) => CreateDeviceEvent(at, "SiteChange", source),
         [RecordType.BGCheck] = (at, source) => new BGCheckEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TestTenantId,
-            Timestamp = ToUtc(at),
-            Glucose = 104,
-            DataSource = source,
+            Id = Guid.CreateVersion7(), TenantId = TestTenantId, Timestamp = ToUtc(at), Glucose = 104, DataSource = source,
         },
         [RecordType.TempBasal] = (at, source) =>
             CreateTestTempBasalEntity(ToUtc(at), 1.2, "Algorithm", source, duration: TimeSpan.FromMinutes(30)),

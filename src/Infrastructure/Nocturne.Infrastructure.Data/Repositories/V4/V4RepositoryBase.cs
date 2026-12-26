@@ -1888,6 +1888,13 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             inserted, updated, (linker, recordType, inputs) => linker.DeduplicateBatchAsync(recordType, inputs, ct));
 
     /// <summary>
+    /// Whether <paramref name="written"/>, a stored row a source sent again, is judged against its duplicate group again
+    /// because it differs from <paramref name="before"/>. A row stays in its group by default, as the sources correct the
+    /// one event at different times.
+    /// </summary>
+    protected virtual bool IsJudgedAgain(TEntity written, TModel before) => false;
+
+    /// <summary>
     /// As <see cref="DedupCommittedAsync"/>, for rows whose stored values a committed write changed so that the
     /// group they are in may hold another event (<see cref="IDuplicateLinker.RelinkAsync"/>).
     /// </summary>
@@ -2236,7 +2243,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             Replaced? gone;
             if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0)
             {
+                List<TEntity> judgedAgain =
+                    [.. upserts.MateriallyChanged.Zip(upserts.Vacated).Where(u => IsJudgedAgain(u.First, u.Second)).Select(u => u.First)];
                 var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, ct);
+                if (judgedAgain.Count > 0)
+                    moves = moves.Then(await RelinkCommittedAsync(judgedAgain, ct));
                 gone = await ReactToReplacedAsync(ctx, dropped, origin);
                 if (regrouped.Count > 0)
                     await ReportWrittenAsync(regrouped);

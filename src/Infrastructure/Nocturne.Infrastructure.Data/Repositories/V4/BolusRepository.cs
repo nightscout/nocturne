@@ -12,6 +12,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -48,6 +49,50 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
 
     /// <inheritdoc />
     protected override void ApplyUpdate(BolusEntity target, Bolus source) => BolusMapper.UpdateEntity(target, source);
+
+    /// <summary>A source that repeats doses gave two of them as one or as two by their time and amount.</summary>
+    protected override bool IsJudgedAgain(BolusEntity written, Bolus before) =>
+        MatchCriteriaMapper.RepeatsDoses(written.DataSource)
+        && (written.Insulin != before.Insulin || written.Timestamp != before.Timestamp);
+
+    /// <remarks>
+    /// A new record that repeats a dose a person deleted is left out as that dose is, unless another copy of it is live:
+    /// then they deleted a copy, and the new one joins what is left.
+    /// </remarks>
+    protected override async Task<UpsertSplit> SplitUpsertsAsync(
+        NocturneDbContext ctx, List<BolusEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
+    {
+        var split = await base.SplitUpsertsAsync(ctx, entities, matchedByLegacyId, ct);
+        var repeatable = split.ToInsert.Where(e => MatchCriteriaMapper.RepeatsDoses(e.DataSource)).ToList();
+        if (repeatable.Count == 0)
+            return split;
+
+        var sources = repeatable.Select(e => e.DataSource).Distinct().ToArray();
+        var times = repeatable.Select(e => RecordTime.AtMillisecond(e.Timestamp)).Distinct().ToArray();
+        var deleted = await ctx.UserTombstones<BolusEntity>()
+            .Where(e => sources.Contains(e.DataSource) && times.Contains(e.Timestamp))
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+        if (deleted.Count == 0)
+            return split;
+
+        var live = await ctx.Boluses.AsNoTracking()
+            .Where(e => sources.Contains(e.DataSource) && times.Contains(e.Timestamp))
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+        var info = await LinkedRecordTypes.LoadRecordInfoAsync(ctx, RecordType.Bolus, [.. deleted, .. live], ct);
+        await LinkedRecordTypes.MarkPersonActsAsync(ctx, RecordType.Bolus, info, ct);
+        var refused = repeatable
+            .Where(e => MatchCriteriaMapper.From(e) is var given
+                && deleted.Exists(id => DuplicateMatching.IsRepeat(info[id].Given, given))
+                && !live.Exists(id => DuplicateMatching.IsRepeat(info[id].Given, given)))
+            .ToHashSet();
+        return split with
+        {
+            ToInsert = [.. split.ToInsert.Where(e => !refused.Contains(e))],
+            SkippedDeleted = split.SkippedDeleted + refused.Count,
+        };
+    }
 
     /// <inheritdoc />
     protected override bool HoldsAmount(BolusEntity row, double amount) => row.Insulin == amount;

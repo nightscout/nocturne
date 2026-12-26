@@ -39,17 +39,15 @@ public static class MatchCriteriaMapper
         {
             Insulin = entity.Insulin,
             InsulinTolerance = PumpStep.Size,
-            RepeatableAt = RepeatsDoses(entity.DataSource)
-                && entity.EditedFields?.Any(field => field is nameof(Bolus.Timestamp) or nameof(Bolus.Insulin)) != true
-                    ? entity.Timestamp.ToMills()
-                    : null,
+            RepeatableAt = RepeatsDoses(entity.DataSource) ? entity.Timestamp.ToMills() : null,
+            RepeatableChanged = entity.EditedFields?.Any(field => field is nameof(Bolus.Timestamp) or nameof(Bolus.Insulin)) == true,
         };
 
     /// <summary>
     /// Whether <paramref name="dataSource"/> can hold one dose several times: Tidepool keeps a record for each app that
-    /// uploads the dose, with the same time and amount. It gives a time to the millisecond, as it is stored.
+    /// uploads the dose, with the same time and amount. Times are compared as they are stored, to the millisecond.
     /// </summary>
-    private static bool RepeatsDoses(string? dataSource) =>
+    internal static bool RepeatsDoses(string? dataSource) =>
         string.Equals(dataSource, DataSources.TidepoolConnector, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Criteria for a carb intake.</summary>

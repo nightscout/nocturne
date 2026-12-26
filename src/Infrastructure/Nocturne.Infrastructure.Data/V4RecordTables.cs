@@ -1055,6 +1055,7 @@ internal sealed class DeduplicatedTable<T>(
                 NeverServed?.Invoke(e) == true)
             {
                 HeldByPerson = e is IPersonEditedEntity { EditedFields.Length: > 0 },
+                StoredAt = Arrived(e),
             },
             ids, ct);
 

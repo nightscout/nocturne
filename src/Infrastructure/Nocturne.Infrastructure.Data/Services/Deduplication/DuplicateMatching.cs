@@ -84,8 +84,20 @@ internal static class DuplicateMatching
         MatchCriteria Criteria, bool IsDeleted, SpanEnd Span = default, string? LegacyId = null,
         string? SyncIdentifier = null, string? UpstreamFingerprint = null, bool NeverServed = false)
     {
-        /// <summary>Whether a person edited the record, or restored it (<see cref="LinkedRecordTypes.MarkRestoredAsync"/>).</summary>
+        /// <summary>Whether a person edited the record, or restored it (<see cref="LinkedRecordTypes.MarkPersonActsAsync"/>).</summary>
         internal bool HeldByPerson { get; init; }
+
+        /// <summary>When a person last did, or null when the audit log does not say.</summary>
+        internal DateTime? HeldAt { get; init; }
+
+        /// <summary>When the record was stored, or null for one that is not stored yet.</summary>
+        internal DateTime? StoredAt { get; init; }
+
+        /// <summary>
+        /// The time and amount the source gave, for <see cref="IsRepeat"/>: those of <see cref="Criteria"/>, or the ones
+        /// a person replaced when the audit log still holds them.
+        /// </summary>
+        internal MatchCriteria Given { get; init; } = Criteria;
 
         /// <summary>
         /// Whether <paramref name="other"/> is this record written again: the two share a legacy id or a
@@ -205,21 +217,24 @@ internal static class DuplicateMatching
     /// and the same amount, exactly.
     /// </summary>
     internal static bool IsRepeat(MatchCriteria a, MatchCriteria b) =>
-        a.RepeatableAt is { } at && at == b.RepeatableAt
+        a.RepeatableAt is { } at && at == b.RepeatableAt && !a.RepeatableChanged && !b.RepeatableChanged
         && a.Insulin is { } insulin && b.Insulin is { } other && PumpStep.Within(insulin, other, 0);
 
     /// <summary>
     /// Whether <paramref name="record"/> is a dose of <paramref name="members"/> that its source holds again
     /// (<see cref="IsRepeat"/>). Every member of that source must be that dose too, since an old group can hold two doses.
-    /// One a person gave another time or amount does not count against it: the group's other copies say what it was.
+    /// One a person gave another time or amount does not count against it when nothing says what it was.
     /// </summary>
-    /// <remarks>A record a person edited or restored is never a repeat: they decided about that record, so it is not hidden.</remarks>
+    /// <remarks>
+    /// A person who edited or restored a record decided about it, and about the copies they saw beside it: it is not
+    /// hidden, and neither are those. A copy that is stored later is.
+    /// </remarks>
     private static bool RepeatsAMember(
         IReadOnlyList<LinkedRecordTypes.GroupMember> members,
         LinkedRecordTypes.GroupMember record,
         IReadOnlyDictionary<Guid, RecordInfo> info)
     {
-        if (!info.TryGetValue(record.RecordId, out var own) || own.HeldByPerson || own.Criteria.RepeatableAt is null)
+        if (!info.TryGetValue(record.RecordId, out var own) || own.HeldByPerson || own.Given.RepeatableAt is null)
             return false;
 
         var repeats = false;
@@ -230,9 +245,11 @@ internal static class DuplicateMatching
                 continue;
             if (!info.TryGetValue(member.RecordId, out var other))
                 return false;
-            if (IsRepeat(own.Criteria, other.Criteria))
+            if (other.HeldAt >= own.StoredAt)
+                return false;
+            if (IsRepeat(own.Given, other.Given))
                 repeats = true;
-            else if (other.Criteria.RepeatableAt is not null)
+            else if (!other.Given.RepeatableChanged)
                 return false;
         }
 

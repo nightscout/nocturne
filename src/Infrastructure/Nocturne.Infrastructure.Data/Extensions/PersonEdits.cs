@@ -191,6 +191,16 @@ public static class PersonEdits
             : null;
     }
 
+    /// <summary>As <see cref="TimeReplacedBy"/>, for the insulin of a bolus.</summary>
+    internal static double? InsulinReplacedBy(string changesJson)
+    {
+        using var changes = JsonDocument.Parse(changesJson);
+        return changes.RootElement.TryGetProperty(nameof(Bolus.Insulin), out var insulin)
+               && insulin.TryGetProperty("old", out var old) && old.TryGetDouble(out var units)
+            ? units
+            : null;
+    }
+
     /// <summary>
     /// A filter for the rows whose time a person changed, or for the others. The names are stored as one text joined
     /// by commas, which the cast reads past its value converter.

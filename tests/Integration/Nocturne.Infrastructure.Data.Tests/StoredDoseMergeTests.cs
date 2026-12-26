@@ -97,22 +97,25 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
         }
 
         var restored = Of(10_800);
+        var edited = Of(18_000);
         await SeedAsync(tenant, linked: false,
             Of(0, b => b.EditedFields = [nameof(BolusEntity.BolusType)]), Of(0),
             Of(3600, b => b.EditedFields = [nameof(BolusEntity.Timestamp)]), Of(3600),
             Of(7200, b => b.DeletedAt = DateTime.UtcNow), Of(7200),
             restored, Of(10_800),
-            Of(14_400), Of(14_400));
+            Of(14_400), Of(14_400),
+            edited, Of(18_000));
         await using (var db = Context(tenant))
         {
             db.MutationAuditLog.Add(new MutationAuditLogEntity
             {
-                Id = Guid.CreateVersion7(),
-                TenantId = tenant,
-                EntityType = "Bolus",
-                EntityId = restored.Id,
-                Action = "restore",
+                Id = Guid.CreateVersion7(), TenantId = tenant, EntityType = "Bolus", EntityId = restored.Id, Action = "restore",
                 CreatedAt = DateTime.UtcNow,
+            });
+            db.MutationAuditLog.Add(new MutationAuditLogEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, EntityType = "Bolus", EntityId = edited.Id, Action = "update",
+                ActorSubjectId = Guid.NewGuid(), AuthType = "SessionCookie", ChangesJson = "{}", CreatedAt = DateTime.UtcNow,
             });
             await db.SaveChangesAsync();
         }
@@ -122,7 +125,7 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
 
         await using var check = Context(tenant);
         (await check.Boluses.AsNoTracking().Where(b => !b.IsDuplicate).OrderBy(b => b.Timestamp).Select(b => b.Timestamp).ToListAsync())
-            .Select(at => (int)(at - Day).TotalSeconds).Should().Equal(0, 0, 3600, 3600, 7200, 10_800, 10_800, 14_400);
+            .Select(at => (int)(at - Day).TotalSeconds).Should().Equal(0, 0, 3600, 3600, 7200, 10_800, 10_800, 14_400, 18_000, 18_000);
         (await check.LinkedRecords.AsNoTracking().CountAsync()).Should().Be(2, "only the last pair was joined");
     }
 

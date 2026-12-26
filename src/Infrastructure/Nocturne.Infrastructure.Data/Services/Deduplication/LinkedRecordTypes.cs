@@ -155,13 +155,17 @@ public static class LinkedRecordTypes
     }
 
     /// <summary>
-    /// Marks in <paramref name="info"/> each of <paramref name="ids"/> that a person restored
-    /// (<see cref="RecordInfo.HeldByPerson"/>). Only a record its source holds twice is looked up, as nothing reads the
-    /// mark of another. No restore by the system is audited.
+    /// Reads into <paramref name="info"/> what the audit log holds of persons who edited or restored a record that its
+    /// source holds twice, or that the source may have given with another time or amount: when they did
+    /// (<see cref="RecordInfo.HeldAt"/>) and what they replaced (<see cref="RecordInfo.Given"/>). No other record is
+    /// looked up, as nothing reads this of it.
     /// </summary>
-    internal static async Task MarkRestoredAsync(
-        NocturneDbContext db, RecordType recordType, Dictionary<Guid, RecordInfo> info, IReadOnlyCollection<Guid> ids,
-        CancellationToken ct)
+    /// <remarks>
+    /// Retention deletes the log. An edit is then still known by <see cref="IPersonEditedEntity.EditedFields"/>, but not
+    /// what it replaced, and a restore is not known. The system's own restores are not logged.
+    /// </remarks>
+    internal static async Task MarkPersonActsAsync(
+        NocturneDbContext db, RecordType recordType, Dictionary<Guid, RecordInfo> info, CancellationToken ct)
     {
         var repeated = info.Values.Where(ri => ri.Criteria.RepeatableAt is not null)
             .CountBy(ri => ri.Criteria.RepeatableAt!.Value)
@@ -170,20 +174,40 @@ public static class LinkedRecordTypes
             .ToHashSet();
         Guid[] asked =
         [
-            .. ids.Where(id => info.TryGetValue(id, out var ri) && !ri.HeldByPerson
-                && ri.Criteria.RepeatableAt is { } at && repeated.Contains(at)),
+            .. info.Where(e => e.Value.Criteria is { RepeatableAt: { } at } given && (given.RepeatableChanged || repeated.Contains(at)))
+                .Select(e => e.Key),
         ];
         if (asked.Length == 0 || V4RecordTables.Of(recordType) is not { } table)
             return;
 
         var type = MutationAuditInterceptor.EntityName(table.Entity);
-        var restored = await db.MutationAuditLog.AsNoTracking()
-            .Where(a => a.EntityType == type && a.Action == "restore" && a.EntityId != null && asked.Contains(a.EntityId.Value))
-            .Select(a => a.EntityId!.Value)
-            .Distinct()
+        var acts = await db.MutationAuditLog.AsNoTracking()
+            .Where(a => a.EntityType == type && a.EntityId != null && asked.Contains(a.EntityId.Value)
+                && (a.Action == "restore"
+                    || (a.Action == "update" && a.ActorSubjectId != null && PersonEdits.PersonAuthTypes.Contains(a.AuthType!))))
+            .OrderBy(a => a.CreatedAt)
+            .Select(a => new { Id = a.EntityId!.Value, a.Action, a.ChangesJson, a.CreatedAt })
             .ToListAsync(ct);
-        foreach (var id in restored)
-            info[id] = info[id] with { HeldByPerson = true };
+        foreach (var record in acts.GroupBy(a => a.Id))
+        {
+            var held = info[record.Key];
+            var edits = record.Where(a => a.Action == "update" && a.ChangesJson is not null).Select(a => a.ChangesJson!).ToList();
+            var time = edits.Select(PersonEdits.TimeReplacedBy).FirstOrDefault(at => at is not null);
+            var insulin = edits.Select(PersonEdits.InsulinReplacedBy).FirstOrDefault(units => units is not null);
+            info[record.Key] = held with
+            {
+                HeldByPerson = true,
+                HeldAt = record.Last().CreatedAt,
+                Given = held.Criteria.RepeatableChanged && (time is not null || insulin is not null)
+                    ? held.Criteria with
+                    {
+                        RepeatableAt = time?.ToMills() ?? held.Criteria.RepeatableAt,
+                        Insulin = insulin ?? held.Criteria.Insulin,
+                        RepeatableChanged = false,
+                    }
+                    : held.Criteria,
+            };
+        }
     }
 
     /// <summary>

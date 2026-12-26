@@ -13,6 +13,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -40,12 +41,23 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         ["time"] = _at.AddMilliseconds(millisLater).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
     };
 
+    private async Task<HttpClient> SignedInAsync()
+    {
+        var handler = new HttpClientHandler();
+        handler.CookieContainer.Add(
+            Fixture.CookieOrigin,
+            new Cookie(".Nocturne.AccessToken", await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId)));
+        return Fixture.CreateHttpClient(handler);
+    }
+
+    private AsyncServiceScope OpenScope() => TenantJobScope.Open(
+        Fixture.Services,
+        new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false),
+        "test:tidepool-copies");
+
     private async Task<T> PublishAsync<T>(Func<IConnectorPublisher, Task<T>> publish)
     {
-        await using var scope = TenantJobScope.Open(
-            Fixture.Services,
-            new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false),
-            "test:tidepool-copies");
+        await using var scope = OpenScope();
         return await publish(scope.ServiceProvider.GetRequiredService<IConnectorPublisher>());
     }
 
@@ -128,6 +140,70 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
             .Select(b => b!["insulin"]!.GetValue<double>()).Should().BeEquivalentTo([2, 2, 2.05]);
     }
 
+    private async Task<double[]> CountedAsync() =>
+        [.. (await GetAsync("/api/v4/insulin/boluses"))["data"]!.AsArray().Select(b => b!["insulin"]!.GetValue<double>()).Order()];
+
+    [Fact]
+    public async Task ACopyTidepoolCorrects_IsADoseOfItsOwnAsLongAsTheAmountsDiffer()
+    {
+        await SyncAsync(Bolus("c1"), Bolus("c2", units: 1.3));
+        (await CountedAsync()).Should().Equal(1.3, 2);
+
+        await SyncAsync(Bolus("c1"), Bolus("c2"));
+        await ReconcileAsync();
+        (await CountedAsync()).Should().Equal(2);
+
+        await SyncAsync(Bolus("c1", units: 0.5), Bolus("c2"));
+        (await CountedAsync()).Should().Equal(0.5, 2);
+
+        await SyncAsync(Bolus("c1", units: 0.5), Bolus("c2", units: 0.5));
+        await ReconcileAsync();
+        (await CountedAsync()).Should().Equal(0.5);
+
+        await SyncAsync(Bolus("c1", units: 0.5), Bolus("c2", units: 0.5, millisLater: 60_000));
+        (await CountedAsync()).Should().Equal(0.5, 0.5);
+
+        await SyncAsync(Bolus("c1", units: 0.5), Bolus("c2", units: 0.5, millisLater: 60_000), Bolus("c3", units: 0.5, millisLater: 60_000));
+        (await CountedAsync()).Should().Equal([0.5, 0.5], "the new copy is one of the dose at its corrected time");
+    }
+
+    /// <summary>The reconcile leaves links younger than its lag to a later pass, so they are made older first.</summary>
+    private async Task ReconcileAsync()
+    {
+        await using (var connection = await OpenPostgresAsync())
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "UPDATE linked_records SET sys_created_at = sys_created_at - interval '5 minutes' WHERE tenant_id = @tenant";
+            command.Parameters.AddWithValue("tenant", Fixture.TenantId);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        await using var scope = OpenScope();
+        await scope.ServiceProvider.GetRequiredService<IDuplicateReconciler>()
+            .ReconcileNewLinksAsync(5000, 10, skipBatchAfterFailures: null, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ALateCopy_StaysBehindACorrection_AndDoesNotBringADeletedDoseBack()
+    {
+        using var person = await SignedInAsync();
+        await SyncAsync(Bolus("c1"));
+        var id = (await GetAsync("/api/v4/insulin/boluses"))["data"]![0]!["id"]!.GetValue<string>();
+
+        (await person.PutAsJsonAsync($"/api/v4/insulin/boluses/{id}", new JsonObject { ["timestamp"] = _at, ["insulin"] = 1 }))
+            .EnsureSuccessStatusCode();
+        await SyncAsync(Bolus("c1"), Bolus("c2"));
+        (await CountedAsync()).Should().Equal(1);
+
+        (await person.DeleteAsync($"/api/v4/insulin/boluses/{id}")).EnsureSuccessStatusCode();
+        await SyncAsync(Bolus("c1"), Bolus("c2"), Bolus("c3"), Bolus("c4", units: 3));
+        (await CountedAsync()).Should().Equal(3);
+
+        (await person.PostAsync($"/api/v4/insulin/boluses/{id}/restore", null)).EnsureSuccessStatusCode();
+        await SyncAsync(Bolus("c1"), Bolus("c2"), Bolus("c3"), Bolus("c4", units: 3));
+        (await CountedAsync()).Should().Equal(1, 3);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -137,11 +213,7 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         JsonObject[] Copies() => [Bolus("c1"), Bolus("c2"), Bolus("c3")];
         await SyncAsync(Copies());
         var id = (await ShouldCountAsync(2))["id"]!.GetValue<string>();
-        var handler = new HttpClientHandler();
-        handler.CookieContainer.Add(
-            Fixture.CookieOrigin,
-            new Cookie(".Nocturne.AccessToken", await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId)));
-        using var person = Fixture.CreateHttpClient(handler);
+        using var person = await SignedInAsync();
         (delete
             ? await person.DeleteAsync($"/api/v4/insulin/boluses/{id}")
             : await person.PutAsJsonAsync($"/api/v4/insulin/boluses/{id}", new JsonObject { ["timestamp"] = _at, ["insulin"] = 1 }))
