@@ -27,7 +27,7 @@ public static class NightscoutJsonOptions
             WriteIndented = false,
             TypeInfoResolver = new DefaultJsonTypeInfoResolver
             {
-                Modifiers = { IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties, ExcludeNocturneOnlyProperties, HideIdBesideUnderscoreId, OmitIndefiniteDuration, ServeFoodFlagsAsStrings, LoopTargetRangeArrayConverter.ServeAsArrays }
+                Modifiers = { IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties, ExcludeNocturneOnlyProperties, HideIdBesideUnderscoreId, OmitIndefiniteDuration, ServeFoodFlagsAsStrings, FoodAmounts.OmitUnstated, LoopTargetRangeArrayConverter.ServeAsArrays }
             }
         };
     }

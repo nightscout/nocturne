@@ -603,6 +603,17 @@ describe("createPointInspection beside a loop's basal and a meal", () => {
     expect(context).toMatchObject({ basalRate: 2, scheduledBasalRate: 0.8 });
   });
 
+  it("gathers that the basal and the bolus there are one delivery", () => {
+    const countedByBolus = { insulin: 5, time: at };
+    const { context } = inspect_with({
+      findBasalValue: <T>() => ({ rate: 2.5, origin: "ExtendedBolus", countedByBolus }) as T,
+      findNearbyBolus: () => ({ time: at, insulin: 5, extendedPartInBasal: true }),
+    });
+
+    expect(context?.basalCountedByBolus).toEqual(countedByBolus);
+    expect(context?.nearbyBolus?.extendedPartInBasal).toBe(true);
+  });
+
   it("previews a meal with its insulin and its carbs", () => {
     const inspection = inspect_with({
       findNearbyBolus: () => ({ time: at, insulin: 3 }),

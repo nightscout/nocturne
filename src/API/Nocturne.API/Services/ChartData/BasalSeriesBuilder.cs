@@ -77,6 +77,7 @@ internal sealed class BasalSeriesBuilder(
 
             var point = PointOf(tbStart, delivered, scheduled.Under(tb, tbStart), tb.Origin.ToDeliveryOrigin());
             point.IsMomentary = tb.IsMomentary;
+            point.Drawn = DrawnOf(tb);
             series.Add(point);
 
             currentTime = tbEnd;
@@ -168,6 +169,25 @@ internal sealed class BasalSeriesBuilder(
             StrokeColor = ChartColorMapper.StrokeFromBasalOrigin(drawnAs),
         };
     }
+
+    /// <summary>How <paramref name="tb"/> is drawn where a bolus counts a part of it, else <c>null</c>.</summary>
+    internal static CountedBolusDrawingDto? DrawnOf(TempBasal tb) =>
+        tb is not { CountedByBolus: var (bolus, extended), Rate: { } scheduled }
+            ? null
+            : new()
+            {
+                Rate = scheduled + extended,
+                ExtendedBolusRate = extended,
+                Origin = BasalDeliveryOrigin.ExtendedBolus,
+                FillColor = ChartColorMapper.FillFromBasalOrigin(BasalDeliveryOrigin.ExtendedBolus),
+                StrokeColor = ChartColorMapper.StrokeFromBasalOrigin(BasalDeliveryOrigin.ExtendedBolus),
+                CountedByBolus = new()
+                {
+                    TreatmentId = Analytics.ChartDataService.BolusMarkerId(bolus),
+                    Time = bolus.Mills,
+                    Insulin = bolus.Insulin,
+                },
+            };
 
     /// <summary>
     /// Index of the segment covering <paramref name="mills"/>, or the nearest one when none does.

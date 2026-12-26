@@ -17,6 +17,18 @@ namespace Nocturne.Core.Models;
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
 public class Food
 {
+    private double? _portion, _carbs, _fat, _protein, _energy;
+
+    /// <summary>The amounts a document can leave out.</summary>
+    public static IReadOnlyList<FoodAmount<Food>> Amounts { get; } =
+    [
+        new("portion", food => food._portion, (food, amount) => food._portion = amount),
+        new("carbs", food => food._carbs, (food, amount) => food._carbs = amount),
+        new("fat", food => food._fat, (food, amount) => food._fat = amount),
+        new("protein", food => food._protein, (food, amount) => food._protein = amount),
+        new("energy", food => food._energy, (food, amount) => food._energy = amount),
+    ];
+
     /// <summary>The field names a find on the food collection may name: the wire names of its properties.</summary>
     private static readonly IReadOnlySet<string> WireFields = typeof(Food)
         .GetProperties()
@@ -67,36 +79,57 @@ public class Food
     public string Name { get; set; } = string.Empty;
 
     [JsonPropertyName("portion")]
-    public double Portion { get; set; }
+    public double Portion
+    {
+        get => _portion ?? 0;
+        set => _portion = FoodAmounts.Stated(value);
+    }
 
     /// <summary>
     /// Carbohydrates in grams per portion
     /// </summary>
     [JsonPropertyName("carbs")]
-    public double Carbs { get; set; }
+    public double Carbs
+    {
+        get => _carbs ?? 0;
+        set => _carbs = FoodAmounts.Stated(value);
+    }
 
     /// <summary>
     /// Fat content in grams per portion
     /// </summary>
     [JsonPropertyName("fat")]
-    public double Fat { get; set; }
+    public double Fat
+    {
+        get => _fat ?? 0;
+        set => _fat = FoodAmounts.Stated(value);
+    }
 
     /// <summary>
     /// Protein content in grams per portion
     /// </summary>
     [JsonPropertyName("protein")]
-    public double Protein { get; set; }
+    public double Protein
+    {
+        get => _protein ?? 0;
+        set => _protein = FoodAmounts.Stated(value);
+    }
 
     /// <summary>
     /// Energy content in kilojoules per portion
     /// </summary>
     [JsonPropertyName("energy")]
-    public double Energy { get; set; }
+    public double Energy
+    {
+        get => _energy ?? 0;
+        set => _energy = FoodAmounts.Stated(value);
+    }
 
     /// <summary>
     /// Glycemic index (1-3: 1=low, 2=medium, 3=high)
     /// </summary>
     [JsonPropertyName("gi")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int Gi { get; set; } = 2;
 
     /// <summary>
@@ -147,6 +180,7 @@ public class Food
     /// Display position for quickpicks (only for type="quickpick")
     /// </summary>
     [JsonPropertyName("position")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int Position { get; set; } = 99999;
 
     /// <summary>
@@ -207,6 +241,23 @@ public class Food
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 
     /// <summary>
+    /// Whether the food was read from a whole Nightscout document (<see cref="AsWholeDocument"/>). A 0 in any other
+    /// food can be a default its writer filled in.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsWholeDocument { get; private set; }
+
+    /// <summary>
+    /// Marks the food as a whole document: storing it states each amount it was given, 0 included, and removes every
+    /// field and amount it does not have.
+    /// </summary>
+    public void AsWholeDocument()
+    {
+        IsWholeDocument = true;
+        ExtensionData ??= [];
+    }
+
+    /// <summary>
     /// Whether a field <see cref="ExtensionData"/> holds under <paramref name="name"/> is stored: not a credential,
     /// which every reader of the food would see, not <c>identifier</c>, which each reader takes from the record, and
     /// not a name of the food's own in another case, which a write that ignores case would read as that field.
@@ -223,17 +274,34 @@ public class Food
 [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
 public class QuickPickFood
 {
+    private double? _portion, _carbs;
+
+    /// <summary>The amounts a document can leave out.</summary>
+    public static IReadOnlyList<FoodAmount<QuickPickFood>> Amounts { get; } =
+    [
+        new("portion", food => food._portion, (food, amount) => food._portion = amount),
+        new("carbs", food => food._carbs, (food, amount) => food._carbs = amount),
+    ];
+
     [JsonPropertyName("name")]
     public string Name { get; set; } = string.Empty;
 
     [JsonPropertyName("portion")]
-    public double Portion { get; set; }
+    public double Portion
+    {
+        get => _portion ?? 0;
+        set => _portion = FoodAmounts.Stated(value);
+    }
 
     /// <summary>
     /// Carbohydrates in grams per portion
     /// </summary>
     [JsonPropertyName("carbs")]
-    public double Carbs { get; set; }
+    public double Carbs
+    {
+        get => _carbs ?? 0;
+        set => _carbs = FoodAmounts.Stated(value);
+    }
 
     [JsonPropertyName("unit")]
     public string Unit { get; set; } = "g";
@@ -242,6 +310,7 @@ public class QuickPickFood
     /// Number of portions for this food in the quickpick
     /// </summary>
     [JsonPropertyName("portions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double Portions { get; set; } = 1.0;
 
     /// <summary>

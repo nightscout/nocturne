@@ -2,6 +2,7 @@
   // Mounts the real chart card with a glucose window on hand, so whether the plot is drawn
   // turns on `deferDrawing` alone.
   import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
+  import { createLegendState } from "@nocturne/charts";
   import { transformChartData } from "@nocturne/charts/core";
   import type { BasalDeliveryOrigin, MealPeriod } from "#lib/api/index.js";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
@@ -18,16 +19,23 @@
     glucoseUnits?: GlucoseUnits;
     carbMarkers?: { time: number; carbs: number; mealPeriod?: MealPeriod }[];
     bgCheckMarkers?: { time: number; glucose: number }[];
-    bolusMarkers?: { time: number; insulin: number }[];
+    bolusMarkers?: { time: number; insulin: number; extendedPartInBasal?: boolean }[];
     basalSeries?: {
       timestamp: number;
       rate: number;
       scheduledRate: number;
       origin?: BasalDeliveryOrigin;
+      drawn?: {
+        rate: number;
+        origin: BasalDeliveryOrigin;
+        countedByBolus: { treatmentId: string; time: number; insulin: number };
+      };
     }[];
     iobSeries?: { timestamp: number; value: number }[];
     cobSeries?: { timestamp: number; value: number }[];
     lastPumpSyncMills?: number;
+    /** The legend shows the basal. */
+    basalShown?: boolean;
     /** The person's own cuts, as the server sends them. */
     thresholds?: { veryLow: number; low: number; high: number; veryHigh: number };
     /** The readings in the window; none leaves a plot with nothing for the pointer to find. */
@@ -57,6 +65,7 @@
     iobSeries = [],
     cobSeries = [],
     lastPumpSyncMills,
+    basalShown = true,
     thresholds,
     glucoseData = [
       { time: Date.now() - 10 * 60 * 1000, sgv: 110 },
@@ -68,6 +77,10 @@
   }: Props = $props();
 
   createTestRealtimeStore();
+
+  const legend = createLegendState();
+  // svelte-ignore state_referenced_locally
+  if (!basalShown) legend.toggle("basal");
 
   // svelte-ignore state_referenced_locally
   const initialChartData = {
@@ -102,6 +115,7 @@
     {showPredictions}
     {externalPredictionData}
     {glucoseUnits}
+    {legend}
     {plotSnapshot}
     deferDrawing={deferred}
   />

@@ -59,18 +59,21 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { setRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 
   // Import remote function forms and commands
   import { getTreatmentsData, deleteLogRecords } from "./data.remote";
   import { saveEntry } from "./save-entry.svelte";
-  import { utcOffsetAt } from "#lib/utils/timezone.js";
   import { plural } from "#lib/utils/plural.js";
   import { recordValue } from "#lib/utils/entry-summary.svelte.js";
   import { getStats as getTreatmentLogStats } from "#lib/api/generated/treatmentLogs.generated.remote.js";
 
   // Get shared date params from context (set by reports layout)
   const reportsParams = requireDateParamsContext(7);
+  setRecordZone(reportTimeZone);
 
   const readTreatments = documentAnswers().over("getTreatmentsData", getTreatmentsData);
   const reportsResource = contextResource(() => readTreatments(reportsParams.dateRangeInput), {
@@ -308,8 +311,7 @@
   // mode. The dialog keys off the absent id to switch its title/buttons and the
   // save handler creates a record that has no id.
   function makeBlankRecord(kind: EntryCategoryId): EntryRecord {
-    const mills = Date.now();
-    const data = { mills, utcOffset: utcOffsetAt(mills) };
+    const data = { mills: Date.now() };
     switch (kind) {
       case "bolus":
         return { kind, data };
@@ -366,7 +368,7 @@
   function formatRowTime(record: LogRecord): string {
     const mills = recordMills(record);
     if (!mills) return "Unknown";
-    return formatDateTimeCompact(new Date(mills).toISOString());
+    return formatDateTimeCompact(mills, reportTimeZone());
   }
 </script>
 
@@ -386,6 +388,7 @@
       <ArrowLeft class="mr-1 h-4 w-4" />
       Back to the log
     </Button>
+    <TimeZoneLine />
     <DeletedRecords />
   </div>
 {:else if reportsResource.current}
@@ -403,6 +406,7 @@
         overrides, and temporary targets. Use filters to find specific records.
       </p>
     </div>
+    <TimeZoneLine />
     {#if hasActiveFilters}
       <p class="hidden text-sm print:block">
         Showing {formatNumber(filteredRows.length)} of {formatNumber(allRows.length)} records

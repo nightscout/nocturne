@@ -472,6 +472,53 @@ describe("GlucoseChartCard details of the clicked point", () => {
     }
   );
 
+  it.each([
+    [
+      "Delivery",
+      /2\.50 U\/hr\s*Extended bolus/,
+      /The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/,
+    ],
+    ["Treatment", /5\.00U/, /It is the same insulin/],
+    [
+      "Glucose",
+      /mg\/dL/,
+      /The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/,
+    ],
+  ] as const)(
+    "says in the %s details that a bolus and the basal are one delivery",
+    async (name, heading, said) => {
+      const dialog = await openView(name, {
+        bolusMarkers: [{ time: ago(8), insulin: 5, extendedPartInBasal: true }],
+        basalSeries: [
+          {
+            timestamp: ago(60),
+            rate: 1,
+            scheduledRate: 1,
+            origin: BasalDeliveryOrigin.Scheduled,
+            drawn: {
+              rate: 2.5,
+              origin: BasalDeliveryOrigin.ExtendedBolus,
+              countedByBolus: { treatmentId: "b", time: ago(8), insulin: 5 },
+            },
+          },
+        ],
+      });
+
+      await expect.element(dialog.getByRole("heading")).toMatchTextContent(heading);
+      await expect.element(dialog.getByText(said)).toBeVisible();
+    }
+  );
+
+  it("does not name a basal area that the legend hides", async () => {
+    const dialog = await openView("Treatment", {
+      basalShown: false,
+      bolusMarkers: [{ time: ago(8), insulin: 5, extendedPartInBasal: true }],
+    });
+
+    await expect.element(dialog.getByRole("heading")).toMatchTextContent(/5\.00U/);
+    expect(dialog.getByText(/It is the same insulin/).elements()).toHaveLength(0);
+  });
+
   it("gives the insulin and the carbs on board each its own amount in the glucose details", async () => {
     const dialog = await openView("Glucose", looping);
 

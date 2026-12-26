@@ -14,7 +14,7 @@ internal sealed record BasalDeliveryParameters : ReportDatasetParameters
 }
 
 /// <summary>
-/// The basal the dashboard's basal track draws (<see cref="IChartDataService.GetBasalSeriesAsync"/>,
+/// The basal of the dashboard's basal track, without what a bolus counts (<see cref="IChartDataService.GetBasalSeriesAsync"/>,
 /// <c>GET /api/v4/chartdata/basal-series</c>): the delivered rate at each change and the rate the
 /// schedule called for there. The scheduled rate is the profile's, so it needs therapy.read; the
 /// service reads the profile for every caller, and the audit says so.

@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using FluentAssertions;
 using Nocturne.API.Configuration;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Attributes;
 using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -162,5 +164,58 @@ public class NightscoutJsonOptionsTests
 
         entry.Sgv.Should().Be(120);
         entry.RecordId.Should().BeNull();
+    }
+
+    /// <summary>
+    /// The options leave out a number that holds 0 and a boolean that holds false, so a property that cannot be null
+    /// loses the 0 a client sent unless it is served always or says itself whether it was sent.
+    /// </summary>
+    [Fact]
+    public void No_legacy_collection_loses_a_zero_or_a_false_a_client_sent()
+    {
+        var options = NightscoutJsonOptions.Create();
+        var seen = new HashSet<Type>();
+        var lost = new List<string>();
+        foreach (var root in new[] { typeof(Treatment), typeof(Entry), typeof(DeviceStatus), typeof(Profile), typeof(Food), typeof(Settings), typeof(Activity) })
+            Walk(root);
+
+        // The times are never 0, and mgdl is the reading of an entry sent without sgv or mbg.
+        lost.Should().BeEquivalentTo(
+            "Treatment.mills", "Entry.mills", "Entry.date", "Entry.mgdl", "DeviceStatus.mills", "Profile.mills",
+            "Settings.mills", "Activity.mills");
+
+        void Walk(Type type)
+        {
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            foreach (var argument in type.IsArray ? [type.GetElementType()!] : type.GetGenericArguments())
+                Walk(argument);
+            if (type.Namespace?.StartsWith("Nocturne", StringComparison.Ordinal) != true || type.IsEnum || !seen.Add(type))
+                return;
+
+            foreach (var property in options.GetTypeInfo(type).Properties)
+            {
+                var condition = property.AttributeProvider?.GetCustomAttributes(typeof(JsonIgnoreAttribute), true)
+                    .Cast<JsonIgnoreAttribute>().SingleOrDefault()?.Condition;
+                if (condition == JsonIgnoreCondition.Always
+                    || property.AttributeProvider?.GetCustomAttributes(typeof(NocturneOnlyAttribute), true).Length > 0)
+                    continue;
+                if ((property.PropertyType.IsPrimitive || property.PropertyType == typeof(decimal))
+                    && property.Set is not null && property.ShouldSerialize is null && condition != JsonIgnoreCondition.Never)
+                    lost.Add($"{type.Name}.{property.Name}");
+                Walk(property.PropertyType);
+            }
+        }
+    }
+
+    [Fact]
+    public void Numbers_and_flags_whose_default_is_no_zero_are_served_as_zero_and_false()
+    {
+        JsonObject Served<T>(string sent) => JsonNode.Parse(
+            JsonSerializer.Serialize(JsonSerializer.Deserialize<T>(sent), NightscoutJsonOptions.Create()))!.AsObject();
+
+        var food = Served<Food>("""{"type":"quickpick","position":0,"foods":[{"name":"A","portions":0}]}""");
+        food["position"]!.GetValue<int>().Should().Be(0);
+        food["foods"]![0]!["portions"]!.GetValue<double>().Should().Be(0);
+        Served<Settings>("""{"key":"a","isActive":false}""")["isActive"]!.GetValue<bool>().Should().BeFalse();
     }
 }

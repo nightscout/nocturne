@@ -192,6 +192,14 @@ public class Treatment : ProcessableDocumentBase
     public UnreadDoses UnreadDoses { get; set; }
 
     /// <summary>
+    /// The dose fields a write sent as no number, by the name and with the value it sent
+    /// (<see cref="UnreadDoseFields.KeepSent"/>), or null when there are none. For the rejected uploads alone, which show
+    /// the owner what to enter by hand: never stored with the treatment, never on the wire, never in a log.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, JsonElement>? UnreadDosesAsSent { get; set; }
+
+    /// <summary>
     /// Protein content in grams
     /// </summary>
     [JsonPropertyName("protein")]

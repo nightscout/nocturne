@@ -214,6 +214,34 @@ public class DtoMappingStageTests
         result.TrackerMarkers.Should().HaveCount(1);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_SaysThatTheBasalShowsABolusOnlyWhereItsTempBasalIsDrawn(bool drawn)
+    {
+        var bolus = new Bolus { Id = Guid.NewGuid(), Timestamp = Reading(0).Timestamp, Insulin = 3 };
+        var copy = new TempBasal
+        {
+            Id = Guid.NewGuid(),
+            StartTimestamp = bolus.Timestamp,
+            EndTimestamp = bolus.Timestamp.AddHours(2),
+            Rate = 2.5,
+        }.AtSchedule(1, bolus);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                DisplayBoluses = [bolus],
+                TempBasalList = [copy],
+                DisplayTempBasals = drawn ? [copy] : [],
+            },
+            CancellationToken.None);
+
+        result.BolusMarkers.Single().ExtendedPartInBasal.Should().Be(drawn);
+    }
+
     [Fact]
     public async Task ExecuteAsync_DrawsALoopSuspensionAsTheLoopOffInThePumpModeLane()
     {

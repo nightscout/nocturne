@@ -48,6 +48,12 @@ public interface ISensorStateReportRepository : IBulkCreateRepository<SensorStat
     /// </summary>
     Task<IReadOnlyList<WarmingUpReport>> GetWarmingUpReportsAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
+    /// <summary>The live reports of the statuses with the given correlation ids.</summary>
+    Task<IEnumerable<SensorStateReport>> GetByCorrelationIdsAsync(IEnumerable<Guid> correlationIds, CancellationToken ct = default);
+
+    /// <inheritdoc cref="IV4Repository{T}.UpdateAsync"/>
+    Task<SensorStateReport> UpdateAsync(Guid id, SensorStateReport model, WriteOrigin origin, CancellationToken ct = default);
+
     /// <summary>Delete the report of the status with the given correlation id.</summary>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByCorrelationIdAsync(Guid correlationId, WriteOrigin origin, CancellationToken ct = default);

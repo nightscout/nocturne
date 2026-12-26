@@ -74,7 +74,10 @@ public static class NightscoutUploadBody
         var options = OptionsFor(type) ?? throw new NotSupportedException(type.Name);
         var read = document.Deserialize(type, options.JsonSerializerOptions);
         if (read is Treatment treatment)
+        {
             MarkUnreadDoses(document, treatment);
+            UnreadDoseFields.KeepSent(treatment, document);
+        }
         return read;
     }
 
@@ -136,7 +139,7 @@ public static class NightscoutUploadBody
             property.CustomConverter = (JsonConverter)Activator.CreateInstance(
                 typeof(EveryFormConverter<>).MakeGenericType(property.PropertyType),
                 ReaderOf(typeInfo.Type, property),
-                () => property.Get?.Invoke(typeInfo.CreateObject!()),
+                () => FoodAmounts.IsAmount(typeInfo.Type, property.Name) ? double.NaN : property.Get?.Invoke(typeInfo.CreateObject!()),
                 leaveOutUnreadable)!;
         }
     }
