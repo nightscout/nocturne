@@ -8,7 +8,6 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
 
@@ -66,9 +65,10 @@ internal sealed class CopiedRecords(
             return true;
 
         Purify(records);
+        var marksEveryEdit = typeof(IPersonEditable).IsAssignableFrom(typeof(T)) && !typeof(IPartlyMarkedEdits).IsAssignableFrom(typeof(T));
         return await RedateAsync(
             records, RepositoryOf<T>(), source, CopiedValues.Take, cancellationToken,
-            beforeWrite: PersonEdits.MarksEveryEdit(typeof(T)) ? null : LeaveEditedAsync, origin: WriteOrigin.Live);
+            beforeWrite: marksEveryEdit ? null : LeaveEditedAsync, origin: WriteOrigin.Live);
 
         // After the rows are read, so an edit saved since is not written over.
         async Task LeaveEditedAsync(List<T> rows, CancellationToken ct)

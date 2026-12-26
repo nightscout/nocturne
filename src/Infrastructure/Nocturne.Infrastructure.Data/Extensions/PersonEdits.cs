@@ -226,18 +226,9 @@ public static class PersonEdits
     internal static readonly string[] PersonAuthTypes =
         [.. Enum.GetValues<AuthType>().Where(AuditContextExtensions.IsPersonCredential).Select(type => type.ToString())];
 
-    /// <summary>
-    /// The tables that began to mark edits when records with edits of a person were already read from the audit log. An
-    /// edit from before has no mark once the log let go of it.
-    /// </summary>
-    private static readonly HashSet<Type> MarkedLater = [typeof(NoteEntity), typeof(Note), typeof(BasalInjectionEntity), typeof(BasalInjection)];
-
-    /// <summary>
-    /// Whether the marks of a row name every edit of a person it holds, for the type of the row or of its record.
-    /// </summary>
-    public static bool MarksEveryEdit(Type type) =>
-        (typeof(IPersonEditedEntity).IsAssignableFrom(type) || typeof(IPersonEditable).IsAssignableFrom(type))
-        && !MarkedLater.Contains(type);
+    /// <summary>Whether the marks of a row name every edit of a person it holds.</summary>
+    internal static bool MarksEveryEdit(Type entity) =>
+        typeof(IPersonEditedEntity).IsAssignableFrom(entity) && !typeof(IPartlyMarkedEdits).IsAssignableFrom(entity);
 
     /// <summary>
     /// The rows that hold a person's edit, or the others. A table that does not mark every edit

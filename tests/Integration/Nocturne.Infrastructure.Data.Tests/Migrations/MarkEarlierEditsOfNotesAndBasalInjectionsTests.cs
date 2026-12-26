@@ -13,37 +13,44 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 
 /// <summary>Runs the pass over edits that the audit log recorded as a build without the marks wrote them.</summary>
 [Trait("Category", "Integration")]
-public class MarkEarlierEditsOfNotesAndBasalInjectionsTests : IAsyncLifetime
+public class MarkEarlierEditsOfNotesAndBasalInjectionsTests(MarkEarlierEditsOfNotesAndBasalInjectionsTests.Database database)
+    : IClassFixture<MarkEarlierEditsOfNotesAndBasalInjectionsTests.Database>, IAsyncLifetime
 {
+    public sealed class Database() : MigratedDatabase("mark_earlier_edits");
+
     private static readonly DateTime Noon = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
     private static readonly Guid Tresiba = Guid.CreateVersion7();
     private static readonly Guid Lantus = Guid.CreateVersion7();
 
     private readonly Guid _tenant = Guid.CreateVersion7();
-    private string _migrator = string.Empty;
-    private string _app = string.Empty;
 
     public async Task InitializeAsync()
     {
-        var database = await SharedPostgres.CreateMigratedDatabaseAsync("mark_earlier_edits");
-        (_migrator, _app) = (database.MigratorConnectionString, database.AppConnectionString);
-        await using var conn = new NpgsqlConnection(_migrator);
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
         await conn.SeedTenantAsync(_tenant, $"marks-{_tenant:N}", "Marks");
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private NocturneDbContext Context() => TestContexts.Context(_app, _tenant, [new MutationAuditInterceptor()], _ => { });
+    private NocturneDbContext Context() => TestContexts.Context(database.AppConnectionString, _tenant, [new MutationAuditInterceptor()], _ => { });
 
     private static NoteEntity Note(string source = DataSources.NocturneRemoteConnector) => NoteMapper.ToEntity(new Note
     {
-        Timestamp = Noon, DataSource = source, LegacyId = $"{Guid.NewGuid():N}", Text = "ran", EventType = null,
+        Timestamp = Noon,
+        DataSource = source,
+        LegacyId = $"{Guid.NewGuid():N}",
+        Text = "ran",
+        EventType = null,
     });
 
     private static BasalInjectionEntity Injection() => BasalInjectionMapper.ToEntity(new BasalInjection
     {
-        Timestamp = Noon, DataSource = DataSources.NocturneRemoteConnector, LegacyId = $"{Guid.NewGuid():N}", Units = 20, InsulinContext = Insulin(Tresiba, 42),
+        Timestamp = Noon,
+        DataSource = DataSources.NocturneRemoteConnector,
+        LegacyId = $"{Guid.NewGuid():N}",
+        Units = 20,
+        InsulinContext = Insulin(Tresiba, 42),
     });
 
     private static TreatmentInsulinContext Insulin(Guid id, double dia) => new() { PatientInsulinId = id, InsulinName = "x", Dia = dia, Peak = 75 };
@@ -64,7 +71,7 @@ public class MarkEarlierEditsOfNotesAndBasalInjectionsTests : IAsyncLifetime
 
     private async Task MarkAsync()
     {
-        await using var conn = new NpgsqlConnection(_migrator);
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand(MarkEarlierEditsOfNotesAndBasalInjections.MarkSql, conn);
         await cmd.ExecuteNonQueryAsync();
