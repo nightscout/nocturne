@@ -86,14 +86,14 @@ public interface IWriteBackSentRecords : IWriteBackSends
 
     /// <summary>
     /// The documents upstream holds only because of the deleted rows among <paramref name="rowIds"/>: the one rule of
-    /// what a delete, a take-back and a send that either overlapped remove there. Each needs a send upstream accepted.
+    /// what a delete, a take-back and a send that either overlapped remove there. Each needs a send upstream accepted, and
+    /// stays while a live copy still reports the record.
     /// <list type="bullet">
-    /// <item>A row a person or a credential deleted gives its document. When the row was pulled or imported, that is the
+    /// <item>A row a person or a credential deleted gives its document, and those of the copies deleted with it. When the row was pulled or imported, that is the
     /// original (<see cref="SentDocument.IsNocturnes"/> is false), and only when a send wrote onto it
     /// (<see cref="WriteBackFingerprint.OwnSendAccepted"/>). Two such rows of one duplicate group say nothing certain,
     /// since a row stored before that was kept may only have been carried, so both originals stay.</item>
-    /// <item>A row the system deleted, as it does for an app or a connector that takes a record back, gives its document
-    /// unless a live copy still reports the record. The original of a pulled one stays: its source took it back itself.</item>
+    /// <item>A row the system deleted, as it does for an app or a connector that takes a record back, gives its document. The original of a pulled one stays: its source took it back itself.</item>
     /// <item>With the last live copy of a record go the documents that had stayed for it
     /// (<see cref="GetHeldCopyKeyAsync"/>).</item>
     /// </list>
@@ -107,6 +107,13 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// <param name="ct">Cancels the operation.</param>
     Task<IReadOnlyList<DeletedDocument>> GetDeletedDocumentsAsync(
         IReadOnlyCollection<Guid> rowIds, bool asOneDocument = false, CancellationToken ct = default);
+
+    /// <summary>
+    /// The documents that stayed upstream for each of <paramref name="rowIds"/> that is live, when an app took back its own
+    /// report of the same record. Upstream holds them beside a document of the row's own, if it has one.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(
+        IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
     /// The ids among <paramref name="rowIds"/>, live or deleted, whose duplicate group holds another record that is live:

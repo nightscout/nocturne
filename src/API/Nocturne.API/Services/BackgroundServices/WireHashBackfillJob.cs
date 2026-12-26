@@ -8,7 +8,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// <summary>
 /// Stores, for each tenant, the hash of the legacy id of each treatment row written before the hash was kept
 /// (<see cref="IWireHashBackfill"/>). Until a row has one, a pull finds it by the hash only near its own time. The blocks
-/// of erased treatments get theirs too, which is why it runs again as v2.
+/// of erased treatments get theirs too.
 /// </summary>
 /// <remarks>
 /// An older version can still serve during an update and write rows with no hash behind the walk, so the tenant is walked a

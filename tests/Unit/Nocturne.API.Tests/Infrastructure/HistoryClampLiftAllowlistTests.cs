@@ -77,6 +77,8 @@ public class HistoryClampLiftAllowlistTests
         // Only the ids that go upstream come back.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetDeletedDocumentsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetHeldCopyKeyAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetStayedDocumentsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSendAcceptedQuery.SentDocumentsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentIds.cs: WriteBackSentIds.StampAsync",
         // The pump fold judges each status against the ones around it and the spans already folded, hidden or not,
         // so a clamped upload folds as an unclamped one does, but changes no hidden span. They decide what it writes and are never answered.

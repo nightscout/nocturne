@@ -147,19 +147,18 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await HeldAsync()).Should().Equal((3, 0));
     }
 
+    public static IEnumerable<object[]> TheDocumentThatStayedForAPumpsDose_FollowsIt_Cases => Cross(
+        ["v1 POST", "socket"],
+        ["deleted v1", "deleted v4", "edited v1", "edited v4", "corrected by its connector", "deleted by its connector"]);
+
     /// <summary>The app's document stayed since the pump still reported the dose, so it is the pump's dose from then on.</summary>
     [Theory]
-    [InlineData("deleted v1")]
-    [InlineData("deleted v4")]
-    [InlineData("edited v1")]
-    [InlineData("edited v4")]
-    [InlineData("corrected by its connector")]
-    [InlineData("deleted by its connector")]
-    public async Task TheDocumentThatStayedForAPumpsDose_FollowsIt(string then)
+    [MemberData(nameof(TheDocumentThatStayedForAPumpsDose_FollowsIt_Cases))]
+    public async Task TheDocumentThatStayedForAPumpsDose_FollowsIt(string over, string then)
     {
         await UploadAsync("v1 POST", Uploaded(2));
         await ReportFromPumpAsync(2);
-        await UploadAsync("v1 POST", Uploaded(2, isValid: false));
+        await TakeBackAsync(over, Uploaded(2, isValid: false));
         (await HeldAsync()).Should().Equal((2, 0));
         var row = (string)(await OneV4Async(Boluses))["id"]!;
 
@@ -337,6 +336,50 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await UploadAsync("v1 POST", RecordOf(eventType));
         (await StoredAsync(Treatments)).Should().ContainSingle();
         (await TreatmentsUpstreamAsync()).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("v1 POST")]
+    [InlineData("socket")]
+    public async Task ADoseAPumpReports_TakenBackDuringItsSend_StaysInNightscoutUntilThePumpsGoes(string over)
+    {
+        DuringTheNextSend(async () =>
+        {
+            await ReportFromPumpAsync(2);
+            await TakeBackAsync(over, Uploaded(2, isValid: false));
+        });
+
+        await UploadAsync("v1 POST", Uploaded(2));
+
+        (await HeldAsync()).Should().Equal((2, 0));
+        await DeleteTheOneStoredAsync(Treatments);
+        (await HeldAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>A source can give a bolus and its carbs one id, and delete the bolus alone.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABolusAConnectorDeletes_LeavesNightscout_AndTheCarbsOfItsIdStay(bool carbsEditedToo)
+    {
+        await using (var scope = OpenScope())
+        {
+            var treatments = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments;
+            (await treatments.PublishBolusesAsync(
+                [new Bolus { Timestamp = _at.UtcDateTime, Insulin = 4, DataSource = Pump, LegacyId = "event-1" }], Pump, WriteOrigin.Live)).Should().BeTrue();
+            (await treatments.PublishCarbIntakesAsync(
+                [new CarbIntake { Timestamp = _at.UtcDateTime, Carbs = 40, DataSource = Pump, LegacyId = "event-1" }], Pump, WriteOrigin.Live)).Should().BeTrue();
+        }
+
+        await V4Async(HttpMethod.Put, $"{Boluses}/{(string)(await OneV4Async(Boluses))["id"]!}", BolusOf(5));
+        if (carbsEditedToo)
+            await V4Async(HttpMethod.Put, $"nutrition/carbs/{(string)(await OneV4Async("nutrition/carbs"))["id"]!}", CarbsOf(42));
+        (await HeldAsync()).Sum(dose => dose.Insulin).Should().Be(5);
+
+        (await PublishingAsync(p => p.Treatments.DeleteBolusesAsync(Pump, new HashSet<string> { "event-1" }))).Should().Be(1);
+
+        (await HeldAsync()).Should().Equal(carbsEditedToo ? [(0d, 42d)] : Array.Empty<(double, double)>());
+        DoseOf(await OneServedAsync()).Should().Be((0, carbsEditedToo ? 42 : 40));
     }
 
     [Fact]

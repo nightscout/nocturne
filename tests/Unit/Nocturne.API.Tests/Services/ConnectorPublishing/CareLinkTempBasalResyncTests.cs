@@ -46,7 +46,7 @@ public class CareLinkTempBasalResyncTests : IDisposable
             NullLogger<TempBasalRepository>.Instance);
 
         _publisher = new TreatmentPublisher(
-            new Mock<ITreatmentService>().RunsConnectorDeletes().Object,
+            new Mock<ITreatmentService>().RunsConnectorWrites().Object,
             TestLegacyRepositories.Of(tempBasals: tempBasals),
             Mock.Of<IBasalInjectionRepository>(),
             Mock.Of<IPatientInsulinRepository>(),

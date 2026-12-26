@@ -153,7 +153,7 @@ internal sealed class V4TreatmentWrites(
         if (changes.OnlySent)
         {
             var sent = await sentRecords.GetSentRowsAsync([.. changes.Written.Keys], ct);
-            foreach (var id in changes.Written.Keys.Where(id => !sent.Contains(id) && !changes.StoredAgain.ContainsKey(id)))
+            foreach (var id in changes.Written.Keys.Where(id => !sent.Contains(id) && !changes.StoredAgain.ContainsKey(id) && !changes.Stayed.ContainsKey(id)))
                 changes.Written.TryRemove(id, out _);
             Guid[] deleted = [.. changes.Deleted.Keys];
             var sentDeleted = (await sentRecords.GetSentDeletedRowsAsync(deleted, ct))
@@ -174,6 +174,7 @@ internal sealed class V4TreatmentWrites(
         var kept = changes.AreTakenBack ? await KeepReportedAsync(rows, changes, ct) : [];
         foreach (var document in outgoing)
         {
+            document.Absorbs.UnionWith(document.Rows.SelectMany(r => changes.Stayed.GetValueOrDefault(r.Id) ?? []));
             // A calculation with a key of its own may have another app's document there. Kept as sent, it would have a
             // later send of its dose take the place of that document.
             document.Treatment.CarriedRows =
@@ -581,8 +582,9 @@ internal sealed class V4TreatmentWrites(
         var gone = changes.Deleted.Values
             .Where(r => outgoing.All(o => o.Key != r.Key))
             .Where(r => !unsure.Any(other => IsLeftOf(r, other)))
-            // What was taken back went with all of its id, so a live row of that id was sent again since.
-            .Where(r => !changes.AreTakenBack || rows.All(live => live.Key != r.Key))
+            // What an app took back went with all of its id, so a live row of that id was sent again since. A connector
+            // can delete the bolus of an id and keep the carbs.
+            .Where(r => !changes.AreTakenBack || changes.OnlySent || rows.All(live => live.Key != r.Key))
             .ToDictionary(r => r.Id);
         var absorbedByNone = new List<(Row Row, SentDocument Document)>();
         foreach (var (id, document, heldLive) in await sentRecords.GetDeletedDocumentsAsync(gone.Keys, ct: ct))

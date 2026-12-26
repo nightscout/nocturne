@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 
 namespace Nocturne.API.Tests.TestDoubles;
@@ -25,6 +26,10 @@ internal sealed class NothingSentRecords : IWriteBackSentRecords
     public Task<IReadOnlyList<DeletedDocument>> GetDeletedDocumentsAsync(
         IReadOnlyCollection<Guid> rowIds, bool asOneDocument = false, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<DeletedDocument>>([]);
+
+    public Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(
+        IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>>(new Dictionary<Guid, IReadOnlyList<SentDocument>>());
 
     public Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         GetSentRowsAsync(rowIds, ct);

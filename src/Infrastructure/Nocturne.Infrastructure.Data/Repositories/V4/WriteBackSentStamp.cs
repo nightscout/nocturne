@@ -27,7 +27,7 @@ internal static class WriteBackSendAcceptedQuery
 
     /// <summary>
     /// <see cref="IWriteBackSentKeys.GetSentDocumentsAsync"/> over one table, of which <paramref name="named"/> are the
-    /// live rows the delete names. A person's delete takes the copies of those with it.
+    /// live rows the delete names. A person's delete takes the copies of those with it, also what a history clamp hides.
     /// </summary>
     public static async Task<IEnumerable<SentDocument>> SentDocumentsAsync<T>(
         this NocturneDbContext db, IQueryable<T> live, Expression<Func<T, bool>> named, Expression<Func<T, KeptSend>> read, CancellationToken ct)
@@ -38,7 +38,7 @@ internal static class WriteBackSendAcceptedQuery
             ids = [.. ids.Union((await DuplicateGroupPrimaries.GroupLinksAsync(db, recordType, ids, ct)).Select(l => l.RecordId))];
         return ids.Length == 0
             ? []
-            : (await live.Where(e => ids.Contains(e.Id)).KeptSendsAsync(read, ct))
+            : (await db.WriteWithHistoryClampLiftedAsync(token => live.Where(e => ids.Contains(e.Id)).KeptSendsAsync(read, token), ct))
                 .Where(send => !send.HeldBefore || WriteBackFingerprint.OwnSendAccepted(send.Kept))
                 .Select(send => send.Document);
     }
@@ -131,8 +131,7 @@ internal sealed class WriteBackSentStamp
     public string[] KeysWithoutARow() => [.. ByLegacyId.Keys.Where(key => !_keys.Contains(key))];
 
     /// <summary>
-    /// Stamps the rows of <paramref name="rows"/> under <paramref name="keys"/> that the system deleted and that hold a send
-    /// upstream accepted.
+    /// Stamps the deleted rows of <paramref name="rows"/> under <paramref name="keys"/> that hold a send upstream accepted.
     /// </summary>
     public async Task WriteTakenBackAsync<T>(IQueryable<T> rows, string[] keys, CancellationToken ct)
         where T : class, IWriteBackSent
@@ -140,8 +139,7 @@ internal sealed class WriteBackSentStamp
         var ids = LegacyIdCase.LookupForms(keys);
         var stored = rows.IncludingDeleted();
         var found = await stored.AsNoTracking().WhereSendAccepted()
-            .Where(e => e.DeletedAt != null && e.LegacyId != null && ids.Contains(e.LegacyId)
-                && !EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty))
+            .Where(e => e.DeletedAt != null && e.LegacyId != null && ids.Contains(e.LegacyId))
             .Select(e => new { e.Id, e.LegacyId, e.WriteBackSentFingerprint })
             .ToListAsync(ct);
         await WriteAsync(

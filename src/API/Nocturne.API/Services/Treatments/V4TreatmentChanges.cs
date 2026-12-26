@@ -61,6 +61,12 @@ internal sealed class V4TreatmentChanges(
     public bool OnlySent { get; init; }
 
     /// <summary>
+    /// The documents that had stayed for a <see cref="Written"/> row before a connector changed it, which its own takes the
+    /// place of (<see cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>).
+    /// </summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>> Stayed { get; init; } = new Dictionary<Guid, IReadOnlyList<SentDocument>>();
+
+    /// <summary>
     /// The rows stored under the key of a document while it was removed, which may have taken their new one: they are sent
     /// whatever else says that they stay here.
     /// </summary>
@@ -122,10 +128,11 @@ internal sealed class V4TreatmentChanges(
         return takenBack.SendApartAsync();
     }
 
-    /// <inheritdoc cref="ITreatmentService.SendChangedByConnectorAsync"/>
-    public Task SendChangedByConnectorAsync(IReadOnlyCollection<IV4Record> changed)
+    /// <summary>Sends what <see cref="ITreatmentService.ChangingByConnectorAsync"/> changed.</summary>
+    public Task SendChangedByConnectorAsync(
+        IReadOnlyCollection<IV4Record> changed, IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>> stayed)
     {
-        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true };
+        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true, Stayed = stayed };
         foreach (var row in changed.Select(RowOf).OfType<Row>())
             changes.Written[row.Id] = row;
         return changes.IsEmpty ? Task.CompletedTask : changes.SendApartAsync();

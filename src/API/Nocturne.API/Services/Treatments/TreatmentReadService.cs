@@ -454,6 +454,11 @@ internal class TreatmentReadService : ITreatmentStore
         IReadOnlyCollection<Guid> rows, bool asOneDocument, CancellationToken ct = default) =>
         [.. (await _sentRecords.GetDeletedDocumentsAsync(rows, asOneDocument, ct)).Where(d => !d.HeldLive).Select(d => d.Document).Distinct()];
 
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(
+        IReadOnlyCollection<Guid> rows, CancellationToken ct = default) =>
+        _sentRecords.GetStayedDocumentsAsync(rows, ct);
+
     /// <summary>
     /// Whether a record was stored for <paramref name="treatment"/> before this write: one of its records, or the span
     /// it is stored as (an override, a temporary target), which carries the treatment's id as its original id. Another

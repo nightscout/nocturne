@@ -47,7 +47,7 @@ internal sealed class SqliteTreatmentStore : IDisposable
         TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, Changes);
         var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, Changes);
         var carbIntakes = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes);
-        var treatments = new Mock<ITreatmentService>().RunsConnectorDeletes();
+        var treatments = new Mock<ITreatmentService>().RunsConnectorWrites();
         treatments
             .Setup(t => t.DeleteFromSourceAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
             .Returns(async (string source, IReadOnlySet<string> ids, CancellationToken ct) =>

@@ -151,10 +151,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             changes, _repositories.CarbIntakes, source, origin, beforeWrite: null, cancellationToken);
 
     /// <remarks>Prepares the records as <see cref="ConnectorPublisherBase.PublishAsync{TRecord}"/> does.</remarks>
-    private async Task<int> ReplaceChangedAsync<TRecord>(
-        IReadOnlyList<ChangedRecord<TRecord>> changes, ISyncKeyedRepository<TRecord> repository, string source,
+    private async Task<int> ReplaceChangedAsync<TRecord, TRepository>(
+        IReadOnlyList<ChangedRecord<TRecord>> changes, TRepository repository, string source,
         WriteOrigin origin, Func<List<TRecord>, Task>? beforeWrite, CancellationToken cancellationToken)
         where TRecord : class, IV4Record
+        where TRepository : ISyncKeyedRepository<TRecord>, ILegacyKeyedRepository<TRecord>
     {
         if (changes.Count == 0)
             return 0;
@@ -162,17 +163,25 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         var records = changes.Select(change => change.Record).ToList();
         Purify(records);
 
-        IReadOnlyList<TRecord> changed;
         using (PushSystemAudit())
         {
             if (beforeWrite is not null)
                 await beforeWrite(records);
-            changed = await repository.ReplaceChangedAsync(source, changes, origin, cancellationToken);
+            var changed = await _treatmentService.ChangingByConnectorAsync(
+                StoredAsync, () => repository.ReplaceChangedAsync(source, changes, origin, cancellationToken));
+            return changed.Count;
         }
 
-        if (changed.Count > 0)
-            await _treatmentService.SendChangedByConnectorAsync(changed);
-        return changed.Count;
+        async Task<IReadOnlyCollection<Guid>> StoredAsync()
+        {
+            string[] keys = [.. changes.SelectMany(change => change.StoredKeys).Distinct(StringComparer.Ordinal)];
+            return
+            [
+                .. (await repository.GetLiveBySyncIdentifierAsync(source, keys, cancellationToken))
+                    .Concat((await repository.GetByLegacyIdsAsync(keys, cancellationToken)).Where(row => row.DataSource == source))
+                    .Select(row => row.Id).Distinct(),
+            ];
+        }
     }
 
     /// <inheritdoc cref="ITreatmentService.DeletingByConnectorAsync"/>

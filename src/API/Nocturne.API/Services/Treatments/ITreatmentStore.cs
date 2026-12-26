@@ -181,6 +181,10 @@ internal interface ITreatmentStore
     Task<IReadOnlyCollection<SentDocument>> GetDeletedDocumentsAsync(
         IReadOnlyCollection<Guid> rows, bool asOneDocument, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(
+        IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.TakeBackTreatmentAsync"/>
     /// <returns>What was deleted, or <c>null</c> when nothing is stored under the id.</returns>
     Task<TreatmentDeletion?> TakeBackAsync(string id, CancellationToken ct = default);

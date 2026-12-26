@@ -672,23 +672,27 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     }
 
     /// <summary>
-    /// An app takes back a dose a pump still reports, so its document stays for the pump's record: an edit of that goes to
-    /// it, and it goes with the last record of the dose.
+    /// An app takes back a dose a pump still reports, by an upload or, as its person's delete, over the socket. Its document
+    /// stays for the pump's record: an edit of that goes to it, and it goes with the last record of the dose.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_document_that_stayed_for_another_copy_is_that_copys(bool lastByPerson)
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task A_document_that_stayed_for_another_copy_is_that_copys(bool overSocket, bool lastByPerson)
     {
         var app = BolusFrom("app", "app-1");
         var pump = BolusFrom("pump", "pump-1", kept: null);
         await StoreAsync(app, pump);
         await LinkAsync("bolus", app, pump);
-        await DeleteAsync(app, byPerson: false);
+        await DeleteAsync(app, byPerson: overSocket);
         var keys = new DecomposedTreatmentKeys(Contexts(), _time);
 
         (await DeletedAsync(app)).Should().BeEmpty("the pump still reports the dose");
         (await keys.GetHeldCopyKeyAsync(pump.Id)).Should().Be("app-1");
+        (await keys.GetStayedDocumentsAsync([pump.Id, app.Id])).Should().ContainSingle().Which.Should().Match<KeyValuePair<Guid, IReadOnlyList<SentDocument>>>(
+            stayed => stayed.Key == pump.Id && stayed.Value.Single() == Own("app-1"));
         (await keys.GetSentRowsAsync([pump.Id])).Should().Equal(pump.Id);
 
         await keys.RecordSentAsync([new WriteBackSentRecord("app-1", pump.Id, [Earlier]) { Rows = [pump.Id] }]);
@@ -706,7 +710,6 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     [Theory]
     [InlineData("sent by its own send")]
     [InlineData("its key is live again")]
-    [InlineData("deleted by a person")]
     [InlineData("pulled")]
     public async Task A_document_does_not_stay_for_a_copy_when(string otherwise)
     {
@@ -714,7 +717,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         var pump = BolusFrom("pump", "pump-1", kept: otherwise == "sent by its own send" ? Sent : null);
         await StoreAsync(app, pump);
         await LinkAsync("bolus", app, pump);
-        await DeleteAsync(app, byPerson: otherwise == "deleted by a person");
+        await DeleteAsync(app, byPerson: false);
         if (otherwise == "its key is live again")
             await StoreAsync(BolusFrom("app", "app-1", kept: null));
 
@@ -785,6 +788,24 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await keys.RecordSentAsync([new WriteBackSentRecord("span", span.Id, [Sent])]);
 
         (await keys.GetDeletedDocumentsAsync([span.Id])).Select(d => d.Document).Should().Equal(storedAgain ? [] : [Own("span")]);
+    }
+
+    /// <summary>A person's delete reports none of the copies that the history clamp hid from them.</summary>
+    [Theory]
+    [InlineData(DataSources.NightscoutConnector, Sent, true)]
+    [InlineData(DataSources.NightscoutConnector, WriteBackFingerprint.OnlyCarried + Sent, false)]
+    [InlineData("app", Sent, true)]
+    public async Task A_delete_names_the_documents_of_the_copies_it_does_not_report(string source, string kept, bool goes)
+    {
+        var shown = BolusFrom("pump", "shown", kept: null);
+        var unreported = BolusFrom(source, "unreported", kept);
+        await StoreAsync(shown, unreported);
+        await LinkAsync("bolus", shown, unreported);
+        await DeleteAsync(shown);
+        await DeleteAsync(unreported);
+
+        (await DeletedAsync(shown)).Should().Equal(
+            goes ? [new DeletedDocument(shown.Id, source == "app" ? Own("unreported") : Original("unreported"), false)] : Array.Empty<DeletedDocument>());
     }
 
     /// <summary>What the clamp hides decides here, and none of it is answered to the reader.</summary>

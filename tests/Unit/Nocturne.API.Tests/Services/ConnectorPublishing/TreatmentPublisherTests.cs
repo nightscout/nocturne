@@ -45,7 +45,7 @@ public class TreatmentPublisherTests
 
     public TreatmentPublisherTests()
     {
-        _mockTreatmentService = new Mock<ITreatmentService>().RunsConnectorDeletes();
+        _mockTreatmentService = new Mock<ITreatmentService>().RunsConnectorWrites();
         _mockTreatmentService
             .Setup(s => s.ResolveStoredIdentitiesAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<Treatment>());
@@ -1804,18 +1804,33 @@ public class TreatmentPublisherTests
 
         (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(1);
 
-        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
-            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == changed)), Times.Once);
+        _mockTreatmentService.Verify(s => s.ChangingByConnectorAsync(
+            It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<IReadOnlyList<Bolus>>>>()), Times.Once);
     }
 
+    /// <summary>The rows are read as the change matches them: by sync key, or by legacy id, and of its source alone.</summary>
     [Fact]
-    public async Task ReplaceChangedBolusesAsync_ThatChangedNoRow_SendsNothing()
+    public async Task ReplaceChangedBolusesAsync_NamesTheRowsItMayChange()
     {
-        Replaces();
+        Bolus bySyncKey = new() { Id = Guid.CreateVersion7(), DataSource = "glooko-connector" };
+        Bolus byLegacyId = new() { Id = Guid.CreateVersion7(), DataSource = "glooko-connector" };
+        Bolus anothers = new() { Id = Guid.CreateVersion7(), DataSource = "app" };
+        _mockBolusRepository.Setup(r => r.GetLiveBySyncIdentifierAsync("glooko-connector", new[] { "glooko_old" }, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([bySyncKey]);
+        _mockBolusRepository.Setup(r => r.GetByLegacyIdsAsync(new[] { "glooko_old" }, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([bySyncKey, byLegacyId, anothers]);
+        IReadOnlyCollection<Guid> named = [];
+        _mockTreatmentService
+            .Setup(s => s.ChangingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<IReadOnlyList<Bolus>>>>()))
+            .Returns(async (Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<IReadOnlyList<Bolus>>> _) =>
+            {
+                named = await rows();
+                return [];
+            });
 
         (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(0);
 
-        _mockTreatmentService.VerifyNoOtherCalls();
+        named.Should().Equal(bySyncKey.Id, byLegacyId.Id);
     }
 
     /// <summary>A failed write must reach the connector, which then does not store the changed bolus a second time.</summary>
