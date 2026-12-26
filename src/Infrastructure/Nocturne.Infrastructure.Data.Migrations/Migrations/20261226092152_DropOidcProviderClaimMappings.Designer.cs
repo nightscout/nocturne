@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261225061950_DropOidcProviderClaimMappings")]
+    [Migration("20261226092152_DropOidcProviderClaimMappings")]
     partial class DropOidcProviderClaimMappings
     {
         /// <inheritdoc />
