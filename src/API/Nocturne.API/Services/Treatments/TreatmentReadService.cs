@@ -167,6 +167,10 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadNamedAsync(ct) : null;
 
     /// <inheritdoc />
+    public Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct = default) =>
+        _store.GetUploadBesideDoseAsync(dose, eventType, ct);
+
+    /// <inheritdoc />
     public async Task<StoredUpload?> GetUploadAsync(string id, CancellationToken ct = default) =>
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadUploadAsync(ct) : null;
 

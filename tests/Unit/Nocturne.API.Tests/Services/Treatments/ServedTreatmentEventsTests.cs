@@ -44,6 +44,33 @@ public sealed class ServedTreatmentEventsTests : IDataEventSink<Treatment>
     }
 
     /// <summary>
+    /// Another write took the carbs over with a copy, into a meal, and a third one holds them elsewhere. The meal is sent
+    /// without them, so the document this write sent of their first copy stays.
+    /// </summary>
+    [Fact]
+    public async Task Carbs_whose_copy_is_left_out_of_a_meal_keep_the_document_of_the_first()
+    {
+        var copy = Guid.Parse("00000000-0000-0000-0000-0000000000a2");
+        var bolus = Guid.Parse("00000000-0000-0000-0000-0000000000b1");
+        var other = Writes();
+        _before[1] = () =>
+        {
+            other.Note([Row, copy, bolus]);
+            other.Tell([bolus], bolus.ToString(), new HashSet<string>(), creates: true);
+            other.Tell([Row, copy], "elsewhere", new HashSet<string> { Row.ToString() }, creates: true);
+        };
+        var carbs = new Treatment { Id = Row.ToString(), RecordId = Row, Carbs = 24 };
+        var meal = new Treatment { Id = bolus.ToString(), RecordId = bolus, CarbsRecordId = copy, Insulin = 2.35, Carbs = 24 };
+
+        await new ServedTreatmentEvents(this, Writes(), _ => Task.FromResult(new ServedByRows(
+                [meal], [[Row, copy]], new HashSet<string>(),
+                new Dictionary<Guid, IReadOnlySet<string>>(), new HashSet<Guid> { copy }, Array.Empty<Guid>().ToLookup(id => id))))
+            .TellAsync(new ToldChanges([new ServedChange(carbs, Created: true)]), [Row]);
+
+        _sent.Should().Equal("create", "update");
+    }
+
+    /// <summary>
     /// A temp basal is deleted and stored in a new row under its id, and the create of that row is decided and not sent
     /// when the correction of the first create reads it.
     /// </summary>
