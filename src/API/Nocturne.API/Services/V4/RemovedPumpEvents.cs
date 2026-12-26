@@ -337,7 +337,8 @@ internal sealed class RemovedPumpEvents(
                 await foldAgain(covered);
         }
 
-        if (await snapshots.GetFirstSuspendedAsync(start, end, ct) is not { } first)
+        if (await snapshots.GetFirstSuspendedAsync(start, end, ct) is not { } first
+            || (await spans.GetTakenKeysAsync([PumpSuspensionSpanKeys.OfStatus(first.Id)], ct)).Count > 0)
             return;
 
         // Folded without the records after it, so it opens a suspension that is still to end.

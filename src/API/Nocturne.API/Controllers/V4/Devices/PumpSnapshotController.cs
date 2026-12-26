@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Models.Authorization;
@@ -71,6 +73,7 @@ public class PumpSnapshotController(IPumpSnapshotRepository repo, IPumpModeFolde
         var models = requests.Select(MapToModel).ToList();
         var persisted = await StoreRefusal.LeaveOutClampRefusalsAsync(
             models, async batch => await Repository.BulkCreateAsync(batch, WriteOrigin.Live, ct));
+        using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
         await pumpModes.FoldWrittenAsync(persisted, WriteOrigin.Live, ct);
         return StatusCode(201, persisted);
     }

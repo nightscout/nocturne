@@ -221,6 +221,28 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
     private static readonly IReadOnlySet<StateSpanCategory> Treatments =
         new HashSet<StateSpanCategory> { StateSpanCategory.Override, StateSpanCategory.Exercise };
 
+    /// <summary>A status makes an override, and a treatment a pump mode, without the scope of what they make.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_fold_writes_its_own_category_without_its_scope_unless_a_person_moves_the_span(bool moved)
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        var repository = moved ? MovingFirst(tenant, id) : Repository(tenant);
+        var sent = Exercise("jogging", 5);
+        sent.Category = StateSpanCategory.Override;
+
+        IReadOnlyList<StateSpanUpsert> written;
+        using (UploadSpanLimit.Open(new HashSet<StateSpanCategory> { StateSpanCategory.PumpMode }))
+            written = await repository.BulkUpsertAsync([sent], WriteOrigin.Live);
+
+        written.Should().ContainSingle().Which.Kept.Should().Be(moved ? StateSpanCategory.DataExclusion : null);
+        if (moved)
+            await ShouldBeLeftAloneAsync(tenant);
+        else
+            (await RowAsync(tenant, "jogging")).StartTimestamp.Should().Be(Start.AddMinutes(5));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

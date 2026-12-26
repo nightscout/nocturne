@@ -442,4 +442,205 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
         (await db.Set<StateSpanEntity>().AsNoTracking().SingleAsync(s => s.LegacyId == _id)).Category.Should().Be("Exercise");
         (await RejectedUploadsAsync()).Should().BeEmpty();
     }
+
+    public enum StatusPath { V1Post, V3Post, V3Put, V3Patch, Socket }
+
+    /// <summary>What a status makes a span of, under a key of its own: an override, a suspension, a loop mode.</summary>
+    public enum Made { Override, Suspension, LoopMode }
+
+    public static TheoryData<StatusPath, Made> StatusPaths => new(
+        from path in Enum.GetValues<StatusPath>() from made in Enum.GetValues<Made>() select (path, made));
+
+    private JsonObject Status(Made made, int reservoir = 100)
+    {
+        var at = Iso(_at);
+        var status = new JsonObject
+        {
+            ["_id"] = _id,
+            ["device"] = "it-loop",
+            ["app"] = "it",
+            ["created_at"] = at,
+            ["date"] = _at.ToUnixTimeMilliseconds(),
+            ["utcOffset"] = 0,
+            ["pump"] = new JsonObject { ["clock"] = at, ["reservoir"] = reservoir, ["suspended"] = made == Made.Suspension },
+            ["loop"] = new JsonObject { ["name"] = "Loop", ["timestamp"] = at },
+        };
+        if (made == Made.Override)
+            status["override"] = new JsonObject { ["active"] = true, ["name"] = "Run", ["multiplier"] = 0.6, ["timestamp"] = at };
+        if (made == Made.LoopMode)
+            status["pump"]!["status"] = new JsonObject { ["status"] = "Closed Loop", ["timestamp"] = at };
+        return status;
+    }
+
+    private async Task<Guid> MadeSpanAsync(Made made)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var prefix = made switch { Made.Override => _id, Made.Suspension => PumpSuspensionSpanKeys.StatusPrefix, _ => "pump-mode:" };
+        return (await db.Set<StateSpanEntity>().AsNoTracking().Where(s => s.LegacyId!.StartsWith(prefix)).ToListAsync())
+            .Should().ContainSingle().Subject.Id;
+    }
+
+    /// <summary>Stores the status, then makes the span it made a data exclusion, as a person does.</summary>
+    private async Task<Guid> StoreMovedStatusAsync(Made made, JsonObject status)
+    {
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(status))).EnsureSuccessStatusCode();
+        var span = await MadeSpanAsync(made);
+        await MoveToExclusionAsync(span);
+        return span;
+    }
+
+    private async Task MoveToExclusionAsync(Guid span)
+    {
+        var moved = await AuthenticatedClient.PutAsJsonAsync($"/api/v4/state-spans/{span}", new
+        {
+            category = "DataExclusion",
+            state = "Moved",
+            startTimestamp = _at,
+            endTimestamp = _at.AddHours(1),
+            metadata = new { reason = "bad sensor" },
+        });
+        moved.StatusCode.Should().Be(HttpStatusCode.OK, await moved.Content.ReadAsStringAsync());
+        Broadcasts.Clear();
+    }
+
+    private async Task<StateSpanEntity> SpanAsync(Guid id)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return await db.Set<StateSpanEntity>().AsNoTracking().SingleAsync(s => s.Id == id);
+    }
+
+    private async Task SendStatusAsync(HttpClient app, StatusPath path, JsonObject status, params string[] scopes)
+    {
+        if (path == StatusPath.Socket)
+        {
+            var ack = await SocketAsync(
+                "devicestatus", LegacySocketEvent.DbUpdate,
+                new JsonObject { ["_id"] = _id, ["data"] = new JsonObject { ["pump"] = status["pump"]!.DeepClone() } }, scopes);
+            ack.ToJsonString().Should().Contain("success");
+            return;
+        }
+
+        var (method, url, body) = path switch
+        {
+            StatusPath.V1Post => (HttpMethod.Post, "/api/v1/devicestatus", (JsonNode)new JsonArray(status)),
+            StatusPath.V3Post => (HttpMethod.Post, "/api/v3/devicestatus", status),
+            StatusPath.V3Put => (HttpMethod.Put, $"/api/v3/devicestatus/{_id}", status),
+            _ => (HttpMethod.Patch, $"/api/v3/devicestatus/{_id}", new JsonObject { ["pump"] = status["pump"]!.DeepClone() }),
+        };
+        var response = await app.SendAsync(new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) });
+        var text = await response.Content.ReadAsStringAsync();
+        ((int)response.StatusCode).Should().BeInRange(200, 201, text);
+        text.Should().NotContain("nocturneError").And.NotContain("Moved").And.NotContain("bad sensor");
+    }
+
+    [Theory]
+    [MemberData(nameof(StatusPaths))]
+    public async Task A_data_exclusion_stays_when_an_app_without_its_permission_sends_the_status_again(StatusPath path, Made made)
+    {
+        var id = await StoreMovedStatusAsync(made, Status(made));
+        var stored = await SpanAsync(id);
+        using var app = await UploaderAsync(Scope.DevicesReadWrite);
+
+        await SendStatusAsync(app, path, Status(made, reservoir: 90), Scope.DevicesReadWrite);
+        await SendStatusAsync(app, path, Status(made, reservoir: 80), Scope.DevicesReadWrite);
+
+        (await SpanAsync(id)).Should().BeEquivalentTo(stored);
+        Broadcasts.Sent.Should().NotContain(sent => sent.Contains(id.ToString()));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.PumpSnapshots.AsNoTracking().Where(p => p.LegacyId == _id).Select(p => p.Reservoir).ToListAsync())
+            .Should().Equal([80], "the rest of the status is stored");
+        var row = (await RejectedUploadsAsync()).Should().ContainSingle().Subject;
+        row.GetProperty("reason").GetString().Should().Be(Reason);
+        row.GetProperty("recordType").GetString().Should().Be("device status");
+        row.GetProperty("occurrences").GetInt32().Should().Be(2);
+        (await OwnerNoticesAsync()).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(Made.Override)]
+    [InlineData(Made.Suspension)]
+    public async Task An_app_with_the_permission_still_writes_the_span_of_a_status_whole(Made made)
+    {
+        var id = await StoreMovedStatusAsync(made, Status(made));
+        using var app = await UploaderAsync(Scope.DevicesReadWrite, Scope.GlucoseReadWrite);
+
+        await SendStatusAsync(app, StatusPath.V1Post, Status(made));
+
+        (await SpanAsync(id)).Category.Should().Be(made == Made.Override ? "Override" : "PumpMode");
+        (await RejectedUploadsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_data_exclusion_stays_when_an_app_sends_the_v4_pump_snapshot_again()
+    {
+        using var app = await UploaderAsync(Scope.DevicesReadWrite);
+        async Task SendAsync(int reservoir) => (await app.PostAsJsonAsync("/api/v4/device-status/pump", new[]
+        {
+            new { timestamp = _at, device = "it-loop", dataSource = "it-app", syncIdentifier = _id, reservoir, suspended = true },
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+        await SendAsync(100);
+        var id = await MadeSpanAsync(Made.Suspension);
+        await MoveToExclusionAsync(id);
+        var stored = await SpanAsync(id);
+
+        await SendAsync(90);
+
+        (await SpanAsync(id)).Should().BeEquivalentTo(stored);
+        (await RejectedUploadsAsync()).Should().ContainSingle().Which.GetProperty("reason").GetString().Should().Be(Reason);
+    }
+
+    [Fact]
+    public async Task A_data_exclusion_stays_when_an_app_without_its_permission_sends_the_pump_suspend_again()
+    {
+        using var app = await UploaderAsync(Scope.TreatmentsReadWrite);
+        async Task SendAsync() => (await app.PostAsJsonAsync("/api/v1/treatments", new[]
+        {
+            new { _id, eventType = "Pump Suspend", created_at = Iso(_at), enteredBy = "it-app" },
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        await SendAsync();
+        Guid id;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            id = await db.Set<StateSpanEntity>().Where(s => s.LegacyId == PumpSuspensionSpanKeys.OfDeviceEvent(_id)).Select(s => s.Id).SingleAsync();
+        await MoveToExclusionAsync(id);
+        var stored = await SpanAsync(id);
+
+        await SendAsync();
+
+        (await SpanAsync(id)).Should().BeEquivalentTo(stored);
+        (await RejectedUploadsAsync()).Should().ContainSingle().Which.GetProperty("reason").GetString().Should().Be(Reason);
+    }
+
+    [Fact]
+    public async Task A_data_exclusion_stays_when_an_app_deletes_a_suspend_that_covered_the_status_it_came_from()
+    {
+        var id = await StoreMovedStatusAsync(Made.Suspension, Status(Made.Suspension));
+        var stored = await SpanAsync(id);
+        using var app = await UploaderAsync(Scope.TreatmentsReadWrite);
+        var suspend = Guid.NewGuid().ToString("N")[..24];
+        (await app.PostAsJsonAsync("/api/v1/treatments", new[]
+        {
+            new { _id = suspend, eventType = "Pump Suspend", created_at = Iso(_at.AddMinutes(-10)), enteredBy = "it-app" },
+        })).EnsureSuccessStatusCode();
+
+        (await app.DeleteAsync($"/api/v1/treatments/{suspend}")).EnsureSuccessStatusCode();
+
+        (await SpanAsync(id)).Should().BeEquivalentTo(stored);
+    }
+
+    [Fact]
+    public async Task An_app_that_may_write_statuses_alone_still_writes_over_the_override_of_its_status()
+    {
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(Status(Made.Override)))).EnsureSuccessStatusCode();
+        var id = await MadeSpanAsync(Made.Override);
+        (await AuthenticatedClient.PutAsJsonAsync($"/api/v4/state-spans/{id}", new
+        {
+            category = "Override", state = "Custom", startTimestamp = _at.AddMinutes(20), metadata = new { name = "Other" },
+        })).EnsureSuccessStatusCode();
+        using var app = await UploaderAsync(Scope.DevicesReadWrite);
+
+        await SendStatusAsync(app, StatusPath.V1Post, Status(Made.Override));
+
+        (await SpanAsync(id)).StartTimestamp.Should().Be(_at.UtcDateTime);
+        (await RejectedUploadsAsync()).Should().BeEmpty();
+    }
 }

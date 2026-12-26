@@ -23,7 +23,7 @@ internal interface IDeviceStatusDecomposer
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>The decomposition, or <see langword="null"/> when nothing is stored under
     /// <paramref name="storedId"/>.</returns>
-    Task<DecompositionResult?> ReplaceAsync(
+    Task<DeviceStatusDecomposition?> ReplaceAsync(
         string storedId, DeviceStatus deviceStatus, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>

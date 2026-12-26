@@ -1,9 +1,11 @@
 using System.Runtime.CompilerServices;
+using Nocturne.API.Authorization;
 using Nocturne.API.Services.Audit;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -48,7 +50,15 @@ internal sealed class WrittenPumpModeFolder(
         var stored = await job.ServiceProvider.GetRequiredService<IPumpSnapshotRepository>()
             .GetByIdsPastClampAsync([.. written.Select(p => p.Id)], ct);
         if (stored.Count > 0)
-            await job.ServiceProvider.GetRequiredService<PumpModeFolder>().FoldAndWriteAsync(stored, origin, ct);
+        {
+            var kept = new List<RefusedUpload>();
+            await job.ServiceProvider.GetRequiredService<PumpModeFolder>().FoldAndWriteAsync(
+                stored, origin, ct,
+                kept: (span, category) => kept.Add(new(
+                    "device status", StateSpanWriteScopeGuard.KeptReason(category), stored[0].DataSource, null, span.Source)));
+            if (kept.Count > 0)
+                await scope.GetRequiredService<IRejectedUploadRecorder>().RecordAsync(kept, CancellationToken.None);
+        }
     }
 }
 
@@ -63,7 +73,8 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// <returns>The spans as folded.</returns>
     public async Task<SpanState> FoldAndWriteAsync(
         IReadOnlyCollection<PumpSnapshot> written, WriteOrigin origin, CancellationToken ct,
-        DateTime? storedBy = null, bool moveEndsWithStarts = false, PumpFoldSpans? rebuilt = null)
+        DateTime? storedBy = null, bool moveEndsWithStarts = false, PumpFoldSpans? rebuilt = null,
+        Action<StateSpan, StateSpanCategory>? kept = null)
     {
         var owners = new Dictionary<StateSpan, Guid>(ReferenceEqualityComparer.Instance);
         var spans = new SpanState(await SpansAroundAsync(written, ct));
@@ -71,7 +82,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         if (rebuilt is { } which)
             await stateSpans.WriteRefoldedPumpModeSpansAsync(spans.Changed, spans.Opened, origin, which, ct);
         else
-            await spans.WriteAsync(stateSpans, new DecompositionResult(), owners, origin, ct);
+            await spans.WriteAsync(stateSpans, new DecompositionResult(), owners, origin, ct, kept: kept);
         return spans;
     }
 

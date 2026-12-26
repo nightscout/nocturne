@@ -874,7 +874,7 @@ public class StateSpanRepository : IStateSpanRepository
 
         var written = new List<(StateSpanEntity Row, StateSpan Sent, UpsertOutcome? Outcome, bool Held)>(stateSpans.Count);
         var kept = new Dictionary<int, StateSpanCategory>();
-        var limited = new HashSet<StateSpanEntity>(ReferenceEqualityComparer.Instance);
+        var limited = new Dictionary<StateSpanEntity, StateSpanCategory>(ReferenceEqualityComparer.Instance);
         var inserted = new List<StateSpanEntity>();
         var vacated = new List<StateSpan>();
         foreach (var stateSpan in stateSpans)
@@ -883,9 +883,10 @@ public class StateSpanRepository : IStateSpanRepository
             if (hasOriginalId && governingByOriginalId.TryGetValue(stateSpan.OriginalId!, out var governing))
             {
                 // An upload's own answer to a deleted span does not depend on its category.
-                if (writable is not null && !(keeps && (governing.DeletedAt != null || stateSpan.Category == StateSpanCategory.PumpMode)))
+                if (writable is not null && !(keeps && governing.DeletedAt != null))
                 {
-                    if (CategoryOf(governing) is var stored && !writable.Contains(stored))
+                    var stored = CategoryOf(governing);
+                    if (!writable.Contains(stored) && !(keeps && stored == stateSpan.Category))
                     {
                         if (!keeps)
                             throw new StateSpanCategoryRefusedException(stored);
@@ -894,7 +895,7 @@ public class StateSpanRepository : IStateSpanRepository
                         continue;
                     }
 
-                    limited.Add(governing);
+                    limited.TryAdd(governing, stored);
                 }
 
                 if (governing.DeletedAt != null)
@@ -973,7 +974,7 @@ public class StateSpanRepository : IStateSpanRepository
         var neighbours = await settlement.SaveAsync(
             cancellationToken,
             () => RefuseMovedIntoWindow(db, hidden),
-            writable is null ? null : token => LockWritableAsync(db, [.. notDeleted.Where(limited.Contains)], writable, token));
+            writable is null ? null : token => LockWritableAsync(db, limited, writable, keeps, token));
 
         IReadOnlyList<StateSpanUpsert> committed =
         [
@@ -1154,20 +1155,23 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <summary>
-    /// Locks <paramref name="rows"/> to the commit, as the save is about to, and refuses when one is stored by now in a
-    /// category outside <paramref name="writable"/>. Read before the save, since the save may write the category too, and
+    /// Locks <paramref name="rows"/>, each with the category the write read it in, to the commit, as the save is about
+    /// to, and refuses when one is stored by now in a category outside <paramref name="writable"/>. With
+    /// <paramref name="keeps"/>, one still in the category it was read in was judged then, and passes. Read before the save, since the save may write the category too, and
     /// past the writer's history clamp, which can hide a row another writer moved meanwhile.
     /// </summary>
     private static async Task LockWritableAsync(
-        NocturneDbContext db, IReadOnlyCollection<StateSpanEntity> rows, IReadOnlySet<StateSpanCategory> writable,
-        CancellationToken ct)
+        NocturneDbContext db, IReadOnlyDictionary<StateSpanEntity, StateSpanCategory> rows,
+        IReadOnlySet<StateSpanCategory> writable, bool keeps, CancellationToken ct)
     {
         if (rows.Count == 0)
             return;
 
-        Guid[] ids = [.. rows.Select(r => r.Id)];
+        var read = rows.ToDictionary(r => r.Key.Id, r => r.Value);
+        Guid[] ids = [.. read.Keys];
         await LockRowsAsync(db, ids, ct);
-        RefuseUnwritable(await db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(ct), writable);
+        var stored = await db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(ct);
+        RefuseUnwritable(stored.Where(s => !(keeps && CategoryOf(s) == read[s.Id])), writable);
     }
 
     /// <summary>Locks the spans <paramref name="ids"/> the context can read to the commit, in the order every writer of several takes them in.</summary>

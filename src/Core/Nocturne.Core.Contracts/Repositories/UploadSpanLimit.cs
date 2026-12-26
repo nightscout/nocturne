@@ -3,17 +3,18 @@ using Nocturne.Core.Models;
 namespace Nocturne.Core.Contracts.Repositories;
 
 /// <summary>
-/// The categories of stored spans that the app whose activities or treatments are being uploaded may write. An upload
-/// names a span by the id it sent, whatever the span is stored as by now, so the store leaves one of another category
-/// as it is and says so (<see cref="StateSpanUpsert.Kept"/>), and writes the rest of the upload.
+/// The categories of stored spans that the app whose activities, treatments or device statuses are being uploaded may
+/// write. An upload names a span by the id it sent, or a fold by the key it makes of the record, whatever the span is
+/// stored as by now. The store leaves one of another category as it is and says so (<see cref="StateSpanUpsert.Kept"/>),
+/// and writes the rest of the upload.
 /// </summary>
 /// <remarks>
-/// Ambient because an upload runs through every activity and treatment service, decomposer and fold down to the span
-/// store, and one of them that did not pass the limit on would lift it. Opened where the caller's scopes are known: the
-/// v1 and v3 write actions and the legacy socket. Connectors, pulls and imports write for no caller and open none.
+/// Ambient because an upload runs through every service, decomposer and fold down to the span store, and one of them
+/// that did not pass the limit on would lift it. Opened where the caller's scopes are known: the v1 and v3 write actions,
+/// the v4 pump snapshots and the legacy socket. Connectors, pulls and imports write for no caller and open none.
 /// <para>
-/// A pump mode span is not limited: no activity or treatment is stored as one, so it comes from a fold, under a key of
-/// Nocturne's own (<see cref="PumpSuspensionSpanKeys"/>).
+/// A span still stored in the category that is sent is not limited. The upload was let in for the record it sends, and
+/// a fold makes spans that the scope of that record does not name: a pump mode of a treatment, an override of a status.
 /// </para>
 /// </remarks>
 public static class UploadSpanLimit

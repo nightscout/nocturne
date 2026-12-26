@@ -96,7 +96,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// leaves it deleted too, and the new version, already stored, is still announced.
     /// </para>
     /// </remarks>
-    public async Task<V4Models.DecompositionResult?> ReplaceAsync(
+    public async Task<DeviceStatusDecomposition?> ReplaceAsync(
         string storedId, DeviceStatus ds, WriteOrigin origin, CancellationToken ct = default)
     {
         if (await LoadStoredGroupAsync(storedId, ct) is not { } group)
@@ -1149,7 +1149,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         await FoldOverridesAsync(batch, spans, result, result.SpanOwners, ct);
         await _pumpModes.FoldAsync(result.StoredRecords.OfType<V4Models.PumpSnapshot>(), spans, result.SpanOwners, ct);
-        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
+        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct, kept: (span, category) =>
+        {
+            if (result.SpanOwners.TryGetValue(span, out var owner) && batch.FirstOrDefault(s => s.CorrelationId == owner) is { } status)
+                result.KeepSpan(status.Status, category);
+        });
         return result;
     }
 
