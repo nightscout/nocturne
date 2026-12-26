@@ -13,13 +13,14 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Monitoring;
 
 /// <summary>
-/// A definition write is stored, then its managed rules are synced, then it is broadcast; create
+/// A definition write is stored, then its managed rules are synced, then it is committed and broadcast; create
 /// and update run those steps alike, and a write that is refused or fails to store runs none. A start,
 /// a preset applied and a completion each write their device event before they broadcast.
 /// </summary>
@@ -27,6 +28,8 @@ namespace Nocturne.API.Tests.Services.Monitoring;
 public class TrackerServiceTests
 {
     private static readonly DateTime Now = new(2026, 11, 21, 8, 0, 0, DateTimeKind.Utc);
+
+    private static readonly TrackerRuleChanges Synced = new(Guid.NewGuid(), [], 0);
 
     private readonly Mock<ITrackerRepository> _repository = new();
     private readonly Mock<ITrackerAlertRuleSyncService> _ruleSync = new();
@@ -37,8 +40,11 @@ public class TrackerServiceTests
 
     public TrackerServiceTests()
     {
-        _ruleSync.Setup(s => s.SyncDefinitionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Callback((Guid id, CancellationToken _) => _steps.Add($"sync {id}"))
+        _ruleSync.Setup(s => s.SyncRulesAsync(It.IsAny<DbUnitOfWork>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Callback((DbUnitOfWork _, Guid id, CancellationToken _) => _steps.Add($"sync {id}"))
+            .ReturnsAsync(Synced);
+        _ruleSync.Setup(s => s.FinishAsync(Synced, CancellationToken.None))
+            .Callback(() => _steps.Add("finish"))
             .Returns(Task.CompletedTask);
         _broadcast.Setup(b => b.BroadcastTrackerDefinitionUpdateAsync(It.IsAny<Guid>()))
             .Callback((Guid id) => _steps.Add($"broadcast {id}"))
@@ -374,7 +380,7 @@ public class TrackerServiceTests
         var result = await _service.CreateDefinitionAsync(new TrackerDefinitionDraft { Name = "Sensor" }, "owner", default);
 
         result.Definition!.Id.Should().Be(id);
-        _steps.Should().Equal("store", $"sync {id}", $"broadcast {id}");
+        _steps.Should().Equal("store", $"sync {id}", "finish", $"broadcast {id}");
     }
 
     [Fact]
@@ -393,7 +399,7 @@ public class TrackerServiceTests
             stored.Id, new TrackerDefinitionEdit { Name = "Renamed", NotificationThresholds = [Warning] }, default);
 
         result!.Definition!.Name.Should().Be("Renamed");
-        _steps.Should().Equal("store thresholds", "store", $"sync {stored.Id}", $"broadcast {stored.Id}");
+        _steps.Should().Equal("store thresholds", "store", $"sync {stored.Id}", "finish", $"broadcast {stored.Id}");
     }
 
     [Fact]

@@ -12,15 +12,15 @@ namespace Nocturne.API.Services.Monitoring;
 
 /// <summary>
 /// Reads and writes a tenant's trackers. A write is held to the rules a definition keeps
-/// (<see cref="TrackerDefinition"/>), stored, and then followed by what a tracker write owes the
-/// rest of the system: the definition's managed alert rules, the realtime broadcast, the device
-/// event a start or completion records, and the alert acknowledgement a tracker acknowledgement
+/// (<see cref="TrackerDefinition"/>) and stored, a definition together with its managed alert rules. It is
+/// then followed by what a tracker write owes the rest of the system: the realtime broadcast, the
+/// device event a start or completion records, and the alert acknowledgement a tracker acknowledgement
 /// stands for.
 /// </summary>
 /// <remarks>
 /// Every step after the store runs on <see cref="CancellationToken.None"/>, except the alert
-/// acknowledgement: what it follows is committed, and a client that has gone must not leave a
-/// definition without its rules or a run without its event.
+/// acknowledgement: what it follows is committed, and a client that has gone must not leave
+/// a run without its event.
 /// </remarks>
 public interface ITrackerService
 {
@@ -40,14 +40,18 @@ public interface ITrackerService
 
     Task<IReadOnlyList<TrackerPreset>> GetPresetsAsync(CancellationToken ct);
 
-    /// <summary>Creates the definition <paramref name="draft"/> describes, then syncs its rules and broadcasts it.</summary>
+    /// <summary>
+    /// Creates the definition <paramref name="draft"/> describes and its managed rules in one transaction,
+    /// then broadcasts it.
+    /// </summary>
     /// <returns>The stored definition, or the rule the draft breaks, when nothing is stored.</returns>
     Task<TrackerDefinitionResult> CreateDefinitionAsync(TrackerDefinitionDraft draft, string userId, CancellationToken ct);
 
     /// <summary>
-    /// Applies <paramref name="edit"/> to the definition, then syncs its rules and broadcasts it, as
-    /// <see cref="CreateDefinitionAsync"/> does. Posted thresholds replace the stored ones before the
-    /// definition's own fields are saved.
+    /// Applies <paramref name="edit"/> to the definition and syncs its managed rules in one transaction, then
+    /// broadcasts it, as <see cref="CreateDefinitionAsync"/> does. Posted thresholds replace the stored ones.
+    /// If the save fails, the tracker and its rules stay as they were, and an open alert of a rule the save
+    /// would have deleted is closed and can open again.
     /// </summary>
     /// <returns>Null when there is no such definition; else the stored definition, or the rule the edit breaks, when nothing is stored.</returns>
     Task<TrackerDefinitionResult?> UpdateDefinitionAsync(Guid id, TrackerDefinitionEdit edit, CancellationToken ct);
@@ -239,41 +243,60 @@ public sealed class TrackerService(
         if (result.Definition is not { } definition)
             return result;
 
-        var created = await repository.CreateDefinitionAsync(definition, ct);
-        await AfterDefinitionWrittenAsync(created.Id);
+        var saved = await SaveWithRulesAsync(
+            async (tx, token) => new TrackerDefinitionResult(await tx.CreateDefinitionAsync(definition, token)), ct);
 
-        logger.LogInformation("Tracker definition {Id} created by {CreatedBy}", created.Id, userId);
-        return new TrackerDefinitionResult(created);
+        logger.LogInformation("Tracker definition {Id} created by {CreatedBy}", saved!.Definition!.Id, userId);
+        return saved;
     }
 
     /// <inheritdoc />
-    public async Task<TrackerDefinitionResult?> UpdateDefinitionAsync(
-        Guid id, TrackerDefinitionEdit edit, CancellationToken ct)
-    {
-        if (await repository.GetDefinitionByIdAsync(id, ct) is not { } existing)
-            return null;
+    public Task<TrackerDefinitionResult?> UpdateDefinitionAsync(
+        Guid id, TrackerDefinitionEdit edit, CancellationToken ct) =>
+        SaveWithRulesAsync(
+            async (tx, token) =>
+            {
+                if (await tx.GetDefinitionByIdAsync(id, token) is not { } existing)
+                    return null;
 
-        var result = existing.Revise(edit);
-        if (result.Definition is not { } revised)
+                var result = existing.Revise(edit);
+                if (result.Definition is not { } revised)
+                    return result;
+
+                if (edit.NotificationThresholds is not null)
+                    await tx.UpdateNotificationThresholdsAsync(id, revised.NotificationThresholds, token);
+                return new TrackerDefinitionResult(
+                    await tx.UpdateDefinitionAsync(revised, token)
+                    ?? throw new InvalidOperationException($"Tracker definition {id} was deleted while it was updated"));
+            },
+            ct);
+
+    /// <summary>
+    /// Runs <paramref name="write"/> and the sync of the managed rules of the definition it stored in one
+    /// transaction, then has the rules evaluated and broadcasts the definition. A write that stored none
+    /// ends there. The rules are synced on every write: lifespan, mode and name shift their conditions
+    /// even when the thresholds did not change.
+    /// </summary>
+    private async Task<TrackerDefinitionResult?> SaveWithRulesAsync(
+        Func<ITrackerRepository, CancellationToken, Task<TrackerDefinitionResult?>> write, CancellationToken ct)
+    {
+        var (result, rules) = await consumableLock.ExecuteAsync<(TrackerDefinitionResult?, TrackerRuleChanges?)>(
+            async (tx, unit, token) =>
+            {
+                await ruleSync.LockRulesAsync(unit, token);
+                var written = await write(tx, token);
+                return written?.Definition is { } stored
+                    ? (written, await ruleSync.SyncRulesAsync(unit, stored.Id, token))
+                    : (written, null);
+            },
+            standsWithoutCheck: attempt => attempt.Item2 is null,
+            ct);
+        if (rules is null)
             return result;
 
-        if (edit.NotificationThresholds is not null)
-            await repository.UpdateNotificationThresholdsAsync(id, revised.NotificationThresholds, ct);
-        var updated = await repository.UpdateDefinitionAsync(revised, ct);
-
-        // Lifespan, mode and name shift the synthesised conditions even when the thresholds did not
-        // change, so the rules are synced on every update.
-        await AfterDefinitionWrittenAsync(id);
-
-        return new TrackerDefinitionResult(
-            updated ?? throw new InvalidOperationException($"Tracker definition {id} was deleted while it was updated"));
-    }
-
-    /// <summary>What a stored definition write owes, in order: its managed rules, then the broadcast.</summary>
-    private async Task AfterDefinitionWrittenAsync(Guid definitionId)
-    {
-        await ruleSync.SyncDefinitionAsync(definitionId, CancellationToken.None);
-        await broadcast.BroadcastTrackerDefinitionUpdateAsync(definitionId);
+        await ruleSync.FinishAsync(rules, CancellationToken.None);
+        await broadcast.BroadcastTrackerDefinitionUpdateAsync(result!.Definition!.Id);
+        return result;
     }
 
     /// <inheritdoc />
@@ -295,7 +318,7 @@ public sealed class TrackerService(
             return false;
 
         await broadcast.BroadcastTrackerDefinitionUpdateAsync(id);
-        await ruleSync.FinishDeleteAsync(rules, CancellationToken.None);
+        await ruleSync.FinishAsync(rules, CancellationToken.None);
 
         logger.LogInformation("Deleted tracker definition {Id}", id);
         return true;
