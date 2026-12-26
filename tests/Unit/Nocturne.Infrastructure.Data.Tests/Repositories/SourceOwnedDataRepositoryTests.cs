@@ -56,13 +56,8 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         using var db = Context();
         db.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = _tenant,
-            LegacyId = legacyId,
-            DataSource = dataSource,
-            Device = device,
-            Timestamp = at,
-            Insulin = 1,
+            Id = Guid.CreateVersion7(), TenantId = _tenant, LegacyId = legacyId,
+            DataSource = dataSource, Device = device, Timestamp = at, Insulin = 1,
         });
         db.SaveChanges();
     }
@@ -72,28 +67,17 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         using var db = Context();
         var sensor = new SensorGlucoseEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = _tenant,
-            DataSource = source,
-            Timestamp = Now,
-            Mgdl = 100,
+            Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now, Mgdl = 100,
             DeletedAt = Now,
         };
         var meter = new MeterGlucoseEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = _tenant,
-            DataSource = source,
-            Timestamp = Now,
-            Mgdl = 100,
+            Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now, Mgdl = 100,
             DeletedAt = Now,
         };
         var calibration = new CalibrationEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = _tenant,
-            DataSource = source,
-            Timestamp = Now,
+            Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now,
             DeletedAt = Now,
         };
         db.SensorGlucose.Add(sensor);
@@ -109,12 +93,8 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         using var db = Context();
         db.StateSpans.Add(new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = _tenant,
-            Source = source,
-            Category = "PumpMode",
-            State = "Automatic",
-            StartTimestamp = at,
+            Id = Guid.CreateVersion7(), TenantId = _tenant, Source = source,
+            Category = "PumpMode", State = "Automatic", StartTimestamp = at,
         });
         db.SaveChanges();
     }
@@ -124,18 +104,12 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         using var db = Context();
         db.TherapySettings.Add(new TherapySettingsEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = _tenant,
-            DataSource = source,
-            Timestamp = Now,
+            Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now,
             ProfileName = profileName,
         });
         db.BasalSchedules.Add(new BasalScheduleEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = _tenant,
-            DataSource = source,
-            Timestamp = Now,
+            Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now,
             ProfileName = profileName,
         });
         db.SaveChanges();
