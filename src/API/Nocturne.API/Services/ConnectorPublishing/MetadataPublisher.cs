@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Audit;
+using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
@@ -185,8 +186,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         var foodList = foods.ToList();
         try
         {
-            var written = await _foodService.CreateFoodAsync(foodList, FoodWriteMode.Native, cancellationToken);
-            RecordRefused(written.Rejected.Count);
+            using (PushSystemAudit())
+            {
+                var written = await _foodService.CreateFoodAsync(foodList, FoodWriteMode.Native, cancellationToken);
+                RecordRefused(written.Rejected.Count);
+                Logger.LogSkippedDeleted(nameof(Food), written.SkippedDeleted);
+                RecordSkippedDeleted(written.SkippedDeleted);
+            }
+
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
