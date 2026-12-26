@@ -149,7 +149,8 @@ public interface ITreatmentService
     /// Each treatment that created or changed a record is announced as reads serve it, under the id
     /// reads serve. One already stored as sent is returned as served but not announced, and one the
     /// user had deleted, which is not written again, is not announced. A <see cref="WriteOrigin.Backfill"/>
-    /// <paramref name="origin"/> announces no create: no real-time broadcast and no write-back.
+    /// <paramref name="origin"/> announces no create: no write-back, and no real-time broadcast but that of the
+    /// treatments in force when a connector's sync writes them.
     /// </remarks>
     /// <returns>
     /// Created treatments with assigned IDs, carrying how many of their records were not written
@@ -425,13 +426,18 @@ public interface ITreatmentService
     );
 
     /// <summary>
-    /// Runs <paramref name="write"/>, which deletes or restores the stored rows <paramref name="ids"/> of
+    /// Runs <paramref name="write"/>, which edits, deletes or restores the stored rows <paramref name="ids"/> of
     /// <paramref name="recordType"/> around this service, and tells v1 and v3 clients what it changed of the treatments
     /// they hold. A type no treatment is served from is only written. A delete of a whole data source does not go
     /// through here.
     /// </summary>
+    /// <param name="recordType">The records' type.</param>
+    /// <param name="ids">The rows, looked up once the write has its turn.</param>
+    /// <param name="write">The write.</param>
+    /// <param name="joins">The correlation id an edit moves the rows to, whose other records they are then served with.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     Task<T> AnnouncingRowsAsync<T>(
-        Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write,
+        Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write, Guid? joins = null,
         CancellationToken cancellationToken = default);
 }
 

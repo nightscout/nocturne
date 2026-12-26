@@ -126,7 +126,7 @@ public record DeduplicationBatchResult(int Processed, int GroupsCreated, int Rec
 
     /// <summary>
     /// The live records from outside the batch that the call made the one reads show of their group, or that a backfill
-    /// stored as that record while the batch's live write was under way, which no client was told of.
+    /// stored as that record while the batch's live write was under way, which the live write tells clients of.
     /// </summary>
     public IReadOnlyList<Guid> Promoted { get; init; } = [];
 

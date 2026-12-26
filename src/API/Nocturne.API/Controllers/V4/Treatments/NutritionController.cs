@@ -120,9 +120,13 @@ public class NutritionController : ControllerBase, IWriteScopedController
             return BadRequest();
 
         entry.Id = request.RecordId ?? Guid.Empty;
-        await _treatmentFoodService.AddAsync(entry, ct);
-        if (request is { RecordId: not null, IsRepeat: true })
-            await _treatmentFoodService.UpdateAsync(entry, ct);
+        await this.AnnouncingRowsAsync(typeof(CarbIntake), [id], async () =>
+        {
+            await _treatmentFoodService.AddAsync(entry, ct);
+            if (request is { RecordId: not null, IsRepeat: true })
+                await _treatmentFoodService.UpdateAsync(entry, ct);
+            return true;
+        }, ct);
         HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
@@ -154,7 +158,8 @@ public class NutritionController : ControllerBase, IWriteScopedController
             return BadRequest();
 
         entry.Id = foodEntryId;
-        var updated = await _treatmentFoodService.UpdateAsync(entry, ct);
+        var updated = await this.AnnouncingRowsAsync(
+            typeof(CarbIntake), [id], () => _treatmentFoodService.UpdateAsync(entry, ct), ct);
         if (updated == null)
             return NotFound();
 
@@ -182,7 +187,11 @@ public class NutritionController : ControllerBase, IWriteScopedController
         if (existing == null)
             return NotFound();
 
-        await _treatmentFoodService.DeleteAsync(foodEntryId, ct);
+        await this.AnnouncingRowsAsync(typeof(CarbIntake), [id], async () =>
+        {
+            await _treatmentFoodService.DeleteAsync(foodEntryId, ct);
+            return true;
+        }, ct);
         HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);

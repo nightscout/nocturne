@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Realtime;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.ProfileActivations;
@@ -75,8 +76,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         PublishSkipTally skips,
         IDocumentProcessingService processing,
         ILogger<MetadataPublisher> logger,
-        IRejectedUploadRecorder? rejected = null)
-        : base(auditContext, skips, tenantAccessor, processing, logger)
+        IRejectedUploadRecorder? rejected = null,
+        TreatmentTelling? telling = null)
+        : base(auditContext, skips, tenantAccessor, processing, logger, telling)
     {
         _rejected = rejected;
         _profileActivations = profileActivations ?? throw new ArgumentNullException(nameof(profileActivations));
@@ -390,6 +392,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         var withoutEnd = 0;
         try
         {
+            using var telling = TellAsASync();
             foreach (var span in spans.Where(s => s.Category != StateSpanCategory.Profile))
             {
                 // Source is the connector writing the row here, not one carried in the payload:

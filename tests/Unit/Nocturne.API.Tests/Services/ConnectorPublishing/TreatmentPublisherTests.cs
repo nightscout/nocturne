@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
@@ -71,7 +72,7 @@ public class TreatmentPublisherTests
         _publisher = CreatePublisher(new AuditContext());
     }
 
-    private TreatmentPublisher CreatePublisher(IAuditContext auditContext)
+    private TreatmentPublisher CreatePublisher(IAuditContext auditContext, TreatmentTelling? telling = null)
     {
         return new TreatmentPublisher(
             _mockTreatmentService.Object,
@@ -91,7 +92,43 @@ public class TreatmentPublisherTests
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<TreatmentPublisher>.Instance);
+            NullLogger<TreatmentPublisher>.Instance,
+            telling);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task PublishTreatmentsAsync_StoresThemAsASync(WriteOrigin origin)
+    {
+        var telling = new TreatmentTelling();
+        var ofASync = false;
+        _mockTreatmentService
+            .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), origin, It.IsAny<CancellationToken>()))
+            .Callback(() => ofASync = telling.IsOfASync)
+            .ReturnsAsync(new BulkWrite<Treatment>([], 0));
+
+        await CreatePublisher(new AuditContext(), telling).PublishTreatmentsAsync([new Treatment { Id = "a" }], "nightscout-connector", origin);
+
+        ofASync.Should().BeTrue();
+        telling.IsOfASync.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_StoresThemAsASync()
+    {
+        var telling = new TreatmentTelling();
+        var ofASync = false;
+        _mockBolusRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<Bolus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback(() => ofASync = telling.IsOfASync)
+            .ReturnsAsync(new BulkWrite<Bolus>([], 0));
+
+        await CreatePublisher(new AuditContext(), telling)
+            .PublishBolusesAsync([new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1 }], "glooko-connector", WriteOrigin.Backfill);
+
+        ofASync.Should().BeTrue();
+        telling.IsOfASync.Should().BeFalse();
     }
 
     [Fact]
@@ -536,8 +573,12 @@ public class TreatmentPublisherTests
             .ReturnsAsync((Func<long, double?>)(mills => mills < step.ToMills() ? 1.0 : 0.6));
         TempBasal At(double hours, double rate) => new()
         {
-            Id = Guid.NewGuid(), StartTimestamp = step.AddHours(hours), Rate = rate, ScheduledRate = rate,
-            Origin = TempBasalOrigin.Scheduled, DataSource = "glooko-connector",
+            Id = Guid.NewGuid(),
+            StartTimestamp = step.AddHours(hours),
+            Rate = rate,
+            ScheduledRate = rate,
+            Origin = TempBasalOrigin.Scheduled,
+            DataSource = "glooko-connector",
         };
         var records = new List<TempBasal> { At(-1, 1.0), At(0, 0.6), At(1, 1.0) };
 
@@ -829,7 +870,7 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository
             .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback(() =>
             {
                 authTypeDuringDelete = auditContext.AuthType;
@@ -858,7 +899,7 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository.Verify(
             r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 "glooko-connector", It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -872,8 +913,8 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository
             .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, CancellationToken _) =>
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, DateTime _, WriteOrigin _, CancellationToken _) =>
                 keepLegacyIds = keep)
             .ReturnsAsync(0);
 
@@ -894,6 +935,21 @@ public class TreatmentPublisherTests
             r => r.BulkCreateAsync(records, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task PublishTempBasalsAsync_NamesTheRowsOfTheLastDaysItDeletes(WriteOrigin origin)
+    {
+        var before = DateTime.UtcNow - TimeSpan.FromDays(2.5);
+        await _publisher.PublishTempBasalsAsync(
+            [new TempBasal { LegacyId = "a", StartTimestamp = DateTime.UtcNow, Rate = 1, DataSource = "glooko-connector" }], "glooko-connector", origin);
+        var after = DateTime.UtcNow - TimeSpan.FromDays(2.5);
+
+        _mockTempBasalRepository.Verify(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
+            "glooko-connector", It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlySet<string>>(),
+            It.Is<DateTime>(from => from >= before && from <= after), origin, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task PublishTempBasalsAsync_KeepsTheIdsOfTheOtherBatchesOfTheRead()
     {
@@ -901,8 +957,8 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository
             .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, CancellationToken _) =>
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, DateTime _, WriteOrigin _, CancellationToken _) =>
                 keepLegacyIds = keep)
             .ReturnsAsync(0);
         var ts = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
@@ -927,8 +983,8 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository
             .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, DateTime from, DateTime to, IReadOnlySet<string> _, CancellationToken _) =>
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DateTime from, DateTime to, IReadOnlySet<string> _, DateTime _, WriteOrigin _, CancellationToken _) =>
             {
                 deleteFrom = from;
                 deleteTo = to;

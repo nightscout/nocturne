@@ -1,0 +1,753 @@
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Realtime;
+using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.Services.V4;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
+
+namespace Nocturne.API.Tests.Services.Treatments;
+
+/// <summary>
+/// A write of the records treatments are served from, by a V4 client or a connector: a v1 or v3 client that applies
+/// each event in turn holds what a read serves, and write-back is told nothing.
+/// </summary>
+[Trait("Category", "Unit")]
+public sealed class TreatmentRecordAnnouncerTests : IDisposable
+{
+    private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly DateTime Now = new(2026, 3, 14, 12, 0, 0, DateTimeKind.Utc);
+    private const string Source = DataSources.GlookoConnector;
+
+    private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(Now));
+    private readonly RecentWrites _recent;
+    private readonly INocturneDbContextFactory _contexts;
+    private readonly List<(string Action, string Id)> _sent = [];
+    private readonly List<(string Id, string Json)> _v1 = [];
+    private readonly Dictionary<string, string> _v3 = [];
+    private readonly Mock<IDataEventSink<Treatment>> _writeBack = new(MockBehavior.Strict);
+    private readonly IDataEventSink<Treatment> _events;
+    private bool _readsFail;
+
+    public TreatmentRecordAnnouncerTests()
+    {
+        var broadcast = new Mock<ISignalRBroadcastService>();
+        broadcast.Setup(b => b.BroadcastStorageCreateAsync("treatments", It.IsAny<object>()))
+            .Callback<string, object>((_, payload) =>
+            {
+                var document = (Treatment)((StorageDocumentEvent)payload).Doc;
+                _sent.Add(("create", document.Id!));
+                _v1.Add((document.Id!, Wire(document)));
+                _v3[document.Id!] = Wire(document);
+            }).Returns(Task.CompletedTask);
+        broadcast.Setup(b => b.BroadcastStorageUpdateAsync("treatments", It.IsAny<object>()))
+            .Callback<string, object>((_, payload) =>
+            {
+                var document = (Treatment)((StorageDocumentEvent)payload).Doc;
+                _sent.Add(("update", document.Id!));
+                if (_v1.FindIndex(d => d.Id == document.Id) is >= 0 and var at)
+                    _v1[at] = (document.Id!, Wire(document));
+                _v3[document.Id!] = Wire(document);
+            }).Returns(Task.CompletedTask);
+        broadcast.Setup(b => b.BroadcastStorageDeleteAsync("treatments", It.IsAny<object>()))
+            .Callback<string, object>((_, payload) =>
+            {
+                var id = ((StorageDeleteEvent)payload).Identifier!;
+                _sent.Add(("delete", id));
+                _v1.RemoveAll(d => d.Id == id);
+                _v3.Remove(id);
+            }).Returns(Task.CompletedTask);
+        _writeBack.Setup(s => s.OnServedChangedAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        _events = new CompositeDataEventSink<Treatment>([new SignalRTreatmentEventSink(broadcast.Object), _writeBack.Object]);
+        _recent = new RecentWrites(_clock);
+        _contexts = _db.CreateContext(TenantId).AsFactory();
+    }
+
+    public void Dispose() => _db.Dispose();
+
+    public static TheoryData<string> Kinds => ["bolus", "carbs", "check", "note", "event", "temp"];
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public async Task A_record_created_through_v4_is_created_for_clients(string kind)
+    {
+        await new Scope(this).CreateAsync(kind, Now.AddMinutes(-5));
+
+        _sent.Should().ContainSingle().Which.Action.Should().Be("create");
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public async Task A_v4_write_is_told_of_however_old_its_record_is(string kind)
+    {
+        await new Scope(this).CreateAsync(kind, Now.AddDays(-400));
+
+        _sent.Should().ContainSingle().Which.Action.Should().Be("create");
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task Carbs_that_join_a_bolus_update_its_treatment()
+    {
+        var meal = Guid.NewGuid();
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, meal), WriteOrigin.Live);
+        var bolus = _sent.Single().Id;
+
+        await new Scope(this).Carbs.CreateAsync(Carbs(Now, meal), WriteOrigin.Live);
+
+        _sent.Should().Equal(("create", bolus), ("update", bolus));
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_bolus_that_joins_carbs_takes_their_document()
+    {
+        var meal = Guid.NewGuid();
+        await new Scope(this).Carbs.CreateAsync(Carbs(Now, meal), WriteOrigin.Live);
+        var carbs = _sent.Single().Id;
+
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, meal), WriteOrigin.Live);
+
+        _sent.Should().HaveCount(3).And.Contain(("delete", carbs));
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_calculation_that_joins_a_bolus_is_no_treatment_of_its_own()
+    {
+        var meal = Guid.NewGuid();
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, meal), WriteOrigin.Live);
+        var bolus = _sent.Single().Id;
+
+        await new Scope(this).Calculations.CreateAsync(
+            new BolusCalculation { Timestamp = Now, CorrelationId = meal, CarbInput = 20, BloodGlucoseInput = 120 }, WriteOrigin.Live);
+
+        _sent.Should().Equal(("create", bolus), ("update", bolus));
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_copy_reads_hide_gives_clients_no_second_dose()
+    {
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, source: DataSources.AndroidAps), WriteOrigin.Live);
+        _sent.Clear();
+
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, source: DataSources.TidepoolConnector), WriteOrigin.Live);
+
+        _sent.Should().NotContain(s => s.Action == "create");
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_copy_that_takes_a_dose_over_updates_the_document_clients_hold()
+    {
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, source: DataSources.TidepoolConnector), WriteOrigin.Live);
+        var held = _sent.Single().Id;
+        _sent.Clear();
+
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, source: DataSources.MyLifeConnector), WriteOrigin.Live);
+
+        _sent.Distinct().Should().Equal(("update", held));
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_record_sent_again_updates_its_treatment_once_and_an_unchanged_one_sends_nothing()
+    {
+        var sent = Bolus(Now, source: Source, key: "dose-1");
+        await new Scope(this).Boluses.BulkCreateAsync([sent], WriteOrigin.Live);
+        var id = _sent.Single().Id;
+        _sent.Clear();
+
+        await new Scope(this).Boluses.BulkCreateAsync([Bolus(Now, source: Source, key: "dose-1")], WriteOrigin.Live);
+        _sent.Should().BeEmpty();
+
+        await new Scope(this).Boluses.BulkCreateAsync([Bolus(Now, source: Source, key: "dose-1", insulin: 3)], WriteOrigin.Live);
+        _sent.Should().Equal(("update", id));
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task An_edit_that_moves_carbs_to_another_meal_changes_both_meals()
+    {
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        var scope = new Scope(this);
+        await scope.Boluses.CreateAsync(Bolus(Now, first), WriteOrigin.Live);
+        await scope.Boluses.CreateAsync(Bolus(Now.AddHours(-2), second, insulin: 4), WriteOrigin.Live);
+        var carbs = await scope.Carbs.CreateAsync(Carbs(Now, first), WriteOrigin.Live);
+        await HoldsWhatReadsServeAsync(2);
+        _sent.Clear();
+
+        var edit = new Scope(this);
+        carbs.CorrelationId = second;
+        await edit.Service.AnnouncingRowsAsync(
+            typeof(CarbIntake), () => Task.FromResult<IReadOnlyCollection<Guid>>([carbs.Id]),
+            () => edit.Carbs.UpdateAsync(carbs.Id, carbs, WriteOrigin.Live), joins: second);
+
+        _sent.Should().HaveCount(2).And.OnlyContain(s => s.Action == "update");
+        await HoldsWhatReadsServeAsync(2);
+    }
+
+    /// <summary>A client can store a dose again with the group of carbs it was entered apart from.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_record_sent_again_in_anothers_group_joins_its_meal_and_leaves_no_document(bool bolusMoves)
+    {
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        var bolus = Bolus(Now, first, source: Source, key: "dose");
+        var carbs = Carbs(Now, second);
+        (carbs.DataSource, carbs.SyncIdentifier) = (Source, "carbs");
+        await new Scope(this).Boluses.CreateAsync(bolus, WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(carbs, WriteOrigin.Live);
+        await HoldsWhatReadsServeAsync(2);
+
+        if (bolusMoves)
+            await new Scope(this).Boluses.CreateAsync(Bolus(Now, second, source: Source, key: "dose"), WriteOrigin.Live);
+        else
+            await new Scope(this).Carbs.CreateAsync(InMeal(carbs, first), WriteOrigin.Live);
+
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_record_sent_again_in_a_group_of_its_own_leaves_the_rest_of_its_meal_to_clients(bool bulk)
+    {
+        var meal = Guid.NewGuid();
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, meal, source: Source, key: "dose"), WriteOrigin.Live);
+        var carbs = Carbs(Now, meal);
+        (carbs.DataSource, carbs.SyncIdentifier) = (Source, "carbs");
+        await new Scope(this).Carbs.CreateAsync(carbs, WriteOrigin.Live);
+        await HoldsWhatReadsServeAsync(1);
+
+        var alone = Bolus(Now, Guid.NewGuid(), source: Source, key: "dose");
+        if (bulk)
+            await new Scope(this).Boluses.BulkCreateAsync([alone], WriteOrigin.Live);
+        else
+            await new Scope(this).Boluses.CreateAsync(alone, WriteOrigin.Live);
+
+        await HoldsWhatReadsServeAsync(2);
+    }
+
+    /// <summary>The largest carbs of a meal are the half its bolus is served with, so the old amount and the old group count together.</summary>
+    [Theory]
+    [InlineData(10, 30, true)]
+    [InlineData(10, 30, false)]
+    [InlineData(30, 10, true)]
+    [InlineData(30, 10, false)]
+    public async Task Carbs_sent_again_with_another_amount_in_a_group_of_their_own_are_counted_once(double before, double after, bool bulk)
+    {
+        var meal = Guid.NewGuid();
+        CarbIntake Sent(double amount, Guid group)
+        {
+            var carbs = Carbs(Now, group);
+            (carbs.DataSource, carbs.SyncIdentifier, carbs.Carbs) = (Source, "carbs", amount);
+            return carbs;
+        }
+
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, meal), WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(Sent(before, meal), WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(Carbs(Now, meal), WriteOrigin.Live);
+        await HoldsWhatReadsServeAsync(2);
+
+        if (bulk)
+            await new Scope(this).Carbs.BulkCreateAsync([Sent(after, Guid.NewGuid())], WriteOrigin.Live);
+        else
+            await new Scope(this).Carbs.CreateAsync(Sent(after, Guid.NewGuid()), WriteOrigin.Live);
+
+        await HoldsWhatReadsServeAsync(2);
+    }
+
+    [Fact]
+    public async Task A_sync_that_regroups_an_old_meal_sends_nothing()
+    {
+        var old = Now.AddDays(-30);
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        await new Scope(this).Boluses.CreateAsync(Bolus(old, first, source: Source, key: "dose"), WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(Carbs(old, first), WriteOrigin.Live);
+        _sent.Clear();
+
+        await SyncAsync(scope => scope.Boluses.BulkCreateAsync([Bolus(old, second, source: Source, key: "dose")], WriteOrigin.Live));
+
+        _sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Carbs_a_basal_injection_takes_to_another_group_join_its_bolus()
+    {
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        BasalInjection Sent(Guid group) =>
+            new() { Timestamp = Now, Units = 12, CorrelationId = group, DataSource = Source, SyncIdentifier = "basal" };
+        await new Scope(this).Injections.CreateAsync(Sent(first), WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(Carbs(Now, first), WriteOrigin.Live);
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, second), WriteOrigin.Live);
+        await HoldsWhatReadsServeAsync(2);
+
+        await new Scope(this).Injections.CreateAsync(Sent(second), WriteOrigin.Live);
+
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    /// <summary>A treatment is stored table by table, its note after its dose.</summary>
+    [Fact]
+    public async Task A_first_sync_of_treatments_sends_the_recent_ones_whole_and_once()
+    {
+        Treatment Meal(DateTime at, string id) => new()
+        {
+            Id = id,
+            EventType = "Meal Bolus",
+            Mills = at.ToMills(),
+            Insulin = 2,
+            Carbs = 20,
+            Notes = "lunch",
+            DataSource = DataSources.NightscoutConnector,
+        };
+
+        await SyncAsync(scope => scope.Service.CreateTreatmentsAsync(
+            [Meal(Now.AddHours(-1), "65f000000000000000000001"), Meal(Now.AddDays(-30), "65f000000000000000000002")], WriteOrigin.Backfill));
+
+        var recent = (await new Scope(this).Service.GetTreatmentsAsync(find: null, count: 100)).Single(t => t.Mills == Now.AddHours(-1).ToMills());
+        recent.Notes.Should().Be("lunch");
+        _sent.Where(s => s.Action == "create").Should().ContainSingle();
+        _v1.Select(d => d.Json).Should().Equal(Wire(recent));
+        _v3.Values.Should().Equal(Wire(recent));
+    }
+
+    [Fact]
+    public async Task A_note_stored_by_the_retry_of_a_sync_reaches_the_dose_clients_hold()
+    {
+        var written = Guid.NewGuid();
+        await SyncAsync(scope => scope.Boluses.BulkCreateAsync([Legacy(Bolus(Now, written, source: Source), "dose")], WriteOrigin.Backfill));
+
+        await SyncAsync(scope => scope.Notes.BulkCreateAsync(
+            [new Note { Timestamp = Now, CorrelationId = written, Text = "lunch", LegacyId = "dose", DataSource = Source }], WriteOrigin.Backfill));
+
+        (await new Scope(this).Service.GetTreatmentsAsync(find: null, count: 100)).Should().ContainSingle().Which.Notes.Should().Be("lunch");
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_batch_that_fails_part_way_still_tells_of_what_it_stored()
+    {
+        var scope = new Scope(this);
+        using var sync = scope.Telling.OfASync();
+        Func<Task> publish = () => scope.Telling.TogetherAsync<int>(async () =>
+        {
+            await scope.Boluses.BulkCreateAsync([Bolus(Now, source: Source, key: "dose")], WriteOrigin.Backfill);
+            _sent.Should().BeEmpty();
+            throw new InvalidOperationException("lost");
+        });
+
+        await publish.Should().ThrowAsync<InvalidOperationException>().WithMessage("lost");
+
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_meal_whose_note_an_upload_brings_is_not_sent_upstream_again()
+    {
+        var upstream = new List<string?>();
+        _writeBack.Setup(s => s.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        _writeBack.Setup(s => s.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .Callback((Treatment t, CancellationToken _) => upstream.Add(t.Id)).Returns(Task.CompletedTask);
+        Treatment Upload(double? insulin) => new()
+        {
+            Id = "65f000000000000000000003",
+            EventType = "Meal Bolus",
+            Mills = Now.ToMills(),
+            Carbs = 20,
+            Insulin = insulin,
+            Notes = "lunch",
+            DataSource = DataSources.AndroidAps,
+        };
+        await new Scope(this).Service.CreateTreatmentsAsync([Upload(null)]);
+        var meal = Guid.NewGuid();
+        var dose = await new Scope(this).Boluses.CreateAsync(Bolus(Now, meal, insulin: 5), WriteOrigin.Live);
+        var edit = new Scope(this);
+        var carbs = (await edit.Carbs.GetAsync(null, null, null, null, 10, 0, true)).Single();
+        carbs.CorrelationId = meal;
+        await edit.Service.AnnouncingRowsAsync(
+            typeof(CarbIntake), () => Task.FromResult<IReadOnlyCollection<Guid>>([carbs.Id]),
+            () => edit.Carbs.UpdateAsync(carbs.Id, carbs, WriteOrigin.Live), joins: meal);
+
+        await new Scope(this).Service.CreateTreatmentsAsync([Upload(1)]);
+
+        upstream.Should().NotContain(dose.Id.ToString());
+        await HoldsWhatReadsServeAsync(2);
+    }
+
+    /// <summary>A food uploaded before its bolus is stored alone, and named in the bolus's group by the next sync.</summary>
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task Stored_carbs_a_sync_names_in_a_new_boluss_group_join_its_meal(WriteOrigin origin)
+    {
+        var carbs = Carbs(Now);
+        (carbs.DataSource, carbs.LegacyId) = (Source, "food");
+        var meal = Guid.NewGuid();
+        await SyncAsync(scope => scope.Carbs.BulkCreateAsync([carbs], origin));
+
+        await SyncAsync(async scope =>
+        {
+            await scope.Boluses.BulkCreateAsync([Legacy(Bolus(Now, meal, source: Source), "dose")], origin);
+            var again = InMeal(carbs, meal);
+            again.Id = Guid.Empty;
+            await scope.Carbs.BulkCreateAsync([again], origin);
+        });
+
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task Carbs_a_person_added_to_a_connectors_bolus_stay_in_its_meal_when_its_group_is_renamed()
+    {
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, first, source: Source, key: "dose"), WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(Carbs(Now, first), WriteOrigin.Live);
+        _sent.Clear();
+
+        await SyncAsync(scope => scope.Boluses.BulkCreateAsync([Bolus(Now, second, source: Source, key: "dose")], WriteOrigin.Live));
+
+        _sent.Should().NotContain(s => s.Action != "update");
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Theory]
+    [InlineData(StateSpanCategory.TemporaryTarget, 1)]
+    [InlineData(StateSpanCategory.PumpMode, 0)]
+    public async Task A_span_sent_again_in_another_category_is_held_as_reads_serve_it(StateSpanCategory category, int served)
+    {
+        StateSpan Span(StateSpanCategory of) => new()
+        {
+            Category = of,
+            State = "Active",
+            OriginalId = "span-1",
+            Source = Source,
+            StartTimestamp = Now.AddHours(-1),
+            EndTimestamp = Now.AddHours(1),
+            Metadata = new Dictionary<string, object>
+            {
+                [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
+                [StateSpanMetadataExtensions.UtcOffsetKey] = 0,
+            },
+        };
+        await new Scope(this).Spans.UpsertStateSpanAsync(Span(StateSpanCategory.Override), WriteOrigin.Live);
+        await HoldsWhatReadsServeAsync(1);
+
+        await new Scope(this).Spans.BulkUpsertAsync([Span(category)], WriteOrigin.Live);
+
+        await HoldsWhatReadsServeAsync(served);
+    }
+
+    private async Task SyncAsync(Func<Scope, Task> publish)
+    {
+        var scope = new Scope(this);
+        using (scope.Telling.OfASync())
+            await publish(scope);
+    }
+
+    private static CarbIntake InMeal(CarbIntake carbs, Guid meal) => (CarbIntake)carbs.InGroup(meal);
+
+    [Fact]
+    public async Task A_live_upload_is_told_of_once()
+    {
+        _writeBack.Setup(s => s.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+        await new Scope(this).Service.CreateTreatmentsAsync(
+            [new Treatment { EventType = "Meal Bolus", Mills = Now.ToMills(), Insulin = 2, Carbs = 20, DataSource = DataSources.AndroidAps }]);
+
+        _sent.Should().ContainSingle().Which.Action.Should().Be("create");
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_backfill_outside_a_sync_sends_nothing()
+    {
+        await new Scope(this).Boluses.BulkCreateAsync([Bolus(Now)], WriteOrigin.Backfill);
+
+        _sent.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task A_sync_tells_of_the_doses_of_the_last_days_alone(WriteOrigin origin)
+    {
+        var scope = new Scope(this);
+        using (scope.Telling.OfASync())
+        {
+            await scope.Boluses.BulkCreateAsync(
+            [
+                Bolus(Now.AddMinutes(-1), source: Source, key: "now"),
+                Bolus(Now - CurrentTreatments.Window, source: Source, key: "edge", insulin: 3),
+                Bolus(Now - CurrentTreatments.Window - TimeSpan.FromMinutes(1), source: Source, key: "older", insulin: 4),
+                Bolus(Now.AddYears(-2), source: Source, key: "old", insulin: 5),
+            ], origin);
+        }
+
+        _sent.Should().HaveCount(2).And.OnlyContain(s => s.Action == "create");
+        _v1.Select(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin).Should().BeEquivalentTo([2.0, 3.0]);
+    }
+
+    [Fact]
+    public async Task A_sync_tells_of_an_old_temp_basal_only_while_it_runs()
+    {
+        var start = Now.AddDays(-4);
+        var scope = new Scope(this);
+        using (scope.Telling.OfASync())
+        {
+            await scope.TempBasals.BulkCreateAsync(
+            [
+                Temp(start, start.AddDays(5), "runs"),
+                Temp(start.AddHours(-1), start, "ended"),
+                Temp(start.AddHours(-2), null, "no end known"),
+            ], WriteOrigin.Backfill);
+        }
+
+        _sent.Should().ContainSingle().Which.Action.Should().Be("create");
+    }
+
+    /// <summary>A site in use for longer than the window is what a client shows the age of.</summary>
+    [Fact]
+    public async Task A_sync_tells_of_the_latest_site_change_however_old_it_is()
+    {
+        var scope = new Scope(this);
+        using (scope.Telling.OfASync())
+        {
+            await scope.DeviceEvents.BulkCreateAsync(
+            [
+                SiteChange(Now.AddDays(-9), "previous"), SiteChange(Now.AddDays(-5), "latest"), SiteChange(Now.AddDays(-13), "first"),
+            ], WriteOrigin.Backfill);
+        }
+
+        _sent.Should().ContainSingle();
+        JsonSerializer.Deserialize<Treatment>(_v1.Single().Json)!.Mills.Should().Be(Now.AddDays(-5).ToMills());
+    }
+
+    [Fact]
+    public async Task A_sync_does_not_tell_of_an_old_site_change_a_stored_one_followed()
+    {
+        await new Scope(this).DeviceEvents.CreateAsync(SiteChange(Now.AddDays(-4), "stored"), WriteOrigin.Backfill);
+
+        var scope = new Scope(this);
+        using (scope.Telling.OfASync())
+            await scope.DeviceEvents.BulkCreateAsync([SiteChange(Now.AddDays(-9), "previous")], WriteOrigin.Live);
+
+        _sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_sync_that_moves_a_recent_dose_back_past_the_window_still_tells_of_it()
+    {
+        var stored = await new Scope(this).Boluses.CreateAsync(Bolus(Now.AddHours(-1), source: Source, key: "dose-1"), WriteOrigin.Live);
+        var id = _sent.Single().Id;
+        _sent.Clear();
+
+        var scope = new Scope(this);
+        using (scope.Telling.OfASync())
+            await scope.Boluses.BulkCreateAsync([Bolus(Now.AddDays(-9), source: Source, key: "dose-1")], WriteOrigin.Live);
+
+        stored.Should().NotBeNull();
+        _sent.Should().Equal(("update", id));
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_sync_that_deletes_doses_tells_of_the_recent_one()
+    {
+        foreach (var (key, at) in new[] { ("recent", Now.AddHours(-1)), ("old", Now.AddDays(-9)) })
+            await new Scope(this).Boluses.CreateAsync(Legacy(Bolus(at, source: Source), key), WriteOrigin.Live);
+        var recent = _v1.Single(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Mills == Now.AddHours(-1).ToMills()).Id;
+        _sent.Clear();
+
+        var scope = new Scope(this);
+        using (scope.Telling.OfASync())
+            await scope.Boluses.DeleteFromSourceAsync(Source, ["recent", "old"], WriteOrigin.Live);
+
+        _sent.Should().Equal(("delete", recent));
+    }
+
+    /// <summary>More rows than one delete names, as when a source gives its temp basals other ids.</summary>
+    [Fact]
+    public async Task A_sync_that_replaces_its_temp_basals_leaves_clients_the_new_ones()
+    {
+        var first = Now.AddDays(-3);
+        List<TempBasal> Reported(string key) =>
+            [.. Enumerable.Range(0, 3 * 24 * 12).Select(i => Temp(first.AddMinutes(5 * i), first.AddMinutes(5 * (i + 1)), $"{key}-{i}"))];
+        await new Scope(this).TempBasals.BulkCreateAsync(Reported("old"), WriteOrigin.Live);
+        var older = _v1.Where(d => Mills(d.Json) < (Now - CurrentTreatments.Window).ToMills()).Select(d => d.Id).ToList();
+        _sent.Clear();
+
+        var scope = new Scope(this);
+        using (scope.Telling.OfASync())
+        {
+            (await scope.TempBasals.SoftDeleteAbsentBySourceAndDateRangeAsync(
+                Source, first, Now, new HashSet<string>(), Now - CurrentTreatments.Window, WriteOrigin.Live)).Should().Be(3 * 24 * 12);
+            await scope.TempBasals.BulkCreateAsync(Reported("new"), WriteOrigin.Live);
+        }
+
+        var recent = (int)CurrentTreatments.Window.TotalHours * 12;
+        _sent.Count(s => s.Action == "delete").Should().Be(recent);
+        _sent.Count(s => s.Action == "create").Should().Be(recent);
+        _v1.Select(d => d.Id).Except(older).Should().HaveCount(recent, "a client counts no temp basal twice");
+        var served = (await new Scope(this).Service.GetTreatmentsAsync(find: null, count: 5000)).Select(t => t.Id!).ToHashSet();
+        _v1.Select(d => d.Id).Except(older).Should().BeSubsetOf(served);
+    }
+
+    private static long Mills(string json) => JsonSerializer.Deserialize<Treatment>(json)!.Mills;
+
+    [Fact]
+    public async Task A_copy_a_delete_brings_back_takes_the_place_of_the_deleted_dose()
+    {
+        await new Scope(this).Boluses.CreateAsync(Legacy(Bolus(Now, source: DataSources.MyLifeConnector), "first"), WriteOrigin.Live);
+        await new Scope(this).Boluses.CreateAsync(Legacy(Bolus(Now, source: DataSources.TidepoolConnector), "second"), WriteOrigin.Live);
+
+        _sent.Clear();
+
+        await new Scope(this).Boluses.DeleteFromSourceAsync(DataSources.MyLifeConnector, ["first"], WriteOrigin.Live);
+
+        _sent.Select(s => s.Id).Should().OnlyHaveUniqueItems();
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_read_that_fails_leaves_the_write_standing()
+    {
+        _readsFail = true;
+
+        var stored = await new Scope(this).Carbs.CreateAsync(Carbs(Now, Guid.NewGuid()), WriteOrigin.Live);
+
+        stored.Id.Should().NotBeEmpty();
+        _sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_span_that_no_treatment_is_served_from_is_not_read()
+    {
+        var telling = new TreatmentTelling();
+        var announcer = new TreatmentRecordAnnouncer(
+            new Mock<IServiceProvider>(MockBehavior.Strict).Object, telling, _clock, NullLogger<TreatmentRecordAnnouncer>.Instance);
+
+        await announcer.OnChangedAsync(
+            RecordsChanged.Of(WriteOrigin.Live, created: [new StateSpan { Category = StateSpanCategory.PumpMode, OriginalId = "x", RecordId = Guid.NewGuid() }]),
+            CancellationToken.None);
+
+        _sent.Should().BeEmpty();
+    }
+
+    private static Bolus Bolus(DateTime at, Guid? meal = null, string? source = null, string? key = null, double insulin = 2) =>
+        new() { Timestamp = at, CorrelationId = meal, Insulin = insulin, DataSource = source, SyncIdentifier = key };
+
+    private static Bolus Legacy(Bolus bolus, string id)
+    {
+        bolus.LegacyId = id;
+        return bolus;
+    }
+
+    private static CarbIntake Carbs(DateTime at, Guid? meal = null) => new() { Timestamp = at, CorrelationId = meal, Carbs = 20 };
+
+    private static TempBasal Temp(DateTime from, DateTime? to, string id) =>
+        new() { StartTimestamp = from, EndTimestamp = to, Rate = 0.8, DataSource = Source, LegacyId = id };
+
+    private static DeviceEvent SiteChange(DateTime at, string id) =>
+        new() { Timestamp = at, EventType = DeviceEventType.SiteChange, DataSource = Source, LegacyId = id };
+
+    private static string Wire(Treatment document) => JsonSerializer.Serialize(document);
+
+    private async Task HoldsWhatReadsServeAsync(int count)
+    {
+        var served = (await new Scope(this).Service.GetTreatmentsAsync(find: null, count: 100)).Select(Wire).ToList();
+        served.Should().HaveCount(count);
+        _v1.Select(d => d.Json).Should().BeEquivalentTo(served, "a v1 client applied each delta");
+        _v3.Values.Should().BeEquivalentTo(served, "a v3 client applied each storage event");
+    }
+
+    /// <summary>The services of one request or sync.</summary>
+    private sealed class Scope
+    {
+        public Scope(TreatmentRecordAnnouncerTests test)
+        {
+            var contexts = test._contexts;
+            var overlapping = new OverlappingWrites(
+                test._recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance);
+            Telling = new TreatmentTelling(overlapping);
+            var hiddenCopies = new HiddenTreatmentCopies();
+            var services = new Mock<IServiceProvider>();
+            var changes = new SubscribersPublisher(
+                hiddenCopies, new TreatmentRecordAnnouncer(services.Object, Telling, test._clock, NullLogger<TreatmentRecordAnnouncer>.Instance));
+            var linker = DeduplicationModules.Linker(contexts);
+            var audit = new AuditContext();
+            Boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes);
+            Carbs = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, changes);
+            Checks = new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, changes);
+            Notes = new NoteRepository(contexts, linker, audit, NullLogger<NoteRepository>.Instance, changes);
+            DeviceEvents = new DeviceEventRepository(contexts, linker, audit, NullLogger<DeviceEventRepository>.Instance, changes);
+            TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, changes);
+            Spans = new StateSpanRepository(contexts, linker, audit, NullLogger<StateSpanRepository>.Instance, changes);
+            Injections = new BasalInjectionRepository(contexts, audit, NullLogger<BasalInjectionRepository>.Instance, changes);
+            Calculations = new BolusCalculationRepository(contexts, linker, audit, NullLogger<BolusCalculationRepository>.Instance, changes);
+            var foods = new Mock<ITreatmentFoodService>();
+            foods.Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => test._readsFail
+                    ? throw new Microsoft.EntityFrameworkCore.DbUpdateException("lost")
+                    : Task.FromResult<IEnumerable<TreatmentFood>>([]));
+            var projection = new V4ToLegacyProjectionService(
+                TestLegacyRepositories.Of(
+                    boluses: Boluses, carbIntakes: Carbs, bgChecks: Checks, notes: Notes, deviceEvents: DeviceEvents,
+                    tempBasals: TempBasals, bolusCalculations: Calculations),
+                foods.Object, contexts, NullLogger<V4ToLegacyProjectionService>.Instance);
+            services.Setup(s => s.GetService(typeof(ServedRowChanges))).Returns(
+                new ServedRowChanges(
+                    projection, test._events, Mock.Of<IServiceProvider>(), NullLogger<ServedRowChanges>.Instance, overlapping, Telling));
+            var decomposer = TreatmentDecomposerDoubles.Build(
+                contexts, bolus: Boluses, tempBasal: TempBasals, carbIntake: Carbs, bgCheck: Checks, note: Notes,
+                deviceEvent: DeviceEvents, bolusCalculation: Calculations, foods: foods.Object, audit: audit, changes: changes);
+            Service = WritingTreatmentService.Over(
+                decomposer, TempBasals, Boluses, Carbs, Checks, Notes, DeviceEvents, Calculations, contexts, foods.Object,
+                test._events, hiddenCopies, overlapping, telling: Telling);
+        }
+
+        public TreatmentTelling Telling { get; }
+        public ITreatmentService Service { get; }
+        public BolusRepository Boluses { get; }
+        public CarbIntakeRepository Carbs { get; }
+        public BGCheckRepository Checks { get; }
+        public NoteRepository Notes { get; }
+        public DeviceEventRepository DeviceEvents { get; }
+        public TempBasalRepository TempBasals { get; }
+        public BolusCalculationRepository Calculations { get; }
+        public StateSpanRepository Spans { get; }
+        public BasalInjectionRepository Injections { get; }
+
+        public Task CreateAsync(string kind, DateTime at) => kind switch
+        {
+            "bolus" => Boluses.CreateAsync(Bolus(at), WriteOrigin.Live),
+            "carbs" => Carbs.CreateAsync(TreatmentRecordAnnouncerTests.Carbs(at), WriteOrigin.Live),
+            "check" => Checks.CreateAsync(new BGCheck { Timestamp = at, Glucose = 110 }, WriteOrigin.Live),
+            "note" => Notes.CreateAsync(new Note { Timestamp = at, Text = "walk" }, WriteOrigin.Live),
+            "event" => DeviceEvents.CreateAsync(new DeviceEvent { Timestamp = at, EventType = DeviceEventType.SiteChange }, WriteOrigin.Live),
+            "temp" => TempBasals.CreateAsync(
+                new TempBasal { StartTimestamp = at, EndTimestamp = at.AddMinutes(30), Rate = 1.2 }, WriteOrigin.Live),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+        };
+    }
+}

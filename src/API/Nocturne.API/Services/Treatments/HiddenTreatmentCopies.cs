@@ -26,6 +26,9 @@ internal sealed record LinkedCopies(
     /// <summary>The records it deleted that v1 and v3 serve as treatments, or in one.</summary>
     public IReadOnlyList<V4TreatmentChanges.Row> DeletedRows { get; init; } = [];
 
+    /// <summary>The records it moved to another correlation id, each once, from the first it left (<see cref="RecordTypeChange.Regrouped"/>).</summary>
+    public IReadOnlyList<RegroupedRecord> Regrouped { get; init; } = [];
+
     public static LinkedCopies None { get; } = new HiddenTreatmentCopies().Take();
 }
 
@@ -44,6 +47,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     private readonly ConcurrentQueue<IV4Record> _resized = new();
 
     private readonly ConcurrentQueue<V4TreatmentChanges.Row> _deletedRows = new();
+    private readonly ConcurrentQueue<RegroupedRecord> _regrouped = new();
 
     public RecordChangeStage Stage => RecordChangeStage.Invalidate;
 
@@ -51,31 +55,48 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     {
         foreach (var change in batch.Changes)
         {
-            if (change.Origin != WriteOrigin.Live || !LegacyTreatmentTables.Models.Contains(change.RecordType))
-                continue;
-            Keep(_hidden, change.Hidden);
-            Keep(_joined, change.Joined);
-            Keep(_inserted, change.Created.Select(RowOf).OfType<Guid>());
-            Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
-            Keep(_deletedCopies, change.DeletedCopies);
-            Keep(_dosed, DosedBy(change));
-            foreach (var row in change.Deleted.Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
-                _deletedRows.Enqueue(row);
-            var updated = change.Updated.OfType<IV4Record>().ToLookup(record => record.Id);
-            foreach (var before in change.Vacated.OfType<IV4Record>())
-            {
-                if (before.CorrelationId is not null && updated[before.Id].Any(after => AmountOf(after) != AmountOf(before)))
-                    _resized.Enqueue(before);
-            }
-
-            void Keep(ConcurrentQueue<(Type Model, Guid Id)> kept, IEnumerable<Guid> ids)
-            {
-                foreach (var id in ids)
-                    kept.Enqueue((change.RecordType, id));
-            }
+            if (change.Origin == WriteOrigin.Live)
+                Keep(change);
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>What <paramref name="change"/> alone did.</summary>
+    public static LinkedCopies Of(RecordTypeChange change)
+    {
+        var copies = new HiddenTreatmentCopies();
+        copies.Keep(change);
+        return copies.Take();
+    }
+
+    private void Keep(RecordTypeChange change)
+    {
+        foreach (var regrouped in change.Regrouped)
+            _regrouped.Enqueue(regrouped);
+        if (!LegacyTreatmentTables.Models.Contains(change.RecordType))
+            return;
+
+        Keep(_hidden, change.Hidden);
+        Keep(_joined, change.Joined);
+        Keep(_inserted, change.Created.Select(RowOf).OfType<Guid>());
+        Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
+        Keep(_deletedCopies, change.DeletedCopies);
+        Keep(_dosed, DosedBy(change));
+        foreach (var row in change.Deleted.Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
+            _deletedRows.Enqueue(row);
+        var updated = change.Updated.OfType<IV4Record>().ToLookup(record => record.Id);
+        foreach (var before in change.Vacated.OfType<IV4Record>())
+        {
+            if (before.CorrelationId is not null && updated[before.Id].Any(after => AmountOf(after) != AmountOf(before)))
+                _resized.Enqueue(before);
+        }
+
+        void Keep(ConcurrentQueue<(Type Model, Guid Id)> kept, IEnumerable<Guid> ids)
+        {
+            foreach (var id in ids)
+                kept.Enqueue((change.RecordType, id));
+        }
     }
 
     private static IEnumerable<Guid> DosedBy(RecordTypeChange change)
@@ -110,7 +131,16 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     {
         Dosed = Ids(Drain(_dosed)),
         DeletedRows = DrainDeleted(),
+        Regrouped = DrainRegrouped(),
     };
+
+    private List<RegroupedRecord> DrainRegrouped()
+    {
+        var first = new Dictionary<Guid, RegroupedRecord>();
+        while (_regrouped.TryDequeue(out var record))
+            first.TryAdd(record.Id, record);
+        return [.. first.Values];
+    }
 
     private List<V4TreatmentChanges.Row> DrainDeleted()
     {
@@ -136,7 +166,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         _ => null,
     };
 
-    private static Guid? RowOf(object record) => record switch
+    public static Guid? RowOf(object record) => record switch
     {
         IV4Record { Id: var id } => id,
         StateSpan { RecordId: var id } => id,

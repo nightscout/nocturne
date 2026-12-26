@@ -588,7 +588,7 @@ public sealed class ServedRowChangesTests : IDisposable
     {
         var old = new Treatment { Id = "t1", EventType = "Correction Bolus" };
         var asNoOne = new Mock<IV4ToLegacyProjectionService>();
-        asNoOne.Setup(p => p.GetServedAroundAsync(It.IsAny<IReadOnlyCollection<StoredTreatmentRow>>(), It.IsAny<CancellationToken>()))
+        asNoOne.Setup(p => p.GetServedAroundAsync(It.IsAny<IReadOnlyCollection<StoredTreatmentRow>>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ServedRows([], [], [old]));
         asNoOne.Setup(p => p.GetServedNowAsync(It.IsAny<ServedRows>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var readers = new List<(bool Clamped, Guid Tenant)>();
