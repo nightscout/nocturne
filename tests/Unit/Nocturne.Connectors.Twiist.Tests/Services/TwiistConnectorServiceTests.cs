@@ -473,11 +473,47 @@ public class TwiistConnectorServiceTests
     public async Task SyncDataAsync_ADoseThatCannotBeRead_IsNotTakenForDeleted(TwiistInsulinDose? unreadable) =>
         (await BolusesAfterAsync([Dose(8, "b"), unreadable, Dose(18, "d")])).Should().Contain("c");
 
-    /// <summary>A dose with no identifier is known by its time alone, which does not say that another amount is the same one.</summary>
+    private static TwiistInsulinDose Unnamed(double hour, decimal? units, int seconds = 0) =>
+        new() { StartDate = Day.AddHours(hour), EndDate = Day.AddHours(hour).AddSeconds(seconds), DoseType = "Bolus", Value = units };
+
+    private static async Task<IEnumerable<(double Hour, double Units)>> UnnamedBolusesAfterAsync(params TwiistInsulinDose?[][] packages)
+    {
+        var store = new StoringConnectorPublisher();
+        foreach (var doses in packages)
+            await SyncHistoryAsync(store, [], doses);
+        return store.Stored.Values.OfType<Bolus>().Select(bolus => ((bolus.Timestamp - Day).TotalHours, bolus.Insulin)).Order();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_TwoBolusesOfOneStartWithoutIdentifier_AreBothStored_InAnyOrder() =>
+        (await UnnamedBolusesAfterAsync(
+                [Unnamed(8, 1), Unnamed(12, 4, 9)],
+                [Unnamed(8, 1), Unnamed(12, 4, 9), Unnamed(12, 2, 3)],
+                [Unnamed(8, 1), Unnamed(12, 2, 3), Unnamed(12, 4, 9)]))
+            .Should().Equal((8, 1), (12, 2), (12, 4));
+
+    [Fact]
+    public async Task SyncDataAsync_OneOfTwoBolusesOfOneStartDeleted_LeavesTheOther() =>
+        (await UnnamedBolusesAfterAsync(
+                [Unnamed(8, 1), Unnamed(12, 4), Unnamed(12, 2, 3), Unnamed(18, 1)],
+                [Unnamed(8, 1), Unnamed(12, 2, 3), Unnamed(18, 1)]))
+            .Should().Equal((8, 1), (12, 2), (18, 1));
+
+    /// <summary>Any stored bolus of its start time can be the one that gives no amount.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task SyncDataAsync_ABolusWithoutIdentifierOrAmount_IsNotTakenForDeleted(int? units) =>
+        (await UnnamedBolusesAfterAsync(
+                [Unnamed(8, 1), Unnamed(12, 4), Unnamed(12, 2, 3), Unnamed(18, 1)],
+                [Unnamed(8, 1), Unnamed(12, 2, 3), Unnamed(12, units, 9), Unnamed(18, 1)]))
+            .Should().Equal((8, 1), (12, 2), (12, 4), (18, 1));
+
+    /// <summary>A dose with no identifier that now gives nothing can be another one of its start time.</summary>
     [Theory]
     [InlineData("dose-1", 2, 2.0)]
     [InlineData("dose-1", 0, null)]
-    [InlineData(null, 2, 5.0)]
+    [InlineData(null, 2, 2.0)]
     [InlineData(null, 0, 5.0)]
     public async Task SyncDataAsync_ADoseAndAMealWithALaterAmount_AreCorrected(string? identifier, int later, double? insulin)
     {

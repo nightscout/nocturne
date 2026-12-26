@@ -24,6 +24,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -525,6 +526,7 @@ public class V4ReadLimitClampTests
         return new(
             new TrackerService(
                 repo.Object,
+                Mock.Of<ITrackerConsumableLock>(),
                 Mock.Of<ISignalRBroadcastService>(),
                 Mock.Of<ITrackerAlertRuleSyncService>(),
                 Mock.Of<IAlertRepository>(),

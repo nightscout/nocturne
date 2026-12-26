@@ -448,8 +448,8 @@ export function formatDateDetailed(dateString: string | undefined): string {
  * Date with its weekday and no time, e.g. "Tue, 28 Jul" — ordering and names follow the regional
  * format.
  */
-export function formatWeekdayDate(date: Date | string | number): string {
-  return formatChartWeekdayDate(date, chartFormat());
+export function formatWeekdayDate(date: Date | string | number, timeZone?: string): string {
+  return formatChartWeekdayDate(date, { ...chartFormat(), timeZone });
 }
 
 /** Short date with no time, e.g. "28 Jul" or "28 Jul 2026" with `withYear`. */
@@ -637,27 +637,6 @@ export function formatWeekdayLabel(date: Date | string | number): string {
  */
 export function weekdayLabel(day: number): string {
   return formatWeekdayLabel(new Date(2026, 0, 4 + day));
-}
-
-/**
- * Formats a date string for use in datetime-local input fields
- *
- * @param dateStr - ISO date string or undefined
- * @returns Date in YYYY-MM-DDTHH:MM format for HTML input
- */
-export function formatDateForInput(dateStr: string | undefined): string {
-  if (!dateStr) return "";
-  const date = new Date(dateStr);
-  if (Number.isNaN(date.getTime())) return "";
-  // Local getters, deliberately: a `datetime-local` value carries no offset, so
-  // the browser parses it back in its own zone. Rendering it on any other
-  // calendar makes the round trip asymmetric and moves the instant on save.
-  const year = date.getFullYear();
-  const month = (date.getMonth() + 1).toString().padStart(2, "0");
-  const day = date.getDate().toString().padStart(2, "0");
-  const hours = date.getHours().toString().padStart(2, "0");
-  const minutes = date.getMinutes().toString().padStart(2, "0");
-  return `${year}-${month}-${day}T${hours}:${minutes}`;
 }
 
 /**
