@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Wrapped;
 using Nocturne.Infrastructure.Data;
@@ -25,9 +26,9 @@ public sealed record WrappedPublicImage(string Sha256, string ContentType, byte[
 /// </summary>
 /// <remarks>
 /// A route found is kept in memory for <see cref="RouteLifetime"/>, keyed by the token's SHA-256, and a miss is not
-/// kept, as <see cref="ShareTokenCacheService"/> does; a revoke evicts it (<see cref="Evict"/>), and a route kept
-/// past its link's revoke still finds no row, since the link read checks <c>revoked_at</c> itself. The snapshot is
-/// never cached here and nothing goes in the tenant cache.
+/// kept, as <see cref="ShareTokenCacheService"/> does; a revoke evicts it (<see cref="Evict"/>). Neither the revoke
+/// nor the deactivation of the tenant is trusted to that: each read checks <c>revoked_at</c> and the tenant itself.
+/// The snapshot is never cached here and nothing goes in the tenant cache.
 /// </remarks>
 public sealed class WrappedPublicReader(
     INocturneDbContextFactory contexts, ITenantRepository tenants, IMemoryCache cache, TimeProvider time)
@@ -42,7 +43,7 @@ public sealed class WrappedPublicReader(
         && token.All(c => ShareTokenGenerator.Alphabet.Contains(char.ToLowerInvariant(c)));
 
     /// <summary>Drops the route kept for a token, by its stored hash.</summary>
-    public static void Evict(IMemoryCache cache, string tokenHash) => cache.Remove(CacheKey(tokenHash));
+    public static void Evict(IMemoryCache cache, string tokenHash) => cache.Evict(CacheKey(tokenHash));
 
     /// <summary>The snapshot <paramref name="token"/> serves, or null for an unknown, expired or revoked token.</summary>
     public async Task<WrappedPublicLink?> ReadAsync(string token, CancellationToken ct)
@@ -110,23 +111,19 @@ public sealed class WrappedPublicReader(
 
         var hash = CredentialHash.ShareToken(token);
         var now = time.GetUtcNow().UtcDateTime;
-        if (cache.TryGetValue(CacheKey(hash), out Route? cached) && cached is not null)
-            return cached.ExpiresAt > now ? cached : null;
-
-        Route? route;
-        await using (var db = await contexts.CreatePlatformAsync(ct))
+        var route = await cache.GetOrLoadAsync(CacheKey(hash), async () =>
         {
-            route = await db.WrappedLinkRoutes.AsNoTracking()
+            await using var db = await contexts.CreatePlatformAsync(ct);
+            var stored = await db.WrappedLinkRoutes.AsNoTracking()
                 .Where(r => r.TokenHash == hash && r.ExpiresAt > now)
                 .Select(r => new Route(r.TenantId, r.LinkId, r.ExpiresAt))
                 .FirstOrDefaultAsync(ct);
-        }
+            return new LoadedValue<Route>(stored, stored is null ? null : RouteLifetime);
+        });
 
-        if (route is null || !await tenants.IsActiveAsync(route.TenantId, ct))
-            return null;
-
-        cache.Set(CacheKey(hash), route, RouteLifetime);
-        return route;
+        return route is not null && route.ExpiresAt > now && await tenants.IsActiveAsync(route.TenantId, ct)
+            ? route
+            : null;
     }
 
     /// <summary>

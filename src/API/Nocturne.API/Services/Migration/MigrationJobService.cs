@@ -3183,6 +3183,7 @@ internal class MigrationJob
     {
         var collectionName = "subjects";
         BeginCollection(collectionName, "subjects");
+        ForgetStoreFailure(collectionName);
 
         var totalMigrated = 0L;
         var totalFailed = 0L;
@@ -3318,10 +3319,12 @@ internal class MigrationJob
                 throw new MigrationSourceException(
                     "Whoever started the import is no longer a member.", MigrationFailureCause.StarterRemoved, ex);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 _logger.LogWarning(ex, "Failed to migrate subject {SourceId}", LogText.Sanitize(subject.MongoId ?? subject.Id));
                 totalFailed++;
+                if (!IsRefused(ex))
+                    RecordStoreFailure(collectionName);
                 dbContext.ChangeTracker.Clear();
             }
         }

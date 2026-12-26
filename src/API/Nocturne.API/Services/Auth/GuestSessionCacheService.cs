@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Caching.Memory;
+using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Auth;
 
 namespace Nocturne.API.Services.Auth;
@@ -32,13 +33,17 @@ public sealed class GuestSessionCacheService
     public bool TryGet(Guid tenantId, Guid grantId, out GuestSessionInfo? session)
         => _cache.TryGetValue(CacheKey(tenantId, grantId), out session);
 
-    /// <summary>Caches the resolution (or the absence of one) for the grant on the given tenant.</summary>
-    public void Set(Guid tenantId, Guid grantId, GuestSessionInfo? session)
-        => _cache.Set(CacheKey(tenantId, grantId), session, CacheTtl);
+    /// <summary>
+    /// Runs <paramref name="validate"/> and caches the resolution, or the absence of one, for the grant on the given
+    /// tenant.
+    /// </summary>
+    public Task<GuestSessionInfo?> LoadAsync(Guid tenantId, Guid grantId, Func<Task<GuestSessionInfo?>> validate)
+        => _cache.LoadAsync(CacheKey(tenantId, grantId), async () =>
+            new LoadedValue<GuestSessionInfo>(await validate(), CacheTtl));
 
     /// <summary>Evicts the cached resolution. Call on revoke or dismiss.</summary>
     public void Evict(Guid tenantId, Guid grantId)
-        => _cache.Remove(CacheKey(tenantId, grantId));
+        => _cache.Evict(CacheKey(tenantId, grantId));
 
     private static string CacheKey(Guid tenantId, Guid grantId) => $"guest-session:{tenantId}:{grantId}";
 }

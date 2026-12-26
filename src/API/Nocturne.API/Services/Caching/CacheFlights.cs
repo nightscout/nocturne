@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Nocturne.Infrastructure.Cache.Abstractions;
+using Nocturne.Infrastructure.Shared.Caching;
 
 namespace Nocturne.API.Services.Caching;
 
@@ -14,9 +15,8 @@ namespace Nocturne.API.Services.Caching;
 /// a run awaits its own factory, never anyone else's. A joiner that sees the run cancelled by a
 /// token that is not its own starts again; any other failure reaches every joiner.
 /// <para>
-/// A write commits, then clears. A load that began before the clear may hold what the write replaced, so
-/// <see cref="RemoveByPatternAsync"/> also ends the runs of the keys it clears: such a run answers the
-/// callers it already has, its value is not cached, and a later reader starts a run of its own. Every
+/// <see cref="RemoveByPatternAsync"/> also ends the runs of the keys it clears (<see cref="CacheLoad"/>): such a
+/// run answers the callers it already has, and a later reader starts a run of its own. Every
 /// clear of a key that <see cref="GetOrSetAsync{T}"/> fills therefore goes through it, never straight to
 /// <see cref="ICacheService.RemoveByPatternAsync"/>. Only this process's runs are known, as only this
 /// process's cache is cleared.
@@ -110,32 +110,25 @@ public sealed class CacheFlights
         }
     }
 
-    /// <summary>One run. Its lock orders the store against the clear, so a clear never misses a store already begun.</summary>
+    /// <summary>One run, whose store may still be in progress when a clear marks it.</summary>
     private sealed class Flight(Task landing)
     {
-        private readonly Lock _lock = new();
-        private bool _cleared;
+        private readonly CacheLoad _load = new();
         private Task _store = Task.CompletedTask;
 
         public Task Landing => landing;
 
         public Task StoreUnlessClearedAsync(Func<Task> store)
         {
-            lock (_lock)
-                return _cleared ? Task.CompletedTask : _store = store();
+            _load.StoreUnlessCleared(() => _store = store());
+            return _store;
         }
 
         /// <summary>Stops a store that has not begun, and waits for one that has.</summary>
         public async Task ClearAsync()
         {
-            Task store;
-            lock (_lock)
-            {
-                _cleared = true;
-                store = _store;
-            }
-
-            await store.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            _load.Clear();
+            await _store.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 }

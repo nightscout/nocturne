@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Caching.Memory;
+using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Security;
 
@@ -47,18 +48,18 @@ public sealed class ShareTokenCacheService : IShareTokenResolver
     public Task<TenantContext?> ResolveWithoutRecordingAccessAsync(string token, CancellationToken ct) =>
         ResolveAsync(token, recordAccess: false, ct);
 
-    private async Task<TenantContext?> ResolveAsync(string token, bool recordAccess, CancellationToken ct)
+    private Task<TenantContext?> ResolveAsync(string token, bool recordAccess, CancellationToken ct)
     {
         var tokenHash = CredentialHash.ShareToken(token);
-        var cacheKey = CacheKey(tokenHash);
+        return _cache.GetOrLoadAsync(CacheKey(tokenHash), () => LoadAsync(tokenHash, recordAccess, ct));
+    }
 
-        if (_cache.TryGetValue(cacheKey, out TenantContext? cached))
-            return cached;
-
+    private async Task<LoadedValue<TenantContext>> LoadAsync(string tokenHash, bool recordAccess, CancellationToken ct)
+    {
         var tenant = await _tenants.FindByShareTokenHashAsync(tokenHash, ct);
 
         if (tenant == null)
-            return null;
+            return default;
 
         // Stamp last-accessed on the database-hit path only: successful resolutions are
         // cached for CacheTtl, so the write is debounced to at most once per TTL per token.
@@ -76,22 +77,21 @@ public sealed class ShareTokenCacheService : IShareTokenResolver
             try
             {
                 if (!await _tenants.RecordShareAccessAsync(tenant.Id, tokenHash, DateTime.UtcNow, ct))
-                    return null;
+                    return default;
             }
             catch (Microsoft.EntityFrameworkCore.DbUpdateException ex)
             {
                 _logger.LogWarning(ex, "Failed to stamp share_last_accessed_at for tenant {TenantId}", tenant.Id);
-                return tenantContext;
+                return new(tenantContext, Ttl: null);
             }
             catch (InvalidOperationException ex)
             {
                 _logger.LogWarning(ex, "Failed to stamp share_last_accessed_at for tenant {TenantId}", tenant.Id);
-                return tenantContext;
+                return new(tenantContext, Ttl: null);
             }
         }
 
-        _cache.Set(cacheKey, tenantContext, CacheTtl);
-        return tenantContext;
+        return new(tenantContext, CacheTtl);
     }
 
     /// <summary>
@@ -102,7 +102,7 @@ public sealed class ShareTokenCacheService : IShareTokenResolver
 
     /// <inheritdoc cref="EvictByHash(string)"/>
     /// <remarks>For a writer that holds the shared cache but not this service.</remarks>
-    public static void EvictByHash(IMemoryCache cache, string tokenHash) => cache.Remove(CacheKey(tokenHash));
+    public static void EvictByHash(IMemoryCache cache, string tokenHash) => cache.Evict(CacheKey(tokenHash));
 
     private static string CacheKey(string tokenHash) => $"share-token:{tokenHash}";
 }
