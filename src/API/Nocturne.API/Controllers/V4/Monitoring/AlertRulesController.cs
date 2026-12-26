@@ -819,8 +819,12 @@ public class AlertRulesController : ControllerBase
             .Select(r => MapToResponse(older ? InOlderWords(r) : r, issues.TryGetValue(r.Rule.Id, out var found) ? found : StoredIssues(r.Rule, ruleIds), covering, ruleIds, relation,
                 c => AlertRuleResponses.ChannelFor(c, mayEdit, callerId, sameDestination)))
             .ToList();
+        var holdBacks = await _alerts.GetHoldBacksAsync(ct);
         foreach (var response in responses.Where(r => r.IsEnabled))
+        {
             response.Hold = holds.GetValueOrDefault(response.Id);
+            response.HeldBackBy = [.. holdBacks[response.Id]];
+        }
         foreach (var (rule, response) in rules.Zip(responses).Where(p => p.Second.IsEnabled))
             response.LeftOnRelay = RelayChannelRequirements.LeftOnRelay(rule.Rule.Severity, _scopeClassifier.AlertsOnLow(rule.Rule), rule.Channels, states);
 
@@ -1041,19 +1045,22 @@ public class AlertRulesController : ControllerBase
             new(
                 conditionParams is not null ? JsonSerializer.Serialize(conditionParams) : "{}",
                 autoResolveParams is not null ? JsonSerializer.Serialize(autoResolveParams) : null,
-                clientConfiguration is not null ? WithoutAudio(JsonSerializer.SerializeToElement(clientConfiguration)) : null);
+                clientConfiguration is not null ? WithoutPresentation(JsonSerializer.SerializeToElement(clientConfiguration)) : null);
+
+        private static readonly string[] Presentation = ["audio", "visual"];
 
         /// <summary>
-        /// An alert sounds as the alarm profile of its urgency says (<see cref="AlarmProfileSelection"/>), so
-        /// a sound setting an older client sends with a rule is dropped rather than stored for nothing to play.
+        /// An alert sounds and looks as the alarm profile of its urgency says (<see cref="AlarmProfileSelection"/>),
+        /// so a sound or visual setting an older client sends with a rule is dropped rather than stored for nothing
+        /// to read.
         /// </summary>
-        private static string WithoutAudio(JsonElement configuration)
+        private static string WithoutPresentation(JsonElement configuration)
         {
-            if (configuration.ValueKind != JsonValueKind.Object || !configuration.TryGetProperty("audio", out _))
+            if (configuration.ValueKind != JsonValueKind.Object || !Presentation.Any(name => configuration.TryGetProperty(name, out _)))
                 return JsonSerializer.Serialize(configuration);
 
             var kept = new Dictionary<string, JsonElement>();
-            foreach (var property in configuration.EnumerateObject().Where(p => p.Name != "audio"))
+            foreach (var property in configuration.EnumerateObject().Where(p => !Presentation.Contains(p.Name)))
                 kept[property.Name] = property.Value;
             return JsonSerializer.Serialize(kept);
         }
@@ -1234,6 +1241,9 @@ public class AlertRuleResponse
     /// <summary>Set while the rule is on and waiting for missing data, so it can neither fire nor
     /// clear: since when, and the facts it waits for (docs/alerts/engine-semantics.md §6.4).</summary>
     public AlertHold? Hold { get; set; }
+    /// <summary>The alerts that hold this rule back while it is on: its condition would be true if it did
+    /// not wait for them (docs/alerts/engine-semantics.md §7.1). Empty when none does.</summary>
+    public List<AlertHoldBack> HeldBackBy { get; set; } = [];
     public bool AutoResolveEnabled { get; set; }
     public object? AutoResolveParams { get; set; }
     /// <summary>What an unknown condition means to the rule's alert: <c>hold</c> keeps it as it

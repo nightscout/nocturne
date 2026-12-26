@@ -152,6 +152,15 @@ describe("dataShapeOf", () => {
   });
 });
 
+describe("faceReadsData", () => {
+  it.each(["iob", "cob", "basal", "forecast", "summary", "tracker", "trackers"])(
+    "reads values for a face that shows only %s beside its glucose",
+    (type) => {
+      expect(faceReadsData({ rows: [{ elements: [{ type: "sg" }, { type }] }] })).toBe(true);
+    }
+  );
+});
+
 describe("chartFlag", () => {
   it("reads a flag the chart sets and nothing else", () => {
     expect(chartFlag({ showBolus: false }, "showBolus")).toBe(false);
