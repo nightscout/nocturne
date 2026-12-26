@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Alerts.Engines;
@@ -394,6 +395,7 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         });
         // The leading records of the groups arrive after the others, so each group is served under the id of the other.
         var later = new List<SensorGlucoseEntity>();
+        var hiddenReadings = new List<Guid>();
         for (var (i, at) = (0, Start.AddHours(-10)); at < End.AddHours(1); at = at.AddMinutes(5), i++)
         {
             if (at > End.AddHours(-17) && at < End.AddHours(-16))
@@ -421,8 +423,8 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
                 // Three of one time: a hidden copy, and one with no more than an id to tell it apart.
                 db.Add(Glucose(reading.Timestamp, 101, "cgm"));
                 var hidden = Glucose(reading.Timestamp, 102, "cgm");
-                hidden.IsDuplicate = true;
                 db.Add(hidden);
+                hiddenReadings.Add(hidden.Id);
             }
         }
 
@@ -431,8 +433,8 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         foreach (var (hour, minutes) in new[] { (-23.0, 3.0), (-11.0, -3.0), (-4.5, 3.0) })
         {
             var (shownAt, leadAt) = (End.AddHours(hour), End.AddHours(hour).AddMinutes(minutes));
-            var (bolus, leadBolus) = (At(new BolusEntity { Insulin = 1.9 }, shownAt), At(new BolusEntity { Insulin = 2, IsDuplicate = true }, leadAt));
-            var (carbs, leadCarbs) = (At(new CarbIntakeEntity { Carbs = 24 }, shownAt), At(new CarbIntakeEntity { Carbs = 25, IsDuplicate = true }, leadAt));
+            var (bolus, leadBolus) = (At(new BolusEntity { Insulin = 1.9 }, shownAt), At(new BolusEntity { Insulin = 2 }, leadAt));
+            var (carbs, leadCarbs) = (At(new CarbIntakeEntity { Carbs = 24 }, shownAt), At(new CarbIntakeEntity { Carbs = 25 }, leadAt));
             db.AddRange(bolus, carbs);
             hiddenDoses.AddRange([leadBolus, leadCarbs]);
             Link(db, RecordType.Bolus, (leadBolus.Id, leadAt), (bolus.Id, shownAt));
@@ -443,6 +445,11 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         db.AddRange(later);
         db.AddRange(hiddenDoses);
         await db.SaveChangesAsync();
+        // A save does not write the flag.
+        var hiddenIds = hiddenDoses.Select(dose => ((IIdentified)dose).Id).ToList();
+        await db.SensorGlucose.Where(r => hiddenReadings.Contains(r.Id)).ExecuteUpdateAsync(set => set.SetProperty(r => r.IsDuplicate, true));
+        await db.Boluses.Where(b => hiddenIds.Contains(b.Id)).ExecuteUpdateAsync(set => set.SetProperty(b => b.IsDuplicate, true));
+        await db.CarbIntakes.Where(c => hiddenIds.Contains(c.Id)).ExecuteUpdateAsync(set => set.SetProperty(c => c.IsDuplicate, true));
     }
 
     private void Link(Nocturne.Infrastructure.Data.NocturneDbContext db, RecordType type, (Guid Id, DateTime At) leads, (Guid Id, DateTime At) other)
