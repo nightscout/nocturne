@@ -47,6 +47,9 @@ public class TrackersControllerTenantAccessTests
 
     public TrackersControllerTenantAccessTests()
     {
+        _ruleSync
+            .Setup(s => s.DeleteRulesAsync(It.IsAny<DbUnitOfWork>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeletedTrackerRules(Guid.NewGuid(), [], 0));
         _alerts
             .Setup(a => a.GetOpenExcursionIdsAsync(
                 It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -303,9 +306,6 @@ public class TrackersControllerTenantAccessTests
     public async Task DeleteDefinition_ByAMemberWhoDidNotCreateIt_Deletes()
     {
         var definition = Definition();
-        _ruleSync
-            .Setup(s => s.DeleteRulesAsync(It.IsAny<DbUnitOfWork>(), definition.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DeletedTrackerRules(Guid.NewGuid(), [], 0));
 
         var result = await AsMember().DeleteDefinition(definition.Id);
 

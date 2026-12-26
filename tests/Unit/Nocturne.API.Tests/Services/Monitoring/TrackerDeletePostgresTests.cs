@@ -12,6 +12,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -81,6 +82,7 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
 
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly Failure _failure = new();
+    private FirstTransactionFault? _fault;
     private readonly Mock<IAlertReferenceService> _references = new();
     private readonly Mock<IExcursionTracker> _excursions = new();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
@@ -101,7 +103,8 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
     }
 
     private NocturneDbContext Context(Guid tenant) =>
-        TestContexts.Context(database.AppConnectionString, tenant, npgsql: TestContexts.RetryingBriefly, interceptors: [_failure]);
+        TestContexts.Context(database.AppConnectionString, tenant, npgsql: o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)),
+            interceptors: _fault is null ? [_failure] : [_failure, _fault]);
 
     private INocturneDbContextFactory Contexts(Guid? tenant = null) => new SuppliedContextFactory(() => Context(tenant ?? _tenant));
 
@@ -149,8 +152,13 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
         {
             db.TrackerDefinitions.Add(new TrackerDefinitionEntity
             {
-                Id = definition, TenantId = owner, CreatedBy = "owner", Name = "Sensor", LifespanHours = 240,
-                Category = TrackerCategory.Sensor, Mode = TrackerMode.Duration,
+                Id = definition,
+                TenantId = owner,
+                CreatedBy = "owner",
+                Name = "Sensor",
+                LifespanHours = 240,
+                Category = TrackerCategory.Sensor,
+                Mode = TrackerMode.Duration,
             });
             await db.SaveChangesAsync();
         }
@@ -166,12 +174,18 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
             foreach (var hours in new[] { 200, 230 })
                 db.TrackerNotificationThresholds.Add(new TrackerNotificationThresholdEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, TrackerDefinitionId = definition, Hours = hours,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    TrackerDefinitionId = definition,
+                    Hours = hours,
                     Urgency = NotificationUrgency.Warn,
                 });
             db.TrackerInstances.Add(new TrackerInstanceEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, DefinitionId = definition, StartedAt = DateTime.UtcNow.AddDays(-1),
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                DefinitionId = definition,
+                StartedAt = DateTime.UtcNow.AddDays(-1),
             });
             await db.SaveChangesAsync();
         }
@@ -314,6 +328,21 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
         _broadcast.Verify(b => b.BroadcastTrackerDefinitionUpdateAsync(definition), Times.Once);
     }
 
+    [Theory]
+    [InlineData(TransactionFault.BeforeCommit)]
+    [InlineData(TransactionFault.AfterCommit)]
+    public async Task A_delete_whose_commit_reports_a_failure_is_carried_through_and_reported(TransactionFault fault)
+    {
+        var definition = await SeedTrackerAsync();
+        _fault = new FirstTransactionFault(fault);
+
+        (await Service().DeleteDefinitionAsync(definition, default)).Should().BeTrue();
+
+        _fault.Fired.Should().BeTrue();
+        (await ExistsAsync(definition)).Should().BeFalse();
+        (await RulesAsync(definition)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task The_daily_job_deletes_the_rules_of_a_tracker_that_is_gone_and_no_others()
     {
@@ -327,8 +356,12 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
         {
             var rule = new AlertRuleEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = _tenant, Name = "mine", ConditionType = AlertConditionType.Reservoir,
-                ConditionParams = """{"schema_version":2,"operator":"<","value":25}""", Severity = AlertRuleSeverity.Info,
+                Id = Guid.CreateVersion7(),
+                TenantId = _tenant,
+                Name = "mine",
+                ConditionType = AlertConditionType.Reservoir,
+                ConditionParams = """{"schema_version":2,"operator":"<","value":25}""",
+                Severity = AlertRuleSeverity.Info,
             };
             own = rule.Id;
             db.AlertRules.Add(rule);

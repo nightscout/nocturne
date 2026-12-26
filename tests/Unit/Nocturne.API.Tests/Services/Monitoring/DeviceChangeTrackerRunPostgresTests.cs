@@ -351,7 +351,7 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
     }
 
     private TrackerService Service(bool linked = true) =>
-        new(Trackers(), _broadcast.Object, Mock.Of<ITrackerAlertRuleSyncService>(), Mock.Of<IAlertRepository>(),
+        new(Trackers(), Trackers(), _broadcast.Object, Mock.Of<ITrackerAlertRuleSyncService>(), Mock.Of<IAlertRepository>(),
             new SettableTenantAccessor(), Mock.Of<IAlertAcknowledgementService>(),
             new TrackerDeviceEventWriter(Events(linked), Mock.Of<IPatientDeviceStamper>(), NullLogger<TrackerDeviceEventWriter>.Instance),
             TimeProvider.System, NullLogger<TrackerService>.Instance);
