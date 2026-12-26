@@ -177,32 +177,23 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// No index covers the status text, so a page is a number of snapshots read, not of snapshots found: one statement
-    /// for the whole of a long history without AAPS passes the command timeout.
-    /// </remarks>
     public async Task<DateTime?> GetFirstAapsModeAsync(CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var (at, id) = (DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), Guid.Empty);
-        while (true)
+        TimedKey? after = TimedKey.Start;
+        while (after is var (at, id))
         {
             var page = await ctx.PumpSnapshots.AsNoTracking()
                 .Where(e => e.Timestamp >= at && (e.Timestamp > at || e.Id > id))
-                .OrderBy(e => e.Timestamp).ThenBy(e => e.Id).Take(StatesPage)
-                .Select(e => new
-                {
-                    e.Timestamp,
-                    e.Id,
-                    Aaps = Suspended.Contains(e.PumpStatus) || Delivering.Contains(e.PumpStatus),
-                })
-                .ToListAsync(ct);
-            if (page.FirstOrDefault(e => e.Aaps) is { } first)
-                return first.Timestamp;
-            if (page.Count < StatesPage)
-                return null;
-            (at, id) = (page[^1].Timestamp, page[^1].Id);
+                .OrderBy(e => e.Timestamp).ThenBy(e => e.Id)
+                .ReadPageAsync(StatesPage, e => new RowRead<TimedKey>(
+                    new TimedKey(e.Timestamp, e.Id), Suspended.Contains(e.PumpStatus) || Delivering.Contains(e.PumpStatus)), ct);
+            if (page.Found.Count > 0)
+                return page.Found[0].At;
+            after = page.Next;
         }
+
+        return null;
     }
 
     /// <inheritdoc />

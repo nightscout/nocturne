@@ -633,7 +633,7 @@ public partial class AnalyticsReadScopeGuardTests
         var predictions = new Mock<IPredictionService>();
         predictions
             .Setup(s => s.GetPredictionsAsync(
-                It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Forecast());
 
         var configuration = new ConfigurationBuilder()
