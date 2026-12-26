@@ -286,7 +286,8 @@ public class AuthorizationServiceCrudTests : IDisposable
         await create.Should().ThrowAsync<InputRefusedException>();
         _mockDirectGrantService.Verify(
             d => d.CreateNightscoutTokenAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<bool>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
                 It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -338,7 +339,8 @@ public class AuthorizationServiceCrudTests : IDisposable
 
         _mockDirectGrantService
             .Setup(d => d.CreateNightscoutTokenAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<bool>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
                 It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DirectGrantCreationResult.Created(new CreateDirectGrantResponse
             {
@@ -356,6 +358,7 @@ public class AuthorizationServiceCrudTests : IDisposable
         {
             Name = "New Device Subject",
             Roles = ["readable"],
+            Notes = "By the bed",
         }, maker, "hashed-secret");
 
         result.Id.Should().Be(grantId.ToString());
@@ -369,6 +372,7 @@ public class AuthorizationServiceCrudTests : IDisposable
                 _deviceSubjectId,
                 "New Device Subject",
                 It.Is<IReadOnlyCollection<string>>(scopes => scopes.Contains(Scope.GlucoseRead)),
+                It.Is<IReadOnlyList<string>>(names => names.SequenceEqual(new[] { "readable" })), "By the bed",
                 false, "hashed-secret", maker, It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -385,7 +389,8 @@ public class AuthorizationServiceCrudTests : IDisposable
         Exception thrown = failure ? new InvalidOperationException("store down") : new MemberAccessChangedException();
         _mockDirectGrantService
             .Setup(d => d.CreateNightscoutTokenAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<bool>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
                 It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(thrown);
 
@@ -415,7 +420,8 @@ public class AuthorizationServiceCrudTests : IDisposable
             }]);
         _mockDirectGrantService
             .Setup(d => d.CreateNightscoutTokenAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<bool>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
                 It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DirectGrantCreationResult.Created(new CreateDirectGrantResponse
             {
@@ -434,7 +440,8 @@ public class AuthorizationServiceCrudTests : IDisposable
 
         _mockDirectGrantService.Verify(
             d => d.CreateNightscoutTokenAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), true,
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), true,
                 It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -468,7 +475,8 @@ public class AuthorizationServiceCrudTests : IDisposable
         ReturnsRolesDifferingByCase();
         _mockDirectGrantService
             .Setup(d => d.CreateNightscoutTokenAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<bool>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
                 It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DirectGrantCreationResult.Invalid("That label is taken."));
 
@@ -490,10 +498,11 @@ public class AuthorizationServiceCrudTests : IDisposable
 
         _mockDirectGrantService
             .Setup(d => d.CreateNightscoutTokenAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<bool>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
                 It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, string, IReadOnlyCollection<string>, bool, string?, CredentialMaker?, CancellationToken>(
-                (_, _, scopes, _, _, _, _) => minted = scopes)
+            .Callback<Guid, string, IReadOnlyCollection<string>, IReadOnlyList<string>, string?, bool, string?, CredentialMaker?, CancellationToken>(
+                (_, _, scopes, _, _, _, _, _, _) => minted = scopes)
             .ReturnsAsync(DirectGrantCreationResult.Created(new CreateDirectGrantResponse
             {
                 Id = Guid.CreateVersion7(),
@@ -579,7 +588,8 @@ public class AuthorizationServiceCrudTests : IDisposable
         await create.Should().ThrowAsync<InputRefusedException>();
         _mockDirectGrantService.Verify(
             d => d.CreateNightscoutTokenAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<bool>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
                 It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -595,10 +605,11 @@ public class AuthorizationServiceCrudTests : IDisposable
 
         _mockDirectGrantService
             .Setup(d => d.CreateNightscoutTokenAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<bool>(),
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<bool>(),
                 It.IsAny<string?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, string, IReadOnlyCollection<string>, bool, string?, CredentialMaker?, CancellationToken>(
-                (_, _, scopes, _, _, _, _) => minted = scopes)
+            .Callback<Guid, string, IReadOnlyCollection<string>, IReadOnlyList<string>, string?, bool, string?, CredentialMaker?, CancellationToken>(
+                (_, _, scopes, _, _, _, _, _, _) => minted = scopes)
             .ReturnsAsync(DirectGrantCreationResult.Created(new CreateDirectGrantResponse
             {
                 Id = Guid.CreateVersion7(),

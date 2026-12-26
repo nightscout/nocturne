@@ -398,6 +398,8 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                 deviceSubjectId,
                 label,
                 [.. scopes],
+                subject.Roles,
+                subject.Notes,
                 // A clamped caller may not mint a token wider than itself; see
                 // HttpContextExtensions.IsCallerHistoryClamped.
                 limitTo24Hours: _categoryReadContext.IsHistoryClamped,
@@ -416,7 +418,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                 Id = created.Id.ToString(),
                 Name = created.Label,
                 Notes = subject.Notes,
-                Roles = [.. ScopeTranslator.ToPermissions(created.Scopes)],
+                Roles = [.. subject.Roles],
                 Created = created.CreatedAt,
                 Modified = created.CreatedAt,
                 AccessToken = created.Token,
@@ -459,7 +461,8 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                 return null;
             }
 
-            var edit = new OAuthGrantEdit(Label: string.IsNullOrWhiteSpace(subject.Name) ? null : subject.Name);
+            var edit = new OAuthGrantEdit(
+                Label: string.IsNullOrWhiteSpace(subject.Name) ? null : subject.Name, Notes: subject.Notes);
 
             // An absent roles list leaves the grant's authority alone; an empty one would otherwise
             // read as "revoke every scope", which no Nightscout client means by omitting the field.
@@ -476,7 +479,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                         "A subject needs at least one role that maps to a Nocturne permission.");
                 }
 
-                edit = edit with { Scopes = Scope.NormalizeForStorage(scopes) };
+                edit = edit with { Scopes = Scope.NormalizeForStorage(scopes), RoleNames = subject.Roles };
             }
 
             var updated = await _grants.UpdateAsync(grant.Id, edit, CancellationToken.None);
@@ -574,16 +577,18 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     }
 
     /// <summary>
-    /// Presents a direct grant in the shape the Nightscout subjects API returns. Scopes are
-    /// rendered back as legacy permission strings so the list round-trips through
-    /// <see cref="UpdateSubjectAsync"/>.
+    /// Presents a direct grant in the shape the Nightscout subjects API returns. A grant with no stored
+    /// role names has its scopes rendered back as legacy permission strings, so the list round-trips
+    /// through <see cref="UpdateSubjectAsync"/> either way.
     /// </summary>
     private static Subject MapGrantToLegacySubject(OAuthGrantRecord grant, string? digest) =>
         new()
         {
             Id = grant.Id.ToString(),
             Name = grant.Label ?? "Unnamed",
-            Roles = [.. ScopeTranslator.ToPermissions(Scope.ForDisplay(grant.Scopes, grant.GrantType))],
+            Notes = grant.Notes,
+            Roles = [.. grant.RoleNames
+                ?? ScopeTranslator.ToPermissions(Scope.ForDisplay(grant.Scopes, grant.GrantType))],
             Created = grant.CreatedAt,
             Modified = grant.CreatedAt,
             AccessToken = digest is null ? null : LegacyNightscoutToken.Of(grant.Label ?? "Unnamed", digest),

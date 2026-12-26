@@ -308,6 +308,78 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
         }
     }
 
+    [Fact]
+    public async Task RolesAndNotesComeBackAsTheyWereSent()
+    {
+        using var client = CreateAuthenticatedClient();
+        var response = await client.PostAsJsonAsync(
+            Subjects, new { name = "uploader", roles = new[] { "readable", "status-only" }, notes = "By the bed" });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var created = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        ShouldShow(created, ["readable", "status-only"], "By the bed");
+        ShouldShow((await ListAsync(client)).Single(), ["readable", "status-only"], "By the bed");
+
+        await PutAsync(client, new { _id = Id(created), name = "uploader 2" }, ["readable", "status-only"], "By the bed");
+        await PutAsync(client, new { _id = Id(created), name = "uploader 2", roles = Array.Empty<string>() }, ["readable", "status-only"], "By the bed");
+        (await CanUploadAsync(Token(created))).Should().BeFalse();
+        await PutAsync(client, new { _id = Id(created), name = "uploader 2", roles = new[] { "devicestatus-upload" }, notes = "" }, ["devicestatus-upload"], "");
+        (await CanUploadAsync(Token(created))).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("devicestatus-upload", "/api/v1/devicestatus", "/api/v1/activity")]
+    [InlineData("activity", "/api/v1/activity", "/api/v1/devicestatus")]
+    public async Task ATokenOfAnUploadRoleReachesItsOwnKindOnly(string role, string own, string other)
+    {
+        using var client = CreateAuthenticatedClient();
+        var response = await client.PostAsJsonAsync(Subjects, new { name = role, roles = new[] { role } });
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var token = Token((await response.Content.ReadFromJsonAsync<JsonNode>())!);
+
+        using var bearer = AuthTestHelpers.CreateBearerClient(Fixture, token);
+        (await bearer.GetAsync(own)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bearer.GetAsync(other)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ASubjectWithNoStoredRoleNamesListsItsPermissionsAndNoNotes()
+    {
+        await SeedDeviceGrantAsync("older", Digest);
+        using var client = CreateAuthenticatedClient();
+
+        var listed = (await ListAsync(client)).Single();
+
+        listed["roles"]!.AsArray().Select(r => r!.GetValue<string>()).Should().Contain("api:entries:read").And.NotContain("readable");
+        listed["notes"].Should().BeNull();
+    }
+
+    private static void ShouldShow(JsonObject subject, string[] roles, string notes)
+    {
+        subject["roles"]!.AsArray().Select(r => r!.GetValue<string>()).Should().Equal(roles);
+        subject["notes"]!.GetValue<string>().Should().Be(notes);
+    }
+
+    private static async Task PutAsync(HttpClient client, object body, string[] roles, string notes)
+    {
+        var response = await client.PutAsJsonAsync(Subjects, body);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        ShouldShow((await response.Content.ReadFromJsonAsync<JsonObject>())!, roles, notes);
+        ShouldShow((await ListAsync(client)).Single(), roles, notes);
+    }
+
+    private async Task<bool> CanUploadAsync(string token)
+    {
+        using var client = AuthTestHelpers.CreateBearerClient(Fixture, token);
+        var response = await client.PostAsJsonAsync(
+            "/api/v1/devicestatus", new { device = "test", created_at = "2026-01-01T00:00:00Z", uploaderBattery = 50 });
+        return response.StatusCode switch
+        {
+            HttpStatusCode.OK or HttpStatusCode.Created => true,
+            HttpStatusCode.Forbidden => false,
+            _ => throw new InvalidOperationException($"{response.StatusCode}: {await response.Content.ReadAsStringAsync()}"),
+        };
+    }
+
     private async Task<T> ScalarAsync<T>(string sql, Guid id)
     {
         await using var conn = await OpenPostgresAsync();

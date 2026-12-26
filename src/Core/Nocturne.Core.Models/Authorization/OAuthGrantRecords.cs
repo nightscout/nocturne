@@ -18,7 +18,9 @@ public sealed record NewOAuthGrant(
     bool ApprovedByDeviceCode = false,
     Guid? CreatedBySubjectId = null,
     string? LegacyTokenDigest = null,
-    Guid? Id = null);
+    Guid? Id = null,
+    IReadOnlyList<string>? RoleNames = null,
+    string? Notes = null);
 
 /// <summary>
 /// A credential the instance did not mint, taken on as a direct grant: a classic Nightscout
@@ -80,7 +82,9 @@ public sealed record OAuthGrantRecord(
     string? ActivatedIp,
     string? ActivatedUserAgent,
     bool LimitTo24Hours,
-    bool IsMigrated)
+    bool IsMigrated,
+    IReadOnlyList<string>? RoleNames = null,
+    string? Notes = null)
 {
     public bool IsRevoked => RevokedAt.HasValue;
 
@@ -106,7 +110,9 @@ public sealed record OAuthGrantEdit(
     string? Label = null,
     IReadOnlyList<string>? Scopes = null,
     bool? LimitTo24Hours = null,
-    bool ApprovedByDeviceCode = false);
+    bool ApprovedByDeviceCode = false,
+    IReadOnlyList<string>? RoleNames = null,
+    string? Notes = null);
 
 /// <summary>Where and by what a grant was presented.</summary>
 public sealed record GrantPresentation(string? IpAddress, string? UserAgent);

@@ -396,6 +396,8 @@ public class OAuthGrantRepository : IOAuthGrantRepository
             TokenHash = grant.TokenHash,
             LegacySecretHash = grant.LegacySecretHash,
             LegacyTokenDigest = grant.LegacyTokenDigest,
+            RoleNames = grant.RoleNames?.ToList(),
+            Notes = grant.Notes,
             ExpiresAt = grant.ExpiresAt,
             LimitTo24Hours = grant.LimitTo24Hours,
             ApprovedByDeviceCode = grant.ApprovedByDeviceCode,
@@ -533,6 +535,10 @@ public class OAuthGrantRepository : IOAuthGrantRepository
             entity.Label = edit.Label;
         if (edit.Scopes is not null)
             entity.Scopes = edit.Scopes.ToList();
+        if (edit.RoleNames is not null)
+            entity.RoleNames = edit.RoleNames.ToList();
+        if (edit.Notes is not null)
+            entity.Notes = edit.Notes;
         if (edit.LimitTo24Hours is { } limit)
             entity.LimitTo24Hours = limit;
         entity.ApprovedByDeviceCode |= edit.ApprovedByDeviceCode;
@@ -769,5 +775,7 @@ public class OAuthGrantRepository : IOAuthGrantRepository
             grant.ActivatedIp,
             grant.ActivatedUserAgent,
             grant.LimitTo24Hours,
-            grant.IsMigrated);
+            grant.IsMigrated,
+            grant.RoleNames,
+            grant.Notes);
 }

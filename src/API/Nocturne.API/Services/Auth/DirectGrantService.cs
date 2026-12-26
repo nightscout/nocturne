@@ -79,6 +79,8 @@ public interface IDirectGrantService
     /// <param name="subjectId">The subject the grant is issued to.</param>
     /// <param name="label">The human-readable label, which the token's prefix is taken from.</param>
     /// <param name="scopes">The requested scopes; normalized before storage.</param>
+    /// <param name="roleNames">The roles the scopes were worked out from, kept to be shown.</param>
+    /// <param name="notes">The subject's notes, kept to be shown.</param>
     /// <param name="limitTo24Hours">As for <see cref="CreateAsync"/>.</param>
     /// <param name="hashedSecret">
     /// The SHA-1 of the API secret the caller signed in with, in lower-case hex, which makes the digest
@@ -92,6 +94,8 @@ public interface IDirectGrantService
         Guid subjectId,
         string label,
         IReadOnlyCollection<string>? scopes,
+        IReadOnlyList<string> roleNames,
+        string? notes,
         bool limitTo24Hours,
         string? hashedSecret,
         CredentialMaker? maker,
@@ -206,13 +210,16 @@ public class DirectGrantService : IDirectGrantService
         CancellationToken ct = default) =>
         MintAsync(
             _ => (TokenPrefix + Base64UrlEncode(RandomNumberGenerator.GetBytes(TokenRandomBytes)), null),
-            pinnedTenantId, subjectId, label, scopes, expiresAt, limitTo24Hours, ipAddress, userAgent, maker, actor, ct);
+            pinnedTenantId, subjectId, label, scopes, expiresAt, limitTo24Hours, ipAddress, userAgent, maker, actor,
+            roleNames: null, notes: null, ct);
 
     /// <inheritdoc />
     public Task<DirectGrantCreationResult> CreateNightscoutTokenAsync(
         Guid subjectId,
         string label,
         IReadOnlyCollection<string>? scopes,
+        IReadOnlyList<string> roleNames,
+        string? notes,
         bool limitTo24Hours,
         string? hashedSecret,
         CredentialMaker? maker,
@@ -226,7 +233,7 @@ public class DirectGrantService : IDirectGrantService
                 return (LegacyNightscoutToken.Of(label, digest), digest);
             },
             pinnedTenantId: null, subjectId, label, scopes, expiresAt: null, limitTo24Hours,
-            ipAddress: null, userAgent: null, maker, actor: null, ct);
+            ipAddress: null, userAgent: null, maker, actor: null, roleNames, notes, ct);
 
     /// <remarks>
     /// <paramref name="mint"/> makes the token for the id the grant gets, and the digest it is a prefix of when
@@ -244,6 +251,8 @@ public class DirectGrantService : IDirectGrantService
         string? userAgent,
         CredentialMaker? maker,
         AuthAuditActor? actor,
+        IReadOnlyList<string>? roleNames,
+        string? notes,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(label))
@@ -282,7 +291,9 @@ public class DirectGrantService : IDirectGrantService
             expiresAt,
             limitTo24Hours,
             LegacyTokenDigest: legacyDigest,
-            Id: newGrantId);
+            Id: newGrantId,
+            RoleNames: roleNames,
+            Notes: notes);
         var grantId = await unit.CommitAsync(async token =>
         {
             var id = maker is null

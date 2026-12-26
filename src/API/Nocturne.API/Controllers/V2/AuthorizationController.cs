@@ -173,7 +173,7 @@ public class AuthorizationController : ControllerBase
     [NightscoutEndpoint("/api/v2/authorization/subjects")]
     [RemoteForm(Invalidates = ["GetAllSubjects"])]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    [ProducesResponseType(typeof(Subject), 201)]
+    [ProducesResponseType(typeof(Subject), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
@@ -213,7 +213,7 @@ public class AuthorizationController : ControllerBase
             createdSubject.Name,
             createdSubject.Id
         );
-        return CreatedAtAction(nameof(GetAllSubjects), createdSubject);
+        return Ok(createdSubject);
     }
 
     /// <summary>
@@ -268,15 +268,14 @@ public class AuthorizationController : ControllerBase
     /// Delete a subject by ID
     /// </summary>
     /// <param name="id">Subject ID to delete</param>
-    /// <returns>Success response</returns>
+    /// <returns>An empty object, also when no subject has the ID, as Nightscout answers</returns>
     [HttpDelete("subjects/{id}")]
     [RequireSuperuser]
     [NightscoutEndpoint("/api/v2/authorization/subjects/:id")]
     [RemoteCommand(Invalidates = ["GetAllSubjects"])]
-    [ProducesResponseType(204)]
+    [ProducesResponseType(typeof(object), 200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
-    [ProducesResponseType(404)]
     [ErrorEnvelope]
     public async Task<IActionResult> DeleteSubject(string id)
     {
@@ -284,14 +283,8 @@ public class AuthorizationController : ControllerBase
 
         var deleted = await _authorizationService.DeleteSubjectAsync(id);
 
-        if (!deleted)
-        {
-            _logger.LogDebug("Subject not found for deletion: {Id}", id);
-            return NotFound();
-        }
-
-        _logger.LogDebug("Successfully deleted subject: {Id}", id);
-        return NoContent();
+        _logger.LogDebug("Delete subject {Id}: {Deleted}", id, deleted);
+        return Ok(new { });
     }
 
     // Role management endpoints
@@ -327,7 +320,7 @@ public class AuthorizationController : ControllerBase
     [RequireInstanceStanding]
     [NightscoutEndpoint("/api/v2/authorization/roles")]
     [RemoteCommand(Invalidates = ["GetAllRoles"])]
-    [ProducesResponseType(typeof(Role), 201)]
+    [ProducesResponseType(typeof(Role), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
@@ -351,7 +344,7 @@ public class AuthorizationController : ControllerBase
             createdRole.Name,
             createdRole.Id
         );
-        return CreatedAtAction(nameof(GetAllRoles), createdRole);
+        return Ok(createdRole);
     }
 
     /// <summary>
@@ -402,19 +395,18 @@ public class AuthorizationController : ControllerBase
     }
 
     /// <summary>
-    /// Delete a role by ID
+    /// Delete a role by ID. A built-in role is kept.
     /// </summary>
     /// <param name="id">Role ID to delete</param>
-    /// <returns>Success response</returns>
+    /// <returns>An empty object, also when nothing was deleted, as Nightscout answers</returns>
     [HttpDelete("roles/{id}")]
     [RequireSuperuser]
     [RequireInstanceStanding]
     [NightscoutEndpoint("/api/v2/authorization/roles/:id")]
     [RemoteCommand(Invalidates = ["GetAllRoles"])]
-    [ProducesResponseType(204)]
+    [ProducesResponseType(typeof(object), 200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
-    [ProducesResponseType(404)]
     [ErrorEnvelope]
     public async Task<IActionResult> DeleteRole(string id)
     {
@@ -422,14 +414,8 @@ public class AuthorizationController : ControllerBase
 
         var deleted = await _authorizationService.DeleteRoleAsync(id);
 
-        if (!deleted)
-        {
-            _logger.LogDebug("Role not found for deletion: {Id}", id);
-            return NotFound();
-        }
-
-        _logger.LogDebug("Successfully deleted role: {Id}", id);
-        return NoContent();
+        _logger.LogDebug("Delete role {Id}: {Deleted}", id, deleted);
+        return Ok(new { });
     }
 
     /// <summary>
