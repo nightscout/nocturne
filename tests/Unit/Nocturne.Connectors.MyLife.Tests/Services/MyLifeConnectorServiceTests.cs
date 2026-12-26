@@ -25,7 +25,7 @@ public class MyLifeConnectorServiceTests
     {
         var tenantId = Guid.NewGuid();
         using var http = new HttpClient(new SoapStubHandler(loginSucceeds: true));
-        var (service, sessionCache, _) = MyLifeSyncHarness.BuildService(http, tenantId);
+        var (service, _, tokenProvider) = MyLifeSyncHarness.BuildService(http, tenantId);
 
         var config = new MyLifeConnectorConfiguration
         {
@@ -38,8 +38,8 @@ public class MyLifeConnectorServiceTests
         var result = await service.SyncDataAsync(request, config, CancellationToken.None);
 
         result.Success.Should().BeTrue("a valid login must establish the session and let the sync run");
-        var session = sessionCache.Get(tenantId);
-        session.Should().NotBeNull("the connector must populate the session cache via the token provider");
+        var session = MyLifeSession.From(await tokenProvider.GetCachedSessionAsync());
+        session.Should().NotBeNull("the next sync reads the same person without a new sign-in");
         session!.AuthToken.Should().Be("tok-123");
         session.ServiceUrl.Should().Be(MyLifeSyncHarness.ServiceUrl);
         session.PatientId.Should().Be("patient-1");
@@ -92,7 +92,7 @@ public class MyLifeConnectorServiceTests
     {
         var tenantId = Guid.NewGuid();
         using var http = new HttpClient(new SoapStubHandler(loginSucceeds: false));
-        var (service, sessionCache, tokenProvider) = MyLifeSyncHarness.BuildService(http, tenantId);
+        var (service, _, tokenProvider) = MyLifeSyncHarness.BuildService(http, tenantId);
 
         var config = new MyLifeConnectorConfiguration
         {
@@ -107,15 +107,15 @@ public class MyLifeConnectorServiceTests
         result.Success.Should().BeFalse("a failed login must surface as an unhealthy sync");
         result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused,
             "the tenant is told what to fix, not to read the connector logs");
-        sessionCache.Get(tenantId).Should().BeNull("no session must be cached when login fails");
+        (await tokenProvider.GetCachedSessionAsync()).Should().BeNull("no session must be cached when login fails");
     }
 
     [Fact]
-    public async Task SyncDataAsync_TokenCachedButSessionLost_ReportsTheMissingSession()
+    public async Task SyncDataAsync_ATokenThatNamesNoPerson_ReportsTheMissingSession()
     {
         var tenantId = Guid.NewGuid();
         using var http = new HttpClient(new SoapStubHandler(loginSucceeds: true));
-        var (service, sessionCache, tokenProvider) = MyLifeSyncHarness.BuildService(http, tenantId);
+        var (service, tokenCache, _) = MyLifeSyncHarness.BuildService(http, tenantId);
         var config = new MyLifeConnectorConfiguration
         {
             Username = "user@example.com",
@@ -123,16 +123,87 @@ public class MyLifeConnectorServiceTests
             PatientId = "patient-1"
         };
         var request = new SyncRequest { DataTypes = [SyncDataType.Glucose] };
-        await service.SyncDataAsync(request, config, CancellationToken.None);
-        sessionCache.Invalidate("MyLife", tenantId);
+        await tokenCache.SetAsync("MyLife", tenantId, new ConnectorSession("tok-123", DateTime.MaxValue));
 
         var result = await service.SyncDataAsync(request, config, CancellationToken.None);
 
-        tokenProvider.IsTokenExpired.Should().BeFalse("the token itself is still cached");
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
             .Which.Should().Be("MyLife authentication failed; see connector logs for the failing step");
         result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
+    private const string TwoPatients = """[{"OnlinePatientId":"patient-1"},{"OnlinePatientId":"patient-2"}]""";
+
+    private static MyLifeConnectorConfiguration Reading(string patient) =>
+        new() { Username = "user@example.com", Password = "secret", PatientId = patient };
+
+    [Fact]
+    public async Task APatientSavedDuringASignIn_IsTheOneTheNextSyncReads()
+    {
+        var signingIn = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        var handler = new SoapStubHandler(loginSucceeds: true)
+        {
+            Patients = TwoPatients,
+            BeforeAnswer = async action =>
+            {
+                if (!action.EndsWith("/SyncPatientList", StringComparison.Ordinal))
+                    return;
+                signingIn.TrySetResult();
+                await release.Task;
+            },
+        };
+        using var http = new HttpClient(handler);
+        var tenantId = Guid.NewGuid();
+        var (service, tokenCache, tokenProvider) = MyLifeSyncHarness.BuildService(http, tenantId);
+
+        var signIn = tokenProvider.GetValidTokenAsync(Reading("patient-1"));
+        await signingIn.Task;
+        tokenCache.Invalidate("mylife", tenantId);
+        release.SetResult();
+        await signIn;
+        await service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Profiles] }, Reading("patient-2"), CancellationToken.None);
+
+        handler.Asked.Select(asked => asked.PatientId).Should().Equal("patient-2");
+    }
+
+    [Fact]
+    public async Task ASaveWhileTheMonthsAreRead_LeavesThePumpSettingsToTheNextSync()
+    {
+        var tenantId = Guid.NewGuid();
+        var handler = new SoapStubHandler(loginSucceeds: true) { Patients = TwoPatients };
+        using var http = new HttpClient(handler);
+        var (service, tokenCache, _) = MyLifeSyncHarness.BuildService(http, tenantId);
+        handler.BeforeAnswer = action =>
+        {
+            if (action.EndsWith("/SyncEvents", StringComparison.Ordinal))
+                tokenCache.Invalidate("mylife", tenantId);
+            return Task.CompletedTask;
+        };
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+
+        await service.SyncDataAsync(
+            new SyncRequest { From = at, To = at.AddHours(1), DataTypes = [SyncDataType.Glucose, SyncDataType.Profiles] },
+            Reading("patient-1"), CancellationToken.None);
+
+        handler.Asked.Select(asked => asked.Operation).Should().Equal("SyncEvents");
+    }
+
+    [Fact]
+    public async Task VerifyingOtherCredentials_LeavesThePersonThatTheNextSyncReads()
+    {
+        var handler = new SoapStubHandler(loginSucceeds: true) { Patients = TwoPatients };
+        using var http = new HttpClient(handler);
+        var (service, _, tokenProvider) = MyLifeSyncHarness.BuildService(http, Guid.NewGuid());
+        var request = new SyncRequest { DataTypes = [SyncDataType.Profiles] };
+        await service.SyncDataAsync(request, Reading("patient-1"), CancellationToken.None);
+
+        (await tokenProvider.VerifyCredentialsAsync(Reading("patient-2"))).Success.Should().BeTrue();
+        await service.SyncDataAsync(request, Reading("patient-1"), CancellationToken.None);
+
+        handler.Asked.Select(asked => asked.PatientId).Should().Equal("patient-1", "patient-1");
     }
 
     /// <summary>

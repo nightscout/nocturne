@@ -15,7 +15,6 @@ public class MyLifeAuthTokenProvider(
     IConnectorServerResolver<MyLifeConnectorConfiguration> serverResolver,
     ITenantAccessor tenantAccessor,
     MyLifeSoapClient soapClient,
-    IMyLifeSessionCache sessionCache,
     ILogger<MyLifeAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
     TimeProvider timeProvider)
@@ -23,7 +22,6 @@ public class MyLifeAuthTokenProvider(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
     private readonly TimeProvider _timeProvider = timeProvider;
-    private readonly IMyLifeSessionCache _sessionCache = sessionCache;
     private readonly MyLifeSoapClient _soapClient = soapClient;
 
     protected override int TokenLifetimeBufferMinutes => 60;
@@ -33,7 +31,7 @@ public class MyLifeAuthTokenProvider(
     {
         var maxRetries = LoginAttempts(config);
 
-        var authToken = await ExecuteWithRetryAsync<string>(
+        var session = await ExecuteWithRetryAsync<MyLifeSession>(
             async attempt =>
             {
                 _logger.LogInformation(
@@ -45,15 +43,15 @@ public class MyLifeAuthTokenProvider(
             "MyLife authentication",
             cancellationToken);
 
-        if (string.IsNullOrEmpty(authToken))
+        if (session is null)
             return (null, DateTime.MinValue, null);
 
-        return (authToken, _timeProvider.GetUtcNow().UtcDateTime.AddHours(24), null);
+        return (session.AuthToken, _timeProvider.GetUtcNow().UtcDateTime.AddHours(24), session.ToMetadata());
     }
 
     /// <summary>
-    ///     Performs one MyLife sign-in attempt and caches the resulting session, returning the auth
-    ///     token or null plus whether the failure is worth another attempt.
+    ///     Performs one MyLife sign-in attempt, returning the session or null plus whether the failure is
+    ///     worth another attempt.
     /// </summary>
     /// <remarks>
     ///     Only a failed status or a transport failure can buy another attempt. Every non-2xx leaves
@@ -77,7 +75,7 @@ public class MyLifeAuthTokenProvider(
     ///     generic "MyLife authentication failed". Messages are intentionally free of credentials/PII.
     ///     </para>
     /// </remarks>
-    private async Task<(string? Token, bool ShouldRetry)> SignInAsync(
+    private async Task<(MyLifeSession? Session, bool ShouldRetry)> SignInAsync(
         MyLifeConnectorConfiguration config, CancellationToken cancellationToken)
     {
         try
@@ -150,17 +148,7 @@ public class MyLifeAuthTokenProvider(
                 return (null, false);
             }
 
-            var restServiceUrl = location.Country20?.RestServiceUrl ?? string.Empty;
-
-            _sessionCache.Set(_tenantAccessor.TenantId, new MyLifeSession(
-                serviceUrl,
-                restServiceUrl,
-                login.AuthToken,
-                login.UserId ?? string.Empty,
-                patient.OnlinePatientId ?? string.Empty
-            ));
-
-            return (login.AuthToken, false);
+            return (new MyLifeSession(serviceUrl, login.AuthToken, patient.OnlinePatientId!, config.PatientId), false);
         }
         catch (UnusableConnectorAddressException ex)
         {

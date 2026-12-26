@@ -10,7 +10,8 @@ namespace Nocturne.API.Services.Relay;
 /// <remarks>
 /// It keeps the judgement for <see cref="CacheFor"/>, so the alert sweep of every tenant reads the
 /// registration once. A send counted through <see cref="RecordSendAsync"/> drops it, so a third
-/// failure in a row holds relay channels at once. A registration that cannot be read never stops a
+/// failure in a row holds relay channels at once. A read that a drop overlaps may hold what the write
+/// replaced, so it answers its caller and is not kept. A registration that cannot be read never stops a
 /// send: the relay counts as down, on the platforms it last carried, or on every chat platform when
 /// this process never read them, so that each channel that might use it falls back.
 /// </remarks>
@@ -25,12 +26,15 @@ public class RelayHealthService(
     private readonly Lock _lock = new();
     private (RelayHealth Health, DateTimeOffset At)? _cached;
     private IReadOnlySet<string>? _lastPlatforms;
+    private long _drops;
 
     public virtual async Task<RelayHealth> CurrentAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
+        long drops;
         lock (_lock)
         {
+            drops = _drops;
             if (_cached is { } cached && now - cached.At < CacheFor && now >= cached.At)
                 return cached.Health;
         }
@@ -52,6 +56,12 @@ public class RelayHealthService(
 
         lock (_lock)
         {
+            if (_drops != drops)
+            {
+                _lastPlatforms ??= health.RelayPlatforms;
+                return health;
+            }
+
             _cached = (health, now);
             if (health.RelayPlatforms is { } known)
                 _lastPlatforms = known;
@@ -82,7 +92,10 @@ public class RelayHealthService(
     public void Invalidate()
     {
         lock (_lock)
+        {
             _cached = null;
+            _drops++;
+        }
     }
 }
 
