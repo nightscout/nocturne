@@ -81,7 +81,7 @@ internal class EntryReadService : IEntryStore
         var descending = !query.ReverseResults;
         var sort = query.SortField;
         var (source, excludeDemo) = ResolveDemoFilter();
-        var parsed = FindQuery.Parse(query.Find).WithStoredDevice();
+        var parsed = FindQuery.Parse(query.Find).WithStoredDevice().WithIdentifierAsId();
         var find = query.IncludesDeletedWhenNamed ? parsed : parsed.OnlyValid();
 
         if (ModifiedSearch.CursorFor(find, sort, descending) is { } after)
@@ -414,7 +414,7 @@ internal class EntryReadService : IEntryStore
     /// <inheritdoc />
     public async Task<long> CountAsync(string? find = null, string? type = null, CancellationToken ct = default)
     {
-        var findQuery = FindQuery.Parse(find).WithStoredDevice();
+        var findQuery = FindQuery.Parse(find).WithStoredDevice().WithIdentifierAsId();
         if (ResolveTimeRange(new EntryQuery { Find = find }, findQuery) is not var (from, to))
             return 0;
         var effectiveType = !string.IsNullOrEmpty(type) ? type : findQuery.GetEqualityValue("type");
