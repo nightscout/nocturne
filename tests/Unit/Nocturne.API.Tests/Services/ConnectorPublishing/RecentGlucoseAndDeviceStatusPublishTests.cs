@@ -109,7 +109,13 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
     {
         static Entry Calibration() => new()
         {
-            Id = "cal-edited", Type = "cal", Mills = 1700000000000, Slope = 850, Intercept = 32000, Scale = 1, DataSource = Source,
+            Id = "cal-edited",
+            Type = "cal",
+            Mills = 1700000000000,
+            Slope = 850,
+            Intercept = 32000,
+            Scale = 1,
+            DataSource = Source,
         };
         var publisher = RealGlucosePublisher();
         await publisher.PublishEntriesAsync([Calibration()], Source, WriteOrigin.Live);
@@ -407,12 +413,12 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
     public async Task A_delete_takes_only_the_device_statuses_this_source_stored()
     {
         var publisher = StatusPublisher([], ("mine", null), ("mine", "f"));
-        _deviceStatuses.Setup(d => d.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _deviceStatuses.Setup(d => d.DeleteDeviceStatusHereAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         (await publisher.DeleteDeviceStatusesAsync(Source, new HashSet<string> { "mine", "theirs" })).Should().Be(1);
 
-        _deviceStatuses.Verify(d => d.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
-        _deviceStatuses.Verify(d => d.DeleteDeviceStatusAsync("mine", It.IsAny<CancellationToken>()), Times.Once);
+        _deviceStatuses.Verify(d => d.DeleteDeviceStatusHereAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _deviceStatuses.Verify(d => d.DeleteDeviceStatusHereAsync("mine", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>

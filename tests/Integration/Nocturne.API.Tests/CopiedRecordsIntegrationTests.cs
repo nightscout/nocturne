@@ -434,9 +434,9 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         deleted.Should().Be(0);
     }
 
-    /// <summary>A basal injection marks no edited field, so what a person edited stays whole. The insulin it was given with stays.</summary>
+    /// <summary>The units a person set stay. The insulin an injection was given with stays too.</summary>
     [Fact]
-    public async Task A_correction_leaves_a_basal_injection_a_person_edited()
+    public async Task A_correction_leaves_the_units_a_person_set_on_a_basal_injection()
     {
         var tenant = await NewTenantAsync();
         string[] ids = [.. Enumerable.Range(0, 2).Select(_ => Guid.CreateVersion7().ToString())];

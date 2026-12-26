@@ -9,6 +9,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -42,7 +43,10 @@ public static class PersonEdits
             nameof(Bolus.Kind),
             e => (e.Automatic, e.BolusKind),
             (e, v) => (e.Automatic, e.BolusKind) = v,
-            (before, after) => IsAlgorithm(before) != IsAlgorithm(after)),
+            (before, after) => IsAlgorithm(before) != IsAlgorithm(after)) with
+        {
+            Properties = [nameof(BolusEntity.Automatic), nameof(BolusEntity.BolusKind)],
+        },
         Of<BolusEntity, double?>(nameof(Bolus.Duration), e => e.Duration, (e, v) => e.Duration = v),
         Of<BolusEntity, double?>(
             nameof(Bolus.ImmediateInsulin), e => e.ImmediateInsulin, (e, v) => e.ImmediateInsulin = v, UnlessLeftOut),
@@ -51,7 +55,10 @@ public static class PersonEdits
             e => (e.InsulinType, e.InsulinContextJson),
             (e, v) => (e.InsulinType, e.InsulinContextJson) = v,
             IsAnotherInsulin,
-            IsAnotherInsulin),
+            IsAnotherInsulin) with
+        {
+            Properties = [nameof(BolusEntity.InsulinType), nameof(BolusEntity.InsulinContextJson)],
+        },
         Of<BolusEntity, double?>(nameof(Bolus.Unabsorbed), e => e.Unabsorbed, (e, v) => e.Unabsorbed = v, UnlessLeftOut),
     ];
 
@@ -72,7 +79,10 @@ public static class PersonEdits
             nameof(BGCheck.Glucose),
             e => (e.Glucose, e.Units),
             (e, v) => (e.Glucose, e.Units) = v,
-            (before, after) => before.Glucose != after.Glucose || IsMmol(before.Units) != IsMmol(after.Units)),
+            (before, after) => before.Glucose != after.Glucose || IsMmol(before.Units) != IsMmol(after.Units)) with
+        {
+            Properties = [nameof(BGCheckEntity.Glucose), nameof(BGCheckEntity.Units)],
+        },
         Of<BGCheckEntity, string?>(
             nameof(BGCheck.GlucoseType), e => e.GlucoseType, (e, v) => e.GlucoseType = v,
             (before, after) => UnlessLeftOut(before ?? nameof(GlucoseType.Finger), after)),
@@ -84,6 +94,73 @@ public static class PersonEdits
         Of<DeviceEventEntity, string>(nameof(DeviceEvent.EventType), e => e.EventType, (e, v) => e.EventType = v),
         Of<DeviceEventEntity, string?>(
             nameof(DeviceEvent.Notes), e => e.Notes, (e, v) => e.Notes = v,
+            (before, after) => (before ?? "") != (after ?? "")),
+    ];
+
+    /// <remarks>
+    /// <see cref="TempBasal.EndTimestamp"/> stands for the length: a span whose length a person set still follows its
+    /// source to another start, and one whose start they set still takes the source's length. A length is compared to
+    /// the second, since a client sends it in minutes, which seldom divide into the ticks it was stored with.
+    /// </remarks>
+    private static readonly Field<TempBasalEntity>[] TempBasalFields =
+    [
+        Of<TempBasalEntity, DateTime>(
+            nameof(TempBasalEntity.Timestamp),
+            e => e.Timestamp,
+            (e, v) => (e.Timestamp, e.EndTimestamp) = (v, e.EndTimestamp + (v - e.Timestamp)),
+            IsAnotherTime),
+        Of<TempBasalEntity, TimeSpan?>(
+            nameof(TempBasal.EndTimestamp),
+            e => e.EndTimestamp - e.Timestamp,
+            (e, v) => e.EndTimestamp = e.Timestamp + v,
+            (before, after) => before is { } length && after is { } other
+                ? (length - other).Duration() >= TimeSpan.FromSeconds(1)
+                : before != after) with
+        {
+            Properties = [nameof(TempBasalEntity.Timestamp), nameof(TempBasalEntity.EndTimestamp)],
+        },
+        Of<TempBasalEntity, (double? Rate, double? Percent, bool FromSchedule, string Origin, string? Evidence)>(
+            nameof(TempBasal.Rate),
+            e => (e.Rate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence),
+            (e, v) =>
+            {
+                if (e.Origin != v.Origin)
+                    RestateOrigin(e, v.Origin);
+                (e.Rate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence) = v;
+            },
+            (before, after) => before.Rate != after.Rate || before.Origin != after.Origin) with
+        {
+            Properties =
+            [
+                nameof(TempBasalEntity.Rate), nameof(TempBasalEntity.Percent), nameof(TempBasalEntity.RateFromSchedule),
+                nameof(TempBasalEntity.Origin), nameof(TempBasalEntity.OriginEvidence),
+            ],
+        },
+    ];
+
+    /// <summary>Makes the uploaded fields the row keeps agree with <paramref name="origin"/>, as the edit that set it did.</summary>
+    private static void RestateOrigin(TempBasalEntity row, string origin)
+    {
+        var kept = MapperHelpers.DeserializeJson<Dictionary<string, object?>>(row.AdditionalPropertiesJson);
+        if (Enum.TryParse<TempBasalOrigin>(origin, out var stated) && TempBasalUploadedFields.Restate(kept, stated) is var fields)
+            row.AdditionalPropertiesJson = fields is { Count: > 0 } ? JsonSerializer.Serialize(fields) : null;
+    }
+
+    private static readonly Field<BasalInjectionEntity>[] BasalInjectionFields =
+    [
+        Time<BasalInjectionEntity>(),
+        Of<BasalInjectionEntity, double>(nameof(BasalInjection.Units), e => e.Units, (e, v) => e.Units = v),
+        Of<BasalInjectionEntity, string?>(
+            nameof(BasalInjection.InsulinContext),
+            e => e.InsulinContextJson,
+            (e, v) => e.InsulinContextJson = v,
+            (before, after) => IsAnotherInsulin((null, before), (null, after)),
+            (before, after) => IsAnotherInsulin((null, before), (null, after))) with
+        {
+            Properties = [nameof(BasalInjectionEntity.InsulinContextJson)],
+        },
+        Of<BasalInjectionEntity, string?>(
+            nameof(BasalInjection.Notes), e => e.Notes, (e, v) => e.Notes = v,
             (before, after) => (before ?? "") != (after ?? "")),
     ];
 
@@ -99,6 +176,8 @@ public static class PersonEdits
             case CarbIntakeEntity carbIntake: Write(carbIntake, CarbIntakeFields, writer, write); break;
             case BGCheckEntity check: Write(check, BGCheckFields, writer, write); break;
             case DeviceEventEntity deviceEvent: Write(deviceEvent, DeviceEventFields, writer, write); break;
+            case TempBasalEntity tempBasal: Write(tempBasal, TempBasalFields, writer, write); break;
+            case BasalInjectionEntity injection: Write(injection, BasalInjectionFields, writer, write); break;
             default: write(); break;
         }
     }
@@ -115,6 +194,39 @@ public static class PersonEdits
         var written = CarbIntakeMapper.ToDomainModel(row);
         written.Id = replacement.Id;
         return written;
+    }
+
+    /// <summary>
+    /// Writes onto <paramref name="kept"/> the fields a person changed on <paramref name="copy"/>, a second row of the
+    /// same record, and marks them there. A field a person changed on both keeps the value of <paramref name="kept"/>
+    /// when <paramref name="keptIsLater"/> says so of the properties it is stored in.
+    /// </summary>
+    internal static void Take(object kept, object copy, Func<IReadOnlyList<string>, bool> keptIsLater)
+    {
+        switch (kept, copy)
+        {
+            case (BolusEntity row, BolusEntity from): Take(row, from, BolusFields, keptIsLater); break;
+            case (CarbIntakeEntity row, CarbIntakeEntity from): Take(row, from, CarbIntakeFields, keptIsLater); break;
+            case (BGCheckEntity row, BGCheckEntity from): Take(row, from, BGCheckFields, keptIsLater); break;
+            case (DeviceEventEntity row, DeviceEventEntity from): Take(row, from, DeviceEventFields, keptIsLater); break;
+            case (TempBasalEntity row, TempBasalEntity from): Take(row, from, TempBasalFields, keptIsLater); break;
+            case (BasalInjectionEntity row, BasalInjectionEntity from): Take(row, from, BasalInjectionFields, keptIsLater); break;
+            default: throw new ArgumentException($"{kept.GetType().Name} and {copy.GetType().Name} keep no edits of one record.", nameof(kept));
+        }
+    }
+
+    private static void Take<T>(T kept, T copy, Field<T>[] fields, Func<IReadOnlyList<string>, bool> keptIsLater)
+        where T : IPersonEditedEntity
+    {
+        var own = kept.EditedFields ?? [];
+        var edited = copy.EditedFields ?? [];
+        var taken = fields.Where(f => edited.Contains(f.Name) && !(own.Contains(f.Name) && keptIsLater(f.Properties))).ToList();
+        if (taken.Count == 0)
+            return;
+
+        foreach (var field in taken)
+            field.Copy(copy, kept);
+        kept.EditedFields = [.. own.Union(taken.Select(f => f.Name)).Order(StringComparer.Ordinal)];
     }
 
     private static void Write<T>(T row, Field<T>[] fields, IAuditContext? writer, Action write)
@@ -160,7 +272,7 @@ public static class PersonEdits
             .Contains("," + nameof(V4RecordBase.Timestamp) + ",")) == moved;
 
     /// <summary>The credentials whose write <see cref="AuditContextExtensions.IsPerson"/> can take for a person's, as the audit log keeps them.</summary>
-    private static readonly string[] PersonAuthTypes =
+    internal static readonly string[] PersonAuthTypes =
         [.. Enum.GetValues<AuthType>().Where(AuditContextExtensions.IsPersonCredential).Select(type => type.ToString())];
 
     /// <summary>
@@ -198,8 +310,10 @@ public static class PersonEdits
 
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(
-            nameof(V4RecordBase.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v,
-            (before, after) => RecordTime.AtMillisecond(before) != RecordTime.AtMillisecond(after));
+            nameof(V4RecordBase.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v, IsAnotherTime);
+
+    private static bool IsAnotherTime(DateTime before, DateTime after) =>
+        RecordTime.AtMillisecond(before) != RecordTime.AtMillisecond(after);
 
     /// <summary>
     /// Whether the value changed to another one, for a field that an edit of something else can leave out, which is not
@@ -243,10 +357,17 @@ public static class PersonEdits
             bool Differs() => differs?.Invoke(before, read(row)) ?? !EqualityComparer<TValue>.Default.Equals(before, read(row));
             return new HeldValue(
                 edited is null ? Differs : () => edited(before, read(row)), Differs, () => write(row, before));
-        });
+        }, (from, to) => write(to, read(from)));
 
-    /// <summary>A field a person can change; <c>Hold</c> takes its value from a row before a write.</summary>
-    private sealed record Field<T>(string Name, Func<T, HeldValue> Hold);
+    /// <summary>
+    /// A field a person can change; <c>Hold</c> takes its value from a row before a write, and <c>Copy</c> writes the
+    /// value of its first row onto its second.
+    /// </summary>
+    private sealed record Field<T>(string Name, Func<T, HeldValue> Hold, Action<T, T> Copy)
+    {
+        /// <summary>The properties of the row the field is stored in, which the audit log names.</summary>
+        public IReadOnlyList<string> Properties { get; init; } = [Name];
+    }
 
     /// <param name="Edited">Whether what the row holds now is an edit of the held value, had a person written it.</param>
     /// <param name="Differs">Whether the row holds anything else than the held value now.</param>

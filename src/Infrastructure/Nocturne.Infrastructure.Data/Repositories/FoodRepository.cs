@@ -282,6 +282,7 @@ public class FoodRepository : IFoodRepository
         var resultEntities = new List<FoodEntity>();
         var replaced = new HashSet<FoodEntity>(ReferenceEqualityComparer.Instance);
         var blocked = new HashSet<FoodEntity>(ReferenceEqualityComparer.Instance);
+        var added = new HashSet<FoodEntity>(ReferenceEqualityComparer.Instance);
         var given = foods.ToList();
         var entities = given.Select(FoodMapper.ToEntity).ToList();
         var held = await HeldAsync(db, entities.Select(e => e.Id), entities.Select(e => e.OriginalId).OfType<string>(), cancellationToken);
@@ -327,6 +328,7 @@ public class FoodRepository : IFoodRepository
             else
             {
                 db.Foods.Add(entity);
+                added.Add(entity);
                 resultEntities.Add(entity);
             }
 
@@ -340,6 +342,8 @@ public class FoodRepository : IFoodRepository
         var written = resultEntities.Select(FoodMapper.ToDomainModel).ToList();
         foreach (var (food, row) in given.Zip(written))
             row.DataSource = food.DataSource ?? row.DataSource;
+        foreach (var (food, entity) in written.Zip(resultEntities))
+            food.IsNewHere = added.Contains(entity);
         var lastCopy = new Dictionary<FoodEntity, int>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < resultEntities.Count; i++)
             lastCopy[resultEntities[i]] = i;

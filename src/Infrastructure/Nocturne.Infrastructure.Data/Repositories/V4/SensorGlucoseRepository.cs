@@ -274,16 +274,16 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     /// bulk write's updates, it is last writer wins.
     /// </summary>
     protected override Task<int> SaveWriteAsync(
-        NocturneDbContext ctx, SensorGlucoseEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct) =>
+        NocturneDbContext ctx, SensorGlucoseEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct) =>
         ctx.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
             // Stryker disable once Statement : a retry after a rolled-back attempt promotes the same ids again and AnnouncePromotedAsync drops repeats; a lost commit acknowledgement is judged committed on PostgreSQL and not retried
-            promoted.Clear();
+            flips.Clear();
             await GlucoseStreamFlags.LockAsync(ctx, token);
             var saved = await ctx.SaveChangesAsync(token);
             var flipped = await GlucoseStreamFlags.RecomputeAsync(
                 ctx, vacatedAt is { } before ? [written.Timestamp, before] : [written.Timestamp], stamp: true, token);
-            promoted.AddRange(flipped.Promoted);
+            flips.Take(flipped);
             return saved;
         },
         // Stryker disable once Boolean : true differs from false only when the commit did not land, which only LostCommitAcknowledgementPostgresTests (BeforeCommit), outside the mutation run, exercises for a single write
@@ -297,11 +297,11 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     /// <inheritdoc />
     protected override async Task OnBulkSavedAsync(
         NocturneDbContext ctx, IReadOnlyList<SensorGlucoseEntity> written, IReadOnlyList<DateTime> vacatedAt,
-        List<Guid> promoted, CancellationToken ct)
+        StreamFlips flips, CancellationToken ct)
     {
         var flipped = await GlucoseStreamFlags.RecomputeAsync(
             ctx, [.. written.Select(e => e.Timestamp), .. vacatedAt], stamp: true, ct);
-        promoted.AddRange(flipped.Promoted);
+        flips.Take(flipped);
     }
 
     /// <inheritdoc />
@@ -387,16 +387,30 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entity = await UsableOfDevice(ctx, patientDeviceId, from, to, source).FirstOrDefaultAsync(ct);
+        return entity is null ? null : SensorGlucoseMapper.ToDomainModel(entity);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SensorGlucose>> GetUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return (await UsableOfDevice(ctx, patientDeviceId, from, to, source).ToListAsync(ct))
+            .Select(SensorGlucoseMapper.ToDomainModel).ToList();
+    }
+
+    private static IQueryable<SensorGlucoseEntity> UsableOfDevice(
+        NocturneDbContext ctx, Guid patientDeviceId, DateTime from, DateTime to, string? source)
+    {
         var query = ctx.SensorGlucose.AsNoTracking()
             .WithUsableValue()
             .Where(e => e.PatientDeviceId == patientDeviceId && e.Timestamp >= from && e.Timestamp <= to);
         query = source is null ? WithoutEphemeral(query) : query.Where(e => e.DataSource == source);
-        var entity = await query
+        return query
             .OrderByDescending(e => e.Timestamp)
             .ThenBy(e => e.IsDuplicate)
-            .ThenByDescending(e => e.Id)
-            .FirstOrDefaultAsync(ct);
-        return entity is null ? null : SensorGlucoseMapper.ToDomainModel(entity);
+            .ThenByDescending(e => e.Id);
     }
 
     /// <inheritdoc />

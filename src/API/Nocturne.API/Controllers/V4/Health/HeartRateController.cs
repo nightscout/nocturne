@@ -55,7 +55,7 @@ public class HeartRateController(IHeartRateService heartRateService)
     protected override HeartRate ToModel(UpsertHeartRateRequest request) => new()
     {
         Timestamp = request.Timestamp.UtcDateTime,
-        UtcOffset = request.UtcOffset,
+        UtcOffset = request.UtcOffset ?? request.Timestamp.WrittenOffsetMinutes(),
         Bpm = request.Bpm,
         Accuracy = request.Accuracy,
         Device = request.Device,

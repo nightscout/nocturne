@@ -113,6 +113,19 @@ public interface IConnectorFoodEntryRepository
         CancellationToken ct = default);
 
     /// <summary>
+    /// Marks the entries of <paramref name="connectorSource"/> stored under <paramref name="externalEntryIds"/> as
+    /// <see cref="MarkMissingAsDeletedAsync"/> does, for entries the source says that it deleted. Beside the pending
+    /// ones it takes those matched to a carb intake that is deleted, so that one the source sends again is matched to
+    /// its new carbs.
+    /// </summary>
+    /// <returns>The ids of the entries marked.</returns>
+    Task<IReadOnlyList<Guid>> MarkDeletedAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        DateTimeOffset resolvedAt,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// The entries of <paramref name="connectorSource"/> consumed in <c>[from, to)</c> that are not
     /// withdrawn, whatever else their status.
     /// </summary>
