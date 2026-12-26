@@ -59,9 +59,12 @@ export function createAlertActions() {
 
     isOutstanding,
 
-    /** Outstanding, and neither snoozed nor silent while a higher alert is active. */
+    /**
+     * Outstanding, and neither snoozed, silent while a higher alert is active, nor held back by
+     * Do Not Disturb: a held alert sounds when it is sent.
+     */
     isAlarming(a: ActiveExcursionResponse): boolean {
-      return !a.snoozedUntil && !a.silencedAt && isOutstanding(a);
+      return !a.snoozedUntil && !a.silencedAt && !a.heldByDoNotDisturb && isOutstanding(a);
     },
 
     /** Snooze targets the excursion's instance; an excursion with none cannot be snoozed. */

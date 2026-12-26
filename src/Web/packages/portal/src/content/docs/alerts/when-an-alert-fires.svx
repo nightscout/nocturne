@@ -46,7 +46,8 @@ people who sign in to the site. If you set **Sound** or **In-app alarm** to off,
 alerts are silent in each browser. A critical alert still fills the screen.
 
 A critical alert also sounds during Do not disturb. A warning alert sounds then
-only if **Sound and vibration during Do not disturb** is on in its profile.
+only if **Sound and vibration during Do not disturb** is on in its profile. An
+alert that Do not disturb holds makes no sound until Nocturne sends it.
 
 You can add your own sounds. They stay in the browser that you add them in. In
 other browsers, the alert plays the default sound.
