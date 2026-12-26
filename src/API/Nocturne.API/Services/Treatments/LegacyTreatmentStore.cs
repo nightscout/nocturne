@@ -45,7 +45,7 @@ internal abstract record LegacyResolvedTreatment
     /// (<see cref="TreatmentDeletion.UpstreamLegacyIds"/>); left unasked, none are.
     /// </param>
     /// <param name="ct">Cancels the operation.</param>
-    internal abstract Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct);
+    internal abstract Task<TreatmentDeletion?> DeleteAsync(CancellationToken ct);
 
     /// <inheritdoc cref="ITreatmentStore.TakeBackAsync"/>
     internal abstract Task<TreatmentDeletion?> TakeBackAsync(CancellationToken ct);
@@ -63,14 +63,12 @@ internal sealed class LegacyTreatmentStore(
     IV4ToLegacyProjectionService projection,
     ITreatmentDecomposer decomposer,
     IStateSpanService stateSpans,
-    IWriteBackSentRecords sentRecords,
     ILogger logger)
 {
     private readonly LegacyTreatmentRepositories _repositories = repositories;
     private readonly IV4ToLegacyProjectionService _projection = projection;
     private readonly ITreatmentDecomposer _decomposer = decomposer;
     private readonly IStateSpanService _stateSpans = stateSpans;
-    private readonly IWriteBackSentRecords _sentRecords = sentRecords;
     private readonly ILogger _logger = logger;
 
     /// <summary>
@@ -935,13 +933,11 @@ internal sealed class LegacyTreatmentStore(
     /// id the client named.
     /// </summary>
     private async Task<TreatmentDeletion?> DeleteSpanAsync(
-        Treatment served, string spanId, bool spanIdSwept, bool findUpstreamCopies, CancellationToken ct)
+        Treatment served, string spanId, bool spanIdSwept, CancellationToken ct)
     {
         if (served.Id is not { } id || await _projection.GetStateSpanTreatmentIdAsync(spanId, ct) is not { } treatmentId)
             return null;
 
-        var sent = findUpstreamCopies && served.RecordId is { } rowId
-            && (await _sentRecords.GetSentRowsAsync([rowId], ct)).Contains(rowId);
         await _decomposer.DeleteByLegacyIdAsync(treatmentId, WriteOrigin.Live, ct);
         if (!spanIdSwept && spanId != treatmentId)
             await _decomposer.DeleteByLegacyIdAsync(spanId, WriteOrigin.Live, ct);
@@ -951,35 +947,8 @@ internal sealed class LegacyTreatmentStore(
             return null;
 
         await _decomposer.DeleteNotesServedWithSpansAsync(deleted, ct);
-        return new TreatmentDeletion(served, sent ? [treatmentId] : []);
+        return new TreatmentDeletion(served);
     }
-
-    /// <summary>
-    /// The legacy ids among <paramref name="records"/> whose upstream copy a delete may remove, the one
-    /// rule every upstream delete is gated on: those of a record whose own live row holds what upstream
-    /// accepted of a send (<see cref="IWriteBackSentRecords.GetSentRowsAsync"/>). A record written while
-    /// write-back was off, or whose every send failed, holds no copy Nocturne wrote, so it names none, even
-    /// when an edit upstream refused left it holding the copy it was to replace.
-    /// Neither does a tombstone or another table's row under the same legacy id, which may be an earlier
-    /// record's, nor a row the Nightscout connector pulled. Each legacy id is judged on its own, so of a
-    /// meal whose halves hold different ones only the halves sent qualify. Asked before the delete; a send that
-    /// overlaps it is found afterwards (<see cref="IWriteBackSentRecords.GetDeletedSentKeysAsync"/>).
-    /// </summary>
-    private async Task<IReadOnlySet<string>> UpstreamCopiesMayBeDeletedAsync(
-        IReadOnlyList<StoredRecord> records, CancellationToken ct)
-    {
-        var candidates = records
-            .Where(r => r.Record.LegacyId is not "" && !DataSources.IsNightscoutConnector(r.Record.DataSource))
-            .ToList();
-        var sent = await _sentRecords.GetSentRowsAsync([.. candidates.Select(r => r.Record.Id)], ct);
-        return candidates
-            .Where(r => sent.Contains(r.Record.Id))
-            .Select(r => UpstreamKeyOf(r.Record))
-            .ToHashSet(StringComparer.Ordinal);
-    }
-
-    /// <summary>What a record without a legacy id, as a V4 client writes one, went upstream under: its uuid.</summary>
-    private static string UpstreamKeyOf(IV4Record record) => record.LegacyId ?? record.Id.ToString();
 
     private static InvalidOperationException ReadBackFailed(string id) =>
         new($"Treatment {id} did not read back after the update");
@@ -1114,7 +1083,7 @@ internal sealed class LegacyTreatmentStore(
             throw ReadBackFailed(Id);
         }
 
-        internal override async Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct)
+        internal override async Task<TreatmentDeletion?> DeleteAsync(CancellationToken ct)
         {
             var served = await Store.ProjectDeletedAsync(this, ct);
             var together = await Store.ServedTogetherAsync(this, ct);
@@ -1122,33 +1091,17 @@ internal sealed class LegacyTreatmentStore(
             if (await Store.ApartAsync(this, together, withInsulin: false, ct) is var (apart, bolus))
             {
                 if (Record is Bolus)
-                    await DeleteOneAsync(served, new HashSet<string>(), findUpstreamCopies: false, ct);
+                    await DeleteOneAsync(served, ct);
                 await LegacyTreatmentTables.KeyedTableOf<CarbIntake>().Records.DeleteAsync(Store._repositories, apart, ct);
                 return new TreatmentDeletion(served) { LeftId = bolus.ToString() };
             }
 
             var leftId = named.Count < together.Count ? together[0].Record.Id.ToString() : await Store.MealOfItsCarbsAsync(named, ct);
-            var upstream = findUpstreamCopies
-                ? await Store.UpstreamCopiesMayBeDeletedAsync(named, ct)
-                : new HashSet<string>();
-
             TreatmentDeletion? deletion = null;
-            var upstreamLegacyIds = new List<string>();
             foreach (var record in named)
-            {
-                if (await record.DeleteOneAsync(served, upstream, findUpstreamCopies, ct) is not { } one)
-                    continue;
-                deletion = one;
-                upstreamLegacyIds.AddRange(one.UpstreamLegacyIds);
-            }
+                deletion = await record.DeleteOneAsync(served, ct) ?? deletion;
 
-            return deletion is null
-                ? null
-                : deletion with
-                {
-                    UpstreamLegacyIds = upstreamLegacyIds,
-                    LeftId = leftId,
-                };
+            return deletion is null ? null : deletion with { LeftId = leftId };
         }
 
         internal override async Task<TreatmentDeletion?> TakeBackAsync(CancellationToken ct)
@@ -1159,14 +1112,9 @@ internal sealed class LegacyTreatmentStore(
             var copies = await Store._projection.GetCopiesAsync(
                 [.. named.Select(r => new StoredTreatmentRow(r.Table.Model, r.Record.Id))], ct);
             if (copies.All(copy => copy.IsOf(Named.DataSource)))
-                return await DeleteAsync(findUpstreamCopies: true, ct);
+                return await DeleteAsync(ct);
 
             var served = await Store.ProjectDeletedAsync(Invalidated(), ct) ?? await Store.ProjectDeletedAsync(own, ct);
-            var apart = await Store.ApartAsync(own, together, withInsulin: false, ct);
-            IReadOnlySet<string> upstream = apart is null ? await Store.UpstreamCopiesMayBeDeletedAsync(named, ct) : new HashSet<string>();
-            var leftId = apart is var (_, bolus) ? bolus.ToString()
-                : named.Count < together.Count ? together[0].Record.Id.ToString()
-                : await Store.MealOfItsCarbsAsync(named, ct);
             // An app can store one dose twice, and one it takes back is not to be served from its second record.
             List<StoredTreatmentRow> second =
                 [.. copies.Where(copy => copy.IsOf(Named.DataSource) && named.All(r => r.Record.Id != copy.Row.Id)).Select(copy => copy.Row)];
@@ -1176,15 +1124,12 @@ internal sealed class LegacyTreatmentStore(
                 deleted = await Store._decomposer.TakeBackAsync(key, second, WriteOrigin.Live, ct);
                 return true;
             }, ct);
-            return deleted > 0 ? new TreatmentDeletion(served, [.. upstream]) { LeftId = leftId } : null;
+            return deleted > 0 ? new TreatmentDeletion(served) : null;
         }
 
         /// <param name="served">The treatment the deleted record was served as, which the deletion carries.</param>
-        /// <param name="upstream">The legacy ids whose upstream copy may be deleted, from <see cref="UpstreamCopiesMayBeDeletedAsync"/>.</param>
-        /// <param name="findUpstreamCopies">As <see cref="DeleteAsync"/> is asked, for a span the legacy id also names.</param>
         /// <param name="ct">Cancels the operation.</param>
-        private async Task<TreatmentDeletion?> DeleteOneAsync(
-            Treatment? served, IReadOnlySet<string> upstream, bool findUpstreamCopies, CancellationToken ct)
+        private async Task<TreatmentDeletion?> DeleteOneAsync(Treatment? served, CancellationToken ct)
         {
             // A record written beside another under one legacy id (a bolus wizard's calculation, a
             // correction's note) is deleted by it, so no sibling is left behind as a phantom treatment of
@@ -1194,13 +1139,13 @@ internal sealed class LegacyTreatmentStore(
                 var records = await Store._decomposer.DeleteByLegacyIdAsync(legacyId, WriteOrigin.Live, ct);
                 var span = await Store.SpanHoldsAsync(legacyId, ct)
                     && await Store._projection.GetProjectedStateSpanTreatmentAsync(legacyId, ct) is { } spanServed
-                        ? await Store.DeleteSpanAsync(spanServed, legacyId, spanIdSwept: true, findUpstreamCopies, ct)
+                        ? await Store.DeleteSpanAsync(spanServed, legacyId, spanIdSwept: true, ct)
                         : null;
-                return span ?? (records > 0 ? new TreatmentDeletion(served, upstream.Contains(legacyId) ? [legacyId] : []) : null);
+                return span ?? (records > 0 ? new TreatmentDeletion(served) : null);
             }
 
             await Table.Records.DeleteAsync(Store._repositories, Record, ct);
-            return new TreatmentDeletion(served, upstream.Contains(UpstreamKeyOf(Record)) ? [UpstreamKeyOf(Record)] : []);
+            return new TreatmentDeletion(served);
         }
     }
 
@@ -1272,19 +1217,18 @@ internal sealed class LegacyTreatmentStore(
         {
             var own = await UploadedAsync(ct);
             if (own is not { UploadedKey: { } key, Served.RecordId: { } row })
-                return await DeleteAsync(findUpstreamCopies: true, ct);
+                return await DeleteAsync(ct);
 
             var copies = await Store._projection.GetCopiesAsync([new StoredTreatmentRow(typeof(StateSpan), row)], ct);
             var source = copies.FirstOrDefault(copy => copy.Row.Id == row)?.Source;
             if (copies.All(copy => copy.IsOf(source)))
-                return await DeleteAsync(findUpstreamCopies: true, ct);
+                return await DeleteAsync(ct);
 
-            var sent = (await Store._sentRecords.GetSentRowsAsync([row], ct)).Contains(row);
             List<StoredTreatmentRow> second = [.. copies.Where(copy => copy.IsOf(source) && copy.Row.Id != row).Select(copy => copy.Row)];
-            return await Store._decomposer.TakeBackAsync(key, second, WriteOrigin.Live, ct) > 0 ? new TreatmentDeletion(own.Served, sent ? [key] : []) : null;
+            return await Store._decomposer.TakeBackAsync(key, second, WriteOrigin.Live, ct) > 0 ? new TreatmentDeletion(own.Served) : null;
         }
 
-        internal override Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct) =>
-            Store.DeleteSpanAsync(Served, SpanId, spanIdSwept: false, findUpstreamCopies, ct);
+        internal override Task<TreatmentDeletion?> DeleteAsync(CancellationToken ct) =>
+            Store.DeleteSpanAsync(Served, SpanId, spanIdSwept: false, ct);
     }
 }

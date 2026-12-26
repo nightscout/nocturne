@@ -171,14 +171,17 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         }
 
         if (changed.Count > 0)
-            await _treatmentService.SendChangedByConnectorAsync(changed, []);
+            await _treatmentService.SendChangedByConnectorAsync(changed);
         return changed.Count;
     }
 
-    /// <remarks>
-    /// Each row is sent before the next is deleted: a retry does not find a deleted row, so one deleted before a failure
-    /// would keep its document in Nightscout.
-    /// </remarks>
+    /// <inheritdoc cref="ITreatmentService.DeletingByConnectorAsync"/>
+    private async Task<T> DeletingAsync<T>(Func<Task<T>> delete)
+    {
+        using (PushSystemAudit())
+            return await _treatmentService.DeletingByConnectorAsync(delete);
+    }
+
     private async Task<int> DeleteUnchangedAsync<TRecord>(
         IReadOnlyList<TRecord> rows, Func<TRecord, Task<bool>> delete)
         where TRecord : class, IV4Record
@@ -186,14 +189,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         var deleted = 0;
         foreach (var row in rows)
         {
-            using (PushSystemAudit())
-            {
-                if (!await delete(row))
-                    continue;
-            }
-
-            deleted++;
-            await _treatmentService.SendChangedByConnectorAsync([], [row]);
+            if (await DeletingAsync(() => delete(row)))
+                deleted++;
         }
 
         return deleted;
@@ -246,8 +243,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             // Read again, for what a person changed since.
             var surplus = (await StoredRedate.ReadAsync(_repositories.CarbIntakes, settled.Delete, source, cancellationToken))
                 .Where(row => !Held(row.Value).Edited).Select(row => row.Key).ToList();
-            using (PushSystemAudit())
-                await _repositories.CarbIntakes.DeleteFromSourceAsync(source, surplus, origin, cancellationToken);
+            await DeletingAsync(() => _repositories.CarbIntakes.DeleteFromSourceAsync(source, surplus, origin, cancellationToken));
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -755,21 +751,16 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <inheritdoc />
-    public async Task<int> DeleteTempBasalsAsync(
+    public Task<int> DeleteTempBasalsAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
-    {
-        using (PushSystemAudit())
-            return await _repositories.TempBasals.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
-    }
+        => DeletingAsync(() => _repositories.TempBasals.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken));
 
     /// <inheritdoc />
-    public async Task<int> DeleteBolusesAsync(
+    public Task<int> DeleteBolusesAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
-    {
-        using (PushSystemAudit())
-            return await _repositories.Boluses.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
-                + await _repositories.BolusCalculations.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
-    }
+        => DeletingAsync(async () =>
+            await _repositories.Boluses.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
+            + await _repositories.BolusCalculations.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken));
 
     // ── Patient Insulin resolution helpers ──────────────────────────────
 

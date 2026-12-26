@@ -255,7 +255,7 @@ public interface ITreatmentService
     /// including the state spans those treatments served as and the profile rows of a Profile Switch,
     /// leaving every other source's rows under those ids alone. A deleted row that was a dedup
     /// group's primary hands the flag to a surviving member, so another source's copy of the
-    /// event stays visible.
+    /// event stays visible. Nightscout loses the documents of what is deleted, as <see cref="DeletingByConnectorAsync"/> says.
     /// </summary>
     /// <returns>Total number of v4 records deleted across all tables.</returns>
     Task<int> DeleteFromSourceAsync(
@@ -263,11 +263,17 @@ public interface ITreatmentService
 
     /// <summary>
     /// Sends <paramref name="changed"/>, stored records a connector changed in place, onto the documents Nightscout holds
-    /// of them, each half of a meal onto its own, and takes <paramref name="deleted"/>, those it deleted, out of theirs.
-    /// A record that was never sent is left alone: Nightscout has no copy of it to correct. A failed send is logged and
-    /// not thrown.
+    /// of them, each half of a meal onto its own. A record that was never sent is left alone: Nightscout has no copy of it
+    /// to correct. A failed send is logged and not thrown.
     /// </summary>
-    Task SendChangedByConnectorAsync(IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted);
+    Task SendChangedByConnectorAsync(IReadOnlyCollection<IV4Record> changed);
+
+    /// <summary>
+    /// Runs <paramref name="delete"/>, in which a connector deletes stored records its source no longer has, and takes the
+    /// documents write-back sent of them out of Nightscout, also when it fails part way: a retry does not find what it had
+    /// deleted. A document stays while another source reports its record. A failed send is logged and not thrown.
+    /// </summary>
+    Task<T> DeletingByConnectorAsync<T>(Func<Task<T>> delete);
 
     /// <summary>
     /// Moves <paramref name="source"/>'s records stored under a treatment's client id
@@ -379,7 +385,7 @@ public interface ITreatmentService
     /// <summary>
     /// <see cref="DeleteTreatmentAsync"/> for a person who deleted the treatment in the app that uploaded it, which the app
     /// sends as a change to <c>isValid: false</c>. When another source reported the same dose, only the app's own record
-    /// goes, and the other is served.
+    /// goes, and the other is served, and Nightscout keeps the document of the dose.
     /// </summary>
     /// <returns>Whether anything was stored under the id.</returns>
     Task<bool> TakeBackTreatmentAsync(string id, CancellationToken cancellationToken = default);
