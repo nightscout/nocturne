@@ -7,6 +7,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
@@ -76,6 +77,7 @@ public class ActivityController : ControllerBase
     /// subset of the categories can receive fewer than <paramref name="count"/> records.
     /// </remarks>
     [HttpGet]
+    [LegacyQuery("activity", Sorts = true)]
     [ProducesResponseType(typeof(IEnumerable<Activity>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     [RequireScope(
@@ -108,18 +110,20 @@ public class ActivityController : ControllerBase
             _timeProvider.GetUtcNow(),
             windowUnfiltered: true);
 
-        var activities = await _activityService.GetActivitiesAsync(
-            find: find,
-            count: pageCount,
-            skip: skip,
-            cancellationToken: cancellationToken
-        );
+        var activities = LegacyReadSort.Of(Request, "activity").Descending
+            ? await _activityService.GetActivitiesAsync(
+                find: find,
+                count: pageCount,
+                skip: skip,
+                cancellationToken: cancellationToken
+            )
+            : await _activityService.GetOldestActivitiesAsync(find, pageCount, skip, cancellationToken);
 
         var activitiesList = ActivityReadScopeGuard.Filter(
             activities, _activityDecomposer, HttpContext.GetGrantedScopes());
         if (activitiesList.Count > 0)
         {
-            var latestActivity = activitiesList.FirstOrDefault();
+            var latestActivity = activitiesList.MaxBy(a => a.Mills);
             if (latestActivity != null && !string.IsNullOrEmpty(latestActivity.CreatedAt))
             {
                 if (UploaderTimestamp.TryParse(latestActivity.CreatedAt, out var createdDate))
@@ -179,6 +183,7 @@ public class ActivityController : ControllerBase
     /// storage, so a batch needs every scope its records need. The PUT actions follow the same rule.
     /// </remarks>
     [HttpPost]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(
         Scope.TreatmentsReadWrite,
@@ -200,10 +205,13 @@ public class ActivityController : ControllerBase
                 return BadRequest(new { error = "Activity data is required" });
 
             var activityList = activities is JsonElement body
-                ? NightscoutJsonBody.ReadObjects<Activity>(body)
+                ? NightscoutUploadBody.ReadObjects<Activity>(body)
                 : null;
             if (activityList is null)
                 return BadRequest(new { error = "Invalid activity data format" });
+
+            if (LegacyDocumentId.RefusalOf((JsonElement)activities) is { } malformedId)
+                return malformedId;
 
             if (activityList.Count == 0)
                 return activities is JsonElement sent && NightscoutJsonBody.IsEmptyUpload(sent)
@@ -223,7 +231,7 @@ public class ActivityController : ControllerBase
             );
 
             // Nightscout returns 200 OK for POST, not 201 Created
-            return Ok(result);
+            return Ok(result.Rejected.Count == 0 ? result : UploadEcho.InSubmittedOrder(result));
         }
         catch (JsonException ex)
         {
@@ -238,6 +246,7 @@ public class ActivityController : ControllerBase
     /// </summary>
     /// <remarks>Nightscout's save takes one document, so an array is refused.</remarks>
     [HttpPut]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(
         Scope.TreatmentsReadWrite,
@@ -259,7 +268,7 @@ public class ActivityController : ControllerBase
         Activity toSave;
         try
         {
-            toSave = NightscoutJsonBody.ReadObject<Activity>(activity)!;
+            toSave = NightscoutUploadBody.ReadObject<Activity>(activity)!;
         }
         catch (JsonException ex)
         {
@@ -274,6 +283,7 @@ public class ActivityController : ControllerBase
     /// Save an activity by ID, inserting it when the ID is not already stored
     /// </summary>
     [HttpPut("{id}")]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(
         Scope.TreatmentsReadWrite,
@@ -322,8 +332,8 @@ public class ActivityController : ControllerBase
     /// The scope gate covers every record the id names as well as the payload, so a caller cannot
     /// edit sleep, heart-rate or step data without that category's scope by sending another type.
     /// An id that names an activity the user deleted is refused with the 409 every other refused
-    /// recreation gets (<see cref="Filters.RecreationBlockedFilter"/>), as a PUT of a deleted sleep
-    /// session already was.
+    /// recreation gets (<see cref="Filters.RecreationBlockedFilter"/>). Sleep is refused by the update itself,
+    /// which also stores it when the id names nothing.
     /// </remarks>
     /// <exception cref="RecreationBlockedException">The id names an activity the user deleted.</exception>
     private async Task<ActionResult<Activity>> SaveAsync(
@@ -349,7 +359,13 @@ public class ActivityController : ControllerBase
             throw new RecreationBlockedException(
                 nameof(Activity), RecreationBlockedException.LegacyIdIdentity(activity.Id!));
 
+        // Last, so that one stored under an id of another shape, as a connector gives, stays editable.
+        if (!LegacyDocumentId.IsValid(activity.Id))
+            return LegacyDocumentId.Refusal(activity.Id!);
+
         var created = await _activityService.CreateActivitiesAsync([activity], WriteOrigin.Live, cancellationToken);
+        if (created.Rejected is [{ Reason: var reason }])
+            throw new InputRefusedException(reason);
         return created.FirstOrDefault() is { } saved
             ? Ok(saved)
             : throw new InvalidOperationException("An error occurred while saving the activity");

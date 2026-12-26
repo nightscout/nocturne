@@ -6,6 +6,10 @@
   "jsdoc": { "capitalizeDescriptions": false },
   "ignorePatterns": [
     "packages/app/.impeccable/hook.cache.json",
-    "packages/app/src/**/*.fixture.json"
+    "packages/app/src/**/*.fixture.json",
+    "packages/cms/src/lib/components/edra/**",
+    "packages/screenshots/manifest.json",
+    "packages/video/published/manifest.json",
+    "packages/video/src/fixtures/**/*.json"
   ]
 }

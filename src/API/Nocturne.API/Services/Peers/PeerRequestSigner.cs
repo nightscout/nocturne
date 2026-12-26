@@ -97,7 +97,9 @@ public sealed record PeerRequestClaims
 }
 
 /// <summary>A request this server is about to send to a peer, as it will be signed.</summary>
+/// <param name="Method">The HTTP method, which is signed in upper case.</param>
 /// <param name="PathAndQuery">The path and query, percent-encoded as they will be sent.</param>
+/// <param name="Body">The bytes of the body as they will be sent; empty for none.</param>
 /// <param name="ContentType">The <c>Content-Type</c> header as it will be sent, or null for none.</param>
 /// <param name="Site">The site on the peer the request acts on, or null for none.</param>
 /// <param name="ActingAccount">The account on this server the request acts as, or null for none.</param>
@@ -117,11 +119,13 @@ public class PeerRequestSigner(PeerIdentity identity, PeerSigningKeyStore keys, 
     /// <paramref name="peer"/>'s address and to no other host. Sign last: any later change to the
     /// method, the URL, the content type or the body makes the peer refuse it.
     /// </summary>
+    /// <param name="request">The request to sign, with its body set. A signature header it already has is replaced.</param>
     /// <param name="peer">
     /// From <see cref="PeerDirectory.FindAsync"/>, which is where the operator's policy is enforced.
     /// </param>
     /// <param name="site">The site on the peer the request acts on, or null for none.</param>
     /// <param name="actingAccount">The account on this server the request acts as, or null for none.</param>
+    /// <param name="ct">Stops the reads of the body and of the signing key.</param>
     /// <exception cref="InvalidOperationException">This server has no address.</exception>
     /// <exception cref="ArgumentException">The request is not addressed to the peer.</exception>
     public async Task SignAsync(

@@ -5,8 +5,20 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <seealso cref="Validators.V4.UpsertNoteRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Treatments.NoteController"/>
-public class UpsertNoteRequest : IBulkUpsertRequest
+public class UpsertNoteRequest : IBulkUpsertRequest, IRepeatableCreateRequest
 {
+    /// <summary>
+    /// Optional id for the new record, chosen by the sender, so that a create whose answer was lost can be sent again.
+    /// Not accepted with a sync identifier or in a bulk create.
+    /// </summary>
+    public Guid? RecordId { get; set; }
+
+    /// <summary>
+    /// Set when a create with this <see cref="RecordId"/> was sent before: the stored record takes the values of this
+    /// request. Without it, a record that is already stored stays as it is.
+    /// </summary>
+    public bool IsRepeat { get; set; }
+
     /// <summary>
     /// When the note was created.
     /// </summary>
@@ -51,4 +63,10 @@ public class UpsertNoteRequest : IBulkUpsertRequest
     /// Upstream sync identifier for deduplication.
     /// </summary>
     public string? SyncIdentifier { get; set; }
+
+    /// <summary>
+    /// Correlation identifier of the group that the note belongs to, such as the `correlationId` of a bolus. An update
+    /// without it leaves the note in its group.
+    /// </summary>
+    public Guid? CorrelationId { get; set; }
 }

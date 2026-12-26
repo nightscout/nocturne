@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { flushSync } from "svelte";
+import { flushSync, type ComponentProps } from "svelte";
 import {
   AlertChannelState,
   AlertRuleSeverity,
@@ -11,6 +11,7 @@ import {
   RelayChannelRequirement,
 } from "@nocturne/api-client";
 import type {
+  AlertRuleChannelResponse,
   ChannelStatusResponse,
   DeviceCapabilityCatalog,
   InAppRecipientResponse,
@@ -33,9 +34,11 @@ let catalogError: Error | undefined;
 let statusCurrent: ChannelStatusResponse | undefined;
 let statusError: Error | undefined;
 
+let linkedCurrent: { platforms: string[] } | undefined;
+
 vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return { getLinkedPlatforms: () => remoteQuery(() => ({ platforms: [] })) };
+  return { getLinkedPlatforms: () => remoteQuery(() => linkedCurrent) };
 });
 
 vi.mock("#lib/api/generated/systems.generated.remote.js", async () => {
@@ -73,6 +76,8 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
 import ChannelsSection from "./ChannelsSection.svelte";
 import { CHANNEL_META } from "./channelMeta";
 import { defaultPayload, toChannelDef } from "./types";
+
+const FOLLOW_UPS = "Also send a message when the alert ends or is acknowledged";
 
 /** Mirrors the server's UserSupplied destination modes. */
 const REQUIRES_DESTINATION = new Set<ChannelType>([
@@ -114,6 +119,7 @@ const deviceItem = () => page.getByRole("menuitem", { name: /actuation intent/i 
 describe("ChannelsSection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    linkedCurrent = { platforms: [] };
     catalogCurrent = undefined;
     catalogError = undefined;
     statusCurrent = loadedStatuses();
@@ -168,6 +174,7 @@ describe("ChannelsSection", () => {
     const channels = $state<ChannelDef[]>([
       inApp({
         destination: departed,
+        storedDestination: departed,
         recipient: { subjectId: departed, canReceive: false },
         state: AlertChannelState.NoRecipient,
         memberName: "Alex",
@@ -191,6 +198,7 @@ describe("ChannelsSection", () => {
     const channels = $state<ChannelDef[]>([
       inApp({
         destination: "",
+        storedDestination: "",
         recipient: { subjectId: undefined, canReceive: false },
         state: AlertChannelState.NoRecipient,
       }),
@@ -241,12 +249,37 @@ describe("ChannelsSection", () => {
     expect(add().elements()).toHaveLength(0);
   });
 
+  it("lets a webhook, and only a webhook, get end and acknowledge messages", async () => {
+    const channels = $state<ChannelDef[]>([
+      {
+        _uid: "a",
+        channelType: ChannelType.Webhook,
+        destination: "https://receiver.example.com/a",
+      },
+      { _uid: "b", channelType: ChannelType.ResendEmail, destination: "a@example.test" },
+    ]);
+    await render(ChannelsSection, {
+      channels,
+      severity: AlertRuleSeverity.Warning,
+      ruleId: "rule-1",
+    });
+
+    const followUps = page.getByRole("switch", { name: FOLLOW_UPS });
+    await expect.element(followUps).not.toBeChecked();
+    expect(followUps.elements()).toHaveLength(1);
+
+    await followUps.click();
+    await expect.element(followUps).toBeChecked();
+    expect(channels.map((c) => c.sendsFollowUps)).toEqual([true, undefined]);
+  });
+
   describe("for a reader who cannot change the rule", () => {
     const stored = (over: Partial<ChannelDef>): ChannelDef => ({
       _uid: "stored",
       id: "channel-1",
       channelType: ChannelType.ResendEmail,
       destination: "",
+      storedDestination: over.destination ?? "",
       destinationLabel: "",
       ...over,
     });
@@ -275,6 +308,60 @@ describe("ChannelsSection", () => {
         expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
         unmount();
       }
+    });
+
+    it("shows whether a webhook gets end and acknowledge messages", async () => {
+      await show(stored({ channelType: ChannelType.Webhook, sendsFollowUps: true }));
+      await expect.element(page.getByRole("switch", { name: FOLLOW_UPS })).toBeChecked();
+    });
+
+    describe("who was not sent the destination", () => {
+      const withheld = (channel: AlertRuleChannelResponse) =>
+        show(toChannelDef({ id: "channel-1", state: AlertChannelState.Active, ...channel }));
+
+      it("shows no address field and asks for no address, for any kind that has one", async () => {
+        for (const channelType of REQUIRES_DESTINATION) {
+          const channels = $state<ChannelDef[]>([
+            toChannelDef({ id: "channel-1", channelType, destinationLabel: "Family" }),
+          ]);
+          const { unmount } = await render(ChannelsSection, { channels, ruleId: "rule-1" });
+          await expect.element(page.getByLabelText("Label (optional)")).toHaveValue("Family");
+          expect(page.getByText(/is required/).elements()).toHaveLength(0);
+          expect(document.querySelector("#channel-dest-0")).toBeNull();
+          unmount();
+        }
+      });
+
+      it("says Me only for an in-app channel that goes to the reader", async () => {
+        await withheld({ channelType: ChannelType.InApp, goesToCaller: true });
+        await expect
+          .element(page.getByTestId("in-app-recipient-trigger"))
+          .toMatchTextContent(/^\s*Me\s*$/);
+      });
+
+      it("does not say Me for an in-app channel that goes to another member", async () => {
+        await withheld({ channelType: ChannelType.InApp, goesToCaller: false });
+        await expect
+          .element(page.getByTestId("in-app-recipient-trigger"))
+          .toMatchTextContent(/^\s*Member\s*$/);
+      });
+
+      it("says that an in-app channel that cannot send has no recipient", async () => {
+        await withheld({
+          channelType: ChannelType.InApp,
+          goesToCaller: false,
+          state: AlertChannelState.NoRecipient,
+        });
+        await expect
+          .element(page.getByTestId("in-app-recipient-trigger"))
+          .toMatchTextContent("No recipient");
+      });
+
+      it("does not name a URL field that is not shown beside a webhook's secret", async () => {
+        await withheld({ channelType: ChannelType.Webhook, hasSecret: true });
+        await expect.element(page.getByLabelText("Signing secret (optional)")).toBeVisible();
+        expect(page.getByText(/Changing the URL above/).elements()).toHaveLength(0);
+      });
     });
 
     it("does not say that a direct message goes to an account the reader linked", async () => {
@@ -400,6 +487,7 @@ describe("ChannelsSection", () => {
         channelType: ChannelType.SlackDm,
         state: AlertChannelState.NoRecipient,
         destination: "",
+        storedDestination: "",
         destinationLabel: "",
       },
     ]);
@@ -489,13 +577,19 @@ describe("ChannelsSection", () => {
         id: "channel-1",
         channelType: ChannelType.Webhook,
         destination: "https://example.test/hook",
+        storedDestination: over.destination ?? "https://example.test/hook",
         destinationLabel: "",
         typedIn: true,
         ...over,
       };
     }
 
-    async function showing(channel: ChannelDef, props: { ruleId?: string } = { ruleId: "rule-1" }) {
+    async function showing(
+      channel: ChannelDef,
+      props: Pick<ComponentProps<typeof ChannelsSection>, "ruleId" | "onKeep"> = {
+        ruleId: "rule-1",
+      }
+    ) {
       const channels = $state<ChannelDef[]>([channel]);
       await render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning, ...props });
       await expect.element(page.getByText("Webhook", { exact: true })).toBeVisible();
@@ -590,6 +684,7 @@ describe("ChannelsSection", () => {
           id: "channel-9",
           channelType: ChannelType.TelegramDm,
           destination: "-100",
+          storedDestination: "-100",
           destinationLabel: "",
           state: AlertChannelState.NoRecipient,
         },
@@ -632,19 +727,20 @@ describe("ChannelsSection", () => {
       }
     });
 
-    it("says to an editor that a stored channel without a state is not linked", async () => {
+    it("does not say that a platform is not linked before the API has answered", async () => {
+      linkedCurrent = undefined;
       const channels = $state<ChannelDef[]>([
         {
-          _uid: "tg-stored",
-          id: "channel-9",
+          _uid: "tg-new",
           channelType: ChannelType.TelegramDm,
-          destination: "100",
+          destination: "",
           destinationLabel: "",
         },
       ]);
       await render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
 
-      await expect.element(page.getByText(/Telegram not linked/)).toBeVisible();
+      await expect.element(page.getByLabelText("Label (optional)")).toBeVisible();
+      expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
     });
 
     it("does not call an email channel not linked to an editor, new or stored", async () => {
@@ -665,16 +761,18 @@ describe("ChannelsSection", () => {
       }
     });
 
-    describe("for a stored channel whose state the API writes as null, as setup does", () => {
+    describe("for a stored channel whose state the API does not send", () => {
       const NO_STATE = null as unknown as undefined;
 
-      it("still says to an editor that its platform is not linked", async () => {
+      it("says nothing about a direct message, neither its link nor its account", async () => {
         const channels = $state<ChannelDef[]>([
           toChannelDef({ id: "stored", channelType: ChannelType.TelegramDm, state: NO_STATE }),
         ]);
         await render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
 
-        await expect.element(page.getByText(/Telegram not linked/)).toBeVisible();
+        await expect.element(page.getByLabelText("Label (optional)")).toBeVisible();
+        expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
+        expect(page.getByText(/you linked/i).elements()).toHaveLength(0);
         expect(page.getByTestId("channel-state").elements()).toHaveLength(0);
       });
 
@@ -713,7 +811,14 @@ describe("ChannelsSection", () => {
 
       it.each([
         ["new", {}],
-        ["stored", { id: "stored", state: AlertChannelState.Active }],
+        [
+          "stored",
+          {
+            id: "stored",
+            storedDestination: "someone@example.com",
+            state: AlertChannelState.Active,
+          },
+        ],
       ])("says that a %s channel delivers nothing", async (_kind, over) => {
         const channels = $state<ChannelDef[]>([
           {
@@ -781,6 +886,41 @@ describe("ChannelsSection", () => {
       expect(page.getByRole("button", KEEP).elements()).toHaveLength(0);
     });
 
+    it("keeps a channel that several rules share through its owner, not on one rule", async () => {
+      const onKeep = vi.fn().mockResolvedValue([
+        { id: "another", state: AlertChannelState.Stopped },
+        { id: "channel-1", state: AlertChannelState.Active },
+      ]);
+      const channels = await showing(webhook({ state: AlertChannelState.Stopped, stopsAt: STOP }), {
+        onKeep,
+      });
+
+      await page.getByRole("button", KEEP).click();
+
+      await expect.element(page.getByTestId("channel-state")).not.toBeInTheDocument();
+      expect(onKeep).toHaveBeenCalledWith("channel-1");
+      expect(keepChannel).not.toHaveBeenCalled();
+      expect(channels[0].state).toBe(AlertChannelState.Active);
+    });
+
+    it("starts every row the answer to a keep says is started", async () => {
+      const onKeep = vi.fn().mockResolvedValue([
+        { id: "channel-1", state: AlertChannelState.Active },
+        { id: "channel-2", state: AlertChannelState.Active },
+      ]);
+      const stoppedAt = { state: AlertChannelState.Stopped, stopsAt: STOP };
+      const channels = $state([
+        webhook(stoppedAt),
+        webhook({ ...stoppedAt, _uid: "copy", id: "channel-2" }),
+      ]);
+      render(ChannelsSection, { channels, onKeep });
+
+      await page.getByRole("button", KEEP).first().click();
+
+      await expect.element(page.getByTestId("channel-state")).not.toBeInTheDocument();
+      expect(onKeep).toHaveBeenCalledOnce();
+    });
+
     it("says when keeping a channel failed and leaves it stopped", async () => {
       keepChannel.mockRejectedValue(new Error("Only a member can keep a channel."));
       await showing(webhook({ state: AlertChannelState.Stopped, stopsAt: STOP }));
@@ -789,6 +929,93 @@ describe("ChannelsSection", () => {
 
       await expect.element(page.getByRole("alert")).toBeVisible();
       await expect.element(page.getByRole("button", KEEP)).toBeVisible();
+    });
+
+    describe("once another destination is typed", () => {
+      const STORED = "https://example.test/hook";
+      const OTHER = "https://other.example.test/hook";
+      const url = () => page.getByRole("textbox", { name: "Webhook URL" });
+      const stopped = () => webhook({ state: AlertChannelState.Stopped, stopsAt: STOP });
+
+      it("states nothing and keeps nothing, until the stored one is typed again", async () => {
+        await showing(stopped());
+        await expect.element(page.getByRole("button", KEEP)).toBeVisible();
+
+        await url().fill(OTHER);
+        await expect.element(page.getByTestId("channel-state")).not.toBeInTheDocument();
+        expect(page.getByRole("button", KEEP).elements()).toHaveLength(0);
+
+        await url().fill(STORED);
+        await expect
+          .element(page.getByTestId("channel-state"))
+          .toHaveTextContent(`This channel stopped on ${date}.`);
+        await expect.element(page.getByRole("button", KEEP)).toBeVisible();
+      });
+
+      it("puts the answer to a slow keep on the stored destination only", async () => {
+        let answer: (kept: unknown) => void = () => {};
+        keepChannel.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+        await showing(stopped());
+
+        await page.getByRole("button", KEEP).click();
+        await url().fill(OTHER);
+        answer({
+          channels: [{ id: "channel-1", state: AlertChannelState.Active, stopsAt: STOP }],
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        flushSync();
+        expect(page.getByTestId("channel-state").elements()).toHaveLength(0);
+
+        await url().fill(STORED);
+        await expect
+          .element(page.getByTestId("channel-state"))
+          .toHaveTextContent(`This channel stops on ${date}.`);
+      });
+    });
+
+    it("stops saying that a webhook's secret is saved once its URL changes", async () => {
+      await showing(webhook({ hasSecret: true }));
+      const secret = page.getByLabelText("Signing secret (optional)");
+      const remove = page.getByRole("button", { name: "Remove", exact: true });
+      await expect.element(secret).toHaveAttribute("placeholder", "Saved. Type to replace");
+      await expect.element(remove).toBeVisible();
+
+      await page
+        .getByRole("textbox", { name: "Webhook URL" })
+        .fill("https://other.example.test/hook");
+
+      await expect.element(secret).toHaveAttribute("placeholder", "Shared with your receiver");
+      expect(remove.elements()).toHaveLength(0);
+    });
+
+    it("says nothing of the stored recipient once another member is picked", async () => {
+      const channels = $state<ChannelDef[]>([
+        inApp({
+          id: "channel-2",
+          destination: SAM,
+          storedDestination: SAM,
+          recipient: { subjectId: SAM, canReceive: false },
+          state: AlertChannelState.NoRecipient,
+        }),
+      ]);
+      render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning, ruleId: "rule-1" });
+      await expect.element(page.getByTestId("channel-state")).toBeVisible();
+
+      await page.getByTestId("in-app-recipient-trigger").click();
+      await page.getByRole("option", { name: "Alex" }).click();
+
+      await expect.element(page.getByTestId("in-app-recipient-trigger")).toHaveTextContent("Alex");
+      expect(page.getByTestId("channel-state").elements()).toHaveLength(0);
+      expect(page.getByText(/Saving the rule sends/).elements()).toHaveLength(0);
+    });
+
+    it("keeps no channel while the page saves", async () => {
+      const channels = $state<ChannelDef[]>([
+        webhook({ state: AlertChannelState.Stopped, stopsAt: STOP }),
+      ]);
+      render(ChannelsSection, { channels, onKeep: vi.fn(), busy: true });
+
+      await expect.element(page.getByRole("button", KEEP)).toBeDisabled();
     });
 
     it("does not offer to keep a channel to someone who cannot edit the rule", async () => {
@@ -832,6 +1059,7 @@ describe("ChannelsSection", () => {
         inApp({
           id: "channel-2",
           destination: departed,
+          storedDestination: departed,
           recipient: { subjectId: departed, canReceive: false },
           state: AlertChannelState.Stopped,
           stopsAt: STOP,
@@ -957,6 +1185,26 @@ describe("ChannelsSection", () => {
         .toHaveAttribute("aria-disabled", "true");
     });
 
+    it("goes back to the strictest need when the rule changes and the server cannot say more", async () => {
+      classifyRelayChannelRequirement
+        .mockResolvedValueOnce({ requirement: "none" })
+        .mockRejectedValueOnce(new Error("offline"));
+      const line = page.getByTestId("relay-non-relay-first");
+      const { rerender } = await render(ChannelsSection, {
+        channels: [discord()],
+        severity: AlertRuleSeverity.Info,
+        condition: defaultPayload("threshold"),
+      });
+      await expect.poll(() => classifyRelayChannelRequirement.mock.calls.length).toBe(1);
+      await expect.element(line).not.toBeInTheDocument();
+
+      await rerender({ severity: AlertRuleSeverity.Critical });
+
+      await expect.element(line).toBeVisible();
+      await expect.poll(() => classifyRelayChannelRequirement.mock.calls.length).toBe(2);
+      await expect.element(line).toBeVisible();
+    });
+
     it("uses the requirement it is given without asking the server", async () => {
       const channels = $state<ChannelDef[]>([]);
       await render(ChannelsSection, {
@@ -1009,6 +1257,66 @@ describe("ChannelsSection", () => {
           "An urgent low alert needs a channel that does not use Nocturne Relay."
         );
       await expect.element(line()).not.toMatchTextContent("Add a channel");
+    });
+
+    const levelOne = { steps: [{ after: 1, level: 1 }] };
+
+    it.each([
+      {
+        is: "a relay channel starts below the only channel off the relay",
+        channels: () => [discord(), { ...webhook(), fromLevel: 1 }],
+        renotify: levelOne,
+        warns: true,
+      },
+      {
+        is: "a channel off the relay starts beside the relay channel",
+        channels: () => [discord(), webhook()],
+        renotify: levelOne,
+        warns: false,
+      },
+      {
+        is: "only the relay channel starts at a later level",
+        channels: () => [{ ...discord(), fromLevel: 1 }, webhook()],
+        renotify: levelOne,
+        warns: false,
+      },
+      {
+        is: "no step reaches the level of the channel off the relay",
+        channels: () => [discord(), { ...webhook(), fromLevel: 1 }],
+        renotify: null,
+        warns: false,
+      },
+    ])("warns of a save the server refuses: $is", async ({ channels, renotify, warns }) => {
+      await render(ChannelsSection, {
+        channels: channels(),
+        severity: AlertRuleSeverity.Critical,
+        requirement: RelayChannelRequirement.NonRelayFirst,
+        renotify,
+      });
+
+      await expect.element(page.getByTestId("channel-via-relay")).toBeVisible();
+      const warning = page.getByTestId("relay-non-relay-first");
+      expect(warning.elements()).toHaveLength(warns ? 1 : 0);
+      if (warns)
+        await expect
+          .element(warning)
+          .toMatchTextContent(
+            "Under Repeat, set a channel that does not use Nocturne Relay to level 0, or add one here."
+          );
+    });
+
+    it("holds back a relay channel that would start below the only channel off the relay", async () => {
+      await render(ChannelsSection, {
+        channels: [{ ...webhook(), fromLevel: 1 }],
+        severity: AlertRuleSeverity.Critical,
+        requirement: RelayChannelRequirement.NonRelayFirst,
+        renotify: levelOne,
+      });
+
+      await page.getByRole("button", { name: "Add channel" }).click();
+      const discordItem = page.getByRole("menuitem", { name: /Post to a Discord channel/i });
+      await expect.element(discordItem).toHaveAttribute("aria-disabled", "true");
+      await expect.element(discordItem).toMatchTextContent("to level 0 first.");
     });
 
     it("warns a low rule whose every channel goes through the relay", async () => {

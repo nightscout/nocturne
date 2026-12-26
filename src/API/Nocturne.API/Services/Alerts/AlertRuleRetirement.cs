@@ -22,15 +22,29 @@ public sealed class AlertRuleRetirement(
     /// </summary>
     /// <remarks>
     /// For a delete the rule must still exist: once it is gone the FK cascade takes the excursion
-    /// with it and there is nothing left to close.
+    /// with it and there is nothing left to close. A rule that is off is closed before its delete too:
+    /// the close after its turn-off can have failed, and the sweep finds nothing once the rule is gone.
     /// </remarks>
-    public async Task CloseAsync(
-        IReadOnlyCollection<Guid> ruleIds, Guid tenantId, CancellationToken ct)
+    public Task CloseAsync(IReadOnlyCollection<Guid> ruleIds, Guid tenantId, CancellationToken ct) =>
+        CloseAsync(
+            ruleIds, tenantId,
+            ruleId => excursionTracker.ForceCloseAsync(ruleId, ExcursionCloseReason.RuleDisabled, ct), ct);
+
+    /// <summary>
+    /// <see cref="CloseAsync(IReadOnlyCollection{Guid}, Guid, CancellationToken)"/> for rules that were
+    /// turned off, which leaves the excursion of one turned on again since
+    /// (<see cref="IExcursionTracker.CloseDisabledAsync"/>). It runs after the save that turned them
+    /// off, so it can fail with that save committed: <see cref="AlertSweepJob"/> runs it again.
+    /// </summary>
+    public Task CloseDisabledAsync(IReadOnlyCollection<Guid> ruleIds, Guid tenantId, CancellationToken ct) =>
+        CloseAsync(ruleIds, tenantId, ruleId => excursionTracker.CloseDisabledAsync(ruleId, ct), ct);
+
+    private async Task CloseAsync(
+        IReadOnlyCollection<Guid> ruleIds, Guid tenantId, Func<Guid, Task<ExcursionTransition>> close, CancellationToken ct)
     {
         foreach (var ruleId in ruleIds)
         {
-            var transition = await excursionTracker.ForceCloseAsync(
-                ruleId, ExcursionCloseReason.RuleDisabled, ct);
+            var transition = await close(ruleId);
             await resolutionHandler.HandleClosedAsync(transition, tenantId, ct);
             await unevaluableNotice.ResolveAsync(ruleId, ExcursionCloseReason.RuleDisabled, ct);
         }

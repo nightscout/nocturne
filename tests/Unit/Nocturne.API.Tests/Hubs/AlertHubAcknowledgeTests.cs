@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Extensions;
 using Nocturne.API.Hubs;
+using Nocturne.API.Models.Requests.V4;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 
@@ -57,6 +59,47 @@ public class AlertHubAcknowledgeTests
 
         await Hub(service.Object, new ClaimsPrincipal(identity)).Acknowledge("Bob");
 
-        service.Verify(s => s.AcknowledgeAllAsync(Tenant, recorded, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()), Times.Once);
+        service.Verify(s => s.AcknowledgeAllAsync(Tenant, recorded, It.IsAny<CancellationToken>(), null), Times.Once);
+    }
+
+    [Fact]
+    public async Task AcknowledgeAll_passes_the_app_and_the_time_and_names_the_principal()
+    {
+        var service = new Mock<IAlertAcknowledgementService>();
+        var alice = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "Alice")], "Nocturne"));
+
+        await Hub(service.Object, alice).AcknowledgeAll(new AcknowledgeRequest
+        {
+            AcknowledgedBy = "Bob",
+            App = "Phone app",
+            GivenAt = new DateTimeOffset(2026, 9, 3, 13, 0, 0, TimeSpan.FromHours(10)),
+        });
+
+        service.Verify(s => s.AcknowledgeAllAsync(
+            Tenant, "Alice", It.IsAny<CancellationToken>(),
+            new AcknowledgementOrigin("Phone app", new DateTime(2026, 9, 3, 3, 0, 0, DateTimeKind.Utc))), Times.Once);
+    }
+
+    [Fact]
+    public async Task AcknowledgeAll_refuses_a_call_without_a_request()
+    {
+        var service = new Mock<IAlertAcknowledgementService>();
+
+        var act = () => Hub(service.Object, new ClaimsPrincipal(new ClaimsIdentity())).AcknowledgeAll(null);
+
+        await act.Should().ThrowAsync<HubException>();
+        service.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AcknowledgeAll_refuses_an_app_name_longer_than_its_column()
+    {
+        var service = new Mock<IAlertAcknowledgementService>();
+        var request = new AcknowledgeRequest { App = new string('a', ColumnLengths.AlertExcursion.AcknowledgedApp + 1) };
+
+        var act = () => Hub(service.Object, new ClaimsPrincipal(new ClaimsIdentity())).AcknowledgeAll(request);
+
+        await act.Should().ThrowAsync<HubException>().WithMessage("*App*");
+        service.VerifyNoOtherCalls();
     }
 }

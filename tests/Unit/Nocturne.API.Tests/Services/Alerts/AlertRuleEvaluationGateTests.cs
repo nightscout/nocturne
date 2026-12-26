@@ -51,6 +51,24 @@ public class AlertRuleEvaluationGateTests
     }
 
     [Fact]
+    public async Task An_exclusive_section_waits_for_the_lease_of_another_rule()
+    {
+        var gate = new AlertRuleEvaluationGate();
+        var other = Guid.NewGuid();
+        var held = await gate.AcquireAsync(other, CancellationToken.None);
+
+        await gate.RunExclusiveAsync(Guid.NewGuid(), async () =>
+        {
+            var contender = gate.AcquireAsync(other, CancellationToken.None);
+            contender.IsCompleted.Should().BeFalse();
+
+            held.Dispose();
+            (await contender.WaitAsync(Eventually.DefaultPatience)).Dispose();
+            return 0;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Work_that_outlives_an_exclusive_section_takes_the_lease_again()
     {
         var gate = new AlertRuleEvaluationGate();

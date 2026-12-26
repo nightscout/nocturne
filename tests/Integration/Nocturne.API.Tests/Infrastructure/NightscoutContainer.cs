@@ -5,6 +5,7 @@ using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Networks;
+using System.Text.Json.Nodes;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -16,7 +17,8 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// Follows the same lifecycle pattern as SharedContainerState in TestDatabaseFixture.
 /// </summary>
 /// <param name="image">The Nightscout image to run, the pinned release unless a test names another.</param>
-public class NightscoutContainer(string image = NightscoutContainer.PinnedImage) : IAsyncDisposable
+/// <param name="units">Its <c>DISPLAY_UNITS</c>.</param>
+public class NightscoutContainer(string image = NightscoutContainer.PinnedImage, string units = "mg/dl") : IAsyncDisposable
 {
     public const string PinnedImage = "nightscout/cgm-remote-monitor:15.0.9";
     public const string ApiSecret = "test-api-secret-12chars";
@@ -63,7 +65,10 @@ public class NightscoutContainer(string image = NightscoutContainer.PinnedImage)
     public const string ReportedEnable = Enable
         + " treatmentnotify bgnow delta direction timeago devicestatus upbat errorcodes profile bolus dbsize runtimestate ar2";
 
-    public async Task StartAsync(CancellationToken cancellationToken = default)
+    public Task StartAsync() =>
+        ContainerStart.WithinLimitAsync("Nightscout with its MongoDB", StartContainersAsync);
+
+    private async Task StartContainersAsync(CancellationToken cancellationToken)
     {
         using var measurement = TestPerformanceTracker.MeasureTest("NightscoutContainer.Start");
 
@@ -103,7 +108,7 @@ public class NightscoutContainer(string image = NightscoutContainer.PinnedImage)
             .WithEnvironment("MONGODB_URI", internalMongoUri)
             .WithEnvironment("MONGO_CONNECTION", internalMongoUri)
             .WithEnvironment("API_SECRET", ApiSecret)
-            .WithEnvironment("DISPLAY_UNITS", "mg/dl")
+            .WithEnvironment("DISPLAY_UNITS", units)
             .WithEnvironment("ENABLE", Enable)
             .WithEnvironment("AUTH_DEFAULT_ROLES", "readable")
             .WithEnvironment("INSECURE_USE_HTTP", "true")
@@ -135,6 +140,10 @@ public class NightscoutContainer(string image = NightscoutContainer.PinnedImage)
         // Fetch JWT token for V3 API authentication
         await FetchJwtTokenAsync(cancellationToken);
     }
+
+    /// <summary>Stores <paramref name="document"/> as it is, a string <c>_id</c> a later release refuses included.</summary>
+    public Task InsertAsync(string collection, JsonObject document) =>
+        _mongoClient!.GetDatabase("nightscout").GetCollection<BsonDocument>(collection).InsertOneAsync(BsonDocument.Parse(document.ToJsonString()));
 
     /// <summary>
     /// Fetches a JWT token from the Nightscout authorization endpoint for V3 API access.

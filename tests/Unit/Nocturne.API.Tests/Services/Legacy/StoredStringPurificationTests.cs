@@ -406,7 +406,7 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
             Mock.Of<IProfileProjectionService>(), writer.Object, Processing, NullLogger<V1.ProfileController>.Instance,
             Mock.Of<ICollectionLastModifiedReader>(), TimeProvider.System);
 
-        await controller.UpdateProfile(new Profile { Id = "p1", EnteredBy = Script, Store = new() { ["Default"] = new ProfileData { Timezone = Script } } });
+        await controller.UpdateProfile(new Profile { Id = "65a1b2c3d4e5f60718293a4c", EnteredBy = Script, Store = new() { ["Default"] = new ProfileData { Timezone = Script } } });
 
         saved.Should().ContainSingle().Which.Store["Default"].Timezone.Should().Be("x");
         saved[0].EnteredBy.Should().Be("x");

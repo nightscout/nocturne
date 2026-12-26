@@ -1,9 +1,12 @@
+using System.Collections.Concurrent;
 using System.Net.WebSockets;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.API.Services.Relay;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Logging;
@@ -20,6 +23,9 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan AskedHeartbeat = TimeSpan.FromSeconds(8);
+
+    /// <summary>How long before a ping a frame is sent whose own wait must outlast that ping's.</summary>
+    private static readonly TimeSpan JustBefore = TimeSpan.FromSeconds(1);
 
     private readonly TimerObservingClock _time = new(RelayRig.Start);
     private readonly RelayConnectionState _state;
@@ -207,17 +213,317 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         hung.Attempts.Should().Be(1, "the ping never had its turn");
     }
 
+    /// <summary>
+    /// The pong to the ping before the frame arrives after the frame, and must not pass for the relay
+    /// having read the frame.
+    /// </summary>
+    [Theory]
+    [InlineData(20, true, true)]
+    [InlineData(20, true, false)]
+    [InlineData(20, false, true)]
+    [InlineData(20, false, false)]
+    [InlineData(30, true, true)]
+    [InlineData(30, true, false)]
+    [InlineData(30, false, true)]
+    [InlineData(30, false, false)]
+    public async Task AFrameOnADeadSocketGoesAgainOnTheNextWhereverInTheHeartbeatItWasSent(
+        int heartbeatSeconds, bool justAfterAPing, bool pingsHang)
+    {
+        var heartbeat = TimeSpan.FromSeconds(heartbeatSeconds);
+        var dead = await OpenGreetedAsync(heartbeat: heartbeat);
+        await BeatAsync(then: heartbeat);
+        (await dead.NextSentIdAsync()).Should().Be("1");
+        var untilPing = justAfterAPing ? heartbeat : TimeSpan.FromSeconds(1);
+        _time.Advance(heartbeat - untilPing);
+
+        var waiting = RequestAsync("alert-1");
+        (await dead.NextSentIdAsync()).Should().Be("alert-1");
+        await PongAsync(dead, 1);
+        if (pingsHang)
+            dead.HoldSends();
+        await RelayRig.UntilWaitingAsync(_time, heartbeat, () => _time.Advance(untilPing));
+        dead.State.Should().Be(WebSocketState.Open);
+        var answerLeft = RelaySocketSession.AnswerWithin - untilPing;
+        var endsAtThePing = pingsHang && heartbeat < answerLeft;
+        _time.Advance(endsAtThePing ? heartbeat : answerLeft);
+
+        (await _opened[0].Running.WaitAsync(Wait)).Should().BeNull();
+        await AnswerNextAsync(Open(), waiting, "alert-1");
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain(
+            endsAtThePing ? "heartbeat could not be sent" : "neither a frame nor a later heartbeat");
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(30)]
+    public async Task AFrameTheRelayReadButDidNotAnswerTimesOutOnceAndLeavesTheSessionOpen(int heartbeatSeconds)
+    {
+        var heartbeat = TimeSpan.FromSeconds(heartbeatSeconds);
+        var alive = await OpenGreetedAsync(heartbeat: heartbeat);
+        await BeatAsync(then: heartbeat);
+        (await alive.NextSentIdAsync()).Should().Be("1");
+        var unanswered = RequestAsync("alert-1");
+        (await alive.NextSentIdAsync()).Should().Be("alert-1");
+        await RelayRig.UntilWaitingAsync(_time, heartbeat, () => _time.Advance(heartbeat));
+        (await alive.NextSentIdAsync()).Should().Be("2");
+        await PongAsync(alive, 2);
+
+        _time.Advance(RelaySocketSession.AnswerWithin - heartbeat - TimeSpan.FromSeconds(1));
+        unanswered.IsCompleted.Should().BeFalse();
+        _time.Advance(TimeSpan.FromSeconds(1));
+
+        (await unanswered.WaitAsync(Wait)).Error.Should().Be(RelayProtocol.ChatErrors.Timeout);
+        await AnswerNextAsync(alive, RequestAsync("alert-2"), "alert-2");
+        alive.Attempts.Should().Be(4, "the unanswered frame was not sent again");
+        _log.Warnings.Should().BeEmpty();
+    }
+
+    /// <summary>The frame behind never goes out, so the pong to the ping before it must not pass for it either.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFrameStuckBehindAnotherOnADeadSocketGoesAgainOnTheNextToo(bool ignoresToken)
+    {
+        var dead = await OpenGreetedAsync(ignoresToken, RelayProtocol.DefaultHeartbeat);
+        await BeatAsync();
+        (await dead.NextSentIdAsync()).Should().Be("1");
+        dead.HoldSends();
+        var stuck = RequestAsync("alert-1");
+        var behind = RequestAsync("alert-2");
+        await PongAsync(dead, 1);
+
+        await BeatAsync();
+        _time.Advance(RelaySocketSession.AnswerWithin - RelayProtocol.DefaultHeartbeat);
+
+        (await _opened[0].Running.WaitAsync(Wait)).Should().BeNull();
+        var next = Open();
+        string[] again = [await next.NextSentIdAsync(), await next.NextSentIdAsync()];
+        next.Answer("alert-1");
+        next.Answer("alert-2");
+        again.Should().BeEquivalentTo("alert-1", "alert-2");
+        (await stuck.WaitAsync(Wait)).Ok.Should().BeTrue();
+        (await behind.WaitAsync(Wait)).Ok.Should().BeTrue();
+        dead.Attempts.Should().Be(2);
+        _log.Warnings.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task TwoFramesThatFindTheSocketDeadTogetherLogItOnce()
+    {
+        var context = new HeldContext();
+        var closing = 0;
+        var chat = new Mock<IRelayChatSink>();
+        chat.Setup(c => c.Closed(It.IsAny<RelaySocketSession>())).Callback(() =>
+        {
+            if (Interlocked.Increment(ref closing) > 1)
+                return;
+            var held = context.NextAsync().GetAwaiter().GetResult();
+            context.Release();
+            held();
+        });
+        var session = Session(new HeldSocket(), chat.Object);
+        var first = context.Start(SendOn(session, "alert-1"));
+        _time.Advance(JustBefore);
+        var second = SendOn(session, "alert-2")();
+
+        _time.Advance(RelaySocketSession.AnswerWithin - JustBefore);
+        _time.Advance(JustBefore);
+
+        await FluentActions.Awaiting(() => first).Should().ThrowAsync<RelaySessionEndedException>();
+        await FluentActions.Awaiting(() => second).Should().ThrowAsync<RelaySessionEndedException>();
+        closing.Should().Be(2, "the first frame found the socket dead while the second was ending the session");
+        _log.Warnings.Should().ContainSingle();
+    }
+
+    /// <summary>The ping ahead of the frame in the queue goes out after the frame joined it, and its pong says nothing of the frame.</summary>
+    [Fact]
+    public async Task AFrameThatNeverHadItsTurnGoesAgainOnTheNextThoughAPingAheadOfItWasAnswered()
+    {
+        var dead = Open(new HeldSocket { CancelsReceives = true, HangsFromAttempt = 3 });
+        dead.HoldSends();
+        var ahead = RequestAsync("alert-1");
+        await BeatAsync();
+        var hung = RequestAsync("alert-2");
+        var behind = RequestAsync("alert-3");
+        await RelayRig.UntilWaitingAsync(_time, RelayProtocol.DefaultHeartbeat, dead.ReleaseSends);
+        await AnswerNextAsync(dead, ahead, "alert-1");
+        (await dead.NextSentIdAsync()).Should().Be("1");
+        await PongAsync(dead, 1);
+
+        await BeatAsync();
+        _time.Advance(RelaySocketSession.AnswerWithin - RelayProtocol.DefaultHeartbeat);
+
+        (await _opened[0].Running.WaitAsync(Wait)).Should().BeNull();
+        var next = Open();
+        string[] again = [await next.NextSentIdAsync(), await next.NextSentIdAsync()];
+        next.Answer("alert-2");
+        next.Answer("alert-3");
+        again.Should().BeEquivalentTo("alert-2", "alert-3");
+        (await hung.WaitAsync(Wait)).Ok.Should().BeTrue();
+        (await behind.WaitAsync(Wait)).Ok.Should().BeTrue();
+        dead.Attempts.Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData(RelayProtocol.Frames.LinkAdd)]
+    [InlineData(RelayProtocol.Frames.LinkRemove)]
+    public async Task ALinkFrameWithNoAnswerTimesOutAndLeavesTheSessionOpen(string type)
+    {
+        var silent = Open();
+        var link = RequestAsync("link-1", control: true, type: type);
+        (await silent.NextSentIdAsync()).Should().Be("link-1");
+
+        _time.Advance(RelaySocketSession.AnswerWithin);
+
+        (await link.WaitAsync(Wait)).Error.Should().Be(RelayProtocol.ChatErrors.Timeout);
+        silent.State.Should().Be(WebSocketState.Open);
+        _log.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AFrameWhoseOwnDeadlineIsShortTimesOutAndLeavesTheSessionOpen()
+    {
+        var quiet = Open();
+        var deadline = TimeSpan.FromSeconds(5);
+        var request = RequestAsync("alert-1", deadline: deadline);
+        (await quiet.NextSentIdAsync()).Should().Be("alert-1");
+
+        _time.Advance(deadline);
+
+        (await request.WaitAsync(Wait)).Error.Should().Be(RelayProtocol.ChatErrors.Timeout);
+        await AnswerNextAsync(quiet, RequestAsync("alert-2"), "alert-2");
+    }
+
+    [Fact]
+    public async Task AFrameWithNoTimeLeftToGoAgainStillEndsTheDeadSession()
+    {
+        var dead = Open(new HeldSocket { CancelsReceives = true });
+        var request = RequestAsync("alert-1", deadline: RelaySocketSession.AnswerWithin);
+        (await dead.NextSentIdAsync()).Should().Be("alert-1");
+
+        _time.Advance(RelaySocketSession.AnswerWithin);
+
+        (await _opened[0].Running.WaitAsync(Wait)).Should().BeNull();
+        (await request.WaitAsync(Wait)).Error.Should().Be(RelayProtocol.ChatErrors.NotConnected);
+    }
+
+    [Fact]
+    public async Task AFrameUnansweredAfterThisSideStartedToCloseEndsTheSessionWithoutAWarning()
+    {
+        var socket = new HeldSocket { CancelsReceives = true };
+        var session = Session(socket, chat: null);
+        var running = session.RunAsync(CancellationToken.None);
+        var sending = SendOn(session, "alert-1")();
+        await session.CloseAsync().WaitAsync(Wait);
+
+        _time.Advance(RelaySocketSession.AnswerWithin);
+
+        await FluentActions.Awaiting(() => sending).Should().ThrowAsync<RelaySessionEndedException>();
+        (await running.WaitAsync(Wait)).Should().BeNull();
+        _log.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AHeartbeatThatFailsUnexpectedlyEndsTheSessionAndItsWaitingFrameGoesAgainOnTheNext()
+    {
+        var failing = Open(new HeldSocket { CancelsReceives = true });
+        var waiting = RequestAsync("alert-1");
+        (await failing.NextSentIdAsync()).Should().Be("alert-1");
+
+        failing.SendFailure = new InvalidOperationException("not a transport's");
+        _time.Advance(RelayProtocol.DefaultHeartbeat);
+
+        (await _opened[0].Running.WaitAsync(Wait)).Should().BeNull();
+        failing.State.Should().Be(WebSocketState.Aborted);
+        await AnswerNextAsync(Open(), waiting, "alert-1");
+        _log.Messages.Should().ContainSingle();
+        _log.Errors.Should().ContainSingle().Which.Should().Contain("heartbeat failed");
+    }
+
+    [Fact]
+    public async Task AHeartbeatThatFailsUnexpectedlyAfterThisSideStartedToCloseEndsTheSessionWithoutAnError()
+    {
+        var socket = new HeldSocket { CancelsReceives = true };
+        var session = Session(socket, chat: null);
+        var running = session.RunAsync(CancellationToken.None);
+        await session.CloseAsync().WaitAsync(Wait);
+
+        socket.SendFailure = new InvalidOperationException("not a transport's");
+        _time.Advance(RelayProtocol.DefaultHeartbeat);
+
+        (await running.WaitAsync(Wait)).Should().BeNull();
+        _log.Messages.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AFrameWhoseBudgetDelayEndsWhileTheSessionIsEndingIsNotSent()
+    {
+        var socket = new HeldSocket { ReceiveCancelled = () => _time.Advance(TimeSpan.FromSeconds(1)) };
+        var session = Session(socket, chat: null);
+        var sending = Enumerable.Range(0, RelayProtocol.ControlBudget.Burst + 1)
+            .Select(i => SendOn(session, $"link-{i}", control: true)())
+            .ToList();
+        socket.Attempts.Should().Be(RelayProtocol.ControlBudget.Burst);
+
+        await EndWhileEndingAsync(socket, session);
+
+        foreach (var sent in sending)
+            await FluentActions.Awaiting(() => sent).Should().ThrowAsync<RelaySessionEndedException>();
+        socket.Attempts.Should().Be(RelayProtocol.ControlBudget.Burst);
+    }
+
+    [Fact]
+    public async Task ACloseWhoseTurnComesWhileTheSessionIsEndingDoesNotGoOut()
+    {
+        Action? resume = null;
+        var wentOut = false;
+        var socket = new HeldSocket();
+        socket.ReceiveCancelled = () =>
+        {
+            resume!();
+            wentOut = socket.CloseStarted.IsCompleted;
+        };
+        var session = Session(socket, chat: null);
+        (var closing, resume) = await CloseGivenItsTurnAsync(socket, session);
+
+        await EndWhileEndingAsync(socket, session);
+
+        await FluentActions.Awaiting(() => closing.WaitAsync(Wait)).Should().ThrowAsync<OperationCanceledException>();
+        wentOut.Should().BeFalse();
+    }
+
+    /// <summary>Runs the session until its receive fails, which ends it.</summary>
+    private static async Task EndWhileEndingAsync(HeldSocket socket, RelaySocketSession session)
+    {
+        var running = session.RunAsync(CancellationToken.None);
+        socket.EndReceive();
+        await running.WaitAsync(Wait);
+    }
+
     [Fact]
     public async Task APingGivenTheSendLockWhileTheSessionIsEndingIsNotSent()
     {
-        var socket = new HeldSocket { CancelsReceives = true, HoldsCancelledSends = true };
+        var context = new HeldContext();
+        var socket = new HeldSocket
+        {
+            CancelsReceives = true,
+            FirstSendCancelled = () =>
+            {
+                context.NextAsync().GetAwaiter().GetResult()();
+                context.Release();
+            },
+        };
         var session = Session(socket, chat: null);
-        var running = session.RunAsync(CancellationToken.None);
+        var running = context.Start(() => session.RunAsync(CancellationToken.None));
         socket.HoldSends();
+        _time.Advance(RelayProtocol.DefaultHeartbeat - JustBefore);
         var sending = SendOn(session, "alert-1")();
-
-        await BeatAsync();
+        _time.Advance(JustBefore);
+        var ping = await context.NextAsync();
+        ping();
         _time.Advance(RelayProtocol.DefaultHeartbeat);
+        var giveUp = await context.NextAsync();
+        giveUp();
 
         await FluentActions.Awaiting(() => sending).Should().ThrowAsync<RelaySessionEndedException>();
         (await running.WaitAsync(Wait)).Should().BeNull();
@@ -228,17 +534,30 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
     public async Task AFrameWhoseSendIgnoresItsTokenFailsAsTheSessionEnds()
     {
         var socket = new HeldSocket { CancelsReceives = true, IgnoresSendToken = true };
-        var session = Session(socket, chat: null);
-        var running = session.RunAsync(CancellationToken.None);
-        socket.HoldSends();
-        var sending = SendOn(session, "alert-1")();
-
-        await BeatAsync();
-        _time.Advance(RelayProtocol.DefaultHeartbeat);
+        var (running, sending) = await HangUntilTheHeartbeatEndsTheSessionAsync(socket, SendAlert);
         await socket.Aborted.WaitAsync(Wait);
 
         await FluentActions.Awaiting(() => sending).Should().ThrowAsync<RelaySessionEndedException>();
         (await running.WaitAsync(Wait)).Should().BeNull();
+    }
+
+    private static Task SendAlert(RelaySocketSession session) => SendOn(session, "alert-1")();
+
+    /// <summary>
+    /// Runs a session on <paramref name="socket"/> with its sends held from <paramref name="send"/> on, up
+    /// to the time its first ping has to go out.
+    /// </summary>
+    private async Task<(Task<int?> Running, Task Sending)> HangUntilTheHeartbeatEndsTheSessionAsync(
+        HeldSocket socket, Func<RelaySocketSession, Task> send)
+    {
+        var session = Session(socket, chat: null);
+        var running = session.RunAsync(CancellationToken.None);
+        socket.HoldSends();
+        _time.Advance(RelayProtocol.DefaultHeartbeat - JustBefore);
+        var sending = send(session);
+        await RelayRig.UntilWaitingAsync(_time, RelayProtocol.DefaultHeartbeat, () => _time.Advance(JustBefore));
+        _time.Advance(RelayProtocol.DefaultHeartbeat);
+        return (running, sending);
     }
 
     [Fact]
@@ -325,28 +644,34 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
     public async Task ASendThatFaultsAfterTheSessionLeftItIsObserved(Left left)
     {
         var marker = $"late fault {Guid.NewGuid()}";
-        var unobserved = false;
-        void OnUnobserved(object? sender, UnobservedTaskExceptionEventArgs e) =>
-            unobserved |= e.Exception.InnerExceptions.Any(inner => inner.Message == marker);
+        var control = $"control {Guid.NewGuid()}";
+        var unobserved = new ConcurrentBag<string>();
+        void OnUnobserved(object? sender, UnobservedTaskExceptionEventArgs e)
+        {
+            foreach (var inner in e.Exception.InnerExceptions.Where(inner => inner.Message == marker || inner.Message == control))
+                unobserved.Add(inner.Message);
+        }
 
         TaskScheduler.UnobservedTaskException += OnUnobserved;
         try
         {
-            await (left == Left.Close ? LeaveAHungCloseThatFaultsAsync(marker) : LeaveAHungSendThatFaultsAsync(left == Left.Ping, marker));
-            for (var i = 0; i < 5; i++)
-            {
-                await Task.Delay(20);
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-            }
+            // On the pool, with no synchronisation context, so that the fault has run through the session when this returns.
+            await Task.Run(() =>
+                left == Left.Close ? LeaveAHungCloseThatFaultsAsync(marker) : LeaveAHungSendThatFaultsAsync(left == Left.Ping, marker));
+            LeaveUnobserved(control);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
         }
         finally
         {
             TaskScheduler.UnobservedTaskException -= OnUnobserved;
         }
 
-        unobserved.Should().BeFalse();
+        unobserved.Should().Equal([control], "a fault that nobody observes is seen, and this one was not left so");
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LeaveUnobserved(string message) => _ = Task.FromException(new InvalidOperationException(message));
 
     /// <summary>What the session stopped waiting on before it ended.</summary>
     public enum Left
@@ -369,15 +694,11 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
     private async Task LeaveAHungSendThatFaultsAsync(bool ping, string marker)
     {
         var socket = new HeldSocket { CancelsReceives = true, IgnoresSendToken = true };
-        var session = Session(socket, chat: null);
-        var running = session.RunAsync(CancellationToken.None);
-        socket.HoldSends();
-        var sending = ping ? null : SendOn(session, "alert-1")();
-        await BeatAsync();
-        _time.Advance(RelayProtocol.DefaultHeartbeat);
+        var (running, sending) = await HangUntilTheHeartbeatEndsTheSessionAsync(
+            socket, ping ? _ => Task.CompletedTask : SendAlert);
         await socket.Aborted.WaitAsync(Wait);
         await running.WaitAsync(Wait);
-        if (sending is not null)
+        if (!ping)
             await FluentActions.Awaiting(() => sending).Should().ThrowAsync<RelaySessionEndedException>();
 
         socket.FailHeldSends(new InvalidOperationException(marker));
@@ -689,7 +1010,7 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
             (await silent.NextSentIdAsync()).Should().Be($"{ping}");
         }
 
-        // Sent after the last ping, or its own wait for an answer would run out before the session ends.
+        // Sent after the last ping, or its own wait for an answer would end the session first.
         var waiting = RequestAsync("alert-1");
         (await silent.NextSentIdAsync()).Should().Be("alert-1");
 
@@ -699,35 +1020,6 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         next.Answer("alert-1");
 
         (await waiting.WaitAsync(Wait)).Ok.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task ASessionWhoseSendFailedEndsWithoutWaitingForAnEntitlementCall()
-    {
-        var called = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var socket = new HeldSocket();
-        var session = Session(socket, chat: null, async (_, ct) =>
-        {
-            called.TrySetResult();
-            await release.Task.WaitAsync(ct);
-        });
-        var running = session.RunAsync(CancellationToken.None);
-        socket.Receive($$"""{"type":"{{RelayProtocol.Frames.Entitlement}}","entitlement":"token"}""");
-        await called.Task.WaitAsync(Wait);
-
-        try
-        {
-            socket.FailSends = true;
-            await SendOn(session, "alert-1").Should().ThrowAsync<RelaySessionEndedException>();
-
-            (await running.WaitAsync(Wait)).Should().BeNull();
-        }
-        finally
-        {
-            release.TrySetResult();
-            socket.EndReceive();
-        }
     }
 
     [Theory]
@@ -802,17 +1094,30 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
             _time, then ?? RelayProtocol.DefaultHeartbeat, () => _time.Advance(RelayProtocol.DefaultHeartbeat));
 
     /// <summary>
-    /// Opens a socket whose relay asked for <see cref="AskedHeartbeat"/>, which counts from its second
-    /// heartbeat on: the wait for the first has begun by then. A ping that hangs on it ends the session
-    /// before a frame sent beside it stops waiting for its answer.
+    /// Opens a socket whose relay asked for <paramref name="heartbeat"/>, which counts from its second
+    /// heartbeat on: the wait for the first has begun by then. By default <see cref="AskedHeartbeat"/>, so
+    /// short that a ping that hangs ends the session before a frame sent beside it stops waiting for its answer.
     /// </summary>
-    private async Task<HeldSocket> OpenGreetedAsync(bool ignoresSendToken)
+    private async Task<HeldSocket> OpenGreetedAsync(bool ignoresSendToken = false, TimeSpan? heartbeat = null)
     {
-        var socket = Open(new HeldSocket { CancelsReceives = true, IgnoresSendToken = ignoresSendToken });
+        var socket = Open(new HeldSocket
+        {
+            CancelsReceives = true,
+            IgnoresSendToken = ignoresSendToken,
+            CancelledSend = new WebSocketException(WebSocketError.ConnectionClosedPrematurely),
+        });
         socket.Receive(
-            $$"""{"type":"{{RelayProtocol.Frames.Hello}}","instance_id":"instance-1","heartbeat_seconds":{{AskedHeartbeat.TotalSeconds}}}""");
+            $$"""{"type":"{{RelayProtocol.Frames.Hello}}","instance_id":"instance-1","heartbeat_seconds":{{(heartbeat ?? AskedHeartbeat).TotalSeconds}}}""");
         await RelayRig.Until(() => _chat.Greeted);
         return socket;
+    }
+
+    /// <summary>Answers <paramref name="ping"/> and returns once the session has read it.</summary>
+    private async Task PongAsync(HeldSocket socket, int ping)
+    {
+        var last = _state.Snapshot().LastHeartbeatAt;
+        socket.Receive($$"""{"type":"{{RelayProtocol.Frames.Pong}}","id":"{{ping}}"}""");
+        await RelayRig.Until(() => _state.Snapshot().LastHeartbeatAt != last);
     }
 
     private static async Task AnswerNextAsync(HeldSocket socket, Task<RelayChatAnswer> request, string id)
@@ -822,16 +1127,16 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         (await request.WaitAsync(Wait)).Ok.Should().BeTrue();
     }
 
-    private static Func<Task> SendOn(RelaySocketSession session, string id, CancellationToken ct = default) =>
-        () => session.RequestAsync(RelayProtocol.Frames.Send, id, _ => { }, control: false, ct).WaitAsync(Wait);
+    private static Func<Task> SendOn(RelaySocketSession session, string id, CancellationToken ct = default, bool control = false) =>
+        () => session.RequestAsync(RelayProtocol.Frames.Send, id, _ => { }, control, RelayDiscordSender.Deadline, ct).WaitAsync(Wait);
 
     private Task<RelayChatAnswer> RequestAsync(
-        string id, bool control = false, TimeSpan? deadline = null, CancellationToken ct = default) =>
-        _chat.RequestAsync(RelayProtocol.Frames.Send, id, _ => { }, control, deadline ?? RelayDiscordSender.Deadline, ct);
+        string id, bool control = false, TimeSpan? deadline = null, CancellationToken ct = default,
+        string type = RelayProtocol.Frames.Send) =>
+        _chat.RequestAsync(type, id, _ => { }, control, deadline ?? RelayDiscordSender.Deadline, ct);
 
-    private RelaySocketSession Session(
-        HeldSocket socket, IRelayChatSink? chat, Func<string, CancellationToken, Task>? onEntitlement = null) =>
-        new(socket, _state, onEntitlement ?? ((_, _) => Task.CompletedTask), "instance-1", _time, _log, chat);
+    private RelaySocketSession Session(HeldSocket socket, IRelayChatSink? chat) =>
+        new(socket, _state, _ => { }, "instance-1", _time, _log, chat);
 
     private HeldSocket Open(HeldSocket? socket = null)
     {
@@ -894,9 +1199,12 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         private WebSocketState _state = WebSocketState.Open;
         private WebSocketCloseStatus? _closeStatus;
         private int _attempts;
-        private readonly TaskCompletionSource _heldCloses = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _heldCloses = new();
 
         public bool FailSends { get; set; }
+
+        /// <summary>What every send throws when set, for a failure that is not the transport's.</summary>
+        public Exception? SendFailure { get; set; }
 
         /// <summary>Whether a close waits, until <see cref="ReleaseCloses"/> or <see cref="FailHeldCloses"/>.</summary>
         public bool HoldCloses { get; set; }
@@ -923,17 +1231,27 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         public bool IgnoresSendToken { get; init; }
 
         /// <summary>
-        /// Whether the cancellation that ends the first send goes no further until a second send starts or
-        /// a moment has passed, so that the send lock is free before the session's other tokens are cancelled.
+        /// Runs as the session ends, before the tokens of the frames and closes that began before the session
+        /// ran are cancelled: a token's callbacks run last registered first.
         /// </summary>
-        public bool HoldsCancelledSends { get; init; }
+        public Action? ReceiveCancelled { get; set; }
 
-        private readonly TaskCompletionSource _secondSend = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool _receiving;
+
+        /// <summary>
+        /// Runs within the cancellation that ends the first send, once that send was cancelled and before the
+        /// session's other tokens are.
+        /// </summary>
+        public Action? FirstSendCancelled { get; init; }
+
+        /// <summary>The attempt from which on a send never ends, whatever its token.</summary>
+        public int HangsFromAttempt { get; init; } = int.MaxValue;
 
         /// <summary>What a held send throws when it is cancelled, once it has aborted the socket.</summary>
         public Exception? CancelledSend { get; init; }
 
-        public void HoldSends() => _heldSends = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>Holds sends until they are released or failed, which carries them on at once, on the caller's thread.</summary>
+        public void HoldSends() => _heldSends = new();
 
         public void ReleaseSends() => _heldSends?.TrySetResult();
 
@@ -992,6 +1310,9 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
 
         public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
         {
+            if (ReceiveCancelled is { } cancelled && !_receiving)
+                cancellationToken.Register(cancelled);
+            _receiving = true;
             while (await _received.Reader.WaitToReadAsync(CancelsReceives ? cancellationToken : CancellationToken.None))
             {
                 var (bytes, end, close) = await _received.Reader.ReadAsync(CancellationToken.None);
@@ -1012,12 +1333,13 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         public override async Task SendAsync(
             ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
         {
-            if (Interlocked.Increment(ref _attempts) > 1)
-                _secondSend.TrySetResult();
+            var attempt = Interlocked.Increment(ref _attempts);
             // Registered before the wait below, so it runs after that wait has been cancelled. Not disposed:
             // that would keep this send, and the send lock with it, until the callback ends.
-            if (HoldsCancelledSends && Attempts == 1)
-                _ = cancellationToken.Register(() => _secondSend.Task.Wait(TimeSpan.FromMilliseconds(250)));
+            if (FirstSendCancelled is not null && attempt == 1)
+                _ = cancellationToken.Register(FirstSendCancelled);
+            if (attempt >= HangsFromAttempt)
+                await new TaskCompletionSource().Task;
             if (_heldSends is { } held)
             {
                 try
@@ -1031,6 +1353,8 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
                 }
             }
 
+            if (SendFailure is not null)
+                throw SendFailure;
             if (FailSends)
                 throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely);
             _sent.Writer.TryWrite(JsonNode.Parse(buffer)!["id"]!.GetValue<string>());

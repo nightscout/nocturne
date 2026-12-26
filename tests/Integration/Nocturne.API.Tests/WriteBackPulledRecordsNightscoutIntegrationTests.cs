@@ -56,11 +56,11 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         _upstream = await RecordingNightscout.StartAsync(Nightscout.BaseUrl);
 
         // Every test writes as the same tenant, and one that had sends refused leaves its breaker open.
-        Fixture.Services.GetRequiredService<NightscoutCircuitBreaker>().RecordSuccess(Fixture.TenantId, NightscoutBreakerTraffic.WriteBack);
+        Fixture.Services.GetRequiredService<NightscoutCircuitBreaker>().RecordSuccess(Fixture.TenantId);
         await using var scope = OpenScope();
         var configuration = scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>();
         await configuration.SaveConfigurationAsync(
-            Connector, JsonSerializer.SerializeToDocument(new { enabled = false, url = _upstream.Url, writeBackEnabled = true }));
+            Connector, JsonSerializer.SerializeToDocument(new { enabled = true, url = _upstream.Url, writeBackEnabled = true }));
         await configuration.SaveSecretsAsync(Connector, new() { ["apiSecret"] = NightscoutContainer.ApiSecret }, null, null);
     }
 
@@ -289,7 +289,6 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
             services, new HttpClient(), publisher.Object, Mock.Of<IRetryDelayStrategy>());
         var config = await services.GetRequiredService<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>()
             .LoadForTenantAsync(CancellationToken.None);
-        config.Enabled = true;
         var now = DateTime.UtcNow;
         var result = await connector.SyncDataAsync(
             new SyncRequest
@@ -331,10 +330,10 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         var held = (await UpstreamAsync(kind)).Select(d => kind.Collection switch
         {
             "entries" => WriteBackFingerprint.Of(AsPulled<Entry>(d)),
-            "treatments" => WriteBackFingerprint.Of(AsPulled<Treatment>(d)),
+            "treatments" => KeptFieldsFingerprint.Without(WriteBackFingerprint.Of(AsPulled<Treatment>(d))),
             _ => WriteBackFingerprint.Of(AsPulled<Activity>(d)),
         }).ToList();
-        (await KeptAsync()).Select(k => k is null ? null : WriteBackFingerprint.Sends(k).First().Single())
+        (await KeptAsync()).Select(k => k is null ? null : KeptFieldsFingerprint.Without(WriteBackFingerprint.Sends(k).First().Single()))
             .Should().BeEquivalentTo(held);
     }
 
@@ -624,6 +623,97 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         }
     }
 
+    public static TheoryData<string, string> KeptFieldChanges
+    {
+        get
+        {
+            var data = new TheoryData<string, string>();
+            foreach (var kind in (string[])["treatment", "target"])
+                foreach (var row in (string[])["pulled", "uploaded", "edited", "added to"])
+                    data.Add(kind, row);
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(KeptFieldChanges))]
+    public async Task AChangeAtNightscout_OfOnlyAFieldNocturneKeeps_IsApplied_AndTheNextEditSendsIt(string name, string row)
+    {
+        var kind = Kinds[name];
+        var document = And(kind.Document(_at, 40), d =>
+        {
+            if (row != "added to")
+                d["madeUp"] = 1;
+        });
+        if (row is "uploaded" or "added to")
+            await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(document));
+        else
+            await WriteUpstreamAsync(kind, document);
+        await SyncAsync();
+        if (row == "edited")
+            await EditAsync(kind, 42);
+        var writes = _upstream.Writes.Count;
+
+        await ChangeKeptFieldUpstreamAsync(kind, 2);
+        await SyncAsync();
+
+        ((int?)(await StoredAsync(kind)).Should().ContainSingle().Subject["madeUp"]).Should().Be(2);
+        _upstream.Writes.Should().HaveCount(writes);
+        await EditAsync(kind, 45);
+        var held = (await UpstreamAsync(kind)).Should().ContainSingle().Subject;
+        (kind.Read(held), (int?)held["madeUp"]).Should().Be((45, 2));
+        writes = _upstream.Writes.Count;
+        await SyncAsync();
+        (await OneStoredAsync(kind)).Should().Be(45);
+        _upstream.Writes.Should().HaveCount(writes);
+    }
+
+    private async Task ChangeKeptFieldUpstreamAsync(Kind kind, int value)
+    {
+        var changed = (await UpstreamAsync(kind)).Single();
+        changed["madeUp"] = value;
+        if (IsOldest)
+            await WriteUpstreamAsync(kind, Without(changed, "_id"));
+        else
+            await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", changed);
+    }
+
+    /// <summary>A pull of the document an edit replaced leaves the edit, on a row stamped before kept fields counted too.</summary>
+    [Theory]
+    [InlineData("treatment", false)]
+    [InlineData("treatment", true)]
+    [InlineData("target", false)]
+    [InlineData("target", true)]
+    public async Task APullOfAnEarlierSend_WithAKeptField_IsAnEcho(string name, bool stampedBefore)
+    {
+        var kind = Kinds[name];
+        await WriteUpstreamAsync(kind, And(kind.Document(_at, 40), d => d["madeUp"] = 1));
+        await SyncAsync();
+        await EditAsync(kind, 45);
+        var first = await UpstreamAsync(kind);
+        if (stampedBefore)
+        {
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            foreach (var bolus in await db.Boluses.ToListAsync())
+                bolus.WriteBackSentFingerprint = WithoutKeptFields(bolus.WriteBackSentFingerprint);
+            foreach (var span in await db.StateSpans.ToListAsync())
+                span.WriteBackSentFingerprint = WithoutKeptFields(span.WriteBackSentFingerprint);
+            await db.SaveChangesAsync();
+        }
+
+        await EditAsync(kind, 50);
+        var writes = _upstream.Writes.Count;
+
+        await PullAsync(kind, first);
+        (await OneStoredAsync(kind)).Should().Be(50);
+        await SyncAsync();
+        (await OneStoredAsync(kind)).Should().Be(50);
+        _upstream.Writes.Should().HaveCount(writes);
+
+        static string? WithoutKeptFields(string? stored) =>
+            stored is null ? null : System.Text.RegularExpressions.Regex.Replace(stored, @"\.[0-9a-f]*", "");
+    }
+
     private async Task<string> UploadAsync(Kind kind, double value, string? id = null)
     {
         var document = kind.Document(_at, value);
@@ -665,10 +755,19 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
     [Theory]
     [MemberData(nameof(NativeDeletes))]
-    public async Task ADeleteThroughTheV4Api_RemovesTheCopyToo(string name, string route)
+    public Task ADeleteThroughTheV4Api_RemovesTheCopyToo(string name, string route) => DeleteNativelyAsync(name, route, pulled: false);
+
+    /// <summary>The pull of the copy Nocturne sent does not make the record one the connector pulled.</summary>
+    [Theory]
+    [MemberData(nameof(NativeDeletes))]
+    public Task ADeleteAfterThePullOfTheCopy_RemovesTheCopyToo(string name, string route) => DeleteNativelyAsync(name, route, pulled: true);
+
+    private async Task DeleteNativelyAsync(string name, string route, bool pulled)
     {
         var kind = Kinds[name];
         await UploadAsync(kind, 40);
+        if (pulled)
+            await SyncAsync();
         Guid row;
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
             row = (await Rows(db).ToAsyncEnumerable().SelectMany(rows => rows.Select(r => r.Id).AsAsyncEnumerable()).ToListAsync()).Single();
@@ -695,10 +794,13 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         _upstream.Writes.Should().HaveCount(writes);
     }
 
-    /// <summary>A sweep of the records their source no longer holds, which no person asked for.</summary>
+    /// <summary>
+    /// A sweep of the records their source no longer holds, which no person asked for. A treatment leaves Nightscout, where a
+    /// loop app would count its dose.
+    /// </summary>
     [Theory]
     [MemberData(nameof(Fingerprinted))]
-    public async Task ASystemDeleteOfARecordNocturneSent_StaysHere(string name)
+    public async Task ASystemDeleteOfARecordNocturneSent_StaysHere_ButForATreatment(string name)
     {
         const string source = "sweeping-connector";
         var kind = Kinds[name];
@@ -737,27 +839,16 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         }
 
         (await StoredAsync(kind)).Should().BeEmpty();
+        if (kind.Collection == "treatments")
+        {
+            (await UpstreamAsync(kind)).Should().BeEmpty();
+            return;
+        }
+
         (await OneUpstreamAsync(kind)).Should().Be(40);
         _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
-    }
-
-    /// <summary>A sleep session keeps no source, so only one that was never sent reads as the upstream's own.</summary>
-    [Theory]
-    [MemberData(nameof(Fingerprinted))]
-    public async Task ADeleteOfAPulledRecord_LeavesNightscoutsOriginal(string name)
-    {
-        var kind = Kinds[name];
-        await WriteUpstreamAsync(kind, kind.Document(_at, 40));
         await SyncAsync();
-        if (name != "sleep")
-            await EditAsync(kind, 45);
-        var id = (string)(await StoredAsync(kind)).Single()["_id"]!;
-
-        await DeleteAsync($"/api/v1/{kind.Collection}/{id}");
-
-        (await StoredAsync(kind)).Should().BeEmpty();
-        (await UpstreamAsync(kind)).Should().ContainSingle();
-        _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
+        (await StoredAsync(kind)).Should().HaveCount(kind.Collection == "entries" || name == "activity" ? 0 : 1);
     }
 
     [Theory]
@@ -793,12 +884,12 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await StoredAsync(kind)).Should().BeEmpty();
     }
 
-    /// <summary>A migration stores the documents of an export and sends none of them.</summary>
+    /// <summary>The document an uploader sent to both under one id, which the first edit Nightscout accepted was written onto.</summary>
     [Theory]
     [InlineData("sgv")]
     [InlineData("activity")]
     [InlineData("heart rate")]
-    public async Task ADeleteOfAnImportedRecordNocturneEdited_LeavesTheOriginal(string name)
+    public async Task ADeleteOfAnUploadNightscoutHeldFromItsApp_LeavesTheOriginal(string name)
     {
         var kind = Kinds[name];
         await WriteUpstreamAsync(kind, kind.Document(_at, 40));

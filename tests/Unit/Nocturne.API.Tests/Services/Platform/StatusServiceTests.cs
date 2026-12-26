@@ -555,10 +555,8 @@ public class StatusServiceTests : IDisposable
         result.Extended.Permissions.Should().ContainKey("entries:write");
         result.Extended.Permissions["entries:write"].Should().BeFalse();
 
-        result.Extended.Collections.Should().NotBeNull();
-        result.Extended.Collections!.Should().Contain("entries");
-        result.Extended.Collections.Should().Contain("treatments");
-        result.Extended.Collections.Should().Contain("profile");
+        result.Extended.Collections.Should().Equal(
+            "devicestatus", "entries", "food", "profile", "settings", "treatments");
 
         result.Extended.ApiVersions.Should().NotBeNull();
         result.Extended.ApiVersions!.Should().ContainKey("v1");

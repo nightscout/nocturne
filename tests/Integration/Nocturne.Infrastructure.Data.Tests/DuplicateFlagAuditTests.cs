@@ -1,5 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -94,8 +93,7 @@ public class DuplicateFlagAuditTests(DuplicateFlagAuditTests.Database database)
     }
 
     private static DuplicateReconciler Announcing(AsyncServiceScope scope, RecordingRecordChanges changes) =>
-        new(scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
-            NullLogger<DuplicateReconciler>.Instance, changes);
+        DeduplicationModules.Reconciler(scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(), changes: changes);
 
     /// <summary>
     /// One save stamps up to a thousand rows with one <c>sys_updated_at</c>, so page boundaries fall

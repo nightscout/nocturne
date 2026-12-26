@@ -1,6 +1,7 @@
 using System.Runtime.Serialization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.Alerts;
 
@@ -47,11 +48,15 @@ public sealed record ApsDetermination(DateTime At, decimal? EventualMgdl, decima
 /// <param name="LeafId">The condition's pre-order leaf id in the rule's tree.</param>
 /// <param name="Kind">The condition's type.</param>
 /// <param name="Curve">For <c>predicted</c>, the series that supplied the point.</param>
-/// <param name="OffsetMinutes">For <c>predicted</c>, how far ahead the point is.</param>
+/// <param name="OffsetMinutes">For <c>predicted</c>, how many minutes ahead the point is; 0 is now.</param>
 /// <param name="Value">The value compared: mg/dL, or grams for <c>carbs_required</c>.</param>
 /// <param name="Limit">For a limit from a fact, the limit compared against: the fact's value plus its offset.</param>
 /// <param name="LimitFact">For a limit from a fact, the fact.</param>
 /// <param name="LimitOffset">For a limit from a fact, the rule's offset to it in mg/dL; null when 0.</param>
+/// <param name="OutsideSensorRange">
+/// Set when the reading the evaluation read was past the sensor's range: the value of a <c>threshold</c> is then its
+/// stand-in, and that of <c>predicted</c> or <c>eventual_glucose</c> is only an estimate. A forecast can still rest on an earlier stand-in when it is null.
+/// </param>
 public sealed record AlertMetPoint(
     int LeafId,
     AlertConditionType Kind,
@@ -60,7 +65,8 @@ public sealed record AlertMetPoint(
     decimal Value,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Limit = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AlertLimitFact? LimitFact = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? LimitOffset = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? LimitOffset = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SensorRangeSide? OutsideSensorRange = null);
 
 /// <summary>The JSON a list of <see cref="AlertMetPoint"/> is stored and sent in a notification as: camel case, enums by wire name.</summary>
 public static class AlertMetPoints

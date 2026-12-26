@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Events;
@@ -12,14 +13,15 @@ using static Nocturne.Infrastructure.Data.Services.Deduplication.LinkedRecordTyp
 namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 
 /// <summary>
-/// Keeps the current tenant's duplicate groups right after insert-time linking: merges the groups it
-/// left apart, moves misplaced state span primaries, prunes groups that never gained a second record,
+/// Keeps the current tenant's duplicate groups right after insert-time linking: links the records it
+/// missed (<see cref="MissedLinks"/>), merges the groups it left apart, moves misplaced state span primaries, prunes groups that never gained a second record,
 /// and audits the stored duplicate flags against the links. A reconcile batch and an audit announce the
 /// types whose shown copy they changed once their changes commit (<see cref="RepickAnnouncement"/>), and a merge
 /// or a re-pick of device events tells the trackers (<see cref="TrackerRepicks"/>).
 /// </summary>
 public sealed class DuplicateReconciler(
     INocturneDbContextFactory contexts,
+    IDuplicateLinker linker,
     ILogger<DuplicateReconciler> logger,
     IRecordChangePublisher? changes = null,
     IDeviceEventReactor? reactor = null)
@@ -208,6 +210,84 @@ public sealed class DuplicateReconciler(
         {
             await TrackerRepicks.TellAsync(contexts, reactor, outranked, logger, CancellationToken.None);
         }
+    }
+
+    private static readonly RecordType[] StoredDoseTypes = [RecordType.Bolus, RecordType.TempBasal];
+
+    /// <summary>How long one slice of <see cref="MergeStoredDosesAsync"/> lasts before it hands back to the scheduler.</summary>
+    internal TimeSpan MergeSliceLength { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The records and not the links are walked, since a dose that never gained a copy has no link once
+    /// <see cref="PruneSingletonLinksAsync"/> has passed it. <see cref="JobCursor.Page"/> is the type in
+    /// <see cref="StoredDoseTypes"/> and <see cref="JobCursor.At"/> the event time walked through.
+    /// </remarks>
+    public async Task<JobCursor?> MergeStoredDosesAsync(
+        JobCursor? from, bool skipFailingSteps, CancellationToken cancellationToken = default)
+    {
+        await using var db = await contexts.CreateAsync(cancellationToken);
+        var slice = Stopwatch.StartNew();
+        var after = from?.At?.UtcDateTime;
+        for (var index = from?.Page ?? 0; index < StoredDoseTypes.Length; index++, after = null)
+        {
+            var recordType = StoredDoseTypes[index];
+            var phase = TypePhases.Single(p => p.RecordType == recordType);
+            await foreach (var page in phase.Pages(db, after, cancellationToken))
+            {
+                var merged = 0;
+                try
+                {
+                    merged = await MergeStoredPageAsync(db, recordType, page, cancellationToken);
+                }
+                catch (Exception ex) when (skipFailingSteps && CallerCancellation.IsNot(ex, cancellationToken))
+                {
+                    logger.LogError(ex,
+                        "Skipped {Count} stored {RecordType} records through {Through:o} for tenant {TenantId}; a full deduplication run merges them",
+                        page.Inputs.Count, recordType, page.End, db.TenantId);
+                }
+
+                if (merged > 0)
+                {
+                    logger.LogInformation(
+                        "Merged {Merged} stored {RecordType} groups through {Through:o}", merged, recordType, page.End);
+                    await RepickAnnouncement.PublishAsync(changes, [recordType]);
+                }
+
+                if (slice.Elapsed >= MergeSliceLength)
+                    return new JobCursor(At: new DateTimeOffset(DateTime.SpecifyKind(page.End, DateTimeKind.Utc)), Page: index);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Merges each group with a primary in the time of <paramref name="page"/>, stored or not, with its neighbours, as a
+    /// candidate-bounded pass over them does. The write lock is held from the first read, since a link pruned between the
+    /// read and the merge would leave its dose out, and no later pass comes back to it.
+    /// </summary>
+    private Task<int> MergeStoredPageAsync(
+        NocturneDbContext db, RecordType recordType, InputPage page, CancellationToken ct) =>
+        db.ExecuteInTransactionAsync(async token =>
+        {
+            await LockTenantMergesAsync(db, token);
+            await db.PlanForEachArrayAsync(page.Inputs.Count, token);
+            return await UnderWriteLockAsync(db, locked => MergeStoredBetweenAsync(
+                db, recordType, page.Inputs.Min(i => i.Mills), page.Inputs.Max(i => i.Mills), locked), token);
+        }, ct: ct);
+
+    private async Task<int> MergeStoredBetweenAsync(
+        NocturneDbContext db, RecordType recordType, long fromMills, long toMills, CancellationToken ct)
+    {
+        var (minTs, maxTs) = (fromMills - 2 * WideMatchingWindowMillis, toMills + 2 * WideMatchingWindowMillis);
+        var loaded = await LoadNeighbourPrimariesAsync(db, recordType, minTs, maxTs, ct);
+        await db.PlanForEachArrayAsync(loaded.Primaries.Count, ct);
+        var candidates = loaded.Primaries
+            .Where(p => p.SourceTimestamp >= fromMills && p.SourceTimestamp <= toMills)
+            .Select(p => p.CanonicalId)
+            .ToHashSet();
+        return await MergePrimariesAsync(db, recordType, loaded.Primaries, loaded.Unlinked, candidates, minTs, maxTs, [], ct);
     }
 
     /// <inheritdoc />
@@ -422,7 +502,7 @@ public sealed class DuplicateReconciler(
             unlinked.ToDictionary(u => u.CanonicalId));
 
     /// <summary>
-    /// The primaries <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, CancellationToken)"/> must see to decide every pair touching
+    /// The primaries <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, List{Guid}, CancellationToken)"/> must see to decide every pair touching
     /// a candidate whose neighbour range is <paramref name="minTs"/> to <paramref name="maxTs"/>.
     /// </summary>
     private static async Task<NeighbourPrimaries> LoadNeighbourPrimariesAsync(
@@ -474,7 +554,7 @@ public sealed class DuplicateReconciler(
     }
 
     /// <summary>
-    /// The union-find, wide pass and re-pointing behind <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, CancellationToken)"/>, over
+    /// The union-find, wide pass and re-pointing behind <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, List{Guid}, CancellationToken)"/>, over
     /// <paramref name="primaries"/> ordered by source timestamp.
     /// </summary>
     /// <param name="db">The context the record criteria and group sources are read through and the merges written through.</param>
@@ -568,6 +648,8 @@ public sealed class DuplicateReconciler(
             if (rootMembers?.GetValueOrDefault(ra) is not { } membersA
                 || rootMembers.GetValueOrDefault(rb) is not { } membersB)
                 return false;
+            if (JoinsOnlyDeletedChanges(recordType, membersA, membersB, info))
+                return true;
             foreach (var b in membersB)
             {
                 if (RefusesTightJoin(recordType, b, membersA, info))
@@ -774,6 +856,9 @@ public sealed class DuplicateReconciler(
                     {
                         continue;
                     }
+
+                    if (JoinsOnlyDeletedChanges(recordType, membersOfRoot, membersOfPartner, info))
+                        continue;
 
                     var rootSources = membersOfRoot.Select(m => m.DataSource).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     var partnerSources = membersOfPartner.Select(m => m.DataSource).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1067,6 +1152,16 @@ public sealed class DuplicateReconciler(
         await SetCursorAsync(db, new ReconcileCursor(last.SysCreatedAt, last.Id), ct);
 
         return new ReconciledBatch(merged, batch.Count < batchSize, repicked, outranked);
+    }
+
+    /// <inheritdoc />
+    /// <remarks><see cref="MissedLinks"/> says how.</remarks>
+    public Task<MissedLinksResult> LinkMissedAsync(
+        DateTimeOffset? checkedThrough, int batchSize, int maxBatches, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return new MissedLinks(contexts, linker, logger, changes, reactor)
+            .RunAsync(checkedThrough?.UtcDateTime, now, now - CommitVisibilityLag, batchSize, maxBatches, cancellationToken);
     }
 
     /// <summary>

@@ -495,7 +495,7 @@ public class HomeAssistantHubTests
                 It.Is<AlertAcknowledgementAuthority>(a =>
                     a.SubjectId == subjectId && a.GrantedScopes.SetEquals(new[] { grantedScope })),
                 true,
-                It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
+                It.IsAny<CancellationToken>(), new AcknowledgementOrigin("home_assistant", null)),
             Times.Once);
     }
 

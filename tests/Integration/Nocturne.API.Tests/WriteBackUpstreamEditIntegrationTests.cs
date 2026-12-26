@@ -18,6 +18,7 @@ using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.API.Tests.Integration.Migration;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
@@ -245,9 +246,13 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     /// <param name="recentRefused">Whether the store refuses the recent publish.</param>
     /// <param name="succeeds">Whether the sync is expected to succeed.</param>
     /// <param name="recentOneAtATime">Whether the store refuses a recent publish of more than one record.</param>
+    /// <param name="scheduled">
+    /// Whether the sync is a scheduled one, which alone reads owed history. The store then says that its newest treatment is
+    /// where <paramref name="from"/> is the resume point.
+    /// </param>
     private async Task<Raised> SyncAsync(
         HttpMessageHandler upstream, int maxCount = 1000, DateTime? from = null, bool recentRefused = false, bool succeeds = true,
-        bool recentOneAtATime = false)
+        bool recentOneAtATime = false, bool scheduled = false)
     {
         await using var scope = OpenTenantScope();
         var store = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>();
@@ -255,6 +260,8 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         var treatments = ConnectorStoreFailures<ITreatmentPublisher>.Over(ActivatorUtilities.CreateInstance<TreatmentPublisher>(
             scope.ServiceProvider,
             (ITreatmentService)ActivatorUtilities.CreateInstance<TreatmentService>(scope.ServiceProvider, (IDataEventSink<Treatment>)raised)));
+        if (scheduled)
+            treatments = NewestAt.Over(treatments, from!.Value.AddMinutes(5));
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(store.Glucose);
@@ -272,16 +279,36 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
             NullLogger<NightscoutConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             registration.Object,
-            new NightscoutLookups(),
+            new RecordLookups(),
             SettableTenantAccessor.Resolved(),
             TimeProvider.System,
             publisher.Object);
         var result = await connector.SyncDataAsync(
-            new SyncRequest { From = from, DataTypes = [SyncDataType.Boluses] },
+            new SyncRequest { From = scheduled ? null : from, DataTypes = [SyncDataType.Boluses] },
             new NightscoutConnectorConfiguration { Url = _connectorUrl, ApiSecret = "integration-secret-0001", MaxCount = maxCount },
             CancellationToken.None);
         result.Success.Should().Be(succeeds);
         return raised;
+    }
+
+    /// <summary>A treatments store that names a given time as that of its newest treatment.</summary>
+    public class NewestAt : DispatchProxy
+    {
+        private ITreatmentPublisher _store = null!;
+        private DateTime _newest;
+
+        public static ITreatmentPublisher Over(ITreatmentPublisher store, DateTime newest)
+        {
+            var proxy = Create<ITreatmentPublisher, NewestAt>();
+            ((NewestAt)(object)proxy)._store = store;
+            ((NewestAt)(object)proxy)._newest = newest;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod!.Name == nameof(ITreatmentPublisher.GetLatestTreatmentTimestampAsync)
+                ? Task.FromResult<DateTime?>(_newest)
+                : targetMethod.Invoke(_store, args);
     }
 
     /// <summary>
@@ -832,6 +859,64 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     /// <summary>
+    /// Write-back sends a meal as one document, whoever wrote its carbs. An edit of it there changes the carbs a person
+    /// added in Nocturne and leaves them theirs, so the app of the bolus cannot take them back with it.
+    /// </summary>
+    [Theory]
+    [InlineData("insulin")]
+    [InlineData("carbs")]
+    public async Task AnUpstreamEditOfAMeal_LeavesTheCarbsAPersonAddedTheirs(string field)
+    {
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var bolus = Meal(legacyId, UniqueSlot());
+        (bolus.EventType, bolus.Carbs) = ("Correction Bolus", null);
+        await CreateAsync(upstream, bolus);
+        Guid carbsId;
+        await using (var scope = OpenTenantScope())
+        {
+            var stored = (await scope.ServiceProvider.GetRequiredService<IBolusRepository>().GetByLegacyIdAsync(legacyId))!;
+            carbsId = (await scope.ServiceProvider.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
+                new CarbIntake { Timestamp = stored.Timestamp, Carbs = 30, CorrelationId = stored.CorrelationId }, WriteOrigin.Live)).Id;
+        }
+
+        Treatment served;
+        await using (var scope = OpenTenantScope())
+            served = (await scope.ServiceProvider.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(legacyId))!;
+        served.Carbs.Should().Be(30);
+        await UpdateAsync(upstream, legacyId, served);
+        var copy = Held(upstream).Should().ContainSingle().Subject;
+        copy[field] = field == "insulin" ? 3.5 : 55;
+        var writes = upstream.Writes.Count;
+
+        await PullAsync(upstream, [copy]);
+
+        var expected = (LegacyId: (string?)null, Carbs: field == "carbs" ? 55.0 : 30.0);
+        (await CarbsAsync()).Should().Be(expected);
+        (await BolusesAsync(legacyId)).Should().ContainSingle().Which.Amount.Should().Be(field == "insulin" ? 3.5 : 2);
+        var again = await PullAsync(upstream, [copy]);
+        again.Created.Concat(again.Updated).Should().BeEmpty();
+        upstream.Writes.Count.Should().Be(writes);
+
+        await using (var scope = OpenTenantScope())
+        {
+            bolus.Id = legacyId;
+            bolus.IsValid = false;
+            await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync([bolus]);
+        }
+
+        (await BolusesAsync(legacyId)).Should().BeEmpty();
+        (await CarbsAsync()).Should().Be(expected);
+
+        async Task<(string? LegacyId, double Carbs)> CarbsAsync()
+        {
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            var row = await db.CarbIntakes.AsNoTracking().SingleAsync(c => c.Id == carbsId);
+            return (row.LegacyId, row.Carbs);
+        }
+    }
+
+    /// <summary>
     /// <c>isValid: false</c> ends as it does on a record write-back never sent: the upload names the
     /// record by its id, so the record is deleted. Write-back sends no delete, and the next pull stores
     /// nothing.
@@ -976,7 +1061,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         var held = Held(upstream).Single();
         ((double)held["insulin"]!).Should().Be(5);
         (await BolusesAsync(legacyId)).Should().ContainSingle()
-            .Which.Should().Be(new StoredRow(5, Uploader, true, FingerprintOf(held)));
+            .Which.Should().Be(new StoredRow(5, Uploader, true, KeptFieldsFingerprint.Without(FingerprintOf(held))));
         var again = await PullAsync(upstream, [held]);
         again.Updated.Should().BeEmpty();
     }
@@ -1225,7 +1310,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         (await StoredCarbsIdsAsync(carbsId)).Should().Equal(before);
 
         upstream.FailsWithBadGateway = null;
-        await SyncAsync(upstream, from: slot.UtcDateTime.AddDays(1));
+        await SyncAsync(upstream, from: slot.UtcDateTime.AddDays(1), scheduled: true);
 
         (await BolusesAsync(mealId)).Should().ContainSingle().Which.Amount.Should().Be(3.5);
         (await StoredCarbsIdsAsync(carbsId)).Should().ContainSingle().And.Equal(before);
@@ -1625,7 +1710,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
                 Regex.Match(query, @"find\[created_at\]\[\$lte\]=([^&]+)") is { Success: true } lte
                 && DateTimeOffset.Parse(lte.Groups[1].Value, CultureInfo.InvariantCulture) < first.AddDays(-1);
         }
-        await SyncAsync(upstream, from: resumeFrom, recentRefused: !lowWaterFails, succeeds: false);
+        await SyncAsync(upstream, from: resumeFrom, recentRefused: !lowWaterFails, succeeds: false, scheduled: lowWaterFails);
 
         (await BolusesAsync(uploads[0])).Should().ContainSingle("the next window does not reach it, so the crawl stores it");
         if (lowWaterFails)
@@ -1638,7 +1723,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
             upstream.FailsWithBadGateway = null;
         if (afterAnOutage)
             _connectorState.Resume["TreatmentsFullReconcile"] = DateTime.UtcNow.AddHours(-2);
-        await SyncAsync(upstream, from: first.UtcDateTime.AddHours(16).AddMinutes(-5), succeeds: !failsEverySync);
+        await SyncAsync(upstream, from: first.UtcDateTime.AddHours(16).AddMinutes(-5), succeeds: !failsEverySync, scheduled: lowWaterFails);
 
         foreach (var (upload, insulin) in uploads.Select((u, i) => (u, i + 1.0)))
             (await BolusesAsync(upload)).Should().ContainSingle().Which.Amount.Should().Be(insulin);
@@ -1820,6 +1905,165 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         var again = await PullAsync(upstream, [copy]);
         again.Created.Should().BeEmpty();
         again.Updated.Should().BeEmpty();
+    }
+
+    /// <summary>A bolus of 2.5 U created through v4, which has no legacy id, as write-back sent it to <paramref name="upstream"/>.</summary>
+    private async Task<Guid> SentUnkeyedBolusAsync(DateTimeOffset slot, HttpMessageHandler upstream)
+    {
+        var created = await AuthenticatedClient.PostAsJsonAsync("/api/v4/insulin/boluses", new { timestamp = slot, insulin = 2.5 });
+        created.IsSuccessStatusCode.Should().BeTrue();
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await using (var scope = OpenTenantScope())
+        {
+            var treatment = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(id.ToString());
+            await WriteBack(upstream, scope.ServiceProvider).OnCreatedAsync([treatment!]);
+        }
+
+        return id;
+    }
+
+    /// <summary>
+    /// A person's edit is saved and written back after a pull planned the copy it read and before it stores it. The edit
+    /// stays, whether the copy was the echo or had been edited upstream, which the edit replaced there.
+    /// </summary>
+    [Theory]
+    [InlineData(2.5)]
+    [InlineData(3.0)]
+    public async Task AnEditWrittenBackBetweenThePlanAndTheWriteOfAPull_Stays(double read)
+    {
+        var slot = UniqueSlot();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var id = await SentUnkeyedBolusAsync(slot, upstream);
+        upstream.Documents.Single().Document["insulin"] = read;
+        var pulled = Pulled([
+            .. Copied(upstream),
+            new JsonObject { ["_id"] = MongoObjectId.NewObjectId(), ["eventType"] = "Correction Bolus", ["insulin"] = 1, ["created_at"] = At(slot.AddMinutes(10)) },
+        ]);
+
+        await using (var scope = OpenTenantScope())
+        {
+            var service = ActivatorUtilities.CreateInstance<TreatmentService>(
+                scope.ServiceProvider, (IDataEventSink<Treatment>)WriteBack(upstream, scope.ServiceProvider));
+            TreatmentRepublish selected;
+            using (NightscoutPull.Begin())
+                selected = await service.SelectForRepublishAsync(DataSources.NightscoutConnector, pulled);
+
+            await UpdateAsync(upstream, MongoObjectId.FromGuid(id), new Treatment
+            {
+                Id = MongoObjectId.FromGuid(id),
+                EventType = "Correction Bolus",
+                Insulin = 4,
+                CreatedAt = At(slot),
+            });
+
+            var publisher = ConnectorStoreFailures<ITreatmentPublisher>.Over(
+                ActivatorUtilities.CreateInstance<TreatmentPublisher>(scope.ServiceProvider, (ITreatmentService)service));
+            (await publisher.PublishTreatmentsAsync(
+                [.. selected.Decompose, .. selected.Echoes], DataSources.NightscoutConnector, WriteOrigin.Live)).Should().BeTrue();
+        }
+
+        var row = await BolusRowAsync(id);
+        row.Amount.Should().Be(4);
+        row.DataSource.Should().NotBe(DataSources.NightscoutConnector);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Boluses.CountAsync(b => b.Timestamp == slot.UtcDateTime)).Should().Be(1);
+    }
+
+    /// <summary>
+    /// v0.2.3 left a copy of a dose under its record's uuid, and the copy write-back keeps current is under that uuid's
+    /// prefix. One pull of both follows the current one, in either order: the old one is no edit made upstream.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACopyUnderAnOlderNameOfTheRecord_IsNoUpstreamEdit(bool oldFirst)
+    {
+        var slot = UniqueSlot();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var id = await SentUnkeyedBolusAsync(slot, upstream);
+
+        var current = Held(upstream).Should().ContainSingle().Subject;
+        var old = (JsonObject)current.DeepClone();
+        old["_id"] = MongoObjectId.NewObjectId();
+        old["identifier"] = id.ToString();
+        old["insulin"] = 2;
+        JsonObject[] both = oldFirst ? [old, current] : [current, old];
+
+        foreach (var insulin in new[] { 2.5, 2.5, 3, 3 })
+        {
+            current["insulin"] = insulin;
+            await PullAsync(upstream, both);
+
+            var row = await BolusRowAsync(id);
+            row.Amount.Should().Be(insulin);
+            row.DataSource.Should().NotBe(DataSources.NightscoutConnector);
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            (await db.Boluses.CountAsync(b => b.Timestamp == slot.UtcDateTime)).Should().Be(1);
+        }
+    }
+
+    /// <summary>
+    /// The pull that reads the older copy of a dose does not read the current one: it is on another page of the crawl. The
+    /// older copy is no edit while Nightscout holds the current one.
+    /// </summary>
+    [Theory]
+    [InlineData(1000, false)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    public async Task AnOlderCopyOnAnotherPageThanTheCurrentOne_IsNoUpstreamEdit(int pageSize, bool oldIsNewer)
+    {
+        var slot = UniqueSlot();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var id = await SentUnkeyedBolusAsync(slot, upstream);
+        var older = slot.AddMinutes(oldIsNewer ? 3 : -3);
+        upstream.Add(MongoObjectId.NewObjectId(), older, document =>
+        {
+            Correction(document, 2);
+            document["identifier"] = id.ToString();
+        });
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await SyncAsync(upstream, pageSize, slot.UtcDateTime.AddMinutes(-10));
+
+            (await BolusRowAsync(id)).Amount.Should().Be(2.5);
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            (await db.Boluses.CountAsync(b => b.Timestamp == older.UtcDateTime)).Should().Be(0);
+        }
+    }
+
+    /// <summary>A dose no later write-back sent again has its only copy under the older name, and an edit of that one is applied.</summary>
+    [Fact]
+    public async Task AnUpstreamEditOfTheOnlyCopy_IsAppliedUnderItsOlderName()
+    {
+        var slot = UniqueSlot();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var id = await SentUnkeyedBolusAsync(slot, upstream);
+        var only = upstream.Documents.Single().Document;
+        only["identifier"] = id.ToString();
+        only["_id"] = MongoObjectId.NewObjectId();
+        only["insulin"] = 3;
+
+        await SyncAsync(upstream, from: slot.UtcDateTime.AddMinutes(-10));
+
+        (await BolusRowAsync(id)).Amount.Should().Be(3);
+    }
+
+    /// <summary>An import has no pull's source to ask, so the dose Nocturne holds stays.</summary>
+    [Fact]
+    public async Task AnOlderCopyWithNoSourceToAsk_LeavesTheDose()
+    {
+        var slot = UniqueSlot();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var id = await SentUnkeyedBolusAsync(slot, upstream);
+        var old = (JsonObject)Held(upstream).Single().DeepClone();
+        old["_id"] = MongoObjectId.NewObjectId();
+        old["identifier"] = id.ToString();
+        old["insulin"] = 2;
+
+        await ImportAsync([old]);
+
+        (await BolusRowAsync(id)).Amount.Should().Be(2.5);
     }
 
     /// <summary>

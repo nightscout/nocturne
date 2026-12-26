@@ -57,6 +57,7 @@ public class AlertRulesControllerChannelDestinationTests
             new SubjectRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new TestNocturneDbContextFactory(ctx)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
+            new DndWindowRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
             SettableTenantAccessor.Resolved(ctx.TenantId),
             Mock.Of<IAlertReferenceService>(),
             deliveryService ?? Mock.Of<IAlertDeliveryService>(),
@@ -354,19 +355,32 @@ public class AlertRulesControllerChannelDestinationTests
     public async Task CreateRule_ignores_a_discord_link_belonging_to_another_subject()
     {
         var (controller, db) = CreateController();
+        var other = Guid.CreateVersion7();
+        db.Subjects.Add(new SubjectEntity { Id = other, Name = "Other member" });
         db.ChatIdentityDirectory.Add(new ChatIdentityDirectoryEntry
         {
             Id = Guid.CreateVersion7(),
             Platform = "discord",
             PlatformUserId = DiscordUserSnowflake,
             TenantId = Tenant,
-            NocturneUserId = Guid.CreateVersion7(),
+            NocturneUserId = other,
         });
         await db.SaveChangesAsync();
 
         var result = await controller.CreateRule(
             RuleWith(ChannelType.DiscordDm, null),
             CancellationToken.None);
+
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+    }
+
+    [Fact]
+    public async Task CreateRule_by_a_caller_with_no_account_asks_for_a_dm_destination()
+    {
+        var (controller, _) = CreateController();
+        controller.HttpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, TenantId = Tenant };
+
+        var result = await controller.CreateRule(RuleWith(ChannelType.DiscordDm, null), CancellationToken.None);
 
         result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }

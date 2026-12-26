@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.Infrastructure.Data;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
@@ -693,7 +694,7 @@ public class EmailRecoveryTests : IDisposable
         var result = await RedeemAsync(await EmailedLinkAsync(), controller);
 
         result.Result.Should().BeOfType<OkObjectResult>();
-        recoveryCodes.Verify(r => r.InvalidateAllAsync(memberId), Times.Once);
+        recoveryCodes.Verify(r => r.InvalidateAllAsync(memberId, It.IsNotNull<DbUnitOfWork>()), Times.Once);
     }
 
     #endregion

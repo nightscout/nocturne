@@ -8,7 +8,7 @@ namespace Nocturne.Core.Contracts.Analytics;
 /// Aggregates device segments, APS snapshots, and temp basals into an overall
 /// <see cref="AidSystemMetrics"/> assessment.
 /// </summary>
-/// <seealso cref="IAidDetectionStrategy"/>
+/// <seealso cref="AidDetection.IAidDetectionStrategy"/>
 /// <seealso cref="AidSystemMetrics"/>
 /// <seealso cref="TempBasal"/>
 /// <seealso cref="ApsLoopCycle"/>

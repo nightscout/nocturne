@@ -130,9 +130,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
     /// <summary>
     ///     Whether the source still holds the document of <paramref name="dose"/>, at whatever time, for a dose
-    ///     <see cref="GoneUpstream.ExistsAsync"/> did not find by <see cref="KeptDose.Id"/>. A 24-hex string <c>_id</c>
-    ///     on 15.0.7 and 15.0.8 is found only by the read around the document's last known time
-    ///     (<see cref="ReadAroundAsync"/>).
+    ///     <see cref="GoneUpstream.ExistsAsync"/> did not find by <see cref="KeptDose.Id"/>.
     /// </summary>
     private async Task<bool> KeptDocumentHeldAsync(GoneUpstream gone, KeptDose dose, CancellationToken cancellationToken)
     {

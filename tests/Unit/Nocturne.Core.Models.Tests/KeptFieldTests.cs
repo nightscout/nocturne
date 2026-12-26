@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Core.Models.Tests;
@@ -207,16 +207,8 @@ public class KeptFieldTests
     [Fact]
     public void LenientString_writes_a_number_with_the_invariant_culture()
     {
-        var current = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
-        try
-        {
-            KeptField.LenientString(2.5).Should().Be("2.5");
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = current;
-        }
+        using var _ = new CultureScope("de-DE");
+        KeptField.LenientString(2.5).Should().Be("2.5");
     }
 
     [Theory]

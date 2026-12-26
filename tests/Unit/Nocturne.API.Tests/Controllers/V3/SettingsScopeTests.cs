@@ -102,8 +102,11 @@ public class SettingsScopeTests
 
     [Theory]
     [MemberData(nameof(Search))]
-    public void History_needs_settings_admin(string credential, bool allowed) =>
+    public void History_needs_settings_admin(string credential, bool allowed)
+    {
         Decide(nameof(SettingsController.GetSettingsHistory), credential).Should().Be(allowed ? 200 : 403);
+        Decide(nameof(SettingsController.GetSettingsHistorySinceHeader), credential).Should().Be(allowed ? 200 : 403);
+    }
 
     [Theory]
     [MemberData(nameof(ReadById))]

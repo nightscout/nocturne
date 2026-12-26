@@ -11,6 +11,7 @@
   import { CompletionReason, TrackerCategory } from "#lib/api/index.js";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
   import { useToastSubmission } from "#lib/forms/index.js";
+  import { completionReasonLabel, completionReasonsFor } from "./completion-reasons.svelte";
 
   interface TrackerCompletionDialogProps {
     open: boolean;
@@ -70,68 +71,8 @@
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
 
-  // Completion reason labels
-  const completionReasonLabels: Record<CompletionReason, string> = {
-    [CompletionReason.Completed]: "Completed",
-    [CompletionReason.Expired]: "Expired",
-    [CompletionReason.Other]: "Other",
-    [CompletionReason.Failed]: "Failed",
-    [CompletionReason.FellOff]: "Fell off",
-    [CompletionReason.ReplacedEarly]: "Replaced early",
-    [CompletionReason.Empty]: "Empty",
-    [CompletionReason.Refilled]: "Refilled",
-    [CompletionReason.Attended]: "Attended",
-    [CompletionReason.Rescheduled]: "Rescheduled",
-    [CompletionReason.Cancelled]: "Canceled",
-    [CompletionReason.Missed]: "Missed",
-  };
-
-  // General reasons available to all categories
-  const generalReasons: CompletionReason[] = [
-    CompletionReason.Completed,
-    CompletionReason.Failed,
-    CompletionReason.Expired,
-    CompletionReason.Other,
-  ];
-
-  // Category-specific reasons
-  const consumableReasons: CompletionReason[] = [
-    CompletionReason.FellOff,
-    CompletionReason.ReplacedEarly,
-  ];
-
-  const reservoirReasons: CompletionReason[] = [CompletionReason.Empty, CompletionReason.Refilled];
-
-  const appointmentReasons: CompletionReason[] = [
-    CompletionReason.Attended,
-    CompletionReason.Rescheduled,
-    CompletionReason.Cancelled,
-    CompletionReason.Missed,
-  ];
-
-  // Get available completion reasons based on tracker category
-  function getReasonsForCategory(cat?: TrackerCategory): CompletionReason[] {
-    switch (cat) {
-      case TrackerCategory.Reservoir:
-        return [...reservoirReasons, ...generalReasons];
-      case TrackerCategory.Appointment:
-        return [...appointmentReasons, ...generalReasons];
-      case TrackerCategory.Sensor:
-      case TrackerCategory.Cannula:
-      case TrackerCategory.Consumable:
-        return [...consumableReasons, ...generalReasons];
-      case TrackerCategory.Pod:
-        return [...consumableReasons, CompletionReason.Empty, ...generalReasons];
-      case TrackerCategory.Reminder:
-      case TrackerCategory.Custom:
-      case TrackerCategory.Battery:
-      default:
-        return generalReasons;
-    }
-  }
-
   // Reactive list of available reasons based on category
-  let availableReasons = $derived(getReasonsForCategory(category));
+  let availableReasons = $derived(completionReasonsFor(category));
 
   // Get default date for completion
   function getDefaultDate(): Date {
@@ -207,11 +148,11 @@
         <Label for="reason">Completion reason</Label>
         <Select.Root type="single" bind:value={completionReason}>
           <Select.Trigger>
-            {completionReasonLabels[completionReason]}
+            {completionReasonLabel(completionReason)}
           </Select.Trigger>
           <Select.Content>
             {#each availableReasons as reason (reason)}
-              <Select.Item value={reason} label={completionReasonLabels[reason]} />
+              <Select.Item value={reason} label={completionReasonLabel(reason)} />
             {/each}
           </Select.Content>
         </Select.Root>

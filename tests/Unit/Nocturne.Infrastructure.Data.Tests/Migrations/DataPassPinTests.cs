@@ -174,6 +174,10 @@ public class DataPassPinTests
         ("20261223031831_DropAppBuildLinks", """
             share policy app_build_links: removed
             """),
+        ("20261224080000_StopMappingDiscrepancyTables", """
+            share policy discrepancy_analyses: removed
+            share policy discrepancy_details: removed
+            """),
     ];
 
     /// <summary>
@@ -182,6 +186,7 @@ public class DataPassPinTests
     /// <see cref="History"/> entry.
     /// </summary>
     private const string SharePoliciesWhenAdded = """
+        aid_configurations: a8bc6fb1702f9920
         alert_condition_not_true: f73f7decb3807323
         alert_condition_timers: 4040f2ce6519620e
         alert_custom_sounds: 302494ed57e38569
@@ -191,6 +196,7 @@ public class DataPassPinTests
         alert_excursion_mutes: e83d6d8979232463
         alert_excursion_receipts: 7629fa8d5dfe72d5
         alert_excursions: 4e4ee1537c6ea2a7
+        alert_hold_backs: 0c853133cc55c05e
         alert_instances: 67f76ba27be99718
         alert_invites: ce7d4453deb519f6
         alert_rule_channels: 08c6f497793c72cf
@@ -213,6 +219,7 @@ public class DataPassPinTests
         compression_low_suggestions: 125fc8da34725ccf
         connector_configurations: 6c72035b79ebfe6b
         connector_food_entries: bd3ae9621307ff72
+        connector_unread_records: 42e24d38ee59621c
         data_source_metadata: c3f0f973ee2f8b22
         dedup_reconcile_state: 612cca15d5bd24a2
         device_clock_observations: 13d67443d11d9486
@@ -225,6 +232,7 @@ public class DataPassPinTests
         exercise_adjustment_settings: 15ccb14a3b8b3d3c
         fluid_intakes: 27c248f1eb883197
         foods: 708577cb71efc241
+        glucose_processing_settings: fe9db2382ec17ac9
         goal_events: 5c409dde2f8f5382
         goals: cb9de038495d2732
         google_health_work: 2ba1ae64a059f32e
@@ -304,7 +312,7 @@ public class DataPassPinTests
             "the work migrate does besides the migrations changed. Add a migration (`dotnet ef migrations add`, "
             + "empty when the model did not change), declare it [NotOverlapSafe(\"…\")], or [OverlapSafe(\"why "
             + "an older version is unaffected\")], and append its id with these lines to History; see "
-            + $"docs/postgres/overlap-safe-migrations.md:\n{string.Join("\n", changed.Concat(removed))}");
+            + $"OverlapSafeAttribute:\n{string.Join("\n", changed.Concat(removed))}");
     }
 
     [Fact]

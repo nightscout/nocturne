@@ -397,47 +397,49 @@
                   {/if}
                 </form>
               {:else}
-                <div class="flex items-center gap-1">
-                  <span class="min-w-0 flex-1 truncate text-sm">{view.name}</span>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Move {view.name} up"
-                    disabled={busy || index === 0}
-                    onclick={() => move(index, -1)}
-                  >
-                    <ArrowUp class="size-4" aria-hidden="true" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Move {view.name} down"
-                    disabled={busy || index === views.length - 1}
-                    onclick={() => move(index, 1)}
-                  >
-                    <ArrowDown class="size-4" aria-hidden="true" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Rename {view.name}"
-                    disabled={busy || renaming !== null}
-                    onclick={() => startRename(view)}
-                  >
-                    <Pencil class="size-4" aria-hidden="true" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Delete {view.name}"
-                    disabled={busy}
-                    onclick={() => {
-                      problem = null;
-                      pendingDelete = view;
-                    }}
-                  >
-                    <Trash2 class="size-4" aria-hidden="true" />
-                  </Button>
+                <div class="flex flex-wrap items-center gap-x-1">
+                  <span class="min-w-0 grow basis-40 truncate text-sm">{view.name}</span>
+                  <div class="ml-auto flex gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Move {view.name} up"
+                      disabled={busy || index === 0}
+                      onclick={() => move(index, -1)}
+                    >
+                      <ArrowUp class="size-4" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Move {view.name} down"
+                      disabled={busy || index === views.length - 1}
+                      onclick={() => move(index, 1)}
+                    >
+                      <ArrowDown class="size-4" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Rename {view.name}"
+                      disabled={busy || renaming !== null}
+                      onclick={() => startRename(view)}
+                    >
+                      <Pencil class="size-4" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Delete {view.name}"
+                      disabled={busy}
+                      onclick={() => {
+                        problem = null;
+                        pendingDelete = view;
+                      }}
+                    >
+                      <Trash2 class="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
                 </div>
               {/if}
             </li>

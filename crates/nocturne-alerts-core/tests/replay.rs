@@ -16,7 +16,7 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use nocturne_alerts_core::context::{PredictedPoint, SensorContext};
+use nocturne_alerts_core::context::{PredictedPoint, SensorContext, StartedSpan};
 use nocturne_alerts_core::engine::{OnUnknown, Rule};
 use nocturne_alerts_core::enums::ForecastCurve;
 use nocturne_alerts_core::eval::DEFAULT_GLUCOSE_FRESHNESS;
@@ -91,7 +91,7 @@ fn sample(minutes: i64, reading_at: i64, mgdl: i64) -> ReplayTick {
 fn with_ticks() -> ReplayOptions {
     ReplayOptions {
         include_ticks: true,
-        until: None,
+        ..ReplayOptions::default()
     }
 }
 
@@ -99,6 +99,7 @@ fn until(minutes: i64) -> ReplayOptions {
     ReplayOptions {
         include_ticks: true,
         until: Some(t(minutes)),
+        ..ReplayOptions::default()
     }
 }
 
@@ -463,6 +464,99 @@ fn a_fire_on_a_suppressed_tick_is_recorded_as_suppressed_and_still_fires_its_chi
     );
 }
 
+fn unless_delivered(rule_id: u128, parent: u128) -> Rule {
+    rule(
+        rule_id,
+        ConditionKind::Composite,
+        json!({ "operator": "and", "conditions": [
+            { "type": "threshold", "threshold": below(70) },
+            { "type": "not", "not": { "child": { "type": "alert_state", "alert_state":
+                { "alert_id": id(parent).to_string(), "state": "delivered" } } } },
+        ] }),
+    )
+}
+
+#[test]
+fn an_alert_that_was_muted_or_reaches_nobody_outside_the_app_does_not_hold_back_a_rule_that_waits_for_its_delivery()
+ {
+    let rules = [
+        rule(1, ConditionKind::Threshold, below(70)),
+        unless_delivered(2, 1),
+    ];
+    let opened = |suppressed: bool, undelivered: bool| {
+        let mut tick = reading(0, 60);
+        if suppressed {
+            tick.suppressed_rule_ids.insert(id(1));
+        }
+        let options = ReplayOptions {
+            undelivered_rule_ids: undelivered.then(|| id(1)).into_iter().collect(),
+            ..ReplayOptions::default()
+        };
+        let out = replay(&rules, [tick], options).unwrap();
+        kinds(&out.events)
+            .into_iter()
+            .filter(|(_, rule_id, _)| *rule_id == id(2))
+            .count()
+    };
+    assert_eq!(opened(false, false), 0);
+    assert_eq!(opened(true, false), 1);
+    assert_eq!(opened(false, true), 1);
+}
+
+#[test]
+fn a_rule_that_waits_for_a_delivery_stays_open_when_its_auto_resolve_reads_the_same_state() {
+    let opened = |state: &str| {
+        let backup = Rule {
+            auto_resolve_enabled: true,
+            auto_resolve_params: Some(json!({
+                "schema_version": 2,
+                "type": "alert_state",
+                "alert_state": { "alert_id": id(1).to_string(), "state": state },
+            })),
+            ..unless_delivered(2, 1)
+        };
+        let rules = [rule(1, ConditionKind::Threshold, below(70)), backup];
+        let ticks = [0, 5, 10].map(|minutes| {
+            let mut tick = reading(minutes, 60);
+            tick.suppressed_rule_ids.insert(id(1));
+            tick
+        });
+        let out = replay(&rules, ticks, ReplayOptions::default()).unwrap();
+        kinds(&out.events)
+            .into_iter()
+            .filter(|(_, rule_id, _)| *rule_id == id(2))
+            .map(|(_, _, kind)| kind)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(opened("delivered"), vec![ReplayEventKind::Fired]);
+    assert_eq!(
+        opened("firing"),
+        vec![ReplayEventKind::Fired, ReplayEventKind::AutoResolved]
+    );
+}
+
+#[test]
+fn an_alert_that_opened_superseded_is_not_delivered() {
+    let superseder = Rule {
+        supersedes: vec![id(1)],
+        ..rule(3, ConditionKind::Threshold, below(65))
+    };
+    let rules = [
+        superseder,
+        rule(1, ConditionKind::Threshold, below(70)),
+        unless_delivered(2, 1),
+    ];
+    let out = replay(&rules, [reading(0, 60)], ReplayOptions::default()).unwrap();
+    assert_eq!(
+        kinds(&out.events),
+        vec![
+            (0, id(3), ReplayEventKind::Fired),
+            (0, id(1), ReplayEventKind::Superseded),
+            (0, id(2), ReplayEventKind::Fired),
+        ]
+    );
+}
+
 #[test]
 fn a_tick_with_no_reading_reads_as_fresh_and_a_gap_after_one_reads_as_stale() {
     let rules = [rule(
@@ -534,4 +628,174 @@ fn the_leaf_log_records_the_first_observation_and_every_flip() {
             ]
         }])
     );
+}
+
+/// Engine-semantics.md §8: a rule's `enabled_at` is the rule's current value,
+/// so a window before it is replayed as if the host had not sent it.
+#[test]
+fn enabled_at_changes_nothing_in_a_replay() {
+    let mut override_since_eleven = reading(0, 100);
+    override_since_eleven.context.active_override = Some(StartedSpan { started_at: t(-60) });
+    let ticks: Vec<ReplayTick> = (0..=8)
+        .map(|i| ReplayTick {
+            at: t(i * 5),
+            ..override_since_eleven.clone()
+        })
+        .collect();
+    let sustained = rule(
+        1,
+        ConditionKind::Sustained,
+        json!({ "minutes": 30, "child": {
+            "type": "override_active", "override_active": { "is_active": true }
+        } }),
+    );
+    let never_read: Vec<ReplayTick> = ticks
+        .iter()
+        .map(|tick| ReplayTick {
+            context: SensorContext::default(),
+            ..tick.clone()
+        })
+        .collect();
+    let signal_loss = rule(
+        2,
+        ConditionKind::SignalLoss,
+        json!({ "timeout_minutes": 30 }),
+    );
+    let enabled = |r: &Rule| Rule {
+        enabled_at: Some(t(-180)),
+        ..r.clone()
+    };
+
+    let out = replay(&[enabled(&sustained)], ticks.clone(), with_ticks()).unwrap();
+    assert_eq!(
+        kinds(&out.events),
+        vec![(30, id(1), ReplayEventKind::Fired)]
+    );
+    assert_eq!(out, replay(&[sustained], ticks, with_ticks()).unwrap());
+
+    let out = replay(&[enabled(&signal_loss)], never_read.clone(), with_ticks()).unwrap();
+    assert_eq!(kinds(&out.events), vec![]);
+    assert_eq!(
+        out,
+        replay(&[signal_loss], never_read, with_ticks()).unwrap()
+    );
+}
+
+/// The replay knows which of its own alerts are open, whatever the host could
+/// read.
+#[test]
+fn a_tick_whose_alerts_were_not_read_still_reads_the_replay_s_own() {
+    let rules = [
+        rule(1, ConditionKind::Threshold, below(70)),
+        rule(
+            2,
+            ConditionKind::Not,
+            json!({ "child": { "type": "alert_state", "alert_state": firing_of(1) } }),
+        ),
+    ];
+    let unread = |minutes, mgdl| {
+        let mut tick = reading(minutes, mgdl);
+        tick.context.active_alerts_unknown = true;
+        tick
+    };
+    let out = replay(&rules, [unread(0, 100), unread(5, 60)], with_ticks()).unwrap();
+    let child: Vec<Truth> = out
+        .ticks
+        .unwrap()
+        .iter()
+        .flat_map(|tick| &tick.rules)
+        .filter(|r| r.rule_id == id(2))
+        .map(|r| r.state.unwrap().met)
+        .collect();
+    assert_eq!(child, vec![Truth::True, Truth::False]);
+}
+
+/// A fact other than glucose moves between readings: the sample opens the rule.
+#[test]
+fn a_sample_evaluates_a_rule_that_reads_glucose_and_another_fact() {
+    let both = json!({ "operator": "and", "conditions": [
+        { "type": "threshold", "threshold": below(70) },
+        { "type": "iob", "iob": { "operator": ">", "value": 2 } },
+    ] });
+    let with_iob = |mut tick: ReplayTick, units: i64| {
+        tick.context.iob_units = Some(Decimal::from(units));
+        tick
+    };
+    let ticks = [with_iob(reading(0, 60), 1), with_iob(sample(3, 0, 60), 3)];
+    let out = replay(
+        &[rule(1, ConditionKind::Composite, both)],
+        ticks,
+        with_ticks(),
+    )
+    .unwrap();
+    assert_eq!(kinds(&out.events), vec![(3, id(1), ReplayEventKind::Fired)]);
+}
+
+/// A parent that auto-resolved is not firing, so a child that waits for it to
+/// fire a while stays quiet.
+#[test]
+fn an_auto_resolved_parent_is_no_longer_firing_for_its_child() {
+    let parent = Rule {
+        auto_resolve_enabled: true,
+        auto_resolve_params: Some(rooted(json!({
+            "type": "threshold", "threshold": { "operator": ">", "value": 60 }
+        }))),
+        ..rule(1, ConditionKind::Threshold, below(70))
+    };
+    let mut fifteen_minutes = firing_of(1);
+    fifteen_minutes["for_minutes"] = json!(15);
+    let child = rule(2, ConditionKind::AlertState, fifteen_minutes);
+    let ticks = [0, 5, 10, 15, 20, 25].map(|m| reading(m, if m == 0 { 55 } else { 65 }));
+    let out = replay(&[parent, child], ticks, with_ticks()).unwrap();
+    assert!(
+        out.events.iter().all(|e| e.rule_id == id(1)),
+        "{:?}",
+        out.events
+    );
+}
+
+/// The outage never ends: the open excursion goes through hysteresis where
+/// the hold reaches its bound, whether or not samples fall in between.
+#[test]
+fn a_hold_closes_its_excursion_at_the_bound_between_ticks() {
+    let day = 24 * 60;
+    let held_from = 5;
+    let without_reading = |minutes| {
+        let mut tick = sample(minutes, 0, 60);
+        tick.context = SensorContext::default();
+        tick.context.last_reading_at = Some(t(0));
+        tick
+    };
+    let sampled: Vec<ReplayTick> = (1..=30)
+        .map(|n| without_reading(held_from + 60 * n))
+        .collect();
+    for samples in [Vec::new(), sampled] {
+        let mut first = without_reading(held_from);
+        first.reading = true;
+        let ticks = [reading(0, 60), first].into_iter().chain(samples);
+        let rules = [rule(1, ConditionKind::Threshold, below(70))];
+        let out = replay(&rules, ticks, until(held_from + 32 * 60)).unwrap();
+        assert_eq!(
+            kinds(&out.events),
+            vec![
+                (0, id(1), ReplayEventKind::Fired),
+                (held_from + day, id(1), ReplayEventKind::HysteresisStarted),
+                (held_from + day, id(1), ReplayEventKind::Closed),
+            ]
+        );
+    }
+}
+
+/// The step limit is one of each stretch between ticks, not of the replay.
+#[test]
+fn a_long_replay_that_steps_between_every_reading_completes() {
+    let stale = |minutes: i64| json!({ "type": "staleness", "staleness": { "operator": ">=", "minutes": minutes } });
+    let body = json!({ "operator": "or", "conditions": [stale(2), stale(4)] });
+    let ticks = (0..12 * 48).map(|n| reading(5 * n, 100));
+    let out = replay(
+        &[rule(1, ConditionKind::Composite, body)],
+        ticks,
+        ReplayOptions::default(),
+    );
+    assert!(out.is_ok(), "{:?}", out.err());
 }

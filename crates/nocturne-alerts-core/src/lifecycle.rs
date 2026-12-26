@@ -1044,4 +1044,34 @@ mod tests {
                 .and_then(|d| d.checked_add(&TREND_SLOT_TOLERANCE))
         );
     }
+
+    /// A field that cannot be read takes its default and is reported; the
+    /// smallest values and an empty list of conditions are read as they are.
+    #[test]
+    fn a_snooze_policy_reads_each_field_from_its_smallest_value() {
+        let read =
+            |snooze: Value| SnoozePolicy::parse(Some(&serde_json::json!({ "snooze": snooze })));
+        let smallest = SnoozePolicy {
+            smart_snooze: true,
+            extend_minutes: 1,
+            max_count: 0,
+            conditions: SnoozeConditions::None,
+            malformed: false,
+        };
+        assert_eq!(
+            read(serde_json::json!({
+                "smartSnooze": true, "smartSnoozeExtendMinutes": 1, "maxCount": 0, "conditions": []
+            })),
+            smallest
+        );
+        assert_eq!(
+            read(serde_json::json!({
+                "smartSnooze": "yes", "smartSnoozeExtendMinutes": 0, "maxCount": -1
+            })),
+            SnoozePolicy {
+                malformed: true,
+                ..SnoozePolicy::default()
+            }
+        );
+    }
 }

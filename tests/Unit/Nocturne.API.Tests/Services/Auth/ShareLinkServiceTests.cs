@@ -26,6 +26,7 @@ using Nocturne.Infrastructure.Data.Security;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -389,6 +390,21 @@ public sealed class ShareLinkServiceTests : IDisposable
         var second = (await _service.RotateAsync(TenantId)).Url;
 
         second.Should().NotBe(first);
+    }
+
+    [Fact]
+    public async Task Every_answer_names_the_link_by_when_it_was_made_and_a_new_link_was_made_later()
+    {
+        var made = (await _service.RotateAsync(TenantId)).LinkCreatedAt;
+
+        made.Should().NotBeNull();
+        (await _service.GetAsync(TenantId)).LinkCreatedAt.Should().Be(made);
+        (await _service.RevealAsync(TenantId)).LinkCreatedAt.Should().Be(made);
+        (await _service.SetFullHistoryAsync(TenantId, fullHistory: true)).LinkCreatedAt.Should().Be(made);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(5));
+        (await _service.RotateAsync(TenantId)).LinkCreatedAt.Should().BeAfter(made!.Value);
+        (await _service.DisableAsync(TenantId)).LinkCreatedAt.Should().BeNull();
     }
 
     [Fact]

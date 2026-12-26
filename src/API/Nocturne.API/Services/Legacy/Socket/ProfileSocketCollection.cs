@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models;
@@ -72,9 +73,10 @@ public sealed class ProfileSocketCollection(
         if (nsClientId is null && string.IsNullOrEmpty(record.StartDate))
             return null;
 
+        var startDate = RecordTime.FitUploaded(record.StartDate, ColumnLengths.TherapySettings.StartDate);
         var stored = await profiles.GetStoredProfilesAsync(AllProfiles, ct: cancellationToken);
         return stored.FirstOrDefault(candidate => nsClientId is null
-            ? candidate.StartDate == record.StartDate
+            ? candidate.StartDate == startDate
             : NsClientIdOf(candidate) == nsClientId)?.Id;
     }
 

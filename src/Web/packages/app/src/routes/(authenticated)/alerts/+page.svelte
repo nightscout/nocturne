@@ -43,6 +43,7 @@
   import MessageCircle from "@lucide/svelte/icons/message-circle";
   import { resolve } from "$app/paths";
 
+  import { conditionIssuesMessage } from "#lib/components/alerts/conditionIssues.svelte.js";
   import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import AlertRuleRow from "#lib/components/alerts/AlertRuleRow.svelte";
   import RelayFallbackCard from "#lib/components/alerts/RelayFallbackCard.svelte";
@@ -94,7 +95,7 @@
     try {
       await setRuleEnabled({ id: ruleId, request: { enabled } });
     } catch (err) {
-      toast.error(mutationError(err));
+      toast.error(conditionIssuesMessage(err) ?? mutationError(err));
     } finally {
       togglingRuleId = null;
     }
@@ -197,7 +198,7 @@
         </p>
       </div>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <Button variant="outline" href={resolve("alerts/sounds")}>
         <Volume2 class="h-4 w-4 mr-2" /> Sounds
       </Button>
@@ -237,7 +238,7 @@
     {@const totalCount = rules.length}
     {@const ruleNamesById = new Map(rules.map((r) => [r.id ?? "", r.name ?? unnamedLabel()]))}
     {@const needsReview = rules.filter(
-      (r) => !!r.reviewReason || (r.conditionIssues?.length ?? 0) > 0
+      (r) => (r.reviewReasons?.length ?? 0) > 0 || (r.conditionIssues?.length ?? 0) > 0
     ).length}
 
     {#if needsReview > 0 && canManageAlerts}

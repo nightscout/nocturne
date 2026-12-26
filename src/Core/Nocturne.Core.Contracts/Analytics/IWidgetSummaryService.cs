@@ -22,6 +22,7 @@ public interface IWidgetSummaryService
     /// <param name="hours">Number of hours of history to include (0 for current reading only)</param>
     /// <param name="includePredictions">Whether to include predicted glucose values</param>
     /// <param name="alarmViewer">Null when the caller may not read alerts: the alarm is then not read, and is served as unknown.</param>
+    /// <param name="cancellationToken">Stops the reads.</param>
     /// <returns>A summary response containing aggregated widget data</returns>
     Task<V4SummaryResponse> GetSummaryAsync(
         int hours = 0,

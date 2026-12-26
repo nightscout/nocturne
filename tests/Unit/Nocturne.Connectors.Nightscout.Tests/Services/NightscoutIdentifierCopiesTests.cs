@@ -78,6 +78,24 @@ public class NightscoutIdentifierCopiesTests
         (await harness.PublishedBySyncAsync(type)).Should().NotBeEmpty().And.OnlyContain(id => id == Moved);
     }
 
+    /// <summary>The copies of one dose share its <c>syncIdentifier</c>, by which its other documents are published again.</summary>
+    [Fact]
+    public async Task An_identifier_copy_that_shares_the_sync_identifier_of_its_id_copy_is_left_out()
+    {
+        const string dose = "{\"syncIdentifier\":\"synthetic-dose-1\",";
+        var harness = new Harness
+        {
+            Documents =
+            [
+                Document(SyncDataType.Boluses, Key, null, Now.AddHours(-3), 2).Replace("{", dose),
+                Document(SyncDataType.Boluses, Moved, Key, Now.AddHours(-3).AddMinutes(-1), 5).Replace("{", dose),
+            ],
+            Resumed = true,
+        };
+
+        (await harness.PublishedBySyncAsync(SyncDataType.Boluses)).Should().NotBeEmpty().And.OnlyContain(id => id == Key);
+    }
+
     /// <summary>Write-back sends a record under its key as both, so that copy names nothing but itself.</summary>
     [Fact]
     public async Task A_copy_whose_identifier_is_its_own_id_is_published()
@@ -103,6 +121,22 @@ public class NightscoutIdentifierCopiesTests
         (await harness.PublishedBySyncAsync(SyncDataType.Boluses)).Should().Equal(UuidKey);
     }
 
+    /// <summary>An activity's <c>_id</c> is read in the case it was sent in.</summary>
+    [Fact]
+    public async Task An_activity_under_an_upper_case_uuid_leaves_out_the_copy_that_names_it_in_lower_case()
+    {
+        var harness = new Harness
+        {
+            Documents =
+            [
+                Document(SyncDataType.Activity, Moved, UuidKey, Now.AddMinutes(-3), 3),
+                Document(SyncDataType.Activity, UuidKey.ToUpperInvariant(), null, Now.AddMinutes(-2), 1),
+            ],
+        };
+
+        (await harness.PublishedBySyncAsync(SyncDataType.Activity)).Should().ContainSingle().Which.Should().BeEquivalentTo(UuidKey);
+    }
+
     /// <summary>
     /// A read of more documents than a page holds, with the pair's copies on two pages of it: the
     /// <c>_id</c> copy is <paramref name="newer"/> or older than the other, with a page of documents between.
@@ -122,13 +156,16 @@ public class NightscoutIdentifierCopiesTests
 
     private const int PageSize = 100;
 
-    public static TheoryData<SyncDataType, bool> SplitPairs()
+    public static TheoryData<SyncDataType, bool, bool> SplitPairs()
     {
-        var data = new TheoryData<SyncDataType, bool>();
+        var data = new TheoryData<SyncDataType, bool, bool>();
         foreach (var type in new[] { SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.Activity })
         {
-            data.Add(type, false);
-            data.Add(type, true);
+            foreach (var fullReconcile in new[] { false, true })
+            {
+                data.Add(type, false, fullReconcile);
+                data.Add(type, true, fullReconcile);
+            }
         }
         return data;
     }
@@ -139,9 +176,16 @@ public class NightscoutIdentifierCopiesTests
     /// </summary>
     [Theory]
     [MemberData(nameof(SplitPairs))]
-    public async Task An_identifier_copy_a_page_apart_from_its_id_copy_above_the_crawls_start_is_left_out(SyncDataType type, bool idCopyNewer)
+    public async Task An_identifier_copy_a_page_apart_from_its_id_copy_above_the_crawls_start_is_left_out(
+        SyncDataType type, bool idCopyNewer, bool fullReconcile)
     {
-        var harness = new Harness { Documents = SplitRead(type, Now.AddMinutes(-1), idCopyNewer), MaxCount = PageSize, Resumed = true };
+        var harness = new Harness
+        {
+            Documents = SplitRead(type, Now.AddMinutes(-1), idCopyNewer),
+            MaxCount = PageSize,
+            Resumed = true,
+            FullFirst = fullReconcile,
+        };
 
         foreach (var _ in Enumerable.Range(0, 2))
             (await harness.PublishedBySyncAsync(type)).Should().Contain(Key).And.NotContain(Moved);
@@ -401,6 +445,7 @@ public class NightscoutIdentifierCopiesTests
         var hours = Enumerable.Range(1, 3).ToList();
         var harness = new Harness
         {
+            Scheduled = true,
             Documents = [.. hours.Select(h => V3(type, h, Now.AddHours(-h)))],
             Resumed = true,
             SyncFrom = Now.AddHours(-4),
@@ -422,11 +467,11 @@ public class NightscoutIdentifierCopiesTests
     {
         var harness = new Harness
         {
+            Scheduled = true,
             Documents = [.. Enumerable.Range(1, 3).Select(m => Document(SyncDataType.DeviceStatus, Upload(m), null, From.AddMinutes(m), 0))],
             SyncFrom = From,
             ReadsFailBelow = Now.AddDays(-29),
         };
-        harness.State.Resume["DeviceStatus.Through"] = From + TimeSpan.FromMinutes(5);
         harness.State.Resume["DeviceStatus"] = Now.AddDays(-30);
 
         (await harness.PublishedBySyncAsync(SyncDataType.DeviceStatus, succeeds: false))
@@ -442,6 +487,7 @@ public class NightscoutIdentifierCopiesTests
     {
         var harness = new Harness
         {
+            Scheduled = true,
             Documents = [V3(SyncDataType.Boluses, 1, Now.AddHours(-1))],
             Resumed = true,
             SyncFrom = Now.AddHours(-4),
@@ -461,6 +507,7 @@ public class NightscoutIdentifierCopiesTests
     {
         var harness = new Harness
         {
+            Scheduled = true,
             Documents = [V3(SyncDataType.Boluses, 1, Now.AddHours(-1))],
             Resumed = true,
             SyncFrom = Now.AddHours(-4),
@@ -474,8 +521,8 @@ public class NightscoutIdentifierCopiesTests
     }
 
     /// <summary>
-    /// A catch-up whose crawl the store refuses still stores what the crawl held back, in the same sync, and counts it
-    /// beside the refused page.
+    /// A catch-up whose crawl the store refuses still stores what the crawl held back, in the same sync, and counts
+    /// that alone.
     /// </summary>
     [Fact]
     public async Task What_a_crawl_the_store_refuses_held_back_is_stored_in_the_same_sync()
@@ -492,7 +539,7 @@ public class NightscoutIdentifierCopiesTests
         };
 
         (await harness.PublishedBySyncAsync(SyncDataType.Boluses, succeeds: false)).Should().BeEquivalentTo([Upload(1), Upload(2)]);
-        harness.Result!.ItemsSynced[SyncDataType.Boluses].Should().Be(3);
+        harness.Result!.ItemsSynced[SyncDataType.Boluses].Should().Be(2);
     }
 
     /// <summary>
@@ -617,6 +664,7 @@ public class NightscoutIdentifierCopiesTests
     {
         var harness = new Harness
         {
+            Scheduled = true,
             Documents = [Document(SyncDataType.Glucose, Key, null, Now.AddMinutes(-2), 120), Document(SyncDataType.Glucose, Moved, null, From.AddHours(-1), 120)],
             Resumed = true,
         };
@@ -818,6 +866,12 @@ public class NightscoutIdentifierCopiesTests
         /// <summary>The start each sync asks for.</summary>
         public DateTime? SyncFrom { get; set; } = From;
 
+        /// <summary>
+        /// Whether each sync is a scheduled one, which alone reads owed history. It resumes from <see cref="SyncFrom"/>,
+        /// where the crawls are said to have reached.
+        /// </summary>
+        public bool Scheduled { get; init; }
+
         /// <summary>The newest treatment and activity this connector stored, which their resume points read.</summary>
         public DateTime? StoredLatest { get; init; }
 
@@ -915,8 +969,11 @@ public class NightscoutIdentifierCopiesTests
             LowestRead = null;
             RangeReads.Clear();
             StoredReadFrom = null;
+            if (Scheduled)
+                foreach (var family in new[] { "Glucose", "Treatments", "Activity", "DeviceStatus" })
+                    _state.Resume[$"{family}.Through"] = SyncFrom!.Value.AddMinutes(5);
             Result = await NewService().SyncDataAsync(
-                new SyncRequest { From = SyncFrom, DataTypes = [type] },
+                new SyncRequest { From = Scheduled ? null : SyncFrom, DataTypes = [type] },
                 new NightscoutConnectorConfiguration { Url = _url, ApiSecret = "secret", MaxCount = MaxCount, HistoryDays = HistoryDays },
                 _cancellation.Token);
             Result.Success.Should().Be(succeeds);
@@ -1058,6 +1115,9 @@ public class NightscoutIdentifierCopiesTests
             treatments
                 .Setup(p => p.GetOpenSpanTreatmentsAsync(It.IsAny<string>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([]);
+            treatments
+                .Setup(p => p.GetClosedSpanTreatmentsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
 
             var metadata = new Mock<IMetadataPublisher>();
             metadata
@@ -1080,6 +1140,9 @@ public class NightscoutIdentifierCopiesTests
             publisher.Setup(p => p.Treatments).Returns(treatments.Object);
             var device = new Mock<IDevicePublisher>();
             device
+                .Setup(p => p.GetStoredDeviceStatusIdsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, DateTime>());
+            device
                 .Setup(p => p.PublishDeviceStatusAsync(It.IsAny<IEnumerable<DeviceStatus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IEnumerable<DeviceStatus> batch, string _, WriteOrigin _, CancellationToken _) => Record(batch));
             device
@@ -1098,7 +1161,7 @@ public class NightscoutIdentifierCopiesTests
                 NullLogger<NightscoutConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 registration.Object,
-                new NightscoutLookups(),
+                new RecordLookups(),
                 SettableTenantAccessor.Resolved(),
                 new FakeTimeProvider(Clock),
                 publisher.Object);

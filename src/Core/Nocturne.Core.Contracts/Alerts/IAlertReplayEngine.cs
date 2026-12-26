@@ -23,11 +23,16 @@ public interface IAlertReplayEngine
 /// <param name="Until">
 /// The end of the window: the rules are stepped on past the last tick up to, not including, it.
 /// </param>
+/// <param name="UndeliveredRuleIds">
+/// The rules whose alerts reach nobody outside the app, so are never <c>delivered</c> to an
+/// <c>alert_state</c> condition; null for none.
+/// </param>
 public sealed record AlertReplayInput(
     IReadOnlyList<AlertRuleSnapshot> Rules,
     IReadOnlyList<AlertReplayTick> Ticks,
     bool IncludeTicks = false,
-    DateTime? Until = null);
+    DateTime? Until = null,
+    IReadOnlySet<Guid>? UndeliveredRuleIds = null);
 
 /// <param name="At">The tick instant, UTC.</param>
 /// <param name="Context">
@@ -61,16 +66,21 @@ public enum AlertReplayTransition
     AutoResolved,
 }
 
-/// <param name="MetBy">On an opening, what the rule's conditions met; empty on every other transition.</param>
+/// <summary>
+/// One transition of a replayed rule. <paramref name="MetBy"/> is, on an opening, what the rule's conditions met; empty on
+/// every other transition.
+/// </summary>
 public sealed record AlertReplayRunEvent(
     DateTime At, Guid RuleId, AlertReplayTransition Kind, IReadOnlyList<AlertMetPoint> MetBy);
 
-/// <summary>A rule's state after one evaluation.</summary>
-/// <param name="Skipped">The body cannot be evaluated; <see cref="Met"/> and <see cref="Firing"/> are false.</param>
-/// <param name="Unknown">The root was unknown; <see cref="Met"/> is then false.</param>
+/// <summary>
+/// A rule's state after one evaluation. <paramref name="Skipped"/> when the body cannot be evaluated:
+/// <paramref name="Met"/> and <paramref name="Firing"/> are then false. <paramref name="Unknown"/> when
+/// the root was unknown: <paramref name="Met"/> is then false.
+/// </summary>
 public sealed record AlertReplayRuleTick(Guid RuleId, bool Skipped, bool Met, bool Firing, bool Unknown = false);
 
-/// <param name="Rules">In evaluation order.</param>
+/// <summary>One tick of a replay, with <paramref name="Rules"/> in evaluation order.</summary>
 public sealed record AlertReplayTickOutcome(DateTime At, IReadOnlyList<AlertReplayRuleTick> Rules);
 
 /// <param name="Order">Rule ids in evaluation order.</param>

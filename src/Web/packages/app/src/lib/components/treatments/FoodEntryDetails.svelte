@@ -18,15 +18,16 @@
     }
 
     // Always show carbs
-    parts.push(`${food.carbs}g carbs`);
+    parts.push(food.carbsUnknown ? "Carbs unknown" : `${food.carbs}g carbs`);
 
     // Show time offset if present
     if (food.timeOffsetMinutes) {
-      parts.push(`+${food.timeOffsetMinutes} min`);
+      const sign = food.timeOffsetMinutes > 0 ? "+" : "";
+      parts.push(`${sign}${food.timeOffsetMinutes} min`);
     }
 
-    // Show note if present
-    if (food.note) {
+    // Without a food name the note is the title
+    if (food.note && food.foodName) {
       parts.push(food.note);
     }
 

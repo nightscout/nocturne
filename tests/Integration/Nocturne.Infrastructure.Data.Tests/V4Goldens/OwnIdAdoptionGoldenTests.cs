@@ -354,9 +354,8 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
 
     /// <summary>
     /// Treatment write-back sends a legacy id that is neither an ObjectId nor a uuid as the hash
-    /// <see cref="MongoObjectId.Coerce"/> gives it. The legacy ids timed within the window resolve by
-    /// it, live rows and deleted alike, tenant-scoped; a uuid or an ObjectId never answers for one,
-    /// nor does a record outside the window.
+    /// <see cref="MongoObjectId.Coerce"/> gives it. The legacy ids resolve by it, live rows and
+    /// deleted alike and whatever their time, tenant-scoped; a uuid or an ObjectId never answers for one.
     /// </summary>
     [Fact]
     public async Task HashedLegacyIds_ResolveToTheLegacyIdTheirHashNames()
@@ -389,6 +388,7 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
             new WireLegacyId(MongoObjectId.Coerce("5F1A2B3C4D5E6F7A8B9C0D1E")!, "5F1A2B3C4D5E6F7A8B9C0D1E"),
             new WireLegacyId(MongoObjectId.Coerce("café-ü-1")!, "café-ü-1"),
             new WireLegacyId(MongoObjectId.Coerce("deleted-bolus")!, "deleted-bolus"),
+            new WireLegacyId(MongoObjectId.Coerce("outside-the-window")!, "outside-the-window"),
         });
     }
 
@@ -408,7 +408,31 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
         var resolved = await repo.ResolveKeyedOwnIdsAsync(
             [MongoObjectId.FromGuid(keyed.Id), MongoObjectId.FromGuid(unkeyed.Id), keyed.Id.ToString()], CancellationToken.None);
 
-        resolved.Should().Equal(new WireLegacyId(MongoObjectId.FromGuid(keyed.Id), "65a1b2c3d4e5f60718293a4b"));
+        resolved.Should().BeEquivalentTo(new[]
+        {
+            new WireLegacyId(MongoObjectId.FromGuid(keyed.Id), "65a1b2c3d4e5f60718293a4b"),
+            new WireLegacyId(keyed.Id.ToString(), "65a1b2c3d4e5f60718293a4b"),
+        });
+    }
+
+    /// <summary>A record is found under each of its names, whichever comes first, and takes one of them.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnkeyedOwnIds_AreFoundUnderTheUuidAndUnderItsPrefix(bool uuidFirst)
+    {
+        var tenant = Guid.NewGuid();
+        using var scope = await fx.BeginTenantScopeAsync(tenant);
+        var repo = scope.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>();
+        var reading = await repo.CreateAsync(Reading(null), WriteOrigin.Live, CancellationToken.None);
+        string[] names = [reading.Id.ToString(), MongoObjectId.FromGuid(reading.Id)];
+        if (!uuidFirst)
+            Array.Reverse(names);
+
+        var found = await repo.FindUnkeyedOwnIdsAsync(names, "nightscout-connector", CancellationToken.None);
+
+        found.Select(f => f.WireId).Should().BeEquivalentTo(names);
+        (await repo.AdoptOwnIdsAsync(names, CancellationToken.None)).Should().ContainSingle().Which.LegacyId.Should().BeOneOf(names);
     }
 
     /// <summary>

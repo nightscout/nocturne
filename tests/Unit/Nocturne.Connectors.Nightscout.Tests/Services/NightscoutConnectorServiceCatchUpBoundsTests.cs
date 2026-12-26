@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.V4;
@@ -266,6 +267,22 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
         handler.CrawlOf("devicestatus").Should().Contain(LowerBound(watermark - CatchUpOverlap));
     }
 
+    /// <summary>The store's estimate for treatments a person moved is not the source's time; the crawls' reach is.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenAPersonMovedEveryTreatment_ResumesFromWhereTheCrawlsReached()
+    {
+        var reached = new DateTime(2026, 1, 3, 12, 0, 0, DateTimeKind.Utc);
+        var handler = new CollectingHandler();
+        var service = NewService(handler, watermarks: null, movedTreatment: reached.AddHours(3), treatmentsReached: reached);
+
+        await service.SyncDataAsync(
+            new SyncRequest { From = null, To = null, DataTypes = [SyncDataType.Boluses] },
+            NewConfig(),
+            CancellationToken.None);
+
+        handler.CrawlOf("treatments").Should().Contain(LowerBound(reached - CatchUpOverlap));
+    }
+
     /// <summary>A saved value outside the choices offered is no limit, not a date the calendar cannot hold.</summary>
     [Fact]
     public async Task SyncDataAsync_WithAHistoryLimitNoChoiceOffers_ReadsTheWholeHistory()
@@ -362,7 +379,9 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
     private static NightscoutConnectorService NewService(
         CollectingHandler handler,
         DateTime? watermarks,
-        DateTime? latestGlucose = null)
+        DateTime? latestGlucose = null,
+        DateTime? movedTreatment = null,
+        DateTime? treatmentsReached = null)
     {
         var glucose = new Mock<IGlucosePublisher>();
         glucose
@@ -374,6 +393,9 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
             .Setup(p => p.GetLatestTreatmentTimestampAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(watermarks);
+        treatments
+            .Setup(p => p.GetMovedTreatmentPointAsync(null, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(movedTreatment);
 
         var device = new Mock<IDevicePublisher>();
         device
@@ -406,7 +428,10 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
         publisher.Setup(p => p.Treatments).Returns(treatments.Object);
         publisher.Setup(p => p.Device).Returns(device.Object);
         publisher.Setup(p => p.Metadata).Returns(metadata.Object);
-        publisher.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
+        var state = new InMemoryConnectorStateStore();
+        if (treatmentsReached is { } reached)
+            state.Resume["Treatments.Through"] = reached;
+        publisher.Setup(p => p.State).Returns(state);
 
         var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
         registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());
@@ -417,7 +442,7 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
             NullLogger<NightscoutConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             registration.Object,
-            new NightscoutLookups(),
+            new RecordLookups(),
             SettableTenantAccessor.Resolved(),
             TimeProvider.System,
             publisher.Object);

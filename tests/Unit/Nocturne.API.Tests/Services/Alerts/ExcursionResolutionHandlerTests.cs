@@ -97,13 +97,15 @@ public class ExcursionResolutionHandlerTests
         });
     }
 
-    [Fact]
-    public async Task HandleClosed_NoticeThatARuleCannotBeEvaluated_IsResolvedOnlyToTheHomeAssistantInstancesItReached()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task HandleClosed_ANoticeAboutARule_IsResolvedOnlyToTheHomeAssistantInstancesItReached(bool unevaluable, bool held)
     {
         _repository.Setup(r => r.GetInstancesForExcursionAsync(_excursionId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<AlertInstanceSnapshot>());
         _repository.Setup(r => r.GetExcursionRuleAsync(_excursionId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ExcursionRuleSnapshot(_ruleId, "Urgent Low", IsUnevaluableNotice: true));
+            .ReturnsAsync(new ExcursionRuleSnapshot(_ruleId, "Urgent Low", IsUnevaluableNotice: unevaluable, IsHeldNotice: held));
         _repository.Setup(r => r.GetHomeAssistantInstancesSentExcursionAsync(_excursionId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(["kitchen-ha"]);
 

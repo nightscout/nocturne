@@ -131,14 +131,22 @@ public class TempBasalRateReresolverTests
         _tempBasals
             .Setup(r => r.SetScheduleDerivedRateAsync(It.IsAny<Guid>(), -50, It.IsAny<double?>(), 0.5, 1.0, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
+        var writtenBeforeClear = new List<int>();
+        _cache
+            .Setup(c => c.RemoveFamilyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => writtenBeforeClear.Add(_tempBasals.Invocations.Count(
+                i => i.Method.Name == nameof(ITempBasalRepository.SetScheduleDerivedRateAsync))))
+            .Returns(Task.CompletedTask);
 
         await Reresolver().AfterSchedulesWrittenAsync([("Day", VersionStart)], CancellationToken.None);
 
+        writtenBeforeClear.Should().NotBeEmpty().And.OnlyContain(written => written == 2);
         _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(stale.Id, -50, 0.4, 0.5, 1.0, It.IsAny<CancellationToken>()), Times.Once);
         _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(unknown.Id, -50, null, 0.5, 1.0, It.IsAny<CancellationToken>()), Times.Once);
         _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(current.Id, It.IsAny<double>(), It.IsAny<double?>(),
             It.IsAny<double?>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()), Times.Never);
         _cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Once);
+        _cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Wrapped, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -148,6 +156,45 @@ public class TempBasalRateReresolverTests
 
         _tempBasals.Verify(r => r.GetScheduleDerivedAsync(null, VersionStart, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
         _tempBasals.Verify(r => r.GetScheduleDerivedAsync(NextVersionStart, null, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AVersionMovedToAnotherTime_ReresolvesTheTempsOfBothTimes()
+    {
+        var (first, movedTo, second, movedFrom, third) = (
+            VersionStart, VersionStart.AddDays(4), VersionStart.AddDays(9), VersionStart.AddDays(19), VersionStart.AddDays(29));
+        _basalSchedules
+            .Setup(r => r.GetByProfileNameAsync("Day", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. new[] { first, movedTo, second, third }.Select(at => new BasalSchedule { Timestamp = at })]);
+
+        await Reresolver().AfterSchedulesWrittenAsync([("Day", movedFrom), ("Day", movedTo)], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(movedTo, second, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(movedFrom, third, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task TheFirstVersionOfAProfile_CoversEveryTime()
+    {
+        _basalSchedules
+            .Setup(r => r.GetByProfileNameAsync("New", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BasalSchedule { Timestamp = VersionStart }]);
+
+        await Reresolver().AfterSchedulesWrittenAsync([("New", VersionStart)], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(null, null, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ASwitchInsideAnother_LeavesTheTimeAfterItCovered()
+    {
+        var start = VersionStart.AddDays(1);
+
+        await Reresolver().AfterActivationsChangedAsync(
+            [(start, start.AddHours(12)), (start.AddHours(1), start.AddHours(2))], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(
+            start, start.AddHours(12), null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

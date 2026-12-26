@@ -732,8 +732,10 @@ internal sealed class SampleDataSeeder
         }
         foreach (var referencedId in referencedRuleIds)
             await _alertRules.SetManagedFieldsAsync(referencedId, new AlertRuleManagedFields(IsEnabled: false), ct);
-        if (seeded.StrandedRuleIds.Count > 0)
-            await _alertRetirement.CloseAsync(seeded.StrandedRuleIds, tenantId, ct);
+        if (referencedRuleIds.Count > 0)
+            await _alertRetirement.CloseDisabledAsync(referencedRuleIds, tenantId, ct);
+        if (strandedRuleIds.Count > 0)
+            await _alertRetirement.CloseAsync(strandedRuleIds, tenantId, ct);
         await db.AlertInstances.PurgeAsync(
             i => i.AlertExcursion != null && strandedRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
         await db.AlertExcursions.PurgeAsync(e => strandedRuleIds.Contains(e.AlertRuleId), ct);
@@ -804,7 +806,11 @@ internal sealed class SampleDataSeeder
                 Icon = "bell",
                 Source = SeededNotificationSource,
                 Title = StarterAlertRules.Of(episode.Kind).Name,
-                Subtitle = $"Resolved after {(episode.EndUtc - episode.StartUtc).TotalMinutes:0} minutes",
+                Subtitle = NotificationLabel.AlertResolvedAfterSubtitle.ToWireString(),
+                Metadata = new Dictionary<string, object>
+                {
+                    [NotificationParameters.ResolvedAfterMinutes] = (int)Math.Round((episode.EndUtc - episode.StartUtc).TotalMinutes),
+                },
                 CreatedAt = episode.NotifiedAtUtc!.Value,
                 ReadAt = episode.AcknowledgedAtUtc,
             })

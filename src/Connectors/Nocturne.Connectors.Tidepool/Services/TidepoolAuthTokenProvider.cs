@@ -120,7 +120,7 @@ public class TidepoolAuthTokenProvider(
             var reason = ReadJsonString(await response.Content.ReadAsStringAsync(cancellationToken), "reason");
             if (response.StatusCode == HttpStatusCode.Forbidden && reason == NotVerified)
                 RecordLoginAnswer(ConnectorSyncReason.SignInAccountActionRequired);
-            else if (response.StatusCode == HttpStatusCode.Forbidden || reason == ErrorFindingUser)
+            else if (reason == ErrorFindingUser)
                 RecordLoginAnswer(credentialsRefused: false);
             return (null, null, shouldRetry);
         }

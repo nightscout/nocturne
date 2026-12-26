@@ -8,9 +8,12 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Uploads;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Contracts.Repositories;
 
 namespace Nocturne.API.Controllers.V3;
@@ -60,7 +63,6 @@ public class SettingsController : BaseV3Controller<Settings>
     [ProducesResponseType(typeof(V3CollectionResponse<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 403)]
-    [ProducesResponseType(304)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.SettingsAdmin)]
     [ErrorEnvelope]
@@ -68,26 +70,13 @@ public class SettingsController : BaseV3Controller<Settings>
     {
         var parameters = ParseV3QueryParameters();
 
-        // Convert V3 parameters to backend query for compatibility
-        var findQuery = ConvertV3FilterToV1Find(parameters.Filter);
-
-        // Get settings using existing backend with V3 parameters
-        var settings = await _settings.GetSettingsWithAdvancedFilterAsync(
-            count: parameters.Limit,
-            skip: parameters.Offset,
-            findQuery: findQuery,
-            reverseResults: parameters.Sort.Descending,
-            cancellationToken: cancellationToken
-        );
-
-        var settingsList = settings.ToList();
-
-        var lastModified = GetLastModified(settingsList.Cast<object>());
-
-        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
-        {
-            return this.NotModified();
-        }
+        var find = FindQuery.Parse(FindOf(parameters));
+        var matching = (await _settings.GetSettingsAsync(cancellationToken))
+            .Where(document => find.Matches(JsonSerializer.SerializeToElement(ToServedDocument(document))));
+        var settingsList = (parameters.Sort.Descending ? matching.Reverse() : matching)
+            .Skip(parameters.Offset)
+            .Take(parameters.Limit)
+            .ToList();
 
         _logger.LogDebug(
             "Successfully returned {Count} settings with V3 format",
@@ -96,7 +85,7 @@ public class SettingsController : BaseV3Controller<Settings>
 
         // CreateV3CollectionResponse returns the {status, result} envelope IActionResult;
         // wrapping it in Ok(...) again would serialize the ActionResult object itself.
-        return (ActionResult)CreateV3CollectionResponse(settingsList, parameters, lastModified);
+        return (ActionResult)CreateV3CollectionResponse(settingsList, parameters);
     }
 
     /// <summary>
@@ -122,9 +111,33 @@ public class SettingsController : BaseV3Controller<Settings>
     [ErrorEnvelope]
     public Task<ActionResult> GetSettingsHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    ) =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get settings written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of settings to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    /// <response code="403">The caller lacks settings admin.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/settings/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 403)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.SettingsAdmin)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetSettingsHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3HistoryResponseAsync(
             "settings",
             lastModified,
@@ -182,18 +195,21 @@ public class SettingsController : BaseV3Controller<Settings>
     }
 
     /// <summary>
-    /// Create new settings records with V3 format and deduplication support. Upstream's v3 CREATE
+    /// Create a settings document via V3 API, or replace the one stored under its identifier. Upstream's v3 CREATE
     /// needs only <c>api:settings:create</c>.
     /// </summary>
-    /// <param name="settingsData">Settings data to create (single object or array)</param>
+    /// <param name="settingsData">The settings document, or an array of them</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Created settings records</returns>
+    /// <returns>The <see cref="V3CreateResponse"/> of one document, or the stored documents of an array</returns>
+    /// <response code="201">Document created, or the documents of an array stored.</response>
+    /// <response code="200">Document replaced the one stored under its identifier.</response>
     [HttpPost]
     [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/settings")]
-    [ProducesResponseType(typeof(Settings[]), 201)]
+    [ProducesResponseType(typeof(V3CreateResponse), 201)]
+    [ProducesResponseType(typeof(V3CreateResponse), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 403)]
     [ProducesResponseType(500)]
@@ -203,6 +219,9 @@ public class SettingsController : BaseV3Controller<Settings>
         CancellationToken cancellationToken = default
     )
     {
+        if (settingsData.ValueKind == JsonValueKind.Object)
+            return await CreateDocumentAsync(settingsData, cancellationToken);
+
         var settingsRecords = ParseCreateRequestFromJsonElement(settingsData);
 
         if (!settingsRecords.Any())
@@ -241,6 +260,72 @@ public class SettingsController : BaseV3Controller<Settings>
 
         return StatusCode(201, createdRecords.ToArray());
     }
+
+    /// <summary>
+    /// The create of one document, as Nightscout 15.0.9 makes it: under its <c>identifier</c>, and in place of the
+    /// document stored there, live or deleted. A document sent with a string <c>key</c> alone is named by that.
+    /// </summary>
+    private async Task<ActionResult> CreateDocumentAsync(JsonElement document, CancellationToken cancellationToken)
+    {
+        if (!document.EnumerateObject().Any())
+            return CreateV3ErrorResponse(400, "Bad or missing request body");
+
+        if (ValidateV3CommonFields(document) is { } invalid)
+            return invalid;
+
+        if (TextOf(document, "app") is null)
+            return CreateV3ErrorResponse(400, "Bad or missing app field");
+
+        var identifier = (TextOf(document, "identifier") ?? TextOf(document, "key"))?.Trim()
+            ?? MongoObjectId.Derive($"v3/settings\0{TextOf(document, "device")}\0{document.GetProperty("date").GetInt64()}");
+
+        Settings settings;
+        try
+        {
+            settings = NightscoutJsonBody.ReadObject<Settings>(WithoutServerFields(document))!;
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "Invalid JSON in V3 settings create request");
+            return CreateV3ErrorResponse(400, "Invalid request data");
+        }
+
+        if (settings.IsValid == false)
+            return ImmutableFieldRefusal("isValid");
+
+        var stored = await _settings.GetSettingsByIdAsync(identifier, cancellationToken);
+        if (stored is not null
+            && UnwrittenUpdateAnswer(
+                V3Collection.Settings, document, ToServedDocument(stored), identifier, replace: true, deduplication: true) is { } refused)
+            return refused;
+
+        var replaces = stored is not null
+            || (await _settings.GetSettingsTombstonesAsync(identifier, cancellationToken)).Count > 0;
+        settings.Key = stored?.Key ?? identifier;
+        if (UnstorableRefusal(settings) is { } unstorable)
+            return unstorable;
+
+        settings.SrvCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        settings.CreatedAt = CreatedAtOf(document);
+        var written = (await _settings.CreateSettingsAsync([settings], cancellationToken)).Single();
+
+        return replaces
+            ? V3DeduplicatedAs(written.Key, written.SrvModified)
+            : V3Inserted(nameof(GetSettingsById), written.Key);
+    }
+
+    /// <summary>The <c>created_at</c> Nightscout gives a v3 upload: its <c>date</c> as text, or null when no text can hold it.</summary>
+    private static string? CreatedAtOf(JsonElement document) =>
+        document.GetProperty("date").GetInt64() is var mills && mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+            ? IsoTimestamp.FromUnixMilliseconds(mills)
+            : null;
+
+    private static string? TextOf(JsonElement document, string field) =>
+        document.TryGetProperty(field, out var value)
+        && value.ValueKind == JsonValueKind.String
+        && !string.IsNullOrWhiteSpace(value.GetString())
+            ? value.GetString()
+            : null;
 
     /// <summary>
     /// Replace the settings document with this identifier, or insert it when none is stored:
@@ -315,7 +400,12 @@ public class SettingsController : BaseV3Controller<Settings>
             return refused;
         }
 
+        settings.Key = id;
+        if (UnstorableRefusal(settings) is { } unstorable)
+            return unstorable;
+
         settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        settings.CreatedAt = CreatedAtOf(settingsData);
         var outcome = await _settings.PutSettingsAsync(id, settings, cancellationToken);
         _logger.LogDebug("PUT of settings with ID {Id}: {Outcome}", id, outcome);
 
@@ -379,6 +469,9 @@ public class SettingsController : BaseV3Controller<Settings>
         }
 
         JsonMergePatch.ApplyClientPatch(settings, WithoutServerFields(patchData));
+
+        if (UnstorableRefusal(settings) is { } unstorable)
+            return unstorable;
 
         settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         settings.IsValid = null;
@@ -511,7 +604,14 @@ public class SettingsController : BaseV3Controller<Settings>
 
         // Ensure key is unique-friendly (no spaces, special chars)
         settings.Key = settings.Key.Trim();
-        return null;
+        return UnstorableRefusal(settings);
+    }
+
+    /// <summary>The refusal of a document that holds a text <see cref="UnstorableText"/> names, or null.</summary>
+    private ActionResult? UnstorableRefusal(Settings settings)
+    {
+        settings.CreatedAt = RecordTime.FitUploaded(settings.CreatedAt, ColumnLengths.Settings.CreatedAt);
+        return UnstorableText.ReasonFor(settings) is { } reason ? CreateV3ErrorResponse(400, reason) : null;
     }
 
     /// <summary>

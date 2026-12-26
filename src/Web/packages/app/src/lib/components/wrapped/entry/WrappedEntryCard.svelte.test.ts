@@ -48,7 +48,6 @@ const card = () => page.getByTestId("wrapped-entry");
 const open = (year = 2026) => ({
   available: true,
   year,
-  final: false,
   opensOn: `${year}-12-01`,
   closesOn: `${year + 1}-01-31`,
 });
@@ -112,41 +111,18 @@ describe("WrappedEntryCard", () => {
   });
 
   it("stays away once dismissed for that year", async () => {
-    remote.marks = [{ id: "m1", markKey: "wrapped.entry.2026", status: "dismissed" }];
-    await render(WrappedEntryCard);
-
-    await expect.poll(() => remote.asked).toBe(1);
-    await expect.element(card()).not.toBeInTheDocument();
-  });
-
-  it("comes back for a new year after the last one was dismissed", async () => {
-    remote.marks = [{ id: "m1", markKey: "wrapped.entry.2025", status: "dismissed" }];
-    await render(WrappedEntryCard);
-
-    await expect.element(card()).toMatchTextContent(/Your 2026 in review is ready/);
-  });
-
-  it("announces the final story after the year to date was dismissed", async () => {
-    remote.availability = { ...open(), final: true };
-    remote.marks = [{ id: "m1", markKey: "wrapped.entry.2026", status: "dismissed" }];
-    await render(WrappedEntryCard);
-
-    await card().getByRole("button", { name: "Dismiss year in review" }).click();
-
-    await expect.element(card()).not.toBeInTheDocument();
-    expect(remote.updateStatus).toHaveBeenCalledWith({
-      key: "wrapped.entry.2026.final",
-      request: { status: "dismissed" },
-    });
-  });
-
-  it("stays away once the final story was dismissed", async () => {
-    remote.availability = { ...open(), final: true };
     remote.marks = [{ id: "m1", markKey: "wrapped.entry.2026.final", status: "dismissed" }];
     await render(WrappedEntryCard);
 
     await expect.poll(() => remote.marksAsked).toBe(1);
     await expect.element(card()).not.toBeInTheDocument();
+  });
+
+  it("comes back for a new year after the last one was dismissed", async () => {
+    remote.marks = [{ id: "m1", markKey: "wrapped.entry.2025.final", status: "dismissed" }];
+    await render(WrappedEntryCard);
+
+    await expect.element(card()).toMatchTextContent(/Your 2026 in review is ready/);
   });
 
   it("hides at once on dismissal and keeps the dismissal for that year", async () => {
@@ -156,7 +132,7 @@ describe("WrappedEntryCard", () => {
 
     await expect.element(card()).not.toBeInTheDocument();
     expect(remote.updateStatus).toHaveBeenCalledWith({
-      key: "wrapped.entry.2026",
+      key: "wrapped.entry.2026.final",
       request: { status: "dismissed" },
     });
   });

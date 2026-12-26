@@ -1,3 +1,4 @@
+using Npgsql;
 using Xunit;
 
 namespace Nocturne.Tests.Shared.Infrastructure;
@@ -22,5 +23,17 @@ public class MigratedDatabase(string prefix) : IAsyncLifetime
 
     public virtual async Task InitializeAsync() => _created = await SharedPostgres.CreateMigratedDatabaseAsync(prefix);
 
-    public virtual Task DisposeAsync() => Task.CompletedTask;
+    /// <remarks>
+    /// The databases of a run share one data directory in memory, and those of all its classes together do not fit.
+    /// </remarks>
+    public virtual async Task DisposeAsync()
+    {
+        if (_created is null)
+            return;
+
+        var maintenance = new NpgsqlConnectionStringBuilder(SuperuserConnectionString) { Database = "postgres", Pooling = false };
+        await using var conn = new NpgsqlConnection(maintenance.ConnectionString);
+        await conn.OpenAsync();
+        await conn.ExecuteAsync($"""DROP DATABASE IF EXISTS "{Name}" WITH (FORCE)""");
+    }
 }

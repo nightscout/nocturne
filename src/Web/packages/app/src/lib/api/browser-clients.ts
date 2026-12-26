@@ -76,7 +76,16 @@ export const bolusClient = () => new BolusClient("", browserHttp());
 export const carbIntakeClient = () => new CarbIntakeClient("", browserHttp());
 export const clockFaceAlertsClient = () => new ClockFaceAlertsClient("", browserHttp());
 export const clockFaceDataClient = () => new ClockFaceDataClient("", browserHttp());
-export const clockFacesClient = () => new ClockFacesClient("", browserHttp());
+
+/** The clock's client for one screen; `ClockFacesController.ScreenHeader` says why it is a header. */
+export const clockFacesClient = (screen: string) => {
+  const { fetch } = browserHttp();
+  return new ClockFacesClient("", {
+    fetch: (url, init) =>
+      fetch(url, { ...init, headers: { ...init?.headers, "X-Clock-Screen": screen } }),
+  });
+};
+
 export const currentTherapyStateClient = () => new CurrentTherapyStateClient("", browserHttp());
 export const deviceEventClient = () => new DeviceEventClient("", browserHttp());
 export const noteClient = () => new NoteClient("", browserHttp());

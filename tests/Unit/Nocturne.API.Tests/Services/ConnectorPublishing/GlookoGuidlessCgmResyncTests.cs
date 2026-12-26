@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
@@ -12,6 +13,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
@@ -41,7 +43,7 @@ public sealed class GlookoGuidlessCgmResyncTests : IDisposable
 
     public GlookoGuidlessCgmResyncTests()
     {
-        var audit = new SystemAuditContext();
+        var audit = new AuditContext { IsSystem = true };
         _publisher = new GlucosePublisher(
             Mock.Of<IEntryService>(),
             Mock.Of<IDecomposedEntryKeys>(),
@@ -55,7 +57,7 @@ public sealed class GlookoGuidlessCgmResyncTests : IDisposable
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
-            TimeProvider.System, NullLogger<GlucosePublisher>.Instance);
+            TimeProvider.System, Mock.Of<IRejectedUploadRecorder>(), NullLogger<GlucosePublisher>.Instance);
     }
 
     public void Dispose() => _store.Dispose();

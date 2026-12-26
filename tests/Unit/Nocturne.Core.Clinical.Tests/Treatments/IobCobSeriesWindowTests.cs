@@ -14,12 +14,16 @@ public class IobCobSeriesWindowTests
     private static readonly IobCobSeriesWindow Window = new(FirstTick, LastTick, 5 * Minute);
 
     [Fact]
-    public void BolusesAndCarbs_AreReadFromEightHoursBeforeTheFirstTick() =>
-        Window.InsulinReadStart.Should().Be(FirstTick - 8 * Hour);
+    public void Boluses_AreReadFromADayBeforeTheFirstTick() =>
+        Window.InsulinReadStart.Should().Be(FirstTick - 24 * Hour);
+
+    [Fact]
+    public void Carbs_AreReadFromADayBeforeTheFirstTick() =>
+        Window.CarbReadStart.Should().Be(FirstTick - 24 * Hour);
 
     [Fact]
     public void TempBasals_AreReadFromADayBeforeTheInsulinLookBack() =>
-        Window.TempBasalReadStart.Should().Be(FirstTick - 32 * Hour);
+        Window.TempBasalReadStart.Should().Be(FirstTick - 48 * Hour);
 
     [Fact]
     public void Treatments_AreReadToTheLastTick() =>
@@ -37,6 +41,14 @@ public class IobCobSeriesWindowTests
     public void AWindowMovedLater_ReadsTreatmentsToItsNewLastTick() =>
         (Window with { LastTick = LastTick + Hour }).ReadEnd.Should().Be(LastTick + Hour);
 
+    /// <summary>A chart of 90 days reads 91 days of insulin.</summary>
+    [Theory]
+    [InlineData(1, 12_000)]
+    [InlineData(7, 2 * 8 * 1440)]
+    [InlineData(90, 2 * 91 * 1440)]
+    public void TheTreatmentLimit_HoldsTwoEachMinuteOfTheWindowAndItsLookBack(int days, int limit) =>
+        new IobCobSeriesWindow(FirstTick, FirstTick + days * 24 * Hour, 5 * Minute).TreatmentLimit.Should().Be(limit);
+
     [Fact]
     public void DeviceSnapshots_AreReadFromHalfAnHourBeforeTheFirstTick() =>
         Window.DeviceReadStart.Should().Be(FirstTick - 30 * Minute);
@@ -47,11 +59,14 @@ public class IobCobSeriesWindowTests
 
     [Fact]
     public void TheTherapyTimelineAndOverrides_StartAtTheInsulinLookBack() =>
-        Window.TherapyStart.Should().Be(FirstTick - 8 * Hour);
+        Window.TherapyStart.Should().Be(FirstTick - 24 * Hour);
 
     [Fact]
-    public void TheTherapyTimeline_EndsJustPastTheLastTick() =>
-        Window.TimelineEnd.Should().Be(LastTick + 1);
+    public void TheTherapyTimeline_EndsEightHoursPastTheLastTick_AndTheScheduledBasalJustPastIt()
+    {
+        Window.TimelineEnd.Should().Be(LastTick + 1 + 8 * Hour);
+        Window.ScheduleEnd.Should().Be(LastTick + 1);
+    }
 
     [Fact]
     public void Overrides_AreReadToTheLastTick() =>

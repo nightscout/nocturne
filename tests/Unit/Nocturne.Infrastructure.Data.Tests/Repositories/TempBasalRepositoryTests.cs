@@ -85,6 +85,32 @@ public class TempBasalRepositoryTests : IDisposable
         (await _repository.GetScheduleDerivedAsync(null, null, null, 10)).Should().HaveCount(derived ? 1 : 0);
     }
 
+    /// <summary>
+    /// Four percent temps, three of them at one instant and so on two pages, and a fifth at the start of the next schedule,
+    /// read two at a time.
+    /// </summary>
+    [Fact]
+    public async Task ScheduleDerived_HoldsEachTempFromTheScheduleStartUpToTheNext_Once()
+    {
+        var from = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var to = from.AddHours(6);
+        var ids = await SeedAsync(
+            TenantA, (from, null, 0.5), (from.AddHours(1), null, 0.5), (from.AddHours(1), null, 0.5), (from.AddHours(1), null, 0.5), (to, null, 0.5));
+        await _context.TempBasals.ExecuteUpdateAsync(s => s.SetProperty(t => t.Percent, -50).SetProperty(t => t.RateFromSchedule, true));
+
+        var read = new List<TempBasal>();
+        IReadOnlyList<TempBasal> page;
+        do
+        {
+            page = await _repository.GetScheduleDerivedAsync(
+                from, to, read.Count == 0 ? null : (read[^1].StartTimestamp, read[^1].Id), 2);
+            read.AddRange(page);
+        }
+        while (page.Count == 2);
+
+        read.Select(t => t.Id).Should().BeEquivalentTo(ids.Take(4));
+    }
+
     [Fact]
     public async Task CreateAsync_ResendOnTheSameSyncKey_KeepsTheAutomaticStamp()
     {
@@ -203,6 +229,7 @@ public class TempBasalRepositoryTests : IDisposable
         var temp = some.Should().ContainSingle().Subject;
         (temp.Id, temp.StartTimestamp, temp.EndTimestamp).Should().Be((ids[1], from.AddHours(1), (DateTime?)from.AddHours(2)));
         (temp.Origin, temp.ScheduledRate, temp.Device).Should().Be((TempBasalOrigin.Manual, (double?)0.8, (string?)"pump"));
+        temp.DataSource.Should().Be("a");
         temp.DeviceId.Should().Be(device.Id);
         temp.App.Should().Be("uploader");
         temp.LegacyId.Should().Be("legacy-1");

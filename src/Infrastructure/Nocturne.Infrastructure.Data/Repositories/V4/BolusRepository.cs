@@ -49,6 +49,58 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     /// <inheritdoc />
     protected override void ApplyUpdate(BolusEntity target, Bolus source) => BolusMapper.UpdateEntity(target, source);
 
+    /// <inheritdoc />
+    protected override bool HoldsAmount(BolusEntity row, double amount) => row.Insulin == amount;
+
+    /// <inheritdoc />
+    protected override async Task<int> SaveWriteAsync(
+        NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct)
+    {
+        await JoinCalculationsAsync(ctx, [written], ct);
+        return await base.SaveWriteAsync(ctx, written, vacatedAt, flips, ct);
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnBulkSavedAsync(
+        NocturneDbContext ctx, IReadOnlyList<BolusEntity> written, IReadOnlyList<DateTime> vacatedAt,
+        StreamFlips flips, CancellationToken ct)
+    {
+        if (await JoinCalculationsAsync(ctx, written, ct))
+            await ctx.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Puts each calculation that one of <paramref name="written"/> names, and that is in no group, in the group of that
+    /// bolus. v1 and v3 serve a calculation with the dose of its group, and a client that stores one through V4 names no
+    /// group for it: served apart, its carbs would count again beside those of the meal.
+    /// </summary>
+    /// <returns>Whether any was, for the caller to save.</returns>
+    private static async Task<bool> JoinCalculationsAsync(
+        NocturneDbContext ctx, IReadOnlyList<BolusEntity> written, CancellationToken ct)
+    {
+        var groups = written.Where(b => b is { BolusCalculationId: not null, CorrelationId: not null })
+            .DistinctBy(b => b.BolusCalculationId)
+            .ToDictionary(b => b.BolusCalculationId!.Value, b => b.CorrelationId);
+        if (groups.Count == 0)
+            return false;
+
+        Guid[] ids = [.. groups.Keys];
+        await ctx.BolusCalculations.Where(c => ids.Contains(c.Id) && c.CorrelationId == null)
+            .ForEachAsync(c => c.CorrelationId = groups[c.Id], ct);
+        return ctx.ChangeTracker.Entries<BolusCalculationEntity>().Any(e => e.State == EntityState.Modified);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> DeleteUnchangedAsync(
+        string dataSource, Bolus row, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var (id, insulin, wasEdited) = (row.Id, row.Insulin, row.EditedFields is { Length: > 0 });
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx, ctx.Boluses.Where(e => e.Id == id && e.DataSource == dataSource && e.Insulin == insulin && (wasEdited || e.EditedFields == null)),
+            $"data_source={dataSource};id={id}", DuplicateDelete.PromoteSurvivor, origin, ct) > 0;
+    }
+
     /// <summary>
     /// Gets bolus records based on filter criteria.
     /// Hides the non-primary copies of duplicate groups.
@@ -79,18 +131,34 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
         CancellationToken ct = default
     )
     {
+        if (afterTimestamp is null || afterId is null)
+        {
+            var page = await PageAsync(
+                kind is null ? "all" : $"kind {kind}", from, to, device, source, limit, offset, descending, ct, OfKind);
+            return page.Select(BolusMapper.ToDomainModel);
+        }
+
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await PagedRead(
             ctx.Boluses.AsNoTracking(), from, to, device, source, limit, offset, descending,
-            query => kind.HasValue ? query.Where(e => e.BolusKind == kind.Value.ToString()) : query,
-            afterTimestamp, afterId).ToListAsync(ct);
+            OfKind, afterTimestamp, afterId).ToListAsync(ct);
         return entities.Select(BolusMapper.ToDomainModel);
+
+        IQueryable<BolusEntity> OfKind(IQueryable<BolusEntity> query) =>
+            kind.HasValue ? query.Where(e => e.BolusKind == kind.Value.ToString()) : query;
     }
 
     /// <inheritdoc />
     public async Task<IEnumerable<DateTime>> GetAlgorithmTimesAsync(
         DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default)
     {
+        if (dataSources is null && HistoryReadWindow.Current is not null)
+        {
+            return (await GetAsync(
+                from, to, device: null, source: null, int.MaxValue, offset: 0, descending: false, BolusKind.Algorithm, ct: ct))
+                .Select(b => b.Timestamp);
+        }
+
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var algorithm = BolusKind.Algorithm.ToString();
         return await PagedRead(
@@ -101,17 +169,18 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     }
 
     /// <inheritdoc />
-    public async Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default)
+    public async Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default) =>
+        (await GetExtendedStartedWithinAsync(at - Bolus.MaxExtendedDuration, at, ct))
+        .Where(b => b.Timestamp < at && (at - b.Timestamp).TotalMinutes < b.Duration);
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<Bolus>> GetExtendedStartedWithinAsync(DateTime from, DateTime to, CancellationToken ct = default)
     {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
         string?[] extended = [nameof(Core.Models.V4.BolusType.Square), nameof(Core.Models.V4.BolusType.Dual)];
-        var entities = await PagedRead(
-            ctx.Boluses.AsNoTracking(), at - Bolus.MaxExtendedDuration, at, device: null, source: null,
-            int.MaxValue, offset: 0, descending: false,
-            query => query.Where(e => e.Duration > 0 && extended.Contains(e.BolusType))).ToListAsync(ct);
-        return entities
-            .Where(e => e.Timestamp < at && (at - e.Timestamp).TotalMinutes < e.Duration)
-            .Select(BolusMapper.ToDomainModel);
+        var entities = await PageAsync(
+            "extended", from, to, device: null, source: null, int.MaxValue, offset: 0, descending: false, ct,
+            query => query.Where(e => extended.Contains(e.BolusType)));
+        return entities.Select(BolusMapper.ToDomainModel);
     }
 
     /// <inheritdoc />

@@ -57,9 +57,11 @@ internal static class WebhookTestHarness
             resolver);
     }
 
-    internal sealed class CapturingWebhookHandler : HttpMessageHandler
+    internal sealed class CapturingWebhookHandler(HttpStatusCode answer = HttpStatusCode.OK) : HttpMessageHandler
     {
         public string? CapturedBody { get; private set; }
+
+        public int Requests { get; private set; }
 
         public Dictionary<string, string> CapturedHeaders { get; } = [];
 
@@ -71,6 +73,7 @@ internal static class WebhookTestHarness
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Requests++;
             // Read inside the handler: the sender disposes its StringContent once the send returns.
             CapturedBody = await request.Content!.ReadAsStringAsync(cancellationToken);
             foreach (var (name, values) in request.Content.Headers)
@@ -78,7 +81,7 @@ internal static class WebhookTestHarness
                 CapturedHeaders[name] = string.Join(',', values);
             }
 
-            return new HttpResponseMessage(HttpStatusCode.OK);
+            return new HttpResponseMessage(answer);
         }
     }
 }

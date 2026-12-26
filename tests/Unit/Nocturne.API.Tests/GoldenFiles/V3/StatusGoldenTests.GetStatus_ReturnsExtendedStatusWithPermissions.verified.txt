@@ -196,13 +196,12 @@
         },
         uptimeMs: {Scrubbed},
         collections: [
-          entries,
-          treatments,
-          profile,
           devicestatus,
+          entries,
           food,
+          profile,
           settings,
-          activity
+          treatments
         ],
         apiVersions: {
           v1: true,

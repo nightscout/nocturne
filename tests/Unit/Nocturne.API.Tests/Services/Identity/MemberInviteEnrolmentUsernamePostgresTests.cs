@@ -85,7 +85,6 @@ public class MemberInviteEnrolmentUsernamePostgresTests(MemberInviteEnrolmentUse
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
         new FakeTimeProvider(Now),
-        NullLogger<MemberInviteService>.Instance,
         TestDirectMembership.Build(contexts, new FakeTimeProvider(Now)));
 
     private MemberInviteService Service(Seeded s) =>

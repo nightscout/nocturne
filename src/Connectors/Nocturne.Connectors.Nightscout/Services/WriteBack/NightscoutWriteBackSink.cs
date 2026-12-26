@@ -233,6 +233,97 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             config, HttpMethod.Delete,
             copy.IsStringId ? $"{Endpoint}/?{In("_id", [copy.Id]).TrimEnd('&')}" : $"{Endpoint}/{copy.Id}", ct) is not null;
 
+    /// <summary>
+    /// Every copy upstream holds of the record <paramref name="id"/> names (<see cref="FindHeldAsync"/>), or null when it
+    /// could not say.
+    /// </summary>
+    protected virtual Task<IReadOnlyList<UpstreamCopy>?> FindEveryCopyAsync(
+        NightscoutConnectorConfiguration config, string id, CancellationToken ct) => FindHeldAsync(config, id, _ => false, ct);
+
+    /// <summary>Whether a delete the collection offers reaches <paramref name="copy"/>.</summary>
+    protected virtual bool CanRemove(UpstreamCopy copy) => true;
+
+    /// <summary>
+    /// Removes <paramref name="document"/>: the copies that hold its id as their <c>identifier</c>, or every copy of the
+    /// record when an edit wrote onto the original upstream held (<see cref="SentDocument.IsNocturnes"/> is false). A food
+    /// or a profile is deleted by its <c>_id</c> instead. For a record an app uploaded, a copy held by its <c>_id</c> alone
+    /// is that app's own.
+    /// </summary>
+    /// <returns>Whether upstream holds none of them now, as far as it answered.</returns>
+    protected virtual async Task<bool> RemoveSentAsync(NightscoutConnectorConfiguration config, SentDocument document, CancellationToken ct)
+    {
+        if (await FindEveryCopyAsync(config, document.Id, ct) is not { } held)
+            return false;
+
+        var removed = true;
+        foreach (var copy in held.Where(copy => !document.IsNocturnes || LegacyIdCase.NamesUpstream(copy.Identifier, document.Id)))
+        {
+            if (CanRemove(copy))
+            {
+                removed &= await RemoveAsync(config, copy, ct);
+                continue;
+            }
+
+            removed = false;
+            _logger.LogWarning(
+                    "Nightscout holds {CopyId} under an id its {Endpoint} delete cannot reach, so it stays there", copy.Id, Endpoint);
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// <see cref="IUpstreamDeletion{T}.DeletingAsync{TResult}"/>, with <paramref name="readSent"/> giving the documents the
+    /// records were sent as.
+    /// </summary>
+    protected async Task<TResult> DeletingAsync<TResult>(
+        Func<Task<IEnumerable<SentDocument>>> readSent, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct)
+    {
+        IReadOnlyCollection<SentDocument> sent = [];
+        await LoggingUnsentDeleteAsync(async () =>
+        {
+            if (!NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is not null)
+                sent = [.. await readSent()];
+        }, ct);
+
+        var result = await delete();
+        if (sent.Count > 0 && deleted(result))
+            // The delete stands by now, so its caller giving up must not keep it from being answered and announced.
+            await RemoveAsync(sent, CancellationToken.None);
+        return result;
+    }
+
+    /// <inheritdoc cref="IUpstreamDeletion{T}.RemoveAsync"/>
+    public Task RemoveAsync(IReadOnlyCollection<string> sentIds, CancellationToken ct = default) =>
+        RemoveAsync(OwnDocuments(sentIds), ct);
+
+    /// <summary>The documents under <paramref name="sentIds"/>, each proven to be one write-back stored.</summary>
+    protected static IReadOnlyCollection<SentDocument> OwnDocuments(IEnumerable<string> sentIds) =>
+        [.. sentIds.Select(id => new SentDocument(id, IsNocturnes: true))];
+
+    private Task RemoveAsync(IReadOnlyCollection<SentDocument> documents, CancellationToken ct) =>
+        LoggingUnsentDeleteAsync(async () =>
+        {
+            foreach (var document in documents)
+            {
+                if (await ResolveIfReadyAsync(ct) is not { } config)
+                    return;
+                await RemoveSentAsync(config, document, ct);
+            }
+        }, ct);
+
+    private async Task LoggingUnsentDeleteAsync(Func<Task> act, CancellationToken ct)
+    {
+        try
+        {
+            await act();
+        }
+        catch (Exception ex) when (ex is UnusableConnectorAddressException || ConnectorFaults.IsStoreFailure(ex, ct))
+        {
+            LogNotSent(ex, HttpMethod.Delete);
+        }
+    }
+
     /// <returns>The response body, or null when the request failed (counted against the breaker) or write-back is paused.</returns>
     protected async Task<string?> ExchangeAsync(
         NightscoutConnectorConfiguration config, HttpMethod method, string pathAndQuery, CancellationToken ct)
@@ -251,7 +342,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
 
             // A read answered says nothing of whether writes land, so only a write resets the breaker.
             if (method != HttpMethod.Get)
-                _circuitBreaker.RecordSuccess(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
+                _circuitBreaker.RecordSuccess(_tenant.TenantId);
             return body;
         }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized && !ConnectorFaults.IsFinalRefusal(ex))
@@ -261,6 +352,10 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         catch (Exception ex) when (IsFailedSend(ex, ct))
         {
             RecordFailure(ex, method);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest && !ConnectorFaults.IsFinalRefusal(ex))
+        {
+            LogRefusedDocument(method);
         }
         catch (HttpRequestException ex) when (ConnectorFaults.IsFinalRefusal(ex))
         {
@@ -295,7 +390,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     /// <summary>Counts a failed exchange with the upstream against the circuit breaker, and logs it.</summary>
     protected void RecordFailure(Exception? ex, HttpMethod method)
     {
-        _circuitBreaker.RecordFailure(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
+        _circuitBreaker.RecordFailure(_tenant.TenantId);
         _logger.LogWarning(ex, "Nightscout write-back failed for {Method} {Endpoint}", method, Endpoint);
     }
 
@@ -311,12 +406,19 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     /// </summary>
     public Task OnDeletedAsync(T? item, CancellationToken ct = default) => Task.CompletedTask;
 
-    /// <returns>The tenant's configuration, or null when write-back is off, paused or its circuit breaker is open.</returns>
+    /// <summary>
+    /// The one gate of every request write-back makes upstream. A connector that does not sync
+    /// (<see cref="IConnectorConfigurationLoader{TConfig}"/> loads it with <c>Enabled</c> false) sends nothing
+    /// either: the rest of its configuration may then be the instance's, which leads to a Nightscout that is not
+    /// the tenant's. Nothing that happens meanwhile is queued: a change goes upstream when its record is next edited,
+    /// and a delete never does.
+    /// </summary>
+    /// <returns>The tenant's configuration, or null when the connector or write-back is off, write-back is paused or its circuit breaker is open.</returns>
     protected async Task<NightscoutConnectorConfiguration?> ResolveIfReadyAsync(CancellationToken ct)
     {
         var config = _cachedConfig ??= await _configLoader.LoadForTenantAsync(ct);
 
-        if (!config.WriteBackEnabled)
+        if (!config.Enabled || !config.WriteBackEnabled)
             return null;
 
         if (IsPausedFor(config))
@@ -325,7 +427,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             return null;
         }
 
-        if (_circuitBreaker.IsOpen(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack))
+        if (_circuitBreaker.IsWriteBackOpen(_tenant.TenantId))
         {
             _logger.LogDebug(
                 "Nightscout write-back circuit breaker is open, skipping {Endpoint}",
@@ -356,11 +458,11 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
 
         if (!IsAlreadyStored(refusal))
             return await ClearAndResendAsync<IReadOnlyList<T>>(
-                config, batch, refusal, cleared, () => SendCreatedAsync(config, batch, ct, cleared: true), [], ct);
+                config, batch, outcome, cleared, () => SendCreatedAsync(config, batch, ct, cleared: true), [], ct);
 
         if (batch.Count == 1)
         {
-            _circuitBreaker.RecordSuccess(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
+            _circuitBreaker.RecordSuccess(_tenant.TenantId);
             return batch;
         }
 
@@ -384,27 +486,27 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     {
         if (await TrySendAsync(config, HttpMethod.Post, payload, options, ct) is not { } outcome)
             return false;
-        if (outcome.Refusal is not { } refusal)
+        if (outcome.Refusal is null)
             return true;
 
         return await ClearAndResendAsync(
-            config, batch, refusal, cleared: false, () => SendAsync(config, HttpMethod.Post, payload, options, ct), false, ct);
+            config, batch, outcome, cleared: false, () => SendAsync(config, HttpMethod.Post, payload, options, ct), false, ct);
     }
 
     /// <returns>What <paramref name="resend"/> came to, or <paramref name="refused"/> when nothing was cleared.</returns>
     private async Task<TResult> ClearAndResendAsync<TResult>(
         NightscoutConnectorConfiguration config,
         IReadOnlyList<T> batch,
-        string refusal,
+        SendOutcome outcome,
         bool cleared,
         Func<Task<TResult>> resend,
         TResult refused,
         CancellationToken ct)
     {
-        if (!cleared && await ClearRefusalAsync(config, batch, refusal, ct))
+        if (!cleared && await ClearRefusalAsync(config, batch, outcome.Refusal!, ct))
             return await resend();
 
-        RecordFailure(null, HttpMethod.Post);
+        RecordRefusal(outcome, HttpMethod.Post);
         return refused;
     }
 
@@ -422,20 +524,36 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         if (outcome.Refusal is null)
             return true;
 
-        RecordFailure(null, method);
+        RecordRefusal(outcome, method);
         return false;
     }
 
     /// <summary>What an upstream write came to; a transport failure is recorded where it happens.</summary>
     /// <param name="Refusal">The body a non-success response carried, or null when it was accepted.</param>
-    private readonly record struct SendOutcome(string? Refusal);
+    /// <param name="Status">What the write was answered with.</param>
+    private readonly record struct SendOutcome(string? Refusal, HttpStatusCode Status);
+
+    /// <summary>
+    /// Logs a write upstream refused, and counts it against the circuit breaker unless it is a 400: that is an
+    /// answer about the document sent, which would be the same for it on any day and says nothing of the next one.
+    /// </summary>
+    private void RecordRefusal(SendOutcome outcome, HttpMethod method)
+    {
+        if (outcome.Status == HttpStatusCode.BadRequest)
+            LogRefusedDocument(method);
+        else
+            RecordFailure(null, method);
+    }
+
+    private void LogRefusedDocument(HttpMethod method) =>
+        _logger.LogWarning("Nightscout refused the document of {Method} {Endpoint} with 400", method, Endpoint);
 
     /// <summary>
     /// A send the upstream did not answer. An unusable configured address is a fault of the
     /// configuration, not of the upstream, so it does not count against the circuit breaker.
     /// </summary>
     private static bool IsFailedSend(Exception ex, CancellationToken ct) =>
-        (ex is HttpRequestException or IOException && !ConnectorFaults.IsFinalRefusal(ex))
+        (ex is HttpRequestException { StatusCode: not HttpStatusCode.BadRequest } or IOException && !ConnectorFaults.IsFinalRefusal(ex))
         || CallerCancellation.IsTimeout(ex, ct);
 
     /// <returns>The outcome of a write the upstream answered, or null when the request failed.</returns>
@@ -462,11 +580,11 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             }
 
             if (!response.IsSuccessStatusCode)
-                return new SendOutcome(await response.Content.ReadAsStringAsync(ct));
+                return new SendOutcome(await response.Content.ReadAsStringAsync(ct), response.StatusCode);
 
             ResumeIfSecretChanged(config);
-            _circuitBreaker.RecordSuccess(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
-            return new SendOutcome(null);
+            _circuitBreaker.RecordSuccess(_tenant.TenantId);
+            return new SendOutcome(null, response.StatusCode);
         }
         catch (Exception ex) when (IsFailedSend(ex, ct))
         {

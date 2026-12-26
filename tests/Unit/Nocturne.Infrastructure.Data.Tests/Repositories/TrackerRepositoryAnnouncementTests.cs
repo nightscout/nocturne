@@ -51,7 +51,7 @@ public class TrackerRepositoryAnnouncementTests : IDisposable
     }
 
     public static TheoryData<string> Writes =>
-        ["create definition", "update definition", "delete definition", "reopen run", "delete run", "purge runs"];
+        ["create definition", "update definition", "delete definition", "reopen run", "correct run", "delete run", "purge runs"];
 
     [Theory]
     [MemberData(nameof(Writes))]
@@ -67,6 +67,8 @@ public class TrackerRepositoryAnnouncementTests : IDisposable
                 r => Deleted(r.DeleteDefinitionAsync(_emptyDefinition)), 0),
             "reopen run" => (typeof(TrackerInstance), Count(db => db.TrackerInstances.Where(i => i.CompletedAt == null)),
                 r => r.ReopenCompletedByAsync(_definition, [CompletedBy]), 1),
+            "correct run" => (typeof(TrackerInstance), Count(db => db.TrackerInstances.Where(i => i.DefinitionId == _emptyDefinition)),
+                r => r.CorrectInstanceAsync(_run, _definition, Started.AddDays(3), _emptyDefinition, null, null), 1),
             "delete run" => (typeof(TrackerInstance), Count(db => db.TrackerInstances),
                 r => Deleted(r.DeleteInstanceAsync(_run)), 0),
             "purge runs" => (typeof(TrackerInstance), Count(db => db.TrackerInstances),
@@ -87,6 +89,9 @@ public class TrackerRepositoryAnnouncementTests : IDisposable
         "delete a definition the save leaves",
         "reopen with no ids",
         "reopen with ids no run ended with",
+        "correct an unknown run",
+        "correct a run completed since it was read",
+        "correct a run to what it is",
         "delete an unknown run",
         "delete a run the save leaves",
         "purge a definition with no runs",
@@ -103,6 +108,9 @@ public class TrackerRepositoryAnnouncementTests : IDisposable
             "delete a definition the save leaves" => r => Suppressed(() => r.DeleteDefinitionAsync(_emptyDefinition)),
             "reopen with no ids" => r => r.ReopenCompletedByAsync(_definition, []),
             "reopen with ids no run ended with" => r => r.ReopenCompletedByAsync(_definition, ["treatment-2"]),
+            "correct an unknown run" => r => r.CorrectInstanceAsync(Guid.CreateVersion7(), _definition, null, _emptyDefinition, "a", null),
+            "correct a run completed since it was read" => r => r.CorrectInstanceAsync(_run, _definition, null, _emptyDefinition, "a", null),
+            "correct a run to what it is" => r => r.CorrectInstanceAsync(_run, _definition, Started.AddDays(3), _definition, null, null),
             "delete an unknown run" => r => r.DeleteInstanceAsync(Guid.CreateVersion7()),
             "delete a run the save leaves" => r => Suppressed(() => r.DeleteInstanceAsync(_run)),
             "purge a definition with no runs" => r => r.PurgeInstancesAsync(_emptyDefinition),

@@ -3,7 +3,8 @@ namespace Nocturne.Infrastructure.Data;
 /// <summary>What a database step does to the rows write-back may already have sent to an upstream.</summary>
 /// <remarks>
 /// A step that is not a person's write emits no write-back event, so the upstream keeps the copy it was
-/// sent (<c>docs/postgres/write-back-effect.md</c>).
+/// sent until someone edits the record. That is deliberate: a pass that rewrites or removes rows is no person's
+/// decision about the upstream record.
 /// </remarks>
 public enum WriteBackEffect
 {
@@ -11,6 +12,12 @@ public enum WriteBackEffect
     /// No row write-back sent is written. The reason says why: only rows of sources that are never sent, only rows
     /// the step creates, or only rows removed that upstream never held.
     /// </summary>
+    /// <remarks>
+    /// A row that is not <c>written_live</c> and has no fingerprint was never sent. The food, profile and device status
+    /// extras tables keep neither, but the id upstream accepted a document of Nocturne's under
+    /// (<see cref="Entities.IWriteBackSentId"/>). A row without one may have been sent all the same, before the column
+    /// was there or onto a document of another writer, unless the reason says why not.
+    /// </remarks>
     TouchesNoSentRow,
 
     /// <summary>
@@ -26,8 +33,8 @@ public enum WriteBackEffect
     ChangesSentDoseOrTimeLocally,
 
     /// <summary>
-    /// The identity of rows write-back sent changes (<c>legacy_id</c>, <c>original_id</c> or a fingerprint), and
-    /// write-back still finds the upstream copy by the old identity.
+    /// The identity of rows write-back sent changes (<c>legacy_id</c>, <c>original_id</c>, a fingerprint or
+    /// <c>write_back_sent_id</c>), and write-back still finds the upstream copy by the old identity.
     /// </summary>
     ChangesIdentityKeepingUpstreamResolvable,
 
@@ -45,7 +52,8 @@ public enum WriteBackEffect
 /// <see cref="Reason"/>: which rows and fields, and for an identity change how the old identity stays resolvable.
 /// </summary>
 /// <remarks>
-/// <c>WriteBackEffectDeclarationGuardTests</c> reads the declaration. A step that writes an identity column of
+/// <c>WriteBackEffectDeclarationGuardTests</c> reads the declaration on a migration and
+/// <c>WriteBackEffectJobGuardTests</c> on a job or data pass. A step that writes an identity column of
 /// such a table is <see cref="WriteBackEffect.TouchesNoSentRow"/>,
 /// <see cref="WriteBackEffect.ChangesIdentityKeepingUpstreamResolvable"/> or, for a known gap that cites its open
 /// issue, <see cref="WriteBackEffect.LosesSentIdentity"/>, never a local change.

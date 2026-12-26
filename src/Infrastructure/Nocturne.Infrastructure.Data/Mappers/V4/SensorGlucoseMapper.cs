@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 
@@ -58,7 +60,7 @@ public static class SensorGlucoseMapper
             Quality = SensorGlucoseWireFields.ParseQuality(entity.Quality),
             SensorStatus = entity.SensorStatus,
             OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(entity.OutsideSensorRange),
-            GlucoseProcessing = Enum.TryParse<GlucoseProcessing>(entity.GlucoseProcessing, out var gp) ? gp : null,
+            GlucoseProcessing = EnumNames.TryParseDefined<GlucoseProcessing>(entity.GlucoseProcessing, out var gp) ? gp : null,
             SmoothedMgdl = entity.SmoothedMgdl,
             UnsmoothedMgdl = entity.UnsmoothedMgdl,
         }.WithHeaderFrom(entity);
@@ -74,7 +76,10 @@ public static class SensorGlucoseMapper
     /// <param name="model">The domain model containing updated data.</param>
     public static void UpdateEntity(SensorGlucoseEntity entity, SensorGlucose model)
     {
+        var stored = V4RecordHeaderMapper.ReadAdditionalProperties(entity.AdditionalPropertiesJson);
         V4RecordHeaderMapper.UpdateHeader(entity, model);
+        if (StoredAfterSilence.IsIn(stored))
+            entity.AdditionalPropertiesJson = JsonSerializer.Serialize(StoredAfterSilence.AddTo(model.AdditionalProperties));
         entity.PatientDeviceId = model.PatientDeviceId;
         entity.SyncIdentifier = model.SyncIdentifier;
         entity.Mgdl = model.Mgdl;

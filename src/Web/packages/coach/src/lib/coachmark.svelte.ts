@@ -11,13 +11,11 @@ export function setCoachMarkContextRef(ctx: CoachMarkContext): void {
 
 function buildRegistration(
   options: CoachMarkOptions,
-  element: HTMLElement,
+  element: HTMLElement
 ): MarkRegistration | null {
   const steps =
     options.steps ??
-    (options.title
-      ? [{ title: options.title, description: options.description ?? "" }]
-      : []);
+    (options.title ? [{ title: options.title, description: options.description ?? "" }] : []);
 
   if (steps.length === 0) {
     console.warn(`[coach] Mark "${options.key}" has no content.`);
@@ -44,9 +42,7 @@ export function coachmark(options: CoachMarkOptions | CoachMarkOptions[]) {
   return (element: HTMLElement) => {
     const ctx = _ctx;
     if (!ctx) {
-      const label = Array.isArray(options)
-        ? options.map((o) => o.key).join(", ")
-        : options.key;
+      const label = Array.isArray(options) ? options.map((o) => o.key).join(", ") : options.key;
       console.warn("[coach] No CoachMarkProvider found. Mark ignored:", label);
       return;
     }
@@ -60,7 +56,11 @@ export function coachmark(options: CoachMarkOptions | CoachMarkOptions[]) {
     // depth-exceeded guard. Untrack to keep the attachment effect's
     // dependency set bounded to the parent component's reactive inputs.
     let showTipLabel = "";
-    const registrations: { opts: CoachMarkOptions; reg: MarkRegistration; unregister: () => void }[] = [];
+    const registrations: {
+      opts: CoachMarkOptions;
+      reg: MarkRegistration;
+      unregister: () => void;
+    }[] = [];
 
     untrack(() => {
       showTipLabel = ctx.labels.showTip;
@@ -156,7 +156,12 @@ export function coachmark(options: CoachMarkOptions | CoachMarkOptions[]) {
         }
 
         // Lazily attach completeOn listener for each key
-        if (opts.completeOn && !hasCompleteOnListener(opts.key) && status !== "completed" && status !== "dismissed") {
+        if (
+          opts.completeOn &&
+          !hasCompleteOnListener(opts.key) &&
+          status !== "completed" &&
+          status !== "dismissed"
+        ) {
           attachCompleteOnListener(opts);
         }
       }

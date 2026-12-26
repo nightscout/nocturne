@@ -13,6 +13,9 @@ using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services;
 
+/// <param name="Name">The key the field is stored and saved under.</param>
+/// <param name="Label">The name people see for the field.</param>
+/// <param name="Required">Whether the category works only with this field set.</param>
 /// <param name="Plain">
 /// The field holds no secret: a summary returns its value, and saving it blank clears it. A field
 /// not marked is a secret: a summary only names it, and saving it blank keeps the stored value.

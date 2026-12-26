@@ -90,6 +90,17 @@ public class TwiistTempBasalMapperTests
         _mapper.LoneResume(Doses(("Suspend", 5), ("Resume", 10))).Should().BeNull();
         _mapper.LoneResume(Doses(("Suspend", 5))).Should().BeNull();
         _mapper.LoneResume(null).Should().BeNull();
+        _mapper.LoneResume([new TwiistInsulinDose { DoseType = "Resume", StartDate = At.ToLocalTime() }])
+            .Should().Be(At).And.BeIn(DateTimeKind.Utc);
+    }
+
+    [Fact]
+    public void MapSuspensions_AnEventWithoutAStart_DoesNotCostTheOthers()
+    {
+        List<TwiistInsulinDose> doses = [new() { DoseType = "Suspend" }, .. Doses(("Suspend", 0), ("Resume", 30))];
+
+        _mapper.MapSuspensions(doses).Select(s => (s.StartTimestamp, s.EndTimestamp))
+            .Should().Equal((At, At.AddMinutes(30)));
     }
 
     [Fact]
@@ -117,6 +128,28 @@ public class TwiistTempBasalMapperTests
         positionOf($"twiist_tempbasal_{At.Ticks}").Should().Be(new SourcePosition("tempbasal", At.Ticks));
         positionOf("twiist_tempbasal_x").Should().BeNull();
         positionOf("twiist_other_1").Should().BeNull();
+    }
+
+    [Fact]
+    public void MapSuspensions_ASecondSuspendBeforeTheResume_KeepsTheFirstStart()
+    {
+        var span = _mapper.MapSuspensions(Doses(("Suspend", 0), ("Suspend", 10), ("Resume", 30)))
+            .Should().ContainSingle().Subject;
+
+        span.StartTimestamp.Should().Be(At);
+        span.EndTimestamp.Should().Be(At.AddMinutes(30));
+    }
+
+    [Fact]
+    public void MapTempBasals_ADeltaBelowTheScheduledRate_IsNeverANegativeRate() =>
+        _mapper.MapTempBasals(BuildBlob((At, At.AddMinutes(5), -1.0)), 0.5).Single().Rate.Should().Be(0);
+
+    [Fact]
+    public void MapTempBasals_AnIntervalThatDoesNotEndAfterItsStart_IsNoBasal()
+    {
+        var blob = BuildBlob((At, At, 0.5), (At, At.AddMinutes(-5), 0.5), (At, At.AddMinutes(5), 0.5));
+
+        _mapper.MapTempBasals(blob, 0.4).Should().ContainSingle().Which.EndTimestamp.Should().Be(At.AddMinutes(5));
     }
 
     [Fact]

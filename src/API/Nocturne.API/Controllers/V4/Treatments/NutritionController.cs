@@ -6,7 +6,6 @@ using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Validators.V4;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -14,6 +13,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.API.Services.Caching;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Treatments;
 
@@ -63,20 +63,17 @@ public class NutritionController : ControllerBase, IWriteScopedController
     private readonly ICarbIntakeRepository _carbIntakeRepo;
     private readonly IBolusRepository _bolusRepo;
     private readonly ITreatmentFoodService _treatmentFoodService;
-    private readonly IFoodRepository _foodRepo;
     private readonly IMealReadService _mealReadService;
 
     public NutritionController(
         ICarbIntakeRepository carbIntakeRepo,
         IBolusRepository bolusRepo,
         ITreatmentFoodService treatmentFoodService,
-        IFoodRepository foodRepo,
         IMealReadService mealReadService)
     {
         _carbIntakeRepo = carbIntakeRepo;
         _bolusRepo = bolusRepo;
         _treatmentFoodService = treatmentFoodService;
-        _foodRepo = foodRepo;
         _mealReadService = mealReadService;
     }
 
@@ -96,7 +93,8 @@ public class NutritionController : ControllerBase, IWriteScopedController
     }
 
     /// <summary>
-    /// Add a food breakdown entry to a carb intake record.
+    /// Add a food breakdown entry to a carb intake record. A repeat with the same `recordId` updates the
+    /// entry the first request added.
     /// </summary>
     [HttpPost("carbs/{id:guid}/foods")]
     [RequireDeclaredWriteScope]
@@ -104,6 +102,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
     [ProducesResponseType(typeof(TreatmentFoodBreakdown), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TreatmentFoodBreakdown>> AddCarbIntakeFood(
         Guid id,
         [FromBody] CarbIntakeFoodRequest request,
@@ -112,11 +111,14 @@ public class NutritionController : ControllerBase, IWriteScopedController
         if (await _carbIntakeRepo.GetByIdAsync(id, ct) is null)
             return NotFound();
 
-        var entry = await BuildFoodEntryAsync(request, id, null, ct);
+        var entry = await _treatmentFoodService.BuildEntryAsync(id, ValuesOf(request), existing: null, ct);
         if (entry == null)
             return BadRequest();
 
+        entry.Id = request.RecordId ?? Guid.Empty;
         await _treatmentFoodService.AddAsync(entry, ct);
+        if (request is { RecordId: not null, IsRepeat: true })
+            await _treatmentFoodService.UpdateAsync(entry, ct);
         HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
@@ -143,7 +145,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
         if (existing == null)
             return NotFound();
 
-        var entry = await BuildFoodEntryAsync(request, id, existing, ct);
+        var entry = await _treatmentFoodService.BuildEntryAsync(id, ValuesOf(request), existing, ct);
         if (entry == null)
             return BadRequest();
 
@@ -183,6 +185,9 @@ public class NutritionController : ControllerBase, IWriteScopedController
         return Ok(breakdown);
     }
 
+    private static CarbIntakeFoodValues ValuesOf(CarbIntakeFoodRequest request) => new(
+        request.FoodId, request.Portions, request.Carbs, request.TimeOffsetMinutes, request.Note, request.InputMode);
+
     #endregion
 
     #region Meals
@@ -193,11 +198,11 @@ public class NutritionController : ControllerBase, IWriteScopedController
     /// the idempotent upsert applies and the response returns 200 instead of 201.
     /// Either half being held by a record the owner deleted refuses the whole meal
     /// with 409 before anything is written; see <see cref="GuardRecreationAsync"/>
-    /// for why that check is what makes the pair all-or-nothing.
+    /// for why that check is what makes the pair all-or-nothing. So does either half being held by a
+    /// record older than 24 hours, when a credential limited to the last 24 hours would move that record into them.
     /// </summary>
     [HttpPost("meals")]
     [RequireDeclaredWriteScope]
-    [RemoteForm(Invalidates = ["GetMeals"])]
     [ProducesResponseType(typeof(CreateMealResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(CreateMealResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -237,6 +242,9 @@ public class NutritionController : ControllerBase, IWriteScopedController
 
         if (!string.IsNullOrEmpty(request.DataSource) && !string.IsNullOrEmpty(request.SyncIdentifier))
             await GuardRecreationAsync(request.DataSource, request.SyncIdentifier, ct);
+        if ((await _bolusRepo.FindRefusedMovesAsync([bolusModel], replaced: [], ct)).Any()
+            || (await _carbIntakeRepo.FindRefusedMovesAsync([carbModel], replaced: [], ct)).Any())
+            throw new HistoryClampRefusalException();
 
         // A stored bolus's correlation id is the meal's: the upsert overwrites the bolus in place, and the
         // carbs join its group. A bolus the history clamp hides keeps its id itself, and the caller is
@@ -326,123 +334,35 @@ public class NutritionController : ControllerBase, IWriteScopedController
     }
 
     #endregion
-
-    #region Private Helpers
-
-    private async Task<TreatmentFood?> BuildFoodEntryAsync(
-        CarbIntakeFoodRequest request,
-        Guid carbIntakeId,
-        TreatmentFood? existing,
-        CancellationToken ct)
-    {
-        var timeOffset = request.TimeOffsetMinutes ?? existing?.TimeOffsetMinutes ?? 0;
-        var note = request.Note ?? existing?.Note;
-
-        if (existing != null
-            && request.FoodId == null
-            && !request.Carbs.HasValue
-            && !request.Portions.HasValue
-            && !request.InputMode.HasValue)
-        {
-            return new TreatmentFood
-            {
-                Id = existing.Id,
-                CarbIntakeId = carbIntakeId,
-                FoodId = existing.FoodId,
-                Portions = existing.Portions,
-                Carbs = existing.Carbs,
-                TimeOffsetMinutes = timeOffset,
-                Note = note,
-            };
-        }
-
-        Guid? foodId = existing?.FoodId;
-        CatalogFoodPortion? catalogFood = null;
-
-        if (!string.IsNullOrWhiteSpace(request.FoodId))
-        {
-            catalogFood = await _foodRepo.GetCatalogFoodAsync(request.FoodId, ct);
-
-            if (catalogFood == null)
-                return null;
-            foodId = catalogFood.Id;
-        }
-        else if (foodId.HasValue)
-        {
-            catalogFood = await _foodRepo.GetCatalogFoodAsync(foodId.Value, ct);
-        }
-
-        var portions = request.Portions ?? existing?.Portions ?? 0m;
-        var carbs = request.Carbs ?? existing?.Carbs ?? 0m;
-
-        var inputMode = request.InputMode ?? (
-            request.Carbs.HasValue && !request.Portions.HasValue
-                ? CarbIntakeFoodInputMode.Carbs
-                : CarbIntakeFoodInputMode.Portions);
-
-        if (!foodId.HasValue)
-        {
-            return carbs <= 0m
-                ? null
-                : new TreatmentFood
-                {
-                    CarbIntakeId = carbIntakeId,
-                    FoodId = null,
-                    Portions = 0m,
-                    Carbs = carbs,
-                    TimeOffsetMinutes = timeOffset,
-                    Note = note,
-                };
-        }
-
-        if (catalogFood == null)
-            return null;
-
-        var carbsPerPortion = catalogFood.CarbsPerPortion.ToDecimal();
-
-        if (inputMode == CarbIntakeFoodInputMode.Portions)
-        {
-            if (portions <= 0m) return null;
-            carbs = Math.Round(carbsPerPortion * portions, 1, MidpointRounding.AwayFromZero);
-        }
-        else
-        {
-            if (carbs < 0m || carbsPerPortion <= 0m) return null;
-            portions = Math.Round(carbs / carbsPerPortion, 2, MidpointRounding.AwayFromZero);
-            if (portions <= 0m) return null;
-        }
-
-        return new TreatmentFood
-        {
-            CarbIntakeId = carbIntakeId,
-            FoodId = foodId,
-            Portions = portions,
-            Carbs = carbs,
-            TimeOffsetMinutes = timeOffset,
-            Note = note,
-        };
-    }
-
-    #endregion
 }
 
 /// <summary>
 /// Request body for adding/updating a food entry on a carb intake record.
 /// </summary>
-public class CarbIntakeFoodRequest
+public class CarbIntakeFoodRequest : IRepeatableCreateRequest
 {
+    /// <summary>
+    /// Optional id for the new entry, chosen by the sender, so that an add whose answer was lost can be sent again.
+    /// </summary>
+    public Guid? RecordId { get; set; }
+
+    /// <summary>
+    /// Set when an add with this <see cref="RecordId"/> was sent before: the stored entry takes the values of this
+    /// request. Without it, an entry that is already stored stays as it is.
+    /// </summary>
+    public bool IsRepeat { get; set; }
+
     public string? FoodId { get; set; }
     public decimal? Portions { get; set; }
     public decimal? Carbs { get; set; }
     public int? TimeOffsetMinutes { get; set; }
-    public string? Note { get; set; }
-    public CarbIntakeFoodInputMode? InputMode { get; set; }
-}
 
-public enum CarbIntakeFoodInputMode
-{
-    Portions,
-    Carbs,
+    /// <summary>
+    /// The note of the entry. In an update, leave it out to keep the stored note, and send an empty text to remove it.
+    /// </summary>
+    public string? Note { get; set; }
+
+    public CarbIntakeFoodInputMode? InputMode { get; set; }
 }
 
 /// <summary>

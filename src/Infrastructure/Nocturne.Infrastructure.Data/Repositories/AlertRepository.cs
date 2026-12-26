@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -139,7 +140,21 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<IReadOnlyList<Guid>> GetUnacknowledgedExcursionIdsAsync(
+    public virtual async Task<IReadOnlySet<Guid>> GetDeletedRuleIdsAsync(
+        IReadOnlyCollection<Guid> ruleIds, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+        var named = ruleIds.ToList();
+
+        var stored = await context.AlertRules.AsNoTracking()
+            .Where(r => named.Contains(r.Id))
+            .Select(r => r.Id)
+            .ToListAsync(ct);
+        return named.Except(stored).ToHashSet();
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<Guid>> GetOpenExcursionIdsAsync(
         string managedBy, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
@@ -147,7 +162,7 @@ public class AlertRepository : IAlertRepository
         return await context.AlertExcursions
             .AsNoTracking()
             .OfCondition(includeTest: true)
-            .Where(e => e.EndedAt == null && e.AcknowledgedAt == null)
+            .Where(e => e.EndedAt == null)
             .Join(
                 context.AlertRules.Where(r => r.ManagedBy == managedBy),
                 e => e.AlertRuleId,
@@ -620,6 +635,54 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<MutedAlert>> GetMutedAlertsAsync(CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await MutedInstances(context)
+            .AsNoTracking()
+            .Where(i => context.AlertExcursions.OfCondition().Where(AwaitsItsSend).Any(e => e.Id == i.AlertExcursionId))
+            .OrderBy(i => i.TriggeredAt)
+            .Select(i => new MutedAlert(i.AlertExcursionId, i.AlertExcursion!.AlertRuleId, i.Id))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> OweMutedOpeningAsync(MutedAlert alert, DateTime at, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+        var owedAt = NocturneDbContext.AtStoredPrecision(at);
+
+        return await context.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                // Rewriting the close it read holds the excursion's row, so no answer, silence, hysteresis
+                // or close lands between this check and the writes below.
+                var excursion = context.AlertExcursions.OfCondition().Where(e => e.Id == alert.ExcursionId);
+                if (await excursion.Where(AwaitsItsSend)
+                        .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, e => e.EndedAt), token) == 0
+                    || await MutedInstances(context).Where(i => i.Id == alert.InstanceId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null), token) == 0)
+                    return false;
+
+                await excursion.ExecuteUpdateAsync(s => s
+                    .SetProperty(e => e.OpenedOwedAt, owedAt)
+                    .SetProperty(e => e.RenotifyFrom, e => e.RenotifyFrom == null ? null : owedAt), token);
+                return true;
+            },
+            standsWithoutCheck: owed => !owed,
+            ct: ct);
+    }
+
+    private static readonly Expression<Func<AlertExcursionEntity, bool>> AwaitsItsSend =
+        e => e.EndedAt == null && e.AcknowledgedAt == null && e.SilencedAt == null
+             && e.HysteresisStartedAt == null && e.OpenedOwedAt == null;
+
+    private static IQueryable<AlertInstanceEntity> MutedInstances(NocturneDbContext context) =>
+        context.AlertInstances.OfCondition()
+            .Where(i => i.ResolvedAt == null && i.SuppressionReason != null && i.SnoozedUntil == null);
+
+    /// <inheritdoc/>
     public virtual async Task<bool> SilenceExcursionAsync(
         Guid excursionId, ExcursionSilence silence, CancellationToken ct)
     {
@@ -642,6 +705,32 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task RecordUnheardSupersederAsync(
+        Guid excursionId, Guid higherRuleId, DateTime at, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+        if (await AlertExcursionEventLog.SaysSupersederUnheardAsync(context, excursionId, higherRuleId, ct))
+            return;
+
+        await context.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                // Rewriting the close it read holds the excursion's row, so two checks write one event and
+                // no silence lands between the read of the last event and the write.
+                if (await context.AlertExcursions.OfCondition()
+                        .Where(e => e.Id == excursionId && e.EndedAt == null && e.SilencedAt == null)
+                        .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, e => e.EndedAt), token) == 0
+                    || !await AlertExcursionEventLog.AddSupersederUnheardAsync(
+                        context, excursionId, NocturneDbContext.AtStoredPrecision(at), higherRuleId, token))
+                    return false;
+                await context.SaveChangesAsync(token);
+                return true;
+            },
+            standsWithoutCheck: recorded => !recorded,
+            ct: ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<QuietEnd> EndSilenceAsync(
         Guid excursionId, DateTime silencedSince, DateTime endedAt, DateTime? hysteresisStartedAt, DateTime? renotifyAt,
         int level, DateTime? renotifyFrom, string? mutedBy, CancellationToken ct)
@@ -652,11 +741,17 @@ public class AlertRepository : IAlertRepository
 
         return await context.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
-            var ended = await context.AlertExcursions.OfCondition()
+            var silent = context.AlertExcursions.OfCondition()
                 .Where(e => e.Id == excursionId && e.EndedAt == null && e.SilencedAt == silencedSince
-                            && (at == null || e.HysteresisStartedAt == hysteresisStartedAt))
-                .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, (DateTime?)null), token);
-            if (ended == 0)
+                            && (at == null || (e.HysteresisStartedAt == hysteresisStartedAt && e.AcknowledgedAt == null)));
+            // Rewriting the silence it read holds the excursion's row, as a snooze does before it is
+            // recorded, so no snooze lands between the check of the instance and the clear below.
+            if (at is not null
+                && (await silent.ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, e => e.SilencedAt), token) == 0
+                    || await context.AlertInstances.OfCondition().AnyAsync(
+                        i => i.AlertExcursionId == excursionId && i.ResolvedAt == null && i.SnoozedUntil > at, token)))
+                return QuietEnd.Lost;
+            if (await silent.ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, (DateTime?)null), token) == 0)
                 return QuietEnd.Lost;
             AlertExcursionEventLog.AddSupersessionEnded(context, excursionId, NocturneDbContext.AtStoredPrecision(endedAt));
             await context.SaveChangesAsync(token);
@@ -793,7 +888,10 @@ public class AlertRepository : IAlertRepository
                 d.Status == "pending",
                 d.FallbackReason,
                 d.AlertInstance!.AlertExcursion!.AlertRule!.Severity,
-                d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass))
+                new RuleScope(
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass,
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ConditionType,
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ConditionParams)))
             .ToListAsync(ct);
     }
 
@@ -854,6 +952,18 @@ public class AlertRepository : IAlertRepository
             .Where(s => s.State == "hysteresis" && s.ActiveExcursionId != null)
             .Select(s => new HysteresisExcursionSnapshot(
                 s.ActiveExcursionId!.Value, s.TenantId, s.AlertRuleId, s.HysteresisStartedAt))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<Guid>> GetDisabledRulesWithOpenExcursionAsync(CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await context.AlertTrackerState
+            .AsNoTracking()
+            .Where(s => s.ActiveExcursionId != null)
+            .Join(context.AlertRules.Where(r => !r.IsEnabled), s => s.AlertRuleId, r => r.Id, (s, r) => r.Id)
             .ToListAsync(ct);
     }
 
@@ -936,26 +1046,27 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task MarkInstanceSuppressedAsync(
+    public virtual async Task<bool> MarkInstanceSuppressedAsync(
         Guid instanceId, string reason, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
 
         var instance = await context.AlertInstances
             .FirstOrDefaultAsync(i => i.Id == instanceId, ct);
-        if (instance is null) return;
+        if (instance is null) return false;
 
         // Idempotency: if a suppression reason is already stamped, leave it alone — a
         // second source (e.g. a future quiet-hours bypass code path) shouldn't clobber
         // the original. First writer wins.
-        if (instance.SuppressionReason is not null) return;
+        if (instance.SuppressionReason is not null) return false;
 
-        if (await context.AlertDeliveries.AnyAsync(d => d.AlertInstanceId == instanceId, ct)) return;
+        if (await context.AlertDeliveries.AnyAsync(d => d.AlertInstanceId == instanceId, ct)) return false;
 
         instance.SuppressionReason = reason;
         // Suppression closes the active dispatch path. Keep the row around with
         // status="triggered" so Acknowledge / Resolve still work normally.
         await context.SaveChangesAsync(ct);
+        return true;
     }
 
     /// <summary>
@@ -1056,7 +1167,17 @@ public class AlertRepository : IAlertRepository
                 return null;
 
             if (await standing(context, token) is { } current)
-                return current;
+            {
+                if (current is not { Dispatched: false, OpenedOwedAt: null })
+                    return current;
+
+                // Settled without a send, so its send is owed from now: one that stops part-way is then finished.
+                await context.AlertExcursions
+                    .StandingNotices()
+                    .Where(e => e.Id == current.ExcursionId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), token);
+                return current with { OpenedOwedAt = at };
+            }
 
             var excursion = new AlertExcursionEntity
             {
@@ -1137,7 +1258,7 @@ public class AlertRepository : IAlertRepository
                 InstanceId = i.Id,
                 AlertRuleId = i.AlertExcursion!.AlertRuleId,
                 Dispatched = i.AlertExcursion.OpenedOwedAt == null
-                             && (i.SuppressionReason != null || context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id)),
+                             && context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id),
                 OpenedOwedAt = i.AlertExcursion.OpenedOwedAt,
                 StartedAt = i.AlertExcursion.StartedAt,
                 HeldSince = i.AlertExcursion.HeldSince,
@@ -1183,6 +1304,68 @@ public class AlertRepository : IAlertRepository
             .Where(s => s.HeldSince != null)
             .Select(s => new HeldRuleState(s.AlertRuleId, s.HeldSince!.Value, s.UpdatedAt, s.HeldFacts, s.State))
             .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<ILookup<Guid, AlertHoldBack>> GetHoldBacksAsync(CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        var open = await context.AlertHoldBacks
+            .AsNoTracking()
+            .Where(h => h.EndedAt == null)
+            .OrderBy(h => h.StartedAt)
+            .ThenBy(h => h.Id)
+            .Select(h => new
+            {
+                h.AlertRuleId,
+                HoldBack = new AlertHoldBack(
+                    h.HeldBackById,
+                    context.AlertRules.Where(r => r.Id == h.HeldBackById).Select(r => r.Name).FirstOrDefault()
+                        ?? h.HeldBackByName,
+                    h.StartedAt),
+            })
+            .ToListAsync(ct);
+        return open.ToLookup(h => h.AlertRuleId, h => h.HoldBack);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<(IReadOnlyList<AlertHoldBackPeriod> Items, int TotalCount)> GetHoldBackPeriodsAsync(
+        Guid? ruleId, int skip, int take, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        var periods = context.AlertHoldBacks.AsNoTracking();
+        if (ruleId is { } rule)
+            periods = periods.Where(h => h.AlertRuleId == rule);
+
+        var totalCount = await periods.CountAsync(ct);
+        var items = await periods
+            .OrderByDescending(h => h.StartedAt)
+            .ThenByDescending(h => h.Id)
+            .Skip(skip)
+            .Take(take)
+            .Select(h => new AlertHoldBackPeriod(
+                h.Id,
+                h.AlertRuleId,
+                h.AlertRule!.Name,
+                h.HeldBackById,
+                context.AlertRules.Where(r => r.Id == h.HeldBackById).Select(r => r.Name).FirstOrDefault()
+                    ?? h.HeldBackByName,
+                h.StartedAt,
+                h.EndedAt))
+            .ToListAsync(ct);
+        return (items, totalCount);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task EndHoldBacksAsync(IReadOnlyCollection<Guid> ruleIds, DateTime at, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        await context.AlertHoldBacks
+            .Where(h => h.EndedAt == null && ruleIds.Contains(h.AlertRuleId))
+            .ExecuteUpdateAsync(s => s.SetProperty(h => h.EndedAt, at), ct);
     }
 
     /// <inheritdoc/>
@@ -1250,9 +1433,15 @@ public class AlertRepository : IAlertRepository
                 e.AlertRuleId,
                 e.StartedAt,
                 e.AcknowledgedAt,
+                e.AcknowledgedBy,
                 UnacknowledgedSince = context.AlertExcursionEvents
                     .Where(v => v.AlertExcursionId == e.Id && v.Kind == AlertExcursionEventKind.Acknowledged)
                     .Max(v => v.EndedAt),
+                DeliveredAt = context.AlertDeliveries
+                    .Where(d => d.AlertInstance!.AlertExcursionId == e.Id && d.AlertInstance.SuppressionReason == null
+                                && !d.IsTest && d.Status == "delivered"
+                                && ChannelDestinations.OutsideApp.Contains(d.ChannelType))
+                    .Min(d => d.DeliveredAt),
             })
             .ToListAsync(ct);
 
@@ -1264,10 +1453,13 @@ public class AlertRepository : IAlertRepository
             if (!dict.TryGetValue(row.AlertRuleId, out var existing) || row.StartedAt < existing.TriggeredAt)
             {
                 dict[row.AlertRuleId] = new ActiveAlertSnapshot(
-                    "firing", row.StartedAt, row.AcknowledgedAt, row.UnacknowledgedSince);
+                    "firing", row.StartedAt, row.AcknowledgedAt, row.UnacknowledgedSince,
+                    Earlier(row.DeliveredAt, row.AcknowledgedBy == AlertExcursion.AutoAcknowledgedBy ? null : row.AcknowledgedAt));
             }
         }
 
         return dict;
     }
+
+    private static DateTime? Earlier(DateTime? a, DateTime? b) => a < b || b is null ? a : b;
 }

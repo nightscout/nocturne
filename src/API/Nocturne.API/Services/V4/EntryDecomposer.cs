@@ -13,6 +13,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 
 namespace Nocturne.API.Services.V4;
@@ -70,16 +71,16 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// <inheritdoc />
     /// <remarks>
     /// A batch of one under the caller's attribution, since a user's edit is their trail
-    /// (<see cref="DecomposerBase.SystemAttributedBatchWrites"/>); its id names the stored reading as
-    /// reads resolve it (<see cref="EntryTable{TRecord}.Named"/>).
+    /// (<see cref="DecomposerBase.SystemAttributedBatchWrites"/>).
     /// </remarks>
-    public async Task<DecompositionResult> DecomposeAsync(Entry entry, WriteOrigin origin, CancellationToken ct = default)
-        => await DecomposeBatchAsync([entry], origin, edit: true, ct);
+    public async Task<DecompositionResult> EditAsync(
+        Entry entry, IV4Record stored, WriteOrigin origin, CancellationToken ct = default)
+        => await DecomposeBatchAsync([entry], origin, stored, ct);
 
     /// <inheritdoc />
     public Task<InvalidatingDecomposition<Entry>> DecomposeBatchAsync(
         IReadOnlyList<Entry> entries, WriteOrigin origin, CancellationToken ct = default)
-        => DecomposeBatchAsync(entries, origin, edit: false, ct);
+        => DecomposeBatchAsync(entries, origin, edited: null, ct);
 
     /// <inheritdoc />
     public async Task ImportSeededAsync(IReadOnlyList<Entry> entries, CancellationToken ct = default)
@@ -127,32 +128,32 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// reading table; and each table is written in one bulk upsert.
     /// </summary>
     /// <remarks>
-    /// <paramref name="edit"/> marks a user's edit of the readings its ids name, which may carry no
-    /// legacy id or another one. Otherwise an upload's id that only names a reading with no legacy id
+    /// <paramref name="edited"/> is the stored reading a user's edit is written onto, whatever id its entry
+    /// carries: another reading may hold that id as its own legacy id. An edit of another type moves the reading
+    /// (<see cref="IEntryTable.MoveAsync"/>). For an upload, an id that only names a reading with no legacy id
     /// is that reading's echo and is skipped (<see cref="EntryTable{TRecord}.Echoes"/>), and each
     /// other entry is pointed at the reading it names (<see cref="PointEntriesAtStoredRecordsAsync"/>),
     /// where a write-back echo is skipped too. An edit made upstream to a reading write-back sent is written
-    /// under the reading's own source, and becomes what the next pull is compared with. An edit whose id
-    /// reaches a reading of another type changed its type, and moves it (<see cref="RetireMovedAsync"/>).
+    /// under the reading's own source, and becomes what the next pull is compared with.
     /// </remarks>
     private async Task<InvalidatingDecomposition<Entry>> DecomposeBatchAsync(
-        IReadOnlyList<Entry> entries, WriteOrigin origin, bool edit, CancellationToken ct)
+        IReadOnlyList<Entry> entries, WriteOrigin origin, IV4Record? edited, CancellationToken ct)
     {
         var result = new InvalidatingDecomposition<Entry>();
         if (entries.Count == 0)
             return result;
 
-        var sensor = new EntryTable<SensorGlucose>(_sensorGlucoseRepository, (entry, id) => BuildSensorGlucoseAsync(entry, id, ct));
-        var meter = new EntryTable<MeterGlucose>(_meterGlucoseRepository, (entry, id) => Task.FromResult(MapToMeterGlucose(entry, id)));
-        var calibration = new EntryTable<Calibration>(_calibrationRepository, (entry, id) => Task.FromResult(MapToCalibration(entry, id)));
+        var sensor = new EntryTable<SensorGlucose>(_sensorGlucoseRepository, _sensorGlucoseRepository, (entry, id) => BuildSensorGlucoseAsync(entry, id, ct), Logger);
+        var meter = new EntryTable<MeterGlucose>(_meterGlucoseRepository, _meterGlucoseRepository, (entry, id) => Task.FromResult(MapToMeterGlucose(entry, id)), Logger);
+        var calibration = new EntryTable<Calibration>(_calibrationRepository, _calibrationRepository, (entry, id) => Task.FromResult(MapToCalibration(entry, id)), Logger);
 
-        await sensor.ReadServedAsync(ServedIds("sgv"), KeyedIds(), ct);
-        await meter.ReadServedAsync(ServedIds("mbg"), KeyedIds(), ct);
-        await calibration.ReadServedAsync(ServedIds("cal"), KeyedIds(), ct);
         var echoes = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
         var upstreamEdits = new List<(Entry Entry, PlannedIdentity Edit)>();
-        if (!edit)
+        if (edited is null)
         {
+            await sensor.ReadServedAsync(ServedIds("sgv"), ct);
+            await meter.ReadServedAsync(ServedIds("mbg"), ct);
+            await calibration.ReadServedAsync(ServedIds("cal"), ct);
             echoes.UnionWith(entries.Where(e => !ReadFromNightscout && e.Type.ToLowerInvariant() switch
             {
                 "sgv" => sensor.Echoes(e.Id),
@@ -171,7 +172,9 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             }
         }
 
-        var correlationIds = await GetStoredCorrelationIdsAsync(entries.Select(e => e.Id), EntryTables, ct);
+        var correlationIds = edited is null
+            ? await GetStoredCorrelationIdsAsync(entries.Select(e => e.Id), EntryTables, ct)
+            : [];
 
         var batch = entries.Select((entry, index) => new BatchEntry(index, entry)).ToList();
         var uploads = batch
@@ -184,9 +187,22 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             ["mbg"] = meter,
             ["cal"] = calibration,
         };
-        invalid.UnionWith(await sensor.SortInvalidAsync(OfType(uploads, "sgv"), OfType(batch, "sgv"), edit, correlationIds, ReachedElsewhere(sensor), ct));
-        invalid.UnionWith(await meter.SortInvalidAsync(OfType(uploads, "mbg"), OfType(batch, "mbg"), edit, correlationIds, ReachedElsewhere(meter), ct));
-        invalid.UnionWith(await calibration.SortInvalidAsync(OfType(uploads, "cal"), OfType(batch, "cal"), edit, correlationIds, ReachedElsewhere(calibration), ct));
+        var heldBy = edited is null ? null : tables.Values.Single(t => t.Stores(edited));
+        if (edited is null)
+        {
+            invalid.UnionWith(await sensor.SortInvalidAsync(OfType(uploads, "sgv"), OfType(batch, "sgv"), correlationIds, ct));
+            invalid.UnionWith(await meter.SortInvalidAsync(OfType(uploads, "mbg"), OfType(batch, "mbg"), correlationIds, ct));
+            invalid.UnionWith(await calibration.SortInvalidAsync(OfType(uploads, "cal"), OfType(batch, "cal"), correlationIds, ct));
+        }
+        else if (entries[0].IsValid == false)
+        {
+            // Deletes what DeleteStoredAsync would.
+            foreach (var table in tables.Values.Where(t => t == heldBy || edited.LegacyId is not null))
+                table.Retire(edited);
+            heldBy!.Announce(entries[0]);
+            invalid.Add(entries[0]);
+        }
+
         var moves = new List<Move>();
         var unsupportedTypes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in entries.Where(e => !echoes.Contains(e) && !invalid.Contains(e)))
@@ -198,10 +214,11 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
                 continue;
             }
 
-            var movedFrom = entry.Id is { } id ? ReachedElsewhere(table)(id) : [];
-            var model = await table.AddAsync(entry, edit, correlationIds, result, movedFrom.Count > 0 ? movedFrom[0].Row : null);
-            if (movedFrom.Count > 0)
-                moves.Add(new Move(table, model, movedFrom));
+            var isMove = heldBy is not null && heldBy != table;
+            var legacyId = isMove ? await MovedLegacyIdAsync(edited!, table, tables.Values, ct) : edited?.LegacyId;
+            var model = await table.AddAsync(entry, edited, legacyId, correlationIds, result);
+            if (isMove)
+                moves.Add(new Move(table, model, heldBy!.Retirement(edited!)));
         }
 
         if (result.SkippedUnsupported > 0)
@@ -224,17 +241,18 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         using (SystemAttributedBatchWrites(_auditContext))
         {
-            await RetireMovedAsync(moves, result, ct);
             await sensor.SettleInvalidAsync(result, origin, ct);
             await meter.SettleInvalidAsync(result, origin, ct);
             await calibration.SettleInvalidAsync(result, origin, ct);
         }
 
-        using (edit ? null : SystemAttributedBatchWrites(_auditContext))
+        using (edited is not null ? null : SystemAttributedBatchWrites(_auditContext))
         {
-            await sensor.WriteAsync(result, origin, ct);
-            await meter.WriteAsync(result, origin, ct);
-            await calibration.WriteAsync(result, origin, ct);
+            foreach (var move in moves)
+                await move.To.MoveAsync(move.Model, move.From, result, origin, ct);
+            await sensor.WriteAsync(result, edited is not null, origin, ct);
+            await meter.WriteAsync(result, edited is not null, origin, ct);
+            await calibration.WriteAsync(result, edited is not null, origin, ct);
         }
 
         await _keys.RecordAppliedAsync(
@@ -246,75 +264,40 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         return result;
 
-        // The one rule for which rows of other tables an edit's id reaches: the move retires them, and an
-        // invalid edit deletes them.
-        Func<string, List<(IEntryTable Table, IV4Record Row)>> ReachedElsewhere(IEntryTable own) => id =>
-            edit
-                ?
-                [
-                    .. tables.Values.Where(t => t != own)
-                        .Select(t => (Table: t, Row: t.Reached(id)))
-                        .Where(r => r.Row is not null)
-                        .Select(r => (r.Table, r.Row!)),
-                ]
-                : [];
-
         static List<BatchEntry> OfType(IEnumerable<BatchEntry> entries, string type) =>
             [.. entries.Where(b => string.Equals(b.Entry.Type, type, StringComparison.OrdinalIgnoreCase))];
 
-        // An edit may name a reading stored as another type, which it moves.
         IEnumerable<string> ServedIds(string type) => entries
-            .Where(e => edit || (string.Equals(e.Type, type, StringComparison.OrdinalIgnoreCase) && !ReadFromNightscout))
-            .Select(e => edit ? MongoObjectId.Coerce(e.Id) : e.Id)
-            .Where(id => edit ? MongoObjectId.IsObjectId(id) : MongoObjectId.IsGuidPrefixShaped(id))
+            .Where(e => string.Equals(e.Type, type, StringComparison.OrdinalIgnoreCase) && !ReadFromNightscout)
+            .Select(e => e.Id)
+            .Where(MongoObjectId.IsGuidPrefixShaped)
             .OfType<string>();
-
-        IEnumerable<string> KeyedIds() => edit
-            ? entries.Select(e => e.Id).OfType<string>().Where(id => !MongoObjectId.IsObjectId(id))
-            : [];
     }
 
     /// <summary>
-    /// An edit that changed a reading's type, written to <paramref name="To"/>, and the rows of other types
-    /// its id reached.
+    /// The legacy id <paramref name="edited"/> takes in <paramref name="to"/>, whose write is an upsert by it: its own,
+    /// unless another reading holds that one there. A reading of the same time is its own copy, which an earlier edit
+    /// of the type left. Otherwise it takes a form of its row id that no reading holds, the one it is served by first,
+    /// or else a new id.
     /// </summary>
-    private sealed record Move(IEntryTable To, IV4Record Model, List<(IEntryTable Table, IV4Record Row)> From);
-
-    /// <summary>
-    /// Retires the rows each of <paramref name="moves"/> moved from, before the move is written, so a client
-    /// told of the delete is told of the reading in its place after it. A system delete, since the id stays
-    /// live in its new table: it blocks no upload of the id. A move the new table refuses, because a person
-    /// deleted the id there, retires nothing, so the reading is not lost. A move whose old table holds a
-    /// person's delete of a moved row's legacy id, as when the person deleted the reading while the edit was
-    /// under way, retires nothing and writes nothing, so the delete is not undone.
-    /// </summary>
-    private static async Task RetireMovedAsync(List<Move> moves, DecompositionResult result, CancellationToken ct)
+    private static async Task<string> MovedLegacyIdAsync(
+        IV4Record edited, IEntryTable to, IEnumerable<IEntryTable> tables, CancellationToken ct)
     {
-        foreach (var move in moves)
-        {
-            var legacyId = move.Model.LegacyId;
-            if (legacyId is not null && await move.To.RefusesAsync(legacyId, ct))
-                continue;
-            if (await DeletedByAPersonAsync(move.From, ct))
-            {
-                move.To.Withdraw(move.Model);
-                result.SkippedDeleted++;
-                continue;
-            }
-            foreach (var (table, row) in move.From)
-                table.Retire(row);
-        }
+        if (edited.LegacyId is { } own && (await to.KeyedAsync(own, ct) is not { } holder || holder.Timestamp == edited.Timestamp))
+            return own;
 
-        static async Task<bool> DeletedByAPersonAsync(List<(IEntryTable Table, IV4Record Row)> from, CancellationToken ct)
-        {
-            foreach (var (table, row) in from)
-            {
-                if (row.LegacyId is { } key && await table.RefusesAsync(key, ct))
-                    return true;
-            }
-            return false;
-        }
+        string[] forms = [MongoObjectId.FromGuid(edited.Id), edited.Id.ToString()];
+        var held = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var table in tables)
+            held.UnionWith(await table.HeldAsync(forms, ct));
+        return forms.FirstOrDefault(form => !held.Contains(form)) ?? MongoObjectId.NewObjectId();
     }
+
+    /// <summary>
+    /// An edit that changed a reading's type, written to <paramref name="To"/>, and the retirement of the row it
+    /// was stored in.
+    /// </summary>
+    private sealed record Move(IEntryTable To, IV4Record Model, IRecordRetirement From);
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<Entry, PulledCopy>> ReadPulledCopiesAsync(
@@ -343,12 +326,23 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         var pointed = new Dictionary<Entry, PlannedIdentity>(ReferenceEqualityComparer.Instance);
         foreach (var (byType, table) in ByTable(entries))
         {
-            foreach (var (entry, applied) in await ApplyStoredIdentitiesAsync(await PlanAsync(byType, table, ct), [table], ct))
+            foreach (var (entry, applied) in await ApplyStoredIdentitiesAsync(
+                         await PlanAsync(byType, table, ct), [table], changed => PlanAsync(changed, table, ct), ct))
                 pointed[entry] = applied;
         }
 
         return pointed;
     }
+
+    /// <inheritdoc />
+    public Task SettleServedIdsAsync(IEnumerable<Entry> entries, CancellationToken ct = default) =>
+        SettleServedIdsAsync(
+            entries, e => Math.Clamp(e.Mills, DateTimeOffset.MinValue.ToUnixTimeMilliseconds(), DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()).ToUtcDateTime(),
+            [
+                _sensorGlucoseRepository.ResolveHashedLegacyIdsAsync, _meterGlucoseRepository.ResolveHashedLegacyIdsAsync,
+                _calibrationRepository.ResolveHashedLegacyIdsAsync,
+            ],
+            ct);
 
     private IEnumerable<(List<Entry> Entries, KeyedTable Table)> ByTable(IEnumerable<Entry> entries)
     {
@@ -420,32 +414,40 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     private interface IEntryTable
     {
         /// <summary>
-        /// Maps <paramref name="entry"/> as <see cref="EntryTable{TRecord}.AddAsync"/> does. An edit whose id
-        /// reaches <paramref name="movedFrom"/> of another table moves that reading here, under the correlation
-        /// it was stored with, which v3 history reads the move by (<c>EntryReadService.MovedAsync</c>), and,
-        /// when no reading of this table holds the id, under its legacy id.
+        /// Maps <paramref name="entry"/> under the correlation id of the row it writes. An edit writes under
+        /// <paramref name="legacyId"/>, or, with none, onto the row of <paramref name="edited"/>.
         /// </summary>
         Task<IV4Record> AddAsync(
-            Entry entry, bool edit, Dictionary<string, Guid> correlationIds, DecompositionResult result, IV4Record? movedFrom);
+            Entry entry, IV4Record? edited, string? legacyId, Dictionary<string, Guid> correlationIds, DecompositionResult result);
 
-        /// <summary>The live reading of this table an edit's <paramref name="id"/> reaches.</summary>
-        IV4Record? Reached(string id);
+        /// <summary>The live reading of this table stored under <paramref name="legacyId"/>.</summary>
+        Task<IV4Record?> KeyedAsync(string legacyId, CancellationToken ct);
+
+        /// <summary>The ids among <paramref name="legacyIds"/> that a write to this table would find taken.</summary>
+        Task<IReadOnlySet<string>> HeldAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct);
+
+        /// <summary>Whether <paramref name="row"/> is of the type this table stores.</summary>
+        bool Stores(IV4Record row);
 
         /// <summary>Marks <paramref name="row"/> for the delete <see cref="EntryTable{TRecord}.SettleInvalidAsync"/> makes.</summary>
         void Retire(IV4Record row);
 
         /// <summary>
         /// Has <see cref="EntryTable{TRecord}.SettleInvalidAsync"/> tell the client of <paramref name="entry"/>, an
-        /// edit sent with <c>isValid: false</c> whose rows are <see cref="Retire"/>d, as it does for one that
-        /// did not change the type.
+        /// edit sent with <c>isValid: false</c> whose rows are <see cref="Retire"/>d.
         /// </summary>
         void Announce(Entry entry);
 
-        /// <summary>Whether a write of <paramref name="legacyId"/> stores nothing, since a person deleted it here.</summary>
-        Task<bool> RefusesAsync(string legacyId, CancellationToken ct);
+        /// <summary>The retirement of <paramref name="row"/>, stored here, by a move to another table.</summary>
+        IRecordRetirement Retirement(IV4Record row);
 
-        /// <summary>Drops <paramref name="model"/> from the writes <see cref="AddAsync"/> planned.</summary>
-        void Withdraw(IV4Record model);
+        /// <summary>
+        /// Writes <paramref name="model"/> now, taking it off the writes <see cref="AddAsync"/> planned, and retires the
+        /// row it moves <paramref name="from"/> in the same transaction
+        /// (<see cref="IMovableRecordRepository{T}.MoveHereAsync"/>).
+        /// </summary>
+        Task MoveAsync(
+            IV4Record model, IRecordRetirement from, DecompositionResult result, WriteOrigin origin, CancellationToken ct);
     }
 
     /// <summary>
@@ -453,7 +455,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// writes by legacy id or onto a stored row.
     /// </summary>
     private sealed class EntryTable<TRecord>(
-        ILegacyKeyedRepository<TRecord> repository, Func<Entry, Guid?, Task<TRecord>> map)
+        ILegacyKeyedRepository<TRecord> repository, IMovableRecordRepository<TRecord> movable, Func<Entry, Guid?, Task<TRecord>> map,
+        ILogger logger)
         : IEntryTable
         where TRecord : class, IV4Record
     {
@@ -465,22 +468,17 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         private readonly HashSet<Guid> _invalidatedIds = [];
         private readonly List<TRecord> _storedDeleted = [];
         private readonly List<Entry> _invalidating = [];
+        private readonly Dictionary<TRecord, Entry> _entryOf = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>Every model the batch writes to the table, in batch order.</summary>
         public List<TRecord> Models { get; } = [];
 
-        /// <summary>
-        /// Reads the rows <paramref name="objectIds"/> name as reads serve them, and those stored under
-        /// <paramref name="legacyIds"/>, ids no served form matches.
-        /// </summary>
-        public async Task ReadServedAsync(IEnumerable<string> objectIds, IEnumerable<string> legacyIds, CancellationToken ct)
+        /// <summary>Reads the rows <paramref name="objectIds"/> name as reads serve them.</summary>
+        public async Task ReadServedAsync(IEnumerable<string> objectIds, CancellationToken ct)
         {
             var ids = objectIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (ids.Count > 0)
                 _served = await repository.GetByServedIdsAsync(ids, ct);
-            var keyed = legacyIds.Distinct(StringComparer.Ordinal).ToList();
-            if (keyed.Count > 0)
-                _served = [.. _served, .. await repository.GetByLegacyIdsAsync(keyed, ct)];
         }
 
         /// <summary>
@@ -493,32 +491,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         /// </summary>
         public bool Echoes(string? id) => id is not null && ByPrefix(id) is { LegacyId: null };
 
-        /// <summary>
-        /// The stored reading an edit's <paramref name="id"/> names when no reading carries it as its
-        /// legacy id, as <c>EntryReadService.GetStoredByIdAsync</c> resolves it: a uuid names the reading
-        /// with that id, else the one keyed under its ObjectId; a 24-hex id names the reading whose id
-        /// it prefixes, else the one whose uuid legacy id it prefixes.
-        /// </summary>
-        public TRecord? Named(string id)
-        {
-            if (_served.Any(r => string.Equals(r.LegacyId, id, StringComparison.Ordinal)))
-                return null;
-            if (Guid.TryParse(id, out var uuid))
-            {
-                var coerced = MongoObjectId.FromGuid(uuid);
-                return _served.FirstOrDefault(r => r.Id == uuid)
-                    ?? _served.FirstOrDefault(r => string.Equals(r.LegacyId, coerced, StringComparison.Ordinal));
-            }
-            return ByPrefix(id)
-                ?? _served
-                    .Where(r => r.LegacyId is { } legacyId && LegacyWireIdLookups.HasUuidPrefix(legacyId, id))
-                    .MinBy(r => r.Id);
-        }
-
-        public IV4Record? Reached(string id) =>
-            _served.FirstOrDefault(r => string.Equals(r.LegacyId, id, StringComparison.Ordinal)) is { } keyed
-                ? keyed
-                : Named(id);
+        public bool Stores(IV4Record row) => row is TRecord;
 
         public void Retire(IV4Record row)
         {
@@ -530,61 +503,51 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         public void Announce(Entry entry) => _invalidating.Add(entry);
 
-        public async Task<bool> RefusesAsync(string legacyId, CancellationToken ct) =>
-            (await repository.GetHeldLegacyIdsAsync([legacyId], ct)).DeletedByUser.Contains(legacyId);
+        public IRecordRetirement Retirement(IV4Record row) => movable.Retirement(row.Id);
 
-        public void Withdraw(IV4Record model)
+        public async Task MoveAsync(
+            IV4Record model, IRecordRetirement from, DecompositionResult result, WriteOrigin origin, CancellationToken ct)
         {
             _upserts.RemoveAll(m => ReferenceEquals(m, model));
-            _ontoStored.RemoveAll(w => ReferenceEquals(w.Model, model));
+            await MoveHereAsync(movable, (TRecord)model, [from], result, origin, ct);
         }
 
         private TRecord? ByPrefix(string id) => _served
             .Where(r => string.Equals(MongoObjectId.FromGuid(r.Id), id, StringComparison.OrdinalIgnoreCase))
             .MinBy(r => r.Id);
 
-        /// <summary>
-        /// Maps <paramref name="entry"/> under the correlation id of the row it writes. An edit naming a
-        /// row by another id writes under that row's legacy id, or onto the row itself when it has none.
-        /// </summary>
         public async Task<IV4Record> AddAsync(
-            Entry entry, bool edit, Dictionary<string, Guid> correlationIds, DecompositionResult result, IV4Record? movedFrom)
+            Entry entry, IV4Record? edited, string? legacyId, Dictionary<string, Guid> correlationIds, DecompositionResult result)
         {
-            var stored = edit && entry.Id is { } id ? Named(id) : null;
-            var model = await map(entry, movedFrom?.CorrelationId ?? stored?.CorrelationId ?? CorrelationIdFor(entry.Id, correlationIds));
+            var model = await map(entry, edited is null
+                ? CorrelationIdFor(entry.Id, correlationIds)
+                : edited.CorrelationId ?? Guid.CreateVersion7());
             Models.Add(model);
+            _entryOf[model] = entry;
             result.CorrelationId ??= model.CorrelationId;
-            if (stored is null)
-            {
-                model.LegacyId = movedFrom?.LegacyId ?? model.LegacyId;
-                _upserts.Add(model);
-            }
-            else if (stored.LegacyId is { } legacyId)
-            {
+            if (edited is not null)
                 model.LegacyId = legacyId;
-                _upserts.Add(model);
-            }
-            else
-            {
-                model.LegacyId = null;
+            if (legacyId is null && edited is TRecord stored)
                 _ontoStored.Add((stored, model));
-            }
-
+            else
+                _upserts.Add(model);
             return model;
         }
 
+        public async Task<IV4Record?> KeyedAsync(string legacyId, CancellationToken ct) => await repository.GetByLegacyIdAsync(legacyId, ct);
+
+        public async Task<IReadOnlySet<string>> HeldAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct) =>
+            (await repository.GetHeldLegacyIdsAsync(legacyIds, ct)).Held;
+
         /// <summary>
         /// Sorts this table's uploads sent with <c>isValid: false</c> by <see cref="InvalidUploads{TUpload}"/>.
-        /// A client names a reading by its legacy id, by the 24-hex form the v1 reads serve it under,
-        /// or, in an edit, as <see cref="Named"/> resolves it, in this table or, as a move finds it
-        /// (<see cref="IEntryTable.Reached"/>), another, since the edit may have changed the type. No id is synthetic: a reading the
-        /// creates match by its time alone is not one the upload names.
+        /// A client names a reading by its legacy id or by the 24-hex form the v1 reads serve it under. No id is
+        /// synthetic: a reading the creates match by its time alone is not one the upload names.
         /// </summary>
         /// <returns>The uploads the rule took, which write nothing live.</returns>
         public async Task<IReadOnlyList<Entry>> SortInvalidAsync(
-            IReadOnlyList<BatchEntry> uploads, IReadOnlyList<BatchEntry> batch, bool edit,
-            Dictionary<string, Guid> correlationIds, Func<string, List<(IEntryTable Table, IV4Record Row)>> reachedElsewhere,
-            CancellationToken ct)
+            IReadOnlyList<BatchEntry> uploads, IReadOnlyList<BatchEntry> batch,
+            Dictionary<string, Guid> correlationIds, CancellationToken ct)
         {
             if (!uploads.Any(u => u.Entry.IsValid == false))
                 return [];
@@ -599,28 +562,14 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
                 u => u.Index,
                 u => u.Entry.IsValid,
                 (u, valid) => u.Entry.IsValid = valid,
-                u => LiveNamedBy(u.Entry.Id!, edit) is not null || reachedElsewhere(u.Entry.Id!).Count > 0,
+                u => LiveNamedBy(u.Entry.Id!) is not null,
                 _ => true,
                 repository.GetDeletedLegacyIdsAsync), ct);
 
             foreach (var upload in sorted.Invalidating)
             {
-                var elsewhere = reachedElsewhere(upload.Entry.Id!);
-                if (LiveNamedBy(upload.Entry.Id!, edit) is { } record)
-                {
-                    _invalidating.Add(upload.Entry);
-                    if (record.LegacyId is { } legacyId)
-                        _invalidatedLegacyIds.Add(legacyId);
-                    else
-                        _invalidatedIds.Add(record.Id);
-                }
-                else
-                {
-                    elsewhere[0].Table.Announce(upload.Entry);
-                }
-
-                foreach (var (table, row) in elsewhere)
-                    table.Retire(row);
+                Announce(upload.Entry);
+                Retire(LiveNamedBy(upload.Entry.Id!)!);
             }
 
             foreach (var upload in sorted.StoredDeleted)
@@ -629,12 +578,11 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             return [.. uploads.Where(u => u.Entry.IsValid == false).Select(u => u.Entry)];
         }
 
-        private TRecord? LiveNamedBy(string id, bool edit) =>
-            _live.GetValueOrDefault(id) ?? (edit ? Named(id) : ByPrefix(id));
+        private TRecord? LiveNamedBy(string id) => _live.GetValueOrDefault(id) ?? ByPrefix(id);
 
         /// <summary>
-        /// Deletes the readings <see cref="SortInvalidAsync"/> found invalidated and those an edit moved to
-        /// another table (<see cref="Retire"/>), unless the write <see cref="DecomposerBase.RemovesNothing"/>, and
+        /// Deletes the readings <see cref="SortInvalidAsync"/> found invalidated, in this table or by an edit of
+        /// another type (<see cref="Retire"/>), unless the write <see cref="DecomposerBase.RemovesNothing"/>, and
         /// stores the other invalid uploads as rows already deleted with no device attributed, so a deleted
         /// document registers none.
         /// </summary>
@@ -650,11 +598,25 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
                 await repository.StoreDeletedAsync(_storedDeleted, ct);
         }
 
-        public async Task WriteAsync(DecompositionResult result, WriteOrigin origin, CancellationToken ct)
+        /// <remarks>
+        /// A reading of an upload the writer's history clamp refuses is left out and rejected, and the rest are written.
+        /// An edit is one reading, whose refusal fails it.
+        /// </remarks>
+        public async Task WriteAsync(InvalidatingDecomposition<Entry> result, bool edit, WriteOrigin origin, CancellationToken ct)
         {
-            await BulkUpsertAsync(repository, _upserts, result, origin, ct);
+            await StoreRefusal.WriteEachRefusedAloneAsync(
+                _upserts,
+                batch => BulkUpsertAsync(repository, [.. batch], result, origin, ct),
+                reject: edit ? null : Reject,
+                refuses: ex => ex is HistoryClampRefusalException);
             foreach (var (stored, model) in _ontoStored)
                 await WriteOntoStoredAsync(repository, stored, model, result, origin, ct);
+
+            void Reject(TRecord model, DbUpdateException refusal)
+            {
+                logger.LogRefused(typeof(TRecord).Name, refusal.Message, model.DataSource ?? "api", refusal);
+                result.Reject(_entryOf[model], refusal.Message);
+            }
         }
     }
 
@@ -741,6 +703,24 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             return 0;
         }
 
+        // xDrip4iOS names the readings it thins out by their exact dates.
+        if (findQuery.GetListedDates("type") is { } dates)
+        {
+            var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+            DateTime[] instants = [.. dates.Where(mills => mills <= latest).Select(mills => mills.ToUtcDateTime())];
+            if (instants.Length == 0)
+                return 0;
+
+            var listed = 0L;
+            if (typeFilter is null or "sgv")
+                listed += await _sensorGlucoseRepository.DeleteAtInstantsAsync(instants, origin, ct);
+            if (typeFilter is null or "mbg")
+                listed += await _meterGlucoseRepository.DeleteAtInstantsAsync(instants, origin, ct);
+            if (typeFilter is null or "cal")
+                listed += await _calibrationRepository.DeleteAtInstantsAsync(instants, origin, ct);
+            return listed;
+        }
+
         // Any other field filter cannot be honored by a by-time sweep, so refuse rather than wipe
         // non-matching records.
         if (findQuery.HasFieldFiltersExcept("type"))
@@ -798,7 +778,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             LegacyId = entry.Id,
             Timestamp = entry.Mills.ToUtcDateTime(),
             Mgdl = WrittenMgdl(entry),
-            Direction = MapDirection(entry.Direction),
+            Direction = SensorGlucoseWireFields.ParseDirection(entry.Direction),
             TrendRate = entry.TrendRate,
             Noise = entry.Noise,
             Filtered = entry.Filtered,
@@ -871,15 +851,4 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         return false;
     }
-
-    /// <summary>
-    /// Converts a Nightscout direction string (e.g. <c>"SingleUp"</c>, <c>"NOT COMPUTABLE"</c>) to the
-    /// typed <see cref="GlucoseDirection"/> enum. Returns <see langword="null"/> for unknown or empty
-    /// values, and for legacy values V4 does not model (triple arrows, CGM error).
-    /// </summary>
-    /// <param name="direction">The raw direction string from the legacy entry.</param>
-    /// <returns>The corresponding <see cref="GlucoseDirection"/> value, or <see langword="null"/> if unrecognised.</returns>
-    internal static GlucoseDirection? MapDirection(string? direction) =>
-        DirectionExtensions.TryParse(direction, out var parsed) ? parsed.ToGlucoseDirection() : null;
-
 }

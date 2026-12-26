@@ -192,6 +192,56 @@ public class ExternalNotificationsIntegrationTests : ApiIntegrationTestBase
         (await TrayAsync(Fixture.OwnerSubjectId)).Should().NotContain(n => n.GetProperty("sourceId").GetString() == key);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARepeatServesAClaimWhoseSendStopped_AndMakesNoSecondNotice(bool noticeWasStored)
+    {
+        var key = Key();
+        using var client = InstanceKeyClient();
+        var sent = await JsonAsync(await client.PostAsJsonAsync(OperatorRoute(Fixture.TenantId), Notice(key, "owners")));
+        var notificationId = sent.GetProperty("recipients")[0].GetProperty("notificationId").GetGuid();
+        await using (var conn = await OpenPostgresAsync())
+        {
+            await conn.ExecuteAsync("UPDATE external_notifications SET notification_id = NULL WHERE key = @key", ("key", key));
+            if (!noticeWasStored)
+            {
+                await using var transaction = await conn.BeginTransactionAsync();
+                await conn.PinTenantAsync(Fixture.TenantId, local: true);
+                await conn.ExecuteAsync("DELETE FROM in_app_notifications WHERE id = @id", ("id", notificationId));
+                await transaction.CommitAsync();
+            }
+        }
+
+        var early = await JsonAsync(await client.PostAsJsonAsync(OperatorRoute(Fixture.TenantId), Notice(key, "owners")));
+        early.GetProperty("recipients")[0].GetProperty("notificationId").ValueKind.Should().Be(JsonValueKind.Null);
+
+        await using (var conn = await OpenPostgresAsync())
+            await conn.ExecuteAsync(
+                "UPDATE external_notifications SET sys_created_at = sys_created_at - interval '6 minutes' WHERE key = @key", ("key", key));
+        var late = await JsonAsync(await client.PostAsJsonAsync(OperatorRoute(Fixture.TenantId), Notice(key, "owners")));
+
+        var served = late.GetProperty("recipients")[0].GetProperty("notificationId").GetGuid();
+        (served == notificationId).Should().Be(noticeWasStored);
+        (await TrayAsync(Fixture.OwnerSubjectId)).Where(n => n.GetProperty("sourceId").GetString() == key)
+            .Should().ContainSingle().Which.GetProperty("id").GetGuid().Should().Be(served);
+    }
+
+    [Fact]
+    public async Task SendsOfOneKeyAtTheSameTimeMakeOneNoticeForEachMember()
+    {
+        var (member, _) = await SeedMemberAppAsync(["glucose.read"]);
+        var key = Key();
+        using var client = InstanceKeyClient();
+
+        var sends = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+            client.PostAsJsonAsync(OperatorRoute(Fixture.TenantId), Notice(key, "members"))));
+
+        sends.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
+        foreach (var subject in new[] { Fixture.OwnerSubjectId, member })
+            (await TrayAsync(subject)).Count(n => n.GetProperty("sourceId").GetString() == key).Should().Be(1);
+    }
+
     [Fact]
     public async Task ATenantWithNoOwnerGetsAnOwnersNoticeNowhere()
     {
@@ -289,6 +339,38 @@ public class ExternalNotificationsIntegrationTests : ApiIntegrationTestBase
         var members = await app.PostAsJsonAsync(AppRoute, Notice(Key(), "members"));
         members.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await JsonAsync(members)).GetProperty("error").GetString().Should().Be("audience_not_allowed");
+    }
+
+    /// <summary>The seeded members set no language, so they get the English text, which is not the first.</summary>
+    [Fact]
+    public async Task ATextForEachLanguageIsReadOnBothRoutes()
+    {
+        var (member, app) = await SeedMemberAppAsync(["glucose.read"]);
+        using var operatorClient = InstanceKeyClient();
+
+        foreach (var (client, route, audience, reader) in new[]
+                 {
+                     (app, AppRoute, (string?)null, member),
+                     (operatorClient, OperatorRoute(Fixture.TenantId), "owners", Fixture.OwnerSubjectId),
+                 })
+        {
+            var key = Key();
+            var notice = Notice(key, audience);
+            notice["title"] = new { de = "Titel", en = "Title" };
+            notice["body"] = new { de = "Text", en = "Body" };
+
+            (await client.PostAsJsonAsync(route, notice)).StatusCode.Should().Be(HttpStatusCode.OK, route);
+
+            var received = (await TrayAsync(reader)).Single(n => n.GetProperty("sourceId").GetString() == key);
+            received.GetProperty("title").GetString().Should().Be("Title");
+            received.GetProperty("subtitle").GetString().Should().Be("Body");
+
+            notice["key"] = Key();
+            notice["title"] = new { };
+            var refused = await client.PostAsJsonAsync(route, notice);
+            refused.StatusCode.Should().Be(HttpStatusCode.BadRequest, route);
+            (await JsonAsync(refused)).GetProperty("error").GetString().Should().Be("invalid_title");
+        }
     }
 
     [Fact]

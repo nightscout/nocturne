@@ -10,8 +10,8 @@ namespace Nocturne.API.Services.Relay;
 public sealed class RelayDiscordSendRequest
 {
     /// <summary>
-    /// The frame id: the relay sends a repeated id once (for 10 minutes). The bot sets it so that a
-    /// send it repeats after a failure it could not read is not posted twice; one is made when absent.
+    /// The frame id. The bot sets it so that a send it repeats after a failure it could not read is not
+    /// posted twice (<see cref="RelayProtocol.Frames"/>); one is made when absent.
     /// </summary>
     public string? Id { get; set; }
 
@@ -87,7 +87,7 @@ public sealed class RelayDiscordSendResult
 /// <remarks>
 /// Everything finishes within <see cref="Deadline"/>, so an urgent alert's send has an answer before
 /// the 60-second bound that makes it fall back (<see cref="Alerts.RelayDeliveryWatch.Bound"/>).
-/// A send the relay refused for its budget was not remembered there, so it goes again with the same id.
+/// A send the relay refused for its budget goes again with the same id (<see cref="RelayProtocol.Frames"/>).
 /// </remarks>
 public sealed class RelayDiscordSender(RelayChat chat, TimeProvider time, ILogger<RelayDiscordSender> logger)
 {

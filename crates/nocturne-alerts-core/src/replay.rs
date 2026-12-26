@@ -35,7 +35,7 @@ pub const MAX_STEPS_PER_GAP: usize = 1_000;
 #[derive(Debug, Clone, Deserialize)]
 pub struct ReplayTick {
     pub at: DateTime<Utc>,
-    /// Its `active_alerts` are replaced by the replay's own.
+    /// Its `active_alerts` are replaced by the replay's own, which are known.
     pub context: SensorContext,
     /// The rules a fire opening on this tick, or on a step before the next
     /// tick, is recorded as suppressed for by Do Not Disturb, which the host
@@ -131,13 +131,16 @@ pub struct RuleLeafLog {
     pub leaves: Vec<Vec<LeafPoint>>,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ReplayOptions {
     /// Report every evaluation instant and the rules evaluated there.
     pub include_ticks: bool,
     /// Step the rules on past the last tick up to, not including, this
     /// instant: the end of the replayed window.
     pub until: Option<DateTime<Utc>>,
+    /// The rules whose alerts reach nobody outside the app, so are never
+    /// `delivered` to `alert_state`. The host knows the channels.
+    pub undelivered_rule_ids: HashSet<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,9 +181,10 @@ impl std::fmt::Display for ReplayError {
 
 impl std::error::Error for ReplayError {}
 
-/// Replays `rules` over `ticks`, which are in time order. A rule's
-/// `renotify` is not read: replay reports no re-notification
-/// (engine-semantics.md §8), so a repeat would only add steps.
+/// Replays `rules` over `ticks`, which are in time order. Two members of a
+/// rule are not read (engine-semantics.md §8): `renotify`, since replay
+/// reports no re-notification and a repeat would only add steps, and
+/// `enabled_at`, which says when the rule was enabled now, not in the window.
 ///
 /// # Errors
 /// Two rules share an id, or a rule reaches [`MAX_STEPS_PER_GAP`].
@@ -193,6 +197,7 @@ pub fn replay(
         .iter()
         .map(|r| Rule {
             renotify: None,
+            enabled_at: None,
             ..r.clone()
         })
         .collect();
@@ -208,6 +213,7 @@ pub fn replay(
         state,
         ctx: SensorContext::default(),
         suppressed: HashSet::new(),
+        undelivered: options.undelivered_rule_ids,
         events: Vec::new(),
         ticks: options.include_ticks.then(Vec::new),
     };
@@ -220,6 +226,7 @@ pub fn replay(
             .is_some_and(|until| until <= tick.at);
         let mut ctx = tick.context;
         ctx.active_alerts = std::mem::take(&mut run.ctx.active_alerts);
+        ctx.active_alerts_unknown = false;
         if ctx.last_reading_at.is_none() && ctx.latest_timestamp.is_none() {
             ctx.last_reading_at = Some(tick.at);
         }
@@ -308,6 +315,7 @@ struct Run<'a> {
     /// The latest tick's context, holding the replay's active alerts.
     ctx: SensorContext,
     suppressed: HashSet<Uuid>,
+    undelivered: HashSet<Uuid>,
     events: Vec<ReplayEvent>,
     ticks: Option<Vec<ReplayTickOutcome>>,
 }
@@ -473,6 +481,9 @@ impl Run<'_> {
                         triggered_at: at,
                         acknowledged_at: None,
                         unacknowledged_since: None,
+                        delivered_at: (kind == ReplayEventKind::Fired
+                            && !self.undelivered.contains(&rule_id))
+                        .then_some(at),
                     },
                 );
                 self.events.push(ReplayEvent {

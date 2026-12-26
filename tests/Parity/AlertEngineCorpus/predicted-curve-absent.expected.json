@@ -31,27 +31,27 @@
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000002",
-          "root": false,
-          "unknown": true,
-          "unknown_facts": [
-            {
-              "fact": "predictions",
-              "reason": "absent"
-            }
-          ],
+          "root": true,
           "leaves": [
             {
               "leaf_id": 0,
-              "value": false,
-              "unknown": true
+              "value": true
             }
           ],
-          "transition": "none",
+          "met_by": [
+            {
+              "leaf_id": 0,
+              "kind": "predicted",
+              "curve": "iob",
+              "offset_minutes": 10,
+              "value": 65
+            }
+          ],
+          "transition": "opened",
           "tracker": {
-            "state": "idle",
-            "held_since": "2026-01-05T12:00:00Z"
-          },
-          "next_change_at": "2026-01-06T12:00:00Z"
+            "state": "active",
+            "excursion": 1
+          }
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000003",
@@ -74,7 +74,7 @@
           "transition": "opened",
           "tracker": {
             "state": "active",
-            "excursion": 1
+            "excursion": 2
           }
         },
         {
@@ -98,7 +98,7 @@
           "transition": "opened",
           "tracker": {
             "state": "active",
-            "excursion": 2
+            "excursion": 3
           }
         },
         {
@@ -160,27 +160,27 @@
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000002",
-          "root": false,
-          "unknown": true,
-          "unknown_facts": [
-            {
-              "fact": "predictions",
-              "reason": "absent"
-            }
-          ],
+          "root": true,
           "leaves": [
             {
               "leaf_id": 0,
-              "value": false,
-              "unknown": true
+              "value": true
             }
           ],
-          "transition": "none",
+          "met_by": [
+            {
+              "leaf_id": 0,
+              "kind": "predicted",
+              "curve": "iob",
+              "offset_minutes": 10,
+              "value": 65
+            }
+          ],
+          "transition": "continues",
           "tracker": {
-            "state": "idle",
-            "held_since": "2026-01-05T12:00:00Z"
-          },
-          "next_change_at": "2026-01-06T12:00:00Z"
+            "state": "active",
+            "excursion": 1
+          }
         },
         {
           "rule_id": "00000000-0000-0000-0000-000000000003",
@@ -203,7 +203,7 @@
           "transition": "continues",
           "tracker": {
             "state": "active",
-            "excursion": 1
+            "excursion": 2
           }
         },
         {
@@ -227,7 +227,7 @@
           "transition": "continues",
           "tracker": {
             "state": "active",
-            "excursion": 2
+            "excursion": 3
           }
         },
         {
@@ -295,10 +295,10 @@
               "value": 65
             }
           ],
-          "transition": "opened",
+          "transition": "continues",
           "tracker": {
             "state": "active",
-            "excursion": 3
+            "excursion": 1
           }
         },
         {
@@ -322,7 +322,7 @@
           "transition": "continues",
           "tracker": {
             "state": "active",
-            "excursion": 1
+            "excursion": 2
           }
         },
         {
@@ -346,7 +346,7 @@
           "transition": "continues",
           "tracker": {
             "state": "active",
-            "excursion": 2
+            "excursion": 3
           }
         },
         {

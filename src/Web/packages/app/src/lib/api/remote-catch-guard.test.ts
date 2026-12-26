@@ -380,6 +380,19 @@ describe("catches around generated remote calls", () => {
     expect(found(renamed)).toHaveLength(1);
   });
 
+  it("reads the local names of a destructured dynamic import as the remote call", () => {
+    const from = (pattern: string, call: string) => `
+      async function h() {
+        const ${pattern} = await import("./roles.generated.remote.js");
+        try { await ${call}(1); } catch {}
+      }`;
+
+    expect(found(from("{ create: make }", "make"))).toHaveLength(1);
+    expect(found(from("{ create }", "create"))).toHaveLength(1);
+    // Taken under another name, `create` is no longer the remote call.
+    expect(found(from("{ create: make }", "create"))).toEqual([]);
+  });
+
   it("recognises a lossy catch in a handler in markup", () => {
     const source = `<script lang="ts">\n  ${IMPORT("revoke")}\n</script>\n<button onclick={async () => {\n  try { await revoke(id); } catch { msg = "Try again."; }\n}} />`;
 

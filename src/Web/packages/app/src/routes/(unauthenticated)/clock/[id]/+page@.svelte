@@ -106,7 +106,7 @@
         notFoundAtLoad = false;
         loadFailed = false;
         clockConfig = clockFace.config ?? null;
-        if (!clockConfig) error = "Clock face has no configuration";
+        if (!clockConfig) error = "This clock has no layout. Ask its owner to save it again.";
         loading = false;
       })
       .catch((err: unknown) => {
@@ -178,7 +178,7 @@
 
     <Button variant="outline" onclick={() => goto(resolve("clock"))}>
       <ArrowLeft class="mr-2 size-4" />
-      Back to clock faces
+      Back to Clock
     </Button>
   </div>
 {:else if clockConfig}

@@ -24,6 +24,7 @@ using Nocturne.API.Services.Caching;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.API.Tests.Services.Auth;
 using Nocturne.API.Tests.Services.Identity;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.Demo;
 
@@ -320,7 +321,7 @@ public class DemoTenantServiceResetTests : IDisposable
             l => l.Log(
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains("no owner who can sign in")),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("no owner who can sign in")),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Never);
@@ -347,7 +348,7 @@ public class DemoTenantServiceResetTests : IDisposable
             l => l.Log(
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(sam.DisplayName)),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains(sam.DisplayName)),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
@@ -572,7 +573,7 @@ public class DemoTenantServiceResetTests : IDisposable
             l => l.Log(
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(tenantId.ToString())),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains(tenantId.ToString())),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
@@ -812,7 +813,7 @@ public class DemoTenantServiceResetTests : IDisposable
             l => l.Log(
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains("alice")),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("alice")),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once,
@@ -909,7 +910,7 @@ public class DemoTenantServiceResetTests : IDisposable
             l => l.Log(
                 level,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(text)),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains(text)),
                 It.Is<Exception?>(e => exceptionType == null || exceptionType.IsInstanceOfType(e)),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             times);

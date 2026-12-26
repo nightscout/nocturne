@@ -12,7 +12,7 @@ using Xunit;
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
-/// <see cref="EfFirstPartyTokenRepository.TryRotateAsync"/> on PostgreSQL as the runtime role: the
+/// <see cref="EfFirstPartyTokenRepository.RedeemSessionTokenAsync"/> on PostgreSQL as the runtime role: the
 /// session a rotation is under way in reads live from another connection at every point of the
 /// rotation, because the old token is revoked and its successor stored in one transaction.
 /// </summary>
@@ -53,12 +53,12 @@ public class RefreshTokenRotationLivenessPostgresTests(RefreshTokenRotationLiven
         await Tokens().CreateAsync(presented);
         var gate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
 
-        var rotation = Tokens(gate).TryRotateAsync(presented.Id, Token(subjectId, sessionId));
+        var rotation = Tokens(gate).RedeemSessionTokenAsync(presented.Id, Token(subjectId, sessionId));
         await gate.Reached.Task.WaitAsync(Eventually.DefaultPatience);
         var liveMidway = await Tokens().HasLiveSessionAsync(subjectId, sessionId, DateTime.UtcNow);
         gate.Release.SetResult();
 
-        (await rotation).Should().BeTrue();
+        (await rotation).Should().Be(RefreshTokenStanding.Live);
         liveMidway.Should().BeTrue("the revoke is not seen before the successor is");
         (await Tokens().HasLiveSessionAsync(subjectId, sessionId, DateTime.UtcNow)).Should().BeTrue();
     }

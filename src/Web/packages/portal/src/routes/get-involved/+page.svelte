@@ -167,9 +167,8 @@
       The best diabetes tools are built by the people who need them.
     </h1>
     <p class="text-lead text-muted-foreground m-0 mb-8 max-w-[560px]">
-      Nocturne is free, open source, and made entirely by volunteers. You
-      don't need to write a line of code to move it forward. Here's where to
-      start.
+      Nocturne is free, open source, and made entirely by volunteers. You don't need to write a line
+      of code to move it forward. Here's where to start.
     </p>
     <div class="flex gap-3 flex-wrap">
       <Button href="#tasks" variant="brand" size="cta" brand={BRAND}>
@@ -195,8 +194,9 @@
         <li class="py-7 border-b border-border {i < 2 ? 'md:border-t' : ''}">
           <h3 class="text-lg font-semibold text-foreground m-0 mb-2">{lane.title}</h3>
           <p class="text-muted-foreground leading-relaxed m-0 mb-3 max-w-[60ch]">{lane.desc}</p>
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- lane.href is a resolve()d route, a fragment, or an external URL from LANES -->
-          <a href={lane.href}
+          <!-- eslint-disable svelte/no-navigation-without-resolve -- lane.href is a resolve()d route, a fragment, or an external URL from LANES -->
+          <a
+            href={lane.href}
             target={opensNewTab(lane) ? "_blank" : undefined}
             rel={opensNewTab(lane) ? "noopener noreferrer" : undefined}
             onclick={() => track("Get Involved Lane", { lane: lane.id })}
@@ -206,9 +206,13 @@
             {#if lane.external}
               <ArrowUpRight class="size-4" aria-hidden="true" />
             {:else}
-              <ArrowRight class="size-4 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
+              <ArrowRight
+                class="size-4 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
+                aria-hidden="true"
+              />
             {/if}
           </a>
+          <!-- eslint-enable svelte/no-navigation-without-resolve -->
         </li>
       {/each}
     </ul>
@@ -249,20 +253,23 @@
             target="_blank"
             rel="external noopener noreferrer"
             onclick={() => track("Outbound Click", { destination: "github-labels" })}
-            class="font-semibold underline text-brand">View them on GitHub</a
-          >.
+            class="font-semibold underline text-brand"
+          >
+            View them on GitHub
+          </a>.
         </p>
       {:else if issues.length === 0}
         <p class="py-10 m-0 text-sm text-muted-foreground">
-          No open tasks tagged <code>get-involved</code> right now. Check back soon,
-          or
+          No open tasks tagged <code>get-involved</code> right now. Check back soon, or
           <a
             href={LINKS.discord}
             target="_blank"
             rel="external noopener noreferrer"
             onclick={() => track("Outbound Click", { destination: "discord" })}
-            class="font-semibold underline text-brand">ask in the Discord</a
-          >.
+            class="font-semibold underline text-brand"
+          >
+            ask in the Discord
+          </a>.
         </p>
       {:else}
         {#each issues as issue (issue.num)}
@@ -276,13 +283,17 @@
             <div class="flex-1 min-w-0">
               <p class="font-medium text-foreground m-0">
                 {issue.title}
-                <span class="text-sm font-normal text-muted-foreground tabular-nums">#{issue.num}</span>
+                <span class="text-sm font-normal text-muted-foreground tabular-nums">
+                  #{issue.num}
+                </span>
               </p>
               {#if issue.labels.length > 0}
                 <p class="text-xs text-muted-foreground m-0 mt-1">{issue.labels.join(" · ")}</p>
               {/if}
             </div>
-            <div class="flex items-center gap-4 shrink-0 text-muted-foreground text-xs tabular-nums pt-1">
+            <div
+              class="flex items-center gap-4 shrink-0 text-muted-foreground text-xs tabular-nums pt-1"
+            >
               <span class="inline-flex items-center gap-1.5">
                 <MessageSquare class="size-3.5" aria-hidden="true" />
                 <span class="sr-only">Comments:</span>
@@ -299,12 +310,13 @@
   <section class="py-16 border-t border-border" id="donate">
     <div class="grid gap-8 md:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] md:items-end">
       <div>
-        <h2 class="text-section font-bold text-foreground m-0 mb-4">Keep Nocturne free and independent</h2>
+        <h2 class="text-section font-bold text-foreground m-0 mb-4">
+          Keep Nocturne free and independent
+        </h2>
         <p class="text-muted-foreground text-lead m-0 max-w-[56ch]">
-          There is no company behind Nocturne, just volunteers and the
-          Nightscout Foundation, a registered non-profit. Donations cover
-          servers, test devices, and the work that keeps your data yours. Give
-          once, or subscribe monthly.
+          There is no company behind Nocturne, just volunteers and the Nightscout Foundation, a
+          registered non-profit. Donations cover servers, test devices, and the work that keeps your
+          data yours. Give once, or subscribe monthly.
         </p>
       </div>
       <div class="flex flex-col gap-2.5 md:items-end">
@@ -312,14 +324,18 @@
           href={campaignUrl(LINKS.donate, "get-involved")}
           target="_blank"
           rel="external noopener noreferrer"
-          onclick={() => track("Donate Click", { destination: "foundation", placement: "get-involved" })}
+          onclick={() =>
+            track("Donate Click", { destination: "foundation", placement: "get-involved" })
+          }
           variant="brand"
           size="cta"
           brand={BRAND}
         >
           <HeartHandshake /> Donate to the Foundation
         </Button>
-        <span class="text-xs text-muted-foreground">Tax-deductible in the US &middot; Supports the whole community</span>
+        <span class="text-xs text-muted-foreground">
+          Tax-deductible in the US &middot; Supports the whole community
+        </span>
       </div>
     </div>
 

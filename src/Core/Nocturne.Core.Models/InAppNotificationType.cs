@@ -55,6 +55,9 @@ public enum InAppNotificationType
     [EnumMember(Value = "system.key_ring_unencrypted"), JsonStringEnumMemberName("system.key_ring_unencrypted")]
     SystemKeyRingUnencrypted,
 
+    [EnumMember(Value = "system.database_disk_low"), JsonStringEnumMemberName("system.database_disk_low")]
+    SystemDatabaseDiskLow,
+
     /// <summary>The notice that Nocturne Relay, and every alert sent through it, stops soon. Sent to owners and platform admins.</summary>
     [EnumMember(Value = "system.relay_ending"), JsonStringEnumMemberName("system.relay_ending")]
     SystemRelayEnding,
@@ -94,7 +97,7 @@ public enum InAppNotificationType
     [EnumMember(Value = "external.app"), JsonStringEnumMemberName("external.app")]
     ExternalApp,
 
-    /// <summary>Tells a member who can decide it that a request was filed. The title names the requester and the subtitle is the requester's message.</summary>
+    /// <summary>Tells a member who can decide it that a request was filed. The metadata names the requester and the subtitle is the requester's message.</summary>
     [EnumMember(Value = "membership.requested"), JsonStringEnumMemberName("membership.requested")]
     MembershipRequested,
 
@@ -119,6 +122,17 @@ public enum InAppNotificationType
 
     [EnumMember(Value = "connector.declaredZoneChanged"), JsonStringEnumMemberName("connector.declaredZoneChanged")]
     ConnectorDeclaredZoneChanged,
+
+    /// <summary>The notice that the source of a connector the site uses shuts down. Sent to owners.</summary>
+    [EnumMember(Value = "connector.sourceEnding"), JsonStringEnumMemberName("connector.sourceEnding")]
+    ConnectorSourceEnding,
+
+    /// <summary>
+    /// Tells an owner that a connector could not read a dose or the active basal program, so insulin on board or the
+    /// basal rate is wrong.
+    /// </summary>
+    [EnumMember(Value = "connector.insulin_unread"), JsonStringEnumMemberName("connector.insulin_unread")]
+    ConnectorInsulinUnread,
 }
 
 public static class InAppNotificationTypeExtensions

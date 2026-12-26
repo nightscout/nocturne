@@ -23,13 +23,6 @@ internal static class ModelConventions
     /// </summary>
     internal static void ConfigureSharedRecordIndexes(ModelBuilder modelBuilder)
     {
-        foreach (var entity in TimestampIndexedEntities.Select(t => modelBuilder.Entity(t)))
-        {
-            entity.HasIndex(nameof(IObservationTimestamped.Timestamp))
-                .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_timestamp")
-                .IsDescending();
-        }
-
         // Every table SourceTimestampIndexedEntities names gets the index, whether or not a connector
         // watermarks it. The connector watermark -- V4RepositoryBase.GetLatestTimestampAsync and
         // ObservedHealthSeriesRepository.GetLatestTimestampAsync -- asks for the newest timestamp of
@@ -38,7 +31,8 @@ internal static class ModelConventions
         // column leading, the planner walks backwards across every other tenant's rows, so a tenant whose newest
         // row for that source is old reads most of the table to return one value. The deleted_at
         // filter keeps the scan index-only: soft-deleted rows left in the index have to be skipped a
-        // heap fetch at a time, which is why it is not a size saving.
+        // heap fetch at a time, which is why it is not a size saving. A record a person can edit is read from
+        // its row (PersonEdits.IsMoved), so there the scan fetches the rows it passes: the moved ones and one more.
         foreach (var entity in SourceTimestampIndexedEntities.Select(t => modelBuilder.Entity(t)))
         {
             entity.HasIndex(
@@ -61,7 +55,7 @@ internal static class ModelConventions
         }
 
         // The connector page's per-source count (CountsBySourceAsync, every table in V4RecordTables.All)
-        // and the stats over V4RecordTables.Counted read the rows only their Device names as ranges
+        // and stats (StatsBySourceAsync, the same tables) read the rows only their Device names as ranges
         // of this index (SourceFilter.Parts). Without it each read goes through the tenant's rows of
         // that table, for every connector on every page load. Rows a connector writes usually carry
         // its id in both handles, so the ranges that leave out DataSource = Device are usually empty.
@@ -173,6 +167,19 @@ internal static class ModelConventions
                 .HasFilter($"{LegacyIdColumn(entity)} IS NOT NULL AND deleted_at IS NOT NULL");
         }
 
+        // A pull asks for a hash of live and deleted rows alike, so these are not partial on deleted_at.
+        foreach (var entity in WireHashedEntities.Select(t => modelBuilder.Entity(t)))
+        {
+            entity.HasIndex(nameof(ITenantScoped.TenantId), nameof(IWireHashedKey.LegacyIdHash))
+                .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_tenant_legacy_id_hash")
+                .HasFilter("legacy_id_hash IS NOT NULL");
+        }
+
+        modelBuilder.Entity<CarbIntakeEntity>()
+            .HasIndex(e => new { e.TenantId, e.SplitCarbsHash })
+            .HasDatabaseName("ix_carb_intakes_tenant_split_carbs_hash")
+            .HasFilter("split_carbs_hash IS NOT NULL");
+
         // Matches HistoryPage's (sys_updated_at, id) order under the tenant filter, so a poll reads
         // its page off the index instead of sorting the tenant's whole table. Not partial on
         // deleted_at: a history read returns soft-deleted rows too (HistoryPage.IncludingDeleted).
@@ -214,12 +221,6 @@ internal static class ModelConventions
         }
 
         foreach (var entity in V4ProfileNamedEntities.Select(t => modelBuilder.Entity(t)))
-        {
-            entity.HasIndex(nameof(BasalScheduleEntity.ProfileName))
-                .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_profile_name");
-        }
-
-        foreach (var entity in V4ProfileScheduleEntities.Select(t => modelBuilder.Entity(t)))
         {
             entity.HasIndex(
                     nameof(ITenantScoped.TenantId),

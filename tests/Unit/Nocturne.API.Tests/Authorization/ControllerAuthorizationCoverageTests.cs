@@ -104,6 +104,7 @@ public class ControllerAuthorizationCoverageTests
             // scope per request in the action; ReadEndpointScopeEnforcementTests records each action.
             ["Nocturne.API.Controllers.V1.TimeQueryController"] = "storage-derived scope, checked in the action",
             ["Nocturne.API.Controllers.V1.CountController"] = "storage-derived scope, checked in the action",
+            ["Nocturne.API.Controllers.V1.EchoController"] = "storage-derived scope, checked in the action",
 
             // ── Authentication credential-management surfaces ──────────────────────────────────
             // These live in the Authentication namespace and mix explicit [AllowAnonymous] public

@@ -29,6 +29,13 @@ public class ClockFaceDataServiceTests
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 11, 28, 6, 0, 0, TimeSpan.Zero));
     private readonly Mock<IPredictionService> _predictions = new(MockBehavior.Strict);
 
+    public ClockFaceDataServiceTests()
+    {
+        _predictions.Setup(p => p.MarkEstimateAsync(It.IsAny<GlucosePredictionResponse>(), It.IsAny<CancellationToken>()))
+            .Callback((GlucosePredictionResponse forecast, CancellationToken _) => forecast.IsEstimate = true)
+            .Returns(Task.CompletedTask);
+    }
+
     private ClockFaceDataService Service() => new(
         _iobCob.Object, CurrentBasalReaders.Over(InsulinDeliveryReaders.Over()), _charts.Object,
         _glucose.Object, _statistics.Object, _trackers.Object,
@@ -67,7 +74,7 @@ public class ClockFaceDataServiceTests
     [Fact]
     public async Task OnBoardFigures_AreRoundedAsTheOverviewRoundsThemAndAnUnknownOneIsLeftOut()
     {
-        _iobCob.Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
+        _iobCob.Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(
                 new IobResult { Iob = 1.2349, ReportedByDevice = true }, new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None)));
 
@@ -214,7 +221,7 @@ public class ClockFaceDataServiceTests
     [InlineData(25, 60, 17)]
     public async Task AForecast_IsReadFromNow_NotFromTheStartOfTheCurve(int curveAgeMinutes, int minutesAhead, int index)
     {
-        _predictions.Setup(p => p.GetPredictionsAsync(null, null, It.IsAny<CancellationToken>()))
+        _predictions.Setup(p => p.GetPredictionsAsync(null, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = _time.GetUtcNow().AddMinutes(-curveAgeMinutes),
@@ -226,7 +233,7 @@ public class ClockFaceDataServiceTests
             Face(new ClockElement { Type = "forecast", MinutesAhead = minutesAhead }),
             AllScopes, CancellationToken.None);
 
-        data.Forecasts.Should().ContainSingle().Which.Mgdl.Should().Be(100 + index);
+        data.Forecasts.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Mgdl = 100.0 + index, IsEstimate = true });
     }
 
     [Theory]
@@ -237,7 +244,7 @@ public class ClockFaceDataServiceTests
         _charts.Setup(c => c.GetDashboardChartDataAsync(
                 It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DashboardChartData());
-        _predictions.Setup(p => p.GetPredictionsAsync(null, null, It.IsAny<CancellationToken>()))
+        _predictions.Setup(p => p.GetPredictionsAsync(null, null, null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NoForecastException(missing, "no forecast"));
 
         var data = await Service().ReadAsync(
@@ -306,13 +313,13 @@ public class ClockFaceDataServiceTests
     }
 
     [Fact]
-    public async Task AChartForecast_CarriesOnlyTheCurvesAndTheTimeTheyStartAt()
+    public async Task AChartForecast_CarriesOnlyTheCurvesTheTimeTheyStartAtAndTheEstimateMark()
     {
         _charts.Setup(c => c.GetDashboardChartDataAsync(
                 It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DashboardChartData());
         var startedAt = _time.GetUtcNow().AddMinutes(-7);
-        _predictions.Setup(p => p.GetPredictionsAsync(null, null, It.IsAny<CancellationToken>()))
+        _predictions.Setup(p => p.GetPredictionsAsync(null, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = startedAt,
@@ -342,6 +349,7 @@ public class ClockFaceDataServiceTests
         {
             Timestamp = startedAt,
             IntervalMinutes = 10,
+            IsEstimate = true,
             Predictions = new PredictionCurves
             {
                 Default = [100, 101],
@@ -365,7 +373,7 @@ public class ClockFaceDataServiceTests
         _charts.Setup(c => c.GetDashboardChartDataAsync(
                 It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DashboardChartData());
-        _predictions.Setup(p => p.GetPredictionsAsync(null, null, It.IsAny<CancellationToken>()))
+        _predictions.Setup(p => p.GetPredictionsAsync(null, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = _time.GetUtcNow().AddMinutes(-lagMinutes),
@@ -530,6 +538,50 @@ public class ClockFaceDataServiceTests
         var quiet = new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowPredictions = false } };
 
         (await ForecastServed(5, 0, quiet)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ABasalTrack_DrawsAnExtendedBolusWithoutTheRecordOfTheBolus()
+    {
+        static CountedBolusDrawingDto Drawn(CountedByBolusDto? bolus) => new()
+        {
+            Rate = 2.5,
+            ExtendedBolusRate = 1.5,
+            Origin = BasalDeliveryOrigin.ExtendedBolus,
+            FillColor = ChartColor.InsulinExtendedBolus,
+            StrokeColor = ChartColor.InsulinExtendedBolus,
+            CountedByBolus = bolus,
+        };
+        _charts.Setup(c => c.GetDashboardChartDataAsync(
+                It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DashboardChartData
+            {
+                BasalSeries =
+                [
+                    new BasalPoint
+                    {
+                        Timestamp = 1, Rate = 1, ScheduledRate = 1, IsMomentary = true, Origin = BasalDeliveryOrigin.Scheduled,
+                        FillColor = ChartColor.InsulinBasal, StrokeColor = ChartColor.InsulinBolus,
+                        Drawn = Drawn(new() { TreatmentId = "b", Time = 1, Insulin = 5 }),
+                    },
+                    new BasalPoint { Timestamp = 2, Origin = BasalDeliveryOrigin.Unknown },
+                ],
+            });
+
+        var chart = (await Service().ReadChartAsync(
+            Face(new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowBasal = true, ShowBolus = false } }),
+            AllScopes, CancellationToken.None)).Chart!;
+
+        chart.BasalSeries.Should().BeEquivalentTo(
+        [
+            new BasalPoint
+            {
+                Timestamp = 1, Rate = 1, ScheduledRate = 1, IsMomentary = true, Origin = BasalDeliveryOrigin.Scheduled,
+                FillColor = ChartColor.InsulinBasal, StrokeColor = ChartColor.InsulinBolus,
+                Drawn = Drawn(null),
+            },
+            new BasalPoint { Timestamp = 2, Origin = BasalDeliveryOrigin.Unknown },
+        ]);
     }
 
     [Fact]

@@ -1,11 +1,10 @@
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
-using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts.Engines;
@@ -30,7 +29,9 @@ namespace Nocturne.API.Tests.Services.Alerts;
 [Trait("Category", "Unit")]
 public class AlertReplayServicePagingTests
 {
+    private static readonly RuleScopeClassifier ScopeClassifier = new(NullLogger<RuleScopeClassifier>.Instance);
     private readonly Mock<IAlertRepository> _alertRepository = new();
+    private readonly Mock<IAlertRuleRepository> _ruleRepository = new();
     private readonly Mock<IDndWindowRepository> _dndWindows = new();
     private readonly Mock<ITenantAlertSettingsRepository> _alertSettings = new();
     private readonly Mock<ISensorGlucoseRepository> _glucoseRepository = new();
@@ -53,6 +54,8 @@ public class AlertReplayServicePagingTests
 
     public AlertReplayServicePagingTests()
     {
+        _ruleRepository.Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>());
         _tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
         SetupHidden([]);
         _dndWindows
@@ -68,7 +71,7 @@ public class AlertReplayServicePagingTests
         var enricherDeps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance),
+                TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
             _treatmentService.Object,
@@ -102,20 +105,22 @@ public class AlertReplayServicePagingTests
         if (maxWindow is { } max) options.MaxReplayWindow = max;
 
         return new AlertReplayService(
-            _alertRepository.Object,
+            _alertRepository.Object, _ruleRepository.Object,
             _dndWindows.Object,
             _glucoseRepository.Object,
             enricher,
             _tenantAccessor,
             Options.Create(options),
             new RustAlertReplayEngine(new AlertEngineErrors(new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
+            ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             TimeProvider.System);
     }
 
     /// <summary>
-    /// Backs the glucose repository with an in-memory series that honours the keyset cursor and
-    /// the row limit exactly as <c>SensorGlucoseRepository</c> does — ordering by
+    /// Backs the glucose repository with an in-memory series that honours the keyset cursor, the
+    /// offset and the row limit exactly as <c>SensorGlucoseRepository</c> does: ordering by
     /// <c>(Timestamp, Id)</c> ascending and seeking strictly past the cursor.
     /// </summary>
     private void SetupSeries(IReadOnlyList<SensorGlucose> all)
@@ -126,7 +131,7 @@ public class AlertReplayServicePagingTests
                 It.IsAny<int>(), It.IsAny<int>(), false,
                 It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .Returns((DateTime? from, DateTime? to, string? _, string? _,
-                int limit, int _, bool _,
+                int limit, int offset, bool _,
                 DateTime? afterTimestamp, Guid? afterId, CancellationToken _, Guid? _, GlucoseStreams _) =>
             {
                 IEnumerable<SensorGlucose> rows = all
@@ -141,7 +146,7 @@ public class AlertReplayServicePagingTests
                         || (r.Timestamp == ts && r.Id.CompareTo(id) > 0));
                 }
 
-                return Task.FromResult<IEnumerable<SensorGlucose>>(rows.Take(limit).ToList());
+                return Task.FromResult<IEnumerable<SensorGlucose>>(rows.Skip(offset).Take(limit).ToList());
             });
     }
 
@@ -220,10 +225,12 @@ public class AlertReplayServicePagingTests
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { ThresholdBelow(ruleId, 70m) });
 
-        // Readings two hours apart so most ticks carry a reading fetched on an earlier page.
+        // Readings two hours apart so most ticks carry a reading fetched on an earlier page, and two at
+        // one instant so that a page ends between them.
         SetupSeries(
         [
             Reading(_dayStart.AddHours(2), 60),
+            Reading(_dayStart.AddHours(4), 60),
             Reading(_dayStart.AddHours(4), 60),
             Reading(_dayStart.AddHours(6), 120),
             Reading(_dayStart.AddHours(8), 55),
@@ -233,7 +240,7 @@ public class AlertReplayServicePagingTests
             .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None));
 
         // A single fired event that survives across the whole low run is the property at risk.
-        reference.Events.Should().HaveCount(2);
+        reference.Events.Should().HaveCount(3);
 
         foreach (var pageSize in new[] { 1, 2, 3, 5 })
         {
@@ -408,43 +415,6 @@ public class AlertReplayServicePagingTests
             .Should().ThrowAsync<ReplayWindowTooLargeException>();
     }
 
-    [NativeFact]
-    public async Task Controller_MapsAnOverWideWindowToBadRequest()
-    {
-        var replayService = new Mock<IAlertReplayService>();
-        replayService
-            .Setup(s => s.ReplayAsync(It.IsAny<DateOnly?>(), It.IsAny<string?>(),
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ReplayWindowTooLargeException(TimeSpan.FromDays(90), TimeSpan.FromDays(7)));
-        var controller = new AlertReplayController(replayService.Object);
-
-        var response = await controller.Replay(
-            new AlertReplayRequest(null, null, _dayStart, _dayStart.AddDays(90)), CancellationToken.None);
-
-        var problem = response.Result.Should().BeOfType<ObjectResult>().Which;
-        problem.StatusCode.Should().Be(400);
-        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().NotBeNullOrWhiteSpace();
-    }
-
-    [Fact]
-    public async Task Controller_MapsTheStepLimitToAProblemNamingTheRule()
-    {
-        var replayService = new Mock<IAlertReplayService>();
-        var ruleId = Guid.NewGuid();
-        replayService
-            .Setup(s => s.ReplayAsync(It.IsAny<DateOnly?>(), It.IsAny<string?>(),
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ReplayStepLimitException(ruleId, "Night low", new InvalidOperationException()));
-        var controller = new AlertReplayController(replayService.Object);
-
-        var response = await controller.Replay(
-            new AlertReplayRequest(null, null, _dayStart, _dayStart.AddDays(1)), CancellationToken.None);
-
-        var problem = response.Result.Should().BeOfType<ObjectResult>().Which;
-        problem.StatusCode.Should().Be(400);
-        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Contain("\"Night low\"");
-    }
-
     private static AlertRuleSnapshot Rule(Guid id, AlertConditionType type, string json) =>
         new(id, Guid.NewGuid(), type.ToString(), type, json, AlertRuleSeverity.Warning, "{}", 0,
             AutoResolveEnabled: false, AutoResolveParams: null);
@@ -481,7 +451,7 @@ public class AlertReplayServicePagingTests
             var result = await CreateSut(pageSize)
                 .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None);
 
-            result.Events.Select(e => (e.RuleId, e.At, e.Kind)).Should().BeEquivalentTo(
+            result.Events.Where(e => e.Kind != AlertReplayEventKind.Closed).Select(e => (e.RuleId, e.At, e.Kind)).Should().BeEquivalentTo(
                 falling.SelectMany(at => new[]
                 {
                     (rateRule, at, AlertReplayEventKind.Fired),

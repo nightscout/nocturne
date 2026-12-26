@@ -10,7 +10,7 @@
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
   // Quote the sign-in controls by name — this is the page a locked-out person
   // reaches, so the names have to match what they're looking at.
-  import { signInMethodLabels } from "#lib/components/auth/labels.js";
+  import { signInMethodLabels } from "#lib/components/auth/labels.svelte.js";
 </script>
 
 <svelte:head>
@@ -52,9 +52,9 @@
         </p>
         <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
           On the sign-in page, select
-          <strong>{signInMethodLabels.passkey}</strong> and follow the prompt on your device. If you
-          have multiple accounts, choose <strong>{signInMethodLabels.username}</strong> and enter
-          your username first.
+          <strong>{signInMethodLabels().passkey}</strong> and follow the prompt on your device. If
+          you have multiple accounts, choose <strong>{signInMethodLabels().username}</strong> and
+          enter your username first.
         </p>
       </Card.Content>
     </Card.Root>
@@ -97,7 +97,7 @@
         </p>
         <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
           On the sign-in page, choose
-          <strong>{signInMethodLabels.recoveryCode}</strong>, then enter your username and one of
+          <strong>{signInMethodLabels().recoveryCode}</strong>, then enter your username and one of
           your remaining codes. Each code works only once, so cross it off your list after use.
         </p>
         <p class="mt-2 text-sm leading-relaxed text-muted-foreground">

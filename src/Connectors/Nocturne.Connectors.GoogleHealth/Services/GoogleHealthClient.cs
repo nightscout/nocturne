@@ -20,6 +20,7 @@ public sealed class GoogleHealthException(
     int? providerStatus = null,
     Exception? innerException = null) : Exception(code, innerException)
 {
+    public string Code { get; } = code;
     public TimeSpan? RetryAfter { get; } = retryAfter;
     public string? Stage { get; } = stage;
     public string? DataType { get; } = dataType;
@@ -27,7 +28,7 @@ public sealed class GoogleHealthException(
     public int? ProviderStatus { get; } = providerStatus;
 
     /// <summary>The stored session can never work again; only a new sign-in recovers.</summary>
-    public bool RequiresReconnect => Message is "reconnect_required" or "client_changed";
+    public bool RequiresReconnect => Code is "reconnect_required" or "client_changed";
 }
 
 public sealed class GoogleHealthClient(
@@ -205,10 +206,10 @@ public sealed class GoogleHealthClient(
             {
                 parsed.Add(parse(point));
             }
-            catch (GoogleHealthException ex) when (ex.Message == "invalid_google_data")
+            catch (GoogleHealthException ex) when (ex.Code == "invalid_google_data")
             {
                 skipped++;
-                unreadable?.Add(ResourceName(point) is { } name ? keyOf(name) : null);
+                unreadable?.Add(type, ResourceName(point) is { } name ? keyOf(name) : null, StartOf(point), point.GetRawText());
             }
         }
         if (skipped > 0)
@@ -370,6 +371,21 @@ public sealed class GoogleHealthClient(
 
     public static string Key(GoogleHealthReading reading) => Convert.ToHexString(SHA256.HashData(
         Encoding.UTF8.GetBytes($"{reading.DataType}|{reading.OriginalId ?? $"{reading.Mills}|{reading.EndMills}"}")));
+
+    /// <summary>When a log that does not parse began, or null when that cannot be read either.</summary>
+    private static DateTime? StartOf(JsonElement point)
+    {
+        if (point.ValueKind != JsonValueKind.Object)
+            return null;
+
+        foreach (var payload in point.EnumerateObject().Select(p => p.Value).Where(v => v.ValueKind == JsonValueKind.Object))
+            if (payload.TryGetProperty("interval", out var interval) && interval.ValueKind == JsonValueKind.Object
+                && interval.TryGetProperty("startTime", out var start) && start.ValueKind == JsonValueKind.String
+                && DateTimeOffset.TryParse(start.GetString(), CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at))
+                return at.UtcDateTime;
+        return null;
+    }
 
     private static string? ResourceName(JsonElement point)
     {

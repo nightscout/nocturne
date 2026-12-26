@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
@@ -57,10 +58,11 @@ public class FoodServiceWriteBackEchoTests : IDisposable
             loader.Object,
             new NightscoutCircuitBreaker(new FakeTimeProvider()),
             Mock.Of<ITenantAccessor>(),
+            Mock.Of<IWriteBackSentIds<Food>>(),
             NullLogger<NightscoutFoodWriteBackSink>.Instance);
 
         _service = new FoodService(
-            _repository, documents.Object, sink, new TestAuditActor(), NullLogger<FoodService>.Instance);
+            _repository, documents.Object, sink, new AuditContext(), NullLogger<FoodService>.Instance);
     }
 
     public void Dispose()

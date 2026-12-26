@@ -40,7 +40,7 @@ public readonly record struct AuditedSoftDeleteResult<T>(
     /// <summary>The ids of <see cref="Entities"/> that reads already hid as copies before the delete.</summary>
     public IReadOnlyList<Guid> Copies { get; init; } = [];
 
-    /// <summary>The ids of the state spans the deleted ones had ended, for <see cref="ReopenedSpans.AnnounceAsync"/>.</summary>
+    /// <summary>The ids of the state spans the deleted ones had ended, for <see cref="Repositories.ReopenedSpans.AnnounceAsync"/>.</summary>
     public IReadOnlyCollection<Guid> Reopened { get; init; } = [];
 
     /// <summary>
@@ -101,6 +101,8 @@ public static class AuditedBulkDeleteExtensions
     /// operation as a whole is NOT atomic — a failure part-way leaves earlier pages deleted (and
     /// audited). Re-running the same call resumes, because the deleted rows no longer match.
     /// Unattributed/system deletes skip the snapshots entirely and issue a single delete statement.
+    /// A page is not planned for its ids (<see cref="ArrayFilterPlans"/>): its delete searches the primary key in a
+    /// generic plan too, on tables without statistics as well, so the setting would only cost the planning.
     /// </remarks>
     public static async Task<int> AuditedExecuteDeleteAsync<T>(
         this NocturneDbContext context,
@@ -206,7 +208,7 @@ public static class AuditedBulkDeleteExtensions
     /// <param name="duplicates">What happens to the other copies in the deleted rows' duplicate groups.</param>
     /// <param name="reopened">
     /// Receives the ids of the state spans the deleted ones had ended, which the delete opens or ends anew, for
-    /// <see cref="ReopenedSpans.AnnounceAsync"/>. An attempt that was rolled back can leave some in it.
+    /// <see cref="Repositories.ReopenedSpans.AnnounceAsync"/>. An attempt that was rolled back can leave some in it.
     /// </param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>
@@ -220,7 +222,46 @@ public static class AuditedBulkDeleteExtensions
         string scope,
         DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
         ISet<Guid>? reopened = null,
-        CancellationToken ct = default) where T : class, ISoftDeletable
+        CancellationToken ct = default) where T : class, ISoftDeletable =>
+        (await context.SoftDeleteWithSummaryAsync(query, auditContext, scope, duplicates, reopened, ct)).Count;
+
+    /// <summary>
+    /// As <see cref="AuditedSoftDeleteAsync{T}"/>, recorded as the same one summary row, but returns the ids of the
+    /// soft-deleted records the caller's history clamp shows it; none over <see cref="BroadcastMaterializationCap"/>,
+    /// as <see cref="AuditedSoftDeleteWithIdsAsync{T}"/>.
+    /// </summary>
+    public static Task<AuditedSoftDeleteResult<Guid>> AuditedSoftDeleteNamingRowsAsync<T>(
+        this NocturneDbContext context,
+        IQueryable<T> query,
+        IAuditContext? auditContext,
+        string scope,
+        CancellationToken ct = default) where T : class, ISoftDeletable, ISystemTimestamped =>
+        context.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                List<Guid> copies = typeof(IDuplicateFlagged).IsAssignableFrom(typeof(T))
+                    ? await query.Where(e => e.DeletedAt == null && EF.Property<bool>(e, nameof(IDuplicateFlagged.IsDuplicate)))
+                        .Select(e => EF.Property<Guid>(e, "Id")).ToListAsync(token)
+                    : [];
+                var reopened = new HashSet<Guid>();
+                var result = await context.SoftDeleteWithSummaryAsync(
+                    query, auditContext, scope, DuplicateDelete.PromoteSurvivor, reopened, token);
+                return result.Entities.Count > BroadcastMaterializationCap
+                    ? new AuditedSoftDeleteResult<Guid>(result.Count, [], [], [], []) { Reopened = reopened }
+                    : result with { Copies = [.. copies.Intersect(result.Entities)], Reopened = reopened };
+            },
+            standsWithoutCheck: _ => false,
+            ct: ct);
+
+    /// <remarks>Names the deleted rows only for a type whose rows are stamped or linked; any other is deleted unread.</remarks>
+    private static async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteWithSummaryAsync<T>(
+        this NocturneDbContext context,
+        IQueryable<T> query,
+        IAuditContext? auditContext,
+        string scope,
+        DuplicateDelete duplicates,
+        ISet<Guid>? reopened,
+        CancellationToken ct) where T : class, ISoftDeletable
     {
         return await context.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
@@ -229,7 +270,8 @@ public static class AuditedBulkDeleteExtensions
                 var (rows, hidden) = await ScopeAsync(context, query, duplicates, token);
                 var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, reopened, token);
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
-                return deleted.Count;
+                return new AuditedSoftDeleteResult<Guid>(
+                    deleted.Count, deleted.Ids, deleted.Repoint.Promoted, deleted.Repoint.Reidentified, deleted.StreamPromoted);
             },
             standsWithoutCheck: _ => false,
             ct: ct);
@@ -340,7 +382,7 @@ public static class AuditedBulkDeleteExtensions
     /// clamp lifted (<see cref="HistoryClampLiftExtensions"/>) and counted apart in <c>Hidden</c>: the
     /// count a caller is given is what its clamp shows it, and the audit records every row written.
     /// </remarks>
-    private static async Task<(int Count, int Hidden, GroupRepoint Repoint, IReadOnlyList<Guid> StreamPromoted)> SoftDeleteRowsAsync<T>(
+    private static async Task<(int Count, int Hidden, List<Guid> Ids, GroupRepoint Repoint, IReadOnlyList<Guid> StreamPromoted)> SoftDeleteRowsAsync<T>(
         NocturneDbContext context,
         IQueryable<T> query,
         IReadOnlyList<Guid> hidden,
@@ -364,7 +406,7 @@ public static class AuditedBulkDeleteExtensions
                 s => s
                     .SetProperty(e => e.DeletedAt, deletedAt)
                     .SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), isUserDelete), ct);
-            return (updated, 0, GroupRepoint.None, []);
+            return (updated, 0, [], GroupRepoint.None, []);
         }
 
         // The match set is read once and each group is then stamped by its ids alone. An update that
@@ -409,7 +451,7 @@ public static class AuditedBulkDeleteExtensions
         var streamPromoted = typeof(T) == typeof(SensorGlucoseEntity)
             ? await GlucoseStreamFlags.AfterRowsChangedAsync(context, written, ct)
             : [];
-        return (total, hiddenTotal, repoint, [.. repoint.StreamPromoted.Union(streamPromoted)]);
+        return (total, hiddenTotal, ids, repoint, [.. repoint.StreamPromoted.Union(streamPromoted)]);
 
         async Task<int> StampAsync(IQueryable<T> source, IEnumerable<Guid> toStamp, int firstGroup, CancellationToken token)
         {
@@ -479,7 +521,8 @@ public static class AuditedBulkDeleteExtensions
     /// <summary>
     /// Clears <c>deleted_by_user</c> on the user tombstones among <paramref name="query"/>, so a resync
     /// re-creates their records (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>),
-    /// and records one <c>allow_reimport</c> summary row for <paramref name="scope"/>. The rows stay
+    /// also from the documents write-back sent of them, which are forgotten
+    /// (<see cref="Core.Contracts.V4.Repositories.WriteBackSendable.Swept"/>), and records one <c>allow_reimport</c> summary row for <paramref name="scope"/>. The rows stay
     /// deleted.
     /// </summary>
     /// <returns>The number of tombstones released.</returns>
@@ -492,7 +535,12 @@ public static class AuditedBulkDeleteExtensions
         => await context.ExecuteInTransactionAsync(async token =>
         {
             var released = await query.UserTombstones().ExecuteUpdateAsync(
-                s => s.SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), false), token);
+                s =>
+                {
+                    s.SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), false);
+                    if (typeof(IWriteBackFingerprinted).IsAssignableFrom(typeof(T)))
+                        s.SetProperty(e => EF.Property<string?>(e, nameof(IWriteBackFingerprinted.WriteBackSentFingerprint)), (string?)null);
+                }, token);
             await WriteBulkSummaryAsync<T>(context, "allow_reimport", released, scope, auditContext, token);
             return released;
         }, ct: ct);
@@ -519,6 +567,18 @@ public static class AuditedBulkDeleteExtensions
         IAuditContext? auditContext,
         CancellationToken ct)
         => AppendSummaryAsync<T>(context, "bulk_delete", count, scope, auditContext, ct);
+
+    /// <summary>The audit action of <see cref="RecordSourceChangeAsync{T}"/>.</summary>
+    internal const string SourceChangeAction = "source_change";
+
+    /// <summary>
+    /// Records that <paramref name="source"/> changed <paramref name="count"/> stored records of its own in place,
+    /// because it now reports them with other values. It is written for a system actor too, whose changes leave
+    /// no row per record. Nothing is recorded for no rows.
+    /// </summary>
+    internal static Task RecordSourceChangeAsync<T>(
+        this NocturneDbContext context, int count, string source, IAuditContext? auditContext, CancellationToken ct)
+        => AppendSummaryAsync<T>(context, SourceChangeAction, count, $"data_source={source}", auditContext, ct);
 
     private static Task WriteBulkSummaryAsync<T>(
         NocturneDbContext context,

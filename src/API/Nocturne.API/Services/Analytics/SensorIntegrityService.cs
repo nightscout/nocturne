@@ -45,21 +45,14 @@ public class SensorIntegrityService : ISensorIntegrityService
         var fromUtc = from.AsUtc();
         var toUtc = to.AsUtc();
 
-        // Trusted, not the statistics read: an accepted compression low becomes a data exclusion
-        // span, and the detector must still see the readings it found the cluster in.
-        var glucoseTask = _sensorGlucoseRepository.GetTrustedAsync(
-            fromUtc, toUtc, limit: int.MaxValue, offset: 0, descending: false, ct: ct,
-            source: source, streams: GlucoseStreams.All);
+        var glucoseTask = ReadGlucoseAsync(fromUtc, toUtc, source, ct);
         // All bolus kinds (manual + APS micro-boluses) count toward insulin-during-cluster.
         var bolusTask = _bolusRepository.GetAsync(
             fromUtc, toUtc, device: null, source: null, limit: int.MaxValue, descending: false, ct: ct);
 
         await Task.WhenAll(glucoseTask, bolusTask);
 
-        var readings = (await glucoseTask)
-            .Where(r => GlucoseStatistics.IsPlausibleReading(r.Mgdl))
-            .OrderBy(r => r.Timestamp)
-            .ToList();
+        var readings = await glucoseTask;
 
         var insulin = (await bolusTask)
             .Select(b => new InsulinDose { Time = b.Timestamp, Units = b.Insulin })
@@ -81,6 +74,30 @@ public class SensorIntegrityService : ISensorIntegrityService
             PerSource = perSource,
         };
     }
+
+    public async Task<IReadOnlyList<SensorIntegrityReading>> ReadTraceAsync(
+        DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        var readings = await ReadGlucoseAsync(from.AsUtc(), to.AsUtc(), source: null, ct);
+        return
+        [
+            .. readings.Zip(GlucoseGaps.Mark(readings).Starts, (reading, starts) =>
+                new SensorIntegrityReading { Mills = reading.Mills, Mgdl = reading.Mgdl, StartsRun = starts }),
+        ];
+    }
+
+    /// <remarks>
+    /// Trusted, not the statistics read: an accepted compression low becomes a data exclusion span, and the detector
+    /// must still see the readings it found the cluster in.
+    /// </remarks>
+    private async Task<List<SensorGlucose>> ReadGlucoseAsync(
+        DateTime fromUtc, DateTime toUtc, string? source, CancellationToken ct) =>
+        (await _sensorGlucoseRepository.GetTrustedAsync(
+            fromUtc, toUtc, limit: int.MaxValue, offset: 0, descending: false, ct: ct,
+            source: source, streams: GlucoseStreams.All))
+        .Where(r => GlucoseStatistics.IsPlausibleReading(r.Mgdl))
+        .OrderBy(r => r.Timestamp)
+        .ToList();
 
     private static (IReadOnlyList<GlucoseCluster> Clusters, IReadOnlyList<SensorIntegrityHypoEvent> Events)
         Analyze(
@@ -105,10 +122,14 @@ public class SensorIntegrityService : ISensorIntegrityService
             offsetByTimestamp.TryAdd(r.Timestamp, r.UtcOffset);
         }
 
+        var hypoWindow = TimeSpan.FromHours((hypoOptions ?? new HypoEventOptions()).WindowHours);
         var events = rawEvents
             .Select(e => new SensorIntegrityHypoEvent
             {
                 Event = e,
+                NadirOutsideSensorRange = readings
+                    .Where(r => r.Timestamp > e.Cluster.End && r.Timestamp <= e.Cluster.End + hypoWindow)
+                    .SideAt(e.NadirMgdl),
                 IsNocturnal = IsNocturnal(e.NadirTime, offsetByTimestamp.GetValueOrDefault(e.NadirTime)),
             })
             .ToList();

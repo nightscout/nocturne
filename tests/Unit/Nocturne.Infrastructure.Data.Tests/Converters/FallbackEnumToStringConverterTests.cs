@@ -34,7 +34,7 @@ public class FallbackEnumToStringConverterTests
     }
 
     [Theory]
-    [InlineData("SignInAccountLocked")]
+    [InlineData("ReasonOfANewerBuild")]
     [InlineData("")]
     [InlineData("99")]
     public void FromProvider_ReadsAnUnknownNameAsTheFallback(string dbValue)

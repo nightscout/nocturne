@@ -4,9 +4,10 @@
   import { expoOut } from "svelte/easing";
   import { prefersReducedMotion } from "svelte/motion";
   import { fly } from "svelte/transition";
-  import { beforeNavigate, goto } from "$app/navigation";
+  import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { toDayString } from "#lib/utils/date-range.js";
   import { toastSaved } from "#lib/forms/index.js";
   import {
     createRule,
@@ -57,6 +58,7 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import PlayCircle from "@lucide/svelte/icons/circle-play";
   import X from "@lucide/svelte/icons/x";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
 
   const TYPE = 0;
   const SETTINGS = 1;
@@ -261,15 +263,6 @@
     }
   }
 
-  beforeNavigate((navigation) => {
-    // A move between steps keeps the page; only a move off it loses the alert.
-    if (!draft || created || navigation.shallow) return;
-    // A reload or a closed tab cannot show a prompt of ours; cancelling shows the browser's.
-    if (navigation.willUnload || !confirm("Leave without creating this alert?")) {
-      navigation.cancel();
-    }
-  });
-
   // An id for the unsaved alert, so the replay can list it beside the saved ones.
   const draftId = newGuid();
   let replayOpen = $state(false);
@@ -301,8 +294,7 @@
   }
 
   function openReplay(day: Date): void {
-    const pad = (n: number) => String(n).padStart(2, "0");
-    replayDay = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+    replayDay = toDayString(day);
     replayOpen = true;
   }
 
@@ -332,7 +324,7 @@
   <header class="mb-6 flex min-h-12 items-center gap-2">
     <Button
       variant="ghost"
-      size="icon-touch"
+      size="icon"
       href={resolve("/(authenticated)/alerts")}
       aria-label="Close and go back to alerts"
     >
@@ -427,7 +419,7 @@
       data-testid="alert-wizard-nav"
     >
       {#if step > TYPE}
-        <Button variant="outline" size="touch" onclick={back}>
+        <Button variant="outline" onclick={back}>
           <ArrowLeft aria-hidden="true" />
           Back
         </Button>
@@ -443,18 +435,14 @@
         <span class="flex-1"></span>
       {/if}
       {#if step === CHECK}
-        <Button size="touch" onclick={create} disabled={saving || blocked !== null}>
+        <Button onclick={create} disabled={saving || blocked !== null}>
           {#if saving}
             <Loader2 class="animate-spin" aria-hidden="true" />
           {/if}
           Create alert
         </Button>
       {:else}
-        <Button
-          size="touch"
-          onclick={() => open(step + 1)}
-          disabled={step > TYPE && blocked !== null}
-        >
+        <Button onclick={() => open(step + 1)} disabled={step > TYPE && blocked !== null}>
           Next
           <ArrowRight aria-hidden="true" />
         </Button>
@@ -489,3 +477,5 @@
   </Dialog.Content>
   <!-- eslint-enable shadcn/no-restyle -->
 </Dialog.Root>
+
+<UnsavedGuard dirty={!!draft && !created} />

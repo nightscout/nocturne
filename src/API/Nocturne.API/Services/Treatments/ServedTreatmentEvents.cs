@@ -1,0 +1,225 @@
+using Nocturne.API.Services.Realtime;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Models;
+
+namespace Nocturne.API.Services.Treatments;
+
+/// <summary>
+/// Tells the clients of the legacy <c>treatments</c> collection what a write changed, and again what another write
+/// changed meanwhile, so that the last event a client receives is what reads serve (<see cref="OverlappingWrites"/>).
+/// </summary>
+/// <param name="events">The sends.</param>
+/// <param name="overlapping">The writes that overlap this scope's; none in tests of one write.</param>
+/// <param name="read">What reads serve some rows as now.</param>
+internal sealed class ServedTreatmentEvents(
+    IDataEventSink<Treatment> events, OverlappingWrites? overlapping, Func<IReadOnlyCollection<Guid>, Task<ServedByRows>> read)
+{
+    /// <param name="told">What to tell.</param>
+    /// <param name="rows">The rows the write inserted, wrote over or deleted.</param>
+    /// <param name="began"><see cref="OverlappingWrites.Begin"/> of the write; the start of the scope when it has none.</param>
+    /// <remarks>
+    /// A group clients hold under another id (<see cref="ServedCopies.Untold"/>) is not corrected here: reads serve it
+    /// under an id no client holds, which this write would add as a second dose. The write that started the group began
+    /// before this one linked to it, so it finds this one's note, or has sent its document already.
+    /// </remarks>
+    public async Task TellAsync(ToldChanges told, IReadOnlyCollection<Guid> rows, long? began = null)
+    {
+        if (overlapping is null)
+        {
+            await SendAsync(told.Changes, told.Removed);
+            return;
+        }
+
+        Guid[] all =
+        [
+            .. rows
+                .Concat(told.Groups.SelectMany(group => group))
+                .Concat(told.Changes.Select(change => change.Served).Concat(told.Removed).SelectMany(RowsOf))
+                .Distinct(),
+        ];
+        var documents = told.Changes.Select(change => change.Served).Concat(told.Removed)
+            .Where(t => DocumentOf(t) is not null).ToLookup(t => DocumentOf(t)!.Value, RowsOf);
+        var heldElsewhere = told.Groups.Where(group => group.Any(told.Untold.Contains)).SelectMany(group => group)
+            .Concat(told.Untold).ToHashSet();
+        overlapping.Note([.. all, .. documents.Select(document => document.Key)]);
+        var changes = AsClientsHold(told, overlapping, began);
+        var crossed = await SendAsync(changes, told.Removed);
+        List<ServedChange> sent = [.. changes];
+        var deleted = told.Removed.Select(t => t.Id).OfType<string>().ToHashSet();
+        await overlapping.CorrectAsync([.. all.Except(heldElsewhere), .. documents.Select(document => document.Key)], async moved =>
+        {
+            var now = await read(
+                [.. moved.SelectMany(row => documents.Contains(row) ? documents[row].SelectMany(rows => rows) : [row]).Distinct()]);
+            // A treatment that took over carbs or a calculation sent apart, and that no write has told of, is left to its
+            // own write: clients count the carbs where they hold them. A crossed one was told of, and is this write's.
+            var crossedIds = crossed.Select(c => c.Document).ToHashSet();
+            var leftAlone = now.Served.Where(t => !crossedIds.Contains(t.Id!) && TookPartsUntold(t)).ToHashSet();
+            var partsLeftAlone = leftAlone.SelectMany(PartsOf).ToHashSet();
+            // The carbs of a meal bring its bolus back with them.
+            var served = now.Served
+                .Where(t => (t.RecordId is not { } record || !heldElsewhere.Contains(record)) && !leftAlone.Contains(t))
+                .ToList();
+            var servedIds = served.Select(t => t.Id).ToHashSet();
+            // A create of an id another write created again is a second document on a v1 client.
+            var gone = sent
+                .Where(change => change.Served.Id is { } id && (servedIds.Contains(id)
+                    ? change.Created && now.Gone.Contains(id)
+                    : now.Gone.Contains(id) || IsFolded(change.Served)))
+                .Select(change => change.Served).DistinctBy(t => t.Id).ToList();
+            var goneIds = gone.Select(t => t.Id!).ToHashSet();
+            // Carbs this write sent in a meal and that lead a treatment now are in the document of the meal no more.
+            var leftDocuments = gone.SelectMany(RowsOf)
+                .Concat(sent.Select(change => change.Served.CarbsRecordId).OfType<Guid>())
+                .SelectMany(CopiesOf).ToHashSet();
+            gone.AddRange(served.Where(t => crossedIds.Contains(t.Id!) && !goneIds.Contains(t.Id!)));
+            var corrected = AsClientsHold(
+                new ToldChanges([.. served.Select(t => new ServedChange(t, Created: deleted.Contains(t.Id!) || TakesThePlaceOfOneSent(t)))])
+                {
+                    Groups = now.Groups,
+                    Removed = gone,
+                },
+                overlapping, began);
+            // Carbs that were left out of their meal keep the document they are held in.
+            var carbs = corrected.Select(change => change.Served.CarbsRecordId).ToHashSet();
+            gone.RemoveAll(t => t.RecordId is { } record
+                && now.Served.Any(meal => meal.CarbsRecordId is { } half && CopiesOf(record).Contains(half) && !carbs.Contains(half)));
+            gone.AddRange(corrected.Select(CarbsThatTookOver).OfType<Treatment>().Where(t => !servedIds.Contains(t.Id)));
+            gone = [.. gone.DistinctBy(t => t.Id)];
+            crossed = await SendAsync(corrected, [.. gone.Select(Deleted)]);
+            goneIds = gone.Select(t => t.Id!).ToHashSet();
+            deleted.UnionWith(goneIds);
+            deleted.ExceptWith(corrected.Select(change => change.Served.Id!));
+            sent = [.. sent.Where(change => !goneIds.Contains(change.Served.Id!)), .. corrected];
+
+            bool IsFolded(Treatment t) => t.RecordId is { } record && CopiesOf(record).Any(now.Folded.Contains) && !CopiesOf(record).Any(partsLeftAlone.Contains);
+
+            bool TakesThePlaceOfOneSent(Treatment t) =>
+                t.RecordId is { } record
+                && (leftDocuments.Contains(record) || (now.InPlaceOf.TryGetValue(record, out var ids) && IsNewInPlaceOf(ids, t)))
+                && sent.All(change => change.Served.Id != t.Id);
+
+            // Clients can hold an id the group already had, unless this write created the group.
+            bool IsNewInPlaceOf(IReadOnlySet<string> ids, Treatment t) =>
+                goneIds.Overlaps(ids)
+                && (!ids.Contains(t.Id!) || sent.Any(change => change.Created && ids.Contains(change.Served.Id!)));
+
+            bool TookPartsUntold(Treatment t) =>
+                t is { Id: { } id, RecordId: { } record }
+                && PartsOf(t).Any(part => CopiesOf(part).Any(row => sent.Any(change => change.Served.RecordId == row))
+                    && overlapping.Tell(CopiesOf(part), id, new HashSet<string>(), creates: false, began) is not (Telling.Here or Telling.Coming))
+                && overlapping.Tell(CopiesOf(record), id, new HashSet<string>(), creates: false, began) == Telling.Unknown;
+
+            // Clients can hold the carbs that took the place of others in a meal this write sent as a document of their own.
+            Treatment? CarbsThatTookOver(ServedChange change) =>
+                change.Served is { RecordId: { } meal, CarbsRecordId: { } half }
+                && sent.Any(s => s.Served.RecordId == meal && s.Served.CarbsRecordId is { } was && !CopiesOf(half).Contains(was))
+                    ? now.CarbsApart.GetValueOrDefault(half)
+                    : null;
+
+            IEnumerable<Guid> PartsOf(Treatment t) =>
+                now.Calculations[t.RecordId ?? Guid.Empty].Concat(t.CarbsRecordId is { } half ? [half] : []);
+
+            IReadOnlyCollection<Guid> CopiesOf(Guid row) => now.Groups.FirstOrDefault(group => group.Contains(row)) ?? [row];
+        }, began, again: () => crossed.Select(c => c.Row));
+    }
+
+    private static Treatment Deleted(Treatment treatment)
+    {
+        var deleted = treatment.ShallowCopy();
+        deleted.IsValid = false;
+        return deleted;
+    }
+
+    private static IEnumerable<Guid> RowsOf(Treatment served) =>
+        new[] { served.RecordId, served.CarbsRecordId }.OfType<Guid>();
+
+    /// <summary>
+    /// What the document of a treatment served under a client's ObjectId is noted as, beside its rows, or <c>null</c> for
+    /// one served under the id of a row. A temp basal taken back and uploaded again is stored in a new row and served under
+    /// the same id, so the writes of the two rows find each other by it.
+    /// </summary>
+    private static Guid? DocumentOf(Treatment served) =>
+        MongoObjectId.TryGetGuidPrefixRange(served.Id, out var document, out _) ? document : null;
+
+    /// <summary>Uncancellable, since the write has committed.</summary>
+    /// <returns>
+    /// The documents one write deleted while another created them. Clients may hold each or not, so it is deleted again
+    /// before it is created.
+    /// </returns>
+    private async Task<IReadOnlyList<CrossedRow>> SendAsync(IReadOnlyList<ServedChange> changes, IReadOnlyList<Treatment> removed)
+    {
+        if (changes.Count + removed.Count == 0)
+            return [];
+
+        var began = overlapping?.Begin() ?? 0;
+        var crossed = new List<CrossedRow>();
+        try
+        {
+            await events.OnServedChangedAsync(
+                [.. changes.Where(change => change.Created).Select(change => change.Served)],
+                [.. changes.Where(change => !change.Created).Select(change => change.Served)],
+                removed,
+                CancellationToken.None);
+        }
+        finally
+        {
+            crossed.AddRange(overlapping?.Sent() ?? []);
+        }
+
+        if (removed.Count > 0 && overlapping is not null)
+        {
+            var created = changes.Where(change => change.Created).Select(change => change.Served.Id);
+            crossed.AddRange(overlapping.Forget(removed.Select(t => t.Id).Except(created).OfType<string>().ToHashSet(), began));
+        }
+
+        return crossed;
+    }
+
+    /// <summary>
+    /// The changes of <paramref name="told"/> without a dose an overlapping write already sent in another treatment,
+    /// each a create only when no such write created it. A v1 client appends every created document, and drops an
+    /// update of one it does not hold.
+    /// </summary>
+    private static List<ServedChange> AsClientsHold(ToldChanges told, OverlappingWrites overlapping, long? began)
+    {
+        var copies = told.Groups
+            .SelectMany(group => group.Select(row => (Row: row, Group: group)))
+            .DistinctBy(member => member.Row)
+            .ToDictionary(member => member.Row, member => member.Group);
+        var removed = told.Removed.Select(treatment => treatment.Id).OfType<string>().ToHashSet();
+        var removedRows = told.Removed.SelectMany(RowsOf).ToHashSet();
+        var sent = told.Changes.Select(change => change.Served.Id).OfType<string>().Concat(removed).ToHashSet();
+        var changes = new List<ServedChange>();
+        foreach (var change in told.Changes)
+        {
+            if (change.Served is not { Id: { } document, RecordId: { } record })
+            {
+                changes.Add(change);
+                continue;
+            }
+
+            var creates = change.Created || removed.Contains(document);
+            var telling = overlapping.Tell(
+                DocumentOf(change.Served) is { } noted ? [.. CopiesOf(record), noted] : CopiesOf(record), document, sent, creates, began,
+                recreates: removed.Contains(document));
+            if (telling == Telling.Elsewhere)
+                continue;
+
+            var holdsDocument = creates || telling != Telling.Unknown;
+            var carbsElsewhere = change.Served.CarbsRecordId is { } carbs
+                && overlapping.Tell(
+                    CopiesOf(carbs), document, sent, holdsDocument || LosesItsDocument(carbs), began) == Telling.Elsewhere;
+            if (change.Served.CalculationRecordId is { } calculation && LosesItsDocument(calculation))
+                overlapping.Tell(CopiesOf(calculation), document, sent, creates: true, began);
+            changes.Add(new ServedChange(
+                carbsElsewhere ? LegacyTreatmentTables.WithoutCarbs(change.Served) : change.Served,
+                telling == Telling.Moved || (creates && telling == Telling.Unknown) || (removed.Contains(document) && telling != Telling.Coming)));
+        }
+
+        return changes;
+
+        bool LosesItsDocument(Guid part) => removedRows.Contains(part);
+
+        IReadOnlyCollection<Guid> CopiesOf(Guid row) => copies.TryGetValue(row, out var group) ? group : [row];
+    }
+}

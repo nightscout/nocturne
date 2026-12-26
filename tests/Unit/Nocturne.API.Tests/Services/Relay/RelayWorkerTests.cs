@@ -504,7 +504,7 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     public async Task CheckNowWakesTheWorkerSoTheSocketOpensWithoutWaitingForItsNextTick()
     {
         var instanceId = await _rig.ConnectAsync();
-        await _rig.OpenAsync();
+        var peer = await _rig.OpenAsync();
 
         // The worker's own next fetch is 75 seconds after the last at the top of the jitter, so it is
         // not due when the check fetches, a minute after.
@@ -513,13 +513,20 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         _rig.Time.Advance(RelayPlanCheck.MinInterval);
         _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Active);
 
+        // The relay's end of the socket waits as long as the worker does between ticks.
+        await peer.Closed.Task.WaitAsync(Wait);
+
+        // The session that ended left a wake behind, which would make the loop tick a second time.
+        await _rig.Wakeup.WaitAsync(TimeSpan.Zero, _rig.Time, CancellationToken.None);
+
         // The worker's loop waits on this fake clock, which nothing advances: only a wake makes it tick.
         using var stopping = new CancellationTokenSource();
-        await _rig.Worker.StartAsync(stopping.Token);
+        Task starting = null!;
+        await RelayRig.UntilWaitingAsync(
+            _rig.Time, RelayWorker.TickInterval, () => starting = _rig.Worker.StartAsync(stopping.Token));
+        await starting.WaitAsync(Wait);
         try
         {
-            // Lets the loop's first tick, which runs at start, finish before the check.
-            await Task.Delay(TimeSpan.FromMilliseconds(500));
             _rig.Worker.SessionTask.Should().BeNull();
             (await _rig.PlanCheck.CheckAsync(CancellationToken.None).WaitAsync(Wait))
                 .Should().Be(RelayPlanCheckOutcome.Relaying);
@@ -694,7 +701,11 @@ public sealed class RelayWorkerTests : IAsyncLifetime
 
         var first = _rig.Entitlements.AcceptAsync(_rig.Relay.MintFor(instanceId), instanceId, key, CancellationToken.None);
         var second = _rig.Entitlements.AcceptAsync(_rig.Relay.MintFor(instanceId), instanceId, key, CancellationToken.None);
-        await Task.Delay(50);
+
+        // Each call ran on this thread up to its first wait: the first for the relay's keys, the second for the first.
+        KeySetFetches().Should().Be(keySetFetches + 1);
+        first.IsCompleted.Should().BeFalse();
+        second.IsCompleted.Should().BeFalse();
         _rig.Relay.KeySetGate.SetResult();
 
         (await first.WaitAsync(Wait)).Should().NotBeNull();

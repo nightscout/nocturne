@@ -11,6 +11,7 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import GlucoseRangeCalendarPicker from "#lib/components/alerts/GlucoseRangeCalendarPicker.svelte";
   import TemplateChart from "#lib/components/reports/TemplateChart.svelte";
+  import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { openAsCustomQuery } from "#lib/components/reports/custom/workspace/open-as-custom.js";
   import { useReportMenuLinks } from "#lib/hooks/report-slots.svelte.js";
@@ -18,7 +19,7 @@
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
   import { getV4ApiLimits } from "#lib/api/generated/metadatas.generated.remote.js";
   import { TimeZoneUnavailableReason } from "#lib/api/index.js";
-  import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
+  import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import { formatShortDate } from "#lib/utils/formatting.js";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
@@ -26,6 +27,7 @@
   import { untrack } from "svelte";
   import { useSearchParams } from "runed/kit";
   import { z } from "zod";
+  import { reportInstants } from "#lib/reports/report-day.js";
   import { dayCount, dayPart, isDayString, startOfDay } from "#lib/utils/date-range.js";
 
   let { today }: { today: string } = $props();
@@ -187,9 +189,7 @@
   }
 
   /** The member's builder takes the periods compared here, and their names. */
-  const canOpenAsCustom = $derived(
-    !!page.data.user && satisfiesAllScopes(page.data.effectivePermissions ?? [], ["reports.read"])
-  );
+  const canOpenAsCustom = $derived(canOpenReport("/reports/custom/new", reportViewer(page.data)));
   const openAsCustomHref = $derived(
     resolve("/(authenticated)/reports/custom/new") + openAsCustomQuery("comparison", {}, committed)
   );
@@ -223,6 +223,13 @@
 </script>
 
 <div class="@container space-y-6">
+  <ExcludedTimeNotice
+    periods={[committed.a, committed.b].map((period) => ({
+      ...reportInstants(period),
+      label: period.label.trim() || rangeDisplay(period.from, period.to),
+    }))}
+  />
+
   <!-- Period controls — pickers/toggles are print chaff; compared period
        labels + ranges remain visible in the diff strip and TIR cards below. -->
   <Card.Root class="print:hidden">

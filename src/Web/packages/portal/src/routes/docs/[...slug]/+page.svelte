@@ -1,7 +1,7 @@
 <script lang="ts">
-    let { data } = $props();
+  let { data } = $props();
 </script>
 
 <div class="max-w-3xl">
-    <data.content />
+  <data.content />
 </div>

@@ -8,22 +8,19 @@ namespace Nocturne.Core.Contracts.Devices;
 public interface IBatteryService
 {
     /// <summary>
-    /// Get the current battery status for all tracked devices
+    /// Get the current battery status for all tracked devices. A reading counts as recent for
+    /// <paramref name="recentMinutes"/> minutes.
     /// </summary>
-    /// <param name="recentMinutes">How many minutes back to consider for "recent" readings (default 30)</param>
-    /// <returns>Current battery status for all devices</returns>
     Task<CurrentBatteryStatus> GetCurrentBatteryStatusAsync(
         int recentMinutes = 30,
         CancellationToken cancellationToken = default
     );
 
     /// <summary>
-    /// Get battery readings for a specific device over a time period
+    /// Get the battery readings of one device, or of all devices when <paramref name="device"/> is null,
+    /// from <paramref name="fromMills"/> to <paramref name="toMills"/> in Unix milliseconds. A null bound
+    /// is open.
     /// </summary>
-    /// <param name="device">Device identifier (null for all devices)</param>
-    /// <param name="fromMills">Start time in milliseconds</param>
-    /// <param name="toMills">End time in milliseconds</param>
-    /// <returns>Battery readings in the period</returns>
     Task<IEnumerable<BatteryReading>> GetBatteryReadingsAsync(
         string? device = null,
         long? fromMills = null,
@@ -32,12 +29,10 @@ public interface IBatteryService
     );
 
     /// <summary>
-    /// Get battery statistics for a specific device or all devices
+    /// Get the battery statistics of one device, or of all devices when <paramref name="device"/> is null,
+    /// from <paramref name="fromMills"/> to <paramref name="toMills"/> in Unix milliseconds. A null
+    /// <paramref name="fromMills"/> is 7 days ago and a null <paramref name="toMills"/> is now.
     /// </summary>
-    /// <param name="device">Device identifier (null for all devices)</param>
-    /// <param name="fromMills">Start time in milliseconds</param>
-    /// <param name="toMills">End time in milliseconds</param>
-    /// <returns>Battery statistics for the period</returns>
     Task<IEnumerable<BatteryStatistics>> GetBatteryStatisticsAsync(
         string? device = null,
         long? fromMills = null,
@@ -45,11 +40,11 @@ public interface IBatteryService
         CancellationToken cancellationToken = default
     );
 
-    /// <param name="device">Device identifier (null for all devices)</param>
-    /// <param name="fromMills">Start time in milliseconds</param>
-    /// <param name="toMills">End time in milliseconds</param>
-    /// <param name="limit">Maximum number of cycles to return</param>
-    /// <returns>Charge cycles in the period</returns>
+    /// <returns>
+    /// At most <paramref name="limit"/> charge cycles of one device, or of all devices when
+    /// <paramref name="device"/> is null, from <paramref name="fromMills"/> to <paramref name="toMills"/>
+    /// in Unix milliseconds. A null bound is open.
+    /// </returns>
     Task<IEnumerable<ChargeCycle>> GetChargeCyclesAsync(
         string? device = null,
         long? fromMills = null,

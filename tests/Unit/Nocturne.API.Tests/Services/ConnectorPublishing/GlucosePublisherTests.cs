@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Models;
 using FluentAssertions;
@@ -11,14 +12,15 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Entries;
-using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -31,6 +33,7 @@ public class GlucosePublisherTests
     private readonly Mock<ICalibrationRepository> _mockCalibrationRepository;
     private readonly Mock<IPatientDeviceStamper> _mockPatientDeviceStamper;
     private readonly PublishSkipTally _tally = new();
+    private readonly Mock<IRejectedUploadRecorder> _rejected = new();
     private readonly GlucosePublisher _publisher;
 
     public GlucosePublisherTests()
@@ -48,10 +51,33 @@ public class GlucosePublisherTests
             _mockMeterGlucoseRepository.Object,
             _mockCalibrationRepository.Object,
             _mockPatientDeviceStamper.Object,
-            new TestAuditActor(),
+            new AuditContext(),
             _tally,
-            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<GlucosePublisher>.Instance
+            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, _rejected.Object, NullLogger<GlucosePublisher>.Instance
         );
+    }
+
+    [Fact]
+    public async Task AFutureDatedReading_IsCountedAsRefused_AndItsCauseIsKept()
+    {
+        List<RefusedUpload> kept = [];
+        _rejected.Setup(r => r.RecordAsync(It.IsAny<IReadOnlyList<RefusedUpload>>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyList<RefusedUpload> refused, CancellationToken _) => kept.AddRange(refused));
+        _mockSensorGlucoseRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<SensorGlucose>([], 0));
+        var now = DateTime.UtcNow;
+        SensorGlucose At(DateTime time) => new() { Timestamp = time, Mgdl = 120, Device = "G7", App = "cloud" };
+
+        await _publisher.PublishSensorGlucoseAsync(
+            [At(now.AddYears(3)), At(now), At(now.AddYears(4))], "dexcom-connector", WriteOrigin.Live);
+
+        _tally.Refused.Should().Be(2);
+        kept.Should().Equal(Enumerable.Repeat(
+            new RefusedUpload("entry", FutureDatedReadings.Message, "dexcom-connector", "cloud", "G7"), 2));
+        _mockSensorGlucoseRepository.Verify(r => r.BulkCreateAsync(
+            It.Is<IEnumerable<SensorGlucose>>(written => written.Single().Timestamp == now),
+            WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

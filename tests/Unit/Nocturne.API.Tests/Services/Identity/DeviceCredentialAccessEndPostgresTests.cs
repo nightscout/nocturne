@@ -412,6 +412,29 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         }
     }
 
+    /// <summary>Runs <paramref name="then"/> once, after the first commit that inserted a grant.</summary>
+    private sealed class AfterFirstGrantCommit(Func<Task> then) : SaveChangesInterceptor, IDbTransactionInterceptor
+    {
+        private bool _grantPending;
+        private bool _ran;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            _grantPending |= eventData.Context!.ChangeTracker.Entries<OAuthGrantEntity>().Any(e => e.State == EntityState.Added);
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+
+        public async Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (!_grantPending || _ran)
+                return;
+            _ran = true;
+            await then();
+        }
+    }
+
     private static readonly Action<NpgsqlDbContextOptionsBuilder> LosingCommits =
         o => o.ExecutionStrategy(d => new RetryOnTransientFault(d));
 
@@ -930,8 +953,11 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
     private const string ImportedToken = "camp-uploader-0123456789abcdef";
 
-    /// <summary>A Nightscout site with one token, read-only, for an import to adopt; every other path answers 404.</summary>
-    private sealed class OneTokenSite : HttpMessageHandler
+    /// <summary>
+    /// A Nightscout site with one token, or two when <paramref name="second"/>, read-only, for an import to adopt; every
+    /// other path answers 404.
+    /// </summary>
+    private sealed class TokenSite(bool second = false) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -939,7 +965,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             {
                 "/api/v2/authorization/roles" => """[{ "name": "readable", "permissions": ["*:*:read"] }]""",
                 "/api/v2/authorization/subjects" => $$"""
-                    [{ "_id": "5f1a00000000000000000001", "name": "Camp uploader", "roles": ["readable"], "accessToken": "{{ImportedToken}}" }]
+                    [{ "_id": "5f1a00000000000000000001", "name": "Camp uploader", "roles": ["readable"], "accessToken": "{{ImportedToken}}" }{{(second ? Second : "")}}]
                     """,
                 _ => null,
             };
@@ -952,13 +978,16 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         }
     }
 
+    private const string Second =
+        """, { "_id": "5f1a00000000000000000002", "name": "Clinic", "roles": ["readable"], "accessToken": "clinic-0123456789abcdef" }""";
+
     private sealed record StartedImport(MigrationJobService Service, TenantContext Tenant, Guid JobId, ServiceProvider Provider);
 
-    /// <summary>Starts an import of <see cref="OneTokenSite"/>'s tokens into the tenant, started by <paramref name="starter"/>.</summary>
-    private async Task<StartedImport> StartImportAsync(Seeded seeded, CredentialMaker? starter, LoseFirstGrantCommit? fault = null)
+    /// <summary>Starts an import of <see cref="TokenSite"/>'s tokens into the tenant, started by <paramref name="starter"/>.</summary>
+    private async Task<StartedImport> StartImportAsync(Seeded seeded, CredentialMaker? starter, IInterceptor? fault = null, bool secondToken = false)
     {
         var provider = MigrationJobHarness.BuildProvider(
-            new OneTokenSite(),
+            new TokenSite(secondToken),
             database: o => _ = fault is null
                 ? o.UseTenantInterceptor(database.AppConnectionString)
                 : o.UseTenantInterceptor(database.AppConnectionString, [fault], LosingCommits));
@@ -992,6 +1021,18 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             .Select(g => g.Id)
             .SingleAsync();
         return await GrantAsync(seeded, adopted);
+    }
+
+    /// <summary>Runs the import from its record, which has to end it because its starter was removed.</summary>
+    private async Task RefusedImportAsync(Seeded seeded, StartedImport import)
+    {
+        await using (import.Provider)
+        {
+            await MigrationJobHarness.RunToEndAsync(import.Service, import.Tenant);
+            var status = await import.Service.GetStatusAsync(seeded.Tenant, import.JobId);
+            status.State.Should().Be(MigrationJobState.Failed);
+            status.CollectionProgress["subjects"].FailureCause.Should().Be(MigrationFailureCause.StarterRemoved);
+        }
     }
 
     private async Task<DateTime?> ImportEndAsync(Seeded seeded, Guid jobId)
@@ -1064,14 +1105,68 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     }
 
     [Fact]
-    public async Task RemovingTheStarterWhileTheImportRunsStopsTheTokensItAdoptsAfter()
+    public async Task RemovingTheStarterWhileTheImportRunsEndsItBeforeItAdoptsAnyToken()
     {
         var seeded = await SeedAsync("import-removed", Now.UtcDateTime.AddDays(10));
         var import = await StartImportAsync(seeded, MakerOf(seeded, Now.UtcDateTime.AddDays(10)));
 
         await RemoveAsync(seeded);
 
-        (await FinishImportAsync(seeded, import)).ExpiresAt.Should().Be(Now.UtcDateTime);
+        await RefusedImportAsync(seeded, import);
+        (await MadeByMakerAsync(seeded)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RemovingTheStarterBetweenTwoTokensEndsTheImportAfterTheFirst()
+    {
+        var seeded = await SeedAsync("import-removed-between", accessEndsAt: null);
+        var import = await StartImportAsync(
+            seeded, MakerOf(seeded, null), new AfterFirstGrantCommit(() => RemoveAsync(seeded)), secondToken: true);
+
+        await RefusedImportAsync(seeded, import);
+
+        var adopted = (await MadeByMakerAsync(seeded)).Should().ContainSingle().Subject;
+        (await GrantAsync(seeded, adopted)).ExpiresAt.Should().BeNull("a removed member who had no end leaves the credentials they made");
+    }
+
+    [Fact]
+    public async Task ARemovalThatCommitsWhileAnImportWaitsOnItsStarterStoresNoToken()
+    {
+        var seeded = await SeedAsync("import-racing-removal", accessEndsAt: null);
+        var import = await StartImportAsync(seeded, MakerOf(seeded, null));
+        await using var removal = await HoldRemovalAsync(seeded);
+
+        var finish = RefusedImportAsync(seeded, import);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, finish);
+        await CommitHeldAsync(removal);
+
+        await finish.WaitAsync(Eventually.DefaultPatience);
+        (await MadeByMakerAsync(seeded)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnImportItsStarterStartedWithNoMembershipAdoptsItsTokens()
+    {
+        var seeded = await SeedAsync("import-platform", accessEndsAt: null);
+        var platform = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .CreateAsync(new NewSubject("import-platform-admin"), CancellationToken.None);
+
+        var grant = await FinishImportAsync(
+            seeded, await StartImportAsync(seeded, new CredentialMaker(platform, null, ReadAsMember: false)));
+
+        grant.CreatedBySubjectId.Should().Be(platform);
+        grant.ExpiresAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnImportStampsTheStartersMembershipEndWhenItsRecordHoldsNone()
+    {
+        var end = Now.UtcDateTime.AddDays(3);
+        var seeded = await SeedAsync("import-end-missed", end);
+
+        var grant = await FinishImportAsync(seeded, await StartImportAsync(seeded, MakerOf(seeded, null)));
+
+        grant.ExpiresAt.Should().Be(end);
     }
 
     [Fact]
@@ -1085,7 +1180,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         await using var held = await unit.Context.Database.BeginTransactionAsync();
 
         (await MemberCreations.LockImportStarterAsync(unit, import.JobId, CancellationToken.None))
-            .Should().Be(new CredentialMaker(seeded.Maker, end, ReadAsMember: false));
+            .Should().Be(new CredentialMaker(seeded.Maker, end, ReadAsMember: true));
 
         (await unit.Context.Database.SqlQuery<int>($"""
             SELECT count(*)::int AS "Value" FROM pg_locks

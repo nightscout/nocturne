@@ -55,21 +55,19 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     /// </summary>
     /// <remarks>
     /// The match is made from the incoming record alone — the caller never read the stored row, so a
-    /// retry carries no value for server-resolved links (pump device, resolved insulin context)
+    /// retry carries no value for the insulin context the server resolved
     /// or for identity carried in from an import. Taking the incoming null for those would drop state
     /// the retry never disputed. Fields the request
     /// can carry stay unconditional, so an omitted one still means "clear it".
     /// </remarks>
     protected override void ApplySyncUpsert(TempBasalEntity entity, TempBasal model)
     {
-        var deviceId = entity.DeviceId;
         var legacyId = entity.LegacyId;
         var insulinContextJson = entity.InsulinContextJson;
         var additionalPropertiesJson = entity.AdditionalPropertiesJson;
 
         TempBasalMapper.UpdateEntity(entity, model);
 
-        entity.DeviceId ??= deviceId;
         entity.LegacyId ??= legacyId;
         entity.InsulinContextJson ??= insulinContextJson;
         entity.AdditionalPropertiesJson ??= additionalPropertiesJson;
@@ -92,6 +90,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
                 ScheduledRate = e.ScheduledRate,
                 Origin = TempBasalOriginColumns.OriginOf(e.Origin),
                 OriginEvidence = TempBasalOriginColumns.EvidenceOf(e.OriginEvidence),
+                DataSource = e.DataSource,
                 DeviceId = e.DeviceId,
                 Device = e.Device,
                 App = e.App,
@@ -136,9 +135,17 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         // The global query filter already restricts to active (DeletedAt == null) rows for this
         // tenant. Soft-delete only the window's rows whose legacy id the source no longer reports;
         // a row with no legacy id can't be matched against the incoming set, so treat it as absent.
-        var deleted = await ctx.AuditedSoftDeleteAsync(
-            AbsentFromSource(ctx, source, from, to, LegacyIdCase.LookupForms(keepLegacyIds)),
-            AuditContext, $"data_source={source};timestamp={from:O}..{to:O}", ct: ct);
+        var keep = LegacyIdCase.LookupForms(keepLegacyIds);
+        var deleted = await ctx.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await ctx.PlanForEachArrayAsync(keep.Length, token);
+                return await ctx.AuditedSoftDeleteAsync(
+                    AbsentFromSource(ctx, source, from, to, keep),
+                    AuditContext, $"data_source={source};timestamp={from:O}..{to:O}", ct: token);
+            },
+            standsWithoutCheck: _ => false,
+            ct: ct);
         if (deleted > 0)
             await ReportWrittenAsync();
         return deleted;

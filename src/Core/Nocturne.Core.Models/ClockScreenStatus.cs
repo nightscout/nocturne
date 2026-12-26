@@ -9,89 +9,117 @@ public enum ClockScreenState
     /// <summary>No screen has opened the face.</summary>
     Never,
 
-    /// <summary>The newest heartbeat, within <see cref="ClockScreenStatus.PresenceWindow"/>, came from a page that was showing.</summary>
+    /// <summary>A screen's latest heartbeat, within <see cref="ClockScreenStatus.PresenceWindow"/>, came from a page that was showing.</summary>
     On,
 
-    /// <summary>The newest heartbeat, within the window, came from a page that was open but hidden: another tab, or a browser in the background.</summary>
+    /// <summary>Screens reported within the window, and each one's page was open but hidden: another tab, or a browser in the background.</summary>
     Asleep,
 
     /// <summary>No screen has reported within the window; <see cref="ClockScreenStatus.LastSeenAt"/> says when one last did.</summary>
     Away,
 }
 
+/// <summary>The latest heartbeat of one screen showing a clock face.</summary>
+/// <param name="Screen">
+/// The random id the page made for itself, which tells two screens on one link apart and grants
+/// nothing. Pages that send none, as those opened before screens sent one, count as one screen.
+/// </param>
+/// <param name="At">When it was recorded.</param>
+/// <param name="Visible">Whether the page was showing on its screen.</param>
+public sealed record ClockScreenHeartbeat(
+    [property: JsonPropertyName("id")] Guid? Screen,
+    [property: JsonPropertyName("at")] DateTime At,
+    [property: JsonPropertyName("on")] bool Visible);
+
 /// <summary>
 /// Whether a clock face is on a screen now, from the heartbeats its public view sends on its glucose poll.
 /// </summary>
 /// <remarks>
-/// The face keeps two times: the newest heartbeat of any kind, and the newest from a showing page. A
-/// written visible heartbeat sets both, so the face reads as on exactly while the visible time is the
-/// newest. A heartbeat that changes the state skips the throttle (<see cref="HeartbeatDue"/>), so a page
-/// that goes hidden reads as asleep on its next poll rather than after the window. With no screen
-/// identity, two screens in different states make the status follow whichever polled last (#4631).
+/// The face keeps the latest heartbeat of each screen (<see cref="Record"/>), so a hidden tab on one
+/// device does not hide that another device shows the face.
 /// </remarks>
 public class ClockScreenStatus
 {
     /// <summary>
-    /// The least time between two heartbeats written in the same state, so a face open on several
-    /// screens writes a row about once a minute rather than on every poll.
+    /// The least time between two heartbeats one screen writes in the same state. Under
+    /// <see cref="WriteFloor"/> only the first of several screens that poll together is written, so it
+    /// must then stay quiet long enough for the next polls to record the others. Just under two
+    /// minutes, so a hidden page, which polls about once a minute, writes at two and not at three.
     /// </summary>
-    public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(1);
+    public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(110);
 
     /// <summary>
-    /// How old the newest heartbeat may be for a screen to count as present. A hidden tab's timers
-    /// are throttled to about once a minute, and <see cref="HeartbeatInterval"/> can skip one more
-    /// poll, so an open screen's heartbeat can be close to two minutes old.
+    /// How old a heartbeat may be for its screen to count as present. A hidden tab's timers are
+    /// throttled to about once a minute, so its heartbeat can be close to three minutes old when
+    /// <see cref="HeartbeatInterval"/> just skipped one, or more when another screen wrote first.
     /// </summary>
-    public static readonly TimeSpan PresenceWindow = TimeSpan.FromMinutes(3);
+    public static readonly TimeSpan PresenceWindow = TimeSpan.FromMinutes(4);
 
     /// <summary>
-    /// How old the newest heartbeat must be before a change of state skips <see cref="HeartbeatInterval"/>.
-    /// Anyone holding the link can alternate the visibility it sends, so this caps a face at about six
-    /// writes a minute; a real screen polls 30 seconds apart, so its change still shows at once.
+    /// The least time between two writes to a face, whichever screens they are from. Anyone holding the
+    /// link can alternate the visibility and the screen id it sends, so this caps a face at about six
+    /// writes a minute.
     /// </summary>
-    public static readonly TimeSpan StateChangeFloor = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan WriteFloor = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The most screens a face keeps, so a link holder cannot grow the row. With more, too few of them
+    /// would get a write within <see cref="PresenceWindow"/> under <see cref="WriteFloor"/>.
+    /// </summary>
+    public const int MaxScreens = 6;
 
     public ClockScreenState State { get; set; }
+
+    /// <summary>How many screens show the face now.</summary>
+    public int ScreensOn { get; set; }
 
     /// <summary>The newest heartbeat from any screen, visible or not; null when none has opened the face.</summary>
     public DateTime? LastSeenAt { get; set; }
 
-    /// <param name="lastSeenAt">The newest heartbeat.</param>
-    /// <param name="lastVisibleAt">The newest heartbeat from a page the screen was showing.</param>
+    /// <param name="lastSeenAt">The newest heartbeat of any screen.</param>
+    /// <param name="screens">The latest heartbeat of each screen.</param>
     /// <param name="now">The time the status is read at.</param>
-    public static ClockScreenStatus At(DateTime? lastSeenAt, DateTime? lastVisibleAt, DateTime now)
+    public static ClockScreenStatus At(DateTime? lastSeenAt, IReadOnlyList<ClockScreenHeartbeat> screens, DateTime now)
     {
-        var newest = Later(lastSeenAt, lastVisibleAt);
-        var state = newest switch
+        var present = Present(screens, now).ToList();
+        var on = present.Count(s => s.Visible);
+        return new ClockScreenStatus
         {
-            null => ClockScreenState.Never,
-            _ when lastVisibleAt == newest && Within(lastVisibleAt, now) => ClockScreenState.On,
-            _ when Within(newest, now) => ClockScreenState.Asleep,
-            _ => ClockScreenState.Away,
+            State = lastSeenAt is null ? ClockScreenState.Never
+                : on > 0 ? ClockScreenState.On
+                : present.Count > 0 ? ClockScreenState.Asleep
+                : ClockScreenState.Away,
+            ScreensOn = on,
+            LastSeenAt = lastSeenAt,
         };
-
-        return new ClockScreenStatus { State = state, LastSeenAt = newest };
     }
 
     /// <summary>
-    /// Whether a heartbeat would change what the face holds: one in the same state as the newest
-    /// once that state's time is older than <see cref="HeartbeatInterval"/>, or one in a new state
-    /// (visible after hidden, or hidden after visible) once the newest heartbeat is at least
-    /// <see cref="StateChangeFloor"/> old. The write's WHERE repeats these clauses term for term, so
-    /// they hold across replicas and a poll that races another writes nothing twice.
+    /// The heartbeats the face keeps once <paramref name="beat"/> is recorded, or null when it is not to
+    /// be written: its screen reported the same state within <see cref="HeartbeatInterval"/>, any screen
+    /// wrote within <see cref="WriteFloor"/>, or <see cref="MaxScreens"/> others rank above it. Screens
+    /// past the window go, and of the rest a showing one ranks above a hidden one, then the newest.
     /// </summary>
-    public static bool HeartbeatDue(DateTime? lastSeenAt, DateTime? lastVisibleAt, bool visible, DateTime now)
+    public static IReadOnlyList<ClockScreenHeartbeat>? Record(
+        DateTime? lastSeenAt, IReadOnlyList<ClockScreenHeartbeat> screens, ClockScreenHeartbeat beat)
     {
-        var stale = now - HeartbeatInterval;
-        var settled = now - StateChangeFloor;
-        var newestWasVisible = lastVisibleAt >= lastSeenAt;
-        var newestWasHidden = lastVisibleAt is null || lastVisibleAt < lastSeenAt;
-        return lastSeenAt is null || (visible
-            ? (newestWasVisible && lastVisibleAt < stale) || (newestWasHidden && lastSeenAt <= settled)
-            : (newestWasHidden && lastSeenAt < stale) || (newestWasVisible && lastVisibleAt <= settled));
+        if (lastSeenAt > beat.At - WriteFloor)
+            return null;
+
+        var known = screens.FirstOrDefault(s => s.Screen == beat.Screen);
+        if (known is not null && known.Visible == beat.Visible && known.At >= beat.At - HeartbeatInterval)
+            return null;
+
+        var kept = Present(screens, beat.At)
+            .Where(s => s.Screen != beat.Screen)
+            .Append(beat)
+            .OrderByDescending(s => s.Visible)
+            .ThenByDescending(s => s.At)
+            .Take(MaxScreens)
+            .ToList();
+        return kept.Contains(beat) ? kept : null;
     }
 
-    private static DateTime? Later(DateTime? a, DateTime? b) => a > b || b is null ? a : b;
-
-    private static bool Within(DateTime? at, DateTime now) => at is { } seen && now - seen <= PresenceWindow;
+    private static IEnumerable<ClockScreenHeartbeat> Present(IEnumerable<ClockScreenHeartbeat> screens, DateTime now) =>
+        screens.Where(s => now - s.At <= PresenceWindow);
 }

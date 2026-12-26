@@ -25,11 +25,6 @@ vi.mock("#lib/api/generated/wrappeds.generated.remote.js", () => ({
   getAvailability: () => createQueryResource(() => requests.availability()),
   getStory: (params: { year: number }) => createQueryResource(() => requests.story(params)),
 }));
-vi.mock("water-ui", async () => {
-  const fake = await import("#lib/test-stubs/Watercolour.test-stub.svelte");
-  return { mountPlayer: fake.mountPlayer, AvatarWash: fake.default };
-});
-vi.mock("#lib/components/wrapped/engine/horizon-wash.js", () => ({ horizonScene: () => "{}" }));
 vi.mock("#lib/api/generated/wrappedLinks.generated.remote.js", () => ({
   getLinks: () => remoteQuery(() => ({ links: [] })),
   getSnapshot: () => remoteQuery(() => ({})),
@@ -47,7 +42,6 @@ import { dayMonthYearText, parseIsoDate } from "#lib/components/wrapped/slides/s
 const open: WrappedAvailability = {
   available: true,
   year: 2026,
-  final: true,
   from: "2025-12-01",
   to: "2026-11-30",
   opensOn: "2026-12-01",
@@ -57,7 +51,6 @@ const open: WrappedAvailability = {
 function story(unit: WrappedUnit): WrappedStory {
   return {
     year: 2026,
-    final: true,
     from: "2025-12-01",
     to: "2026-11-30",
     timeZone: "Australia/Sydney",

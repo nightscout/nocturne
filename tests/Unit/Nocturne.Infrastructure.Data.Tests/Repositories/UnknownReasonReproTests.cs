@@ -39,7 +39,7 @@ public class UnknownReasonReproTests : IDisposable
     {
         Seed("dexcom");
         using (var db = _db.CreateContext(_tenant))
-            db.Database.ExecuteSqlRaw("UPDATE connector_configurations SET last_error_reason = 'SignInAccountLocked'");
+            db.Database.ExecuteSqlRaw("UPDATE connector_configurations SET last_error_reason = 'ReasonOfANewerBuild'");
 
         using (var db = _db.CreateContext(_tenant))
         {

@@ -1,33 +1,35 @@
 using System.Collections.Concurrent;
+using Nocturne.API.Services.WriteBack;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Treatments;
 
 /// <summary>
-/// The rows of treatments one V4 action wrote, as the repositories report them, for <see cref="V4TreatmentWrites"/>.
+/// The rows of treatments one V4 action wrote, as the repositories report them, for <see cref="V4TreatmentWrites"/>, and
+/// the meals a v1 or v3 write left joined from records that do not go upstream as one (<see cref="SendMealsAsync"/>), and
+/// the records a connector changed in place (<see cref="SendChangedByConnectorAsync"/>).
 /// It is apart from it because every repository depends on its subscribers, so one cannot depend on a repository.
 /// </summary>
 /// <remarks>
-/// The send has a scope of its own, so an upstream that is slow or gone holds the answer for <see cref="AnswerWithin"/>
-/// at most and the send goes on after it. The scope reads as no one, since the caller is told nothing of what it reads
-/// and a member limited to the last day may write a dose dated before it. A send still going when the API stops is
-/// lost, as is any the upstream refused: the next edit of the treatment sends it, and a deleted one keeps its copy.
+/// The send goes on after the answer (<see cref="DetachedUpstreamSend"/>), and reads past the clamp of a member limited
+/// to the last day, who may write a dose dated before it. A send that is lost or that the upstream refused is not made
+/// again: the next edit of the treatment sends it, and a deleted one keeps its copy.
 /// </remarks>
 internal sealed class V4TreatmentChanges(
     IServiceScopeFactory scopes, ITenantAccessor tenant, ILogger<V4TreatmentChanges> logger) : IRecordChangeSubscriber, IV4TreatmentWrites
 {
     private const string AuditEndpoint = "write-back:v4";
 
-    private static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(5);
-
-    /// <summary>A stored row of a treatment.</summary>
-    /// <param name="Key">What upstream finds its own document by: its legacy id, else its uuid.</param>
+    /// <summary>
+    /// A stored row of a treatment. <paramref name="Key"/> is what upstream finds its own document by: its legacy id, else
+    /// its uuid.
+    /// </summary>
     internal sealed record Row(Type Model, Guid Id, long Mills, string Key, string? LegacyId, Guid? CorrelationId, string? DataSource, object Record);
 
     public ConcurrentDictionary<Guid, Row> Written { get; } = new();
@@ -40,6 +42,40 @@ internal sealed class V4TreatmentChanges(
     /// <summary>The carb intakes whose foods were written, which give the treatment they are served as its food type, fat and protein.</summary>
     public ConcurrentDictionary<Guid, byte> CarbsWithFoods { get; } = new();
 
+    /// <summary>
+    /// The rows whose dose or time a v1 or v3 write gave, of which only those in one of its meals are sent; null for a V4
+    /// action, whose <see cref="Written"/> holds them all.
+    /// </summary>
+    public IReadOnlySet<Guid>? Touched { get; init; }
+
+    /// <summary>
+    /// Whether an app or a connector took the <see cref="Deleted"/> rows back, which says nothing of a copy another source
+    /// sent: a record one still reports stays upstream.
+    /// </summary>
+    public bool AreTakenBack { get; init; }
+
+    /// <summary>
+    /// Whether only the rows that upstream holds already are sent: a connector's own change corrects their documents
+    /// and gives upstream nothing new.
+    /// </summary>
+    public bool OnlySent { get; init; }
+
+    /// <summary>
+    /// The documents that had stayed for a <see cref="Written"/> row before a connector changed it, which its own takes the
+    /// place of (<see cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>).
+    /// </summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>> Stayed { get; init; } = new Dictionary<Guid, IReadOnlyList<SentDocument>>();
+
+    /// <summary>
+    /// The rows stored under the key of a document while it was removed, which may have taken their new one: they are sent
+    /// whatever else says that they stay here.
+    /// </summary>
+    public ConcurrentDictionary<Guid, byte> StoredAgain { get; } = new();
+
+    /// <summary>Whether a connector stored the record, other than the Nightscout one, whose records upstream holds itself.</summary>
+    public static bool IsOfAConnector(string? dataSource) =>
+        DataSources.IsConnector(dataSource) && !DataSources.IsNightscoutConnector(dataSource);
+
     /// <summary>Whether what the scope writes is kept, which it is only during a V4 action.</summary>
     private bool _collecting;
 
@@ -50,29 +86,75 @@ internal sealed class V4TreatmentChanges(
     public async Task EndAsync()
     {
         _collecting = false;
-        if (IsEmpty)
-            return;
-
-        var caller = tenant.Context;
-        Task sending;
-        using (ExecutionContext.SuppressFlow())
-            sending = Task.Run(() => SendAsync(caller));
-        await Task.WhenAny(sending, Task.Delay(AnswerWithin));
+        if (!IsEmpty)
+            await DetachedUpstreamSend.BeforeAnswerAsync(SendApartAsync());
     }
 
-    private async Task SendAsync(TenantContext? caller)
+    /// <summary>
+    /// Sends the meals <paramref name="served"/>, as a V4 action that edited them does: each half to the document that
+    /// holds it. It is not bounded in time, since a v1 or v3 delete that follows does not wait for it.
+    /// </summary>
+    /// <param name="served">The meals, or what is left of one, each named by its bolus, or by its carbs when they are left.</param>
+    /// <param name="written">What the write did.</param>
+    /// <param name="gone">The halves it took out of them.</param>
+    public Task SendMealsAsync(IReadOnlyCollection<Treatment> served, LinkedCopies written, IReadOnlyCollection<Row> gone)
     {
-        try
+        var meals = new V4TreatmentChanges(scopes, tenant, logger) { Touched = written.Dosed };
+        foreach (var treatment in served)
         {
-            await using var scope = TenantJobScope.Open(scopes, caller, AuditEndpoint);
-            await scope.ServiceProvider.GetRequiredService<V4TreatmentWrites>().SendAsync(this);
+            if (treatment.RecordId is { } id)
+                meals.Written[id] = new Row(
+                    treatment.Insulin is null && treatment.Carbs is not null ? typeof(CarbIntake) : typeof(Bolus),
+                    id, treatment.Mills, id.ToString(), null, null, null, treatment);
         }
-        catch (Exception ex)
-        {
-            logger.LogWarning(
-                ex, "{Written} written and {Deleted} deleted treatment records were not sent upstream", Written.Count, Deleted.Count);
-        }
+
+        foreach (var id in written.Inserted.SelectMany(ids => ids))
+            meals.Created[id] = 0;
+        foreach (var half in gone)
+            meals.Deleted[half.Id] = half;
+        return meals.SendApartAsync();
     }
+
+    /// <summary>
+    /// Sends that an app took back <paramref name="rows"/>, records and what was deleted with them: the documents
+    /// write-back sent of them go, and carbs that stay get one of their own. As <see cref="SendMealsAsync"/>, it is not
+    /// bounded in time: what the upload sends next may take the place of what goes.
+    /// </summary>
+    public Task SendTakenBackAsync(IReadOnlyCollection<Row> rows)
+    {
+        var takenBack = new V4TreatmentChanges(scopes, tenant, logger) { Touched = new HashSet<Guid>(), AreTakenBack = true };
+        foreach (var row in rows)
+            takenBack.Deleted[row.Id] = row;
+        return takenBack.SendApartAsync();
+    }
+
+    /// <summary>Sends what <see cref="ITreatmentService.ChangingByConnectorAsync"/> changed.</summary>
+    public Task SendChangedByConnectorAsync(
+        IReadOnlyCollection<IV4Record> changed, IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>> stayed)
+    {
+        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true, Stayed = stayed };
+        foreach (var row in changed.Select(RowOf).OfType<Row>())
+            changes.Written[row.Id] = row;
+        return changes.IsEmpty ? Task.CompletedTask : changes.SendApartAsync();
+    }
+
+    /// <summary>
+    /// Sends that a connector deleted <paramref name="rows"/>, which takes back what its source reported, as
+    /// <see cref="SendTakenBackAsync"/> does for an app.
+    /// </summary>
+    public Task SendDeletedByConnectorAsync(IReadOnlyCollection<Row> rows)
+    {
+        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true, AreTakenBack = true };
+        foreach (var row in rows)
+            changes.Deleted[row.Id] = row;
+        return changes.IsEmpty ? Task.CompletedTask : changes.SendApartAsync();
+    }
+
+    private Task SendApartAsync() => DetachedUpstreamSend.RunAsync(
+        scopes, tenant.Context, AuditEndpoint,
+        services => services.GetRequiredService<V4TreatmentWrites>().SendAsync(this),
+        ex => logger.LogWarning(
+            ex, "{Written} written and {Deleted} deleted treatment records were not sent upstream", Written.Count, Deleted.Count));
 
     public void Regrouped(IV4Record moved, Guid? left)
     {
@@ -80,7 +162,8 @@ internal sealed class V4TreatmentChanges(
             return;
 
         Written[row.Id] = row;
-        if (left is { } group)
+        // Only the leaving of a dose changes what the rest of its group is sent as.
+        if (left is { } group && moved is Bolus or CarbIntake or BolusCalculation)
             LeftGroups[(group, row.Id)] = 0;
     }
 
@@ -107,12 +190,20 @@ internal sealed class V4TreatmentChanges(
 
             foreach (var row in change.Updated.Select(RowOf).OfType<Row>())
                 Written[row.Id] = row;
-            foreach (var row in change.Deleted.Select(RowOf).OfType<Row>())
+            foreach (var row in change.Deleted.Select(DeletedRowOf).OfType<Row>())
                 Deleted[row.Id] = row;
         }
 
         return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// <see cref="RowOf"/>, or the row of a profile switch v1 and v3 served, whose document goes with it. A write of one
+    /// through V4 is not sent, so it has none there.
+    /// </summary>
+    public static Row? DeletedRowOf(object record) => record is ProfileActivation { LegacyId: { Length: > 0 } legacyId } activation
+        ? new(typeof(ProfileActivation), activation.Id, activation.Mills, legacyId, legacyId, activation.CorrelationId, activation.DataSource, activation)
+        : RowOf(record);
 
     public static Row? RowOf(object record) => record switch
     {

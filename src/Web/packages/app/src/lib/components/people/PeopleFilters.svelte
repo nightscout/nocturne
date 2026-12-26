@@ -77,6 +77,8 @@
     | "age-at-most"
     | "therapy"
     | "flagged"
+    | "goal-not-met"
+    | "no-goals"
     | "direct"
     | "team"
     | "group";
@@ -87,6 +89,8 @@
     "age-at-most",
     "therapy",
     "flagged",
+    "goal-not-met",
+    "no-goals",
     "direct",
     "team",
     "group",
@@ -104,6 +108,10 @@
         return "Therapy type";
       case "flagged":
         return "Flagged only";
+      case "goal-not-met":
+        return "A goal is not met";
+      case "no-goals":
+        return "No goals set";
       case "direct":
         return "Followed directly";
       case "team":
@@ -177,6 +185,8 @@
   const INSTANT: Partial<Record<Choice, PeopleFilter>> = {
     flagged: { kind: PeopleFilterKind.Flagged },
     direct: { kind: PeopleFilterKind.SourceDirect },
+    "goal-not-met": { kind: PeopleFilterKind.GoalNotMet },
+    "no-goals": { kind: PeopleFilterKind.NoGoals },
   };
 
   /** A kind that takes no value has one filter, which the list holds already. */

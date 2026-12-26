@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Treatments;
 
@@ -111,6 +112,7 @@ public class TempBasalController(
         IReadOnlyList<CreateTempBasalRequest> requests, IReadOnlyList<TempBasal> models, CancellationToken ct)
     {
         var written = new List<TempBasal>(requests.Count);
+        HistoryClampRefusalException? refused = null;
         foreach (var index in Enumerable.Range(0, requests.Count).OrderBy(i => requests[i].Timestamp))
         {
             if (requests[index].IsCancel)
@@ -129,9 +131,13 @@ public class TempBasalController(
             {
                 // Left out of the response, per the remarks on CreateBulk.
             }
+            catch (HistoryClampRefusalException ex)
+            {
+                refused = ex;
+            }
         }
 
-        return [.. written];
+        return written.Count == 0 && refused is not null ? throw refused : [.. written];
     }
 
     /// <inheritdoc/>
@@ -207,7 +213,7 @@ public class TempBasalController(
         => deviceStamper.StampAsync([model], DeviceAttributionCategories.TempBasal, model.DataSource, ct);
 
     /// <summary>
-    /// Truncates every temp basal that would deliver at <paramref name="at"/>, whatever its source, since all
+    /// Truncates <see cref="CurrentBasalReader.ReadRunningRecordsAsync"/> at <paramref name="at"/>, whatever their source, since all
     /// describe one pump. Returns none when none is active (a cancel with nothing running is a no-op,
     /// matching pump behaviour).
     /// </summary>

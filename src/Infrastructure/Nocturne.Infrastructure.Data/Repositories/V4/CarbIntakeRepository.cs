@@ -54,6 +54,48 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     protected override void ApplyUpdate(CarbIntakeEntity target, CarbIntake source) => CarbIntakeMapper.UpdateEntity(target, source);
 
     /// <inheritdoc />
+    public override async Task<IEnumerable<WireLegacyId>> ResolvePreBolusCarbsLegacyIdsAsync(
+        IReadOnlyCollection<string> ids, DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await LegacyWireIdLookups.ResolvePreBolusCarbsLegacyIdsAsync(
+            ctx.CarbIntakes.IncludingDeleted().AsNoTracking(), e => e.Timestamp >= from && e.Timestamp <= to, ids, ct);
+    }
+
+    /// <inheritdoc />
+    protected override bool HoldsAmount(CarbIntakeEntity row, double amount) => row.Carbs == amount;
+
+    /// <inheritdoc />
+    public async Task<bool> DeleteUnchangedAsync(
+        string dataSource, CarbIntake row, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var (id, carbs, wasEdited) = (row.Id, row.Carbs, row.EditedFields is { Length: > 0 });
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx,
+            ctx.CarbIntakes.Where(e => e.Id == id && e.DataSource == dataSource && e.Carbs == carbs && (wasEdited || e.EditedFields == null)
+                && !ctx.TreatmentFoods.Any(line => line.CarbIntakeId == e.Id)),
+            $"data_source={dataSource};id={id}", DuplicateDelete.PromoteSurvivor, origin, ct) > 0;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A food line has the id of the food entry it was made from. An older one has an id of its own, and is known by the
+    /// food and the carbs of an entry matched to the intake. Any other line, or one more than there are such entries, is
+    /// food a person put there or that of another source.
+    /// </remarks>
+    protected override IQueryable<CarbIntakeEntity> WithoutAdditions(
+        NocturneDbContext ctx, IQueryable<CarbIntakeEntity> rows, string dataSource) =>
+        rows.Where(e =>
+            !ctx.TreatmentFoods.Any(line => line.CarbIntakeId == e.Id
+                && !ctx.ConnectorFoodEntries.Any(entry => entry.ConnectorSource == dataSource
+                    && (entry.Id == line.Id
+                        || (entry.MatchedCarbIntakeId == e.Id && entry.FoodId == line.FoodId
+                            && !line.CarbsUnknown && entry.Carbs == line.Carbs))))
+            && ctx.TreatmentFoods.Count(line => line.CarbIntakeId == e.Id)
+                <= ctx.ConnectorFoodEntries.Count(entry => entry.ConnectorSource == dataSource && entry.MatchedCarbIntakeId == e.Id));
+
+    /// <inheritdoc />
     /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetCorrelationIdsByLegacyIdAsync"/>
     /// does: a meal whose bolus the clamp hides keeps its carbs keyed apart from the bolus in the bolus's group.
@@ -72,7 +114,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
                 .ToListAsync(token),
             ct);
         var hidden = await HiddenAsync(ctx, rows, ct);
-        return [.. rows.Select(e => new StoredCarbIntake(ToDomain(e), hidden.Contains(e), e.WriterGrantId))];
+        return [.. rows.Select(e => new StoredCarbIntake(ToDomain(e), hidden.Contains(e), e.WriterGrantId, e.IsDuplicate))];
     }
 
     /// <inheritdoc />
@@ -110,7 +152,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             WriteOnto(entity, () => entity.EditKeepingSyncKey(() => ApplyUpdate(entity, sent)));
             entity.LegacyId = string.IsNullOrEmpty(legacyId) ? sent.LegacyId : legacyId;
             entity.CorrelationId = correlationId;
-            V4RecordTables.CutRecordTimes(ctx.Entry(entity));
+            ctx.CutToStored(ctx.Entry(entity));
             var answer = hidden.Contains(entity) ? AsSent(ToEntity(sent), entity) : ToDomain(entity);
             (hidden.Contains(entity) || !NocturneDbContext.WritesNothing(ctx.Entry(entity)) ? updated : unchanged).Add(answer);
             if (!HasMaterialChange(ctx, entity))
@@ -155,6 +197,12 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         CancellationToken ct = default
     )
     {
+        if (afterTimestamp is null || afterId is null)
+        {
+            return (await PageAsync("all", from, to, device, source, limit, offset, descending, ct))
+                .Select(CarbIntakeMapper.ToDomainModel);
+        }
+
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await PagedRead(
             ctx.CarbIntakes.AsNoTracking(), from, to, device, source, limit, offset, descending,
@@ -245,6 +293,111 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             ctx.CarbIntakes.Where(e => e.DataSource == dataSource && rows.Contains(e.Id)),
             $"data_source={dataSource};id={string.Join(",", rows)}",
             DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
+
+    /// <remarks>
+    /// A new food log is refused beside a live one in its other form, which no index would refuse
+    /// (<see cref="FoodLogForms"/>).
+    /// </remarks>
+    protected override Task<int> SaveWriteAsync(
+        NocturneDbContext ctx, CarbIntakeEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct) =>
+        ctx.Entry(written).State != EntityState.Added || !FoodLogForms.Has(written.SyncIdentifier)
+            ? base.SaveWriteAsync(ctx, written, vacatedAt, flips, ct)
+            : ctx.ExecuteInTransactionJudgedByCommitAsync(
+                async token =>
+                {
+                    await ctx.LockFoodLogsAsync(token);
+                    var live = await ctx.LiveFoodLogKeysAsync([written.SyncIdentifier!], token);
+                    if (live.Any(key => key.DataSource == written.DataSource))
+                        throw RecreationBlockedException.ForSyncKey(nameof(CarbIntake), written.DataSource!, written.SyncIdentifier!);
+                    return await base.SaveWriteAsync(ctx, written, vacatedAt, flips, token);
+                },
+                standsWithoutCheck: _ => false,
+                ct: ct);
+
+    /// <remarks>
+    /// The batch counterpart of <see cref="SaveWriteAsync"/>: a food log whose other form is live, or which the batch
+    /// brings in both forms, is left out as one the user deleted is. Of two in the batch the last counts, as of two
+    /// with one key. A hold replaces the other form in its own transaction (<see cref="HoldFoodLogAsync"/>).
+    /// </remarks>
+    protected override async Task<UpsertSplit> SplitUpsertsAsync(
+        NocturneDbContext ctx, List<CarbIntakeEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
+    {
+        var logs = Holding.Value
+            ? []
+            : entities.Where(e => e.DataSource is not null && FoodLogForms.Has(e.SyncIdentifier)).ToList();
+        if (logs.Count == 0)
+            return await base.SplitUpsertsAsync(ctx, entities, matchedByLegacyId, ct);
+
+        await ctx.LockFoodLogsAsync(ct);
+        var held = (await ctx.LiveFoodLogKeysAsync(logs.Select(e => e.SyncIdentifier!), ct)).ToHashSet();
+        HashSet<CarbIntakeEntity> refused = [];
+        foreach (var log in Enumerable.Reverse(logs))
+        {
+            var key = (log.DataSource!, log.SyncIdentifier!);
+            if (!held.Contains(key) && FoodLogCarbs.FormsOf(log.SyncIdentifier!).Any(form => held.Contains((log.DataSource!, form))))
+                refused.Add(log);
+            else
+                held.Add(key);
+        }
+
+        var split = await base.SplitUpsertsAsync(ctx, [.. entities.Where(e => !refused.Contains(e))], matchedByLegacyId, ct);
+        return split with { SkippedDeleted = split.SkippedDeleted + refused.Count };
+    }
+
+    private static readonly AsyncLocal<bool> Holding = new();
+
+    /// <inheritdoc />
+    public async Task<CarbIntake?> HoldFoodLogAsync(
+        Guid servedId, CarbIntake held, WriteOrigin origin, CancellationToken ct = default)
+    {
+        Holding.Value = true;
+        var written = await AgainAfterAnEditAsync(() => MoveHereAsync(
+            held, [new FoodLogRetirement(Retirement(servedId, $"food_log_held;id={servedId}"), servedId, held)], origin, ct));
+        if (written.Count == 0)
+            return null;
+        await ReportWrittenAsync([typeof(TreatmentFood)]);
+        return written[0];
+    }
+
+    /// <summary>The retirement of a served food log's row, with what hangs on it handed to the held row.</summary>
+    private sealed class FoodLogRetirement(RecordRetirement row, Guid servedId, CarbIntake held) : RecordRetirement
+    {
+        /// <remarks>
+        /// A served row that is not live any more was deleted or already replaced, and what the caller read of it is
+        /// old. A live one says the log is not deleted, so an earlier delete of its held form no longer holds its key.
+        /// </remarks>
+        public override async Task<bool> LockAsync(NocturneDbContext ctx, CancellationToken ct)
+        {
+            await DuplicateGroupPrimaries.LockGroupsOfAsync(ctx, RecordType.CarbIntake, [servedId], ct);
+            if (!await row.LockAsync(ctx, ct) || !await ctx.CarbIntakes.AnyAsync(e => e.Id == servedId, ct))
+                return false;
+
+            await ctx.ReleaseFoodLogKeysAsync([(held.DataSource!, held.SyncIdentifier!)], ct);
+            return true;
+        }
+
+        public override async Task<DateTime?> RetireAsync(NocturneDbContext ctx, CancellationToken ct)
+        {
+            if (await row.RetireAsync(ctx, ct) is not { } retiredAt)
+                return null;
+
+            await ctx.WriteWithHistoryClampLiftedAsync(
+                async token =>
+                {
+                    var heldId = await ctx.CarbIntakes
+                        .Where(e => e.DataSource == held.DataSource && e.SyncIdentifier == held.SyncIdentifier)
+                        .Select(e => e.Id).SingleAsync(token);
+                    return await ctx.MoveFoodsAsync(
+                        ctx.TreatmentFoods.Where(line => line.CarbIntakeId == servedId),
+                        ctx.ConnectorFoodEntries.Where(entry => entry.MatchedCarbIntakeId == servedId), heldId, token);
+                },
+                ct);
+            return retiredAt;
+        }
+
+        public override Task AnnounceAsync(NocturneDbContext ctx, WriteOrigin origin, CancellationToken ct) =>
+            row.AnnounceAsync(ctx, origin, ct);
     }
 
     public async Task RecordRemovalAsync(int count, string scope, CancellationToken ct = default)

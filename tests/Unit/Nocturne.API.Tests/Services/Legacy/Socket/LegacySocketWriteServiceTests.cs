@@ -58,6 +58,14 @@ public class LegacySocketWriteServiceTests
     }
 
     [Fact]
+    public async Task DbAdd_leaves_a_time_sent_as_null_to_the_documents_other_times()
+    {
+        await Handle(LegacySocketEvent.DbAdd, """{"collection":"food","data":{"created_at":null,"mills":5}}""");
+
+        _food.Added.Should().ContainSingle().Which.ToJsonString().Should().Be("""{"created_at":null,"mills":5}""");
+    }
+
+    [Fact]
     public async Task DbAdd_answers_a_stored_document_with_what_was_sent_and_the_ids_and_times_the_server_gave_it()
     {
         _treatments.Answer = document =>
@@ -133,6 +141,17 @@ public class LegacySocketWriteServiceTests
         answer.ToJsonString().Should().Be("""{"result":"success"}""");
         _food.Changed.Should().ContainSingle().Which.Should().Be(
             ("a", """{"name":"Rye","portion":{"size":1,"unit":"g"}}""", ""));
+    }
+
+    [Fact]
+    public async Task DbUpdate_of_a_document_marked_valid_changes_it()
+    {
+        _food.Stored["a"] = """{"_id":"a","name":"Toast","isValid":true}""";
+
+        await Handle(LegacySocketEvent.DbUpdate, """{"collection":"food","_id":"a","data":{"name":"Rye"}}""");
+
+        _food.Changed.Should().ContainSingle();
+        _food.Removed.Should().BeEmpty();
     }
 
     [Fact]

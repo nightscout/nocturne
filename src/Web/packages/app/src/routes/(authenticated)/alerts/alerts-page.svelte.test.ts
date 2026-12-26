@@ -55,10 +55,13 @@ vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
 }));
 
 let dndSettings: TenantAlertSettingsResponse | null = null;
+let dndUpdates: unknown[] = [];
 
 vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
   get: () => remoteQuery(() => dndSettings),
-  update: remoteCommand(() => undefined),
+  update: remoteCommand((request) => {
+    dndUpdates.push(request);
+  }),
   getRelayFallback: () => remoteQuery(() => ({ channels: [], allowedChannelTypes: [] })),
   updateRelayFallback: remoteCommand(() => undefined),
 }));
@@ -85,6 +88,7 @@ describe("alerts page", () => {
     testFireImpl = () => Promise.resolve({ notSent: [] });
     rules = [lowRule];
     dndSettings = null;
+    dndUpdates = [];
     activeAlerts = [];
     alertHistory = { items: [], totalCount: 0, startedCount: 0 };
     historyAsked = [];
@@ -184,6 +188,29 @@ describe("alerts page", () => {
     await expect.element(page.getByRole("button", { name: "Disable" })).toBeVisible();
   });
 
+  it("turns off a manual mute and keeps the quiet hours", async () => {
+    pageState.data = { effectivePermissions: ["alerts.readwrite"] };
+    dndSettings = {
+      dndManualActive: true,
+      dndManualUntil: "2099-01-01T00:00:00Z",
+      dndScheduleEnabled: true,
+      dndScheduleStart: "22:00",
+      dndScheduleEnd: "06:00",
+    };
+
+    await render(AlertsPage, {});
+    await page.getByRole("button", { name: "Disable" }).click();
+
+    await expect.poll(() => dndUpdates).toHaveLength(1);
+    expect(dndUpdates[0]).toEqual({
+      dndManualActive: false,
+      dndManualUntil: undefined,
+      dndScheduleEnabled: true,
+      dndScheduleStart: "22:00",
+      dndScheduleEnd: "06:00",
+    });
+  });
+
   it("shows no Do not disturb notice for a schedule that is not in effect", async () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     dndSettings = { dndManualActive: false, dndScheduleEnabled: true, dndScheduleActiveNow: false };
@@ -212,7 +239,7 @@ describe("alerts page", () => {
     [["alerts.readwrite"], true],
   ])("says what to do about a rule that needs review to %s: %s", async (granted, told) => {
     pageState.data = { effectivePermissions: granted };
-    rules = [{ ...lowRule, reviewReason: "severity_unrecognized" }];
+    rules = [{ ...lowRule, reviewReasons: ["severity_unrecognized"] }];
 
     await render(AlertsPage, {});
 
@@ -298,6 +325,26 @@ describe("alerts page", () => {
     await vi.waitFor(() =>
       expect(toastError).toHaveBeenCalledWith(
         "Changing alerts requires the alerts.readwrite permission."
+      )
+    );
+  });
+
+  it("says which condition keeps a rule from being turned on", async () => {
+    pageState.data = { effectivePermissions: ["alerts.readwrite"] };
+    setEnabledImpl = async () =>
+      error(400, {
+        message: "The rule's conditions cannot be saved.",
+        issues: [{ scope: "condition", path: "root", reason: "not_found", field: "alert_id" }],
+      } as App.Error);
+
+    await render(AlertsPage, {});
+
+    await expect.element(enableSwitch()).toBeVisible();
+    await enableSwitch().click();
+
+    await vi.waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "An alert-state condition uses a rule that does not exist, so this rule cannot alert. Choose another rule, or remove the condition."
       )
     );
   });

@@ -9,8 +9,10 @@
     displayedGlucose,
     isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
+  import { shownDirection } from "@nocturne/ui/glucose";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
   import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
@@ -40,12 +42,13 @@
   const glucose = displayedGlucose(realtimeStore);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const lastUpdated = $derived(realtimeStore.lastUpdated);
-  const now = $derived(realtimeStore.now);
+  const now = $derived(serverTime(realtimeStore.now));
 
   const isLoading = $derived(glucose.value === null && !realtimeStore.currentReadingLoaded);
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
-  const directionInfo = $derived(getDirectionInfo(glucose.direction));
+  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
+  const directionInfo = $derived(direction === null ? null : getDirectionInfo(direction));
   // The mobile header speaks the reading below this width, so the dashboard stays silent there.
   const isMobile = new IsMobile();
   const readingText = $derived(
@@ -56,7 +59,6 @@
     )
   );
   const announcement = $derived(isMobile.current ? "" : readingText.announcement);
-  const DirectionIcon = $derived(directionInfo.icon);
   // Over the flat range fill, so the tile reads the same until it arrives.
   const tileWash = stillArtwork(() => import("../GlucoseTileWash.svelte"));
   trackUnwashedFill(() => ({
@@ -88,7 +90,8 @@
      describes a reading that is no longer current. -->
 {#snippet trend()}
   <span class="flex flex-col items-center gap-1">
-    {#if !isStale}
+    {#if !isStale && directionInfo}
+      {@const DirectionIcon = directionInfo.icon}
       <DirectionIcon
         class="size-5 @[9rem]:size-6 @[12rem]:size-8 @[16rem]:size-10"
         strokeWidth={2.5}
@@ -175,6 +178,7 @@
       {#if glucose.value === null && !isLoading}
         <GlucoseUnavailable
           class="sr-only"
+          refused={glucose.readRefused}
           failed={glucose.readFailed}
           empty="No glucose reading"
         />

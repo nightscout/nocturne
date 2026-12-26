@@ -35,8 +35,7 @@ interface Presentation {
 }
 
 // Maven coordinates (group:artifact) map to a central.sonatype.com path.
-const mavenUrl = (pkg: string) =>
-  `https://central.sonatype.com/artifact/${pkg.replace(":", "/")}`;
+const mavenUrl = (pkg: string) => `https://central.sonatype.com/artifact/${pkg.replace(":", "/")}`;
 const mavenGradle = (pkg: string) => `implementation("${pkg}:<version>")`;
 
 const PRESENTATION: Record<string, Presentation> = {

@@ -7,6 +7,8 @@ import {
   GoalOutcome,
   GoalUncheckableReason,
   PeopleColumn,
+  PeopleSortColumn,
+  PeopleSortDirection,
   TenantOverviewGoalsState,
   type GoalView,
   type TenantOverviewGoals,
@@ -146,6 +148,27 @@ describe("the Review lens", () => {
     await renderReview(goalsOf([missed, met], { met: 1, judged: 2 }));
 
     await expect.element(page.getByRole("columnheader", { name: "Goals" })).toBeVisible();
+  });
+
+  it("sorts by goals not met from the heading, the most first, and marks a sort by goals met as its own", async () => {
+    const people = crowdWith(goalsOf([missed, met], { met: 1, judged: 2 }));
+    const onSort = vi.fn();
+    const props = { people, review: reviewOf(people), columns: WITH_GOALS, onSort };
+    const screen = await render(PeopleRoster, { props });
+    const heading = page.getByRole("columnheader", { name: "Goals" });
+    await expect.element(heading).not.toHaveAttribute("aria-sort");
+
+    await page.getByRole("button", { name: "Goals, sort by goals not met" }).click();
+    expect(onSort).toHaveBeenLastCalledWith({
+      column: PeopleSortColumn.GoalsNotMet,
+      direction: PeopleSortDirection.Descending,
+    });
+
+    await screen.rerender({
+      ...props,
+      sort: { column: PeopleSortColumn.GoalsMet, direction: PeopleSortDirection.Ascending },
+    });
+    await expect.element(heading).toHaveAttribute("aria-sort", "ascending");
   });
 
   it("states the met count in the Goals column, and leaves the time in ranges bar as it is", async () => {

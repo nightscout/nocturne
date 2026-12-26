@@ -14,8 +14,9 @@
     "run:firefox": "web-ext run --source-dir dist/firefox --target firefox-desktop",
     "check": "pnpm run prepare-app && node ../../utils/svelteCheck/index.ts",
     "test": "vitest run",
-    "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error",
+    "lint": "eslint . && oxfmt --check .",
+    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && oxfmt --check .",
+    "format": "oxfmt .",
     "lint:firefox": "web-ext lint --source-dir dist/firefox --warnings-as-errors",
     "package": "node tools/package.ts",
     "verify-source": "node tools/verify-source.ts"

@@ -3,6 +3,8 @@ name: Tests
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   workflow_dispatch:
@@ -18,9 +20,19 @@ permissions:
   contents: read
 
 env:
-  # The app's coverage (web-app-unit, web-app-browser) is collected for main's trend only. A pull
-  # request's report leaves the app out rather than show it without the browser suite.
-  APP_COVERAGE: ${{ github.event_name != 'pull_request' }}
+  # The app's coverage (web-app-unit, web-app-browser) is collected for main's trend only. The report
+  # of a pull request or a merge group leaves the app out rather than show it without the browser suite.
+  APP_COVERAGE: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+  # On every `dotnet test`: a test process in which no test starts or ends for this long is stopped, and
+  # the log names the tests that were running; it names none when a fixture hung before its first test.
+  # Without it a hang runs to the job's limit and says nothing.
+  DOTNET_TEST_HANG: --blame-hang-timeout 5m --blame-hang-dump-type none
+  # git gives up on a transfer that stays under this many bytes per second for this many seconds, and
+  # actions/checkout tries a failed fetch three times before it fails the job. Without a limit one slow
+  # connection runs to the job's limit. The shallow fetch is about 85 MB, so one that keeps above the
+  # limit ends within a minute; a full fetch may take as long as it needs while it keeps above it.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1500000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
 
 # A draft gets no tests: only `changes` runs, and `ready_for_review` starts the rest. video.yml and
 # codeql.yml do the same.
@@ -30,7 +42,9 @@ env:
 #
 # Pushes to main share a group: a run that has started always finishes, and a newer push replaces
 # the one that waits, so in a burst of merges some main commits get no run and no coverage baseline
-# (see "Main's baseline"). A manual run has a group of its own, so no push replaces it.
+# (see "Main's baseline"). A manual run and a merge group have a group of their own: the queue's
+# groups are tested side by side, and one that returns on the same base gets its old ref again, so the
+# ref would make it wait for the old run.
 concurrency:
   group: tests-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -38,7 +52,11 @@ concurrency:
 jobs:
   # Which parts of the tree the change touches, so a docs-only pull request skips the heavy jobs.
   # A skipped job reports as skipped, which satisfies a required check; `tests-passed` at the end is
-  # the one check of this workflow to require. Pushes to main and manual runs test everything.
+  # the one check of this workflow to require. A merge group tests what a pull request would, by the
+  # files between it and its base, which is main or the group ahead of it in the queue. Manual runs
+  # test everything. A push to main tests everything except the jobs without a cache or a coverage
+  # report to leave behind that the merge queue ran and passed on the same commit; a push that did
+  # not come through the queue tests everything.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -49,20 +67,23 @@ jobs:
     outputs:
       draft: ${{ steps.run.outputs.draft }}
       skip: ${{ steps.run.outputs.skip }}
-      dotnet: ${{ steps.filter.outputs.dotnet == 'true' || github.event_name != 'pull_request' }}
-      guards: ${{ steps.filter.outputs.guards == 'true' || github.event_name != 'pull_request' }}
-      web: ${{ steps.filter.outputs.web == 'true' || github.event_name != 'pull_request' }}
-      e2e: ${{ steps.filter.outputs.e2e == 'true' || github.event_name != 'pull_request' }}
-      migrations: ${{ steps.filter.outputs.migrations == 'true' || github.event_name != 'pull_request' }}
-      crates: ${{ steps.filter.outputs.crates == 'true' || github.event_name != 'pull_request' }}
-      alertsSwift: ${{ steps.filter.outputs.alertsSwift == 'true' || github.event_name != 'pull_request' }}
-      desktop: ${{ steps.filter.outputs.desktop == 'true' || github.event_name != 'pull_request' }}
-      composeBundle: ${{ steps.filter.outputs.composeBundle == 'true' || github.event_name != 'pull_request' }}
-      sdk: ${{ steps.filter.outputs.sdk == 'true' || github.event_name != 'pull_request' }}
-      slots: ${{ steps.filter.outputs.slots == 'true' || github.event_name != 'pull_request' }}
-      setup: ${{ steps.filter.outputs.setup == 'true' || github.event_name != 'pull_request' }}
-      homeAssistant: ${{ steps.filter.outputs.homeAssistant == 'true' || github.event_name != 'pull_request' }}
-      imageDigests: ${{ steps.filter.outputs.imageDigests == 'true' || github.event_name != 'pull_request' }}
+      dotnet: ${{ steps.filter.outputs.dotnet == 'true' || steps.scope.outputs.all == 'true' }}
+      guards: ${{ steps.filter.outputs.guards == 'true' || steps.scope.outputs.all == 'true' }}
+      web: ${{ steps.filter.outputs.web == 'true' || steps.scope.outputs.all == 'true' }}
+      e2e: ${{ steps.filter.outputs.e2e == 'true' || steps.scope.outputs.all == 'true' }}
+      migrations: ${{ steps.filter.outputs.migrations == 'true' || steps.scope.outputs.all == 'true' }}
+      crates: ${{ steps.filter.outputs.crates == 'true' || steps.scope.outputs.all == 'true' }}
+      alertsSwift: ${{ steps.filter.outputs.alertsSwift == 'true' || steps.scope.outputs.all == 'true' }}
+      desktop: ${{ steps.filter.outputs.desktop == 'true' || steps.scope.outputs.all == 'true' }}
+      windowsApps: ${{ steps.filter.outputs.windowsApps == 'true' || steps.scope.outputs.all == 'true' }}
+      composeBundle: ${{ steps.filter.outputs.composeBundle == 'true' || steps.scope.outputs.all == 'true' }}
+      sdk: ${{ steps.filter.outputs.sdk == 'true' || steps.scope.outputs.all == 'true' }}
+      slots: ${{ steps.filter.outputs.slots == 'true' || steps.scope.outputs.all == 'true' }}
+      setup: ${{ steps.filter.outputs.setup == 'true' || steps.scope.outputs.all == 'true' }}
+      homeAssistant: ${{ steps.filter.outputs.homeAssistant == 'true' || steps.scope.outputs.all == 'true' }}
+      imageDigests: ${{ steps.filter.outputs.imageDigests == 'true' || steps.scope.outputs.all == 'true' }}
+      # The jobs the merge queue already passed on this commit (main only, otherwise empty).
+      passed: ${{ steps.queue.outputs.passed || '[]' }}
     steps:
       - uses: actions/checkout@v5
       - name: Must this run do the work?
@@ -74,6 +95,13 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_DRAFT: ${{ github.event.pull_request.draft }}
         run: bash .github/scripts/pull-request-run.sh
+      - id: scope
+        run: echo "all=${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}" >> "$GITHUB_OUTPUT"
+      - id: queue
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/queue-passed.sh tests.yml tests-passed
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         if: steps.run.outputs.skip != 'true'
@@ -99,10 +127,11 @@ jobs:
               - &alert-crates 'crates/nocturne-alerts-*/**'
               - &crates-workspace 'crates/Cargo.*'
               - 'crates/clippy.toml'
-            # Some guards read files under src/Web, deploy and scripts, and CLAUDE.md. A change there runs them without
-            # the full suites.
+            # Some guards read files under src/Web, deploy and scripts, the workflows, and CLAUDE.md. A change there
+            # runs them without the full suites.
             guards:
               - *dotnet
+              - '.github/workflows/**'
               - 'CLAUDE.md'
               - 'scripts/**'
               - 'src/Web/**'
@@ -148,6 +177,17 @@ jobs:
             desktop:
               - *shared
               - 'src/Web/packages/desktop/src-tauri/**'
+            # The Windows widget, the tray app, and every project they reference.
+            windowsApps:
+              - *shared
+              - 'src/*.props'
+              - 'src/BannedSymbols.*.txt'
+              - 'src/Core/*.props'
+              - 'src/Core/BannedSymbols.*.txt'
+              - 'src/Widgets/**'
+              - 'src/Desktop/**'
+              - 'src/Core/Nocturne.Core.Constants/**'
+              - 'src/Core/Nocturne.Core.Models/**'
             sdk:
               - *shared
               - 'sdk/**'
@@ -215,6 +255,7 @@ jobs:
               - 'deploy/**'
               - 'docs/diagrams/**'
               - 'docs/postgres/container-init/**'
+              - 'src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/*_Baseline*.cs'
               # The Home Assistant app takes the web image's environment and versions from it.
               - 'Dockerfile.web'
 
@@ -233,8 +274,9 @@ jobs:
     env:
       BUILD_TESTS: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.crates == 'true' || needs.changes.outputs.guards == 'true' }}
       # A pull request may not add or keep a package with a moderate-or-worse advisory (see
-      # Directory.Packages.props); a push to main only warns, like the release builds.
-      NuGetAuditAsErrors: ${{ github.event_name == 'pull_request' }}
+      # Directory.Packages.props), nor may a merge group; a push to main only warns, like the
+      # release builds.
+      NuGetAuditAsErrors: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
@@ -248,7 +290,7 @@ jobs:
       # assembly below carries it to the test jobs.
       - name: Cache cargo
         if: env.BUILD_TESTS == 'true'
-        uses: actions/cache@v5
+        uses: ./.github/actions/cache
         with:
           path: |
             ~/.cargo/registry
@@ -319,7 +361,9 @@ jobs:
       # obj of the test projects, plus the static web asset content roots an assembly that hosts the
       # API in Development serves from (its *.staticwebassets.runtime.json), one of them under the
       # API's obj. The outputs repeat the same assemblies many times over, which zstd's long window
-      # collapses: about 2 GB packs to under 150 MB.
+      # collapses when the copies are near each other, so the files are packed in the order of their
+      # names. The `runtimes` folders of other platforms than the runner's stay out. The archive is tested
+      # before the upload, so one cut off here fails this job and not each job that unpacks it.
       - name: Package the test assemblies
         if: env.BUILD_TESTS == 'true'
         run: |
@@ -337,8 +381,12 @@ jobs:
           collector="$(dotnet nuget locals global-packages --list | sed 's/^global-packages: //')coverlet.collector"
           mkdir -p .coverlet
           cp -R "$collector"/*/build/netstandard2.0/. .coverlet/
-          tar -cf - tests/*/*/bin/Debug tests/*/*/obj .coverlet "${paths[@]}" \
+          find tests/*/*/bin/Debug tests/*/*/obj .coverlet "${paths[@]}" \
+            -type d -regex '.*/bin/.*/runtimes/[^/]*' ! -name linux-x64 ! -name linux ! -name unix ! -name any -prune \
+            -o '(' ! -type d -o -empty ')' -printf '%f\t%p\n' | LC_ALL=C sort -u | cut -f2- \
+            | tar -cf - --no-recursion --verbatim-files-from -T - \
             | zstd -T0 -3 --long=30 -q -o "$RUNNER_TEMP/dotnet-build.tar.zst"
+          zstd -t --long=30 -q "$RUNNER_TEMP/dotnet-build.tar.zst"
       - uses: actions/upload-artifact@v6
         if: env.BUILD_TESTS == 'true'
         with:
@@ -357,8 +405,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Two runners: tests/Unit/Nocturne.API.Tests, which alone takes as long as every other unit
-  # assembly together, and the rest as one solution, so those assemblies are tested concurrently.
+  # Three runners: two for tests/Unit/Nocturne.API.Tests, split by the CiRunner trait that its
+  # TestSuite/CiRunners.cs gives each test (its CiRunnerTests read the part list below), and one for
+  # the rest as one solution, so those assemblies are tested concurrently.
   # The build job packed the nocturne_alerts cdylib into every output, so a native test may not skip.
   unit:
     name: unit (${{ matrix.part }})
@@ -369,7 +418,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [api, others]
+        part: [api-1, api-2, others]
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
@@ -381,8 +430,10 @@ jobs:
         run: |
           set -euo pipefail
           api=tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj
-          if [ "$PART" = api ]; then
+          filter="Category!=Integration"
+          if [[ "$PART" == api-* ]]; then
             target=$api
+            filter+="&CiRunner=${PART#api-}"
           else
             target="$RUNNER_TEMP/unit/unit.slnx"
             dotnet new sln -n unit -o "$RUNNER_TEMP/unit" --format slnx
@@ -392,8 +443,8 @@ jobs:
             done
             dotnet sln "$target" add --include-references false "${projects[@]}"
           fi
-          dotnet test "$target" --no-build \
-            --filter "Category!=Integration" \
+          dotnet test "$target" $DOTNET_TEST_HANG --no-build \
+            --filter "$filter" \
             --logger "trx;LogFileName=unit.trx" \
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
@@ -422,7 +473,7 @@ jobs:
   # source-scanning node tests run in web-app-unit. Locally: scripts/test-gate.sh guards.
   guards:
     needs: [changes, build]
-    if: needs.changes.outputs.guards == 'true'
+    if: needs.changes.outputs.guards == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'guards')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -439,7 +490,7 @@ jobs:
           sln="$RUNNER_TEMP/guards/guards.slnx"
           dotnet new sln -n guards -o "$RUNNER_TEMP/guards" --format slnx
           dotnet sln "$sln" add --include-references false "${projects[@]}"
-          dotnet test "$sln" --no-build --filter "Category=Guard" \
+          dotnet test "$sln" $DOTNET_TEST_HANG --no-build --filter "Category=Guard" \
             -- RunConfiguration.TreatNoTestsAsError=true
 
   # Rust alert engine: tests, lints and formats the crates workspace, including the golden corpus
@@ -459,7 +510,7 @@ jobs:
           toolchain: stable
           components: clippy, rustfmt
       - name: Cache cargo
-        uses: actions/cache@v5
+        uses: ./.github/actions/cache
         with:
           path: |
             ~/.cargo/registry
@@ -494,7 +545,7 @@ jobs:
         with:
           toolchain: stable
       - name: Cache cargo
-        uses: actions/cache@v5
+        uses: ./.github/actions/cache
         with:
           path: |
             ~/.cargo/registry
@@ -539,6 +590,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: src/Web/packages/desktop/src-tauri -> target
+          save-if: ${{ github.event_name != 'merge_group' }}
       - uses: taiki-e/install-action@4cef1412cce204788f482e778a0b9187f9626a29 # v2.87.21
         with:
           tool: cargo-llvm-cov
@@ -565,6 +617,28 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The Windows 11 widget and the tray app, which `build` leaves out: their resource tooling runs on
+  # Windows only. Full MSBuild for the widget, as in widget-store.yml. No package is made or signed here.
+  windows-apps:
+    needs: changes
+    if: needs.changes.outputs.windowsApps == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'windows-apps')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build the widget
+        run: >
+          msbuild src\Widgets\Nocturne.Widget.Windows11\Nocturne.Widget.Windows11.csproj
+          /restore /verbosity:minimal
+          /p:Configuration=Release
+          /p:Platform=x64
+          /p:AppxPackageSigningEnabled=false
+      - name: Build the tray app
+        if: ${{ !cancelled() }}
+        run: dotnet build src\Desktop\Nocturne.Desktop.Tray -c Release -p:Platform=x64 -r win-x64
+
   # Every web check that needs no browser: typechecks, lint, and the pure-node vitest suites, on
   # the build job's generated client. After the install and the client, every step runs even when
   # an earlier one failed, so one run reports every broken check.
@@ -583,7 +657,7 @@ jobs:
         with:
           install: src/Web
       - id: client
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -605,7 +679,7 @@ jobs:
             echo "::error::Wuchale is $version; translator-merge.cjs copies the loading rules of $expected. Check itemKey and readCatalog against wuchale/dist/pofile.js and adapters.js, then update WUCHALE_VERSION."
             exit 1
           }
-          node --test ../../.github/scripts/translator-merge.test.cjs ../../.github/scripts/land-commit.test.cjs ../../.github/scripts/pull-request-run.test.cjs
+          node --test ../../.github/scripts/translator-merge.test.cjs ../../.github/scripts/land-commit.test.cjs ../../.github/scripts/pull-request-run.test.cjs ../../.github/scripts/translation-sync-turn.test.cjs
       - name: Typecheck Svelte packages
         if: ${{ !cancelled() && steps.client.outcome == 'success' }}
         run: |
@@ -710,7 +784,7 @@ jobs:
       # The key and paths of portal-pages.yml's WebAssembly build, so a pull request restores the
       # cache main's portal deploy saved. Sources, not just the lockfile: see the alerts-ffi-parity job.
       - name: Cache cargo
-        uses: actions/cache@v5
+        uses: ./.github/actions/cache
         with:
           path: |
             ~/.cargo/registry
@@ -729,7 +803,7 @@ jobs:
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Cache the wasm-bindgen CLI
-        uses: actions/cache@v5
+        uses: ./.github/actions/cache
         with:
           path: crates/target/tools
           key: wasm-bindgen-cli-${{ runner.os }}-${{ steps.wasm-bindgen.outputs.version }}
@@ -747,7 +821,7 @@ jobs:
   # check reads this commit's strings, not the catalog the sync job last committed. Errors fail.
   ui-copy:
     needs: changes
-    if: needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.web == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'ui-copy')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -794,7 +868,7 @@ jobs:
           dotnet sln "$sln" add --include-references false \
             tests/Integration/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj \
             tests/Integration/Nocturne.Connectors.Tests/Nocturne.Connectors.Tests.csproj
-          dotnet test "$sln" --no-build \
+          dotnet test "$sln" $DOTNET_TEST_HANG --no-build \
             --logger "trx;LogFileName=integration-db.trx" \
             -p:GenerateNSwagClient=false \
             --settings tests/coverage.runsettings \
@@ -805,7 +879,7 @@ jobs:
       - name: API unit project, real Postgres
         if: matrix.part == 'unit-projects'
         run: |
-          dotnet test tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj \
+          dotnet test tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG \
             --no-build \
             --filter "Category=Integration" \
             --logger "trx;LogFileName=integration-api.trx" \
@@ -817,7 +891,7 @@ jobs:
       - name: Infrastructure.Data unit project, real Postgres
         if: ${{ !cancelled() && matrix.part == 'unit-projects' }}
         run: |
-          dotnet test tests/Unit/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj \
+          dotnet test tests/Unit/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj $DOTNET_TEST_HANG \
             --no-build \
             --filter "Category=Integration" \
             --logger "trx;LogFileName=integration-data-unit.trx" \
@@ -853,7 +927,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           install: src/Web
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -895,7 +969,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           install: src/Web
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -949,7 +1023,7 @@ jobs:
           filter="CiRunner=$RUNNER_INDEX"
           quarantined=$(tests/quarantine.sh exclude)
           [ -z "$quarantined" ] || filter+="&$quarantined"
-          dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj --no-build \
+          dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG --no-build \
             --filter "$filter" \
             --logger "trx;LogFileName=integration-api.trx" \
             --settings tests/coverage.runsettings \
@@ -979,7 +1053,7 @@ jobs:
   # its line can go. A job of its own, as its process starts the same containers and hosts as a shard.
   integration-api-quarantine:
     needs: [changes, build]
-    if: needs.changes.outputs.dotnet == 'true'
+    if: needs.changes.outputs.dotnet == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'integration-api-quarantine')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -995,7 +1069,7 @@ jobs:
             echo "No test is quarantined."
             exit 0
           fi
-          dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj --no-build \
+          dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG --no-build \
             --filter "$filter" \
             --logger "trx;LogFileName=integration-api-quarantine.trx" \
             --results-directory TestResults/integration-api-quarantine
@@ -1033,6 +1107,8 @@ jobs:
         working-directory: e2e
         env:
           E2E_BUILDX_CACHE: type=gha,scope=e2e-web
+          # GitHub scopes a cache to the ref that saved it, so no later run could read a merge group's.
+          E2E_BUILDX_CACHE_READ_ONLY: ${{ github.event_name == 'merge_group' && '1' || '' }}
         run: node scripts/stack.ts build
       - name: Save the images
         run: |
@@ -1056,17 +1132,19 @@ jobs:
           retention-days: 1
 
   # The Home Assistant app image, built over the images job's API and web images so a pull request
-  # that breaks one of its `COPY --from` paths or its import check fails here; main builds the image
+  # or a merge group that breaks one of its `COPY --from` paths or its import check fails here; main builds the image
   # that is published in docker-publish.yml. Nothing is pushed or started, and the default docker
   # driver builds it because a docker-container builder cannot see the images loaded here.
   home-assistant-image:
     needs: [changes, images]
-    if: github.event_name == 'pull_request' && needs.changes.outputs.homeAssistant == 'true'
+    if: >-
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+      && needs.changes.outputs.homeAssistant == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: e2e-image-*
           path: ${{ runner.temp }}/images
@@ -1086,7 +1164,7 @@ jobs:
   # at any commit. It builds its own images, so it does not wait for `images`.
   image-digests:
     needs: changes
-    if: needs.changes.outputs.imageDigests == 'true'
+    if: needs.changes.outputs.imageDigests == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'image-digests')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -1117,7 +1195,7 @@ jobs:
   # specs and the Playwright web specs.
   e2e:
     needs: [changes, images]
-    if: needs.changes.outputs.e2e == 'true'
+    if: needs.changes.outputs.e2e == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'e2e')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -1125,7 +1203,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
         with:
           install: e2e
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: e2e-image-*
           path: ${{ runner.temp }}/images
@@ -1168,7 +1246,7 @@ jobs:
   # commit starts on it: migrations apply and every row reads back (e2e/scripts/migration-upgrade.ts).
   migration-upgrade:
     needs: [changes, images]
-    if: needs.changes.outputs.migrations == 'true'
+    if: needs.changes.outputs.migrations == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'migration-upgrade')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1176,7 +1254,7 @@ jobs:
       # The script needs Node and docker, none of the e2e package's dependencies (`pnpm e2e:upgrade`
       # runs the same script).
       - uses: ./.github/actions/setup-pnpm
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: e2e-image-api
           path: ${{ runner.temp }}/images
@@ -1208,7 +1286,7 @@ jobs:
   # migrations are all declared overlap-safe and the previous image broke beside them.
   migration-overlap:
     needs: [changes, images]
-    if: needs.changes.outputs.migrations == 'true'
+    if: needs.changes.outputs.migrations == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'migration-overlap')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -1216,7 +1294,7 @@ jobs:
       # The script needs Node and docker, none of the e2e package's dependencies (`pnpm e2e:upgrade`
       # runs the same script).
       - uses: ./.github/actions/setup-pnpm
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: e2e-image-api
           path: ${{ runner.temp }}/images
@@ -1246,7 +1324,8 @@ jobs:
           retention-days: 7
 
   # Merges the coverage every job above uploaded, writes the summary, posts it as the pull
-  # request's sticky comment, and applies the patch coverage gate. A pull request has no app
+  # request's sticky comment, and applies the patch coverage gate, which a merge group has to pass
+  # too, on the lines it adds to its base. A pull request or a merge group has no app
   # coverage (see APP_COVERAGE), so neither its table nor its gate covers the app. A fork's pull request runs with
   # a read-only token, so its comment is posted by coverage-comment.yml from the uploaded report.
   coverage:
@@ -1276,7 +1355,7 @@ jobs:
       # A lone matching artifact (an app-only pull request uploads only coverage-web-packages) is
       # extracted straight into coverage-input, without its coverage-<name> folder, so the Cobertura
       # globs below find each family by its file name at any depth rather than by that folder.
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: coverage-*
           path: coverage-input
@@ -1310,7 +1389,8 @@ jobs:
           shopt -s globstar nullglob
           # One report per .NET matrix entry; a missing one leaves the .NET figures short.
           if [ "$DOTNET_TESTED" = true ]; then
-            for name in unit-api unit-others integration-integration-projects integration-unit-projects \
+            for name in unit-api-1 unit-api-2 unit-others \
+                        integration-integration-projects integration-unit-projects \
                         integration-api-1 integration-api-2; do
               found=(coverage-input/coverage-dotnet-"$name"/**/coverage.cobertura.xml)
               [ ${#found[@]} -gt 0 ] \
@@ -1361,7 +1441,7 @@ jobs:
       - name: Report
         id: report
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           APP_INCOMPLETE: ${{ steps.app-browser.outputs.incomplete }}
           BASELINE_BEHIND: ${{ steps.baseline.outputs.behind }}
         run: |
@@ -1427,7 +1507,7 @@ jobs:
   # stays tracked.
   compose-bundle-drift:
     needs: changes
-    if: needs.changes.outputs.composeBundle == 'true'
+    if: needs.changes.outputs.composeBundle == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'compose-bundle-drift')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1509,7 +1589,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -1563,7 +1643,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: api-client
           path: src/Web/packages
@@ -1593,15 +1673,16 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: sdk/rust/out -> target
+          save-if: ${{ github.event_name != 'merge_group' }}
       - name: Type-check the crate
         working-directory: sdk/rust/out
         run: cargo check
 
-  # The machine-wide slots scripts/test-gate.sh takes (scripts/lib/slots.sh). Agents run them in
+  # What scripts/test-gate.sh sources: its machine-wide slots and its test solution. Agents run them in
   # Git Bash on Windows, where every fork is far slower.
   slots:
     needs: changes
-    if: needs.changes.outputs.slots == 'true'
+    if: needs.changes.outputs.slots == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'slots (windows-latest)')
     strategy:
       fail-fast: false
       matrix:
@@ -1614,11 +1695,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash scripts/lib/slots.test.sh
+      - run: bash scripts/lib/test-solution.test.sh
 
   # The setup of the devcontainer and of cloud sessions reads the versions these files declare.
   setup-script:
     needs: changes
-    if: needs.changes.outputs.setup == 'true'
+    if: needs.changes.outputs.setup == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'setup-script')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1646,6 +1728,7 @@ jobs:
       - alerts-ffi-parity
       - alerts-swift
       - desktop-rust
+      - windows-apps
       - web-static
       - portal-alerts-engine
       - web-app-unit

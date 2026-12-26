@@ -15,18 +15,23 @@ export default [
         // Both draw nothing. The trigger lays out the caller's own children; the content
         // pads a rule it is given below the trigger row.
         { pattern: "^CollapsibleTrigger$", allow: ["layout", "gap"] },
-        { pattern: "^CollapsibleContent$", allow: ["layout", "spacing", "border-t"] }
-      ]
-    }
+        { pattern: "^CollapsibleContent$", allow: ["layout", "spacing", "border-t"] },
+      ],
+    },
   }),
   {
     // A shell snippet's `\n` has no equivalent in a quoted attribute.
-    rules: { "svelte/no-useless-mustaches": ["error", { ignoreIncludesComment: true, ignoreStringEscape: true }] }
+    rules: {
+      "svelte/no-useless-mustaches": [
+        "error",
+        { ignoreIncludesComment: true, ignoreStringEscape: true },
+      ],
+    },
   },
   {
     // Build-time tooling over the repo's own files: every path is built from the package
     // root or a checked-in manifest, never from a request.
     files: ["scripts/**", "vite.config.ts"],
-    rules: { "security/detect-non-literal-fs-filename": "off" }
-  }
+    rules: { "security/detect-non-literal-fs-filename": "off" },
+  },
 ];

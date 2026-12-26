@@ -22,7 +22,7 @@
       Note
     </div>
     {#if onRemove}
-      <Button variant="ghost" size="icon-xs" onclick={onRemove}>
+      <Button variant="ghost" size="icon-xs" aria-label="Remove note" onclick={onRemove}>
         <X class="h-3.5 w-3.5" />
       </Button>
     {/if}
@@ -32,6 +32,10 @@
     <Label for="note-text">Text</Label>
     <Textarea id="note-text" bind:value={note.text} placeholder="Enter note..." rows={3} />
   </div>
+
+  {#if note.author}
+    <p class="text-xs text-muted-foreground wrap-anywhere">Note from {note.author}</p>
+  {/if}
 
   <div class="flex items-center gap-2">
     <Checkbox

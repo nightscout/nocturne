@@ -183,6 +183,30 @@ public class AlertHubIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task AcknowledgeAll_ViaHub_NamesTheAppAndTheTimeToSubscribers()
+    {
+        var ruleId = await AuthTestHelpers.SeedAlertRuleAsync(Fixture, _tenantId);
+        var (excursionId, _) = await AuthTestHelpers.SeedAlertExcursionAsync(Fixture, _tenantId, ruleId);
+        var connection = CreateAlertHubConnection(TestApiSecret);
+        await connection.StartAsync();
+        await connection.InvokeAsync("Subscribe");
+        var tcs = new TaskCompletionSource<System.Text.Json.JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.On<System.Text.Json.JsonElement>("alert_acknowledged", message => tcs.TrySetResult(message));
+
+        await connection.InvokeAsync("AcknowledgeAll", new { app = "Phone app", givenAt = DateTimeOffset.UtcNow });
+
+        var acknowledged = await tcs.Task.WaitAsync(Eventually.DefaultPatience);
+        acknowledged.GetProperty("acknowledgedApp").GetString().Should().Be("Phone app");
+        acknowledged.TryGetProperty("acknowledgementGivenAt", out _).Should().BeTrue();
+
+        using var client = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, _accessToken);
+        var active = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v4/alerts/active");
+        active.EnumerateArray().Single(a => a.GetProperty("id").GetGuid() == excursionId)
+            .GetProperty("receipts").EnumerateArray().Select(r => r.GetProperty("actorKind").GetString())
+            .Should().Equal("member");
+    }
+
+    [Fact]
     public async Task MultipleSubscribers_AllReceiveBroadcast()
     {
         // Arrange — seed data

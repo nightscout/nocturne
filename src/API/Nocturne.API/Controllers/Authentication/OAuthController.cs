@@ -123,7 +123,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "unsupported_response_type",
+                Error = OAuthErrorCode.UnsupportedResponseType,
                 ErrorDescription = "Only 'code' response type is supported.",
             });
         }
@@ -133,7 +133,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_request",
+                Error = OAuthErrorCode.InvalidRequest,
                 ErrorDescription = "PKCE is required. Provide code_challenge with code_challenge_method=S256.",
             });
         }
@@ -145,7 +145,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_scope",
+                Error = OAuthErrorCode.InvalidScope,
                 ErrorDescription = $"Invalid scope(s): {LogText.QuoteList(invalidScopes)}",
             });
         }
@@ -154,7 +154,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_scope",
+                Error = OAuthErrorCode.InvalidScope,
                 ErrorDescription = "At least one scope must be requested.",
             });
         }
@@ -165,7 +165,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_client",
+                Error = OAuthErrorCode.InvalidClient,
                 ErrorDescription = "Unknown client_id. Register first via POST /oauth/register.",
             });
         }
@@ -175,7 +175,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_request",
+                Error = OAuthErrorCode.InvalidRequest,
                 ErrorDescription = "Invalid redirect_uri for this client.",
             });
         }
@@ -187,7 +187,7 @@ public class OAuthController : ControllerBase
         {
             return RedirectWithError(
                 redirect_uri,
-                "access_denied",
+                OAuthErrorCode.AccessDenied,
                 "The user denied the authorization request.",
                 state
             );
@@ -268,7 +268,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_client",
+                Error = OAuthErrorCode.InvalidClient,
                 ErrorDescription = "Unknown client_id.",
             });
         }
@@ -278,7 +278,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_request",
+                Error = OAuthErrorCode.InvalidRequest,
                 ErrorDescription = "Invalid redirect_uri for this client.",
             });
         }
@@ -288,7 +288,7 @@ public class OAuthController : ControllerBase
         {
             return RedirectWithError(
                 request.RedirectUri,
-                "access_denied",
+                OAuthErrorCode.AccessDenied,
                 "The user denied the authorization request.",
                 request.State
             );
@@ -302,7 +302,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_scope",
+                Error = OAuthErrorCode.InvalidScope,
                 ErrorDescription = "No valid scopes were approved.",
             });
         }
@@ -314,7 +314,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_scope",
+                Error = OAuthErrorCode.InvalidScope,
                 ErrorDescription = "None of the requested scopes are available to this account.",
             });
         }
@@ -355,9 +355,9 @@ public class OAuthController : ControllerBase
 
         OAuthTokenResult result;
 
-        switch (request.GrantType)
+        switch (EnumWireNames<OAuthTokenGrantType>.Parse(request.GrantType))
         {
-            case "authorization_code":
+            case OAuthTokenGrantType.AuthorizationCode:
                 if (string.IsNullOrEmpty(request.Code) ||
                     string.IsNullOrEmpty(request.CodeVerifier) ||
                     string.IsNullOrEmpty(request.RedirectUri) ||
@@ -365,7 +365,7 @@ public class OAuthController : ControllerBase
                 {
                     return BadRequest(new OAuthError
                     {
-                        Error = "invalid_request",
+                        Error = OAuthErrorCode.InvalidRequest,
                         ErrorDescription = "Missing required parameters: code, code_verifier, redirect_uri, client_id.",
                     });
                 }
@@ -378,12 +378,12 @@ public class OAuthController : ControllerBase
                 );
                 break;
 
-            case "refresh_token":
+            case OAuthTokenGrantType.RefreshToken:
                 if (string.IsNullOrEmpty(request.RefreshToken))
                 {
                     return BadRequest(new OAuthError
                     {
-                        Error = "invalid_request",
+                        Error = OAuthErrorCode.InvalidRequest,
                         ErrorDescription = "Missing required parameter: refresh_token.",
                     });
                 }
@@ -394,13 +394,13 @@ public class OAuthController : ControllerBase
                 );
                 break;
 
-            case "urn:ietf:params:oauth:grant-type:device_code":
+            case OAuthTokenGrantType.DeviceCode:
                 if (string.IsNullOrEmpty(request.DeviceCode) ||
                     string.IsNullOrEmpty(request.ClientId))
                 {
                     return BadRequest(new OAuthError
                     {
-                        Error = "invalid_request",
+                        Error = OAuthErrorCode.InvalidRequest,
                         ErrorDescription = "Missing required parameters: device_code, client_id.",
                     });
                 }
@@ -414,7 +414,7 @@ public class OAuthController : ControllerBase
             default:
                 return BadRequest(new OAuthError
                 {
-                    Error = "unsupported_grant_type",
+                    Error = OAuthErrorCode.UnsupportedGrantType,
                     ErrorDescription = $"Unsupported grant_type: {LogText.Quote(request.GrantType)}",
                 });
         }
@@ -423,7 +423,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = result.Error!,
+                Error = result.Error!.Value,
                 ErrorDescription = result.ErrorDescription,
             });
         }
@@ -462,7 +462,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_scope",
+                Error = OAuthErrorCode.InvalidScope,
                 ErrorDescription = $"Invalid scope(s): {LogText.QuoteList(invalidScopes)}",
             });
         }
@@ -471,7 +471,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_scope",
+                Error = OAuthErrorCode.InvalidScope,
                 ErrorDescription = "At least one scope must be requested.",
             });
         }
@@ -482,7 +482,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_client",
+                Error = OAuthErrorCode.InvalidClient,
                 ErrorDescription = "Unknown client_id. Register first via POST /oauth/register.",
             });
         }
@@ -529,7 +529,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_request",
+                Error = OAuthErrorCode.InvalidRequest,
                 ErrorDescription = "Missing required parameter: user_code.",
             });
         }
@@ -539,7 +539,7 @@ public class OAuthController : ControllerBase
         {
             return NotFound(new OAuthError
             {
-                Error = "invalid_request",
+                Error = OAuthErrorCode.InvalidRequest,
                 ErrorDescription = "Device code not found.",
             });
         }
@@ -548,7 +548,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "expired_token",
+                Error = OAuthErrorCode.ExpiredToken,
                 ErrorDescription = "Device code has expired. Please request a new one.",
             });
         }
@@ -587,7 +587,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_request",
+                Error = OAuthErrorCode.InvalidRequest,
                 ErrorDescription = "Missing required parameter: user_code.",
             });
         }
@@ -602,7 +602,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_request",
+                Error = OAuthErrorCode.InvalidRequest,
                 ErrorDescription = "Device code is invalid, expired, or already processed.",
             });
         }
@@ -653,7 +653,7 @@ public class OAuthController : ControllerBase
         {
             return NotFound(new OAuthError
             {
-                Error = "invalid_client",
+                Error = OAuthErrorCode.InvalidClient,
                 ErrorDescription = "Unknown client_id.",
             });
         }
@@ -689,7 +689,7 @@ public class OAuthController : ControllerBase
         {
             error = Unauthorized(new OAuthError
             {
-                Error = "access_denied",
+                Error = OAuthErrorCode.AccessDenied,
                 ErrorDescription = "User is not authenticated.",
             });
             return false;
@@ -700,7 +700,7 @@ public class OAuthController : ControllerBase
         {
             error = Unauthorized(new OAuthError
             {
-                Error = "access_denied",
+                Error = OAuthErrorCode.AccessDenied,
                 ErrorDescription = "Could not determine authenticated user.",
             });
             return false;
@@ -749,13 +749,13 @@ public class OAuthController : ControllerBase
     /// </summary>
     private ActionResult RedirectWithError(
         string redirectUri,
-        string error,
+        OAuthErrorCode error,
         string errorDescription,
         string? state
     )
     {
         var separator = redirectUri.Contains('?') ? '&' : '?';
-        var redirectUrl = $"{redirectUri}{separator}error={Uri.EscapeDataString(error)}&error_description={Uri.EscapeDataString(errorDescription)}";
+        var redirectUrl = $"{redirectUri}{separator}error={Uri.EscapeDataString(EnumWireNames<OAuthErrorCode>.Of(error))}&error_description={Uri.EscapeDataString(errorDescription)}";
 
         if (!string.IsNullOrEmpty(state))
         {
@@ -828,7 +828,7 @@ public class OAuthController : ControllerBase
         {
             return NotFound(new OAuthError
             {
-                Error = "not_found",
+                Error = OAuthErrorCode.NotFound,
                 ErrorDescription = "Grant not found.",
             });
         }
@@ -875,7 +875,7 @@ public class OAuthController : ControllerBase
             {
                 return NotFound(new OAuthError
                 {
-                    Error = "not_found",
+                    Error = OAuthErrorCode.NotFound,
                     ErrorDescription = "Grant not found.",
                 });
             }
@@ -887,7 +887,7 @@ public class OAuthController : ControllerBase
             _logger.LogWarning(ex, "Refused a change to the scopes of grant {GrantId}", grantId);
             return BadRequest(new OAuthError
             {
-                Error = "invalid_scope",
+                Error = OAuthErrorCode.InvalidScope,
                 ErrorDescription = "A scope is not valid for this grant, or the grant has none.",
             });
         }
@@ -895,7 +895,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_scope",
+                Error = OAuthErrorCode.InvalidScope,
                 ErrorDescription = ex.Violation.Description,
             });
         }
@@ -1016,7 +1016,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_client_metadata",
+                Error = OAuthErrorCode.InvalidClientMetadata,
                 ErrorDescription = "Request body is required.",
             });
         }
@@ -1025,7 +1025,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_client_metadata",
+                Error = OAuthErrorCode.InvalidClientMetadata,
                 ErrorDescription = "This software_id is reserved.",
             });
         }
@@ -1044,7 +1044,7 @@ public class OAuthController : ControllerBase
             {
                 return BadRequest(new OAuthError
                 {
-                    Error = "invalid_redirect_uri",
+                    Error = OAuthErrorCode.InvalidRedirectUri,
                     ErrorDescription =
                         $"The following redirect_uris are not allowed: {LogText.QuoteList(invalidUris)}.",
                 });
@@ -1057,7 +1057,7 @@ public class OAuthController : ControllerBase
         {
             return BadRequest(new OAuthError
             {
-                Error = "invalid_client_metadata",
+                Error = OAuthErrorCode.InvalidClientMetadata,
                 ErrorDescription =
                     $"Unknown scopes: {LogText.QuoteList(unknownScopes)}.",
             });

@@ -103,7 +103,8 @@ public abstract class WriteBackFingerprintNightscoutIntegrationTests<TNightscout
 
         served.Should().HaveCount(created.Length + 2);
         var kept = _kept.GroupBy(k => k.LegacyId).SelectMany(g => g.Last().Documents).ToList();
-        served.Should().BeEquivalentTo(kept);
+        kept.Should().HaveCount(served.Count).And.OnlyHaveUniqueItems();
+        served.Should().OnlyContain(copy => kept.Any(sent => KeptFieldsFingerprint.Names(sent, copy)));
     }
 }
 

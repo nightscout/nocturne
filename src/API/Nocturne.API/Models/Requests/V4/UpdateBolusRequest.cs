@@ -47,7 +47,7 @@ public class UpdateBolusRequest : IV4RecordHeader
     /// <summary>
     /// Total insulin amount in units.
     /// </summary>
-    public double Insulin { get; set; }
+    public required double Insulin { get; set; }
 
     /// <summary>
     /// Programmed insulin amount in units.
@@ -60,14 +60,21 @@ public class UpdateBolusRequest : IV4RecordHeader
     public double? Delivered { get; set; }
 
     /// <summary>
-    /// Whether this bolus was delivered automatically by an APS/loop system.
+    /// Whether this bolus was delivered automatically by an APS/loop system. <c>true</c> or <c>false</c> also sets
+    /// <see cref="Bolus.Kind"/>. When omitted, the stored bolus stays as it is.
     /// </summary>
-    public bool Automatic { get; set; }
+    public bool? Automatic { get; set; }
 
     /// <summary>
     /// How long the extended part of a square or dual bolus took to give, in minutes.
     /// </summary>
     public double? Duration { get; set; }
+
+    /// <summary>
+    /// For a stored dual bolus, the units of <see cref="Insulin"/> given at once; the rest is given evenly over
+    /// <see cref="Duration"/>. When omitted, the stored value is kept. Not read for any other bolus.
+    /// </summary>
+    public double? ImmediateInsulin { get; set; }
 
     /// <summary>
     /// Type or brand of insulin used (e.g. "Humalog", "NovoRapid").
@@ -77,7 +84,11 @@ public class UpdateBolusRequest : IV4RecordHeader
     /// <summary>
     /// Optional reference to a <see cref="PatientInsulin"/>. When provided, the server
     /// resolves it to a <see cref="TreatmentInsulinContext"/> snapshot and overwrites
-    /// <see cref="InsulinType"/> with the insulin's name.
+    /// <see cref="InsulinType"/> with the insulin's name. When it is the id in the stored bolus's
+    /// <see cref="Bolus.InsulinContext"/>, or the id of no insulin, the stored snapshot and the name of its insulin
+    /// are kept, and <see cref="InsulinType"/> is read only when it is that name in another
+    /// spelling, or neither the bolus nor the snapshot names one.
+    /// When omitted, the snapshot is cleared.
     /// </summary>
     public Guid? PatientInsulinId { get; set; }
 

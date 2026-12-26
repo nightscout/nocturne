@@ -1,6 +1,6 @@
 <script lang="ts" generics="Row">
-  import type { Snippet } from 'svelte';
-  import { type Spec, documentsFrom, firstRows } from '../spec';
+  import type { Snippet } from "svelte";
+  import { type Spec, documentsFrom, firstRows } from "../spec";
 
   let {
     rows,
@@ -21,10 +21,16 @@
 {:then items}
   {#if items.length > 0}
     <table>
-      <thead><tr>{@render head()}</tr></thead>
+      <thead>
+        <tr>
+          {@render head()}
+        </tr>
+      </thead>
       <tbody>
         {#each items as item, index (index)}
-          <tr>{@render row(item)}</tr>
+          <tr>
+            {@render row(item)}
+          </tr>
         {/each}
       </tbody>
     </table>
@@ -53,8 +59,22 @@
     vertical-align: top;
     border-bottom: var(--scalar-border-width, 1px) solid var(--scalar-border-color);
   }
-  table :global(th) { font-weight: 600; color: var(--scalar-color-2); }
-  table :global(code) { font-family: var(--scalar-font-code, monospace); white-space: nowrap; }
-  table :global(a) { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-  table :global(.count) { text-align: right; color: var(--scalar-color-2); white-space: nowrap; }
+  table :global(th) {
+    font-weight: 600;
+    color: var(--scalar-color-2);
+  }
+  table :global(code) {
+    font-family: var(--scalar-font-code, monospace);
+    white-space: nowrap;
+  }
+  table :global(a) {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  table :global(.count) {
+    text-align: right;
+    color: var(--scalar-color-2);
+    white-space: nowrap;
+  }
 </style>

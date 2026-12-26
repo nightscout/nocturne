@@ -19,7 +19,8 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="Treatments.IIobCalculator"/>
 /// <seealso cref="IStateSpanService"/>
 public interface ITempBasalRepository
-    : ILegacyKeyedRepository<TempBasal>, IDeviceAttributedRepository<TempBasal>, ISyncKeyedRepository<TempBasal>
+    : ILegacyKeyedRepository<TempBasal>, IDeviceAttributedRepository<TempBasal>, ISyncKeyedRepository<TempBasal>,
+      IPersonEditedRepository
 {
     /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     /// <remarks>Filters and orders on the span start.</remarks>
@@ -36,8 +37,8 @@ public interface ITempBasalRepository
 
     /// <summary>
     /// The temp basals starting in [<paramref name="from"/>, <paramref name="to"/>], oldest first, with only what a
-    /// total of basal delivery reads: the span, the rates, the origin and its evidence, and what tells one stream from
-    /// another. Every other property is unset. For windows of a year, where whole records are too wide.
+    /// total of basal delivery reads: the span, the rates, the origin and its evidence, the data source, and what tells
+    /// one stream from another. Every other property is unset. For windows of a year, where whole records are too wide.
     /// </summary>
     /// <param name="from">Inclusive start of the window.</param>
     /// <param name="to">Inclusive end of the window.</param>
@@ -129,6 +130,7 @@ public interface ITempBasalRepository
     /// <param name="to">Inclusive end of the reconcile range.</param>
     /// <param name="keepLegacyIds">Legacy ids still reported by the source in this window; rows with
     /// these ids are kept, all other active rows of this source in range are soft-deleted.</param>
+    /// <param name="ct">Stops the write.</param>
     /// <returns>Number of records soft-deleted.</returns>
     Task<int> SoftDeleteAbsentBySourceAndDateRangeAsync(
         string source,

@@ -52,7 +52,6 @@ public class MemberInviteService : IMemberInviteService
     private readonly IJwtService _jwtService;
     private readonly ITenantRoleService _tenantRoleService;
     private readonly TimeProvider _time;
-    private readonly ILogger<MemberInviteService> _logger;
     private readonly DirectMembership _directMembership;
 
     /// <param name="members">For the roles and memberships an invite names.</param>
@@ -61,7 +60,6 @@ public class MemberInviteService : IMemberInviteService
     /// <param name="jwtService">Generates the invite token.</param>
     /// <param name="tenantRoleService">For checking that the granter may grant the roles an invite names.</param>
     /// <param name="timeProvider">The clock for an invite's creation, expiry and revocation.</param>
-    /// <param name="logger">Logs the audit line for each invite created, accepted and revoked.</param>
     /// <param name="directMembership">Lets in whoever accepts an invite.</param>
     public MemberInviteService(
         ITenantMembershipRepository members,
@@ -70,7 +68,6 @@ public class MemberInviteService : IMemberInviteService
         IJwtService jwtService,
         ITenantRoleService tenantRoleService,
         TimeProvider timeProvider,
-        ILogger<MemberInviteService> logger,
         DirectMembership directMembership)
     {
         _members = members ?? throw new ArgumentNullException(nameof(members));
@@ -79,7 +76,6 @@ public class MemberInviteService : IMemberInviteService
         _jwtService = jwtService;
         _tenantRoleService = tenantRoleService;
         _time = timeProvider;
-        _logger = logger;
         _directMembership = directMembership ?? throw new ArgumentNullException(nameof(directMembership));
     }
 
@@ -141,10 +137,6 @@ public class MemberInviteService : IMemberInviteService
             throw new InputRefusedException(AccessEndRequest.OwnerDetail);
         if (created.Id is not { } inviteId)
             return new MemberInviteOutcome(null, created.Refusal);
-
-        _logger.LogInformation(
-            "MemberInviteAudit: {Event} invite_id={InviteId} tenant_id={TenantId} role_count={RoleCount} expires_at={ExpiresAt}",
-            "invite_created", inviteId, tenantId, roleIds.Count, expiresAt);
 
         var inviteUrl =
             $"{baseUrl.TrimEnd('/')}{IMemberInviteService.JoinPath}?{IMemberInviteService.TokenQueryParameter}={token}";
@@ -292,10 +284,6 @@ public class MemberInviteService : IMemberInviteService
         var member = await _members.FindMemberAsync(invite.TenantId, acceptingSubjectId, CancellationToken.None)
             ?? throw new InvalidOperationException($"Subject {acceptingSubjectId} did not become a member of tenant {invite.TenantId}.");
 
-        _logger.LogInformation(
-            "MemberInviteAudit: {Event} invite_id={InviteId} tenant_id={TenantId} subject_id={SubjectId} member_id={MemberId}",
-            "invite_accepted", invite.Id, invite.TenantId, acceptingSubjectId, member.Id);
-
         return new AcceptMemberInviteResult(true, MembershipId: member.Id);
     }
 
@@ -312,23 +300,9 @@ public class MemberInviteService : IMemberInviteService
     }
 
     /// <inheritdoc />
-    public async Task<bool> RevokeInviteAsync(Guid inviteId, Guid tenantId)
-    {
-        var revocation = await _invites.RevokeAsync(
-            inviteId, tenantId, _time.GetUtcNow().UtcDateTime, CancellationToken.None);
-
-        if (revocation == MemberInviteRevocation.NotFound)
-            return false;
-
-        if (revocation == MemberInviteRevocation.Revoked)
-        {
-            _logger.LogInformation(
-                "MemberInviteAudit: {Event} invite_id={InviteId} tenant_id={TenantId}",
-                "invite_revoked", inviteId, tenantId);
-        }
-
-        return true;
-    }
+    public async Task<bool> RevokeInviteAsync(Guid inviteId, Guid tenantId) =>
+        await _invites.RevokeAsync(inviteId, tenantId, _time.GetUtcNow().UtcDateTime, CancellationToken.None)
+            != MemberInviteRevocation.NotFound;
 
     private async Task<Dictionary<Guid, TenantRoleRecord>> LoadRolesAsync(Guid tenantId, IReadOnlyList<Guid> roleIds)
     {

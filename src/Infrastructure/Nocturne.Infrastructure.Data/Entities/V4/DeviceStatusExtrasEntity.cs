@@ -10,8 +10,13 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.DeviceStatusExtras
 /// </summary>
 [Table("device_status_extras")]
-public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified
+public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified, IWriteBackSentId
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_id")]
+    public string? WriteBackSentId { get; set; }
+
     /// <summary>
     /// The unique identifier of the tenant this record belongs to.
     /// </summary>
@@ -41,6 +46,14 @@ public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletabl
     /// </summary>
     [Column("timestamp")]
     public DateTime Timestamp { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceStatusExtras.Device"/>
+    [Column("device")]
+    public string? Device { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceStatusExtras.UtcOffset"/>
+    [Column("utc_offset")]
+    public int? UtcOffset { get; set; }
 
     /// <summary>
     /// Catch-all JSONB column for uncaptured sub-objects

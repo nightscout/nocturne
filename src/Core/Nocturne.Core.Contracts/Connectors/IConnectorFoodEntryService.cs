@@ -2,7 +2,7 @@ using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Connectors;
 
-/// <seealso cref="IMealMatchingService"/>
+/// <seealso cref="Treatments.IMealMatchingService"/>
 /// <seealso cref="IConnectorFoodEntryRepository"/>
 public interface IConnectorFoodEntryService
 {
@@ -16,6 +16,7 @@ public interface IConnectorFoodEntryService
     /// attribute them to; the entries still import, without suggestions.
     /// </param>
     /// <param name="imports">The food entry imports to process</param>
+    /// <param name="cancellationToken">Stops the import.</param>
     Task<IReadOnlyList<ConnectorFoodEntry>> ImportAsync(
         string? userId,
         IEnumerable<ConnectorFoodEntryImport> imports,
@@ -25,6 +26,27 @@ public interface IConnectorFoodEntryService
     /// <inheritdoc cref="IConnectorFoodEntryRepository.GetStoredEntriesAsync"/>
     Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredEntriesAsync(
         string connectorSource,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.GetLinkedCarbIntakesAsync"/>
+    Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.GetTakenIdsAsync"/>
+    Task<IReadOnlyDictionary<string, string?>> GetTakenIdsAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.GetBySourceExternalIdsAsync"/>
+    Task<IReadOnlyList<ConnectorFoodEntry>> GetByExternalIdsAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
         CancellationToken cancellationToken = default
     );
 
@@ -55,6 +77,7 @@ public interface IConnectorFoodEntryService
     /// <param name="from">Start of the window to reconcile, inclusive</param>
     /// <param name="to">End of the window to reconcile, inclusive</param>
     /// <param name="presentExternalEntryIds">Every external entry id the source still reports</param>
+    /// <param name="cancellationToken">Stops the write.</param>
     /// <returns>The number of entries marked deleted</returns>
     Task<int> MarkMissingAsDeletedAsync(
         string? userId,
@@ -64,4 +87,25 @@ public interface IConnectorFoodEntryService
         IEnumerable<string> presentExternalEntryIds,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// As <see cref="MarkMissingAsDeletedAsync"/>, for the entries the connector says were deleted
+    /// (<see cref="IConnectorFoodEntryRepository.MarkDeletedAsync"/>). One linked to carbs that are still there stays.
+    /// </summary>
+    /// <returns>The number of entries marked deleted</returns>
+    Task<int> MarkDeletedAsync(
+        string? userId,
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Erases the entries of <paramref name="connectorSource"/>
+    /// (<see cref="IConnectorFoodEntryRepository.PurgeSourceAsync"/>) and withdraws the match suggestions
+    /// <paramref name="userId"/> has for them.
+    /// </summary>
+    /// <returns>How many entries were erased.</returns>
+    Task<int> PurgeSourceAsync(
+        string? userId, string connectorSource, bool keepOut, CancellationToken cancellationToken = default);
 }

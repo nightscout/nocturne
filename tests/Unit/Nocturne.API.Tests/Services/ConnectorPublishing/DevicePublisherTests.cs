@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Models;
@@ -54,12 +55,13 @@ public class DevicePublisherTests
             _mockDeviceStatuses.Object,
             _mockDeviceEventRepository.Object,
             _mockPatientDeviceStamper.Object,
-            new TestAuditActor(),
+            new AuditContext(),
             _mockApsSnapshotRepository.Object,
             _mockPatientDeviceRepository.Object,
             _mockPumpSnapshotRepository.Object,
             _mockUploaderSnapshotRepository.Object,
             _mockTreatments.Object,
+            Mock.Of<IDecomposedDeviceStatusKeys>(),
             new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance
         );

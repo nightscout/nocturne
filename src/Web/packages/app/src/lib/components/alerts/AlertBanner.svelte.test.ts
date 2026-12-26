@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { flushSync } from "svelte";
 import { page as pageState } from "$app/state";
@@ -12,7 +12,10 @@ import { formatDateTimeCompact } from "#lib/utils/formatting.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 let activeAlerts = $state<ActiveExcursionResponse[]>([]);
-const seenCalls: { ids: unknown[] } = vi.hoisted(() => ({ ids: [] }));
+const seenCalls: { ids: unknown[]; refused: boolean } = vi.hoisted(() => ({
+  ids: [],
+  refused: false,
+}));
 const snoozes: { calls: unknown[] } = vi.hoisted(() => ({ calls: [] }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
@@ -24,7 +27,7 @@ vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
   },
   markSeen: (id: unknown) => {
     seenCalls.ids.push(id);
-    return Promise.resolve();
+    return seenCalls.refused ? Promise.reject(new Error("Too many requests")) : Promise.resolve();
   },
 }));
 
@@ -40,6 +43,7 @@ const firing: ActiveExcursionResponse = {
 describe("AlertBanner", () => {
   beforeEach(() => {
     seenCalls.ids = [];
+    seenCalls.refused = false;
     snoozes.calls = [];
     activeAlerts = [];
   });
@@ -66,6 +70,22 @@ describe("AlertBanner", () => {
       .element(page.getByText("Seen by Public link and Grandma (guest link)"))
       .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
+  });
+
+  it("says when the snooze of an alert ends", async () => {
+    await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+    try {
+      pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
+      activeAlerts = [
+        { ...firing, startedAt: "2026-04-28T03:15:00Z", snoozedUntil: "2026-04-28T04:45:00Z" },
+      ];
+
+      await render(AlertBanner);
+
+      await expect.element(page.getByText(/Snoozed until 0?4:45/)).toBeVisible();
+    } finally {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    }
   });
 
   it("labels the press Mute for me when the server says it mutes for the caller only", async () => {
@@ -165,6 +185,42 @@ describe("AlertBanner", () => {
     expect(seenCalls.ids).toEqual(["e"]);
     expect(page.getByRole("button", { name: "Mute for me" }).elements()).toHaveLength(0);
   });
+
+  it("keeps an alarm up when the server did not take the Seen press", async () => {
+    pageState.data = { hasAccount: false, effectivePermissions: ["alerts.read"] };
+    activeAlerts = [{ ...firing, id: "refused" }];
+    seenCalls.refused = true;
+
+    await render(AlertBanner);
+    await page.getByRole("button", { name: "Seen" }).click();
+
+    await vi.waitFor(() => expect(seenCalls.ids).toEqual(["refused"]));
+    await expect.element(page.getByRole("button", { name: "Seen" })).toBeEnabled();
+    await expect.element(page.getByText("Low")).toBeVisible();
+  });
+
+  it.each([true, false])(
+    "takes down only the alert that is answered, acknowledged for everyone: %s",
+    async (acknowledgesForEveryone) => {
+      pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
+      activeAlerts = [
+        { ...firing, id: "a", ruleName: "Overnight low", acknowledgesForEveryone },
+        { ...firing, id: "b", ruleName: "Signal lost", acknowledgesForEveryone },
+      ];
+
+      await render(AlertBanner);
+      const answer = acknowledgesForEveryone ? "Acknowledge" : "Mute for me";
+      await page.getByRole("button", { name: answer }).first().click();
+
+      await vi.waitFor(() =>
+        expect(page.getByRole("button", { name: answer }).elements()).toHaveLength(1)
+      );
+      const left = ["Overnight low", "Signal lost"].filter(
+        (name) => page.getByText(name).elements().length > 0
+      );
+      expect(left).toEqual(["Signal lost"]);
+    }
+  );
 
   it("leaves out an alarm a guest link has already seen", async () => {
     pageState.data = {

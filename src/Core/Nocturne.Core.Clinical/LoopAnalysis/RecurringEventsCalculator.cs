@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
@@ -38,7 +39,7 @@ public sealed record RecurringEventsInputs
     /// <summary>Time whose readings are left out: compression lows, sensor errors.</summary>
     public IReadOnlyList<MillsInterval> DataExclusions { get; init; } = [];
 
-    /// <summary>Site, cannula and pod changes and pod activations.</summary>
+    /// <summary>The site changes, as <see cref="DeviceChanges.Of"/> gives them.</summary>
     public IReadOnlyList<long> SiteChanges { get; init; } = [];
 
     /// <summary>Insulin on board at an instant, U, where known.</summary>
@@ -58,7 +59,7 @@ public sealed record RecurringEventsInputs
         DailyProfileInputs series,
         LoopAnalysisMaskSources sources,
         IEnumerable<LoggedCarbs> carbs,
-        IEnumerable<long> siteChanges,
+        IReadOnlyList<long> siteChanges,
         long now)
     {
         var exclusions = IntervalSet.Of(sources.DataExclusions);
@@ -74,7 +75,7 @@ public sealed record RecurringEventsInputs
             RiseAnchors = rises,
             Exercise = sources.Exercise,
             DataExclusions = sources.DataExclusions,
-            SiteChanges = [.. siteChanges],
+            SiteChanges = siteChanges,
             IobAt = events.IobAt,
             Now = now,
         };
@@ -317,7 +318,7 @@ internal readonly record struct ExerciseSessions(int Checked, int NotChecked);
 
 /// <summary>A low or a high, as <see cref="GlucoseEpisodes"/> finds it.</summary>
 /// <param name="Extreme">The lowest reading of a low, or the highest of a high.</param>
-internal readonly record struct GlucoseExcursion(long Start, long End, double Extreme)
+internal readonly record struct GlucoseExcursion(long Start, long End, GlucoseSample Extreme)
 {
     public double Minutes => (End - Start) / (double)LocalSlotBinning.MinuteMs;
 }
@@ -357,13 +358,13 @@ internal sealed class RecurringEventsContext
                 .Where(g => GlucoseStatistics.IsPlausibleReading(g.Mgdl) && !exclusions.Contains(g.Mills))
                 .OrderBy(g => g.Mills),
         ];
-        _sensor = [.. Readings.Select(r => new SensorGlucose { Timestamp = r.Mills.ToUtcDateTime(), Mgdl = r.Mgdl })];
+        _sensor = [.. Readings.Select(r => new SensorGlucose { Timestamp = r.Mills.ToUtcDateTime(), Mgdl = r.Mgdl, OutsideSensorRange = r.OutsideSensorRange })];
 
         var lows = new List<GlucoseExcursion>();
         var highs = new List<GlucoseExcursion>();
         foreach (var episode in GlucoseEpisodes.Find(_sensor, new GlycemicThresholds()))
         {
-            var excursion = new GlucoseExcursion(episode.StartAt.ToMills(), episode.EndAt.ToMills(), episode.Extreme.Mgdl);
+            var excursion = new GlucoseExcursion(episode.StartAt.ToMills(), episode.EndAt.ToMills(), GlucoseSample.Of(episode.Extreme));
             (episode.BelowRange ? lows : highs).Add(excursion);
         }
         Lows = lows;
@@ -376,7 +377,7 @@ internal sealed class RecurringEventsContext
         Meals = MergeMeals(carbs);
         _rises = [.. inputs.Rises.Distinct().Order()];
         Exercise = [.. inputs.Exercise.Where(e => e.End > e.Start).OrderBy(e => e.Start)];
-        SiteChanges = [.. EventAnchors.MergedInstants(inputs.SiteChanges)];
+        SiteChanges = inputs.SiteChanges;
     }
 
     public bool MealRulesChecked { get; }
@@ -408,8 +409,8 @@ internal sealed class RecurringEventsContext
     /// <summary>The exercise intervals as recorded, by start; overlapping ones are not merged.</summary>
     public IReadOnlyList<MillsInterval> Exercise { get; }
 
-    /// <summary>One instant per site change, its first record (<see cref="EventAnchors.MergedInstants"/>).</summary>
-    public long[] SiteChanges { get; }
+    /// <inheritdoc cref="RecurringEventsInputs.SiteChanges"/>
+    public IReadOnlyList<long> SiteChanges { get; }
 
     /// <summary>Whether an occurrence dated <paramref name="mills"/> counts: in the range and in its analysed time.</summary>
     public bool Counts(long mills) => mills >= From && mills < To && Mask.Analysed.Contains(mills);
@@ -446,12 +447,13 @@ internal sealed class RecurringEventsContext
         return i >= 0 && Readings[i].Mills >= from ? Readings[i] : null;
     }
 
-    /// <summary>The highest reading in <c>[from, to]</c>, the first of equals.</summary>
+    /// <summary>The highest reading in <c>[from, to]</c>, the first of equals, a stand-in before a measured one.</summary>
     public GlucoseSample? Peak(long from, long to)
     {
         GlucoseSample? peak = null;
         foreach (var reading in ReadingsBetween(from, to))
-            if (peak is null || reading.Mgdl > peak.Value.Mgdl)
+            if (peak is not { } highest || reading.Mgdl > highest.Mgdl
+                || (reading.Mgdl == highest.Mgdl && reading.OutsideSensorRange.WinsTieOver(highest.OutsideSensorRange)))
                 peak = reading;
         return peak;
     }

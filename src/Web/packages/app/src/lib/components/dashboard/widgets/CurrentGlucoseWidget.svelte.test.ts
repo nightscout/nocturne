@@ -59,8 +59,12 @@ const store = $state({
   direction: "Flat",
   currentReadingLoaded: true,
   glucoseFailed: false,
+  glucoseRefused: false,
   readFailed(...lists: string[]) {
     return this.glucoseFailed && lists.includes("glucose");
+  },
+  readRefused(list: string) {
+    return this.glucoseRefused && list === "glucose";
   },
 });
 mocked.store = store;
@@ -77,6 +81,14 @@ import { illustrations } from "#lib/stores/illustrations.svelte.js";
 import CurrentGlucoseWidget from "./CurrentGlucoseWidget.svelte";
 
 const tile = () => page.getByTestId("current-glucose-tile");
+
+const uploaderBattery = {
+  level: 62,
+  display: "62%",
+  status: "ok",
+  devices: { uploader: {} },
+  min: { isCharging: false },
+};
 
 describe("CurrentGlucoseWidget", () => {
   beforeEach(() => {
@@ -110,8 +122,19 @@ describe("CurrentGlucoseWidget", () => {
       await expect.element(tile()).toMatchTextContent(word);
       await expect.element(tile()).not.toMatchTextContent(String(sgv));
       await expect.element(tile()).not.toMatchTextContent("mg/dL");
+      expect(page.getByText("stable", { exact: true }).elements()).toHaveLength(0);
     }
   );
+
+  it("keeps a trend that is not flat beside HIGH", async () => {
+    store.currentBG = 401;
+    store.direction = "SingleUp";
+    store.currentEntry = { mills: now - 2 * 60_000, sgv: 401, outsideSensorRange: "Above" };
+    await render(CurrentGlucoseWidget);
+
+    await expect.element(page.getByText("rising", { exact: true })).toBeInTheDocument();
+    store.direction = "Flat";
+  });
 
   it("shows the number of a reading that says nothing of the sensor's range", async () => {
     store.currentBG = 401;
@@ -219,14 +242,20 @@ describe("CurrentGlucoseWidget", () => {
     await expect.element(page.getByText("+4", { exact: true })).not.toBeInTheDocument();
   });
 
+  it("gives a stale reading no range color, and no change beside the battery", async () => {
+    battery.status = uploaderBattery;
+    summary.current = { ...store.currentEntry, status: GlucoseStatus.High, delta: 4 };
+    store.lastUpdated = now - 13 * 60_000;
+    await render(CurrentGlucoseWidget);
+
+    await expect.element(page.getByText("62%")).toBeVisible();
+    expect(page.getByText("+4", { exact: true }).elements()).toHaveLength(0);
+    const value = tile().element().querySelector('[data-slot="glucose-value-indicator"] > div');
+    expect(value).toHaveClass("bg-muted");
+  });
+
   it("shows the uploader battery, named for a screen reader, beside the change", async () => {
-    battery.status = {
-      level: 62,
-      display: "62%",
-      status: "ok",
-      devices: { uploader: {} },
-      min: { isCharging: false },
-    };
+    battery.status = uploaderBattery;
     await render(CurrentGlucoseWidget);
 
     await expect.element(page.getByText("62%")).toBeVisible();

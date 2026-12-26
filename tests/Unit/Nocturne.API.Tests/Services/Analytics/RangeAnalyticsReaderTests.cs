@@ -10,6 +10,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -27,6 +28,7 @@ public class RangeAnalyticsReaderTests
     private readonly Mock<ITempBasalRepository> _tempBasals = new();
     private readonly Mock<IBasalInjectionRepository> _injections = new();
     private readonly Mock<IStateSpanRepository> _stateSpans = MockStateSpans.Empty();
+    private readonly Mock<IPumpSnapshotRepository> _pumpSnapshots = new();
     private readonly Mock<ITherapySettingsResolver> _therapy = new();
     private readonly Mock<IBasalSegmentService> _schedule = MockBasalSegments.None();
     private readonly Mock<ITargetRangeResolver> _targetRanges = new();
@@ -50,6 +52,7 @@ public class RangeAnalyticsReaderTests
             _tempBasals.Object,
             _injections.Object,
             _stateSpans.Object,
+            _pumpSnapshots.Object,
             _schedule.Object,
             statistics,
             new CategoryReadContext(),
@@ -74,6 +77,34 @@ public class RangeAnalyticsReaderTests
         VerifyCarbReads(Times.Once());
         VerifyBolusReads(BolusKind.Manual, Times.Once());
         VerifyBolusReads(BolusKind.Algorithm, Times.Once());
+    }
+
+    [Fact]
+    public async Task ARunningExtendedBolus_CountsInEveryTotalWithWhatItHasGiven()
+    {
+        Bolus Running(BolusKind kind) => new()
+        {
+            Timestamp = DateTime.UtcNow.AddHours(-1),
+            Insulin = 6,
+            ImmediateInsulin = 2,
+            BolusType = BolusType.Dual,
+            Duration = 240,
+            Kind = kind,
+        };
+        foreach (var kind in new[] { BolusKind.Manual, BolusKind.Algorithm })
+            _boluses.Setup(r => r.GetAsync(
+                    It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(),
+                    It.IsAny<bool>(), kind, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([Running(kind)]);
+
+        var read = await _reader.ReadWithInsulinDeliveryAsync(
+            DateTime.UtcNow.AddHours(-12), DateTime.UtcNow.AddHours(12), DiabetesPopulation.Type1Adult, CancellationToken.None);
+
+        read.InsulinDelivery.TotalBolus.Should().BeApproximately(6, 0.02, "3 U of each");
+        read.Analytics.Analysis.TreatmentSummary!.Totals.Insulin.Bolus.Should().BeApproximately(3, 0.02);
+        (await _insulinDelivery.ReadAsync(DateTime.UtcNow.AddHours(-12), DateTime.UtcNow.AddHours(12), CancellationToken.None))
+            .ManualBoluses.Should().ContainSingle()
+            .Which.Should().Match<Bolus>(b => b.Insulin == 6 && b.Duration == 240, "a person can save the one the report opens");
     }
 
     [Fact]

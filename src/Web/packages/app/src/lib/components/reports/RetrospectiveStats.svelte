@@ -12,8 +12,9 @@
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
-  import { deltaColorClass } from "@nocturne/ui/glucose";
-  import { formatClock, formatGlucoseDelta, getUnitLabel, bgText } from "#lib/utils/formatting.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import { deltaColorClass, shownDirection } from "@nocturne/ui/glucose";
+  import { formatClock, formatGlucoseDelta, getUnitLabel } from "#lib/utils/formatting.js";
   import { getRetrospectiveData } from "#lib/api/generated/retrospectives.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
 
@@ -100,16 +101,21 @@
             <span class="text-xs font-medium">Glucose</span>
           </div>
           {#if data?.glucose}
-            {@const trend = getDirectionInfo(data.glucose.direction)}
-            {@const TrendIcon = trend.icon}
+            {@const side = data.glucose.outsideSensorRange}
+            {@const direction = shownDirection(data.glucose.direction, side)}
+            {@const trend = direction === null ? null : getDirectionInfo(direction)}
             <div class="flex items-center gap-1">
               <span class="text-lg font-semibold tabular-nums">
-                {bgText(data.glucose.value ?? 0, units)}
+                {shownGlucose(data.glucose.value ?? 0, side, units)}
               </span>
-              <span class="text-sm text-muted-foreground">{unitLabel}</span>
+              {#if !side}
+                <span class="text-sm text-muted-foreground">{unitLabel}</span>
+              {/if}
             </div>
-            <div class="flex items-center gap-1 text-sm {deltaColorClass(data.glucose.direction)}">
-              <TrendIcon class="h-4 w-4" aria-label={trend.label} />
+            <div class="flex items-center gap-1 text-sm {deltaColorClass(direction)}">
+              {#if trend}
+                <trend.icon class="h-4 w-4" aria-label={trend.label} />
+              {/if}
               {#if data.glucose.delta !== null && data.glucose.delta !== undefined}
                 <span class="tabular-nums">{formatGlucoseDelta(data.glucose.delta, units)}</span>
               {/if}

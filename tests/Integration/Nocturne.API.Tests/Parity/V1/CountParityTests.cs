@@ -150,6 +150,31 @@ public class CountParityTests : ParityTestBase
 
     #endregion
 
+    #region Default window
+
+    [Theory]
+    [InlineData("entries", "find[sgv][$gte]=1", "find[date][$gte]=1")]
+    [InlineData("treatments", "find[eventType]=Correction%20Bolus", "find[created_at][$gte]=2020-01-01")]
+    [InlineData("devicestatus", "find[device]=loop://iphone", "find[created_at][$gte]=2020-01-01")]
+    public async Task Count_WithDataOnBothSidesOfTheWindow_ReturnsSameCount(string storage, string condition, string everyDate)
+    {
+        var inside = TestTimeProvider.GetTestTime().AddHours(-1);
+        var outside = TestTimeProvider.GetTestTime().AddDays(-10);
+        await SeedEntriesAsync(
+            TestDataFactory.CreateEntry(timestamp: inside), TestDataFactory.CreateEntry(timestamp: outside));
+        await SeedTreatmentsAsync(
+            TestDataFactory.CreateTreatment(timestamp: inside), TestDataFactory.CreateTreatment(timestamp: outside));
+        await SeedDeviceStatusAsync(
+            TestDataFactory.CreateDeviceStatus(timestamp: inside, device: "loop://iphone"),
+            TestDataFactory.CreateDeviceStatus(timestamp: outside, device: "loop://iphone"));
+
+        await AssertGetParityAsync($"/api/v1/count/{storage}/where");
+        await AssertGetParityAsync($"/api/v1/count/{storage}/where?{condition}");
+        await AssertGetParityAsync($"/api/v1/count/{storage}/where?{everyDate}");
+    }
+
+    #endregion
+
     #region GET /api/v1/count/{storage}/where (generic)
 
     [Theory]

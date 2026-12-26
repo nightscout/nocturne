@@ -68,4 +68,23 @@ public class HomeAssistantProviderTests
         (await send.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(failure);
         logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Error, "the delivery service logs the failure once");
     }
+
+    [Fact]
+    public async Task SendAsync_ToAnInstanceNotConnected_SendsNothingAndSaysSo_WhileAnotherIsConnected()
+    {
+        var proxy = new Mock<IClientProxy>();
+        var clients = new Mock<IHubClients>();
+        clients.Setup(c => c.Group(It.IsAny<string>())).Returns(proxy.Object);
+        var hub = new Mock<IHubContext<HomeAssistantHub>>();
+        hub.SetupGet(h => h.Clients).Returns(clients.Object);
+        var connections = new HomeAssistantConnections();
+        connections.Add(Tenant, "another-instance", "connection-1");
+        var provider = new HomeAssistantProvider(hub.Object, connections, new ListLogger<HomeAssistantProvider>());
+
+        (await provider.SendAsync(Tenant, Instance, Payload(), CancellationToken.None)).Should().BeFalse();
+        clients.Verify(c => c.Group(It.IsAny<string>()), Times.Never);
+
+        (await provider.SendAsync(Tenant, "another-instance", Payload(), CancellationToken.None)).Should().BeTrue();
+        proxy.Verify(p => p.SendCoreAsync("alert_dispatch", It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
 }

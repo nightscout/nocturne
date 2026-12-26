@@ -68,8 +68,7 @@ public class SensitivityResolverTests : IDisposable
         var schedule = MakeSchedule((0, 50.0));
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(new[] { schedule });
-        _activeProfileResolver.Setup(r => r.GetCircadianAdjustmentAsync(NoonMills, default))
-            .ReturnsAsync(new CircadianAdjustment(200, 0));
+        _activeProfileResolver.SetupActive(adjustment: new CircadianAdjustment(200, 0));
 
         var result = await _sut.FindSensitivityAsync(NoonMills);
 
@@ -83,8 +82,7 @@ public class SensitivityResolverTests : IDisposable
     {
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(new[] { MakeSchedule((0, 50.0)) });
-        _activeProfileResolver.Setup(r => r.GetCircadianAdjustmentAsync(NoonMills, default))
-            .ReturnsAsync(CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage }));
+        _activeProfileResolver.SetupActive(adjustment: CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage }));
 
         (await _sut.FindSensitivityAsync(NoonMills)).Should().Be(50.0);
     }
@@ -157,8 +155,7 @@ public class SensitivityResolverTests : IDisposable
     {
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(new[] { MakeSchedule((0, 50.0)) });
-        _activeProfileResolver.Setup(r => r.GetCircadianAdjustmentAsync(NoonMills, default))
-            .ReturnsAsync(new CircadianAdjustment(200, 0));
+        _activeProfileResolver.SetupActive(adjustment: new CircadianAdjustment(200, 0));
 
         (await _sut.FindSensitivityAsync(NoonMills)).Should().Be(25.0);
     }
@@ -166,8 +163,7 @@ public class SensitivityResolverTests : IDisposable
     [Fact]
     public async Task UsesActiveProfileNameWhenSpecProfileIsNull()
     {
-        _activeProfileResolver.Setup(r => r.GetActiveProfileNameAsync(NoonMills, default))
-            .ReturnsAsync("Night");
+        _activeProfileResolver.SetupActive("Night");
         var schedule = MakeSchedule((0, 75.0));
         _repo.Setup(r => r.GetByProfileNameAsync("Night", default))
             .ReturnsAsync(new[] { schedule });
@@ -187,7 +183,6 @@ public class SensitivityResolverTests : IDisposable
         var result = await _sut.FindSensitivityAsync(NoonMills, specProfile: "Custom");
 
         result.Should().Be(100.0);
-        _activeProfileResolver.Verify(r => r.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // NoonMills (2024-01-15 12:00 UTC) maps to 07:00 in America/New_York (EST), selecting the

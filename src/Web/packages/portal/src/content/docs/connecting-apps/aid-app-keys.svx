@@ -9,7 +9,7 @@ title: API key permissions for AID apps
 
 # API key permissions for AID apps
 
-Loop and AAPS upload to Nocturne with an API key. This page lists the permissions to give that key.
+Loop, Trio, and AAPS upload to Nocturne with an API key. This page lists the permissions to give that key.
 A key with too few permissions fails some uploads. A key with too many can do more than the app needs.
 
 To connect an app that signs in with OAuth, see [Connecting your app](/docs/connecting-apps).
@@ -30,13 +30,13 @@ Enter the token in the app, in the field for the API secret or the access token.
 Nocturne accepts the same token in both places.
 
 The dialog opens with **All health data** set to **Read & write**.
-That is more than Loop or AAPS needs.
+That is more than Loop, Trio, or AAPS needs.
 To narrow it, set **All health data** to **No access**.
 Then set the rows that your app needs.
 
 A key you moved from Nightscout keeps the access it had there.
 The Nightscout API secret becomes a key with **All health data** set to **Read & write**.
-That is more than Loop or AAPS needs.
+That is more than Loop, Trio, or AAPS needs.
 Make a new key for each app with the permissions on this page, then revoke the old key.
 
 ## Loop
@@ -50,6 +50,29 @@ Leave all other rows at **No access**.
 When you add the Nightscout service, Loop calls `/api/v1/experiments/test` to check the key.
 That call needs read access to at least one of **Blood glucose**, **Treatments**, or **Device status**.
 The permissions above include it.
+
+## Trio
+
+Set these rows:
+
+<KnownClientScopeTable softwareId="org.nightscout.trio" />
+
+Leave all other rows at **No access**.
+
+<Callout type="warning" title="Nocturne keeps a record that you delete or change in Trio">
+
+  When you delete or change a record in Trio, Trio asks Nocturne to delete the old record.
+  Nocturne refuses this request from a key with these permissions, and the old record stays in Nocturne.
+
+  - **Carbs:** when you edit carbs in Trio, Nocturne keeps the old carbs and the new carbs, and counts both in the totals.
+  - **Insulin:** a dose that you delete in Trio still counts in the totals.
+  - **Overrides:** when you end an override early in Trio, the old override can stay active in Nocturne until its planned end. During that time, an alert that uses the override can be wrong.
+
+  If Trio stops sending its loop status, the old carbs and insulin also count in carbs on board and insulin on board.
+
+  For carbs and insulin, find the old record in Nocturne and delete it. You cannot delete an override in the Nocturne app.
+
+</Callout>
 
 ## AAPS
 
@@ -69,11 +92,15 @@ AAPS also calls `/api/v3/status` and `/api/v3/lastModified`.
 Any valid key can call both.
 The last-modified answer lists only the collections that the key can read.
 
-## Trio, iAPS, and xDrip+
+## iAPS and xDrip+
 
 Set **All health data** to **Read & write**. The dialog opens with this setting.
 That covers every area these apps upload.
 This page does not yet give a narrower list for these apps.
+
+When you end an override early in Trio, Trio asks Nocturne to delete the old record.
+This key does not allow that request, so the old override can stay active until its planned end.
+To remove it, open the [Treatment log](/docs/reports/treatments), select **Overrides**, and delete it.
 
 ## All permissions
 

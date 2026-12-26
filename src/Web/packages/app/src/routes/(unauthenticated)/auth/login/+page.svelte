@@ -11,6 +11,7 @@
   import { getAuthState } from "../auth.remote";
   import { getAuthStatus } from "#lib/api/generated/index.js";
   import { page } from "$app/state";
+  import { SignInRefusal } from "@nocturne/api-client";
   import { clearMemberStorage } from "#lib/stores/member-storage.js";
   import { goToReturnUrl } from "#lib/navigation/return-url.js";
   import { safeReturnUrl } from "#lib/navigation/safe-return-url.js";
@@ -45,7 +46,7 @@
   const tenantless = $derived(page.data.tenantless === true);
 
   // The API sends a refused provider sign-in back here with the reason it was refused.
-  const notAMember = $derived(page.url.searchParams.get("reason") === "not_a_member");
+  const notAMember = $derived(page.url.searchParams.get("reason") === SignInRefusal.NotAMember);
 
   // A provider sign-in comes here when the address the provider verified is an account's. Its owner
   // is asked whether to add it once they have signed in (IdentityOfferDialog).

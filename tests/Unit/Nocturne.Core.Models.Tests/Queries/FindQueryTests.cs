@@ -1139,4 +1139,44 @@ public class FindQueryTests
     {
         FindQuery.Parse(find).BoundsFromBothSides(DateFields).Should().BeFalse();
     }
+
+    private static readonly string LongDevice = "rig-".PadRight(300, 'x');
+
+    [Theory]
+    [InlineData("find[device]={0}", true)]
+    [InlineData("find[device][$ne]={0}", false)]
+    [InlineData("find[device][$in][]={0}&find[device][$in][]=phone", true)]
+    [InlineData("find[device][$nin][]={0}&find[device][$nin][]=phone", false)]
+    [InlineData("find[$or][0][device]={0}&find[$or][1][device]=phone", true)]
+    [InlineData("""{"device":"{0}"}""", true)]
+    [InlineData("""{"device":{"$in":["{0}",null]}}""", true)]
+    [InlineData("""{"device":{"$nin":["{0}"]}}""", false)]
+    public void WithStoredDevice_ComparesALongNameAsARecordHoldsIt(string find, bool matches)
+    {
+        var query = FindQuery.Parse(find.Replace("{0}", LongDevice)).WithStoredDevice();
+
+        query.Matches(new { device = LongDevice[..256] }).Should().Be(matches);
+        query.Matches(new { device = "other" }).Should().Be(!matches);
+    }
+
+    [Fact]
+    public void WithStoredDevice_ChangesNoOtherFieldAndKeepsWhatTheQueryReads()
+    {
+        var query = FindQuery.Parse($"find[enteredBy]={LongDevice}&find[device]=phone&find[date][$gte]=5").OnlyValid().WithStoredDevice();
+
+        query.GetPushableEquality("enteredBy").Should().Be(LongDevice);
+        query.GetPushableEquality("device").Should().Be("phone");
+        query.FromMills.Should().Be(5);
+        query.IncludesDeletedWhenNamed.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("""{"created_at":{"$in":["2026-01-01T00:00:00Z"]}}""", true)]
+    [InlineData("""{"created_at":{"$in":[1767225600000]}}""", true)]
+    [InlineData("""{"created_at":{"$nin":1767225600000}}""", false)]
+    [InlineData("""{"date":{"$in":["2026-01-01T02:00:00+02:00", 5]}}""", true)]
+    [InlineData("""{"date":{"$in":["2026-01-02T00:00:00Z", 5]}}""", false)]
+    public void AListOnATimeField_ComparesEachValueAsAnInstant(string find, bool matches) =>
+        FindQuery.Parse(find).Matches(JsonSerializer.Deserialize<JsonElement>(
+            """{"created_at":"2026-01-01T00:00:00.000Z","date":1767225600000}""")).Should().Be(matches);
 }

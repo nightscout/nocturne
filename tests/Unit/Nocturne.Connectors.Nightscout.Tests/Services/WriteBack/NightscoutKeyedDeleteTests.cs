@@ -24,18 +24,22 @@ public class NightscoutKeyedDeleteTests
     private readonly ListLogger<NightscoutActivityWriteBackSink> _logger = new();
     private readonly List<string> _steps = [];
 
-    private NightscoutActivityWriteBackSink Activities(HeldUpstream upstream, params string[] sent) => new(
+    private static SentDocument[] Own(params string[] ids) => [.. ids.Select(id => new SentDocument(id, IsNocturnes: true))];
+
+    private NightscoutActivityWriteBackSink Activities(HeldUpstream upstream, params string[] sent) => Activities(upstream, Own(sent));
+
+    private NightscoutActivityWriteBackSink Activities(HeldUpstream upstream, SentDocument[] sent) => new(
         upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), Keys<IDecomposedActivityKeys>(upstream, sent), _logger);
 
     private NightscoutEntryWriteBackSink Entries(HeldUpstream upstream, params string[] sent) => new(
-        upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), Keys<IDecomposedEntryKeys>(upstream, sent),
+        upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), Keys<IDecomposedEntryKeys>(upstream, Own(sent)),
         NullLogger<NightscoutEntryWriteBackSink>.Instance);
 
-    private T Keys<T>(HeldUpstream upstream, string[] sent) where T : class, IWriteBackSentKeys =>
+    private T Keys<T>(HeldUpstream upstream, SentDocument[] sent) where T : class, IWriteBackSentKeys =>
         upstream.Record<T>(keys => keys
-            .Setup(k => k.GetSentKeysAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .Setup(k => k.GetSentDocumentsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .Callback(() => _steps.Add("asked"))
-            .ReturnsAsync(sent.ToHashSet()));
+            .ReturnsAsync(sent));
 
     private Task<bool> Delete(HeldUpstream upstream, bool found = true)
     {
@@ -46,15 +50,22 @@ public class NightscoutKeyedDeleteTests
     private static string Held(string id, string? identifier = Id) =>
         $$"""[{"_id":"{{id}}","type":"running","created_at":"2026-12-01T08:00:00.000Z"{{(identifier is null ? "" : $",\"identifier\":\"{identifier}\"")}}}]""";
 
-    /// <summary>An edit of an imported record is written onto the document the import read, which holds no identifier.</summary>
-    [Fact]
-    public async Task The_original_of_an_imported_record_stays()
+    /// <summary>
+    /// An edit is written onto the document upstream holds, which may hold no identifier or another app's. That document
+    /// goes when the record was pulled or imported, and stays when an app uploaded it here and there.
+    /// </summary>
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(false, "other-app-7")]
+    [InlineData(true, null)]
+    [InlineData(true, "other-app-7")]
+    public async Task The_original_an_edit_was_written_onto_goes_unless_an_app_uploaded_the_record(bool uploaded, string? identifier)
     {
-        var upstream = new HeldUpstream { ById = Held(Id, identifier: null) };
+        var upstream = new HeldUpstream { ById = Held(Id, identifier) };
 
-        await Activities(upstream, Id).DeletingAsync([Id], () => Delete(upstream), d => d);
+        await Activities(upstream, [new SentDocument(Id, IsNocturnes: uploaded)]).DeletingAsync([Id], () => Delete(upstream), d => d);
 
-        upstream.Writes.Should().BeEmpty();
+        upstream.Writes.Should().Equal(uploaded ? [] : [$"DELETE /api/v1/activity/{Id}"]);
     }
 
     [Fact]

@@ -87,7 +87,7 @@ public class StoredLegacySocketCollectionsTests
         var activities = new Mock<IActivityService>();
         activities
             .Setup(a => a.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> sent, WriteOrigin _, CancellationToken _) => sent.ToList());
+            .ReturnsAsync((IEnumerable<Activity> sent, WriteOrigin _, CancellationToken _) => new BulkWrite<Activity>(sent.ToList(), 0));
 
         var stored = await new ActivitySocketCollection(activities.Object, Mock.Of<IActivityDecomposer>()).AddAsync(
             JsonNode.Parse("""{"type":"exercise","mills":1780000000000}""")!.AsObject(), CancellationToken.None);
@@ -163,6 +163,20 @@ public class StoredLegacySocketCollectionsTests
         (await collection.ChangeAsync("e1", JsonNode.Parse(set)!.AsObject(), [], CancellationToken.None)).Should().BeTrue();
 
         saved()!.Type.Should().Be(type);
+    }
+
+    [Theory]
+    [InlineData("cal", """{"type":"mbg","mbg":120}""", null)]
+    [InlineData("cal", """{"type":"mbg","isCalibration":true}""", true)]
+    [InlineData("cal", """{"slope":900}""", true)]
+    [InlineData("mbg", """{"type":"mbg","mbg":120}""", true)]
+    public async Task A_cal_set_to_another_type_is_a_calibration_only_when_the_set_says_so(string storedType, string set, bool? expected)
+    {
+        var (collection, saved) = StoredEntry(new Entry { Id = "e1", Mills = 1780000000000, Type = storedType, IsCalibration = true });
+
+        await collection.ChangeAsync("e1", JsonNode.Parse(set)!.AsObject(), [], CancellationToken.None);
+
+        saved()!.IsCalibration.Should().Be(expected);
     }
 
     [Fact]
@@ -489,7 +503,7 @@ public class StoredLegacySocketCollectionsTests
         activities
             .Setup(a => a.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Activity> sent, WriteOrigin _, CancellationToken _) =>
-                sent.Single().Id == "hidden" ? throw new HistoryClampRefusalException() : sent.ToList());
+                sent.Single().Id == "hidden" ? throw new HistoryClampRefusalException() : new BulkWrite<Activity>(sent.ToList(), 0));
         var decomposer = new Mock<IActivityDecomposer>();
         decomposer.Setup(d => d.RequiredWriteScope(It.IsAny<Activity>())).Returns(Scope.TreatmentsReadWrite);
         var service = new LegacySocketWriteService(
@@ -566,5 +580,43 @@ public class StoredLegacySocketCollectionsTests
     public void Another_collection_checks_nothing_beyond_its_write_scope()
     {
         new FoodSocketCollection(Mock.Of<IFoodService>(), FoodProcessing).Permits(null, new HashSet<string>()).Should().BeTrue();
+    }
+
+    /// <summary>The id of an upload mostly names nothing, and a read by id then hashes every stored id.</summary>
+    [Fact]
+    public async Task A_dbAdd_of_an_entry_looks_its_id_up_as_the_id_of_an_upload()
+    {
+        const string id = "5e00000000000000000000a1";
+        var entries = new Mock<IEntryService>();
+        entries.Setup(e => e.GetUploadedEntryAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Entry { Id = id, Type = "sgv" });
+
+        var added = await new EntrySocketCollection(entries.Object, FoodProcessing)
+            .AddAsync(new JsonObject { ["_id"] = id, ["type"] = "sgv" }, CancellationToken.None);
+
+        added.Should().BeEmpty();
+        entries.Verify(e => e.GetEntryByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>An amount the food does not state is not in the document a change is merged into, and a removed one is not stated.</summary>
+    [Fact]
+    public async Task A_change_of_a_food_states_the_zeros_it_sets_and_none_it_removes()
+    {
+        var foods = new Mock<IFoodService>();
+        Food? saved = null;
+        foods.Setup(f => f.GetFoodByIdAsync("f1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new Food { Id = "f1", Name = "Toast", Carbs = 15, Fat = 2 });
+        foods
+            .Setup(f => f.UpdateFoodAsync("f1", It.IsAny<Food>(), FoodWriteMode.Legacy, It.IsAny<CancellationToken>()))
+            .Callback((string _, Food record, FoodWriteMode _, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Food record, FoodWriteMode _, CancellationToken _) => record);
+        var collection = new FoodSocketCollection(foods.Object, FoodProcessing);
+
+        var found = (await collection.FindAsync("f1", CancellationToken.None))!;
+        found.Body.ContainsKey("protein").Should().BeFalse();
+        await found.ChangeAsync(JsonNode.Parse("""{"energy":0}""")!.AsObject(), ["fat"], CancellationToken.None);
+
+        Food.Amounts.Where(a => a.Get(saved!) is not null).Select(a => a.Name).Should().Equal("carbs", "energy");
+        saved!.Fat.Should().Be(0);
     }
 }

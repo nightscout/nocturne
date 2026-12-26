@@ -4,8 +4,8 @@ using Nocturne.Core.Contracts.Jobs;
 namespace Nocturne.API.Services.Auth;
 
 /// <summary>
-/// Removes refresh tokens that expired longer ago than <see cref="Retention"/>, with the address and
-/// user agent each one holds. <c>refresh_tokens</c> is not tenant-scoped, so this is one platform job.
+/// Removes refresh tokens that expired longer ago than <see cref="Retention"/>, and the client
+/// details of the few that are kept. <c>refresh_tokens</c> is not tenant-scoped, so this is one platform job.
 /// </summary>
 public class RefreshTokenCleanupJob(ILogger<RefreshTokenCleanupJob> logger) : IScheduledJob
 {
@@ -35,8 +35,14 @@ public class RefreshTokenCleanupJob(ILogger<RefreshTokenCleanupJob> logger) : IS
         }
         while (batch == BatchSize);
 
-        if (deleted > 0)
-            logger.LogInformation("Removed {RefreshTokens} expired refresh tokens", deleted);
+        var cleared = await tokens.ClearExpiredClientDetailsAsync(cutoff, ct);
+
+        if (deleted > 0 || cleared > 0)
+        {
+            logger.LogInformation(
+                "Removed {RefreshTokens} expired refresh tokens and cleared the client details of {KeptTokens} kept ones",
+                deleted, cleared);
+        }
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);
     }

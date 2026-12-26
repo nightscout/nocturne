@@ -129,6 +129,21 @@ public class SensorIntegrityServiceTests
     }
 
     [Fact]
+    public async Task The_trace_holds_the_readings_the_analysis_read_and_marks_the_one_after_a_gap()
+    {
+        SensorGlucose Reading(int minutes, double mgdl = 120) =>
+            new() { Timestamp = Base.AddMinutes(minutes), Mgdl = mgdl, DataSource = "dexcom-connector" };
+        var service = BuildService(
+            [Reading(65), Reading(0), Reading(5), Reading(10), Reading(30, mgdl: 0), Reading(60), Reading(70)], []);
+
+        var trace = await service.ReadTraceAsync(Base.AddHours(-1), Base.AddHours(8));
+
+        trace.Select(r => ((r.Mills - Base.ToMills()) / 60_000, r.StartsRun)).Should().Equal(
+            (0, false), (5, false), (10, false), (60, true), (65, false), (70, false));
+        trace.Should().OnlyContain(r => r.Mgdl == 120);
+    }
+
+    [Fact]
     public async Task Empty_data_yields_empty_report()
     {
         var report = await BuildService([], []).AnalyzeAsync(Base, Base.AddHours(8), hypoOptions: LowConf);
@@ -191,5 +206,24 @@ public class SensorIntegrityServiceTests
             .ReturnsAsync(boluses);
 
         return new SensorIntegrityService(glucoseRepo.Object, bolusRepo.Object);
+    }
+
+    [Theory]
+    [InlineData(0, SensorRangeSide.Below)]
+    [InlineData(null, null)]
+    public async Task The_lowest_reading_after_a_cluster_says_when_it_is_a_stand_in(int? standInFromEnd, SensorRangeSide? expected)
+    {
+        var readings = OscillationThenDescent(Base, source: "dexcom-connector");
+        // The same value measured outside the hours after the cluster says nothing about the event.
+        readings.Add(new SensorGlucose { Timestamp = Base.AddHours(-1), Mgdl = 55, OutsideSensorRange = SensorRangeSide.Below });
+        readings.Add(new SensorGlucose { Timestamp = Base.AddHours(7.9), Mgdl = 55, OutsideSensorRange = SensorRangeSide.Below });
+        if (standInFromEnd is not null)
+            readings.Where(r => r.Mgdl == 55 && r.Timestamp > Base && r.Timestamp < Base.AddHours(7)).Last().OutsideSensorRange = SensorRangeSide.Below;
+
+        var report = await BuildService(readings, []).AnalyzeAsync(Base.AddHours(-1), Base.AddHours(8), hypoOptions: LowConf);
+
+        var ev = report.HypoEvents.Should().ContainSingle().Subject;
+        ev.Event.NadirMgdl.Should().Be(55);
+        ev.NadirOutsideSensorRange.Should().Be(expected);
     }
 }

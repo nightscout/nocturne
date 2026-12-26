@@ -329,11 +329,24 @@ public static partial class RustAlertEngine
     /// </exception>
     public static string Classify(RustClassifyRequest request)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
-        var response = ParseResponse<RustClassifyResponse>(AlertsInterop.Classify(Serialize(request)), "classify");
+        var response = ClassifyRule(request);
         Require(response.ScopeClass is not null, "classify", "scope_class");
         return response.ScopeClass;
+    }
+
+    /// <summary>What a rule has conditions on (<see cref="RustClassifyResponse.AlertsOn"/>). An unclassifiable rule has none.</summary>
+    /// <exception cref="RustAlertEngineException">As for <see cref="Classify"/>.</exception>
+    public static IReadOnlyList<string> AlertsOn(RustClassifyRequest request)
+    {
+        var response = ClassifyRule(request);
+        Require(response.AlertsOn is not null, "classify", "alerts_on");
+        return response.AlertsOn;
+    }
+
+    private static RustClassifyResponse ClassifyRule(RustClassifyRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ParseResponse<RustClassifyResponse>(AlertsInterop.Classify(Serialize(request)), "classify");
     }
 
     /// <summary>

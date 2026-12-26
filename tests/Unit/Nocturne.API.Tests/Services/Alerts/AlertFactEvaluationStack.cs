@@ -68,6 +68,7 @@ internal sealed class AlertFactEvaluationStack : IDisposable
         services.AddSingleton(Mock.Of<IDemoModeService>());
         services.AddScoped<DemoReadScope>();
         services.AddScoped<ICanonicalGlucoseService, CanonicalGlucoseService>();
+        services.AddSingleton(Mock.Of<IPrimaryCgm>());
         services.AddSingleton<AlertEvaluationWatermark>();
         services.AddSingleton<AlertRuleDecisions>();
         services.AddSingleton(Mock.Of<IClockAnomalyNotice>());

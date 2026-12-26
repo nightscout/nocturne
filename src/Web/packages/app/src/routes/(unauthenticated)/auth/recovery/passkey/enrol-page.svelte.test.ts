@@ -254,11 +254,7 @@ describe("Recovery enrolment page", () => {
       expect.objectContaining({ showsRecoveryCodes: true })
     );
     await expect
-      .element(
-        page.getByText(
-          "You are signed in. Your account had no recovery codes, so we made them now."
-        )
-      )
+      .element(page.getByText("Your account had no recovery codes, so we made them now."))
       .toBeVisible();
     await expect.element(page.getByText(/recovery code is now used up/)).not.toBeInTheDocument();
     const next = page.getByRole("button", { name: "Continue" });

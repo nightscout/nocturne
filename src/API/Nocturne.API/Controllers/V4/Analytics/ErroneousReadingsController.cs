@@ -6,6 +6,7 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Analytics;
@@ -43,6 +44,14 @@ public class ErroneousReadingsController(
     /// would be left out of statistics without anyone having seen them.
     /// </summary>
     private static readonly TimeSpan ClockSkew = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How far inside the clamped window a clamped caller's end must be, so the row is still readable to it when
+    /// the database checks the update.
+    /// </summary>
+    private static readonly TimeSpan ClampMargin = TimeSpan.FromMinutes(1);
+
+    private const string EndNotAfterStart = "The end of the period must be after its start.";
 
     /// <summary>
     /// List the sensor-error episodes that start in a UTC window.
@@ -122,7 +131,7 @@ public class ErroneousReadingsController(
     public async Task<ActionResult<StateSpan>> UpdateMark(
         string id, [FromBody] DataExclusionMarkRequest request, CancellationToken cancellationToken = default)
     {
-        if (Refusal(request) is { } refusal)
+        if ((Refusal(request) ?? EndRefusal(request.EndMills)) is { } refusal)
             return this.BadRequestProblem(refusal);
 
         var mark = await dataExclusions.UpdateMarkAsync(id, request.StartMills, request.EndMills, WriteOrigin.Live, cancellationToken);
@@ -143,10 +152,68 @@ public class ErroneousReadingsController(
     public async Task<IActionResult> DeleteMark(string id, CancellationToken cancellationToken = default) =>
         await dataExclusions.DeleteMarkAsync(id, WriteOrigin.Live, cancellationToken) ? NoContent() : NotFound();
 
+    /// <summary>
+    /// Give a data exclusion that has no end an end, so statistics count the readings after it again. Unlike a mark's
+    /// edit, this takes a period of any kind, a sensor error or a compression low included.
+    /// </summary>
+    /// <param name="id">The period's id, from <c>openExclusions</c> of the report.</param>
+    /// <param name="request">The end, after the start and not after the current time.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    [HttpPut("open/{id}/end")]
+    [RequireScope(Scope.GlucoseReadWrite)]
+    [RemoteCommand(Invalidates = [nameof(GetErroneousReadingsDay)])]
+    [ErrorEnvelope]
+    [ProducesResponseType(typeof(StateSpan), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<StateSpan>> EndOpenExclusion(
+        string id, [FromBody] EndDataExclusionRequest request, CancellationToken cancellationToken = default)
+    {
+        if ((request.EndMills <= 0 ? EndNotAfterStart : EndRefusal(request.EndMills)) is { } refusal)
+            return this.BadRequestProblem(refusal);
+
+        try
+        {
+            var ended = await dataExclusions.EndOpenAsync(id, request.EndMills, WriteOrigin.Live, cancellationToken);
+            return ended is null ? NotFound() : Ok(ended);
+        }
+        catch (StateSpanEndsBeforeStartException)
+        {
+            return this.BadRequestProblem(EndNotAfterStart);
+        }
+    }
+
+    /// <summary>
+    /// Remove a data exclusion that has no end, so statistics count its readings again. It takes a period of any kind.
+    /// The state span restore brings the same period back.
+    /// </summary>
+    /// <param name="id">The period's id, from <c>openExclusions</c> of the report.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    [HttpDelete("open/{id}")]
+    [RequireScope(Scope.GlucoseReadWrite)]
+    [RemoteCommand(Invalidates = [nameof(GetErroneousReadingsDay)])]
+    [ErrorEnvelope]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteOpenExclusion(string id, CancellationToken cancellationToken = default) =>
+        await dataExclusions.DeleteOpenAsync(id, WriteOrigin.Live, cancellationToken) ? NoContent() : NotFound();
+
     private string? Refusal(DataExclusionMarkRequest request) =>
-        request.EndMills <= request.StartMills
-            ? "The end of the period must be after its start."
-            : request.EndMills > (time.GetUtcNow() + ClockSkew).ToUnixTimeMilliseconds()
-                ? "The period must not end after the current time."
-                : null;
+        request.EndMills <= request.StartMills ? EndNotAfterStart : FutureRefusal(request.EndMills);
+
+    /// <summary>
+    /// Why a stored period may not take this end. The clamp hides a period that ends before its window, and the
+    /// database refuses an update that hides the row from its writer.
+    /// </summary>
+    private string? EndRefusal(long endMills) =>
+        FutureRefusal(endMills)
+        ?? (HttpContext.IsCallerHistoryClamped()
+            && endMills < (time.GetUtcNow() - HistoryClamp.Window + ClampMargin).ToUnixTimeMilliseconds()
+                ? "You can see the last 24 hours only. The end of the period must be in the last 24 hours."
+                : null);
+
+    private string? FutureRefusal(long endMills) =>
+        endMills > (time.GetUtcNow() + ClockSkew).ToUnixTimeMilliseconds()
+            ? "The period must not end after the current time."
+            : null;
 }

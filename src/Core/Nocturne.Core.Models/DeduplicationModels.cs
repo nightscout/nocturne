@@ -55,7 +55,7 @@ public record MatchCriteria
     /// <summary>
     /// Tolerance for insulin matching (default ±0.05 units)
     /// </summary>
-    public double InsulinTolerance { get; init; } = 0.05;
+    public double InsulinTolerance { get; init; } = PumpStep.Size;
 
     /// <summary>
     /// Tolerance for carbs matching (default ±1g)
@@ -94,7 +94,7 @@ public record MatchCriteria
     /// <summary>
     /// Tolerance for rate matching (default ±0.05 u/hr)
     /// </summary>
-    public double RateTolerance { get; init; } = 0.05;
+    public double RateTolerance { get; init; } = PumpStep.Size;
 
     /// <summary>
     /// Note text, whitespace-normalised, for note matching
@@ -135,6 +135,9 @@ public record DeduplicationBatchResult(int Processed, int GroupsCreated, int Rec
     /// one v1 and v3 never serve or one a backfill stored while the batch's live write was under way.
     /// </summary>
     public IReadOnlyList<Guid> Joined { get; init; } = [];
+
+    /// <summary>The glucose readings the call made their bucket's shown stream, by hiding or showing a copy.</summary>
+    public IReadOnlyList<Guid> StreamPromoted { get; init; } = [];
 }
 
 /// <summary>

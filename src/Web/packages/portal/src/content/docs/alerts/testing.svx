@@ -37,9 +37,11 @@ There are two ways in:
 <Screenshot id="alerts-simulator" />
 
 The graph shows your readings over the window, with a play control underneath
-that steps through it and a tick for every alert. Below that is the list of
-alerts the replay found, with the time each would have fired. Beside the graph
-are your rules, each with a switch to leave it out of the replay. Open one to
+that steps through it. A tick marks where an alert starts and where it ends, and
+a bar joins the two. A bar with no tick at its end is an alert that was still
+active when the replay stopped. Below that is the list of alerts the replay
+found, with the time each would have fired and ended. Beside the graph are your
+rules, each with a switch to leave it out of the replay. Open one to
 see when each of its conditions was true.
 
 ### What Replay can and cannot tell you

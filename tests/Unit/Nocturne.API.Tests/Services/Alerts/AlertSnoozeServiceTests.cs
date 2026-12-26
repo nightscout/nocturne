@@ -75,6 +75,7 @@ public class AlertSnoozeServiceTests
         contexts ?? _factory.AsNocturneFactory(),
         SettableTenantAccessor.Resolved(Tenant),
         _repository.Object,
+        new StoredSupersession(_repository.Object),
         _broadcast.Object,
         _alarmRelay.Object,
         new AlertRenotifier(
@@ -103,7 +104,9 @@ public class AlertSnoozeServiceTests
         bool acknowledged = false,
         bool inHysteresis = false,
         bool ended = false,
-        string? renotify = null)
+        string? renotify = null,
+        int renotifyCount = 0,
+        bool isTest = false)
     {
         await using var db = await _factory.CreateDbContextAsync();
         var rule = new AlertRuleEntity
@@ -137,6 +140,8 @@ public class AlertSnoozeServiceTests
             ResolvedAt = ended ? Now.AddMinutes(-1) : null,
             SnoozedUntil = snoozedUntil ?? (lapsed ? Lapsed : null),
             SnoozeCount = snoozeCount,
+            RenotifyCount = renotifyCount,
+            IsTest = isTest,
         };
         db.AlertRules.Add(rule);
         db.AlertExcursions.Add(excursion);
@@ -223,7 +228,7 @@ public class AlertSnoozeServiceTests
         _repository.Verify(r => r.ExpirePendingDeliveriesAsync(
             It.Is<IReadOnlyList<Guid>>(ids => ids.SequenceEqual(new[] { seeded.InstanceId })),
             It.IsAny<CancellationToken>()), Times.Once);
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_snoozed", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertSnoozed, It.IsAny<object>()), Times.Once);
     }
 
     [Fact]
@@ -294,9 +299,23 @@ public class AlertSnoozeServiceTests
     }
 
     [Fact]
-    public async Task Snooze_of_resolved_instance_is_refused_without_spending_the_count()
+    public async Task Snoozing_several_instances_snoozes_none_when_one_is_unknown()
     {
-        var seeded = await SeedAsync(ended: true);
+        var seeded = await SeedAsync();
+
+        (await CreateService().SnoozeTogetherAsync(
+                [seeded.InstanceId, Guid.NewGuid()], 30, actingFor: null, at: null, CancellationToken.None))
+            .Result.Should().Be(SnoozeResult.NotFound);
+
+        (await InstanceAsync(seeded.InstanceId)).SnoozedUntil.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Snooze_of_resolved_instance_is_refused_without_spending_the_count(bool isTest)
+    {
+        var seeded = await SeedAsync(ended: true, isTest: isTest);
 
         var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
 
@@ -352,7 +371,7 @@ public class AlertSnoozeServiceTests
             It.IsAny<AlertActor>(), Now, It.IsAny<CancellationToken>()),
             Times.Exactly(3), "each attempt decides again from a fresh read");
         _repository.Verify(r => r.ExpirePendingDeliveriesAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<HubEvent>(), It.IsAny<object>()), Times.Never);
         _alarmRelay.Verify(
             r => r.ClearIfQuietAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -383,6 +402,21 @@ public class AlertSnoozeServiceTests
     }
 
     [Fact]
+    public async Task Resume_sends_the_alert_whose_snooze_lapsed_whatever_else_is_open()
+    {
+        await SeedAsync();
+        var lapsed = await SeedAsync(lapsed: true);
+        await SeedAsync();
+
+        (await CreateService().ResumeAsync(lapsed.InstanceId, CancellationToken.None)).Should().BeTrue();
+
+        _delivery.Verify(d => d.RenotifyAsync(
+            lapsed.InstanceId, It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.ExcursionId == lapsed.ExcursionId), It.IsAny<CancellationToken>()), Times.Once);
+        _delivery.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task Resume_of_a_rule_with_repeats_runs_the_repeat_clock_from_the_re_notification()
     {
         var seeded = await SeedAsync(lapsed: true, renotify: """{"interval_minutes":10}""");
@@ -391,6 +425,23 @@ public class AlertSnoozeServiceTests
 
         _repository.Verify(r => r.EndLapsedSnoozeAsync(
             seeded.InstanceId, Lapsed, It.IsAny<DateTime?>(), Now, 0, Now, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>A snooze is attention, so it neither advances the escalation nor starts it again.</summary>
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(2, 1)]
+    [InlineData(5, 3)]
+    public async Task Resume_sends_an_alert_that_had_escalated_at_the_level_it_had_reached(int repeats, int level)
+    {
+        var seeded = await SeedAsync(
+            lapsed: true, renotifyCount: repeats,
+            renotify: """{"interval_minutes":10,"steps":[{"after":2,"level":1},{"after":4,"level":3}]}""");
+
+        (await CreateService().ResumeAsync(seeded.InstanceId, CancellationToken.None)).Should().BeTrue();
+
+        _repository.Verify(r => r.EndLapsedSnoozeAsync(
+            seeded.InstanceId, Lapsed, It.IsAny<DateTime?>(), Now, level, Now, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

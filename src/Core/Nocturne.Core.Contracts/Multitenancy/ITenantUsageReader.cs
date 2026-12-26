@@ -11,12 +11,10 @@ namespace Nocturne.Core.Contracts.Multitenancy;
 public interface ITenantUsageReader
 {
     /// <summary>
-    /// The tenants ordered by id, from <paramref name="offset"/>, at most <paramref name="limit"/> of
-    /// them; only <paramref name="tenantId"/> when it is given.
+    /// The tenants ordered by id, from <paramref name="offset"/>, at most <paramref name="limit"/> of them;
+    /// only <paramref name="tenantId"/> when it is given. <paramref name="staleAfter"/> says how long after
+    /// its last successful sync a connector, named by its id, counts as stale.
     /// </summary>
-    /// <param name="staleAfter">
-    /// How long after its last successful sync a connector, named by its id, counts as stale.
-    /// </param>
     Task<IReadOnlyList<TenantUsage>> ReadAsync(
         Guid? tenantId, int offset, int limit, Func<string, TimeSpan> staleAfter, CancellationToken ct);
 }

@@ -65,7 +65,7 @@ public class StateSpanWriteScopeTests
             new CreateStateSpanRequest { Category = StateSpanCategory.Profile, StartMills = 1 })).Result);
         BadRequest((await controller.UpdateStateSpan(
             "s1", new UpdateStateSpanRequest { Category = StateSpanCategory.Profile })).Result);
-        service.Verify(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        service.Verify(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<IReadOnlySet<StateSpanCategory>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private static void BadRequest(object? result) =>
@@ -115,14 +115,14 @@ public class StateSpanWriteScopeTests
             new CreateStateSpanRequest { Category = StateSpanCategory.DataExclusion, StartMills = 1 });
 
         Denied(result.Result);
-        service.Verify(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        service.Verify(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<IReadOnlySet<StateSpanCategory>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task Create_WithTheMatchingCategoryScope_IsAllowed()
     {
         var service = new Mock<IStateSpanService>(MockBehavior.Strict);
-        service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+        service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<IReadOnlySet<StateSpanCategory>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StateSpan { Id = "s1", Category = StateSpanCategory.DataExclusion });
         var controller = Build(service, [Scope.GlucoseReadWrite]);
 
@@ -136,7 +136,7 @@ public class StateSpanWriteScopeTests
     public async Task Create_WithTreatmentsOnly_IsAllowedATreatmentsSpan()
     {
         var service = new Mock<IStateSpanService>(MockBehavior.Strict);
-        service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+        service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<IReadOnlySet<StateSpanCategory>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StateSpan { Id = "s1", Category = StateSpanCategory.Exercise });
         var controller = Build(service, TreatmentsOnly);
 
@@ -144,6 +144,26 @@ public class StateSpanWriteScopeTests
             new CreateStateSpanRequest { Category = StateSpanCategory.Exercise, StartMills = 1 });
 
         result.Result.Should().BeOfType<CreatedAtActionResult>();
+    }
+
+    [Theory]
+    [InlineData(StateSpanCategory.DataExclusion, Scope.GlucoseReadWrite)]
+    [InlineData(StateSpanCategory.PumpMode, Scope.DevicesReadWrite)]
+    public async Task Create_OverAStoredSpanTheCallerMayNotWrite_IsDeniedForThatSpansScope(StateSpanCategory stored, string scope)
+    {
+        var service = new Mock<IStateSpanService>(MockBehavior.Strict);
+        service.Setup(s => s.UpsertStateSpanAsync(
+                It.IsAny<StateSpan>(),
+                It.Is<IReadOnlySet<StateSpanCategory>>(w => w.Contains(StateSpanCategory.Exercise)
+                    && w.All(c => StateSpanWriteScopeGuard.RequiredWriteScope(c) == Scope.TreatmentsReadWrite)),
+                WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new StateSpanCategoryRefusedException(stored));
+
+        var result = await Build(service, TreatmentsOnly).CreateStateSpan(
+            new CreateStateSpanRequest { Category = StateSpanCategory.Exercise, StartMills = 1, OriginalId = "moved" });
+
+        Denied(result.Result);
+        ((ScopeForbiddenResult)result.Result!).Scopes.Should().Equal(scope);
     }
 
     [Fact]

@@ -15,7 +15,7 @@ public class BasalRateSnapshotTests : BasalRateResolverTestBase
     [Fact]
     public async Task AProfileAskedForByName_IsReadFromTheStore_NotFromTheSwitchInForce()
     {
-        _activeProfileResolver.Setup(r => r.GetActiveSchedulesAsync(NoonMills, It.IsAny<CancellationToken>())).ReturnsAsync(Switch);
+        _activeProfileResolver.SetupActive(schedules: Switch);
         _repo.Setup(r => r.GetByProfileNameAsync("Weekend", It.IsAny<CancellationToken>())).ReturnsAsync([MakeSchedule((0, 0.7))]);
 
         (await _sut.GetBasalRateAsync(NoonMills)).Should().Be(4);

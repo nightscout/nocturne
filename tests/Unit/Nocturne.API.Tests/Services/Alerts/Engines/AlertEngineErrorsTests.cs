@@ -74,15 +74,39 @@ public class AlertEngineErrorsTests
         void Fail() => FluentActions.Invoking(() => errors.Track<int>("evaluate",
             () => throw new RustAlertEngineException("bad"))).Should().Throw<RustAlertEngineException>();
 
-        for (var i = 0; i < AlertEngineHealthCheck.UnhealthyMinimumFailures; i++) Fail();
+        for (var i = 0; i < AlertEngineHealthCheck.UnhealthyMinimumFailures; i++)
+        {
+            Fail();
+            _time.Advance(TimeSpan.FromMinutes(1));
+        }
         errors.Track("evaluate", () => 1);
         (await CheckAsync(errors)).Status.Should().Be(HealthStatus.Unhealthy);
+
+        for (var i = 0; i < 4; i++) errors.Track("evaluate", () => 1);
+        (await CheckAsync(errors)).Status.Should().Be(HealthStatus.Unhealthy, "half of the calls fail");
 
         for (var i = 0; i < 20; i++) errors.Track("evaluate", () => 1);
         (await CheckAsync(errors)).Status.Should().Be(HealthStatus.Degraded, "most calls succeed");
 
         _time.Advance(AlertEngineErrors.WindowLength);
         (await CheckAsync(errors)).Status.Should().Be(HealthStatus.Healthy);
+    }
+
+    /// <summary>Old successful calls would otherwise hide that the engine fails now.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void The_window_counts_only_its_own_calls(int minutesPastTheWindow)
+    {
+        using var factory = new TestMeterFactory();
+        var errors = new AlertEngineErrors(factory, _time);
+        for (var i = 0; i < 20; i++) errors.Track("evaluate", () => 1);
+        errors.Record("evaluate");
+        _time.Advance(AlertEngineErrors.WindowLength + TimeSpan.FromMinutes(minutesPastTheWindow));
+
+        errors.Record("evaluate");
+
+        errors.Window().Should().Be((1L, 1L));
     }
 
     [Fact]

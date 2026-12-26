@@ -16,6 +16,7 @@ public class StepCountService(
     IObservedHealthSeriesRepository<StepCount> repository,
     IDocumentProcessingService documentProcessingService,
     ISignalRBroadcastService signalRBroadcastService,
+    IHealthSourceRule sources,
     IUpstreamDeletion<Activity>? upstreamDeletion = null
 ) : IStepCountService
 {
@@ -28,7 +29,16 @@ public class StepCountService(
         DateTime? from = null,
         DateTime? to = null,
         CancellationToken cancellationToken = default
-    ) => await repository.GetNewestFirstAsync(count, skip, from, to, cancellationToken);
+    ) => await repository.GetNewestFirstAsync(
+        count, skip, from, to, await sources.HiddenAsync(HealthMetric.Steps, from, to, cancellationToken), cancellationToken);
+
+    public async Task<IEnumerable<StepCount>> GetStoredStepCountsAsync(
+        int count,
+        int skip,
+        DateTime? from,
+        DateTime? to,
+        CancellationToken cancellationToken = default
+    ) => await repository.GetNewestFirstAsync(count, skip, from, to, HiddenSourceSpans.None, cancellationToken);
 
     public async Task<IEnumerable<StepCount>> GetStepCountsByDateRangeAsync(
         DateTime from,
@@ -36,7 +46,8 @@ public class StepCountService(
         int? count = null,
         int skip = 0,
         CancellationToken cancellationToken = default
-    ) => await repository.GetByDateRangeAsync(from, to, count, skip, cancellationToken);
+    ) => await repository.GetByDateRangeAsync(
+        from, to, count, skip, await sources.HiddenAsync(HealthMetric.Steps, from, to, cancellationToken), cancellationToken);
 
     public Task<DateTime?> GetLatestTimestampAsync(
         string source,

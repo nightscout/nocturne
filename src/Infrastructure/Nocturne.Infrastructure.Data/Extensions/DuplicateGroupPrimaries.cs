@@ -128,6 +128,45 @@ internal static class DuplicateGroupPrimaries
             await ReidentifiedAsync(ctx, recordType, ids, deleted: false, repicked.Live, ct), touchAt, ct);
     }
 
+    /// <summary>
+    /// Takes each of <paramref name="recordIds"/>, live rows whose values no longer match their duplicate group, out
+    /// of it. Each group left behind gets a live primary. That primary is stamped whether or not it is a new one,
+    /// because the group may have been served under the identity of the record that left. The caller links
+    /// the records again and then derives their flags (<see cref="RepairFlagsAsync"/>), in this transaction and under
+    /// the dedup write lock.
+    /// </summary>
+    /// <returns>The live primaries of the groups left behind.</returns>
+    public static async Task<IReadOnlyList<Guid>> LeaveGroupsAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] recordIds, CancellationToken ct)
+    {
+        RequireTransaction(ctx);
+        if (recordIds.Length == 0)
+            return [];
+
+        var key = RecordTypeKeys.Key(recordType);
+        var canonicals = await ctx.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == key && recordIds.Contains(lr.RecordId))
+            .Select(lr => lr.CanonicalId)
+            .Distinct()
+            .ToArrayAsync(ct);
+        if (canonicals.Length == 0)
+            return [];
+
+        await LockGroupsAsync(ctx, recordType, canonicals, ct);
+        await ctx.LinkedRecords
+            .Where(lr => lr.RecordType == key && recordIds.Contains(lr.RecordId))
+            .ExecuteDeleteAsync(ct);
+        await RepickLockedAsync(ctx, recordType, canonicals, ct);
+
+        var primaries = await ctx.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == key && lr.IsPrimary && canonicals.Contains(lr.CanonicalId))
+            .Select(lr => lr.RecordId)
+            .ToArrayAsync(ct);
+        Guid[] live = [.. await LiveIdsAsync(ctx, recordType, primaries, ct)];
+        await TouchAsync(ctx, recordType, live, ctx.NowAtStoredPrecision(), ct);
+        return live;
+    }
+
     private static async Task<GroupRepoint> StampAsync(
         NocturneDbContext ctx, RecordType recordType, Repicked repicked, IReadOnlyList<Guid> reidentified,
         DateTime touchAt, CancellationToken ct)
@@ -405,6 +444,34 @@ internal static class DuplicateGroupPrimaries
             .Where(l => held.Contains((l.RecordType, l.CanonicalId)))];
     }
 
+    /// <summary>
+    /// Whether a record of <paramref name="hidden"/> leads its duplicate group, or one of <paramref name="shown"/> does
+    /// not, which their flags deny. One statement over <paramref name="recordTypes"/> together, so an id that two types
+    /// share can answer true for the other type.
+    /// </summary>
+    /// <remarks>
+    /// The links are read and not tested with <c>EXISTS</c>: PostgreSQL costs that as if it stops at the first match, and
+    /// here there is almost never one.
+    /// </remarks>
+    internal static async Task<bool> AnyMisflaggedAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] hidden, Guid[] shown, CancellationToken ct)
+    {
+        Guid[] ids = [.. hidden, .. shown];
+        if (ids.Length == 0)
+            return false;
+
+        var links = await ctx.LookUpPlannedForAsync(
+            ids.Length,
+            token => ctx.LinkedRecords.AsNoTracking()
+                .Where(OfTypes([.. recordTypes.Select(RecordTypeKeys.Key)]))
+                .Where(lr => ids.Contains(lr.RecordId))
+                .Select(lr => new { lr.RecordId, lr.IsPrimary })
+                .ToListAsync(token),
+            ct);
+        var (hiddenIds, shownIds) = (hidden.ToHashSet(), shown.ToHashSet());
+        return links.Any(l => (l.IsPrimary ? hiddenIds : shownIds).Contains(l.RecordId));
+    }
+
     private static Expression<Func<LinkedRecordEntity, bool>> OfTypes(string[] keys)
     {
         if (keys.Length != 1)
@@ -675,14 +742,17 @@ internal static class DuplicateGroupPrimaries
     /// committed is invisible to every other transaction, so it needs no lock and no primary change
     /// (<see cref="SetPrimariesAsync"/>).
     /// </summary>
+    /// <returns>The glucose readings the flags made canonical.</returns>
     /// <exception cref="InvalidOperationException">No transaction is open on a relational context.</exception>
-    public static async Task FlagInsertedLinksAsync(
+    public static async Task<IReadOnlyList<Guid>> FlagInsertedLinksAsync(
         NocturneDbContext ctx, RecordType recordType, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
     {
         RequireTransaction(ctx);
         await LockStreamsAsync(ctx, recordType, ct);
+        List<Guid> streamPromoted = [];
         foreach (var chunk in recordIds.Order().Chunk(SetPrimariesChunkSize))
-            _ = await DeriveAndRecomputeStreamsAsync(ctx, recordType, chunk, ct);
+            streamPromoted.AddRange((await DeriveAndRecomputeStreamsAsync(ctx, recordType, chunk, ct)).StreamPromoted);
+        return streamPromoted;
     }
 
     /// <summary>

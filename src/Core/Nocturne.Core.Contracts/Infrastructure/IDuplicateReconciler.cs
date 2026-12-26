@@ -4,8 +4,8 @@ using Nocturne.Core.Models;
 namespace Nocturne.Core.Contracts.Infrastructure;
 
 /// <summary>
-/// The current tenant's background upkeep of its duplicate groups: merging groups insert-time linking
-/// left apart, moving misplaced primaries, pruning groups that never gained a second record, and
+/// The current tenant's background upkeep of its duplicate groups: linking the records insert-time linking
+/// missed, merging groups it left apart, moving misplaced primaries, pruning groups that never gained a second record, and
 /// auditing the stored duplicate flags against the links.
 /// </summary>
 public interface IDuplicateReconciler
@@ -21,6 +21,16 @@ public interface IDuplicateReconciler
     /// </summary>
     Task<ReconcileResult> ReconcileNewLinksAsync(
         int batchSize, int maxBatches, int? skipBatchAfterFailures, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Links, for the current tenant, the live records stored since checkedThrough that have no link: their own
+    /// insert-time pass failed, or the process stopped before it. Reads at most maxBatches batches of batchSize
+    /// records of each type, and none older than a day, since a record with no link may then be one whose link was pruned.
+    /// Clients are told of the records it hides. A failure is logged, and the next run then starts from checkedThrough
+    /// again.
+    /// </summary>
+    Task<MissedLinksResult> LinkMissedAsync(
+        DateTimeOffset? checkedThrough, int batchSize, int maxBatches, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes, for the current tenant, links that are the only link of their group once reconcile
@@ -57,7 +67,24 @@ public interface IDuplicateReconciler
     /// </summary>
     /// <returns>Where the next slice resumes, and the model types of the groups it moved.</returns>
     Task<RelayPrimaryRepickSlice> RepickRelayPrimariesAsync(JobCursor? from, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Merges the current tenant's stored boluses and temp basals that the matching rules now join, for groups left
+    /// apart under an older rule. Walks them in time order in small steps, each a transaction of its own, and announces
+    /// the types it merged. Merging again changes nothing. The caller's reads must not be history-clamped.
+    /// </summary>
+    /// <param name="from">Where the slice starts, or null for the beginning.</param>
+    /// <param name="skipFailingSteps">Whether a step that throws is logged and passed over rather than thrown.</param>
+    /// <param name="cancellationToken">Cancels the walk.</param>
+    /// <returns>Where the next slice resumes, or null when every dose has been walked.</returns>
+    Task<JobCursor?> MergeStoredDosesAsync(
+        JobCursor? from, bool skipFailingSteps, CancellationToken cancellationToken = default);
 }
+
+/// <summary>A run of <see cref="IDuplicateReconciler.LinkMissedAsync"/>.</summary>
+/// <param name="Linked">The records linked.</param>
+/// <param name="CheckedThrough">What the next run takes: when every record stored before it was found linked.</param>
+public sealed record MissedLinksResult(int Linked, DateTimeOffset? CheckedThrough);
 
 /// <summary>One slice of <see cref="IDuplicateReconciler.RepickRelayPrimariesAsync"/>.</summary>
 /// <param name="Next">Where the next slice resumes, or null when every group has been walked.</param>

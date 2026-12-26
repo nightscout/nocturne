@@ -36,7 +36,7 @@
 <Dialog.Root bind:open>
   <Dialog.Content class="sm:max-w-2xl">
     <Dialog.Header>
-      <Dialog.Title>Correct the values of {item?.profileName}</Dialog.Title>
+      <Dialog.Title>Correct the values of {item?.displayName}</Dialog.Title>
       <Dialog.Description>
         The values below are the stored values. They look like mmol/L values stored as mg/dL, about
         18 times too small. Enter the correct mg/dL values. Nocturne does not change the values for
@@ -56,7 +56,7 @@
         description="Desired blood glucose range"
         unit="mg/dL"
         icon={Target}
-        iconClass="text-glucose-in-range"
+        iconClass="text-glucose-in-range-text"
         range
         step={0.1}
         fromMidnight={false}

@@ -53,6 +53,24 @@ public class MigrationSkippedRecordsTests
         status.State.Should().Be(MigrationJobState.Completed);
     }
 
+    [Fact]
+    public async Task An_entry_refused_alone_counts_as_failed_and_not_as_migrated()
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(
+            ThreeDocuments("entries"),
+            entryOutcome: _ =>
+            {
+                var result = Stored(records: 2);
+                result.RefusedAlone = 1;
+                return result;
+            });
+
+        var status = await MigrationJobHarness.RunAsync(provider, "entries");
+
+        var entries = status.CollectionProgress["entries"];
+        (entries.DocumentsMigrated, entries.DocumentsFailed, entries.DocumentsSkippedUnsupported).Should().Be((2, 1, 0));
+    }
+
     /// <summary>
     /// A treatment can become several records, so a deleted record cannot be pinned to a document.
     /// The stored and skipped records are reported instead of claiming more documents than landed.

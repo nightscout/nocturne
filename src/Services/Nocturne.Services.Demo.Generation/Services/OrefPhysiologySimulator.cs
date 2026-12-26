@@ -1,5 +1,4 @@
 using Nocturne.Core.Clinical.Treatments;
-using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Services.Demo.Services;
@@ -11,7 +10,7 @@ namespace Nocturne.Services.Demo.Services;
 public class OrefPhysiologySimulator
 {
     private readonly ILogger<OrefPhysiologySimulator> _logger;
-    private readonly OrefProfile _profile;
+    private readonly DemoPhysiologyProfile _profile;
 
     // Track active insulin and carbs
     private readonly List<InsulinDose> _activeDoses = new();
@@ -25,38 +24,16 @@ public class OrefPhysiologySimulator
 
     public OrefPhysiologySimulator(
         ILogger<OrefPhysiologySimulator> logger,
-        OrefProfile? profile = null
+        DemoPhysiologyProfile profile
     )
     {
         _logger = logger;
-        _profile = profile ?? CreateDefaultProfile();
+        _profile = profile;
 
         var diaMinutes = _profile.Dia * 60;
         for (var t = 0.0; t <= diaMinutes; t += 5)
             _insulinCurveSum += ExponentialInsulinCurve.ActivityFraction(t, _profile.Peak, diaMinutes);
     }
-
-    /// <summary>
-    /// Creates a default T1D profile with typical settings
-    /// </summary>
-    private static OrefProfile CreateDefaultProfile() =>
-        new()
-        {
-            Dia = 5.0, // 5 hours duration of insulin action
-            CurrentBasal = 0.9, // 0.9 U/hr typical basal
-            MaxIob = 8.0,
-            MaxBasal = 4.0,
-            MinBg = 80,
-            MaxBg = 120,
-            Sens = 45, // 45 mg/dL per unit
-            CarbRatio = 10, // 10g carbs per unit
-            Curve = "rapid-acting",
-            Peak = 75, // 75 minutes peak
-            Min5mCarbimpact = 8, // minimum 8 mg/dL per 5 min carb impact
-            MaxCob = 120,
-            AutosensMin = 0.7,
-            AutosensMax = 1.2,
-        };
 
     /// <summary>
     /// Records an insulin dose (bolus or temp basal)

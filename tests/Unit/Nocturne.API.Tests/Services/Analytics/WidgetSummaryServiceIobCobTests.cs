@@ -166,7 +166,7 @@ public class WidgetSummaryServiceIobCobTests
 
     private static IobCobReading Reading(
         IobResult iob, CobResult? cob, bool insulin, bool carbs = false, IReadOnlyList<MissingTherapySetting>? cobMissingSettings = null) =>
-        new(iob, cob, new IobCobInputs([], [], carbs ? [new CarbIntake()] : [], PumpSuspensions.None))
+        new(iob, cob, new IobCobInputs([], [], carbs ? [new CarbIntake { Timestamp = DateTime.UtcNow }] : [], PumpSuspensions.None))
         {
             InsulinInWindow = insulin,
             CobMissingSettings = cobMissingSettings,
@@ -198,6 +198,7 @@ public class WidgetSummaryServiceIobCobTests
         return new WidgetSummaryService(
             entries.Object,
             Mock.Of<ICanonicalGlucoseService>(),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             iobCobReader,
             InsulinDeliveryReaders.Over(),
             CurrentBasalReaders.Over(InsulinDeliveryReaders.Over()),

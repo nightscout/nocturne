@@ -18,13 +18,39 @@ public class ImportHelperTests
     private static readonly Guid RemoteDevice = Guid.CreateVersion7();
 
     [Fact]
-    public void AnImportedAnnouncementKeepsWholeMinutes()
+    public void AnImportedBolusLosesTheDurationItsUploaderSent()
     {
-        var note = new Note { Id = RemoteId, IsAnnouncement = true, AdditionalProperties = new() { ["duration"] = 7.75 } };
+        var bolus = new Bolus { Id = RemoteId, Insulin = 1, Duration = 7.75, AdditionalProperties = new() { ["duration"] = 7.75 } };
+
+        ImportHelper.PrepareForImport([bolus]).Single().AdditionalProperties.Should().NotContainKey("duration");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnImportedNoteKeepsWholeMinutes(bool isAnnouncement)
+    {
+        var note = new Note { Id = RemoteId, IsAnnouncement = isAnnouncement, AdditionalProperties = new() { ["duration"] = 7.75 } };
 
         var prepared = ImportHelper.PrepareForImport([note]).Single();
 
         KeptField.Double(prepared.AdditionalProperties, "duration").Should().Be(8);
+    }
+
+    [Fact]
+    public void ImportedCarbsKeepWholeMinutesAndTheExactLength()
+    {
+        var carbs = new CarbIntake
+        {
+            Id = RemoteId,
+            Carbs = 30,
+            AdditionalProperties = new() { ["duration"] = 119.75, [UploadedLength.ExactKey] = 7_185_000L },
+        };
+
+        var prepared = ImportHelper.PrepareForImport([carbs]).Single();
+
+        KeptField.Double(prepared.AdditionalProperties, "duration").Should().Be(120);
+        UploadedLength.ExactOf(prepared.AdditionalProperties).Should().Be(7_185_000);
     }
 
     [Fact]
@@ -37,6 +63,61 @@ public class ImportHelperTests
         prepared.Id.Should().Be(Guid.Empty);
         prepared.LegacyId.Should().Be(RemoteId.ToString());
     }
+
+    [Theory]
+    [InlineData("nightscout-connector", 0.5, 3.0, null, 3.5, 3.0, 0.5)]
+    [InlineData("nightscout-connector", 0.5, 3.0, 0.5, 3.5, 3.0, 0.5)]
+    [InlineData(null, 0.5, null, null, null, null, 0.5)]
+    [InlineData("mylife-connector", 4.0, null, null, null, 4.0, null)]
+    [InlineData("tconnectsync-connector", 6.0, 2.5, null, null, 2.5, null)]
+    [InlineData("nocturne-remote-connector", 5.0, null, null, null, null, null)]
+    [InlineData("tconnectsync-connector", 3.14, 2.5, 0.64, 3.14, 2.5, 0.64)]
+    [InlineData("mylife-connector", null, 4.0, null, null, 4.0, null)]
+    public void ARecommendationARemoteStoredFromAnotherSourceIsReadByWhatThatSourceStored(
+        string? source, double? stored, double? storedForCarbs, double? storedForCorrection,
+        double? whole, double? forCarbs, double? forCorrection)
+    {
+        var prepared = Import("6a0000000000000000000001", source, stored, storedForCarbs, storedForCorrection);
+
+        (prepared.InsulinRecommendation, prepared.InsulinRecommendationForCarbs, prepared.InsulinRecommendationForCorrection)
+            .Should().Be((whole, forCarbs, forCorrection));
+    }
+
+    [Theory]
+    [InlineData(null, 5.0, null, null)]
+    [InlineData(null, 5.0, 4.0, 2.0)]
+    [InlineData("01a2a9d3801f7adc8c3ebd37", 5.0, null, null)]
+    [InlineData("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f", 5.0, null, null)]
+    public void ARecommendationAClientGaveTheRemoteIsKeptAsItWasGiven(string? legacyId, double whole, double? forCarbs, double? forCorrection)
+    {
+        var prepared = Import(legacyId, source: null, whole, forCarbs, forCorrection);
+
+        prepared.LegacyId.Should().Be(RemoteId.ToString());
+        (prepared.InsulinRecommendation, prepared.InsulinRecommendationForCarbs, prepared.InsulinRecommendationForCorrection)
+            .Should().Be((whole, forCarbs, forCorrection));
+    }
+
+    /// <summary>The remote pulled or imported it from a Nightscout that had it from a third instance, or copied it from one.</summary>
+    [Theory]
+    [InlineData("nightscout-connector", 3.5, 0.5)]
+    [InlineData("nightscout-api-import", 3.5, 0.5)]
+    [InlineData("mongodb-import", 3.5, 0.5)]
+    [InlineData("nocturne-remote-connector", null, null)]
+    public void ARecommendationUnderTheRowOfAThirdInstanceIsNoClients(string source, double? whole, double? forCorrection)
+    {
+        var prepared = Import("01a2a9d3801f7adc8c3ebd37", source, 0.5, 3, null);
+
+        (prepared.InsulinRecommendation, prepared.InsulinRecommendationForCarbs, prepared.InsulinRecommendationForCorrection)
+            .Should().Be((whole, 3.0, forCorrection));
+    }
+
+    private static BolusCalculation Import(
+        string? legacyId, string? source, double? whole, double? forCarbs, double? forCorrection) =>
+        ImportHelper.PrepareForImport([new BolusCalculation
+        {
+            Id = RemoteId, LegacyId = legacyId, DataSource = source, InsulinRecommendation = whole,
+            InsulinRecommendationForCarbs = forCarbs, InsulinRecommendationForCorrection = forCorrection,
+        }]).Single();
 
     [Fact]
     public void AGlucoseReadingLosesTheRemotePatientDevice()

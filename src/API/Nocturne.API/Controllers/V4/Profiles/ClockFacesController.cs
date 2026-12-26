@@ -48,6 +48,14 @@ public class ClockFacesController : ControllerBase
     /// </summary>
     public const string FaceNotFoundCode = "clock_face_not_found";
 
+    /// <summary>
+    /// Carries the random id a page made for its screen, which only tells two screens on one link apart.
+    /// A header, as request logs and traces record a query, and read by hand rather than bound, as the
+    /// remote function generator takes no header and an id that does not parse must not cost the clock
+    /// its reading.
+    /// </summary>
+    public const string ScreenHeader = "X-Clock-Screen";
+
     /// <summary>The 404 a public read of a face answers when no face has the id.</summary>
     internal static ObjectResult FaceNotFound(ControllerBase controller) =>
         controller.ProblemWithCode(
@@ -145,7 +153,7 @@ public class ClockFacesController : ControllerBase
     /// <param name="id">Clock face UUID</param>
     /// <param name="visible">Whether the polling page is showing on its screen. Only the face's public view
     /// sends it, so an omitted value records no heartbeat.</param>
-    /// <returns>The most recent sensor glucose reading with its change, no reading when there is none, or 404 if the clock does not exist.</returns>
+    /// <returns>The current sensor glucose reading (the newest, or the primary CGM's while it sends) with its change, no reading when there is none, or 404 if the clock does not exist.</returns>
     [HttpGet("{id:guid}/glucose")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ClockGlucoseDto[]), 200)]
@@ -160,7 +168,7 @@ public class ClockFacesController : ControllerBase
         }
 
         var heartbeat = visible is { } shown
-            ? _clockFaceService.RecordHeartbeatAsync(clockFace, shown, HttpContext.RequestAborted)
+            ? _clockFaceService.RecordHeartbeatAsync(clockFace, ScreenId(), shown, HttpContext.RequestAborted)
             : Task.CompletedTask;
         try
         {
@@ -172,6 +180,9 @@ public class ClockFacesController : ControllerBase
         }
     }
 
+    private Guid? ScreenId() =>
+        Guid.TryParse(Request.Headers[ScreenHeader], out var screen) ? screen : null;
+
     private async Task<ClockGlucoseDto[]> ReadGlucoseAsync(ClockFace clockFace)
     {
         var held = await HttpContext.ReadAsOwnerAsync(_members, _tenant.TenantId, clockFace, HttpContext.RequestAborted);
@@ -180,8 +191,10 @@ public class ClockFacesController : ControllerBase
             return [];
         }
 
-        var newest = (await _sensorGlucoseRepository.GetAsync(
-            from: null, to: DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime),
+        var now = _time.GetUtcNow().UtcDateTime;
+        var newest = await _canonicalGlucose.GetPrimaryAsync(now, HttpContext.RequestAborted)
+            ?? (await _sensorGlucoseRepository.GetAsync(
+            from: null, to: DeviceClockSkew.LatestCredible(now),
             device: null, source: null,
             limit: 1, offset: 0, descending: true, ct: HttpContext.RequestAborted,
             streams: GlucoseStreams.Canonical)).FirstOrDefault();
@@ -201,6 +214,7 @@ public class ClockFacesController : ControllerBase
             new ClockGlucoseDto
             {
                 Mills = newest.Mills,
+                ServerMills = _time.GetUtcNow().ToUnixTimeMilliseconds(),
                 Mgdl = newest.Mgdl,
                 Direction = newest.Direction?.ToString(),
                 Delta = await CurrentGlucoseChange.ForAsync(

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
@@ -14,8 +15,7 @@ namespace Nocturne.Core.Models;
 /// each treatment served from them has the fields once and deleting one record loses none.
 /// <para>
 /// A field that says again what a column holds is not kept, or an edit of the column would leave it saying the
-/// old value: <c>sysTime</c> (the time), <c>icfg</c> (the insulin's action), a temp basal's <c>amount</c> and
-/// <c>durationInMilliseconds</c>, and those Nocturne adds to a temp basal itself. One that spells out the dose in a form no column has
+/// old value: <c>sysTime</c> (the time), <c>icfg</c> (the insulin's action), a temp basal's <c>amount</c>, and those Nocturne adds to a temp basal itself. One that spells out the dose in a form no column has
 /// (<see cref="RestatesDose"/>) is kept with the dose it was sent with, and served only while the record still
 /// has that dose. An <c>isSMB</c> of true is served only while the bolus is still automatic, which it makes it.
 /// <c>programmed</c> has a column and restates nothing: it is what the pump was asked for, whatever it delivered.
@@ -25,6 +25,12 @@ public static class UploadedRest
 {
     /// <summary>The key the fields are kept under.</summary>
     public const string Key = "uploadedRest";
+
+    /// <summary>
+    /// The member Nocturne's answer to an upload carries when it did not store all of it. Never kept: a client that sends
+    /// the answer back corrected would have it served for good.
+    /// </summary>
+    public const string RefusalMember = "nocturneError";
 
     private const string FieldsKey = "fields";
     private const string DoseKey = "dose";
@@ -36,13 +42,19 @@ public static class UploadedRest
     public const string Type = "type";
     public const string IsBasalInsulin = "isBasalInsulin";
     private const string BolusCalculatorResult = "bolusCalculatorResult";
+    private const string Glucose = "glucose";
+    private const string GlucoseType = "glucoseType";
+    public const string Units = "units";
+
+    /// <summary>The fields a BG check holds itself.</summary>
+    public static readonly IReadOnlyCollection<string> FingerstickFields = [Glucose, GlucoseType, Units];
 
     private static readonly HashSet<string> HeldElsewhere = new(StringComparer.Ordinal)
     {
         TreatmentClientId.Field, TreatmentClientId.NsClientIdField, TreatmentClientId.UuidField,
         UploadedAppFields.AppKey, UploadedAppFields.DeviceKey,
         TempBasalOriginProvenance.OriginField, TempBasalOriginProvenance.EvidenceField, "scheduledRate",
-        "_id", "identifier", "sysTime", "icfg",
+        "_id", "identifier", "sysTime", "icfg", RefusalMember,
     };
 
     private static readonly HashSet<string> DoseInAnotherForm = new(StringComparer.Ordinal)
@@ -64,7 +76,37 @@ public static class UploadedRest
             : (replaced.AdditionalProperties ?? []).Where(field =>
                 IsKeepable(field.Key)
                 && (!RestatesDose(field.Key) || StandingOf(edit).Dose == StandingOf(replaced).Dose)
-                && !Contradicts(edit, field.Key, field.Value));
+                && !Contradicts(edit, field.Key, field.Value))
+                .Concat(edit.BolusCalc is null && replaced.BolusCalc is { } calculated ? [new(UploadedBolusCalc.Field, calculated)] : []);
+
+    /// <summary>
+    /// Gives <paramref name="edit"/> the values of <paramref name="replaced"/>, the document it takes the place of, that
+    /// a field of the model holds and its record was stored without, as <see cref="LostBy"/> does for the other fields:
+    /// a duration (<see cref="Treatment.DurationIsNotKept"/>), a fraction of one, and what the Care Portal sends on a
+    /// Combo Bolus. A document of another type or kind of dose says nothing of this one.
+    /// </summary>
+    public static void TakeLost(Treatment edit, Treatment replaced)
+    {
+        if (!string.Equals(edit.EventType, replaced.EventType, StringComparison.OrdinalIgnoreCase)
+            || edit.Insulin is > 0 != replaced.Insulin is > 0)
+            return;
+
+        if (replaced is { HasSetDuration: true, Duration: { } minutes }
+            && (edit.DurationIsNotKept ? minutes > 0 : edit.HasSetDuration && edit.Duration == minutes))
+        {
+            edit.Duration = minutes;
+            edit.DurationIsUploaded = true;
+        }
+
+        if (edit.KeepsUploadedRest)
+            return;
+
+        edit.EnteredInsulin ??= replaced.EnteredInsulin;
+        edit.SplitNow ??= replaced.SplitNow;
+        edit.SplitExt ??= replaced.SplitExt;
+        if (edit.RelativeOnWire is null)
+            edit.Relative = replaced.SetRelative;
+    }
 
     /// <summary>Whether the field calls a bolus an SMB that <paramref name="treatment"/> says a person gave.</summary>
     private static bool Contradicts(Treatment treatment, string name, object? value) =>
@@ -102,6 +144,14 @@ public static class UploadedRest
         Read(Type, treatment.BolusType);
         Read(IsBasalInsulin, treatment.IsBasalInsulin);
         Read(BolusCalculatorResult, treatment.BolusCalculatorResult);
+        // The BG check of the treatment serves them, and a second record with them would be a second fingerstick.
+        if (!string.Equals(treatment.EventType, TreatmentTypes.BgCheck, StringComparison.OrdinalIgnoreCase))
+        {
+            Read(Glucose, treatment.Glucose);
+            Read(GlucoseType, treatment.GlucoseType);
+            Read(Units, treatment.Units);
+        }
+
         if (rest is null && !treatment.KeepsUploadedRest)
             return record;
 
@@ -118,6 +168,10 @@ public static class UploadedRest
         }
     }
 
+    /// <summary><paramref name="record"/> as one that keeps every field it was sent with, so one it has not was taken away (<see cref="LostBy"/>).</summary>
+    public static Dictionary<string, object?> KeepNoMore(Dictionary<string, object?>? record) =>
+        KeptField.Value(record, Key) is not null ? record! : KeptField.Add(record, Key, KeptField.Add(null, FieldsKey, new Dictionary<string, object?>()))!;
+
     /// <summary>
     /// Serves what <see cref="Keep"/> kept on <paramref name="treatment"/>, projected from the record. A field the
     /// projection already gave it stays as it is.
@@ -133,6 +187,9 @@ public static class UploadedRest
         treatment.BolusType ??= KeptField.String(rest, Type);
         treatment.IsBasalInsulin ??= KeptField.Bool(rest, IsBasalInsulin);
         treatment.BolusCalculatorResult ??= KeptField.String(rest, BolusCalculatorResult);
+        treatment.Glucose ??= KeptField.Double(rest, Glucose);
+        treatment.GlucoseType ??= KeptField.String(rest, GlucoseType);
+        treatment.Units ??= KeptField.String(rest, Units);
         RestoreUnread(treatment, rest);
     }
 
@@ -145,6 +202,21 @@ public static class UploadedRest
         if (Fields(carbs.AdditionalProperties, dose: null) is { } rest)
             RestoreUnread(meal, rest);
     }
+
+    /// <summary>
+    /// The fields of <paramref name="treatment"/> Nocturne keeps that no fingerprint of a treatment reads by name:
+    /// what <see cref="Keep"/> may keep, and <c>boluscalc</c>, <c>programmed</c> and <c>unabsorbed</c>.
+    /// </summary>
+    internal static IEnumerable<KeyValuePair<string, object?>> Unread(Treatment treatment) =>
+    [
+        .. (treatment.AdditionalProperties ?? []).Where(field => IsKeepable(field.Key)).Select(field => new KeyValuePair<string, object?>(field.Key, field.Value)),
+        new(InsulinType, treatment.InsulinType),
+        new(IsBasalInsulin, treatment.IsBasalInsulin),
+        new(BolusCalculatorResult, treatment.BolusCalculatorResult),
+        new(UploadedBolusCalc.Field, treatment.BolusCalc),
+        new("programmed", treatment.Programmed),
+        new("unabsorbed", treatment.Unabsorbed),
+    ];
 
     /// <summary>What an edit of <paramref name="treatment"/> compares to tell a changed dose.</summary>
     public static (string Dose, bool? Automatic) StandingOf(Treatment treatment) =>
@@ -171,14 +243,14 @@ public static class UploadedRest
 
     /// <summary>What <see cref="Keep"/> keeps, in the metadata of the span or activation a treatment is stored as.</summary>
     public static void KeepInMetadata(IDictionary<string, object> metadata, Treatment treatment) =>
-        KeptField.CopyInto(metadata, Keep(null, treatment, [InsulinType]));
+        KeptField.CopyInto(metadata, Keep(null, treatment, [InsulinType, Units]));
 
     public static void RestoreFromMetadata(Treatment treatment, IDictionary<string, object>? metadata) =>
         Restore(treatment, KeptField.OfMetadata(metadata));
 
     private static readonly HashSet<string> ReadByTheModel = new(StringComparer.Ordinal)
     {
-        InsulinType, Automatic, Type, IsBasalInsulin, BolusCalculatorResult,
+        InsulinType, Automatic, Type, IsBasalInsulin, BolusCalculatorResult, Glucose, GlucoseType, Units,
     };
 
     private static void RestoreUnread(Treatment treatment, IReadOnlyDictionary<string, object?> rest)

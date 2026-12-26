@@ -182,6 +182,20 @@ public sealed class TargetRangeReportScheduleTests : IDisposable
     }
 
     [Fact]
+    public async Task AScheduleMovedByTheTimeshiftKeepsEveryLimitOfItsBlocks()
+    {
+        var entry = Targets((0, 80, 130)).Single();
+        (entry.VeryLow, entry.TightLow, entry.TightHigh, entry.VeryHigh) = (55, 75, 135, 240);
+        Stored("Rhys", -24 * Hour, [entry]);
+        Activation(-24 * Hour, timeshiftMs: 3 * Hour);
+
+        var schedule = await _sut.FindPermanentScheduleAsync(Noon);
+
+        schedule!.Entries.Should().NotBeEmpty().And.OnlyContain(e =>
+            e.Low == 80 && e.High == 130 && e.VeryLow == 55 && e.TightLow == 75 && e.TightHigh == 135 && e.VeryHigh == 240);
+    }
+
+    [Fact]
     public async Task AScheduleStartingAfterMidnightReadsTheFirstEntryWhereTheShiftedTimeWraps()
     {
         Stored("Rhys", -48 * Hour, Targets((6, 100, 140), (18, 80, 120)));

@@ -19,7 +19,16 @@ public sealed class BroadcastLog
 
     public IReadOnlyList<string> Sent => [.. _sent];
 
-    public void Clear() => _sent.Clear();
+    private readonly ConcurrentQueue<string?> _deletedTreatments = new();
+
+    /// <summary>The ids of the legacy treatments clients are told to drop, which <see cref="Sent"/> holds too.</summary>
+    public IReadOnlyList<string?> DeletedTreatments => [.. _deletedTreatments];
+
+    public void Clear()
+    {
+        _sent.Clear();
+        _deletedTreatments.Clear();
+    }
 
     private void Record(object? payload) => _sent.Enqueue(JsonSerializer.Serialize(payload, Json));
 
@@ -81,6 +90,8 @@ public sealed class BroadcastLog
         {
             foreach (var item in created.Concat(updated).Concat(removed))
                 log.Record(item);
+            foreach (var item in removed)
+                log._deletedTreatments.Enqueue(item.Id);
             return inner.OnServedChangedAsync(created, updated, removed, ct);
         }
 

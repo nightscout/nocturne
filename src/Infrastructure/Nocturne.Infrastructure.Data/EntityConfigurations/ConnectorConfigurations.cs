@@ -17,6 +17,7 @@ internal sealed class ConnectorConfigurationEntityConfiguration : IEntityTypeCon
         entity.Property(c => c.LastErrorReason)
             .HasConversion(new Converters.FallbackEnumToStringConverter<ConnectorSyncReason>(ConnectorSyncReason.Failed))
             .HasMaxLength(64);
+        entity.Property(c => c.LastErrorRead).HasConversion<string>().HasMaxLength(64);
 
         // The index above is case-sensitive, so it only means "one row per connector per tenant"
         // while the column holds one spelling of each name. Enforced here rather than trusted to
