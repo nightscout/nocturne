@@ -172,8 +172,6 @@ public class AuthorizationController : ControllerBase
     [DenyDemoSubject]
     [NightscoutEndpoint("/api/v2/authorization/subjects")]
     [RemoteForm(Invalidates = ["GetAllSubjects"])]
-        ForbidStoringToken();
-    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(Subject), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(401)]
