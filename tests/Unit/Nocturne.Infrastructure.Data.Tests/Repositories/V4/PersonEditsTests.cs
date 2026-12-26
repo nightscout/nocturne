@@ -923,13 +923,44 @@ public class PersonEditsTests : IDisposable
         }
     }
 
+    /// <summary>Nightscout clients read the flag, and would take a basal a person set for one of the loop.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_automatic_flag_of_a_temp_basal_agrees_with_the_origin_a_person_set(bool onCopy)
+    {
+        TempBasalEntity Basal(string origin, string? kept, params string[] edited) => new()
+        {
+            DataSource = DataSources.NightscoutConnector,
+            Rate = 1,
+            Origin = origin,
+            AdditionalPropertiesJson = kept,
+            EditedFields = edited,
+        };
+        var row = onCopy
+            ? Basal("Algorithm", "{\"automatic\":true,\"enteredBy\":\"loop\"}")
+            : Basal("Manual", "{\"automatic\":false,\"enteredBy\":\"loop\"}", "Rate");
+
+        if (onCopy)
+            PersonEdits.Take(row, Basal("Manual", null, "Rate"), _ => false);
+        else
+            PersonEdits.Write(row, new SystemAuditContext(), () =>
+                (row.Origin, row.AdditionalPropertiesJson) = ("Algorithm", "{\"automatic\":true,\"enteredBy\":\"loop\"}"));
+
+        row.Origin.Should().Be("Manual");
+        row.AdditionalPropertiesJson.Should().Be("{\"automatic\":false,\"enteredBy\":\"loop\"}");
+    }
+
     [Fact]
     public void A_temp_basal_takes_the_start_the_length_and_the_rate_a_person_set_on_its_copy()
     {
         var at = new DateTime(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
         TempBasalEntity Basal(DateTime start, int minutes, double rate, params string[] edited) => new()
         {
-            Timestamp = start, EndTimestamp = start.AddMinutes(minutes), Rate = rate, Origin = "Manual",
+            Timestamp = start,
+            EndTimestamp = start.AddMinutes(minutes),
+            Rate = rate,
+            Origin = "Manual",
             EditedFields = edited.Length == 0 ? null : edited,
         };
 

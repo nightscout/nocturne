@@ -9,6 +9,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -121,7 +122,12 @@ public static class PersonEdits
         Of<TempBasalEntity, (double? Rate, double? Percent, bool FromSchedule, string Origin, string? Evidence)>(
             nameof(TempBasal.Rate),
             e => (e.Rate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence),
-            (e, v) => (e.Rate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence) = v,
+            (e, v) =>
+            {
+                if (e.Origin != v.Origin)
+                    RestateOrigin(e, v.Origin);
+                (e.Rate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence) = v;
+            },
             (before, after) => before.Rate != after.Rate || before.Origin != after.Origin) with
         {
             Properties =
@@ -131,6 +137,14 @@ public static class PersonEdits
             ],
         },
     ];
+
+    /// <summary>Makes the uploaded fields the row keeps agree with <paramref name="origin"/>, as the edit that set it did.</summary>
+    private static void RestateOrigin(TempBasalEntity row, string origin)
+    {
+        var kept = MapperHelpers.DeserializeJson<Dictionary<string, object?>>(row.AdditionalPropertiesJson);
+        if (Enum.TryParse<TempBasalOrigin>(origin, out var stated) && TempBasalUploadedFields.Restate(kept, stated) is var fields)
+            row.AdditionalPropertiesJson = fields is { Count: > 0 } ? JsonSerializer.Serialize(fields) : null;
+    }
 
     private static readonly Field<BasalInjectionEntity>[] BasalInjectionFields =
     [
