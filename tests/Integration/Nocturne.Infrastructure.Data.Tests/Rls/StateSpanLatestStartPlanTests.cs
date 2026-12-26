@@ -39,7 +39,7 @@ public class StateSpanLatestStartPlanTests(RlsCompletenessFixture fx)
         await PlanTestSupport.SeedAsync(
             fx, tenant, "state_spans",
             "(id, tenant_id, category, state, start_timestamp, source, created_at, updated_at)",
-            $"gen_random_uuid(), @tid, (ARRAY['PumpMode','PumpConnectivity','Override','Profile','Exercise','Illness','Travel','DataExclusion','TemporaryTarget','Motion','LoopSuspension'])[1 + g % 11], 's', now() - make_interval(mins => g), '{Source}', now(), now()",
+            $"gen_random_uuid(), @tid, (ARRAY['PumpMode','PumpConnectivity','Override','Profile','Exercise','Illness','Travel','DataExclusion','TemporaryTarget','Motion','LoopSuspension'])[1 + g % 11], 's', now() - make_interval(mins => g), CASE WHEN g % 4 = 0 THEN '{Source}' ELSE 'other-' || g % 4 END, now(), now()",
             Rows);
 
         await using var conn = await fx.OpenAppConnectionAsync();

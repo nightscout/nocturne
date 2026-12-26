@@ -43,7 +43,7 @@ public class ShippedBundleTests
         Text(environment["DOTNET_GCConserveMemory"]).Should().Be("5");
     }
 
-    private static readonly string[] PostgresSettings = ["max_connections=130", "random_page_cost=1.1"];
+    private static readonly string[] PostgresSettings = ["max_connections=130", $"random_page_cost={SharedPostgres.RandomPageCost}"];
 
     [Theory]
     [MemberData(nameof(Bundles))]
