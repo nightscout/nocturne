@@ -179,7 +179,7 @@ public class PredictionServiceTests
         SeedReading();
         IReadOnlyList<Treatment> treatments =
         [
-            new() { EventType = TreatmentTypes.CorrectionBolus, Insulin = 1, Mills = 900_000 },
+            new() { EventType = TreatmentTypes.ComboBolus, Insulin = 4, Duration = 120, Mills = 900_000 },
             new() { EventType = TreatmentTypes.TempBasal, Rate = 9, Duration = 30, Mills = 900_000 },
         ];
         var service = Build(
@@ -191,7 +191,7 @@ public class PredictionServiceTests
                 b.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
                 == Task.FromResult(scheduledRate)),
             SettingsWithDia().Object,
-            iobCob: Delivered(Temp(15, 5, 2), Temp(10, 5, null), Temp(5, 5, 1.25)),
+            iobCob: Delivered(Temp(15, 5, 2, Core.Models.V4.TempBasalOrigin.ExtendedBolus), Temp(10, 5, null), Temp(5, 5, 1.25)),
             scheduled: scheduledRate);
 
         await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
@@ -200,8 +200,25 @@ public class PredictionServiceTests
         service.Treatments!.Select(t => t.Rate).Should().Equal(rates);
     }
 
-    [Fact]
-    public async Task OrefIsGivenAnExtendedBolusInTheUnitsAndTimesItWasGivenIn()
+    /// <summary>
+    /// A bolus of 6 U with a length of 40 minutes, 12 minutes ago: its type, the units it says it gave at once, and the
+    /// minutes after its start and the units of each dose oref is given.
+    /// </summary>
+    public static TheoryData<Core.Models.V4.BolusType?, double?, (long Minutes, double Units)[]> BolusesWithALength => new()
+    {
+        // The last part has run for 2 of its 5 minutes.
+        { Core.Models.V4.BolusType.Dual, 2, [(0, 2), (0, 0.5), (5, 0.5), (10, 0.2)] },
+        { Core.Models.V4.BolusType.Square, null, [(0, 0.75), (5, 0.75), (10, 0.3)] },
+        { Core.Models.V4.BolusType.Dual, null, [(0, 6)] },
+        { Core.Models.V4.BolusType.Normal, null, [(0, 6)] },
+        // A Combo Bolus of Nightscout: its insulin is the part given at once.
+        { null, null, [(0, 6)] },
+    };
+
+    [Theory]
+    [MemberData(nameof(BolusesWithALength))]
+    public async Task OrefIsGivenABolusWithALengthOnce_InTheUnitsAndTimesItWasGivenIn(
+        Core.Models.V4.BolusType? type, double? atOnce, (long Minutes, double Units)[] doses)
     {
         SeedReading();
         var extended = new Core.Models.V4.Bolus
@@ -209,14 +226,14 @@ public class PredictionServiceTests
             Id = Guid.NewGuid(),
             Timestamp = Now.UtcDateTime.AddMinutes(-12),
             Insulin = 6,
-            BolusType = Core.Models.V4.BolusType.Dual,
-            ImmediateInsulin = 2,
+            BolusType = type,
+            ImmediateInsulin = atOnce,
             Duration = 40,
         };
         var normal = new Core.Models.V4.Bolus { Id = Guid.NewGuid(), Timestamp = Now.UtcDateTime.AddMinutes(-60), Insulin = 1 };
         IReadOnlyList<Treatment> treatments =
         [
-            new() { RecordId = extended.Id, EventType = TreatmentTypes.MealBolus, Insulin = 6, Carbs = 40, Mills = extended.Mills },
+            new() { RecordId = extended.Id, EventType = TreatmentTypes.MealBolus, Insulin = 6, Carbs = 40, Duration = 40, Mills = extended.Mills },
             new() { RecordId = normal.Id, EventType = TreatmentTypes.CorrectionBolus, Insulin = 1, Mills = normal.Mills },
         ];
         var service = Build(
@@ -231,20 +248,25 @@ public class PredictionServiceTests
 
         await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
 
-        // 4 U over 40 minutes is 0.5 U in 5 minutes, and 0.2 U in the 2 minutes of the last part so far.
         const long minute = 60_000;
-        service.Treatments!.Where(t => t.Insulin > 0).Select(t => (t.Mills!.Value - extended.Mills, Math.Round(t.Insulin!.Value, 6, MidpointRounding.ToEven)))
-            .Should().Equal((-48 * minute, 1), (0, 2), (0, 0.5), (5 * minute, 0.5), (10 * minute, 0.2));
-        service.Treatments!.Single(t => t.Carbs is not null).Insulin.Should().BeNull();
+        service.Treatments!.Where(t => t.Insulin > 0)
+            .OrderBy(t => t.Mills)
+            .Select(t => (t.Mills!.Value - extended.Mills, Math.Round(t.Insulin!.Value, 6, MidpointRounding.ToEven)))
+            .Should().Equal([(-48 * minute, 1), .. doses.Select(d => (d.Minutes * minute, d.Units))]);
+        service.Treatments!.Single(t => t.Carbs is not null).Carbs.Should().Be(40);
+        service.Treatments!.Should().OnlyContain(t => t.Rate == null && t.Duration == 0, "oref counts a rate over a duration as basal, beside the insulin");
     }
 
-    private static Core.Models.V4.TempBasal Temp(double minutesAgo, double minutes, double? rate) => new()
-    {
-        StartTimestamp = Now.UtcDateTime.AddMinutes(-minutesAgo),
-        EndTimestamp = Now.UtcDateTime.AddMinutes(minutes - minutesAgo),
-        Rate = rate,
-        Device = "loop",
-    };
+    private static Core.Models.V4.TempBasal Temp(
+        double minutesAgo, double minutes, double? rate,
+        Core.Models.V4.TempBasalOrigin origin = Core.Models.V4.TempBasalOrigin.Algorithm) => new()
+        {
+            StartTimestamp = Now.UtcDateTime.AddMinutes(-minutesAgo),
+            EndTimestamp = Now.UtcDateTime.AddMinutes(minutes - minutesAgo),
+            Rate = rate,
+            Origin = origin,
+            Device = "loop",
+        };
 
     /// <summary>The real calculator over a schedule of <paramref name="scheduled"/> U/h, or none.</summary>
     internal static IobCalculator Calculator(double? scheduled) =>
