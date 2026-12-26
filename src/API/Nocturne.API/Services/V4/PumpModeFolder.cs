@@ -55,7 +55,7 @@ internal sealed class WrittenPumpModeFolder(
             await job.ServiceProvider.GetRequiredService<PumpModeFolder>().FoldAndWriteAsync(
                 stored, origin, ct,
                 kept: (span, category) => kept.Add(new(
-                    "device status", StateSpanWriteScopeGuard.KeptReason(category), stored[0].DataSource, null, span.Source)));
+                    "device status", StateSpanWriteScopeGuard.KeptReason(category), null, null, span.Source)));
             if (kept.Count > 0)
                 await scope.GetRequiredService<IRejectedUploadRecorder>().RecordAsync(kept, CancellationToken.None);
         }

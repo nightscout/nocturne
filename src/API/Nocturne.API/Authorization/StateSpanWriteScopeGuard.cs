@@ -73,7 +73,7 @@ internal static class StateSpanWriteScopeGuard
         Enum.GetValues<StateSpanCategory>().Where(c => Scope.Satisfies(grantedScopes, RequiredWriteScope(c))).ToHashSet();
 
     /// <summary>
-    /// Limits the activity and treatment uploads written until it is disposed to the stored spans
+    /// Limits the uploads written until it is disposed to the stored spans
     /// <paramref name="grantedScopes"/> write (<see cref="UploadSpanLimit"/>).
     /// </summary>
     public static IDisposable LimitUploads(IReadOnlySet<string> grantedScopes) =>

@@ -11,10 +11,15 @@ namespace Nocturne.Core.Contracts.Repositories;
 /// <remarks>
 /// Ambient because an upload runs through every service, decomposer and fold down to the span store, and one of them
 /// that did not pass the limit on would lift it. Opened where the caller's scopes are known: the v1 and v3 write actions,
-/// the v4 pump snapshots and the legacy socket. Connectors, pulls and imports write for no caller and open none.
+/// the v4 pump snapshots and the legacy socket. Connectors, pulls, imports and jobs write for no caller and open none.
 /// <para>
 /// A span still stored in the category that is sent is not limited. The upload was let in for the record it sends, and
 /// a fold makes spans that the scope of that record does not name: a pump mode of a treatment, an override of a status.
+/// A status whose id names the override of a treatment is limited.
+/// </para>
+/// <para>
+/// A span under the key of a fold (<see cref="PumpModeSpanKeys.IsOfAFold"/>) in another category is one a person moved.
+/// With no caller, nobody holds the scope to write over it, so it is kept for connectors, jobs, deletes and restores too.
 /// </para>
 /// </remarks>
 public static class UploadSpanLimit

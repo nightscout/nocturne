@@ -571,6 +571,7 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
     [Theory]
     [InlineData(Made.Override)]
     [InlineData(Made.Suspension)]
+    [InlineData(Made.LoopMode)]
     public async Task An_app_with_the_permission_still_writes_the_span_of_a_status_whole(Made made)
     {
         var id = await StoreMovedStatusAsync(made, Status(made));
@@ -634,9 +635,13 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
             new { _id = suspend, eventType = "Pump Suspend", created_at = Iso(_at.AddMinutes(-10)), enteredBy = "it-app" },
         })).EnsureSuccessStatusCode();
 
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<StateSpanEntity>().AnyAsync(s => s.LegacyId == PumpSuspensionSpanKeys.OfDeviceEvent(suspend))).Should().BeTrue();
+
         (await app.DeleteAsync($"/api/v1/treatments/{suspend}")).EnsureSuccessStatusCode();
 
         (await SpanAsync(id)).Should().BeEquivalentTo(stored);
+        (await db.Set<StateSpanEntity>().AnyAsync(s => s.LegacyId == PumpSuspensionSpanKeys.OfDeviceEvent(suspend))).Should().BeFalse();
     }
 
     [Fact]
@@ -657,5 +662,119 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
 
         (await SpanAsync(id)).StartTimestamp.Should().Be(_at.UtcDateTime);
         (await RejectedUploadsAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The second status opened the override again, so the first one, sent again, meets an override that starts later
+    /// and a key that the moved span holds.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_status_sent_again_before_the_next_one_of_its_override_is_stored(bool mayWriteGlucose)
+    {
+        var id = await StoreMovedStatusAsync(Made.Override, Status(Made.Override));
+        var next = Status(Made.Override);
+        var at = _at.AddMinutes(5);
+        (next["_id"], next["created_at"], next["date"]) = (Guid.NewGuid().ToString("N")[..24], Iso(at), at.ToUnixTimeMilliseconds());
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(next))).EnsureSuccessStatusCode();
+        using var app = await UploaderAsync(mayWriteGlucose ? [Scope.DevicesReadWrite, Scope.GlucoseReadWrite] : [Scope.DevicesReadWrite]);
+
+        await SendStatusAsync(app, StatusPath.V1Post, Status(Made.Override, reservoir: 80));
+
+        var span = await SpanAsync(id);
+        (span.Category, span.StartTimestamp, span.EndTimestamp).Should().Be(mayWriteGlucose
+            ? ("Override", _at.UtcDateTime, at.UtcDateTime)
+            : ("DataExclusion", _at.UtcDateTime, _at.AddHours(1).UtcDateTime));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<StateSpanEntity>().AsNoTracking().Where(s => s.LegacyId == next["_id"]!.GetValue<string>()).Select(s => s.StartTimestamp).ToListAsync())
+            .Should().Equal(at.UtcDateTime);
+        (await RejectedUploadsAsync()).Should().HaveCount(mayWriteGlucose ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task An_app_that_may_write_statuses_alone_cannot_write_over_the_override_of_a_treatment()
+    {
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new[]
+        {
+            new { _id, eventType = "Temporary Override", reason = "Sport", duration = 30, created_at = Iso(_at), enteredBy = "Loop" },
+        })).EnsureSuccessStatusCode();
+        var id = await MadeSpanAsync(Made.Override);
+        var stored = await SpanAsync(id);
+        using var app = await UploaderAsync(Scope.DevicesReadWrite);
+
+        await SendStatusAsync(app, StatusPath.V1Post, Status(Made.Override));
+
+        (await SpanAsync(id)).Should().BeEquivalentTo(stored);
+        (await RejectedUploadsAsync()).Should().ContainSingle().Which.GetProperty("reason").GetString().Should().Contain(Scope.TreatmentsReadWrite);
+    }
+
+    /// <summary>The suspension opens no span under the suspend, so the delete folds the status and its loop mode again.</summary>
+    [Fact]
+    public async Task A_moved_loop_mode_stays_when_an_app_deletes_the_suspend_that_covered_its_status()
+    {
+        using var app = await UploaderAsync(Scope.TreatmentsReadWrite);
+        var suspend = Guid.NewGuid().ToString("N")[..24];
+        (await app.PostAsJsonAsync("/api/v1/treatments", new[]
+        {
+            new { _id = suspend, eventType = "Pump Suspend", created_at = Iso(_at.AddMinutes(-10)), enteredBy = "it-app" },
+        })).EnsureSuccessStatusCode();
+        var status = Status(Made.LoopMode);
+        status["pump"]!["suspended"] = true;
+        status["pump"]!["status"]!["suspended"] = true;
+        var id = await StoreMovedStatusAsync(Made.LoopMode, status);
+        var stored = await SpanAsync(id);
+
+        (await app.DeleteAsync($"/api/v1/treatments/{suspend}")).EnsureSuccessStatusCode();
+
+        (await SpanAsync(id)).Should().BeEquivalentTo(stored);
+        await MadeSpanAsync(Made.Suspension);
+    }
+
+    [Fact]
+    public async Task A_data_exclusion_stays_when_the_suspend_it_came_from_is_deleted_and_restored()
+    {
+        object suspend = new { _id, eventType = "Pump Suspend", created_at = Iso(_at), enteredBy = "it-app" };
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new[] { suspend })).EnsureSuccessStatusCode();
+        Guid id, row;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            id = await db.Set<StateSpanEntity>().Where(s => s.LegacyId == PumpSuspensionSpanKeys.OfDeviceEvent(_id)).Select(s => s.Id).SingleAsync();
+            row = await db.DeviceEvents.Where(e => e.LegacyId == _id).Select(e => e.Id).SingleAsync();
+        }
+
+        await MoveToExclusionAsync(id);
+        var stored = await SpanAsync(id);
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/observations/device-events/{row}")).EnsureSuccessStatusCode();
+
+        (await AuthenticatedClient.PostAsync($"/api/v4/observations/device-events/{row}/restore", null)).EnsureSuccessStatusCode();
+
+        (await SpanAsync(id)).Should().BeEquivalentTo(stored);
+    }
+
+    [Fact]
+    public async Task A_data_exclusion_stays_when_the_status_whose_override_it_was_a_copy_of_is_edited()
+    {
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(Status(Made.Override)))).EnsureSuccessStatusCode();
+        var own = await MadeSpanAsync(Made.Override);
+        var id = Guid.CreateVersion7();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            db.Set<StateSpanEntity>().Add(new StateSpanEntity
+            {
+                Id = id, TenantId = Fixture.TenantId, Category = "DataExclusion", State = "Moved", Source = "other-app",
+                StartTimestamp = _at.UtcDateTime, EndTimestamp = _at.AddHours(1).UtcDateTime, LegacyId = Guid.NewGuid().ToString("N")[..24],
+            });
+            await db.SaveChangesAsync();
+            await db.LinkedRecords.Where(l => l.RecordId == own).ExecuteDeleteAsync();
+            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, own, id);
+        }
+
+        var edited = Status(Made.Suspension);
+        (await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{_id}", edited)).EnsureSuccessStatusCode();
+
+        (await SpanAsync(id)).IsDuplicate.Should().BeFalse("the exclusion is all that is left of the group");
+        await using var after = Fixture.CreateDbContext(Fixture.TenantId);
+        (await after.Set<StateSpanEntity>().AnyAsync(s => s.Id == own)).Should().BeFalse();
     }
 }

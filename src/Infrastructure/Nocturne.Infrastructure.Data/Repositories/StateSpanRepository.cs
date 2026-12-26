@@ -43,7 +43,7 @@ public class StateSpanRepository : IStateSpanRepository
     private static readonly List<string> NonActivityCategories =
         StateSpanMapper.CategoryNames.Except(StateSpanOrigin.ActivityCategories).ToList();
 
-    private static readonly IReadOnlySet<StateSpanCategory> PumpModesOnly = new HashSet<StateSpanCategory> { StateSpanCategory.PumpMode };
+    private static readonly IReadOnlySet<StateSpanCategory> NoCategory = new HashSet<StateSpanCategory>();
 
     private static readonly IReadOnlySet<StateSpanCategory> ActivityCategories =
         ActivityStateSpanMapper.ActivityCategories.ToHashSet();
@@ -885,10 +885,10 @@ public class StateSpanRepository : IStateSpanRepository
             if (hasOriginalId && governingByOriginalId.TryGetValue(stateSpan.OriginalId!, out var governing))
             {
                 // An upload's own answer to a deleted span does not depend on its category.
-                if (writable is not null && !(keeps && governing.DeletedAt != null))
+                if (LimitOf(stateSpan) is { } limit && !(keeps && governing.DeletedAt != null))
                 {
                     var stored = CategoryOf(governing);
-                    if (!writable.Contains(stored) && !(keeps && stored == stateSpan.Category))
+                    if (!limit.Contains(stored) && !(keeps && IsStillWhatIsSent(governing, stateSpan)))
                     {
                         if (!keeps)
                             throw new StateSpanCategoryRefusedException(stored);
@@ -976,7 +976,7 @@ public class StateSpanRepository : IStateSpanRepository
         var neighbours = await settlement.SaveAsync(
             cancellationToken,
             () => RefuseMovedIntoWindow(db, hidden),
-            writable is null ? null : token => LockWritableAsync(db, limited, writable, keeps, token));
+            limited.Count == 0 ? null : token => LockWritableAsync(db, limited, writable ?? NoCategory, keeps, token));
 
         IReadOnlyList<StateSpanUpsert> committed =
         [
@@ -985,6 +985,10 @@ public class StateSpanRepository : IStateSpanRepository
                 : new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Row, w.Sent) : db.AsAnswered(w.Row, settlement.Answer(w.Row)), w.Outcome, w.Held)),
         ];
         return new SpanUpsertBatch(committed, inserted, Of(UpsertOutcome.Created), Of(UpsertOutcome.Updated), vacated, neighbours);
+
+        // A fold's span that no caller limits is limited all the same (UploadSpanLimit).
+        IReadOnlySet<StateSpanCategory>? LimitOf(StateSpan sent) =>
+            writable ?? (keeps && PumpModeSpanKeys.IsOfAFold(sent.OriginalId) ? NoCategory : null);
 
         // A span sent as stored is announced as updated when the settle changed it.
         IReadOnlyList<WrittenSpan> Of(UpsertOutcome outcome) =>
@@ -1157,10 +1161,19 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <summary>
+    /// Whether <paramref name="row"/> is stored in the category of <paramref name="sent"/>, and is not the override of a
+    /// treatment under the id of a status.
+    /// </summary>
+    private static bool IsStillWhatIsSent(StateSpanEntity row, StateSpan sent) =>
+        CategoryOf(row) == sent.Category
+        && !(sent.Metadata.IsFromDeviceStatus() && StateSpanMapper.ToDomainModel(row).Metadata.IsFromTreatment());
+
+    /// <summary>
     /// Locks <paramref name="rows"/>, each with the category the write read it in, to the commit, as the save is about
     /// to, and refuses when one is stored by now in a category outside <paramref name="writable"/>. With
-    /// <paramref name="keeps"/>, one still in the category it was read in was judged then, and passes. Read before the save, since the save may write the category too, and
-    /// past the writer's history clamp, which can hide a row another writer moved meanwhile.
+    /// <paramref name="keeps"/>, one still in the category it was read in was judged then, and passes. Read before the
+    /// save, since the save may write the category too, and past the writer's history clamp, which can hide a row
+    /// another writer moved meanwhile.
     /// </summary>
     private static async Task LockWritableAsync(
         NocturneDbContext db, IReadOnlyDictionary<StateSpanEntity, StateSpanCategory> rows,
@@ -1569,16 +1582,20 @@ public class StateSpanRepository : IStateSpanRepository
             async token =>
             {
                 await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, [entity.Id], token);
-                var hidden = await db.StateSpans.AsNoTracking()
-                    .Where(s => s.Id == entity.Id)
-                    .Select(s => (bool?)s.IsDuplicate)
-                    .SingleOrDefaultAsync(token);
-                if (hidden is null)
+                Guid[] group = [entity.Id, .. await DuplicateGroupPrimaries.GroupMatesAsync(db, RecordType.StateSpan, [entity.Id], token)];
+                var live = await db.WriteWithHistoryClampLiftedAsync(
+                    async lifted =>
+                    {
+                        await LockRowsAsync(db, group, lifted);
+                        return await db.StateSpans.AsNoTracking().Where(s => group.Contains(s.Id))
+                            .Select(s => new { s.Id, s.Category, s.IsDuplicate }).ToListAsync(lifted);
+                    }, token);
+                if (live.SingleOrDefault(s => s.Id == entity.Id) is not { } own || own.Category != entity.Category)
                     return ([], [], []);
-                if (hidden is false)
+                if (!own.IsDuplicate && live.All(s => s.Category == own.Category))
                 {
-                    var group = await SoftDeleteGroupAsync(db, entity, token);
-                    return (group.Deleted, [], group.Released);
+                    var deleted = await SoftDeleteGroupAsync(db, entity, token);
+                    return (deleted.Deleted, [], deleted.Released);
                 }
 
                 var deletedAt = db.NowAtStoredPrecision();
@@ -1938,7 +1955,7 @@ public class StateSpanRepository : IStateSpanRepository
             // Each write reads the rows as the one before it stored them, the ends its settle wrote in SQL included.
             db.ChangeTracker.Clear();
             var upsert = opened.Count == 0 ? null : await UpsertBatchAsync(
-                db, opened, keyed: false, activities: false, keepsMetadata: true, token, PumpModesOnly, keeps: true);
+                db, opened, keyed: false, activities: false, keepsMetadata: true, token, keeps: true);
             db.ChangeTracker.Clear();
             var added = upsert?.Inserted.Select(s => s.Id).ToHashSet() ?? [];
             var carried = await CarryAsync(db, arrivals, added, spans, token);
