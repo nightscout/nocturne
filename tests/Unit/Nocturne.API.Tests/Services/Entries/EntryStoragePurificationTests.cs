@@ -85,7 +85,8 @@ public class EntryStoragePurificationTests
     {
         var (service, written) = Entries();
         var publisher = new GlucosePublisher(
-            service, Mock.Of<IDecomposedEntryKeys>(), Mock.Of<ISensorGlucoseRepository>(), Mock.Of<IMeterGlucoseRepository>(),
+            service, Mock.Of<IDecomposedEntryKeys>(), new WithdrawnReadings(Mock.Of<IDecomposedEntryKeys>(), NullLogger<WithdrawnReadings>.Instance),
+            Mock.Of<ISensorGlucoseRepository>(), Mock.Of<IMeterGlucoseRepository>(),
             Mock.Of<ICalibrationRepository>(), Mock.Of<IPatientDeviceStamper>(), new AuditContext(), new PublishSkipTally(),
             new SettableTenantAccessor(), Processing, TimeProvider.System, Mock.Of<IRejectedUploadRecorder>(), NullLogger<GlucosePublisher>.Instance);
 

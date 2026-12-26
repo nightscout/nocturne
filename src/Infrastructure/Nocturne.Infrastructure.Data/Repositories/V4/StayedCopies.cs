@@ -16,7 +16,7 @@ internal static class StayedCopies
     /// <summary>
     /// Keeps on a row of <paramref name="leaving"/> the deleted copies of its group, before their links go. Of a group that
     /// another live row stays in none is kept, since their documents are that row's, and of rows that leave
-    /// together one takes them: two would be written onto one document.
+    /// together one takes them.
     /// </summary>
     public static Task KeepAsync(NocturneDbContext db, RecordType recordType, Guid[] leaving, CancellationToken ct) =>
         recordType switch

@@ -548,7 +548,9 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         var entryService = WritingEntryService.Over(sensorGlucose, meterGlucose, calibration, audit);
 
         return new GlucosePublisher(
-            entryService, new DecomposedEntryKeys(ctxFactory, TimeProvider.System), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
+            entryService, new DecomposedEntryKeys(ctxFactory, TimeProvider.System),
+            new WithdrawnReadings(Mock.Of<IDecomposedEntryKeys>(), NullLogger<WithdrawnReadings>.Instance),
+            sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
             audit, new PublishSkipTally(), new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, Mock.Of<IRejectedUploadRecorder>(), NullLogger<GlucosePublisher>.Instance);
     }
 }

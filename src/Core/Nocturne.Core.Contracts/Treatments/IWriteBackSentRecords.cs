@@ -68,7 +68,7 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// <summary>
     /// The ids among <paramref name="rowIds"/> of live treatment rows that hold a send upstream accepted
     /// (<see cref="WriteBackFingerprint.SendAccepted"/>), or whose dose is in a document that stayed for them
-    /// (<see cref="GetHeldCopyKeyAsync"/>). A tombstone or another row under the same legacy id does not count.
+    /// (<see cref="GetStayedDocumentsAsync"/>). A tombstone or another row under the same legacy id does not count.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
@@ -111,7 +111,8 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// <summary>
     /// The documents that stayed upstream for each of <paramref name="rowIds"/> that is live, when an app took back its own
     /// report of the same record. Upstream holds them beside a document of the row's own, if it has one. One that a live row
-    /// beside <paramref name="rowIds"/> reports too is left out.
+    /// beside <paramref name="rowIds"/> reports too is left out. A row that left the duplicate group of such a copy, as one
+    /// its connector corrected does, still has its document here, until upstream answers the removal of it.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(
         IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);

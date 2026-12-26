@@ -5,6 +5,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -243,6 +244,30 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await LinkAsync(recordType, shown, hidden);
 
         (await ((IWriteBackSentKeys)Keys(table)).GetSentDocumentsAsync(["shown"])).Should().Equal(Own("hidden"));
+    }
+
+    /// <summary>What a connector deleted leaves upstream, whatever another source says of the same time.</summary>
+    [Fact]
+    public async Task The_ids_of_deleted_readings_upstream_holds_are_those_of_the_source_it_accepted_a_send_of()
+    {
+        SensorGlucoseEntity Reading(string id, string source = "sensor", string? kept = Sent, bool deleted = true)
+        {
+            var row = (SensorGlucoseEntity)Row("sgv", id);
+            (row.DataSource, row.WriteBackSentFingerprint, row.DeletedAt) = (source, kept, deleted ? Now.UtcDateTime : null);
+            return row;
+        }
+
+        var meter = (MeterGlucoseEntity)Row("mbg", "meter");
+        (meter.DataSource, meter.WriteBackSentFingerprint, meter.DeletedAt) = ("sensor", Sent, Now.UtcDateTime);
+        await StoreAsync(
+            Reading("sent"), Reading("not-asked"), Reading("never-sent", kept: null),
+            Reading("refused", kept: WriteBackFingerprint.NoSendAccepted + Sent), Reading("live", deleted: false),
+            Reading("of-another", source: "other"), Reading("stored-again"), Reading("stored-again", source: "other", kept: null, deleted: false), meter);
+        var keys = new DecomposedEntryKeys(Contexts(), _time);
+        string[] asked = ["sent", "never-sent", "refused", "live", "of-another", "stored-again", "meter"];
+
+        (await keys.GetSentIdsOfDeletedAsync("sensor", asked)).Should().BeEquivalentTo("sent", "meter");
+        (await keys.GetSentIdsOfDeletedAsync(DataSources.NightscoutConnector, asked)).Should().BeEmpty();
     }
 
     private async Task LinkAsync(string recordType, params IWriteBackFingerprinted[] rows)
@@ -721,6 +746,98 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
         (await keys.GetStayedDocumentsAsync([pump.Id])).Should().BeEmpty();
         (await keys.GetStayedDocumentsAsync([pump.Id, second.Id])).Keys.Should().BeEquivalentTo([pump.Id, second.Id]);
+    }
+
+    /// <summary>Takes <paramref name="rows"/> out of their groups, as a correction of their source does.</summary>
+    private async Task LeaveAsync(params IWriteBackFingerprinted[] rows)
+    {
+        await using var db = Context();
+        await db.ExecuteInTransactionAsync(async ct =>
+            await DuplicateGroupPrimaries.LeaveGroupsAsync(db, RecordType.Bolus, [.. rows.Select(r => r.Id)], ct));
+    }
+
+    /// <summary>A correction takes the pump's dose out of the group that names the app's document, and whatever group it joins.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_document_that_stayed_for_a_copy_follows_it_out_of_its_group(bool joinsAnother, bool leavesThatToo)
+    {
+        var app = BolusFrom("app", "app-1");
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        var second = BolusFrom("second-pump", "second-1", kept: null);
+        await StoreAsync(app, pump, second);
+        await LinkAsync("bolus", app, pump);
+        await DeleteAsync(app, byPerson: false);
+        await LeaveAsync(pump);
+        if (joinsAnother)
+            await LinkAsync("bolus", second, pump);
+        if (leavesThatToo)
+            await LeaveAsync(pump);
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+
+        (await StayedForAsync(keys, pump)).Should().Equal("app-1");
+        (await StayedForAsync(keys, second)).Should().Equal(joinsAnother && !leavesThatToo ? ["app-1"] : []);
+        (await keys.GetSentRowsAsync([pump.Id])).Should().Equal(pump.Id);
+        (await keys.GetHeldCopyKeyAsync(pump.Id)).Should().BeNull("the app can send its own dose again, which is another one now");
+
+        await DeleteAsync(pump, byPerson: false);
+        (await DeletedAsync(pump)).Select(d => d.Document).Should().Equal(joinsAnother && !leavesThatToo ? [] : [Own("app-1")]);
+        await keys.RecordRemovalAsync("app-1", () => Task.FromResult(true));
+        (await DeletedAsync(pump)).Should().BeEmpty();
+    }
+
+    /// <summary>The app's document stays that of the copy left in the group, and two that leave together are not both written onto it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_document_that_stayed_for_two_copies_follows_one_of_them(bool bothLeave)
+    {
+        var app = BolusFrom("app", "app-1");
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        var second = BolusFrom("second-pump", "second-1", kept: null);
+        await StoreAsync(app, pump, second);
+        await LinkAsync("bolus", app, pump, second);
+        await DeleteAsync(app, byPerson: false);
+
+        await LeaveAsync(bothLeave ? [second, pump] : [pump]);
+
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+        string[] ofThePump = await StayedForAsync(keys, pump);
+        string[] ofTheSecond = await StayedForAsync(keys, second);
+        ofThePump.Concat(ofTheSecond).Should().Equal("app-1");
+        if (!bothLeave)
+            ofTheSecond.Should().Equal("app-1");
+    }
+
+    private static async Task<string[]> StayedForAsync(DecomposedTreatmentKeys keys, IWriteBackFingerprinted row) =>
+        [.. (await keys.GetStayedDocumentsAsync([row.Id])).Values.SelectMany(stayed => stayed).Select(document => document.Id)];
+
+    [Theory]
+    [InlineData("never sent")]
+    [InlineData("pulled")]
+    [InlineData("its key is live again")]
+    [InlineData("restored")]
+    public async Task A_copy_left_behind_leaves_no_document_when(string otherwise)
+    {
+        var app = BolusFrom(otherwise == "pulled" ? DataSources.NightscoutConnector : "app", "app-1", otherwise == "never sent" ? null : Sent);
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        await StoreAsync(app, pump);
+        await LinkAsync("bolus", app, pump);
+        await DeleteAsync(app, byPerson: false);
+        await LeaveAsync(pump);
+        if (otherwise == "its key is live again")
+            await StoreAsync(BolusFrom("app", "app-1", kept: null));
+        if (otherwise == "restored")
+        {
+            await using var db = Context();
+            await db.Boluses.IncludingDeleted().Where(b => b.Id == app.Id).ExecuteUpdateAsync(u => u.SetProperty(b => b.DeletedAt, (DateTime?)null));
+        }
+
+        (await StayedForAsync(new DecomposedTreatmentKeys(Contexts(), _time), pump)).Should().BeEmpty();
+        await DeleteAsync(pump, byPerson: false);
+        (await DeletedAsync(pump)).Select(d => d.Document).Should().Equal(
+            otherwise == "its key is live again" ? [Own("app-1")] : Array.Empty<SentDocument>());
     }
 
     /// <summary>What Nocturne inferred beside a change a person logged stays when they delete it, and was never sent.</summary>

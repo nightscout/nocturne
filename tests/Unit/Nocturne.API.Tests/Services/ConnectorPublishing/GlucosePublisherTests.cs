@@ -47,6 +47,7 @@ public class GlucosePublisherTests
         _publisher = new GlucosePublisher(
             _mockEntryService.Object,
             Mock.Of<IDecomposedEntryKeys>(),
+            new WithdrawnReadings(Mock.Of<IDecomposedEntryKeys>(), NullLogger<WithdrawnReadings>.Instance),
             _mockSensorGlucoseRepository.Object,
             _mockMeterGlucoseRepository.Object,
             _mockCalibrationRepository.Object,

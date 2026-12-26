@@ -47,6 +47,7 @@ public class CareLinkSensorGlucoseResyncTests : IDisposable
         _publisher = new GlucosePublisher(
             Mock.Of<IEntryService>(),
             Mock.Of<IDecomposedEntryKeys>(),
+            new WithdrawnReadings(Mock.Of<IDecomposedEntryKeys>(), NullLogger<WithdrawnReadings>.Instance),
             _repository,
             Mock.Of<IMeterGlucoseRepository>(),
             Mock.Of<ICalibrationRepository>(),

@@ -100,7 +100,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             await OnUpdatedAsync(item, ct);
     }
 
-    public async Task OnUpdatedAsync(T item, CancellationToken ct = default)
+    public virtual async Task OnUpdatedAsync(T item, CancellationToken ct = default)
     {
         if (NightscoutPull.IsUnderWay || await ResolveIfReadyAsync(ct) is not { } config)
             return;

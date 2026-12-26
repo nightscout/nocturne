@@ -1,4 +1,5 @@
 using Moq;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 
 namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -9,7 +10,20 @@ internal static class SentRecords
     public static IWriteBackSentRecords None => Of<IWriteBackSentRecords>().Object;
 
     /// <summary>Records that run each removal they are given.</summary>
-    public static Mock<T> Of<T>() where T : class, IWriteBackSends => new Mock<T>().RunsRemovals();
+    public static Mock<T> Of<T>() where T : class, IWriteBackSends
+    {
+        var records = new Mock<T>().RunsRemovals();
+        if (records is Mock<IWriteBackSentRecords> treatments)
+            treatments.NoneStayed();
+        return records;
+    }
+
+    public static Mock<IWriteBackSentRecords> NoneStayed(this Mock<IWriteBackSentRecords> records)
+    {
+        records.Setup(r => r.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<SentDocument>>());
+        return records;
+    }
 
     public static Mock<T> RunsRemovals<T>(this Mock<T> records) where T : class, IWriteBackSends
     {

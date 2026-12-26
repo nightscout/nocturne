@@ -108,6 +108,12 @@ public class NightscoutTreatmentWriteBackSink(
             ? held.Any(copy => !IsWritten(copy, key))
             : null;
 
+    public override async Task OnUpdatedAsync(Treatment item, CancellationToken ct = default)
+    {
+        if (!NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is { } config)
+            await WriteAbsorbingAsync(config, await AsHeldUpstreamAsync(item, ct), [], ct);
+    }
+
     /// <remarks>
     /// In that order, so a failure between the two leaves both documents, and the next edit that absorbs the one left
     /// behind removes it. The exception is a document of the same time and event type under a string <c>_id</c>, as up to 15.0.6
@@ -128,6 +134,21 @@ public class NightscoutTreatmentWriteBackSink(
             if (own.Count == 0)
                 return true;
         }
+
+        return await WriteAbsorbingAsync(config, treatment, absorbed, ct);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="treatment"/> in place of the documents <paramref name="absorbed"/> names and of those that
+    /// stayed for the records it carries alone (<see cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>). So whatever
+    /// writes such a record next removes one that an earlier send, lost or refused, had left.
+    /// </summary>
+    private async Task<bool> WriteAbsorbingAsync(
+        NightscoutConnectorConfiguration config, Treatment treatment, IReadOnlyCollection<SentDocument> absorbed, CancellationToken ct)
+    {
+        Guid[] rows = [.. (treatment.CarriedRows ?? []).Concat(new[] { treatment.RecordId, treatment.CarbsRecordId }.OfType<Guid>()).Distinct()];
+        if (rows.Length > 0 && !treatment.StaysUnderItsId)
+            absorbed = [.. absorbed.Union((await sentRecords.GetStayedDocumentsAsync(rows, ct)).Values.SelectMany(stayed => stayed))];
 
         var copies = new List<(string Key, List<UpstreamCopy> Held, IReadOnlyList<string>? SplitCarbs)>();
         // The treatment may be written onto one of them, held under the id of another copy of it.
