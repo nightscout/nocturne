@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { cdp, page } from "vitest/browser";
+import { resetLocalTimeZone, setLocalTimeZone } from "@internationalized/date";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AlertConditionType,
@@ -90,10 +91,15 @@ describe("ReplayPanel", () => {
   });
 
   describe("for a person in New York", () => {
-    beforeEach(() =>
-      cdp().send("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" })
-    );
-    afterEach(() => cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" }));
+    // The date library keeps the first zone it read, which can be the machine's.
+    beforeEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" });
+      setLocalTimeZone("America/New_York");
+    });
+    afterEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+      resetLocalTimeZone();
+    });
 
     it.each([
       ["the saved rules", undefined],
