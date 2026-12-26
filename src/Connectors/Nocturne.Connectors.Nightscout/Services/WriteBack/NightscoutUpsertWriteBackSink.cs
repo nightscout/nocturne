@@ -68,8 +68,8 @@ public abstract class NightscoutUpsertWriteBackSink<T>(
 
     public Task<TResult> DeletingAsync<TResult>(
         IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default) =>
-        DeletingAsync(() => sentIds.GetSentIdsAsync(ids, ct), delete, deleted, ct);
+        DeletingAsync(async () => OwnDocuments(await sentIds.GetSentIdsAsync(ids, ct)), delete, deleted, ct);
 
-    protected override Task RemoveSentAsync(NightscoutConnectorConfiguration config, string key, CancellationToken ct) =>
-        ExchangeAsync(config, HttpMethod.Delete, $"{Endpoint}/{UpstreamObjectId.Of(key)}", ct);
+    protected override async Task<bool> RemoveSentAsync(NightscoutConnectorConfiguration config, SentDocument document, CancellationToken ct) =>
+        await ExchangeAsync(config, HttpMethod.Delete, $"{Endpoint}/{UpstreamObjectId.Of(document.Id)}", ct) is not null;
 }

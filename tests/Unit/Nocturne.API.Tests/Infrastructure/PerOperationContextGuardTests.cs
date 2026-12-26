@@ -41,6 +41,9 @@ public class PerOperationContextGuardTests
         "src/API/Nocturne.API/Services/Identity/AuthorizationService.cs: AuthorizationService.CreateSubjectAsync",
         // Only a clamped caller can have sent a meal the clamp hides from them, so only theirs is looked up again.
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
+        // What the clamp hides of a treatment another write overlapped goes into the document upstream holds, and never into
+        // the answer.
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReadingForUpstreamAsync",
         // A clamped caller is not answered the client ids that a re-sent treatment keeps from a row the clamp may hide.
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.CreateAsync",
         // The events of a clamped caller's delete or restore go to clients who are not clamped, so what those hold is read past the clamp.

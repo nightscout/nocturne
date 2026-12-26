@@ -897,9 +897,20 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     e.LegacyId!, e.Id, e.DataSource, e.DeletedAt, EF.Property<bool>(e, nameof(IWriteBackTracked.WrittenLive)), null, e.Timestamp)))
             .ToListAsync(ct);
 
-        return LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource)
-            .Select(r => r.Sendable)
-            .ToList();
+        return
+        [
+            .. LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource).Select(r => r.Sendable),
+            .. LegacyWireIdLookups.Swept(IsWriteBackSent ? await SweptAsync() : [], rows),
+        ];
+
+        Task<List<LegacyWireIdLookups.WriteBackCandidate>> SweptAsync() => ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
+            .Where(e => e.DeletedAt != null && e.LegacyId != null && ids.Contains(e.LegacyId) && e.DataSource != skippedSource
+                && !EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)
+                && EF.Property<string?>(e, nameof(IWriteBackSent.WriteBackSentFingerprint)) != null)
+            .Select(e => new LegacyWireIdLookups.WriteBackCandidate(
+                e.LegacyId!, e.Id, e.DataSource, e.DeletedAt, EF.Property<bool>(e, nameof(IWriteBackTracked.WrittenLive)),
+                EF.Property<string?>(e, nameof(IWriteBackSent.WriteBackSentFingerprint)), e.Timestamp))
+            .ToListAsync(ct);
     }
 
     private static readonly bool IsWriteBackTracked = typeof(IWriteBackTracked).IsAssignableFrom(typeof(TEntity));
