@@ -409,28 +409,57 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
                 var copy = Glucose(reading.Timestamp.AddMinutes(2), reading.Mgdl + 3, "relay");
                 db.Add(i % 2 == 0 ? copy : reading);
                 later.Add(i % 2 == 0 ? reading : copy);
-                var group = Guid.CreateVersion7();
-                foreach (var (row, leads) in new[] { (reading, i % 2 == 0), (copy, i % 2 != 0) })
-                    db.LinkedRecords.Add(new LinkedRecordEntity
-                    {
-                        Id = Guid.CreateVersion7(),
-                        TenantId = Fixture.TenantId,
-                        CanonicalId = group,
-                        RecordType = RecordTypeKeys.Key(RecordType.SensorGlucose),
-                        RecordId = row.Id,
-                        SourceTimestamp = row.Timestamp.ToMills(),
-                        DataSource = row.DataSource!,
-                        IsPrimary = leads,
-                    });
+                var (leads, other) = i % 2 == 0 ? (reading, copy) : (copy, reading);
+                Link(db, RecordType.SensorGlucose, (leads.Id, leads.Timestamp), (other.Id, other.Timestamp));
                 if (i % 3 == 0)
                     _edges.AddRange([reading.Timestamp, copy.Timestamp, reading.Timestamp.AddMinutes(30)]);
             }
             if (i % 4 == 0)
                 db.Add(Glucose(at.AddSeconds(90), 300, "other", secondary: true));
+            if (i % 9 == 4)
+            {
+                // Three of one time: a hidden copy, and one with no more than an id to tell it apart.
+                db.Add(Glucose(reading.Timestamp, 101, "cgm"));
+                var hidden = Glucose(reading.Timestamp, 102, "cgm");
+                hidden.IsDuplicate = true;
+                db.Add(hidden);
+            }
+        }
+
+        // Groups of doses whose leading record is hidden by mistake, before and after the one that is shown for it.
+        var hiddenDoses = new List<object>();
+        foreach (var (hour, minutes) in new[] { (-23.0, 3.0), (-11.0, -3.0), (-4.5, 3.0) })
+        {
+            var (shownAt, leadAt) = (End.AddHours(hour), End.AddHours(hour).AddMinutes(minutes));
+            var (bolus, leadBolus) = (At(new BolusEntity { Insulin = 1.9 }, shownAt), At(new BolusEntity { Insulin = 2, IsDuplicate = true }, leadAt));
+            var (carbs, leadCarbs) = (At(new CarbIntakeEntity { Carbs = 24 }, shownAt), At(new CarbIntakeEntity { Carbs = 25, IsDuplicate = true }, leadAt));
+            db.AddRange(bolus, carbs);
+            hiddenDoses.AddRange([leadBolus, leadCarbs]);
+            Link(db, RecordType.Bolus, (leadBolus.Id, leadAt), (bolus.Id, shownAt));
+            Link(db, RecordType.CarbIntake, (leadCarbs.Id, leadAt), (carbs.Id, shownAt));
+            _edges.AddRange([shownAt, leadAt, shownAt.AddMinutes(minutes / 2), shownAt.AddHours(24), leadAt.AddHours(24), shownAt.AddMinutes(minutes / 2).AddHours(24)]);
         }
         await db.SaveChangesAsync();
         db.AddRange(later);
+        db.AddRange(hiddenDoses);
         await db.SaveChangesAsync();
+    }
+
+    private void Link(Nocturne.Infrastructure.Data.NocturneDbContext db, RecordType type, (Guid Id, DateTime At) leads, (Guid Id, DateTime At) other)
+    {
+        var group = Guid.CreateVersion7();
+        foreach (var (id, at) in new[] { leads, other })
+            db.LinkedRecords.Add(new LinkedRecordEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = Fixture.TenantId,
+                CanonicalId = group,
+                RecordType = RecordTypeKeys.Key(type),
+                RecordId = id,
+                SourceTimestamp = at.ToMills(),
+                DataSource = "loop",
+                IsPrimary = id == leads.Id,
+            });
     }
 
     private SensorGlucoseEntity Glucose(DateTime at, double mgdl, string source, bool secondary = false) => At(
@@ -563,7 +592,7 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         var apart = await WithTenantScopeAsync(sp => ForecastsAsync(sp, steps));
 
         together.Should().Equal(apart);
-        apart.Where(given => given.Contains("glucoseStatus")).Distinct().Should().HaveCountGreaterThan(80, "most steps have a forecast");
+        apart.SelectMany(given => given.Split('\n')).Where(line => line.Contains("glucoseStatus")).Distinct().Should().HaveCountGreaterThan(80, "most steps have a forecast");
         apart.Count(given => given.Contains("\"glucose\"")).Should().BeGreaterThan(20, "carbs are still absorbed at many steps");
     }
 
@@ -589,19 +618,31 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         await WithTenantScopeAsync(async sp =>
         {
             var treatments = sp.GetRequiredService<ITreatmentService>();
-            foreach (var at in Steps())
+            var steps = Steps();
+            var all = new List<string>();
+            foreach (var at in steps)
             {
-                var (from, to) = (at.AddHours(-24).ToMills(), at.ToMills());
-                var all = (await treatments.GetTreatmentsByRangeAsync(from, to)).Where(t => t.EventType != TreatmentTypes.TempBasal);
-
-                (await treatments.GetDosesByRangeAsync(from, to)).OrderByDescending(t => t.Mills).Select(Read)
-                    .Should().Equal(all.Where(t => (t.Insulin ?? t.Carbs ?? t.DeliveredRate ?? t.Rate) is not null).Select(Read));
+                var read = await treatments.GetTreatmentsByRangeAsync(at.AddHours(-24).ToMills(), at.ToMills());
+                all.Add(Read(read.Where(t => t.EventType != TreatmentTypes.TempBasal
+                    && (t.Insulin ?? t.Carbs ?? t.DeliveredRate ?? t.Rate) is not null)));
             }
+
+            (await DosesAsync()).Should().Equal(all);
+            using var window = HistoryReadWindow.Open(Start, End);
+            (await DosesAsync()).Should().Equal(all, "a window holds them");
             return true;
+
+            async Task<List<string>> DosesAsync()
+            {
+                var doses = new List<string>();
+                foreach (var at in steps)
+                    doses.Add(Read(await treatments.GetDosesByRangeAsync(at.AddHours(-24).ToMills(), at.ToMills())));
+                return doses;
+            }
         });
 
-        static string Read(Treatment t) =>
-            $"{t.Mills} {t.EventType} {t.RecordId} {t.Insulin} {t.Carbs} {t.DeliveredRate ?? t.Rate} {t.Duration}";
+        static string Read(IEnumerable<Treatment> treatments) => string.Join('\n', treatments.OrderByDescending(t => t.Mills).Select(t =>
+            $"{t.Mills:D} {t.EventType} {t.RecordId} {t.Insulin} {t.Carbs} {t.DeliveredRate ?? t.Rate} {t.Duration}"));
     }
 
     private Task<List<string>> ReadsAsync((AlertConditionType, string) condition, int stepMinutes) =>

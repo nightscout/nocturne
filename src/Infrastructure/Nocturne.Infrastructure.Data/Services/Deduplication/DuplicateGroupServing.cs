@@ -91,7 +91,7 @@ public static class DuplicateGroupServing
     }
 
     /// <summary><see cref="ServeAsync{TEntity, TModel}"/> of records whose <paramref name="groups"/> are read.</summary>
-    internal static IReadOnlyList<ServedRecord<TModel>?> Serve<TEntity, TModel>(
+    public static IReadOnlyList<ServedRecord<TModel>?> Serve<TEntity, TModel>(
         IReadOnlyList<TModel> records, IReadOnlyDictionary<Guid, LiveGroup<TEntity>> groups, Func<TEntity, TModel> toModel, bool fresh = false)
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
         where TModel : class, IV4Record
@@ -538,7 +538,8 @@ public static class DuplicateGroupServing
             ? V4RecordTables.Of(recordType) as DeduplicatedTable<TEntity>
             : null;
 
-    internal sealed record LiveGroup<TEntity>(TEntity Primary, TEntity Identity, IReadOnlyList<TEntity> Copies);
+    /// <summary>A duplicate group as it is served: its live primary, the member whose id it is served under, and the other live members.</summary>
+    public sealed record LiveGroup<TEntity>(TEntity Primary, TEntity Identity, IReadOnlyList<TEntity> Copies);
 
     private sealed record LiveMembers<TEntity>(IReadOnlyList<TEntity> Members, TEntity Identity, TEntity? Primary);
 
@@ -546,7 +547,7 @@ public static class DuplicateGroupServing
     /// The live duplicate group of each of <paramref name="ids"/> that is the primary or the identity of
     /// one with another live member and a live primary, keyed by that id.
     /// </summary>
-    internal static async Task<Dictionary<Guid, LiveGroup<TEntity>>> LiveGroupsAsync<TEntity>(
+    public static async Task<Dictionary<Guid, LiveGroup<TEntity>>> LiveGroupsAsync<TEntity>(
         NocturneDbContext ctx, Guid[] ids, CancellationToken ct)
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
     {

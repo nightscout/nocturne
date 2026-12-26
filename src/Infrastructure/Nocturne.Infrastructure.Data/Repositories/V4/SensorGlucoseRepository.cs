@@ -110,7 +110,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 this, $"entries:{streams}:{source}", asked, r => r.Row.Record.Timestamp, ReadAsync) is { } held
                 ? Readings(Served(
                     [.. held.Select(r => r.Row)],
-                    held.Where(r => r.Group is not null).ToDictionary(r => r.Row.Record.Id, r => r.Group!)))
+                    held.Where(r => r.Group is not null).DistinctBy(r => r.Row.Record.Id).ToDictionary(r => r.Row.Record.Id, r => r.Group!)))
                 : Readings(await ReadForEntriesAsync(from, to, device, source, limit, offset, descending,
                     afterTimestamp, afterId, patientDeviceId, streams, orderByValue: false, includeDeleted: false, ct));
 
