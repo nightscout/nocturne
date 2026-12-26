@@ -318,7 +318,7 @@ public partial class DeviceSetupService(
             ct);
 
         if (removed is not null)
-            await trackerRuleSync.FinishDeleteAsync(removed, CancellationToken.None);
+            await trackerRuleSync.FinishAsync(removed, CancellationToken.None);
     }
 
     /// <summary>The offer of <paramref name="kind"/> and the tracker it stands for.</summary>
