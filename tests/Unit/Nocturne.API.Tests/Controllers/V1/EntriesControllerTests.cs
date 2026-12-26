@@ -326,16 +326,16 @@ public class EntriesControllerTests
         );
     }
 
-    [Fact]
-    public async Task DeleteEntry_AcceptsA32HexUuid()
+    [Theory]
+    [InlineData("0199a1b2c3d47e5f8a1b2c3d4e5f6071")]
+    [InlineData("66F0A1B2C3D4E5F6A7B8C9D0")]
+    public async Task DeleteEntry_AcceptsA32HexUuid_AndAnIdInUpperCase(string id)
     {
-        var generatedId = Guid.CreateVersion7().ToString("N");
-
         _mockEntryService
-            .Setup(x => x.DeleteEntryAsync(generatedId, It.IsAny<CancellationToken>()))
+            .Setup(x => x.DeleteEntryAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        var result = await _controller.DeleteEntry(generatedId);
+        var result = await _controller.DeleteEntry(id);
 
         AssertDeleteStatus(result, 1);
     }
@@ -667,17 +667,20 @@ public class EntriesControllerTests
         _uploaded.Should().ContainSingle().Which.Mills.Should().Be(1686529800000);
     }
 
-    [Fact]
-    public async Task CreateEntries_WithADateStringNamingAnOffset_TakesThatOffsetOverTheClients()
+    [Theory]
+    [InlineData("2026-05-28T22:26:40.000+02:00", 120)]
+    [InlineData("2026-05-29T01:56:40.000+05:30", 330)]
+    [InlineData("2026-05-28T17:56:40.000-02:30", -150)]
+    public async Task CreateEntries_WithADateStringNamingAnOffset_TakesThatOffsetOverTheClients(string dateString, int offset)
     {
         StubNothingStored();
 
         await _controller.CreateEntries(new[]
         {
-            new Entry { DateMills = 1780000000000, UtcOffset = -300, DateString = "2026-05-28T22:26:40.000+02:00" },
+            new Entry { DateMills = 1780000000000, UtcOffset = -300, DateString = dateString },
         });
 
-        _uploaded.Should().ContainSingle().Which.UtcOffset.Should().Be(120);
+        _uploaded.Should().ContainSingle().Which.UtcOffset.Should().Be(offset);
     }
 
     [Fact]

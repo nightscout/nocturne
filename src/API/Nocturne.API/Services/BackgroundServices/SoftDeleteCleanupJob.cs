@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -62,15 +63,10 @@ public class SoftDeleteCleanupJob(
         var contexts = run.Services.GetRequiredService<INocturneDbContextFactory>();
 
         IReadOnlyList<PurgeTable> tables;
-        int? configuredDays;
         await using (var db = await contexts.CreateAsync(ct))
-        {
             tables = SoftDeletableTables(db.Model);
-            configuredDays = await db.TenantDataRetentionConfig
-                .Select(c => c.SoftDeleteRetentionDays)
-                .FirstOrDefaultAsync(ct);
-        }
 
+        var configuredDays = await run.Services.GetRequiredService<IAuditConfigStore>().GetSoftDeleteRetentionDaysAsync(ct);
         var retentionDays = SoftDeleteRetentionPolicy.ResolveDays(configuredDays, configuration);
         var minAge = TimeSpan.FromDays(retentionDays);
 

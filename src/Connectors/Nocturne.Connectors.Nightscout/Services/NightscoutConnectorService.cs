@@ -28,7 +28,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     private TConfig _currentConfig;
     private string? _apiSecretHash;
     private NightscoutAddress? _address;
-    private readonly NightscoutLookups _lookups;
+    private readonly RecordLookups _lookups;
     private readonly ITenantAccessor _tenant;
 
     public NightscoutConnectorServiceBase(
@@ -37,7 +37,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         ILogger logger,
         IRetryDelayStrategy retryDelayStrategy,
         IConnectorRegistration<TConfig> registration,
-        NightscoutLookups lookups,
+        RecordLookups lookups,
         ITenantAccessor tenant,
         TimeProvider timeProvider,
         IConnectorPublisher? publisher = null
@@ -186,16 +186,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ];
 
     /// <summary>
-    ///     Each active family's point on an open-ended run; an explicit range reads none. Glucose
-    ///     resumes from its point only on a scheduled run (<see cref="BaseConnectorService{TConfig}.GlucoseFromAsync"/>).
+    ///     Each active family's point, a range's too: what the range leaves out above it is recorded as owed.
     /// </summary>
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, TConfig config)
     {
-        if (request.To is not null)
-            yield break;
-
         var activeTypes = ResolveActiveTypes(request, config);
-        if (request.Resume.Scheduled && activeTypes.Contains(SyncDataType.Glucose))
+        if (activeTypes.Contains(SyncDataType.Glucose))
             yield return ResumeFamily.Glucose;
         if (activeTypes.Overlaps(TreatmentTypes))
             yield return ResumeFamily.Treatments;
@@ -249,7 +245,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Glucose", ex);
+                RecordTypeSyncError(result, ConnectorRead.Glucose, ex);
             }
         }
 
@@ -284,7 +280,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Treatments", ex);
+                RecordTypeSyncError(result, ConnectorRead.Treatments, ex);
             }
         }
 
@@ -292,26 +288,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         {
             try
             {
-                var readAt = Clock.GetUtcNow().UtcDateTime;
-                var wholeHistory = !openEnded || (!LookedUpRecently(ProfileHistoryCut, readAt) && await ReadStateBestEffortAsync(
-                    "read when the profile history was last read", (DateTime?)null,
-                    () => ResumeStampAsync(ProfileHistoryStamp, cancellationToken), cancellationToken) is null);
-
-                var (profiles, cut) = await FetchProfilesAsync(wholeHistory, cancellationToken);
-                if (cut)
-                    _lookups.Remember(LookupSource, ProfileHistoryCut, readAt + LookUpAgainAfter);
-                var published = await PublishRecordTypeAsync(result, activeTypes,
-                    profiles?.ToList() ?? [], config, cancellationToken);
-
-                if (wholeHistory && !cut && profiles is not null && (published || profiles.Count == 0))
-                    await WriteStateBestEffortAsync(
-                        "record that the profile history was read",
-                        () => SetResumeStampAsync(ProfileHistoryStamp, readAt, cancellationToken),
-                        cancellationToken);
+                await SyncProfilesAsync(result, activeTypes, openEnded, config, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Profiles", ex);
+                RecordTypeSyncError(result, ConnectorRead.Profiles, ex);
             }
         }
 
@@ -334,7 +315,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "DeviceStatus", ex);
+                RecordTypeSyncError(result, ConnectorRead.DeviceStatus, ex);
             }
         }
 
@@ -348,7 +329,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Food", ex);
+                RecordTypeSyncError(result, ConnectorRead.Food, ex);
             }
         }
 
@@ -371,7 +352,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Activity", ex);
+                RecordTypeSyncError(result, ConnectorRead.Activity, ex);
             }
         }
 
@@ -1602,7 +1583,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             || around.Unreadable.Any(d => MayBe(d, id));
     }
 
-    private NightscoutLookupSource LookupSource => new(_tenant.TenantId, ServiceName, _address?.Base ?? string.Empty);
+    private RecordLookupSource LookupSource => new(_tenant.TenantId, ServiceName, _address?.Base ?? string.Empty);
 
     /// <summary>
     ///     What an id is remembered as when only the finds of the delete pass for it were cut off. It is a key of its own,
@@ -1917,7 +1898,7 @@ public class NightscoutConnectorService : NightscoutConnectorServiceBase<Nightsc
         ILogger<NightscoutConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         IConnectorRegistration<NightscoutConnectorConfiguration> registration,
-        NightscoutLookups lookups,
+        RecordLookups lookups,
         ITenantAccessor tenant,
         TimeProvider timeProvider,
         IConnectorPublisher? publisher = null

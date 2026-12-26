@@ -81,7 +81,7 @@ public class MfpBatchSync
 public class MfpFoodDiaryEntryConnection
 {
     [JsonPropertyName("edges")]
-    public List<MfpFoodDiaryEntryEdge> FoodDiaryEntryEdges { get; set; } = [];
+    public List<MfpFoodDiaryEntryEdge?> FoodDiaryEntryEdges { get; set; } = [];
 
     [JsonPropertyName("pageInfo")]
     public MfpPageInfo? FoodDiaryEntryPaging { get; set; }

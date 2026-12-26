@@ -229,6 +229,7 @@
               bind:value={draftCalendarValue}
               captionLayout="dropdown"
               locale={formatLocale()}
+              today={parseDate(reportToday())}
               onValueChange={handleCalendarChange}
               {isDateDisabled}
               {maxDays}

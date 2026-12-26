@@ -321,6 +321,10 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         _records.IsDeletedByUserAsync(id, ct);
 
     /// <inheritdoc/>
+    public Task<bool> IsSleepDeletedByUserAsync(string id, CancellationToken ct = default) =>
+        _records.IsSleepDeletedByUserAsync(id, ct);
+
+    /// <inheritdoc/>
     public async Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default)
     {
         var deleted = await _records.DeleteByLegacyIdAsync(legacyId, ct);
@@ -430,7 +434,8 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         if (activity.Id is null && activity.Mills > 0
             && string.Equals(activity.Type, XDripHeartRateType, StringComparison.OrdinalIgnoreCase))
         {
-            heartRate.DataSource ??= DataSources.XDrip;
+            if (string.IsNullOrEmpty(heartRate.DataSource))
+                heartRate.DataSource = DataSources.XDrip;
             heartRate.SyncIdentifier = $"{XDripHeartRateType}:{activity.Mills}";
         }
 
@@ -467,7 +472,8 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 
         if (isXDripSteps && activity.Id is null && activity.Mills > 0)
         {
-            stepCount.DataSource ??= DataSources.XDrip;
+            if (string.IsNullOrEmpty(stepCount.DataSource))
+                stepCount.DataSource = DataSources.XDrip;
             stepCount.SyncIdentifier = $"{StepCount.XDripStepsTotalType}:{activity.Mills}";
         }
 

@@ -184,7 +184,7 @@ public class SensorGlucoseController(
         LegacyId = existing.LegacyId,
         CreatedAt = existing.CreatedAt,
         AdditionalProperties = SensorGlucoseWireFields.Settled(
-            existing.AdditionalProperties, request.Quality, request.SensorStatus, request.OutsideSensorRange),
+            existing.AdditionalProperties, request.Direction, request.Quality, request.SensorStatus, request.OutsideSensorRange),
     }.WithHeaderFrom(request);
 
     /// <inheritdoc/>

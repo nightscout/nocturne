@@ -143,6 +143,32 @@ public class DDataParityTests : ParityTestBase
     }
 
     [Fact]
+    public async Task GetDDataAt_WithOverlappingTempBasalsAndABolus_ReturnsSameShape()
+    {
+        // Asked for now: for an earlier time Nightscout cuts the temp basals of its live data and serves those lists.
+        var at = Recently();
+        await SeedEntrySequenceAsync(count: 5, startTime: at);
+        Treatment Temp(int minutesAgo, double minutes)
+        {
+            var temp = TestDataFactory.CreateTreatment(eventType: "Temp Basal", timestamp: at.AddMinutes(-minutesAgo));
+            temp.Insulin = null;
+            temp.Carbs = null;
+            temp.Duration = minutes;
+            return temp;
+        }
+        await SeedTreatmentsAsync(
+            Temp(90, 60),
+            Temp(80, 30),
+            TestDataFactory.CreateTreatment(eventType: "Correction Bolus", insulin: 1.0, timestamp: at.AddMinutes(-12)));
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/ddata/at",
+            body => body?["treatments"]?.AsArray().Count == 3 && body["tempbasalTreatments"]?.AsArray().Count == 2);
+
+        // Nightscout's plugins leave the scaled glucose on the readings they looked at.
+        await AssertGetParityAsync("/api/v2/ddata/at", GetComparisonOptions().WithIgnoredFields("scaled"));
+    }
+
+    [Fact]
     public async Task GetDDataAt_InvalidTimestamp_ReturnsSameShape()
     {
         await AssertGetParityAsync("/api/v2/ddata/at/invalid");

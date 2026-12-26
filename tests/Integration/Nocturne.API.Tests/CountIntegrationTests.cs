@@ -127,6 +127,38 @@ public class CountIntegrationTests : ApiIntegrationTestBase
         count.Should().Be(list.Length);
     }
 
+    /// <summary>As Nightscout 15.0.9, which counts four days by the storage's own date field unless the find names it.</summary>
+    [Theory]
+    [InlineData("entries", "find[type]=sgv", "date")]
+    [InlineData("entries", "find[sgv][$gte]=100", "date")]
+    [InlineData("treatments", "find[eventType]=Note", "created_at")]
+    [InlineData("treatments", "find[notes]=synthetic", "created_at")]
+    [InlineData("devicestatus", "find[device]=synthetic", "created_at")]
+    [InlineData("devicestatus", "find[pump][$exists]=true", "created_at")]
+    public async Task Count_ThatNamesNoDate_CoversFourDays(string storage, string filtered, string dateField)
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var at in new[] { now.AddHours(-1), now.AddDays(-3), now.AddDays(-5) })
+        {
+            var createdAt = at.ToString("O");
+            object document = storage switch
+            {
+                "entries" => new { type = "sgv", sgv = 120, date = at.ToUnixTimeMilliseconds(), device = "synthetic" },
+                "treatments" => new { eventType = "Note", notes = "synthetic", created_at = createdAt },
+                _ => new { device = "synthetic", created_at = createdAt, pump = new { reservoir = 100 } },
+            };
+            (await AuthenticatedClient.PostAsJsonAsync($"/api/v1/{storage}", document)).EnsureSuccessStatusCode();
+        }
+
+        var since = dateField == "date" ? "1" : "2020-01-01T00:00:00Z";
+        foreach (var find in new[] { "", filtered })
+        {
+            (await GetRawAsync($"/api/v1/count/{storage}/where?{find}")).Should().Be("""[{"_id":null,"count":2}]""", find);
+            (await GetRawAsync($"/api/v1/count/{storage}/where?{find}&find[{dateField}][$gte]={since}"))
+                .Should().Be("""[{"_id":null,"count":3}]""", find);
+        }
+    }
+
     private async Task SeedEntriesAsync()
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

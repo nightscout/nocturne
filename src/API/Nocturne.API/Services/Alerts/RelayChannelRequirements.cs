@@ -24,8 +24,8 @@ public enum RelayChannelRequirement
 
 /// <summary>
 /// An urgent low rule cannot have channels on Nocturne Relay as its only channels at the level it
-/// first sends at, since the relay can stop; other low rules only warn. "Low" is the scope class
-/// <see cref="LowCoverage"/> reads. Every writer of a rule's channels checks it here: the rules API
+/// first sends at, since the relay can stop; other low rules only warn. "Low" is a rule that alerts for
+/// low glucose, as <see cref="LowCoverage"/> reads it. Every writer of a rule's channels checks it here: the rules API
 /// and the setup hub's starter rules.
 /// </summary>
 public static class RelayChannelRequirements
@@ -33,8 +33,8 @@ public static class RelayChannelRequirements
     internal const string NonRelayFirstDetail =
         "An urgent low alert needs a channel that does not use Nocturne Relay. Add a channel that does not use Nocturne Relay first.";
 
-    public static RelayChannelRequirement Of(AlertRuleSeverity severity, RuleScopeClass scope) =>
-        scope is not (RuleScopeClass.Low or RuleScopeClass.Composite) ? RelayChannelRequirement.None
+    public static RelayChannelRequirement Of(AlertRuleSeverity severity, bool alertsOnLow) =>
+        !alertsOnLow ? RelayChannelRequirement.None
         : severity == AlertRuleSeverity.Critical ? RelayChannelRequirement.NonRelayFirst
         : RelayChannelRequirement.Warn;
 
@@ -61,11 +61,11 @@ public static class RelayChannelRequirements
     /// </summary>
     public static bool LeftOnRelay(
         AlertRuleSeverity severity,
-        RuleScopeClass scope,
+        bool alertsOnLow,
         IReadOnlyCollection<AlertRuleChannelSnapshot> channels,
         AlertChannelStates states)
     {
-        if (Of(severity, scope) != RelayChannelRequirement.NonRelayFirst || channels.Count == 0)
+        if (Of(severity, alertsOnLow) != RelayChannelRequirement.NonRelayFirst || channels.Count == 0)
             return false;
         var lowest = channels.Where(c => c.FromLevel == channels.Min(x => x.FromLevel)).Select(states.Of).ToList();
         return lowest.Any(v => v.Relayed) && !lowest.Any(v => !v.Relayed && v.IsActive);

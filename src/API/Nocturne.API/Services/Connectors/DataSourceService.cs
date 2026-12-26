@@ -41,6 +41,7 @@ public class DataSourceService : IDataSourceService
     private readonly ISensorGlucoseRepository _sensorGlucose;
     private readonly IMeterGlucoseRepository _meterGlucose;
     private readonly ICalibrationRepository _calibrations;
+    private readonly ITherapySettingsRepository _therapySettings;
     private readonly IRemoteControlRegistrationPurge _remoteControl;
     private readonly IAuditContext _auditContext;
     private readonly IConnectorConfigurationService _connectorConfiguration;
@@ -58,6 +59,7 @@ public class DataSourceService : IDataSourceService
         ISensorGlucoseRepository sensorGlucose,
         IMeterGlucoseRepository meterGlucose,
         ICalibrationRepository calibrations,
+        ITherapySettingsRepository therapySettings,
         IRemoteControlRegistrationPurge remoteControl,
         IAuditContext auditContext,
         IConnectorConfigurationService connectorConfiguration,
@@ -76,6 +78,7 @@ public class DataSourceService : IDataSourceService
         _sensorGlucose = sensorGlucose;
         _meterGlucose = meterGlucose;
         _calibrations = calibrations;
+        _therapySettings = therapySettings;
         _remoteControl = remoteControl;
         _auditContext = auditContext;
         _connectorConfiguration = connectorConfiguration;
@@ -89,7 +92,7 @@ public class DataSourceService : IDataSourceService
     /// <paramref name="Handle"/> is which handle the bucket's key names, or <see langword="null"/>
     /// when no contributing table could tell.
     /// </remarks>
-    private record TableStats(long Count, int CountLast24H, DateTime Latest, DateTime? Oldest, SourceHandle? Handle);
+    private record TableStats(long Count, int CountLast24H, DateTime? Latest, DateTime? Oldest, SourceHandle? Handle);
 
     private static void ApplyStatus(DataSourceInfo info, DateTimeOffset now, int activeMinutes, int staleMinutes)
     {
@@ -290,8 +293,7 @@ public class DataSourceService : IDataSourceService
             info.TotalEntries += stats.Count;
             info.EntriesLast24Hours += stats.CountLast24H;
 
-            var latest = new DateTimeOffset(stats.Latest, TimeSpan.Zero);
-            if (latest > info.LastSeen)
+            if (stats.Latest is { } last && new DateTimeOffset(last, TimeSpan.Zero) is var latest && latest > info.LastSeen)
                 info.LastSeen = latest;
 
             if (stats.Oldest.HasValue)
@@ -379,7 +381,7 @@ public class DataSourceService : IDataSourceService
             if (processedNonGlucoseKeys.Contains(key)) continue;
 
             var info = CreateDataSourceInfo(key, key, stats.Handle ?? SourceHandle.Unknown);
-            info.LastSeen = new DateTimeOffset(stats.Latest, TimeSpan.Zero);
+            info.LastSeen = stats.Latest is { } last ? new DateTimeOffset(last, TimeSpan.Zero) : null;
             info.FirstSeen = stats.Oldest.HasValue ? new DateTimeOffset(stats.Oldest.Value, TimeSpan.Zero) : info.LastSeen;
             info.TotalEntries = stats.Count;
             info.EntriesLast24Hours = stats.CountLast24H;
@@ -464,7 +466,10 @@ public class DataSourceService : IDataSourceService
                     ? await _connectorConfiguration.GetHistoryReachAsync(connectorId, cancellationToken)
                     : null)
                 ?? registration.HistoryReach,
-            SupportsManualSync = registration.SupportsManualSync
+            SupportsManualSync = registration.SupportsManualSync,
+            NoProfileCame = readsConfiguration
+                && await _connectorConfiguration.NoProfileCameAsync(connectorId, cancellationToken)
+                && !(await _therapySettings.GetAsync(null, null, null, null, limit: 1, ct: cancellationToken)).Any()
         };
     }
 
@@ -889,8 +894,13 @@ public class DataSourceService : IDataSourceService
         CancellationToken cancellationToken
     )
     {
+        var stamps = (await _configurations.GetResumeStateAsync(metadata.ConnectorName, cancellationToken))
+            .Where(stamp => stamp.Key is ConnectorReimport.FromStamp or ConnectorReimport.KeptOutFromStamp)
+            .ToDictionary(stamp => stamp.Key, stamp => (DateTime?)stamp.Value);
         await _configurations.ClearStateAsync(
             metadata.ConnectorName, PurgeClears(metadata, allowReimport), cancellationToken);
+        if (stamps.Count > 0)
+            await _configurations.SetResumeStateAsync(metadata.ConnectorName, stamps, cancellationToken);
 
         var deletedCounts = await DeleteAllAsync(RecordSelector.ForSource(metadata.DataSourceId), allowReimport, cancellationToken);
         foreach (var purge in PurgesOf(metadata))
@@ -1132,7 +1142,7 @@ public class DataSourceService : IDataSourceService
 
     /// <summary>
     /// <paramref name="stats"/> with the records of the source's connector that carry no data source id. A type
-    /// the stats already count is left as it is: the food entries of Google Health are in both reads.
+    /// the stats already count is left as it is: the food entries of a connector are in both reads.
     /// </summary>
     private async Task<DataSourceStats> WithSourcelessRecordsAsync(DataSourceStats stats, CancellationToken ct)
     {

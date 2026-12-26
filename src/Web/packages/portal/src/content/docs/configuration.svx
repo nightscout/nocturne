@@ -102,6 +102,7 @@ roles yourself and point Nocturne at them with connection strings.
 | **Slack** | `SLACK_*` | The Slack bot. See [Slack](/docs/bots/slack). |
 | **Telegram** | `TELEGRAM_*` | The Telegram bot. See [Telegram](/docs/bots/telegram). |
 | **WhatsApp** | `WHATSAPP_*` | The WhatsApp bot. See [WhatsApp](/docs/bots/whatsapp). |
+| **Podman** | `DOCKER_SOCKET_PATH` | The socket on the host that Watchtower uses to install updates. Leave it at the default `/var/run/docker.sock` on Docker. See [Podman](/docs/installation/podman). |
 | **PostgreSQL storage** | `POSTGRES_DATA_PATH` | Optional Docker Compose bind-data override only. See [Docker Compose installation](/docs/installation/docker-compose). Portainer's stack editor does not apply Compose override files. |
 
 Leave any of these blank or commented out if you do not use them.
@@ -172,6 +173,57 @@ Do not pin `GATEWAY_IMAGE` to a tag from one of those releases.
 
 The `:develop` tag follows every change merged to `main`. It is for trying
 unreleased work, not for an instance you rely on.
+
+### A database on a spinning disk
+
+The PostgreSQL container of Nocturne is set up for an SSD: `random_page_cost` is
+`1.1`. If your database is on a spinning disk, long reports can be slower. Set the
+value for a spinning disk with one command. It stays after an update. The API uses
+the new value after a restart.
+
+If your database has another name, use that name in place of `nocturne` after `-d`
+and after `DATABASE`.
+
+**Docker Compose.** Run this in the directory with the Compose files. `psql` needs
+a password: type the value of `POSTGRES_PASSWORD` from `.env`. If you changed
+`POSTGRES_USERNAME`, use that name in place of `nocturne` after `-U`. If the
+install script made your server, the directory is `/opt/nocturne`. Put `sudo`
+before each command there.
+
+```bash
+docker compose exec nocturne-postgres-server psql -U nocturne -d nocturne -c "ALTER DATABASE nocturne SET random_page_cost = 4"
+docker compose restart nocturne-api
+```
+
+**Portainer.** Open the console of the container of the `nocturne-postgres-server`
+service, and run this command. The password and the user name are the variables
+`POSTGRES_PASSWORD` and `POSTGRES_USERNAME` of your stack. Then restart the
+container of the `nocturne-api` service.
+
+```bash
+psql -U nocturne -d nocturne -c "ALTER DATABASE nocturne SET random_page_cost = 4"
+```
+
+**Helm chart, with the bundled database.** Use the names of your PostgreSQL pod and
+of your API deployment, and add `-n` with your namespace. The password is the value
+of `postgres-password` in the Secret of the database.
+
+```bash
+kubectl exec -it <postgres-pod> -- psql -U postgres -d nocturne -c "ALTER DATABASE nocturne SET random_page_cost = 4"
+kubectl rollout restart deployment <api-deployment>
+```
+
+**Home Assistant app.** Run this in a terminal that can use the `docker` command. The
+Advanced SSH & Web Terminal app can, after you turn off its protection mode. Then
+restart the Nocturne app.
+
+```bash
+docker exec "$(docker ps -qf 'name=addon_.*_nocturne$')" bash -c 'PGPASSWORD="$(sed -n "s/^POSTGRES_PASSWORD=//p" /run/nocturne/postgres.env)" psql -h 127.0.0.1 -U nocturne -d nocturne -c "ALTER DATABASE nocturne SET random_page_cost = 4"'
+```
+
+To use the value of Nocturne again, run the same command with
+`RESET random_page_cost` in place of `SET random_page_cost = 4`, and restart the API
+again. An external database keeps its own settings.
 
 ### The in-app support form
 

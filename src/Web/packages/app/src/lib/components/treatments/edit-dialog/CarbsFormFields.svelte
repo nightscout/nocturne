@@ -30,6 +30,7 @@
     <Input
       id="absorptionTime"
       type="number"
+      data-whole
       step="1"
       min="0"
       bind:value={form.absorptionTime}
