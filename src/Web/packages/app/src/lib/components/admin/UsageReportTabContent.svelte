@@ -49,8 +49,8 @@
     <CardHeader>
       <CardTitle>Usage report</CardTitle>
       <CardDescription>
-        Once a day, this server sends a small report to the Nocturne project. The report has no health
-        data, no names, and no email addresses.
+        Once a day, this server sends a small report to the Nocturne project. The report has no
+        health data, no names, and no email addresses.
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-6">
@@ -81,13 +81,14 @@
 
         <div class="space-y-2 text-sm text-muted-foreground">
           <p>
-            The server always sends a random ID, its version, and its number of active sites. Servers
-            with more than 20 active sites also send their domain, so that the project can contact the
-            people who run large servers.
+            The server always sends a random ID, its version, and its number of active sites.
+            Servers with more than 20 active sites also send their domain, so that the project can
+            contact the people who run large servers.
           </p>
           <p>
-            The <a href={resolve("privacy")} class="underline hover:text-foreground">privacy policy</a
-            > lists everything in the report.
+            The
+            <a href={resolve("privacy")} class="underline hover:text-foreground">privacy policy</a>
+            lists everything in the report.
           </p>
         </div>
 
@@ -103,7 +104,8 @@
               class="max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs"
               tabindex="0"
               role="region"
-              aria-label="Last report">{status.lastReport}</pre>
+              aria-label="Last report"
+              >{status.lastReport}</pre>
           {:else}
             <p class="text-sm text-muted-foreground">This server did not send a report yet.</p>
           {/if}

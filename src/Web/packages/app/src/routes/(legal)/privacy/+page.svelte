@@ -38,25 +38,25 @@
 
 <ul>
   <li>
-    <strong>No health data:</strong> Your glucose readings, treatments, meals, and other health data never
-    leave your server unless you choose to share them.
+    <strong>No health data:</strong> Your glucose readings, treatments, meals, and other health data
+    never leave your server unless you choose to share them.
   </li>
   <li>
-    <strong>No personal data:</strong> This server does not send us names, email addresses, or text that
-    people write.
+    <strong>No personal data:</strong> This server does not send us names, email addresses, or text
+    that people write.
   </li>
   <li>
     <strong>No selling data:</strong> We do not sell your data because we do not have access to it.
   </li>
   <li>
-    <strong>No cloud storage:</strong> Nocturne does not store your health data in our cloud or on our
-    servers. All of it stays on your infrastructure.
+    <strong>No cloud storage:</strong> Nocturne does not store your health data in our cloud or on
+    our servers. All of it stays on your infrastructure.
   </li>
 </ul>
 
 <p>
-  This server does send us a small usage report. <a href="#usage-report">Section 5</a> lists what is in
-  it.
+  This server does send us a small usage report. <a href="#usage-report">Section 5</a> lists what is
+  in it.
 </p>
 
 <h2>3. Data Storage</h2>

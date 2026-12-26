@@ -22,6 +22,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Telemetry;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -324,11 +325,13 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
         _answer = async http =>
         {
             http.Response.StatusCode = StatusCodes.Status500InternalServerError;
-            await http.Response.StartAsync();
+            await http.Response.Body.FlushAsync();
             await Task.Delay(Timeout.Infinite, release.Token).ContinueWith(_ => { });
         };
 
-        await NextDayAsync(api).WaitAsync(UsageReportJob.SendTimeout);
+        api.Services.GetRequiredService<IHttpClientFactory>().CreateClient(UsageReportJob.HttpClientName).Timeout
+            .Should().Be(TimeSpan.FromSeconds(10));
+        await NextDayAsync(api).WaitAsync(TimeSpan.FromSeconds(9));
 
         _received.Should().ContainSingle();
         await release.CancelAsync();
@@ -439,6 +442,7 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
         services.AddScoped<IAuditContext, AuditContext>();
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
         services.AddDataServices();
+        services.AddScoped(_ => Mock.Of<IStatusOverrideKeeper>());
         services.AddTransient<IJobLedger, JobLedgerRepository>();
         services.AddSingleton<TimeProvider>(_clock);
         services.AddServiceDiscovery();
