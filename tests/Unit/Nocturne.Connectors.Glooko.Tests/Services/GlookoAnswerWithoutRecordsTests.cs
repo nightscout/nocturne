@@ -80,6 +80,6 @@ public class GlookoAnswerWithoutRecordsTests
 
         result.Errors.Should().Equal("Glooko sent only a part of Boluses");
         account.Of<Bolus>().Should().ContainSingle();
-        account.State.Vendor[Boluses].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("b1");
+        account.State.Vendor[GlookoConstants.Ssv2CursorKey(Boluses, SyncDataType.Boluses)].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("b1");
     }
 }
