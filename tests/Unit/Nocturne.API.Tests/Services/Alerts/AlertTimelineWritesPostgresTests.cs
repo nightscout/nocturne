@@ -53,6 +53,7 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         Mock.Of<ISignalRBroadcastService>(),
         Mock.Of<ITenantMemberService>(),
         Mock.Of<IEngineAlarmRelay>(),
+        AlertReceipts.Over(new SuppliedContextFactory(() => Context(tenant, actor)), _time),
         Lifecycles.Engine(_time),
         NullLogger<AlertAcknowledgementService>.Instance,
         _time);
