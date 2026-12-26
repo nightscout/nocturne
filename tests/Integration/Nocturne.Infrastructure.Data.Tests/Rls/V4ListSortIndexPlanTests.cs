@@ -21,8 +21,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// </para>
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
+public class V4ListSortIndexPlanTests() : MigratedDatabase("v4_list_sort_plan")
 {
     private const int Rows = 20_000;
     private const int Limit = 12;
@@ -90,13 +89,13 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
         if (otherTenantsValues is not null)
         {
             for (var i = 0; i < OtherTenants; i++)
-                await PlanTestSupport.SeedAsync(fx, Guid.NewGuid(), table, columns, otherTenantsValues, Rows);
+                await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), table, columns, otherTenantsValues, Rows);
         }
 
         var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, table, columns, values, Rows);
+        await PlanTestSupport.SeedAsync(this, tenant, table, columns, values, Rows);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();

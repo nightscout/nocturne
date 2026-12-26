@@ -21,8 +21,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// <c>nocturne_app</c>, so a change to either the LINQ or the index family that loses the probe fails here.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
+public class LegacyIdTombstoneLookupPlanTests() : MigratedDatabase("legacy_id_tombstone_plan")
 {
     private const int LiveRows = 20_000;
     private const int SweptRows = 1_000;
@@ -122,7 +121,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
             .Concat(Enumerable.Range(1, 50).Select(i => $"absent-{i}"))
             .ToHashSet(StringComparer.Ordinal);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
@@ -161,7 +160,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
             .Concat(Enumerable.Range(1, 50).Select(i => $"absent-{i}"))
             .ToHashSet(StringComparer.Ordinal);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
@@ -181,7 +180,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
 
     private async Task SeedAsync(Guid tenant, string table, string columns, string valuesTemplate)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await conn.SeedTenantAsync(tenant, $"tomb-{tenant:N}", "tombstone-plan-test");
 
         await conn.PinTenantAsync(tenant);

@@ -14,8 +14,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// <c>nocturne_app</c> under row level security.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
+public class SensorGlucoseDataExclusionPlanTests() : MigratedDatabase("data_exclusion_plan")
 {
     private const int Readings = 5_760;
 
@@ -43,7 +42,7 @@ public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
         var spans = Layout(layout, anchor);
         await SeedSpansAsync(tenant, spans);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         await using var ctx = Context(conn, tenant);
 
@@ -71,7 +70,7 @@ public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
         await SeedReadingsAsync(tenant, anchor, everyMinutes: 5, rows: 2_000);
         await SeedSpansAsync(tenant, Layout("mixed", anchor));
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         var capture = new QueryPlans.LastReaderCapture();
         await using var ctx = Context(conn, tenant, capture);
@@ -106,14 +105,14 @@ public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
 
     private Task SeedReadingsAsync(Guid tenant, DateTime anchor, int everyMinutes, int rows) =>
         PlanTestSupport.SeedAsync(
-            fx, tenant, "sensor_glucose",
+            this, tenant, "sensor_glucose",
             "(id, tenant_id, timestamp, mgdl, data_source, device, sys_created_at, sys_updated_at)",
             $"gen_random_uuid(), @tid, '{anchor:yyyy-MM-dd HH:mm:ss}+00'::timestamptz - make_interval(mins => g * {everyMinutes}), 100 + g % 50, 'xdrip', 'g7', now(), now()",
             rows);
 
     private async Task SeedSpansAsync(Guid tenant, IEnumerable<Span> spans)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await conn.PinTenantAsync(tenant);
         foreach (var span in spans)
         {

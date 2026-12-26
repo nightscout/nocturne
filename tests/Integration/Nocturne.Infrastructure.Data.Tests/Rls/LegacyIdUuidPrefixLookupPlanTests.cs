@@ -16,8 +16,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// plan auto-prepare settles on.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
+public class LegacyIdUuidPrefixLookupPlanTests() : MigratedDatabase("legacy_id_prefix_plan")
 {
     private const int LiveRows = 20_000;
     private const int DeletedRows = 2_000;
@@ -77,10 +76,10 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
         string[] legacyIdIndexes, bool onlyLegacyIdIndexes)
     {
         for (var i = 0; i < OtherTenants; i++)
-            await PlanTestSupport.SeedAsync(fx, Guid.NewGuid(), table, columns, values, LiveRows + DeletedRows);
+            await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), table, columns, values, LiveRows + DeletedRows);
 
         var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, table, columns, values, LiveRows + DeletedRows);
+        await PlanTestSupport.SeedAsync(this, tenant, table, columns, values, LiveRows + DeletedRows);
 
         var live = await SampleLegacyIdsAsync(tenant, table, legacyIdColumn, "IS NULL", LiveLookups);
         var deleted = await SampleLegacyIdsAsync(tenant, table, legacyIdColumn, "IS NOT NULL", DeletedLookups);
@@ -90,7 +89,7 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
         IReadOnlyCollection<string> ids = [.. expected.Select(r => r.WireId), .. Enumerable.Range(1, 5).Select(i => $"aaaaaaaaaaaa4aaa8aaaaa{i:D2}")];
         ids.Should().HaveCount(LegacyWireIdLookups.IdsPerStatement, "one statement carries the whole lookup");
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
@@ -115,7 +114,7 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
 
     private async Task<List<string>> SampleLegacyIdsAsync(Guid tenant, string table, string legacyIdColumn, string deletedAt, int count)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await conn.PinTenantAsync(tenant);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = $"SELECT {legacyIdColumn} FROM {table} WHERE deleted_at {deletedAt} ORDER BY id LIMIT {count}";

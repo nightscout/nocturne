@@ -11,8 +11,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// tenant, source and time, since a heart rate series can hold millions of rows.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class HealthSourceReadTests(RlsCompletenessFixture fx)
+public class HealthSourceReadTests() : MigratedDatabase("health_source_read")
 {
     private const int Rows = 20_000;
     private static readonly DateTime First = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -31,17 +30,17 @@ public class HealthSourceReadTests(RlsCompletenessFixture fx)
             $"gen_random_uuid(), @tid, timestamptz '2026-01-01T00:00:00Z' + make_interval(mins => g), {values}{source}, "
             + "CASE WHEN g % 50 = 2 THEN now() END, now(), now()";
         for (var i = 0; i < 3; i++)
-            await PlanTestSupport.SeedAsync(fx, Guid.NewGuid(), table, columnList, ValueList("'of-another-tenant'"), Rows);
+            await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), table, columnList, ValueList("'of-another-tenant'"), Rows);
         var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, table, columnList, ValueList(SourceColumn), Rows);
-        await using (var migrator = await fx.OpenMigratorConnectionAsync())
+        await PlanTestSupport.SeedAsync(this, tenant, table, columnList, ValueList(SourceColumn), Rows);
+        await using (var migrator = await OpenMigratorConnectionAsync())
         {
             await using var vacuum = migrator.CreateCommand();
             vacuum.CommandText = $"VACUUM (ANALYZE) {table}";
             await vacuum.ExecuteNonQueryAsync();
         }
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         var capture = new QueryPlans.LastReaderCapture();
         await using var ctx = TestContexts.ContextOver(conn, tenant, capture);

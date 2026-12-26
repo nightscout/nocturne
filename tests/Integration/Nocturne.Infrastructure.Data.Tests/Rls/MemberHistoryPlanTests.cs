@@ -16,8 +16,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// values of their parameters and as the generic plan the runtime pool's auto-prepare settles on.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class MemberHistoryPlanTests(RlsCompletenessFixture fx)
+public class MemberHistoryPlanTests() : MigratedDatabase("member_history_plan")
 {
     private const int SignIns = 20_000;
     private const int MemberChanges = 300;
@@ -40,7 +39,7 @@ public class MemberHistoryPlanTests(RlsCompletenessFixture fx)
         var member = Guid.NewGuid();
         await SeedAsync(tenant, member);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         var capture = new QueryPlans.LastReaderCapture();
         await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
@@ -90,7 +89,7 @@ public class MemberHistoryPlanTests(RlsCompletenessFixture fx)
 
     private async Task SeedAsync(Guid tenant, Guid member)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await conn.SeedTenantAsync(tenant, $"plan-{tenant:N}", "plan-test");
 
         await using var cmd = conn.CreateCommand();

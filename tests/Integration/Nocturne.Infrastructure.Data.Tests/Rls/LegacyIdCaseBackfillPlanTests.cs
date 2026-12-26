@@ -11,8 +11,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// <c>ix_&lt;table&gt;_tenant_history</c> and none scans the table. Every table the backfill walks has that index.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class LegacyIdCaseBackfillPlanTests(RlsCompletenessFixture fx)
+public class LegacyIdCaseBackfillPlanTests() : MigratedDatabase("legacy_id_backfill_plan")
 {
     private const int Rows = 22_000;
     private const int OtherTenants = 4;
@@ -29,7 +28,7 @@ public class LegacyIdCaseBackfillPlanTests(RlsCompletenessFixture fx)
     [Fact]
     public async Task EveryTableTheBackfillWalksHasATenantHistoryIndex()
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).Options);
         var indexes = await conn.QueryAsync(
             "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()", r => r.GetString(0));
@@ -41,7 +40,7 @@ public class LegacyIdCaseBackfillPlanTests(RlsCompletenessFixture fx)
     public async Task AWindowIsReadAndWrittenThroughTheTenantHistoryIndex()
     {
         var tenant = await SeedAsync();
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         var readers = new QueryPlans.LastReaderCapture();
         var writes = new QueryPlans.NonQueryCapture();
@@ -65,7 +64,7 @@ public class LegacyIdCaseBackfillPlanTests(RlsCompletenessFixture fx)
 
     private async Task AssertReadsTenantHistoryAsync(Guid tenant, NpgsqlCommand command)
     {
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         foreach (var plan in new[] { await QueryPlans.ExplainAsync(conn, command), await QueryPlans.ExplainGenericAsync(conn, Typed(command)) })
@@ -99,10 +98,10 @@ public class LegacyIdCaseBackfillPlanTests(RlsCompletenessFixture fx)
     private async Task<Guid> SeedAsync()
     {
         for (var i = 0; i < OtherTenants; i++)
-            await PlanTestSupport.SeedAsync(fx, Guid.NewGuid(), Table, Columns, Values, Rows);
+            await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), Table, Columns, Values, Rows);
 
         var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, Table, Columns, Values, Rows);
+        await PlanTestSupport.SeedAsync(this, tenant, Table, Columns, Values, Rows);
         return tenant;
     }
 }
