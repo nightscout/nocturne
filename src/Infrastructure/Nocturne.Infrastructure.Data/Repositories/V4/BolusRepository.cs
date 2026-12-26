@@ -53,7 +53,8 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     /// <summary>
     /// The boluses of a source that repeats doses that were written after they were last judged: their time and amount
     /// say whether two of them are one dose. The link's stamp says when that was, so one whose judging failed is judged
-    /// when the source sends it next.
+    /// when the source sends it next. A link that is gone, as one is after a day alone in its group, says nothing, so a row
+    /// written again since it was stored is judged and linked.
     /// </summary>
     protected override async Task<IReadOnlyList<BolusEntity>> JudgedAgainAsync(
         NocturneDbContext ctx, IReadOnlyList<BolusEntity> read, IReadOnlyList<BolusEntity> changed, CancellationToken ct)
@@ -65,7 +66,12 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
             return [];
 
         var judged = await LinkedRecordTypes.LinkedAtAsync(ctx, RecordType.Bolus, [.. repeatable.Select(e => e.Id)], ct);
-        return [.. repeatable.Where(e => judged.TryGetValue(e.Id, out var at) ? at < e.SysUpdatedAt : changed.Contains(e))];
+        return
+        [
+            .. repeatable.Where(e => judged.TryGetValue(e.Id, out var at)
+                ? at < e.SysUpdatedAt
+                : changed.Contains(e) || e.SysUpdatedAt - e.SysCreatedAt > TimeSpan.FromMinutes(1)),
+        ];
     }
 
     /// <remarks>

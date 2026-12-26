@@ -1897,6 +1897,24 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         Task.FromResult<IReadOnlyList<TEntity>>([]);
 
     /// <summary>
+    /// <see cref="JudgedAgainAsync"/>, which neither fails nor is cancelled: the write has committed, and its inserts
+    /// are still to be linked and reported.
+    /// </summary>
+    private async Task<IReadOnlyList<TEntity>> ToJudgeAgainAsync(NocturneDbContext ctx, UpsertSplit upserts)
+    {
+        try
+        {
+            return await JudgedAgainAsync(
+                ctx, [.. upserts.UpdatedInPlace, .. upserts.Unchanged], upserts.MateriallyChanged, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to read which {Type} rows to judge again", typeof(TModel).Name);
+            return [];
+        }
+    }
+
+    /// <summary>
     /// As <see cref="DedupCommittedAsync"/>, for rows whose stored values a committed write changed so that the
     /// group they are in may hold another event (<see cref="IDuplicateLinker.RelinkAsync"/>).
     /// </summary>
@@ -2251,8 +2269,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         try
         {
             Replaced? gone;
-            var judgedAgain = await JudgedAgainAsync(
-                ctx, [.. upserts.UpdatedInPlace, .. upserts.Unchanged], upserts.MateriallyChanged, ct);
+            var judgedAgain = await ToJudgeAgainAsync(ctx, upserts);
             if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0 || judgedAgain.Count > 0)
             {
                 var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, judgedAgain, ct);

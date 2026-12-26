@@ -155,19 +155,25 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var key = RecordTypeKeys.Key(recordType);
         var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, recordType, [.. corrected.Select(r => r.RecordId)], ct);
         var info = await LinkedRecordTypes.LoadRecordInfoAsync(db, recordType, [.. links.Select(l => l.RecordId)], ct);
-        var linked = links.Select(l => l.RecordId).ToHashSet();
-        List<DeduplicationInput> leaving = [.. corrected.Where(r => !linked.Contains(r.RecordId))];
+        Guid[] members = [.. links.Select(l => l.RecordId)];
+        var linkedAt = await db.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == key && members.Contains(lr.RecordId))
+            .ToDictionaryAsync(lr => lr.RecordId, lr => lr.SourceTimestamp, ct);
+        List<DeduplicationInput> leaving = [.. corrected.Where(r => !linkedAt.ContainsKey(r.RecordId))];
         var correctedIds = corrected.Select(r => r.RecordId).ToHashSet();
         foreach (var group in links.GroupBy(l => l.CanonicalId))
         {
-            var shown = group.Where(l => l.IsPrimary).Select(l => info.GetValueOrDefault(l.RecordId)).FirstOrDefault();
+            var primary = group.Where(l => l.IsPrimary).Select(l => (Guid?)l.RecordId).FirstOrDefault();
+            var shown = primary is { } id ? info.GetValueOrDefault(id) : null;
             bool IsTheDoseShown(GroupLink link) =>
                 shown is not null && CriteriaMatch(recordType, shown.Criteria, info[link.RecordId].Criteria);
+            long FromTheDoseShown(GroupLink link) =>
+                primary is { } lead ? Math.Abs(linkedAt[lead] - info[link.RecordId].Criteria.RepeatableAt!.Value) : 0;
 
             var copies = group
                 .Where(l => info.TryGetValue(l.RecordId, out var ri) && ri is { IsDeleted: false, Criteria.RepeatableAt: not null })
                 .OrderByDescending(l => l.IsPrimary).ThenByDescending(IsTheDoseShown)
-                .ThenBy(l => correctedIds.Contains(l.RecordId)).ThenBy(l => l.RecordId)
+                .ThenBy(FromTheDoseShown).ThenBy(l => correctedIds.Contains(l.RecordId)).ThenBy(l => l.RecordId)
                 .Select(l => (Link: l, info[l.RecordId].Criteria))
                 .ToList();
             if (copies.Count == 0 || copies[0].Criteria.RepeatableChanged)
@@ -177,10 +183,11 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 .Select(c => new DeduplicationInput(c.Link.RecordId, c.Criteria.RepeatableAt!.Value, c.Link.DataSource, c.Criteria)));
         }
 
-        foreach (var record in corrected.Where(r => !r.Criteria.RepeatableChanged))
+        foreach (var record in corrected.Where(r => !r.Criteria.RepeatableChanged
+            && linkedAt.TryGetValue(r.RecordId, out var at) && at != r.Mills))
         {
             await db.LinkedRecords
-                .Where(lr => lr.RecordType == key && lr.RecordId == record.RecordId && lr.SourceTimestamp != record.Mills)
+                .Where(lr => lr.RecordType == key && lr.RecordId == record.RecordId)
                 .ExecuteUpdateAsync(s => s.SetProperty(lr => lr.SourceTimestamp, record.Mills), ct);
         }
 

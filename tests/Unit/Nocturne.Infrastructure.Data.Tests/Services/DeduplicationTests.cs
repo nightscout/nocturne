@@ -923,18 +923,21 @@ public class DeduplicationTests : IDisposable
 
     /// <summary>Another source's copy shows the group, and either copy of Tidepool's is the one corrected.</summary>
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    public async Task ACorrectedCopyLeavesTheGroup_AndTheOneThatStillIsTheDoseShownStays(int corrected)
+    [InlineData(0, 0.5, 0)]
+    [InlineData(1, 0.5, 0)]
+    [InlineData(0, 2.0, 3600)]
+    [InlineData(1, 2.0, 3600)]
+    public async Task ACorrectedCopyLeavesTheGroup_AndTheOneThatStillIsTheDoseShownStays(int corrected, double insulin, int secondsLater)
     {
         await using var context = NewContext();
         var other = CreateBolus(WideBase - 1_000, 2.0, "mylife-connector");
         BolusEntity[] copies = [CreateBolus(WideBase, 2.0, Tidepool), CreateBolus(WideBase, 2.0, Tidepool)];
         await LinkAsync(context, [other], copies);
 
-        copies[corrected].Insulin = 0.5;
+        copies[corrected].Insulin = insulin;
+        copies[corrected].Timestamp = copies[corrected].Timestamp.AddSeconds(secondsLater);
         await context.SaveChangesAsync();
-        await DeduplicationModules.Linker(context.AsFactory()).RelinkAsync(RecordType.Bolus, [ToInput(copies[corrected])]);
+        await DeduplicationModules.Linker(context.AsFactory()).RelinkAsync(RecordType.Bolus, [.. copies.Select(c => ToInput(c))]);
 
         var links = await context.LinkedRecords.AsNoTracking().ToDictionaryAsync(l => l.RecordId);
         links[copies[corrected].Id].IsPrimary.Should().BeTrue();

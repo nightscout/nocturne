@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -326,6 +327,25 @@ public class CrossSourceIngestDedupTests : IDisposable
         await boluses.BulkCreateAsync([Copy("b1", 2), Copy("b2", 0.5)], WriteOrigin.Live);
         await boluses.BulkCreateAsync([Copy("b1", 2), Copy("b2", 0.5)], WriteOrigin.Live);
         linker.Invocations.Count.Should().BeLessThanOrEqualTo(1, "a row judged since it was written is not judged at each sync");
+    }
+
+    private sealed class FailsToReadWhatToJudge(NocturneDbContext context, IDuplicateLinker linker)
+        : BolusRepository(new TestNocturneDbContextFactory(context), linker, new TestAuditActor(), NullLogger<BolusRepository>.Instance)
+    {
+        protected override Task<IReadOnlyList<BolusEntity>> JudgedAgainAsync(
+            NocturneDbContext ctx, IReadOnlyList<BolusEntity> read, IReadOnlyList<BolusEntity> changed, CancellationToken ct) =>
+            throw new InvalidOperationException("The store is away.");
+    }
+
+    [Fact]
+    public async Task ANewCopyIsLinked_WhenWhichRowsToJudgeAgainCannotBeRead()
+    {
+        var boluses = new FailsToReadWhatToJudge(_context, _dedup);
+
+        await boluses.BulkCreateAsync([Bolus(2, EventTime, Connector, "b1")], WriteOrigin.Live);
+        await boluses.BulkCreateAsync([Bolus(2, EventTime, Connector, "b2")], WriteOrigin.Live);
+
+        (await VisibleBolusesAsync()).Should().ContainSingle();
     }
 
     [Fact]
