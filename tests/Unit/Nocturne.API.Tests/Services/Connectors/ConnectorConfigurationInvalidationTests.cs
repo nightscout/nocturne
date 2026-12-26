@@ -38,6 +38,7 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
     private readonly Guid _tenantId = Guid.CreateVersion7();
     private readonly List<(string Connector, Guid Tenant)> _invalidated = [];
     private readonly List<Guid> _nudged = [];
+    private Action? _onInvalidated;
     private readonly Mock<ISecretEncryptionService> _encryption = new();
     private readonly FailingRepository _configurations;
     private readonly ConnectorConfigurationService _service;
@@ -77,7 +78,7 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
             SettableTenantAccessor.Resolved(_tenantId),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
-            [new RecordingInvalidator(_invalidated), nudge],
+            [new RecordingInvalidator(_invalidated, () => _onInvalidated?.Invoke()), nudge],
             TimeProvider.System,
             NullLogger<ConnectorConfigurationService>.Instance);
     }
@@ -235,10 +236,12 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         using var request = new CancellationTokenSource();
         _configurations.AfterWrite = request.Cancel;
 
+        bool? heldWhenTold = null;
+        _onInvalidated = () => heldWhenTold = HeldAsync().GetAwaiter().GetResult();
+
         await Write("secrets", request.Token);
 
-        (await HeldAsync()).Should().BeFalse();
-        _invalidated.Should().ContainSingle();
+        heldWhenTold.Should().BeFalse();
     }
 
     [Fact]
@@ -290,8 +293,12 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         }
     }
 
-    private sealed class RecordingInvalidator(List<(string Connector, Guid Tenant)> sink) : IConnectorCacheInvalidator
+    private sealed class RecordingInvalidator(List<(string Connector, Guid Tenant)> sink, Action told) : IConnectorCacheInvalidator
     {
-        public void Invalidate(string connectorName, Guid tenantId) => sink.Add((connectorName, tenantId));
+        public void Invalidate(string connectorName, Guid tenantId)
+        {
+            sink.Add((connectorName, tenantId));
+            told();
+        }
     }
 }
