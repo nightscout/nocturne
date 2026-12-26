@@ -135,6 +135,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IBasalScheduleRepository>(),
+            Mock.Of<ITherapySettingsRepository>(),
             new AuditContext(),
             new PublishSkipTally(),
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);

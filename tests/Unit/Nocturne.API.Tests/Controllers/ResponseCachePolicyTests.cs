@@ -53,6 +53,7 @@ public class ResponseCachePolicyTests
     [InlineData(typeof(ProfileController), nameof(ProfileController.GetActiveSchedules))]
     [InlineData(typeof(PredictionController), nameof(PredictionController.GetProfileSnapshot))]
     [InlineData(typeof(TreatmentLogController), nameof(TreatmentLogController.GetStats))]
+    [InlineData(typeof(TreatmentLogController), nameof(TreatmentLogController.GetDeleted))]
     public void MutableReads_AreNeverStored(Type controller, string action)
     {
         var cache = CacheOn(controller, action);
@@ -92,6 +93,7 @@ public class ResponseCachePolicyTests
     [InlineData(typeof(StatisticsController), nameof(StatisticsController.GetTimeInRangeTrend), 60)]
     [InlineData(typeof(SensorIntegrityController), nameof(SensorIntegrityController.Analyze), 60)]
     [InlineData(typeof(SensorIntegrityController), nameof(SensorIntegrityController.GetTrace), 60)]
+    [InlineData(typeof(GlucoseGapsController), nameof(GlucoseGapsController.GetGlucoseGaps), 60)]
     [InlineData(typeof(CgmComparisonController), nameof(CgmComparisonController.Compare), 60)]
     [InlineData(typeof(ChartDataController), nameof(ChartDataController.GetBasalSeries), 60)]
     public void ClampNarrowedReads_KeepTheirWindowInTheCallersCacheOnly(Type controller, string action, int seconds)

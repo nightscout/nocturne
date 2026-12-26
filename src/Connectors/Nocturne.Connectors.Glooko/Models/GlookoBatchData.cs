@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.Connectors.Glooko.Models;
@@ -19,9 +20,14 @@ public class GlookoBatchData
     [JsonPropertyName("suspendBasals")] public GlookoSuspendBasal[]? SuspendBasals { get; set; }
 
     [JsonPropertyName("temporaryBasals")] public GlookoTempBasal[]? TempBasals { get; set; }
+
+    /// <summary>
+    /// The numbers of the foods without a guid as the store settles them, or null to number them by this answer alone.
+    /// </summary>
+    [JsonIgnore] public GlookoFoodNumbers? FoodNumbers { get; set; }
 }
 
-public class GlookoFood
+public class GlookoFood : GlookoStampedRecord
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
@@ -68,8 +74,6 @@ public class GlookoFood
 
     [JsonPropertyName("favoriteGuid")] public string? FavoriteGuid { get; set; }
 
-    [JsonPropertyName("updatedAt")] public string? UpdatedAt { get; set; }
-
     [JsonPropertyName("manuallyEnteredText")]
     public JsonElement? ManuallyEnteredText { get; set; }
 }
@@ -77,8 +81,11 @@ public class GlookoFood
 /// <summary>What the three V2 basal feeds share.</summary>
 public interface IGlookoV2Span
 {
-    /// <summary>The start on the wall clock of the pump, stamped as UTC.</summary>
+    /// <summary>The general time of the start, a wall clock stamped as UTC (<see cref="Mappers.GlookoTimeMapper.BasalTimes"/>).</summary>
     string Timestamp { get; }
+
+    /// <summary>The start on the clock of the pump, where the record has one.</summary>
+    string? PumpTimestamp { get; }
 
     string? Guid { get; }
 
@@ -98,7 +105,8 @@ public class GlookoBasal : IGlookoV2Span
 
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
+    [JsonPropertyName("pumpTimestamp"), JsonConverter(typeof(StringOrMissingConverter))]
+    public string? PumpTimestamp { get; set; }
 
     [JsonPropertyName("rate")]
     [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
@@ -157,6 +165,9 @@ public class GlookoSuspendBasal : IGlookoV2Span
 
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
+    [JsonPropertyName("pumpTimestamp"), JsonConverter(typeof(StringOrMissingConverter))]
+    public string? PumpTimestamp { get; set; }
+
     [JsonPropertyName("duration")] public int? Duration { get; set; }
 
     [JsonPropertyName("suspendReason")] public string? SuspendReason { get; set; }
@@ -169,6 +180,9 @@ public class GlookoTempBasal : IGlookoV2Span
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
+
+    [JsonPropertyName("pumpTimestamp"), JsonConverter(typeof(StringOrMissingConverter))]
+    public string? PumpTimestamp { get; set; }
 
     [JsonPropertyName("rate")]
     [JsonConverter(typeof(FlexibleNullableDoubleConverter))]

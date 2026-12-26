@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -143,12 +144,18 @@ public interface ITreatmentPublisher
     /// The legacy ids of the spans that keep their stored length, so their end moves with their start, because
     /// what ends them is not in the events read.
     /// </param>
+    /// <param name="movesFrom">
+    /// The start a row must still have to move, by legacy id, for a source that moves its rows at every read. Such a
+    /// row keeps its stored length, whatever <paramref name="keepLengthOf"/> says, and what a person made of it.
+    /// Null moves every row.
+    /// </param>
     /// <returns>Whether the store took the moves.</returns>
     Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
         CancellationToken cancellationToken = default,
-        IReadOnlySet<string>? keepLengthOf = null);
+        IReadOnlySet<string>? keepLengthOf = null,
+        IReadOnlyDictionary<string, DateTime>? movesFrom = null);
 
     /// <summary>As <see cref="RedateTempBasalsAsync"/>, for bolus calculations and their time.</summary>
     /// <returns>Whether the store took the moves.</returns>
@@ -303,6 +310,11 @@ public interface ITreatmentPublisher
     /// The live carb intakes held under one of <paramref name="legacyIds"/>, by legacy id.
     /// </summary>
     Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(
+        IReadOnlyCollection<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="IFingerprintedLegacyKeys.GetHeldLegacyIdsAsync"/>
+    Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(
         IReadOnlyCollection<string> legacyIds,
         CancellationToken cancellationToken = default);
 

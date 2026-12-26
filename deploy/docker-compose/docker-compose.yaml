@@ -4,6 +4,8 @@ services:
     command:
     - "-c"
     - "max_connections=130"
+    - "-c"
+    - "random_page_cost=1.1"
     environment:
       POSTGRES_HOST_AUTH_METHOD: "scram-sha-256"
       POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"

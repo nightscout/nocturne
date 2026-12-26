@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { refreshAll } from "$app/navigation";
   import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
   import { FormError, useSubmission, type Submission } from "#lib/forms/index.js";
   import type {
@@ -59,6 +58,7 @@
     lockedText,
     mayHaveWorked,
     offerUndo,
+    refreshPage,
     removalText,
     type Deletion,
     type StoredEntry,
@@ -586,7 +586,7 @@
   }
 
   /** The kinds whose requests take a correlation id. */
-  const GROUPED_KINDS = ["bolus", "carbs", "basalInjection"] as const;
+  const GROUPED_KINDS = ["bolus", "carbs", "basalInjection", "note"] as const;
 
   /**
    * The correlation id the sections of this dialog share: that of the entry it opened on, else the
@@ -747,21 +747,6 @@
   });
 
   /**
-   * The refresh that SvelteKit runs after each form by itself, which {@link saveSection} turns off.
-   *
-   * It brings the remote queries up to date. The `load` results can be dropped: closing the dialog
-   * also steps the history back, and SvelteKit discards the page data of a refresh that a history
-   * step overtakes.
-   */
-  async function refreshPage() {
-    try {
-      await refreshAll();
-    } catch (err) {
-      console.error("Failed to refresh the page after a save:", err);
-    }
-  }
-
-  /**
    * Opens or closes the dialog. It stays open during a save or a delete: its parent drops the entry
    * when it closes, and a section still to be saved would then create a record instead of updating
    * one.
@@ -772,10 +757,7 @@
     if (next) return;
     onClose();
     if (taken.length === 0) return;
-    offerUndo(taken, () => {
-      realtimeStore?.noteTreatmentWrite();
-      void refreshPage();
-    });
+    offerUndo(taken, realtimeStore);
     taken = [];
   }
 
@@ -1016,6 +998,7 @@
 
 <!-- Hidden note form -->
 {#if sections.note != null}
+  {@const correlationId = correlationIdToSend("note")}
   <form
     bind:this={noteFormRef}
     class="hidden"
@@ -1027,9 +1010,15 @@
       <input {...updateNoteForm.fields.id.as("hidden", existingNote.id)} />
       <RequestFields
         fields={updateNoteForm.fields.request}
-        request={toUpdateRequest.note({ ...sections.note, mills: millsOf("note") })}
+        request={{
+          ...toUpdateRequest.note({ ...sections.note, mills: millsOf("note") }),
+          correlationId,
+        }}
       />
     {:else}
+      {#if correlationId}
+        <input {...createNoteForm.fields.correlationId.as("hidden", correlationId)} />
+      {/if}
       <input {...createNoteForm.fields.timestamp.as("hidden", timestampOf("note"))} />
       <input {...createNoteForm.fields.text.as("hidden", sections.note?.text ?? "")} />
       <input
