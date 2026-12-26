@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -115,7 +116,7 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
             db.MutationAuditLog.Add(new MutationAuditLogEntity
             {
                 Id = Guid.CreateVersion7(), TenantId = tenant, EntityType = "Bolus", EntityId = edited.Id, Action = "update",
-                ActorSubjectId = Guid.NewGuid(), AuthType = "SessionCookie", ChangesJson = "{}", CreatedAt = DateTime.UtcNow,
+                ActorSubjectId = Guid.NewGuid(), AuthType = "SessionCookie", ChangesJson = """{"BolusType":{"old":null,"new":"Normal"}}""", CreatedAt = DateTime.UtcNow,
             });
             await db.SaveChangesAsync();
         }
@@ -127,6 +128,37 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
         (await check.Boluses.AsNoTracking().Where(b => !b.IsDuplicate).OrderBy(b => b.Timestamp).Select(b => b.Timestamp).ToListAsync())
             .Select(at => (int)(at - Day).TotalSeconds).Should().Equal(0, 0, 3600, 3600, 7200, 10_800, 10_800, 14_400, 18_000, 18_000);
         (await check.LinkedRecords.AsNoTracking().CountAsync()).Should().Be(2, "only the last pair was joined");
+    }
+
+    /// <summary>
+    /// The later copy was stored after the person corrected the dose, so they never saw it. A pump they added changed both
+    /// rows of the other dose, which is no decision about either.
+    /// </summary>
+    [Fact]
+    public async Task ACopyStoredAfterACorrectionJoinsIt_AndAnAddedPumpHoldsNothingApart()
+    {
+        var tenant = await SeedTenantAsync();
+        var (corrected, later) = (Bolus(tenant, Tidepool, 0, 1.00), Bolus(tenant, Tidepool, 0, 2.00));
+        corrected.EditedFields = [nameof(BolusEntity.Insulin)];
+        BolusEntity[] ofPump = [Bolus(tenant, Tidepool, 3600, 3.00), Bolus(tenant, Tidepool, 3600, 3.00)];
+        await SeedAsync(tenant, linked: true, [later, corrected, .. ofPump]);
+        await using (var db = Context(tenant))
+        {
+            MutationAuditLogEntity Update(Guid bolus, string changes) => new()
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, EntityType = "Bolus", EntityId = bolus, Action = "update",
+                ActorSubjectId = Guid.NewGuid(), AuthType = "SessionCookie", ChangesJson = changes, CreatedAt = DateTime.UtcNow.AddDays(-40),
+            };
+            db.MutationAuditLog.Add(Update(corrected.Id, """{"Insulin":{"old":2,"new":1}}"""));
+            db.MutationAuditLog.AddRange(ofPump.Select(b => Update(b.Id, """{"PatientDeviceId":{"old":null,"new":"a"}}""")));
+            await db.SaveChangesAsync();
+        }
+
+        await RunAsync(tenant);
+
+        await using var check = Context(tenant);
+        (await check.Boluses.AsNoTracking().Where(b => !b.IsDuplicate).OrderBy(b => b.Timestamp).Select(b => b.Insulin).ToListAsync())
+            .Should().Equal(1.00, 3.00);
     }
 
     [Fact]
@@ -283,7 +315,7 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
 
         await db.SaveChangesAsync();
         var stored = DateTime.UtcNow.AddDays(-30);
-        await db.Boluses.ExecuteUpdateAsync(s => s.SetProperty(b => b.SysCreatedAt, stored));
+        await db.Boluses.IncludingDeleted().ExecuteUpdateAsync(s => s.SetProperty(b => b.SysCreatedAt, stored));
         await db.TempBasals.ExecuteUpdateAsync(s => s.SetProperty(t => t.SysCreatedAt, stored));
     }
 

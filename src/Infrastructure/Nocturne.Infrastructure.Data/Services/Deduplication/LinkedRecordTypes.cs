@@ -112,6 +112,19 @@ public static class LinkedRecordTypes
         return membersByCanonical;
     }
 
+    /// <summary>When the link of each of <paramref name="ids"/> was stamped; one without a link is absent.</summary>
+    internal static Task<Dictionary<Guid, DateTime>> LinkedAtAsync(
+        NocturneDbContext db, RecordType recordType, Guid[] ids, CancellationToken ct)
+    {
+        var key = RecordTypeKeys.Key(recordType);
+        return db.LookUpPlannedForAsync(
+            ids.Length,
+            token => db.LinkedRecords.AsNoTracking()
+                .Where(lr => lr.RecordType == key && ids.Contains(lr.RecordId))
+                .ToDictionaryAsync(lr => lr.RecordId, lr => lr.SysCreatedAt, token),
+            ct);
+    }
+
     /// <summary>A record linked into a canonical group, and the source that wrote it.</summary>
     internal sealed record GroupMember(Guid RecordId, string DataSource);
 
@@ -188,10 +201,12 @@ public static class LinkedRecordTypes
             .OrderBy(a => a.CreatedAt)
             .Select(a => new { Id = a.EntityId!.Value, a.Action, a.ChangesJson, a.CreatedAt })
             .ToListAsync(ct);
-        foreach (var record in acts.GroupBy(a => a.Id))
+        foreach (var record in acts
+            .Where(a => a.Action == "restore" || (a.ChangesJson is not null && PersonEdits.ChangesABolus(a.ChangesJson)))
+            .GroupBy(a => a.Id))
         {
             var held = info[record.Key];
-            var edits = record.Where(a => a.Action == "update" && a.ChangesJson is not null).Select(a => a.ChangesJson!).ToList();
+            var edits = record.Where(a => a.Action == "update").Select(a => a.ChangesJson!).ToList();
             var time = edits.Select(PersonEdits.TimeReplacedBy).FirstOrDefault(at => at is not null);
             var insulin = edits.Select(PersonEdits.InsulinReplacedBy).FirstOrDefault(units => units is not null);
             info[record.Key] = held with

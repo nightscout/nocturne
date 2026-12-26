@@ -227,7 +227,7 @@ internal static class DuplicateMatching
     /// </summary>
     /// <remarks>
     /// A person who edited or restored a record decided about it, and about the copies they saw beside it: it is not
-    /// hidden, and neither are those. A copy that is stored later is.
+    /// hidden, and neither are those. A copy that is stored later is. When the log no longer says when they did, no copy is.
     /// </remarks>
     private static bool RepeatsAMember(
         IReadOnlyList<LinkedRecordTypes.GroupMember> members,
@@ -245,7 +245,7 @@ internal static class DuplicateMatching
                 continue;
             if (!info.TryGetValue(member.RecordId, out var other))
                 return false;
-            if (other.HeldAt >= own.StoredAt)
+            if (other.HeldByPerson && !(other.HeldAt < (own.StoredAt ?? DateTime.MaxValue)))
                 return false;
             if (IsRepeat(own.Given, other.Given))
                 repeats = true;

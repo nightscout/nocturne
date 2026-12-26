@@ -50,10 +50,23 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     /// <inheritdoc />
     protected override void ApplyUpdate(BolusEntity target, Bolus source) => BolusMapper.UpdateEntity(target, source);
 
-    /// <summary>A source that repeats doses gave two of them as one or as two by their time and amount.</summary>
-    protected override bool IsJudgedAgain(BolusEntity written, Bolus before) =>
-        MatchCriteriaMapper.RepeatsDoses(written.DataSource)
-        && (written.Insulin != before.Insulin || written.Timestamp != before.Timestamp);
+    /// <summary>
+    /// The boluses of a source that repeats doses that were written after they were last judged: their time and amount
+    /// say whether two of them are one dose. The link's stamp says when that was, so one whose judging failed is judged
+    /// when the source sends it next.
+    /// </summary>
+    protected override async Task<IReadOnlyList<BolusEntity>> JudgedAgainAsync(
+        NocturneDbContext ctx, IReadOnlyList<BolusEntity> read, IReadOnlyList<BolusEntity> changed, CancellationToken ct)
+    {
+        var repeatable = read
+            .Where(e => MatchCriteriaMapper.From(e) is { RepeatableAt: not null, RepeatableChanged: false })
+            .ToList();
+        if (repeatable.Count == 0)
+            return [];
+
+        var judged = await LinkedRecordTypes.LinkedAtAsync(ctx, RecordType.Bolus, [.. repeatable.Select(e => e.Id)], ct);
+        return [.. repeatable.Where(e => judged.TryGetValue(e.Id, out var at) ? at < e.SysUpdatedAt : changed.Contains(e))];
+    }
 
     /// <remarks>
     /// A new record that repeats a dose a person deleted is left out as that dose is, unless another copy of it is live:

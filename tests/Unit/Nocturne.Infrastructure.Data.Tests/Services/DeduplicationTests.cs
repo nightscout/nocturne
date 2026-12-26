@@ -907,6 +907,41 @@ public class DeduplicationTests : IDisposable
         return await context.LinkedRecords.AsNoTracking().ToDictionaryAsync(l => l.RecordId, l => (l.CanonicalId, l.IsPrimary));
     }
 
+    /// <summary>What the audit log holds of an act before the copies that a test links after it were stored.</summary>
+    private static MutationAuditLogEntity PersonsAct(Guid bolus, string action, string? changes = null) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = TestTenantId,
+        EntityType = "Bolus",
+        EntityId = bolus,
+        Action = action,
+        ChangesJson = changes,
+        ActorSubjectId = Guid.CreateVersion7(),
+        AuthType = "SessionCookie",
+        CreatedAt = DateTime.UtcNow.AddDays(-1),
+    };
+
+    /// <summary>Another source's copy shows the group, and either copy of Tidepool's is the one corrected.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task ACorrectedCopyLeavesTheGroup_AndTheOneThatStillIsTheDoseShownStays(int corrected)
+    {
+        await using var context = NewContext();
+        var other = CreateBolus(WideBase - 1_000, 2.0, "mylife-connector");
+        BolusEntity[] copies = [CreateBolus(WideBase, 2.0, Tidepool), CreateBolus(WideBase, 2.0, Tidepool)];
+        await LinkAsync(context, [other], copies);
+
+        copies[corrected].Insulin = 0.5;
+        await context.SaveChangesAsync();
+        await DeduplicationModules.Linker(context.AsFactory()).RelinkAsync(RecordType.Bolus, [ToInput(copies[corrected])]);
+
+        var links = await context.LinkedRecords.AsNoTracking().ToDictionaryAsync(l => l.RecordId);
+        links[copies[corrected].Id].IsPrimary.Should().BeTrue();
+        links[copies[1 - corrected].Id].CanonicalId.Should().Be(links[other.Id].CanonicalId);
+        links.Values.Count(l => l.IsPrimary).Should().Be(2);
+    }
+
     [Theory]
     [InlineData(0, 2.0)]
     [InlineData(10_000, 2.0)]
@@ -975,6 +1010,7 @@ public class DeduplicationTests : IDisposable
         await LinkAsync(context, [changed, copy]);
         changed.Insulin = 1;
         changed.EditedFields = [nameof(BolusEntity.Insulin)];
+        context.MutationAuditLog.Add(PersonsAct(changed.Id, "update", """{"Insulin":{"old":2,"new":1}}"""));
         await context.SaveChangesAsync();
 
         var links = await LinkAsync(context, [CreateBolus(WideBase, 2.0, Tidepool)]);
@@ -1011,6 +1047,7 @@ public class DeduplicationTests : IDisposable
         await LinkAsync(context, [changed, CreateBolus(WideBase, 2.0, Tidepool)]);
         changed.Insulin = 1;
         changed.EditedFields = [nameof(BolusEntity.Insulin)];
+        context.MutationAuditLog.Add(PersonsAct(changed.Id, "update", """{"Insulin":{"old":2,"new":1}}"""));
         await context.SaveChangesAsync();
 
         var links = await LinkAsync(context, [CreateBolus(WideBase + offsetMillis, 2.0, "mylife-connector")]);
@@ -1029,18 +1066,15 @@ public class DeduplicationTests : IDisposable
         var beside = CreateBolus(WideBase, 2.0, Tidepool);
         context.Boluses.AddRange(restored, beside);
         await context.SaveChangesAsync();
-        context.MutationAuditLog.Add(new MutationAuditLogEntity
-        {
-            Id = Guid.CreateVersion7(), TenantId = TestTenantId, EntityType = "Bolus", EntityId = restored.Id, Action = "restore",
-            CreatedAt = DateTime.UtcNow.AddSeconds(1),
-        });
+        var before = DateTime.UtcNow.AddDays(-2);
+        await context.Boluses.ExecuteUpdateAsync(s => s.SetProperty(b => b.SysCreatedAt, before));
+        context.MutationAuditLog.Add(PersonsAct(restored.Id, "restore"));
         await context.SaveChangesAsync();
 
         var links = await LinkAsync(context, restoredFirst ? [[restored, beside]] : [[beside, restored]]);
         links.Values.Count(l => l.Primary).Should().Be(2);
 
         var later = CreateBolus(WideBase, 2.0, Tidepool);
-        later.SysCreatedAt = DateTime.UtcNow.AddHours(1);
         (await LinkAsync(context, [later]))[later.Id].Primary.Should().BeFalse();
     }
 

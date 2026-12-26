@@ -650,8 +650,9 @@ public sealed class DuplicateReconciler(
             if (rootMembers?.GetValueOrDefault(ra) is not { } membersA
                 || rootMembers.GetValueOrDefault(rb) is not { } membersB)
                 return false;
+            // One way is enough: a copy may join a record a person holds, and not the reverse (RepeatsAMember).
             return membersB.Exists(b => RefusesTightJoin(recordType, b, membersA, info))
-                || membersA.Exists(a => RefusesTightJoin(recordType, a, membersB, info));
+                && membersA.Exists(a => RefusesTightJoin(recordType, a, membersB, info));
         }
 
         void TightUnion(Guid a, Guid b)
@@ -969,7 +970,12 @@ public sealed class DuplicateReconciler(
                 var rowIds = rows.Select(r => r.RecordId).ToHashSet();
                 var rowInfo = await LoadRecordInfoAsync(db, recordType, rowIds, token);
 
-                var survivor = PickSurvivor(recordType, rows, rowInfo);
+                // A copy joined to a record a person holds stays behind it.
+                var survivor = rows.Where(r => r.IsPrimary && info.TryGetValue(r.RecordId, out var held)
+                            && held is { IsDeleted: false, HeldByPerson: true, Criteria.RepeatableAt: not null }
+                            && rows.Exists(other => other != r && info.TryGetValue(other.RecordId, out var copy) && IsRepeat(held.Given, copy.Given)))
+                        .MinBy(r => r.RecordId)
+                    ?? PickSurvivor(recordType, rows, rowInfo);
 
                 foreach (var r in rows)
                 {

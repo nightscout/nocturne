@@ -2,8 +2,11 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -288,6 +291,41 @@ public class CrossSourceIngestDedupTests : IDisposable
             WriteOrigin.Live);
 
         (await VisibleBolusesAsync()).Should().HaveCount(2);
+    }
+
+    /// <summary>The write commits before the groups are judged, and the next sync finds the row as it sends it.</summary>
+    [Fact]
+    public async Task ACorrectionWhoseJudgingFailed_IsJudgedAtTheNextSync()
+    {
+        var linker = new Mock<IDuplicateLinker>();
+        var fails = false;
+        linker.Setup(l => l.DeduplicateBatchAsync(It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
+            .Returns((RecordType type, IReadOnlyList<DeduplicationInput> rows, CancellationToken ct) => _dedup.DeduplicateBatchAsync(type, rows, ct));
+        linker.Setup(l => l.RelinkAsync(It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
+            .Returns((RecordType type, IReadOnlyList<DeduplicationInput> rows, CancellationToken ct) =>
+                fails ? throw new InvalidOperationException("The store is away.") : _dedup.RelinkAsync(type, rows, ct));
+        var boluses = new BolusRepository(
+            new TestNocturneDbContextFactory(_context), linker.Object, new TestAuditActor(), NullLogger<BolusRepository>.Instance);
+        Bolus Copy(string id, double insulin)
+        {
+            var bolus = Bolus(insulin, EventTime, Connector, id);
+            bolus.SyncIdentifier = id;
+            return bolus;
+        }
+
+        await boluses.BulkCreateAsync([Copy("b1", 2), Copy("b2", 2)], WriteOrigin.Live);
+        fails = true;
+        await boluses.BulkCreateAsync([Copy("b1", 2), Copy("b2", 0.5)], WriteOrigin.Live);
+        (await VisibleBolusesAsync()).Should().ContainSingle();
+
+        fails = false;
+        await boluses.BulkCreateAsync([Copy("b1", 2), Copy("b2", 0.5)], WriteOrigin.Live);
+
+        (await VisibleBolusesAsync()).Select(b => b.Insulin).Should().BeEquivalentTo([2, 0.5]);
+        linker.Invocations.Clear();
+        await boluses.BulkCreateAsync([Copy("b1", 2), Copy("b2", 0.5)], WriteOrigin.Live);
+        await boluses.BulkCreateAsync([Copy("b1", 2), Copy("b2", 0.5)], WriteOrigin.Live);
+        linker.Invocations.Count.Should().BeLessThanOrEqualTo(1, "a row judged since it was written is not judged at each sync");
     }
 
     [Fact]
