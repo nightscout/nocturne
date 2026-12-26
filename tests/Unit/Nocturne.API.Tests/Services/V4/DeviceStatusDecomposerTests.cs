@@ -536,6 +536,7 @@ public class DeviceStatusDecomposerTests : IDisposable
     [InlineData("""{"device":"xDrip+","uploader":{"battery":65}}""", true)]
     [InlineData("""{"device":"xDrip+","uploaderBattery":65,"uploader":{"battery":65}}""", true)]
     [InlineData("""{"device":"xDrip+","uploader":{"battery":65},"uploaderBattery":65}""", true)]
+    [InlineData("""{"device":"xDrip+","uploader":null,"uploaderBattery":65}""", true)]
     public async Task DecomposeAsync_RecordsWhetherTheUploadCarriedAnUploaderKey(string json, bool hasKey)
     {
         var ds = System.Text.Json.JsonSerializer.Deserialize<DeviceStatus>(json)!;
@@ -551,6 +552,42 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     #endregion
+
+    /// <summary>What is read, written back and read again keeps the keys of the upload, and no battery moves.</summary>
+    [Theory]
+    [InlineData("""{"uploaderBattery":65,"isCharging":true}""")]
+    [InlineData("""{"uploader":{"battery":65}}""")]
+    [InlineData("""{"uploader":{"battery":1,"name":"phone"},"uploaderBattery":65}""")]
+    [InlineData("""{"uploader":{},"uploaderBattery":65}""")]
+    [InlineData("""{"uploader":"GG-Host","uploaderBattery":81}""")]
+    [InlineData("""{"uploader":null,"uploaderBattery":65}""")]
+    [InlineData("""{"uploader":null}""")]
+    public async Task TheUploaderKeysOfAnUpload_SurviveEachReadAndWriteBack(string sent)
+    {
+        var shape = JsonNode.Parse(sent)!.AsObject();
+        var body = JsonNode.Parse(sent)!.AsObject();
+        body["_id"] = "6500000000000000000000e1";
+        body["date"] = 1700000000000;
+        body["device"] = "phone";
+
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var status = NightscoutJsonBody.ReadObject<DeviceStatus>(JsonSerializer.SerializeToElement(body))!;
+            var written = await _decomposer.DecomposeBatchAsync([status], null, WriteOrigin.Live);
+            var snapshot = written.CreatedRecords.Concat(written.UpdatedRecords).OfType<V4Models.UploaderSnapshot>().FirstOrDefault()
+                ?? V4UploaderOf(await _context.UploaderSnapshots.AsNoTracking().SingleAsync());
+            body = NightscoutJsonBody.ToServed(DeviceStatusProjectionService.ProjectFromSnapshots(null, null, snapshot, null, null));
+
+            foreach (var key in new[] { "uploader", "uploaderBattery", "isCharging" })
+            {
+                body.ContainsKey(key).Should().Be(shape.ContainsKey(key), $"{key} in pass {pass}");
+                JsonNode.DeepEquals(body[key], shape[key]).Should().BeTrue($"{key} is {body[key]?.ToJsonString()} in pass {pass}");
+            }
+        }
+
+        static V4Models.UploaderSnapshot V4UploaderOf(Nocturne.Infrastructure.Data.Entities.V4.UploaderSnapshotEntity entity) =>
+            Nocturne.Infrastructure.Data.Mappers.V4.UploaderSnapshotMapper.ToDomainModel(entity);
+    }
 
     #region Override → StateSpan
 
@@ -763,7 +800,9 @@ public class DeviceStatusDecomposerTests : IDisposable
             {
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 120.0, EventualBG = 100.0, Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 120.0,
+                    EventualBG = 100.0,
+                    Timestamp = "2023-11-14T12:00:00Z"
                 },
                 Enacted = new OpenApsEnacted
                 {
@@ -797,7 +836,9 @@ public class DeviceStatusDecomposerTests : IDisposable
             {
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 120.0, EventualBG = 100.0, Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 120.0,
+                    EventualBG = 100.0,
+                    Timestamp = "2023-11-14T12:00:00Z"
                 },
                 Enacted = new OpenApsEnacted
                 {
@@ -834,7 +875,8 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Cob = 45.0,
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 120.0, EventualBG = 100.0,
+                    Bg = 120.0,
+                    EventualBG = 100.0,
                     COB = 30.0, // different value in suggested
                     Timestamp = "2023-11-14T12:00:00Z"
                 }
@@ -863,7 +905,8 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Cob = null, // top-level null
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 120.0, EventualBG = 100.0,
+                    Bg = 120.0,
+                    EventualBG = 100.0,
                     COB = 35.0,
                     Timestamp = "2023-11-14T12:00:00Z"
                 }
@@ -893,7 +936,8 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 1.0 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 100.0, EventualBG = 95.0,
+                    Bg = 100.0,
+                    EventualBG = 95.0,
                     Timestamp = "2023-11-14T12:00:00Z"
                     // No PredBGs
                 }
@@ -922,7 +966,8 @@ public class DeviceStatusDecomposerTests : IDisposable
             {
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 100.0, EventualBG = 95.0,
+                    Bg = 100.0,
+                    EventualBG = 95.0,
                     Timestamp = "not-a-timestamp"
                 }
             }
@@ -946,7 +991,8 @@ public class DeviceStatusDecomposerTests : IDisposable
             {
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 100.0, EventualBG = 95.0,
+                    Bg = 100.0,
+                    EventualBG = 95.0,
                     Timestamp = null
                 }
             }
@@ -1028,8 +1074,12 @@ public class DeviceStatusDecomposerTests : IDisposable
         {
             Suggested = new OpenApsSuggested
             {
-                Bg = 259.0, EventualBG = 210.0, TargetBG = 110.0, COB = 12.0,
-                InsulinReq = 1.2, SensitivityRatio = 1.3,
+                Bg = 259.0,
+                EventualBG = 210.0,
+                TargetBG = 110.0,
+                COB = 12.0,
+                InsulinReq = 1.2,
+                SensitivityRatio = 1.3,
                 Timestamp = suggestedTimestamp,
                 PredBGs = new OpenApsPredBGs
                 {
@@ -1042,9 +1092,15 @@ public class DeviceStatusDecomposerTests : IDisposable
             Enacted = new OpenApsEnacted
             {
                 Received = true,
-                Rate = 2.4, Duration = 30, Smb = 0.4,
-                Bg = 227.0, EventualBG = 180.0, TargetBG = 100.0, COB = 20.0,
-                InsulinReq = 0.6, SensitivityRatio = 1.1,
+                Rate = 2.4,
+                Duration = 30,
+                Smb = 0.4,
+                Bg = 227.0,
+                EventualBG = 180.0,
+                TargetBG = 100.0,
+                COB = 20.0,
+                InsulinReq = 0.6,
+                SensitivityRatio = 1.1,
                 Timestamp = enactedTimestamp,
                 PredBGs = new OpenApsPredBGs
                 {
@@ -1395,7 +1451,9 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 2.0 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 130.0, EventualBG = 110.0, Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 130.0,
+                    EventualBG = 110.0,
+                    Timestamp = "2023-11-14T12:00:00Z"
                 }
             },
             Loop = new LoopStatus
@@ -1694,7 +1752,7 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     [Fact]
-    public async Task DecomposeAsync_UploaderWithBothObjectAndBatteryField_UploaderObjectTakesPriority()
+    public async Task DecomposeAsync_UploaderWithBothObjectAndBatteryField_TheBatteryFieldTakesPriority()
     {
         var ds = new DeviceStatus
         {
@@ -1708,7 +1766,7 @@ public class DeviceStatusDecomposerTests : IDisposable
         var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
 
         var uploader = result.CreatedRecords[0].Should().BeOfType<V4Models.UploaderSnapshot>().Subject;
-        uploader.Battery.Should().Be(90);
+        uploader.Battery.Should().Be(75);
         uploader.Name.Should().Be("Pixel");
     }
 
@@ -1729,7 +1787,9 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 2.0 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 120.0, EventualBG = 100.0, Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 120.0,
+                    EventualBG = 100.0,
+                    Timestamp = "2023-11-14T12:00:00Z"
                 }
             }
         };
@@ -1753,7 +1813,9 @@ public class DeviceStatusDecomposerTests : IDisposable
             {
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 100.0, EventualBG = 95.0, Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 100.0,
+                    EventualBG = 95.0,
+                    Timestamp = "2023-11-14T12:00:00Z"
                 }
             }
         };
@@ -1784,7 +1846,9 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 2.0 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 110.0, EventualBG = 100.0, Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 110.0,
+                    EventualBG = 100.0,
+                    Timestamp = "2023-11-14T12:00:00Z"
                 }
             },
             Pump = new PumpStatus { Reservoir = 100.0, Battery = new PumpBattery { Percent = 90 } },
@@ -1817,7 +1881,9 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 1.5 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 100.0, EventualBG = 95.0, Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 100.0,
+                    EventualBG = 95.0,
+                    Timestamp = "2023-11-14T12:00:00Z"
                 }
             },
             Pump = new PumpStatus { Reservoir = 80.0 },
@@ -2586,6 +2652,28 @@ public class DeviceStatusDecomposerTests : IDisposable
 
     #region LoopJson and AidVersion
 
+    [Theory]
+    [InlineData("""{ "received": true, "rate": 1.4 }""")]
+    [InlineData("""{ "timestamp": "2023-11-14T22:13:20.227Z", "received": true, "rate": 1.4 }""")]
+    [InlineData("""{ "timestamp": "2023-11-14T22:13:20.100Z", "received": true, "rate": 1.4 }""")]
+    public async Task DecomposeAsync_BothUploadsOfAnAapsRun_KeepItsDecisionTime(string enacted)
+    {
+        DeviceStatus Status(long mills, string command) => JsonSerializer.Deserialize<DeviceStatus>($$"""
+            {
+              "date": {{mills}},
+              "device": "openaps://phone",
+              "openaps": { "suggested": { "timestamp": "2023-11-14T22:13:20.227Z", "rate": 1.4 }, "enacted": {{command}} }
+            }
+            """)!;
+
+        var result = await _decomposer.DecomposeBatchAsync(
+            [Status(1700000005000, "null"), Status(1700000016000, enacted)], null, WriteOrigin.Live);
+
+        result.CreatedRecords.OfType<V4Models.ApsSnapshot>().Select(s => (s.Enacted, s.PredictedStartTimestamp)).Should().Equal(
+            (false, new DateTime(2023, 11, 14, 22, 13, 20, 227, DateTimeKind.Utc)),
+            (true, new DateTime(2023, 11, 14, 22, 13, 20, 227, DateTimeKind.Utc)));
+    }
+
     [Fact]
     public async Task DecomposeAsync_AStatusFromAaps_KeepsWhenItLastHeardFromThePump()
     {
@@ -3343,6 +3431,67 @@ public class DeviceStatusDecomposerTests : IDisposable
         SensorStateReports().Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task ASensorsReadingsAreWrittenWithItsState()
+    {
+        var ds = CareLinkStatus("carelink-1", "NO_ERROR_MESSAGE");
+        ds.Cgm!.TransmitterBattery = 71;
+        ds.Cgm.SessionTimeRemaining = 6240;
+
+        await _decomposer.DecomposeBatchAsync([ds], "carelink-connector", WriteOrigin.Live);
+
+        SensorStateReports().Should().ContainSingle().Which.Should().Match<V4Models.SensorStateReport>(r =>
+            r.State == SensorState.Ok && r.TransmitterBatteryPercent == 71 && r.SensorLifeLeftMinutes == 6240);
+    }
+
+    [Theory]
+    [InlineData(71, null)]
+    [InlineData(null, 6240)]
+    public async Task ASensorReadingWithNoStateWritesAReportThatNamesNoField(int? battery, int? lifeLeft)
+    {
+        await _decomposer.DecomposeBatchAsync([SensorReadings(battery, lifeLeft)], "any-app", WriteOrigin.Live);
+
+        SensorStateReports().Should().ContainSingle().Which.Should().Match<V4Models.SensorStateReport>(r =>
+            r.State == null && r.ReportedField == "" && r.ReportedValue == ""
+            && r.TransmitterBatteryPercent == battery && r.SensorLifeLeftMinutes == lifeLeft
+            && r.DataSource == "any-app" && r.Device == "CareLink MiniMed 780G");
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, 0)]
+    [InlineData(100, 576000, 100, 576000)]
+    [InlineData(140, 60, null, 60)]
+    [InlineData(101, 60, null, 60)]
+    [InlineData(-1, 60, null, 60)]
+    [InlineData(50, -1, 50, null)]
+    [InlineData(50, 65535, 50, null)]
+    [InlineData(50, 576001, 50, null)]
+    public async Task ASensorReadingThatCannotBeTrueIsLeftOut(int battery, int lifeLeft, int? storedBattery, int? storedLifeLeft)
+    {
+        await _decomposer.DecomposeBatchAsync([SensorReadings(battery, lifeLeft)], "any-app", WriteOrigin.Live);
+
+        var report = SensorStateReports().Single();
+        report.TransmitterBatteryPercent.Should().Be(storedBattery);
+        report.SensorLifeLeftMinutes.Should().Be(storedLifeLeft);
+    }
+
+    [Fact]
+    public async Task AStatusWhoseOnlySensorReadingsCannotBeTrueWritesNoReport()
+    {
+        await _decomposer.DecomposeBatchAsync([SensorReadings(255, 65535)], "any-app", WriteOrigin.Live);
+
+        SensorStateReports().Should().BeEmpty();
+    }
+
+    private static DeviceStatus SensorReadings(int? battery, int? lifeLeft) => new()
+    {
+        Id = "sensor-1",
+        Mills = 1700000000000,
+        Device = "CareLink MiniMed 780G",
+        Cgm = new CgmStatus { TransmitterBattery = battery, SessionTimeRemaining = lifeLeft },
+        Uploader = new UploaderStatus { Battery = 80 },
+    };
+
     private List<V4Models.SensorStateReport> SensorStateReports() =>
         [.. _context.SensorStateReports.AsEnumerable().Select(Nocturne.Infrastructure.Data.Mappers.V4.SensorStateReportMapper.ToDomainModel)];
 
@@ -3446,7 +3595,9 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 2.0 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 110.0, EventualBG = 100.0, Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 110.0,
+                    EventualBG = 100.0,
+                    Timestamp = "2023-11-14T12:00:00Z"
                 }
             },
             Pump = new PumpStatus
@@ -3479,7 +3630,9 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 1.5 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 120.0, EventualBG = 100.0, Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 120.0,
+                    EventualBG = 100.0,
+                    Timestamp = "2023-11-14T12:00:00Z"
                 }
             }
         };
@@ -3766,12 +3919,22 @@ public class DeviceStatusDecomposerTests : IDisposable
     {
         var suggested = new OpenApsSuggested
         {
-            Bg = 120, EventualBG = 95, Reason = "COB: 0, Dev: -3", Timestamp = "2023-11-14T12:00:00Z", PredBGs = Curves(120),
+            Bg = 120,
+            EventualBG = 95,
+            Reason = "COB: 0, Dev: -3",
+            Timestamp = "2023-11-14T12:00:00Z",
+            PredBGs = Curves(120),
         };
         var enacted = new OpenApsEnacted
         {
-            Bg = 120, EventualBG = 95, Reason = "COB: 0, Dev: -3", Timestamp = "2023-11-14T12:00:00Z", PredBGs = Curves(120),
-            Rate = 0.8, Duration = 30, Received = true,
+            Bg = 120,
+            EventualBG = 95,
+            Reason = "COB: 0, Dev: -3",
+            Timestamp = "2023-11-14T12:00:00Z",
+            PredBGs = Curves(120),
+            Rate = 0.8,
+            Duration = 30,
+            Received = true,
         };
         var ds = new DeviceStatus
         {
@@ -3793,6 +3956,20 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     [Fact]
+    public async Task PredBgsSentAsAnArray_AreStoredAndServedAsSent()
+    {
+        using var body = JsonDocument.Parse("""
+            {"device":"openaps://rig","created_at":"2023-11-14T12:00:00Z","openaps":{"suggested":{"bg":130,"timestamp":"2023-11-14T12:00:00Z","predBGs":[130,131,null,132]}}}
+            """);
+        var uploaded = (DeviceStatus)NightscoutUploadBody.ReadObject(body.RootElement, typeof(DeviceStatus))!;
+
+        var (_, projected) = await DecomposeAndProject(uploaded);
+
+        JsonSerializer.SerializeToElement(projected.OpenAps!.Suggested, CanonicalJson)
+            .GetProperty("predBGs").GetRawText().Should().Be("[130,131,null,132]");
+    }
+
+    [Fact]
     public async Task DecomposeAsync_OpenApsResentEnacted_KeepsTheOlderCommandsOwnCurves()
     {
         // The re-sent enacted command is the previous cycle's, so its curves differ from the
@@ -3800,7 +3977,12 @@ public class DeviceStatusDecomposerTests : IDisposable
         var suggested = new OpenApsSuggested { Bg = 118, Timestamp = "2023-11-14T12:05:00Z", PredBGs = Curves(118) };
         var enacted = new OpenApsEnacted
         {
-            Bg = 120, Timestamp = "2023-11-14T12:00:00Z", PredBGs = Curves(120), Rate = 0.8, Duration = 30, Received = true,
+            Bg = 120,
+            Timestamp = "2023-11-14T12:00:00Z",
+            PredBGs = Curves(120),
+            Rate = 0.8,
+            Duration = 30,
+            Received = true,
         };
         var ds = new DeviceStatus
         {
@@ -3827,7 +4009,12 @@ public class DeviceStatusDecomposerTests : IDisposable
         var suggested = new OpenApsSuggested { Bg = 91, Timestamp = "2023-11-14T12:00:00Z" };
         var enacted = new OpenApsEnacted
         {
-            Bg = 91, Timestamp = "2023-11-14T12:00:00Z", PredBGs = Curves(91), Rate = 0.6, Duration = 30, Received = true,
+            Bg = 91,
+            Timestamp = "2023-11-14T12:00:00Z",
+            PredBGs = Curves(91),
+            Rate = 0.6,
+            Duration = 30,
+            Received = true,
         };
         var ds = new DeviceStatus
         {

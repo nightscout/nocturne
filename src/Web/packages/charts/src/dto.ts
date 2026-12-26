@@ -100,6 +100,7 @@ export interface BgCheckMarkerDto {
 export interface ProfileActivationDto {
   id?: string;
   baseProfileName?: string;
+  displayName?: string;
   percentage?: number;
   timeshiftHours?: number;
   phase?: string;

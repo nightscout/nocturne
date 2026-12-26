@@ -11,6 +11,9 @@ public class ActiveProfileSchedules
 {
     public string ProfileName { get; set; } = string.Empty;
 
+    /// <inheritdoc cref="ProfileDisplayName.Of"/>
+    public string DisplayName => ProfileDisplayName.Of(ProfileName);
+
     /// <summary>Milliseconds of the window the profile was read over.</summary>
     public long ActiveMs { get; set; }
 

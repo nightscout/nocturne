@@ -1,4 +1,5 @@
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.LoopAnalysis;
 
@@ -75,9 +76,10 @@ public static class EarlyMorningRiseDetector
             {
                 if (reading.Mgdl <= lowest.Mgdl)
                     lowest = reading;
-                if (reading.Mgdl - lowest.Mgdl > rise)
+                var climb = reading.Mgdl - lowest.Mgdl;
+                if (climb > rise || (climb == rise && rise > 0 && reading.OutsideSensorRange.WinsTieOver(peak.OutsideSensorRange)))
                 {
-                    rise = reading.Mgdl - lowest.Mgdl;
+                    rise = climb;
                     riseFrom = lowest;
                     peak = reading;
                 }
@@ -86,9 +88,9 @@ public static class EarlyMorningRiseDetector
                 continue;
 
             var occurrence = c.Occurrence(riseFrom.Mills);
-            occurrence.StartGlucose = SlotSummary.Round(riseFrom.Mgdl);
-            occurrence.Peak = SlotSummary.Round(peak.Mgdl);
-            occurrence.Rise = SlotSummary.Round(rise);
+            occurrence.SetStart(riseFrom);
+            occurrence.SetPeak(peak);
+            occurrence.Rise = OccurrenceGlucose.Change(riseFrom, peak);
             found.Add(new Found(riseFrom.Mills, occurrence));
         }
 
