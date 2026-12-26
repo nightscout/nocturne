@@ -444,11 +444,12 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
     /// <inheritdoc />
     /// <remarks>NIGHTSCOUT-COMPAT: as <see cref="ReadForEntriesAsync"/> leaves the untrusted readings out.</remarks>
-    public async Task<int> CountForEntriesAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
+    public async Task<int> CountForEntriesAsync(
+        DateTime? from, DateTime? to, string? source, GlucoseStreams streams, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source: null,
-                query => query.Trusted())
+        return await Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source,
+                query => WithAttribution(query, patientDeviceId: null, streams).Trusted())
             .CountAsync(ct);
     }
 

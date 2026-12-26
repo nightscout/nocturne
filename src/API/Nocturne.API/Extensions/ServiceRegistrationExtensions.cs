@@ -1177,6 +1177,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScoped<IStatusOverrideKeeper, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
+        services.AddScheduledJob<TrioTargetBackfillJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
         services.AddScheduledJob<AapsScheduledRateJob>();
         services.AddScheduledJob<AapsScheduledRateBackfillJob>();
