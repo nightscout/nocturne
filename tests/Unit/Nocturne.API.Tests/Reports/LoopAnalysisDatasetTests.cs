@@ -511,7 +511,7 @@ public partial class LoopAnalysisDatasetTests
         var labels = new Dictionary<int, string> { [1] = "Meal: all" };
 
         var summary = EventResponseDataset.Summarise(report, labels, new Dictionary<int, int> { [1] = 1 }, [], useMmol: false);
-        var note = EventResponseDataset.FactsOf(report, labels, useMmol: false).Single().Note!.Text;
+        var note = EventResponseDataset.FactsOf(report, labels, useMmol: false).Single().Note!;
 
         summary.Contains("Median peak rise about +68 mg/dL").Should().Be(isEstimate);
         summary.Contains("changes in glucose from them are estimates").Should().Be(isEstimate);
