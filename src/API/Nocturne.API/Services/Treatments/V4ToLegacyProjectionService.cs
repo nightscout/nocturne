@@ -110,13 +110,19 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
 
     /// <summary>
     /// The page of <paramref name="range"/> read back to <paramref name="start"/> only, or null when that does not
-    /// hold a full page.
+    /// hold a full page or may not be the page the full read gives.
     /// </summary>
     /// <remarks>
     /// A meal has its bolus's time and may have carbs from before <paramref name="start"/>, or carbs from after it whose
     /// bolus is from before it, so the other half of each is read by its correlation, unless <paramref name="range"/>
     /// leaves it out. The full read serves a meal in two when its other half is past the row limit of its table; this
     /// one serves it whole. When the treatments from <paramref name="start"/> on fill the page, no older one is on it.
+    /// <para>
+    /// A duplicate group is served as its primary, whichever of its records was read. While its flags agree with its
+    /// links, that is the record read. A primary that is flagged is reached only through another record of its group,
+    /// which can lie before <paramref name="start"/>, and has a correlation the records read do not name. So a flag that
+    /// disagrees near the page leaves it to the full read.
+    /// </para>
     /// </remarks>
     private async Task<IReadOnlyList<Treatment>?> PageFromAsync(
         NocturneDbContext db, LegacyTreatmentRange range, DateTime start, CancellationToken ct)
@@ -135,6 +141,17 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                     table, _logger, () => table.InWindowByCorrelationAsync(
                         db, correlations, range.From, start.AddMicroseconds(-1), includeDeleted: false, ct), []));
             }
+        }
+
+        foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
+        {
+            // Only a meal is served with records that another record of its group leads to.
+            var isMealTable = LegacyTreatmentTables.MealTables.Contains(table);
+            var shown = isMealTable ? rows.Where(r => r.Table == table).Select(RecordId).ToList() : [];
+            if (await LegacyTreatmentTables.GuardedAsync(
+                    table, _logger,
+                    () => table.MisflaggedAsync(db, shown, isMealTable ? correlations : [], start, range.To, ct), false))
+                return null;
         }
 
         var startMills = start.ToMills();

@@ -275,6 +275,20 @@ internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
         bool includeDeleted,
         CancellationToken ct
     );
+
+    /// <summary>
+    /// Whether a duplicate flag disagrees with its link (<see cref="DuplicateGroupServing.AnyMisflaggedAsync{TEntity}"/>)
+    /// on a live record of <paramref name="shown"/>, on one reads hide in a window, bounds inclusive, or on one they
+    /// hide that carries one of <paramref name="correlationIds"/>.
+    /// </summary>
+    Task<bool> MisflaggedAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<Guid> shown,
+        IReadOnlyCollection<Guid> correlationIds,
+        DateTime? from,
+        DateTime? to,
+        CancellationToken ct
+    );
 }
 
 /// <summary>What to do with the repository of one keyed table, whose record type the caller does not name.</summary>
@@ -559,6 +573,33 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         var keys = LegacyIdCase.LookupForms(treatmentKeys);
         return await LiveAsync(
             context, e => keys.Contains(EF.Property<string?>(e, nameof(IV4Record.LegacyId))!), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> MisflaggedAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<Guid> shown,
+        IReadOnlyCollection<Guid> correlationIds,
+        DateTime? from,
+        DateTime? to,
+        CancellationToken ct
+    )
+    {
+        var hidden = Table(context).AsNoTracking().Where(e => e.IsDuplicate);
+        HashSet<Guid> ids = [.. shown, .. await hidden.InWindow(from, to).Select(e => e.Id).ToListAsync(ct)];
+        if (correlationIds.Count > 0)
+        {
+            var correlations = correlationIds.Select(id => (Guid?)id).ToList();
+            ids.UnionWith(await context.LookUpPlannedForAsync(
+                correlations.Count,
+                token => hidden
+                    .Where(e => correlations.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId))))
+                    .Select(e => e.Id)
+                    .ToListAsync(token),
+                ct));
+        }
+
+        return await DuplicateGroupServing.AnyMisflaggedAsync<TEntity>(context, ids, ct);
     }
 
     /// <inheritdoc />
@@ -1144,6 +1185,17 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
         bool includeDeleted,
         CancellationToken ct
     ) => Task.FromResult<IReadOnlyList<FetchedRecord>>([]);
+
+    /// <inheritdoc />
+    /// <remarks>An activation is never linked as a duplicate.</remarks>
+    public Task<bool> MisflaggedAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<Guid> shown,
+        IReadOnlyCollection<Guid> correlationIds,
+        DateTime? from,
+        DateTime? to,
+        CancellationToken ct
+    ) => Task.FromResult(false);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> LiveByTreatmentKeyAsync(

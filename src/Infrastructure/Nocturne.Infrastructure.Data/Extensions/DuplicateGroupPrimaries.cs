@@ -923,6 +923,16 @@ internal static class DuplicateGroupPrimaries
                 lr.RecordType == key && ids.Contains(lr.RecordId) && lr.RecordId == e.Id && !lr.IsPrimary));
     }
 
+    /// <summary>
+    /// Whether the flag of a live row among <paramref name="ids"/> disagrees with its link.
+    /// </summary>
+    public static async Task<bool> AnyDisagreeingAsync<TEntity>(
+        NocturneDbContext ctx, Guid[] ids, CancellationToken ct)
+        where TEntity : class, IDuplicateFlagged =>
+        ids.Length > 0 && RecordTypeOf<TEntity>() is { } recordType
+        && await ctx.LookUpPlannedForAsync(
+            ids.Length, token => Disagreeing(ctx, ctx.Set<TEntity>(), recordType, ids).AnyAsync(token), ct);
+
     /// <summary>Rows <see cref="DisagreeingPagesAsync"/> reads per page.</summary>
     internal const int AuditPageSize = 10_000;
 

@@ -460,6 +460,16 @@ public static class DuplicateGroupServing
         return served;
     }
 
+    /// <summary>
+    /// Whether the duplicate flag of a live record among <paramref name="recordIds"/> disagrees with its link, for a
+    /// read that is only right while they agree. The daily audit
+    /// (<see cref="DuplicateReconciler.AuditDuplicateFlagsAsync(CancellationToken)"/>) repairs such a record.
+    /// </summary>
+    public static Task<bool> AnyMisflaggedAsync<TEntity>(
+        NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+        where TEntity : class, IDuplicateFlagged =>
+        DuplicateGroupPrimaries.AnyDisagreeingAsync<TEntity>(ctx, [.. recordIds], ct);
+
     /// <summary><paramref name="recordIds"/> and every record linked with one of them, live or deleted.</summary>
     public static async Task<IReadOnlyCollection<Guid>> WithLinkedAsync<TEntity>(
         NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)

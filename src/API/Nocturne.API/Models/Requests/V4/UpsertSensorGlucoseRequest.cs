@@ -48,7 +48,7 @@ public class UpsertSensorGlucoseRequest : IBulkUpsertRequest
     /// <summary>
     /// Glucose reading in mg/dL (validated 0-10,000).
     /// </summary>
-    public double Mgdl { get; set; }
+    public required double Mgdl { get; set; }
 
     /// <summary>
     /// Glucose trend direction (rising, falling, stable, etc.).

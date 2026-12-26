@@ -411,7 +411,7 @@ public class TempBasalControllerTests
     public void Validators_CapStringsAtTheColumnLength(string property)
     {
         var create = Request();
-        var update = new UpdateTempBasalRequest { Timestamp = T0, DataSource = "trio" };
+        var update = new UpdateTempBasalRequest { Timestamp = T0, DataSource = "trio", Rate = 1 };
         var targets = property == nameof(CreateTempBasalRequest.SyncIdentifier)
             ? new object[] { create }
             : [create, update];
@@ -630,7 +630,7 @@ public class TempBasalControllerTests
     [Fact]
     public async Task Update_UnknownId_ReturnsNotFound()
     {
-        var result = await _controller.Update(Guid.NewGuid(), new UpdateTempBasalRequest { Timestamp = T0 }, CancellationToken.None);
+        var result = await _controller.Update(Guid.NewGuid(), new UpdateTempBasalRequest { Timestamp = T0, Rate = 1 }, CancellationToken.None);
 
         result.Result.Should().BeOfType<NotFoundResult>();
     }
@@ -638,7 +638,7 @@ public class TempBasalControllerTests
     [Fact]
     public void UpdateValidator_RejectsAMissingTimestamp()
     {
-        var result = new UpdateTempBasalRequestValidator().Validate(new UpdateTempBasalRequest());
+        var result = new UpdateTempBasalRequestValidator().Validate(new UpdateTempBasalRequest { Rate = 1 });
 
         result.Errors.Should().ContainSingle().Which.ErrorMessage.Should().Be("Timestamp is required");
     }
