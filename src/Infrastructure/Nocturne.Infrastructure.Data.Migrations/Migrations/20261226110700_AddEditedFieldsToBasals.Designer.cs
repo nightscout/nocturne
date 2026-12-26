@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261226123117_WithholdLoopRecords")]
-    partial class WithholdLoopRecords
+    [Migration("20261226110700_AddEditedFieldsToBasals")]
+    partial class AddEditedFieldsToBasals
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -6449,12 +6449,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
 
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
-
                     b.Property<string>("MetadataJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("metadata");
@@ -9484,12 +9478,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
 
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
-
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -9634,6 +9622,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("device");
+
+                    b.Property<string>("EditedFields")
+                        .IsConcurrencyToken()
+                        .HasColumnType("text")
+                        .HasColumnName("edited_fields");
 
                     b.Property<string>("InsulinContextJson")
                         .HasColumnType("jsonb")
@@ -9958,12 +9951,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
 
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
-
                     b.Property<double?>("PreBolus")
                         .HasColumnType("double precision")
                         .HasColumnName("pre_bolus");
@@ -10173,12 +10160,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
@@ -10531,12 +10512,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<double?>("ProteinGrams")
                         .HasColumnType("double precision")
@@ -10914,12 +10889,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("Notes")
                         .HasColumnType("text")
@@ -11319,12 +11288,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
@@ -11818,12 +11781,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("Origin")
                         .IsRequired()
@@ -13178,6 +13135,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("device_id");
 
+                    b.Property<string>("EditedFields")
+                        .IsConcurrencyToken()
+                        .HasColumnType("text")
+                        .HasColumnName("edited_fields");
+
                     b.Property<DateTime?>("EndTimestamp")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("end_timestamp");
@@ -13200,12 +13162,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("legacy_id_hash");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("Origin")
                         .IsRequired()

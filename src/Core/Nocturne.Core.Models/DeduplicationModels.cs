@@ -135,6 +135,9 @@ public record DeduplicationBatchResult(int Processed, int GroupsCreated, int Rec
     /// one v1 and v3 never serve or one a backfill stored while the batch's live write was under way.
     /// </summary>
     public IReadOnlyList<Guid> Joined { get; init; } = [];
+
+    /// <summary>The glucose readings the call made their bucket's shown stream, by hiding or showing a copy.</summary>
+    public IReadOnlyList<Guid> StreamPromoted { get; init; } = [];
 }
 
 /// <summary>

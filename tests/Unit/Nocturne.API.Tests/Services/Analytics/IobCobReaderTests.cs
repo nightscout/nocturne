@@ -37,6 +37,7 @@ public class IobCobReaderTests
     private readonly List<Bolus> _storedBoluses = [];
     private readonly List<TempBasal> _storedTempBasals = [];
     private readonly List<CarbIntake> _storedCarbs = [];
+    private readonly List<PumpSnapshot> _storedStatuses = [];
     private readonly Mock<ITherapyTimelineResolver> _timelines = new();
     private readonly Mock<IStateSpanRepository> _stateSpans = MockStateSpans.Empty();
     private readonly Mock<IApsSnapshotRepository> _seriesAps = new();
@@ -97,6 +98,10 @@ public class IobCobReaderTests
         _seriesPump
             .Setup(r => r.GetIobPointsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
+        _seriesPump
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _, CancellationToken _) =>
+                _storedStatuses.Where(s => s.Timestamp >= from && s.Timestamp <= to).ToList().AsEnumerable());
     }
 
     private IobCobReader NewReader(string? partition = "full", ICobCalculator? cobCalculator = null) =>
@@ -1067,6 +1072,7 @@ public class IobCobReaderTests
     private async Task<List<Arrival>> ArriveAsync(string uploads)
     {
         using var fold = new PumpStatusFold();
+        _storedStatuses.Clear();
         var arrivals = new List<Arrival>();
         StateSpan[] spans = [];
         foreach (var upload in uploads.Split(" | "))
@@ -1076,10 +1082,12 @@ public class IobCobReaderTests
             var clock = DeviceStatusDecomposerUnsetSuspendedTests.ClockOf(status);
             var inside = spans.Any(s => s.EndedByExpiry() && s.StartTimestamp <= sent && sent < s.EndTimestamp);
             var before = await BasalIobAsync(spans, arrives);
+            bool? says = status[0] switch { 'S' => true, 'D' => false, _ => null };
+            _storedStatuses.Add(new PumpSnapshot { Id = Guid.NewGuid(), Timestamp = sent, Suspended = says, Clock = clock is { } read ? FirstStatus.AddMinutes(read).ToString("o") : null });
             spans = await fold.UploadAsync(
                 arrives,
                 PumpStatusFold.Status(
-                    sent, status[0] switch { 'S' => true, 'D' => false, _ => null },
+                    sent, says,
                     clock is { } minute ? FirstStatus.AddMinutes(minute) : null));
             arrivals.Add(new(status, inside, before, await BasalIobAsync(spans, arrives)));
         }
@@ -1134,15 +1142,43 @@ public class IobCobReaderTests
         last.After.Should().BeGreaterThanOrEqualTo(last.Before);
     }
 
-    /// <summary>A suspended status five minutes before it proves that the pump was still suspended, so the end is its own.</summary>
+    /// <summary>
+    /// A suspended status five minutes before it says when the pump resumed, so the end is its own. No status near the bolus
+    /// says suspended, so until then the bolus ended the suspension.
+    /// </summary>
     [Fact]
-    public async Task ADeliveringStatusJustAfterASuspendedOne_EndsTheSuspensionAtItsOwnTime_WhateverWasDelivered()
+    public async Task ADeliveringStatusJustAfterASuspendedOne_EndsTheSuspensionAtItsOwnTime_AlsoPastADeliveryNoStatusContradicts()
     {
         _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(2), Insulin = 2 });
 
         var last = (await ArriveAsync("0 S0 | 5:55 S5:55 | 6 D6"))[^1];
 
         last.After.Should().BeLessThan(last.Before);
+    }
+
+    /// <summary>
+    /// Statuses say suspended every five minutes from hour 0 to 5:55 and delivering at 6, and a bolus or a temp basal is
+    /// recorded at 2. The first status after it says that the pump is still suspended, so insulin on board does not fall at 6.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task ADeliveryBetweenSuspendedStatuses_IsReadAsNoResume_BeforeAndAfterThePumpResumed(bool bolus, int clockAheadHours)
+    {
+        var uploads = string.Join(" | ", Enumerable.Range(0, 72).Select(i => (Hour: i / 12, Minute: $"{i % 12 * 5:00}"))
+            .Select(t => $"{t.Hour}:{t.Minute} S{t.Hour}:{t.Minute}{(clockAheadHours == 0 ? "" : $"@{t.Hour + clockAheadHours}:{t.Minute}")}"));
+        var undisturbed = (await ArriveAsync($"{uploads} | 6 D6"))[^1];
+        var at = FirstStatus.AddHours(2);
+        if (bolus)
+            _storedBoluses.Add(new Bolus { Timestamp = at, Insulin = 2 });
+        else
+            _storedTempBasals.Add(new TempBasal { StartTimestamp = at, EndTimestamp = at.AddMinutes(30), Rate = 1 });
+
+        var last = (await ArriveAsync($"{uploads} | 6 D6"))[^1];
+
+        last.After.Should().Be(last.Before);
+        last.After.Should().BeApproximately(undisturbed.After, 0.01, "a basal record in a suspension counts as withheld");
     }
 
     /// <summary>The last upload of each history is a status that is sent again, and says nothing new.</summary>

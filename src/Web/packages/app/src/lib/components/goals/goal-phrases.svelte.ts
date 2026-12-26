@@ -10,7 +10,6 @@ import {
   type GoalView,
 } from "@nocturne/api-client";
 import type { PinHead } from "@nocturne/charts/core";
-import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import {
@@ -20,6 +19,7 @@ import {
   bgText,
   formatLocale,
   formatMediumDate,
+  formatMediumDay,
   percentFigure,
   typedPercent,
 } from "#lib/utils/formatting.js";
@@ -88,18 +88,6 @@ export function figureParts(goal: FiguredGoal, value: number): { value: string; 
   return { value: valueNumber(goal, value), unit: unitWords(goal) };
 }
 
-/**
- * A goal's due date in words. It is a calendar date with no time or zone, so it is written from its
- * own year, month and day: a date read as an instant shows the day before to a reader west of UTC.
- */
-export function dueDate(dueOn: string): string {
-  return formatCalendarDate(dueOn.slice(0, 10), formatLocale(), {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
-
 type RuledGoal = FiguredGoal & Pick<GoalView, "comparison" | "dueOn">;
 
 /** The goal as a rule: "At least 60% by 1 Mar 2027". */
@@ -107,7 +95,7 @@ export function goalRule(goal: RuledGoal): string {
   const value = measureValue(goal, goal.value);
   const rule =
     goal.comparison === GoalComparison.AtLeast ? `At least ${value}` : `At most ${value}`;
-  return goal.dueOn ? `${rule} by ${dueDate(goal.dueOn)}` : rule;
+  return goal.dueOn ? `${rule} by ${formatMediumDay(goal.dueOn)}` : rule;
 }
 
 /**
@@ -175,7 +163,7 @@ function distanceLine(goal: GoalView, distance: number): string {
 export function standing(goal: GoalView): string {
   const progress = goal.progress;
   if (!progress) return "";
-  const overdue = goal.overdue && goal.dueOn ? `Due ${dueDate(goal.dueOn)}. ` : "";
+  const overdue = goal.overdue && goal.dueOn ? `Due ${formatMediumDay(goal.dueOn)}. ` : "";
   switch (progress.outcome) {
     case GoalOutcome.Met:
       return `${overdue}Met.`;
@@ -249,7 +237,7 @@ export function trajectoryWindow(days: number): string {
 export function termsLine(goal: RuledGoal & Pick<GoalView, "days">): string {
   const rule = goalRule({ ...goal, dueOn: undefined });
   const terms = `${rule}, ${goalWindow(goal.days)}`;
-  return goal.dueOn ? `${terms}, by ${dueDate(goal.dueOn)}` : terms;
+  return goal.dueOn ? `${terms}, by ${formatMediumDay(goal.dueOn)}` : terms;
 }
 
 /**

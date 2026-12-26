@@ -103,7 +103,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 WriteSyncUpsert(existing, model, hidden);
                 if (hidden)
                     RefuseMoveIntoWindow(ctx, existing);
-                List<Guid> promoted = [];
+                var flips = new StreamFlips();
                 IReadOnlyList<RegroupedRecord> regrouped = [];
                 var left = TreatmentGroups.LeftBy(ctx, [existing]);
                 var moved = TreatmentGroups.MovedAmong(ctx, [existing]);
@@ -112,7 +112,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                         token => ctx.WriteWithHistoryClampLiftedAsync(
                             async lifted =>
                             {
-                                var saved = await SaveWriteAsync(ctx, existing, before.Timestamp, promoted, lifted);
+                                var saved = await SaveWriteAsync(ctx, existing, before.Timestamp, flips, lifted);
                                 regrouped = await TreatmentGroups.MoveAsync(ctx, left, lifted);
                                 return saved;
                             },
@@ -120,12 +120,12 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                         standsWithoutCheck: _ => false,
                         ct: ct);
                 else
-                    await SaveWriteAsync(ctx, existing, before.Timestamp, promoted, ct);
+                    await SaveWriteAsync(ctx, existing, before.Timestamp, flips, ct);
                 var upserted = hidden ? AsSent(entity, existing) : ToDomain(existing);
                 // A single explicit upsert always broadcasts (no material-change gate on the single path).
                 await RaiseBroadcastAsync([], [upserted], [], origin, ct, vacated: [before], hidden: HiddenCopies([existing]),
                     regrouped: [.. moved, .. regrouped]);
-                await AnnouncePromotedAsync(promoted, [existing.Id], origin, ct);
+                await AnnouncePromotedAsync(flips.Promoted, [existing.Id], origin, ct);
                 return new SyncUpsert<TModel>(upserted, Created: false);
             }
         }
@@ -442,7 +442,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             vacated: split.Vacated,
             hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
             joined: moves.Joined);
-        await AnnounceShownAsync(moves, split.MateriallyChanged, origin, ct);
+        await AnnounceShownAsync(moves, split.MateriallyChanged, [], origin, ct);
         return changed;
     }
 
