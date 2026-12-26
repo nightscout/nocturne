@@ -683,6 +683,9 @@ mod tests {
         for _ in 0..1000 {
             if let Ok((socket, _)) = listener.accept() {
                 socket.set_nonblocking(false).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(10)))
+                    .unwrap();
                 return socket;
             }
             std::thread::sleep(Duration::from_millis(10));
