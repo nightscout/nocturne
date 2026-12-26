@@ -17,6 +17,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { plural } from "#lib/utils/plural.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import { formatDateTime, formatList, formatMediumDate } from "#lib/utils/formatting.js";
   import {
     RecorrectOutcomeKind,
@@ -36,6 +37,15 @@
     new Map(connectors.map((c) => [c.connectorId, c.displayName ?? c.connectorId ?? ""]))
   );
 
+  const RECORRECTION_POLL_MS = 5_000;
+  const recorrectionQuery = tz.getRecorrection();
+  const recorrection = $derived(recorrectionQuery.current);
+  refreshOnVisible(
+    () => void recorrectionQuery.refresh().catch(() => {}),
+    RECORRECTION_POLL_MS,
+    () => Boolean(recorrection?.isRunning || recorrectionQuery.error)
+  );
+
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   let newZone = $state(browserZone);
@@ -49,8 +59,8 @@
 
   let pendingDelete = $state<TimezoneTimelineEntry | null>(null);
   let recorrectOpen = $state(false);
-  let recorrecting = $state(false);
-  let recorrectOutcomes = $state<RecorrectOutcome[]>([]);
+  let startingRecorrect = $state(false);
+  const recorrecting = $derived(startingRecorrect || Boolean(recorrection?.isRunning));
   let recorrectError = $state<string | null>(null);
 
   // Treat the datetime-local value as a literal wall-clock (never new Date(), which would shift it by
@@ -64,8 +74,10 @@
     switch (result.outcome) {
       case RecorrectOutcomeKind.Resynced:
         return `${name}: re-imported.`;
-      case RecorrectOutcomeKind.AlreadyRunning:
-        return `${name}: a sync is already running. Try again when it ends.`;
+      case RecorrectOutcomeKind.Waiting:
+        return `${name}: not started yet.`;
+      case RecorrectOutcomeKind.Running:
+        return `${name}: the re-import is in progress.`;
       case RecorrectOutcomeKind.NotSetUp:
         return `${name}: finish the setup of this connection, then try again.`;
       case RecorrectOutcomeKind.CutShort:
@@ -121,15 +133,14 @@
   }
 
   async function runRecorrect() {
-    recorrecting = true;
-    recorrectOutcomes = [];
+    startingRecorrect = true;
     recorrectError = null;
     try {
-      recorrectOutcomes = await tz.recorrect({});
+      await tz.recorrect({});
     } catch (e) {
-      recorrectError = describeSubmitError(e, "Re-import failed.");
+      recorrectError = describeSubmitError(e, "The re-import did not start.");
     } finally {
-      recorrecting = false;
+      startingRecorrect = false;
     }
   }
 </script>
@@ -254,15 +265,36 @@
         {#if recorrectError}
           <p class="text-destructive text-sm">{recorrectError}</p>
         {/if}
-        {#if recorrectOutcomes.length > 0}
+        {#if recorrectionQuery.error}
+          <p class="text-destructive text-sm">
+            {remoteErrorMessage(
+              recorrectionQuery.error,
+              "Could not load the result of the re-import."
+            )}
+          </p>
+        {/if}
+        {#if recorrection?.startedAt}
+          <p class="text-muted-foreground text-sm" role="status">
+            {#if recorrection.isRunning}
+              The re-import is in progress. It continues if you close this page.
+            {:else}
+              Last re-import: {formatDateTime(recorrection.startedAt)}
+            {/if}
+          </p>
           <ul class="space-y-1 text-sm">
-            {#each recorrectOutcomes as o (o.connectorId)}
+            {#each recorrection.outcomes ?? [] as o (o.connectorId)}
               <li>
                 {outcomeText(namesByConnector.get(o.connectorId) ?? o.connectorId ?? "", o)}
                 {#if corrected(o) && o.unreadable}
                   {plural(o.unreadable, [
                     "Nocturne could not read # record. If Nocturne already has a copy of it, the time of that copy did not change.",
                     "Nocturne could not read # records. If Nocturne already has a copy of a record, the time of that copy did not change.",
+                  ])}
+                {/if}
+                {#if corrected(o) && o.unreadableDoses}
+                  {plural(o.unreadableDoses, [
+                    "Nocturne could not read # dose. If Nocturne already has a copy of it, the time of that copy did not change.",
+                    "Nocturne could not read # doses. If Nocturne already has a copy of a dose, the time of that copy did not change.",
                   ])}
                 {/if}
               </li>

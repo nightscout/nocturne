@@ -358,7 +358,7 @@ public class GlookoSsv2SyncTests
     {
         var named = $"{{\"guid\":\"d1\",\"{time}\":\"2026-06-01T08:00:00.000Z\",\"insulin_type\":\"{insulinType}\"}}";
         var unnamed = named.Replace("\"guid\":\"d1\",", "");
-        var deleted = named.Replace("d1", "d2").Replace("{", "{\"softDeleted\":true,");
+        var deleted = named.Replace("d1", "d2").Replace("{", "{\"softDeleted\":true,\"soft_deleted\":true,");
         var store = new StoringConnectorPublisher();
 
         var moved = await RecorrectAsync(store, [named, unnamed, deleted]);

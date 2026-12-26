@@ -1053,7 +1053,8 @@ public class GlookoConnectorService
             || Publisher is not { IsAvailable: true } publisher)
             return;
 
-        var stored = await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, LegacyIdsOf(leftOut), cancellationToken);
+        var stored = await publisher.Treatments.GetStoredBolusesAsync(
+            ConnectorSource, [.. leftOut.Select(bolus => bolus.LegacyId!)], cancellationToken);
         result.DosesRedated += leftOut.Count(bolus => stored.ContainsKey(bolus.LegacyId!));
     }
 
