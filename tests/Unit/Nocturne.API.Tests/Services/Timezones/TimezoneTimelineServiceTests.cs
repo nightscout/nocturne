@@ -84,6 +84,7 @@ public class TimezoneTimelineServiceTests : IDisposable
         var guess = (await _service.GetTimelineAsync()).Single();
         guess.Timezone.Should().Be("Australia/Sydney");
         guess.AlternativeTimezone.Should().Be("Australia/Brisbane");
+        guess.ConfirmedAt.Should().BeNull();
 
         await _service.UpsertAsync(new TimezoneTimelineEntry
         {
@@ -98,7 +99,9 @@ public class TimezoneTimelineServiceTests : IDisposable
             EffectiveFrom = guess.EffectiveFrom,
             Timezone = "Australia/Sydney",
         });
-        (await _service.GetTimelineAsync())[0].AlternativeTimezone.Should().BeNull();
+        var confirmed = (await _service.GetTimelineAsync())[0];
+        confirmed.AlternativeTimezone.Should().BeNull();
+        confirmed.ConfirmedAt.Should().Be(_clock.GetUtcNow().UtcDateTime);
     }
 
     [Fact]

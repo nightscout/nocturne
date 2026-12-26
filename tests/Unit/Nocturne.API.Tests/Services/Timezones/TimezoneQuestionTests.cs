@@ -1,5 +1,5 @@
 using FluentAssertions;
-using Nocturne.API.Services.Timezones;
+using Nocturne.API.Models;
 using Nocturne.Core.Models.Timezones;
 using Xunit;
 
@@ -58,10 +58,30 @@ public class TimezoneQuestionTests
         Ask(Brisbane, Origin(Sydney)).Should().BeEquivalentTo(
             new TimezoneQuestion(OriginId, false, [Sydney, Brisbane]), o => o.WithStrictOrdering());
 
+    /// <summary>A trip keeps a wrong first entry wrong; a move to the zone of the settings explains the difference.</summary>
     [Fact]
-    public void NothingIsAsked_WhenAPersonAddedMoves_OrThereIsNoFirstEntry_OrNoSettings()
+    public void AHistoryWithLaterEntries_IsAskedAboutUnlessOneHasTheZoneOfTheSettings()
     {
-        Ask(Brisbane, Origin(Sydney), Trip("Asia/Tokyo")).Should().BeNull();
+        Ask(Brisbane, Origin(Sydney), Trip("Asia/Tokyo"), Trip(Sydney))!.EntryId.Should().Be(OriginId);
+        Ask("America/New_York", Origin("Europe/Berlin"), Trip("America/New_York")).Should().BeNull();
+        Ask("America/New_York", Origin("Europe/Berlin"), Trip("America/Toronto")).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(Brisbane)]
+    [InlineData("Australia/Perth")]
+    public void AnEntryThatAPersonSaved_IsNotAskedAbout(string? setup)
+    {
+        var origin = Origin(Sydney);
+        origin.ConfirmedAt = Now.UtcDateTime;
+
+        Ask(setup, origin).Should().BeNull();
+    }
+
+    [Fact]
+    public void NothingIsAsked_WithoutAFirstEntryOrSettings()
+    {
         Ask(Brisbane, Trip(Sydney)).Should().BeNull();
         Ask(Brisbane).Should().BeNull();
         Ask(null, Origin(Sydney)).Should().BeNull();

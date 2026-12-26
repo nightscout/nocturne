@@ -18,6 +18,7 @@ public static class TimezoneTimelineMapper
             EffectiveFrom = DateTime.SpecifyKind(entity.EffectiveFrom, DateTimeKind.Unspecified),
             Timezone = entity.Timezone,
             AlternativeTimezone = entity.AlternativeTimezone,
+            ConfirmedAt = entity.ConfirmedAt,
             CreatedAt = entity.CreatedAt,
             UpdatedAt = entity.UpdatedAt,
         };
@@ -31,6 +32,7 @@ public static class TimezoneTimelineMapper
             EffectiveFrom = DateTime.SpecifyKind(model.EffectiveFrom, DateTimeKind.Unspecified),
             Timezone = model.Timezone,
             AlternativeTimezone = model.AlternativeTimezone,
+            ConfirmedAt = model.ConfirmedAt,
             CreatedAt = model.CreatedAt ?? DateTime.UtcNow,
             UpdatedAt = model.UpdatedAt ?? DateTime.UtcNow,
         };

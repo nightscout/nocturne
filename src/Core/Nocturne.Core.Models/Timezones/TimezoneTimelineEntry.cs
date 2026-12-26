@@ -34,6 +34,12 @@ public class TimezoneTimelineEntry
     /// </summary>
     public string? AlternativeTimezone { get; set; }
 
+    /// <summary>
+    /// When a person saved the entry (UTC). Null for one a source stored, and for one a person added before this was
+    /// recorded.
+    /// </summary>
+    public DateTime? ConfirmedAt { get; set; }
+
     public DateTime? CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }

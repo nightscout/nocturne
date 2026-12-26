@@ -38,8 +38,10 @@ public class TimezoneQuestionIntegrationTests(ApiIntegrationTestFixture fixture,
         await StoredZoneIsAsync(chosen);
     }
 
-    [Fact]
-    public async Task AStoredZoneThatDiffersFromTheSettings_IsAskedAbout_AndChangesOnlyByTheAnswer()
+    [Theory]
+    [InlineData("Australia/Sydney")]
+    [InlineData("Australia/Brisbane")]
+    public async Task AStoredZoneThatDiffersFromTheSettings_IsAskedAbout_UntilOneIsSaved(string chosen)
     {
         await WithTenantScopeAsync(async services =>
         {
@@ -55,10 +57,10 @@ public class TimezoneQuestionIntegrationTests(ApiIntegrationTestFixture fixture,
         Choices(question).Should().Equal("Australia/Sydney", "Australia/Brisbane");
         await StoredZoneIsAsync("Australia/Sydney");
 
-        await SaveAsync(question, "Australia/Brisbane");
+        await SaveAsync(question, chosen);
 
         (await QuestionAsync()).ValueKind.Should().Be(JsonValueKind.Null);
-        await StoredZoneIsAsync("Australia/Brisbane");
+        await StoredZoneIsAsync(chosen);
     }
 
     private static IEnumerable<string?> Choices(JsonElement question) =>

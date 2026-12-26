@@ -15,6 +15,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
@@ -32,6 +33,7 @@ public class CareLinkConnectorService
     private readonly IConnectorConfigurationService _configService;
     private readonly ITimezoneTimelineService? _timezoneTimelineService;
     private readonly ITherapySettingsResolver? _therapySettings;
+    private readonly IPatientRecordRepository? _patientRecords;
     private readonly CareLinkSensorGlucoseMapper _sgMapper;
 
     private string? _cachedBleVersion;
@@ -48,13 +50,15 @@ public class CareLinkConnectorService
         TimeProvider timeProvider,
         IConnectorPublisher? publisher = null,
         ITimezoneTimelineService? timezoneTimelineService = null,
-        ITherapySettingsResolver? therapySettings = null
+        ITherapySettingsResolver? therapySettings = null,
+        IPatientRecordRepository? patientRecords = null
     )
         : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
     {
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _timezoneTimelineService = timezoneTimelineService;
         _therapySettings = therapySettings;
+        _patientRecords = patientRecords;
         _sgMapper = new CareLinkSensorGlucoseMapper(logger);
     }
 
@@ -544,7 +548,8 @@ public class CareLinkConnectorService
         try
         {
             var pumpOffset = CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, tenantZone: null);
-            var setupZone = _therapySettings is null ? null : await _therapySettings.GetTimezoneAsync(ct: ct);
+            // Not the therapy settings: they fall back to the zone of an uploaded profile, which no person chose.
+            var setupZone = _patientRecords is null ? null : (await _patientRecords.GetAsync(ct))?.Timezone;
             var origin = CareLinkTimezoneResolver.Resolve(
                 data.ClientTimeZoneName,
                 setupZone,

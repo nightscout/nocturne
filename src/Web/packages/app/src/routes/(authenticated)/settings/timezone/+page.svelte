@@ -30,10 +30,6 @@
   const questionQuery = tz.getQuestion();
   const question = $derived(questionQuery.current?.question);
   const askedEntry = $derived(entries.find((entry) => entry.id === question?.entryId));
-  /** A guess can be right, so its own zone is a choice too. */
-  const answers = $derived(
-    question?.isGuess ? (question.choices ?? []) : (question?.choices?.slice(1) ?? [])
-  );
 
   const connectorsQuery = tz.getConnectors();
   const connectors = $derived(connectorsQuery.current ?? []);
@@ -189,17 +185,22 @@
         <p class="text-muted-foreground text-sm">
           {#if question.isGuess}
             Your data did not show which of these timezones is yours. Until you choose one, Nocturne
-            uses
-            {askedEntry.timezone}. The clocks in these timezones are not the same all year.
+            uses {askedEntry.timezone}.
           {:else}
             This history starts with {askedEntry.timezone}, but the timezone in your settings is
-            {answers[0]}. The clocks in these timezones are not the same all year.
+            {question.choices?.[1]}.
           {/if}
+          The clocks in these timezones are not the same all year.
+        </p>
+        <p class="text-muted-foreground text-sm">
+          Your choice applies from the beginning of the history. If you moved, keep
+          {askedEntry.timezone}
+          and add a location change below.
         </p>
         <div class="flex flex-wrap gap-2">
-          {#each answers as zone (zone)}
+          {#each question.choices ?? [] as zone (zone)}
             <Button variant="outline" onclick={() => answer(zone)} disabled={answering}>
-              Use {zone}
+              {zone === askedEntry.timezone ? `Keep ${zone}` : `Use ${zone}`}
             </Button>
           {/each}
         </div>

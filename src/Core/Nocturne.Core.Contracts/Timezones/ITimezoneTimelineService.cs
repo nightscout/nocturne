@@ -46,8 +46,8 @@ public interface ITimezoneTimelineService
     Task<bool> EnsureGuessedOriginAsync(string ianaTimezone, string alternativeTimezone, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Creates or updates a timeline entry for the current tenant. An update confirms its zone, so the entry is no
-    /// longer a guess.
+    /// Creates or updates a timeline entry for the current tenant, as a person decided it: the entry is confirmed and
+    /// no longer a guess.
     /// </summary>
     Task<TimezoneTimelineEntry> UpsertAsync(TimezoneTimelineEntry entry, CancellationToken cancellationToken = default);
 

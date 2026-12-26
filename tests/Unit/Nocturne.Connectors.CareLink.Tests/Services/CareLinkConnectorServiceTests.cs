@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -1754,7 +1755,8 @@ public partial class CareLinkConnectorServiceTests
             ITherapySettingsResolver? therapySettings = null,
             HttpMessageHandler? serviceHandler = null,
             Dictionary<string, string>? secrets = null,
-            TimeProvider? timeProvider = null)
+            TimeProvider? timeProvider = null,
+            IPatientRecordRepository? patientRecords = null)
         {
             Config = config ?? new CareLinkConnectorConfiguration
             {
@@ -1865,7 +1867,8 @@ public partial class CareLinkConnectorServiceTests
                 timeProvider ?? TimeProvider.System,
                 publisher,
                 timezoneTimeline,
-                therapySettings: therapySettings);
+                therapySettings: therapySettings,
+                patientRecords: patientRecords);
         }
 
         private void Publish<T>(SyncDataType type, List<T> published, IEnumerable<T> batch)

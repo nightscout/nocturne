@@ -3,14 +3,14 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Models;
 using Nocturne.API.Services.Connectors;
-using Nocturne.API.Services.Timezones;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
@@ -84,12 +84,12 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     [RequireScope(Scope.TherapyRead)]
     [RemoteQuery]
     public async Task<ActionResult<TimezoneCheck>> GetQuestion(
-        [FromServices] ITherapySettingsResolver therapySettings,
+        [FromServices] IPatientRecordRepository patientRecords,
         [FromServices] TimeProvider time,
         CancellationToken cancellationToken)
     {
         var entries = await _timeline.GetTimelineAsync(cancellationToken);
-        var setupTimezone = await therapySettings.GetTimezoneAsync(ct: cancellationToken);
+        var setupTimezone = (await patientRecords.GetAsync(cancellationToken))?.Timezone;
         return Ok(new TimezoneCheck(TimezoneQuestion.Of(entries, setupTimezone, time.GetUtcNow())));
     }
 

@@ -1,12 +1,12 @@
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
 
-namespace Nocturne.API.Services.Timezones;
+namespace Nocturne.API.Models;
 
 /// <summary>What the timezone history has to ask a person about the zone it starts with.</summary>
 /// <param name="EntryId">The entry whose zone is in question.</param>
 /// <param name="IsGuess">
-/// Whether a source could not tell two zones apart and one was stored. When false, the zone is not the one the
+/// Whether a source could not tell two zones apart and one was stored. When false, no entry has the zone that the
 /// person's settings name.
 /// </param>
 /// <param name="Choices">
@@ -17,13 +17,13 @@ public sealed record TimezoneQuestion(Guid EntryId, bool IsGuess, IReadOnlyList<
 {
     /// <summary>The question about these entries, or null when there is none.</summary>
     /// <remarks>
-    /// Only the first entry, which covers all time before the others, was ever stored without a person. Later entries
-    /// are moves and trips a person added, so a history that has them can differ from the settings and be right; only a
-    /// guess is still asked about then. Zones whose clocks agree (Sydney and Melbourne) are one answer.
+    /// Only the first entry, which covers all time before the others, can come from a source. Saving it, also
+    /// unchanged, answers the question for good. A later entry with the zone of the settings is a move that a person
+    /// added, so the first entry can differ and be right. Zones whose clocks agree (Sydney and Melbourne) are one answer.
     /// </remarks>
     public static TimezoneQuestion? Of(IReadOnlyList<TimezoneTimelineEntry> entries, string? setupTimezone, DateTimeOffset now)
     {
-        if (entries.FirstOrDefault(e => e.EffectiveFrom == DateTime.MinValue) is not { } origin)
+        if (entries.FirstOrDefault(e => e.EffectiveFrom == DateTime.MinValue) is not { ConfirmedAt: null } origin)
             return null;
 
         var setup = TimeZoneHelper.ToPlaceIanaIdOrNull(setupTimezone);
@@ -31,7 +31,7 @@ public sealed record TimezoneQuestion(Guid EntryId, bool IsGuess, IReadOnlyList<
             return null;
 
         var isGuess = origin.AlternativeTimezone is not null;
-        if (!isGuess && (setup is null || entries.Count > 1))
+        if (!isGuess && (setup is null || entries.Any(e => SameClock(setup, e.Timezone, now))))
             return null;
 
         List<string> choices = [origin.Timezone];

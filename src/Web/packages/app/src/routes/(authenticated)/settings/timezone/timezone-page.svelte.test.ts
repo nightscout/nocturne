@@ -103,31 +103,34 @@ describe("timezone history page", () => {
       state.timeline = [origin];
     });
 
-    it.each(choices)(
-      "asks for the zone of a guess, and saves %s on the same entry",
-      async (zone) => {
-        state.question = { entryId: id, isGuess: true, choices };
-        await render(Page);
-        await expect.element(page.getByText("Is Australia/Sydney correct?")).toBeVisible();
-        await page.getByRole("button", { name: `Use ${zone}` }).click();
+    it.each([
+      ["Keep Australia/Sydney", "Australia/Sydney"],
+      ["Use Australia/Brisbane", "Australia/Brisbane"],
+    ])("asks for the zone of a guess, and %s saves the same entry", async (name, zone) => {
+      state.question = { entryId: id, isGuess: true, choices };
+      await render(Page);
+      await expect.element(page.getByText("Is Australia/Sydney correct?")).toBeVisible();
+      await page.getByRole("button", { name }).click();
 
-        expect(state.upsert.mock.calls).toEqual([
-          [{ id, effectiveFrom: "0001-01-01T00:00:00Z", timezone: zone }],
-        ]);
-      }
-    );
+      expect(state.upsert.mock.calls).toEqual([
+        [{ id, effectiveFrom: "0001-01-01T00:00:00Z", timezone: zone }],
+      ]);
+    });
 
-    it("offers only the zone of the settings when the stored one is no guess", async () => {
+    it("names both zones when the settings differ, and lets a person who moved keep the stored one", async () => {
       state.question = { entryId: id, isGuess: false, choices };
       await render(Page);
 
       await expect
         .element(page.getByText(/the timezone in your settings is\s+Australia\/Brisbane/))
         .toBeVisible();
+      await expect.element(page.getByText(/If you moved, keep\s+Australia\/Sydney/)).toBeVisible();
       await expect
         .element(page.getByRole("button", { name: "Use Australia/Brisbane" }))
         .toBeVisible();
-      expect(page.getByRole("button", { name: "Use Australia/Sydney" }).elements()).toHaveLength(0);
+      await page.getByRole("button", { name: "Keep Australia/Sydney" }).click();
+
+      expect(state.upsert.mock.calls[0]?.[0]).toMatchObject({ id, timezone: "Australia/Sydney" });
     });
 
     it("says when the zone could not be saved", async () => {

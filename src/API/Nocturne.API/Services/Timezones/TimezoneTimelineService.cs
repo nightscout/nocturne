@@ -130,6 +130,8 @@ public class TimezoneTimelineService : ITimezoneTimelineService
             entity.UpdatedAt = _time.GetUtcNow().UtcDateTime;
         }
 
+        entity.ConfirmedAt = _time.GetUtcNow().UtcDateTime;
+
         await db.SaveChangesAsync(cancellationToken);
         return TimezoneTimelineMapper.ToDomainModel(entity);
     }
