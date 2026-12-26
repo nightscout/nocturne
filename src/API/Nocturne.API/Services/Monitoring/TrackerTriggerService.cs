@@ -155,19 +155,27 @@ public class TrackerTriggerService : IDeviceEventReactor
     /// <remarks>
     /// The duplicate group is read again under the lock, for the reason <see cref="AdvanceAsync"/> gives: a copy that
     /// ended the run since the caller undid the copies' ends has its end undone here first.
+    /// <para>
+    /// An end a copy gave a run that a later one has followed is not undone. The change has then ended that run, so
+    /// its end moves to the event and no other run ends.
+    /// </para>
     /// </remarks>
     private async Task EndAsync(TrackerDefinition definition, DeviceEvent deviceEvent, CancellationToken ct)
     {
         var endedBy = deviceEvent.Id.ToString();
-        var (reopened, ended) = await _trackerRepository.ExecuteUnderDefinitionLockAsync(
+        var (reopened, moved, ended) = await _trackerRepository.ExecuteUnderDefinitionLockAsync(
             definition.Id,
             async (tx, token) =>
             {
                 List<TrackerInstance> completed = [];
+                List<TrackerInstance> movedRuns = [];
                 if (await CopiesOfAsync(tx, deviceEvent, token) is not { } copies)
-                    return (Reopened: (IReadOnlyList<TrackerInstance>)[], Completed: completed);
+                    return (Reopened: (IReadOnlyList<TrackerInstance>)[], Moved: movedRuns, Completed: completed);
 
                 var resumed = await tx.ReopenCompletedByAsync(definition.Id, copies, token);
+                if (await MoveEndsAsync(tx, definition.Id, deviceEvent, copies, movedRuns, token))
+                    return (Reopened: resumed, Moved: movedRuns, Completed: completed);
+
                 foreach (var run in await tx.GetActiveInstancesForDefinitionAsync(definition.Id, token))
                 {
                     if (run.StartedAt >= deviceEvent.Timestamp)
@@ -183,12 +191,13 @@ public class TrackerTriggerService : IDeviceEventReactor
                     if (won is not null)
                         completed.Add(won);
                 }
-                return (Reopened: resumed, Completed: completed);
+                return (Reopened: resumed, Moved: movedRuns, Completed: completed);
             },
-            standsWithoutCheck: attempt => attempt.Reopened.Count == 0 && attempt.Completed.Count == 0,
+            standsWithoutCheck: attempt => attempt.Reopened.Count == 0 && attempt.Moved.Count == 0 && attempt.Completed.Count == 0,
             ct);
 
         await ReportReopenedAsync(reopened);
+        await ReportMovedAsync(moved);
         foreach (var instance in ended)
         {
             _logger.LogInformation(
@@ -346,7 +355,7 @@ public class TrackerTriggerService : IDeviceEventReactor
             await MoveEndsAsync(survivor, copies, ct);
 
             var manual = TrackerDeviceEventWriter.RunStartedBy(survivor) is { } runId
-                ? await _trackerRepository.GetInstanceByIdAsync(runId, ct)
+                ? await _trackerRepository.FindRunAsync(runId, ct)
                 : null;
             var runs = await _trackerRepository.GetStartedByAsync(copies, ct);
             var startedOn = manual is null
@@ -382,7 +391,6 @@ public class TrackerTriggerService : IDeviceEventReactor
         if (survivor.DataSource == DataSources.Tracker)
             return;
 
-        var survivorId = survivor.Id.ToString();
         foreach (var definitionId in await _trackerRepository.GetDefinitionsCompletedByAsync(copies, ct))
         {
             if (await _trackerRepository.GetDefinitionByIdAsync(definitionId, ct) is not { Mode: TrackerMode.Duration } definition
@@ -396,24 +404,48 @@ public class TrackerTriggerService : IDeviceEventReactor
                 async (tx, token) =>
                 {
                     List<TrackerInstance> movedRuns = [];
-                    foreach (var copy in await CopiesOfAsync(tx, survivor, token) ?? new HashSet<string>())
-                        foreach (var run in await tx.GetCompletedByAsync(definitionId, copy, token))
-                            if (await tx.MoveEndAsync(
-                                    run, survivor.Timestamp, TrackerSuccession.ReasonAt(run, survivor.Timestamp), survivorId, token) is { } at)
-                                movedRuns.Add(at);
+                    if (await CopiesOfAsync(tx, survivor, token) is { } now)
+                        await MoveEndsAsync(tx, definitionId, survivor, now, movedRuns, token);
                     return movedRuns;
                 },
                 standsWithoutCheck: attempt => attempt.Count == 0,
                 ct);
 
-            foreach (var run in moved)
+            await ReportMovedAsync(moved);
+        }
+    }
+
+    /// <summary>
+    /// Moves the ends that <paramref name="copies"/> gave runs of <paramref name="definitionId"/> to
+    /// <paramref name="survivor"/> in the caller's unit, and adds each run moved to <paramref name="moved"/>. An end the
+    /// survivor's time cannot be (<see cref="ITrackerRepository.MoveEndAsync"/>) stays.
+    /// </summary>
+    /// <returns>Whether a copy had ended a run, moved or not.</returns>
+    private static async Task<bool> MoveEndsAsync(
+        ITrackerRepository tx, Guid definitionId, DeviceEvent survivor, IReadOnlySet<string> copies,
+        List<TrackerInstance> moved, CancellationToken ct)
+    {
+        var found = false;
+        foreach (var copy in copies)
+            foreach (var run in await tx.GetCompletedByAsync(definitionId, copy, ct))
             {
-                _logger.LogInformation(
-                    "Moved the end of tracker instance {InstanceId} for {DefinitionName} to the record that stands for it",
-                    run.Id,
-                    definition.Name);
-                await _broadcast.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Complete, TrackerInstanceDto.From(run, UtcNow));
+                found = true;
+                if (await tx.MoveEndAsync(
+                        run, survivor.Timestamp, TrackerSuccession.ReasonAt(run, survivor.Timestamp), survivor.Id.ToString(), ct) is { } at)
+                    moved.Add(at);
             }
+        return found;
+    }
+
+    private async Task ReportMovedAsync(IReadOnlyList<TrackerInstance> moved)
+    {
+        foreach (var run in moved)
+        {
+            _logger.LogInformation(
+                "Moved the end of tracker instance {InstanceId} for {DefinitionName} to the record that stands for it",
+                run.Id,
+                run.Definition.Name);
+            await _broadcast.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Complete, TrackerInstanceDto.From(run, UtcNow));
         }
     }
 
