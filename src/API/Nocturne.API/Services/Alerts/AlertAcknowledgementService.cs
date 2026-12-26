@@ -27,7 +27,8 @@ namespace Nocturne.API.Services.Alerts;
 /// naming no record; a mute is not, since no alert fact reads it.
 /// Answering an alert is also seeing it, so the member who answered gets a receipt
 /// (<see cref="AlertReceiptService"/>) whoever calls this, also for a mute and for an alert that was
-/// answered already, but not for an answer from before the alert was sent again. The system, a clock face and a credential with no member get none.
+/// answered already, but not for an answer from before the alert was sent again. The system, a clock
+/// face and a credential with no member get none.
 /// </summary>
 /// <seealso cref="IAlertAcknowledgementService"/>
 /// <seealso cref="ISignalRBroadcastService"/>
