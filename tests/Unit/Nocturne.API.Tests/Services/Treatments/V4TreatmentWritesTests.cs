@@ -40,12 +40,20 @@ public class V4TreatmentWritesTests
 
     private readonly Bolus _bolus = new() { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = Guid.CreateVersion7() };
 
-    public V4TreatmentWritesTests() =>
-        _sent.Setup(s => s.GetDeletedSentKeysAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string>());
+    public V4TreatmentWritesTests() => Removes(_ => true);
+
+    /// <summary>Has each deleted row that <paramref name="removed"/> picks give the document of its own key.</summary>
+    private void Removes(Func<Guid, bool> removed) =>
+        _sent.Setup(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, bool _, CancellationToken _) =>
+            [
+                .. ids.Where(removed).Select(id => new DeletedDocument(id, new SentDocument(_keys.GetValueOrDefault(id) ?? id.ToString(), IsNocturnes: true), HeldLive: false)),
+            ]);
+
+    private readonly Dictionary<Guid, string> _keys = [];
 
     private readonly Guid _tenant = Guid.CreateVersion7();
-    private readonly List<IReadOnlyCollection<string>> _absorbed = [];
+    private readonly List<IReadOnlyCollection<SentDocument>> _absorbed = [];
     private readonly List<Treatment> _creates = [];
     private IReadOnlyList<IV4Record> _stored = [];
     private Func<Treatment, Task> _answer = _ => Task.CompletedTask;
@@ -85,8 +93,8 @@ public class V4TreatmentWritesTests
         _upstream.Setup(u => u.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyList<Treatment> sent, CancellationToken _) => _creates.AddRange(sent))
             .Returns(Task.CompletedTask);
-        _upstream.Setup(u => u.AbsorbAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (Treatment sent, IReadOnlyCollection<string> absorbed, CancellationToken _) =>
+        _upstream.Setup(u => u.AbsorbAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<SentDocument>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Treatment sent, IReadOnlyCollection<SentDocument> absorbed, CancellationToken _) =>
             {
                 await _answer(sent);
                 _updates.Add(sent);
@@ -206,15 +214,13 @@ public class V4TreatmentWritesTests
     {
         var key = _bolus.Id.ToString();
         _duringTheSend = () => _stored = [];
-        _sent.Setup(s => s.GetDeletedSentKeysAsync(
-                It.Is<IReadOnlyCollection<Guid>>(rows => rows.Contains(_bolus.Id)), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(named ? new HashSet<string> { key } : []);
+        Removes(id => named && id == _bolus.Id);
 
         await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
 
         _updates.Should().ContainSingle();
         _upstream.Verify(u => u.DeleteUpstreamAsync(
-            It.Is<Treatment>(t => t.RecordId == _bolus.Id), It.Is<IReadOnlyCollection<string>>(keys => keys.Single() == key),
+            It.Is<Treatment>(t => t.RecordId == _bolus.Id), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Single().Id == key),
             It.IsAny<CancellationToken>()), Times.Exactly(named ? 1 : 0));
     }
 
@@ -242,13 +248,10 @@ public class V4TreatmentWritesTests
             _waiting = _sender().SendAsync(Edited(6));
             _stored = [];
         };
-        _sent.Setup(s => s.GetDeletedSentKeysAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { key });
-
         await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
 
         _upstream.Verify(u => u.DeleteUpstreamAsync(
-            It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Single() == key), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Single().Id == key), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -295,7 +298,7 @@ public class V4TreatmentWritesTests
         await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
 
         _updates.Should().ContainSingle();
-        _sent.Verify(s => s.GetDeletedSentKeysAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _sent.Verify(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]
@@ -421,7 +424,7 @@ public class V4TreatmentWritesTests
 
         _updates.Select(t => (t.Insulin, t.Carbs, t.CR)).Should().Equal(((double?)null, 25d, (double?)null));
         _upstream.Verify(
-            u => u.AbsorbAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Contains("calculation")), It.IsAny<CancellationToken>()),
+            u => u.AbsorbAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Any(k => k.Id == "calculation")), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -503,7 +506,7 @@ public class V4TreatmentWritesTests
 
         _updates.Should().BeEmpty();
         _upstream.Verify(
-            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Contains(deleted.Id.ToString())), It.IsAny<CancellationToken>()),
+            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Any(k => k.Id == deleted.Id.ToString())), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -522,10 +525,10 @@ public class V4TreatmentWritesTests
 
         _upstream.Verify(
             u => u.AbsorbAsync(
-                It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Contains(deleted.Id.ToString())), It.IsAny<CancellationToken>()),
+                It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Any(k => k.Id == deleted.Id.ToString())), It.IsAny<CancellationToken>()),
             Times.Exactly(anothers is null ? 0 : 1));
         _upstream.Verify(
-            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<SentDocument>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     /// <summary>A second upload can bring the dose back before the send of its take-back reads what is stored.</summary>
@@ -537,6 +540,7 @@ public class V4TreatmentWritesTests
         var deleted = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, LegacyId = "app-1" };
         var again = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, LegacyId = "app-1" };
         _unsent.Add(again.Id);
+        _keys[deleted.Id] = "app-1";
         _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<Guid>());
         var changes = new V4TreatmentChanges(
@@ -551,7 +555,7 @@ public class V4TreatmentWritesTests
         await SendAsync(changes, stored);
 
         _upstream.Verify(
-            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Single() == "app-1"), It.IsAny<CancellationToken>()),
+            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Single().Id == "app-1"), It.IsAny<CancellationToken>()),
             Times.Exactly(sentAgain ? 0 : 1));
     }
 

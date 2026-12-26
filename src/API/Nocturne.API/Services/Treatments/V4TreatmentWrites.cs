@@ -106,8 +106,10 @@ internal sealed class V4TreatmentWrites(
         var since = overlapping?.Begin() ?? 0;
         var sent = new Dictionary<Guid, Outgoing>();
         IReadOnlyCollection<Guid> moved = [];
+        int storedAgain;
         do
         {
+            storedAgain = changes.StoredAgain.Count;
             foreach (var id in moved)
             {
                 // What is left of a document goes again, whoever took the rest out of it.
@@ -126,7 +128,7 @@ internal sealed class V4TreatmentWrites(
             // What was created is there now.
             changes.Created.Clear();
             moved = await NotLeftToAWaitingActionAsync(overlapping?.TakeMoved(sent.Keys, ref since) ?? [], sent, ct);
-        } while (moved.Count > 0 || changes.StoredAgain.Keys.Any(id => !sent.ContainsKey(id) && changes.Written.ContainsKey(id)));
+        } while (moved.Count > 0 || changes.StoredAgain.Count > storedAgain);
     }
 
     /// <summary>

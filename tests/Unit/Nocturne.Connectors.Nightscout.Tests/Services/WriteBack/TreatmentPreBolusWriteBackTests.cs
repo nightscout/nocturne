@@ -47,7 +47,7 @@ public class TreatmentPreBolusWriteBackTests
             loader.Object,
             new NightscoutCircuitBreaker(new FakeTimeProvider(DateTimeOffset.Parse(BolusTime, CultureInfo.InvariantCulture))),
             Mock.Of<ITenantAccessor>(),
-            Mock.Of<IWriteBackSentRecords>(),
+            SentRecords.None,
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
     }
 

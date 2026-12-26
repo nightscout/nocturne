@@ -130,7 +130,8 @@ public class NightscoutTreatmentWriteBackSink(
         }
 
         var copies = new List<(string Key, List<UpstreamCopy> Held, IReadOnlyList<string>? SplitCarbs)>();
-        foreach (var document in absorbed)
+        // The treatment may be written onto one of them, held under the id of another copy of it.
+        foreach (var document in absorbed.Where(document => LegacyIdCase.Stored(document.Id) != LegacyIdCase.Stored(treatment.LegacyId)))
         {
             if (await FindOwnAsync(config, document.Id, ct) is not { } held)
                 return false;

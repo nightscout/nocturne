@@ -382,9 +382,9 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         }
     }
 
-    /// <summary>A document sent with <c>isValid: false</c> is deleted by the system, whose deletes stay here.</summary>
+    /// <summary>A document sent with <c>isValid: false</c> is deleted by the system. No send of the dose was accepted by then.</summary>
     [Fact]
-    public async Task AnUploadTheSystemDeletesDuringItsSend_KeepsItsCopyUpstream()
+    public async Task AnUploadTakenBackDuringItsSend_LeavesNoCopyUpstream()
     {
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
@@ -400,8 +400,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             Bolus(legacyId, slot));
 
         (await LiveInsulinAsync(legacyId)).Should().BeEmpty();
-        Deletes(upstream).Should().Be(0);
-        Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
+        Identifiers(upstream).Should().Equal(AnotherClient);
     }
 
     /// <summary>
@@ -515,13 +514,15 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
     /// <summary>
     /// A record a migration imported, then edited in Nocturne, was written upstream by that edit onto
     /// the uploader's document. Once upstream accepts the edit the record counts as sent, so its delete
-    /// removes that document where it holds the legacy id as its <c>identifier</c>. A document with no
-    /// <c>identifier</c>, as a v1 upload leaves it, is not found by the delete and stays.
+    /// removes that document. One that kept its uploader's source counts as a direct upload: only a copy that holds
+    /// the legacy id as its <c>identifier</c> goes.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AnImportedTreatmentEditedAndWrittenBack_DeletedByItsId_LosesTheCopyHeldUnderItsId(bool heldUnderIdentifier)
+    [InlineData(DataSources.NightscoutApiImport, true)]
+    [InlineData(DataSources.NightscoutApiImport, false)]
+    [InlineData("careportal", true)]
+    [InlineData("careportal", false)]
+    public async Task AnImportedTreatmentEditedAndWrittenBack_DeletedByItsId_LosesTheCopyHeldUnderItsId(string source, bool heldUnderIdentifier)
     {
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
@@ -529,17 +530,20 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         HoldUploadersDocument(upstream, legacyId, slot, heldUnderIdentifier);
         await WithWriteBackAsync(upstream, async s =>
         {
-            (await s.ImportTreatmentsAsync([Bolus(legacyId, slot)])).CreatedRecords.Should().NotBeEmpty();
+            var imported = Bolus(legacyId, slot);
+            imported.DataSource = source;
+            (await s.ImportTreatmentsAsync([imported])).CreatedRecords.Should().NotBeEmpty();
             var edit = Bolus(legacyId, slot);
+            edit.DataSource = source;
             edit.Insulin = 1.2;
             (await s.UpdateTreatmentAsync(legacyId, edit)).Should().NotBeNull();
             return true;
         });
         upstream.Documents.Should().HaveCount(2);
 
-        (await DeleteAsync(upstream, legacyId)).Should().BeTrue();
+        (await DeleteAsACallerAsync(upstream, legacyId)).Should().BeTrue();
 
-        Identifiers(upstream).Should().BeEquivalentTo(heldUnderIdentifier ? [AnotherClient] : [null, AnotherClient]);
+        Identifiers(upstream).Should().BeEquivalentTo(heldUnderIdentifier || source != "careportal" ? [AnotherClient] : [null, AnotherClient]);
     }
 
     /// <summary>
@@ -753,8 +757,9 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
     }
 
+    /// <summary>An edit upstream accepted made the pulled document one Nocturne wrote.</summary>
     [Fact]
-    public async Task AMealWhoseCarbsTheNightscoutConnectorPulled_DeletedByItsId_KeepsTheCarbsCopyUpstream()
+    public async Task AMealWhoseCarbsTheNightscoutConnectorPulled_DeletedByItsId_LosesTheCarbsCopyUpstreamAcceptedAnEditOf()
     {
         var slot = UniqueSlot();
         var (bolusId, carbsId) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
@@ -764,10 +769,9 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         Hold(upstream, bolusId, slot);
         Hold(upstream, carbsId, slot.AddMinutes(1));
 
-        (await DeleteAsync(upstream, MongoObjectId.FromGuid(meal))).Should().BeTrue();
+        (await DeleteAsACallerAsync(upstream, MongoObjectId.FromGuid(meal))).Should().BeTrue();
 
-        Deletes(upstream).Should().Be(0);
-        Identifiers(upstream).Should().BeEquivalentTo([bolusId, carbsId, AnotherClient]);
+        Identifiers(upstream).Should().BeEquivalentTo([bolusId, AnotherClient]);
     }
 
     /// <summary>The delete takes the span and the record beside it, so nothing here stands for the copy any more.</summary>

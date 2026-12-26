@@ -150,8 +150,12 @@ public sealed record StoredAt(Guid Id, DateTime At);
 /// which no longer describes the record once a live row of it is sent again.
 /// </param>
 /// <param name="Row">The row, or null from a lookup that does not name it.</param>
+/// <param name="Swept">
+/// Whether the system deleted the row, as it does when a connector or an app takes the record back. Such a row holds
+/// nothing against a new record, so it says only that upstream may still hold what was sent of the old one.
+/// </param>
 public sealed record WriteBackSendable(
-    string LegacyId, string? DataSource, string? SentFingerprint, bool Live = true, StoredAt? Row = null);
+    string LegacyId, string? DataSource, string? SentFingerprint, bool Live = true, StoredAt? Row = null, bool Swept = false);
 
 /// <summary>
 /// A V4 repository addressable by the legacy MongoDB <c>_id</c> its records were decomposed from.
@@ -280,7 +284,10 @@ public interface ILegacyKeyedRepository<TRecord>
     /// from before that was kept, one written live whose <see cref="IV4Record.DataSource"/> is not
     /// <paramref name="skippedSource"/>. A record only ever written by an import (a Nightscout migration,
     /// a connector's initial backfill) was never offered to write-back. A live record governs over
-    /// the user's deletion of the same id, and the latest of several deletions governs over the rest.
+    /// the user's deletion of the same id, and the latest of several deletions governs over the rest. An id that no record
+    /// holds is among them too while a row the system deleted keeps what was sent of it
+    /// (<see cref="WriteBackSendable.Swept"/>), but not a row of <paramref name="skippedSource"/>: upstream had that
+    /// record itself, and serves it again when it is there again.
     /// </summary>
     Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default);

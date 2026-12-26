@@ -40,11 +40,6 @@ internal abstract record LegacyResolvedTreatment
     /// </summary>
     internal abstract Task<Treatment?> UpdateAsync(Treatment treatment, TreatmentWriteMode mode, CancellationToken ct);
 
-    /// <param name="findUpstreamCopies">
-    /// Whether to name the records whose upstream copy may be deleted
-    /// (<see cref="TreatmentDeletion.UpstreamLegacyIds"/>); left unasked, none are.
-    /// </param>
-    /// <param name="ct">Cancels the operation.</param>
     internal abstract Task<TreatmentDeletion?> DeleteAsync(CancellationToken ct);
 
     /// <inheritdoc cref="ITreatmentStore.TakeBackAsync"/>

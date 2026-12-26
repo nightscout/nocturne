@@ -2,7 +2,7 @@ using Nocturne.Core.Contracts.Treatments;
 
 namespace Nocturne.API.Tests.TestDoubles;
 
-/// <summary>An <see cref="IWriteBackSentRecords"/> with nothing sent: no row holds an accepted send and no pulled copy is known.</summary>
+/// <summary>An <see cref="IWriteBackSentRecords"/> with nothing sent: no row holds an accepted send and no other copy is known upstream.</summary>
 internal sealed class NothingSentRecords : IWriteBackSentRecords
 {
     public Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default) => Task.CompletedTask;
@@ -20,12 +20,15 @@ internal sealed class NothingSentRecords : IWriteBackSentRecords
     public Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         GetSentRowsAsync(rowIds, ct);
 
-    public Task<IReadOnlySet<string>> GetDeletedSentKeysAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
+    public Task<bool> RecordRemovalAsync(string key, Func<Task<bool>> remove, CancellationToken ct = default) => remove();
+
+    public Task<IReadOnlyList<DeletedDocument>> GetDeletedDocumentsAsync(
+        IReadOnlyCollection<Guid> rowIds, bool asOneDocument = false, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<DeletedDocument>>([]);
 
     public Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         GetSentRowsAsync(rowIds, ct);
 
-    public Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default) =>
+    public Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default) =>
         Task.FromResult<string?>(null);
 }

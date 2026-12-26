@@ -45,7 +45,7 @@ public class TreatmentPublisherTests
 
     public TreatmentPublisherTests()
     {
-        _mockTreatmentService = new Mock<ITreatmentService>();
+        _mockTreatmentService = new Mock<ITreatmentService>().RunsConnectorDeletes();
         _mockTreatmentService
             .Setup(s => s.ResolveStoredIdentitiesAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<Treatment>());
@@ -1805,8 +1805,7 @@ public class TreatmentPublisherTests
         (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(1);
 
         _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
-            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == changed),
-            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0)), Times.Once);
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == changed)), Times.Once);
     }
 
     [Fact]
@@ -1835,7 +1834,7 @@ public class TreatmentPublisherTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task DeleteUnchangedBolusesAsync_DeletesAsTheSystem_AndTakesOnlyWhatWasDeletedOutOfNightscout(bool stillHeld)
+    public async Task DeleteUnchangedBolusesAsync_DeletesAsTheSystem_AndHasWhatWasDeletedTakenOutOfNightscout(bool stillHeld)
     {
         var actor = new AuditContext();
         var asSystem = false;
@@ -1848,15 +1847,13 @@ public class TreatmentPublisherTests
         (await CreatePublisher(actor).DeleteUnchangedBolusesAsync(rows, "glooko-connector")).Should().Be(stillHeld ? 1 : 0);
 
         asSystem.Should().BeTrue();
-        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
-            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0),
-            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == rows[0])), Times.Exactly(stillHeld ? 1 : 0));
+        _mockTreatmentService.Verify(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<bool>>>()), Times.Once);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task DeleteUnchangedCarbIntakesAsync_DeletesAsTheSystem_AndTakesOnlyWhatWasDeletedOutOfNightscout(bool stillHeld)
+    public async Task DeleteUnchangedCarbIntakesAsync_DeletesAsTheSystem_AndHasWhatWasDeletedTakenOutOfNightscout(bool stillHeld)
     {
         var actor = new AuditContext();
         var asSystem = false;
@@ -1869,12 +1866,10 @@ public class TreatmentPublisherTests
         (await CreatePublisher(actor).DeleteUnchangedCarbIntakesAsync(rows, "glooko-connector")).Should().Be(stillHeld ? 1 : 0);
 
         asSystem.Should().BeTrue();
-        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
-            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0),
-            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == rows[0])), Times.Exactly(stillHeld ? 1 : 0));
+        _mockTreatmentService.Verify(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<bool>>>()), Times.Once);
     }
 
-    /// <summary>The next sync does not find the first row again, so its document has to go now.</summary>
+    /// <summary>The next sync does not find the first row again, so its document has to go now: each delete is one of its own.</summary>
     [Fact]
     public async Task DeleteUnchangedBolusesAsync_WhenTheStoreFailsPartWay_HasTakenTheDeletedOnesOutOfNightscout()
     {
@@ -1889,9 +1884,7 @@ public class TreatmentPublisherTests
         var delete = () => _publisher.DeleteUnchangedBolusesAsync(rows, "glooko-connector");
 
         await delete.Should().ThrowAsync<TimeoutException>();
-        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
-            It.IsAny<IReadOnlyCollection<IV4Record>>(),
-            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == rows[0])), Times.Once);
+        _mockTreatmentService.Verify(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<bool>>>()), Times.Exactly(2));
     }
 
     /// <summary>A person can start the sync, and the source's new amount must not be kept as that person's edit.</summary>
