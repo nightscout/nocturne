@@ -587,8 +587,9 @@ public class AuthorizationService : IAuthorizationService, IDisposable
             Id = grant.Id.ToString(),
             Name = grant.Label ?? "Unnamed",
             Notes = grant.Notes,
-            Roles = [.. grant.RoleNames
-                ?? ScopeTranslator.ToPermissions(Scope.ForDisplay(grant.Scopes, grant.GrantType))],
+            Roles = grant.RoleNames is { } names
+                ? [.. names]
+                : [.. ScopeTranslator.ToPermissions(Scope.ForDisplay(grant.Scopes, grant.GrantType))],
             Created = grant.CreatedAt,
             Modified = grant.CreatedAt,
             AccessToken = digest is null ? null : LegacyNightscoutToken.Of(grant.Label ?? "Unnamed", digest),
