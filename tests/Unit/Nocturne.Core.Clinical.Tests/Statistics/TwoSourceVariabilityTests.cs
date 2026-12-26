@@ -18,7 +18,7 @@ public class TwoSourceVariabilityTests
     [InlineData(30)]
     public void FlatGlucoseFromTwoSourcesThatDisagree_GivesNoChange(int secondsApart)
     {
-        var result = Variability(WithSecondSource(Enumerable.Repeat(100d, 24), offset: 60, secondsApart));
+        var result = Variability(WithSecondSource(Enumerable.Repeat(100d, 288), offset: 60, secondsApart));
 
         result.GlycemicVariabilityIndex.Should().Be(1);
         result.LabilityIndex.Should().Be(0);
@@ -35,14 +35,12 @@ public class TwoSourceVariabilityTests
         var one = Variability(values.Select((mgdl, i) => (i * 300, mgdl)));
         var two = Variability(values.SelectMany((mgdl, i) => new[] { (i * 300, mgdl), (i * 300 + 12, mgdl + 5 + 20 * (i % 3)) }));
 
-        // Steps of 20, 10, 20, 0 and 20, five minutes apart: sqrt(1300 / 5), and three steps over 15 in six readings.
+        // Steps of 20, 10, 20, 0 and 20, five minutes apart: sqrt(1300 / 5), and three of the five steps over 15.
         one.LabilityIndex.Should().Be(16.1);
-        one.MeanTotalDailyChange.Should().Be(70);
-        one.TimeInFluctuation.Should().Be(50);
+        one.TimeInFluctuation.Should().Be(60);
         one.GlycemicVariabilityIndex.Should().Be(3.12);
 
         two.LabilityIndex.Should().Be(one.LabilityIndex);
-        two.MeanTotalDailyChange.Should().Be(one.MeanTotalDailyChange);
         two.TimeInFluctuation.Should().Be(one.TimeInFluctuation);
         two.GlycemicVariabilityIndex.Should().Be(one.GlycemicVariabilityIndex);
     }
@@ -66,14 +64,34 @@ public class TwoSourceVariabilityTests
 
         shuffled.LabilityIndex.Should().Be(16.1);
         shuffled.GlycemicVariabilityIndex.Should().Be(3.12);
-        shuffled.MeanTotalDailyChange.Should().Be(70);
-        shuffled.TimeInFluctuation.Should().Be(50);
+        shuffled.TimeInFluctuation.Should().Be(60);
+    }
+
+    /// <summary>Up 20 and down 20 on each second step of a day: 144 changes of 20.</summary>
+    [Fact]
+    public void TheDailyChange_CountsAMomentOnceInAnyOrder()
+    {
+        var values = Enumerable.Range(0, 288).Select(i => i % 4 is 1 or 2 ? 120d : 100d);
+        var ordered = WithSecondSource(values, offset: 40, secondsApart: 12).ToList();
+
+        Variability(ordered).MeanTotalDailyChange.Should().Be(2880);
+        Variability(ordered.Where((_, i) => i % 3 == 0).Concat(ordered.Where((_, i) => i % 3 != 0)))
+            .MeanTotalDailyChange.Should().Be(2880);
+    }
+
+    [Fact]
+    public void ASecondSourceSecondsLater_IsNoStepOfASensorWithReadingsFifteenMinutesApart()
+    {
+        var result = Variability(Enumerable.Range(0, 96).SelectMany(i => new[] { (i * 900, 100d), (i * 900 + 12, 160d) }));
+
+        result.TimeInFluctuation.Should().BeNull();
+        result.GlycemicVariabilityIndex.Should().Be(1);
     }
 
     [Fact]
     public void AReadingWithoutATime_IsLeftOut()
     {
-        var readings = Enumerable.Range(0, 24)
+        var readings = Enumerable.Range(0, 288)
             .Select(i => new SensorGlucose { Timestamp = Start.AddMinutes(i * 5), Mgdl = 100 })
             .Append(new SensorGlucose { Timestamp = DateTime.UnixEpoch, Mgdl = 200 })
             .ToList();

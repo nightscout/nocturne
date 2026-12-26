@@ -282,9 +282,9 @@ public class AlertSetupService(
         var rearmed = new List<Guid>();
         var retired = new List<Guid>();
         var relayHealth = await relay.HealthAsync(ct);
-        void RefuseRelayOnly(AlertRuleSeverity severity, RuleScopeClass scope, IEnumerable<(ChannelType, int)> channels)
+        void RefuseRelayOnly(AlertRuleSeverity severity, bool alertsOnLow, IEnumerable<(ChannelType, int)> channels)
         {
-            if (RelayChannelRequirements.Refuses(RelayChannelRequirements.Of(severity, scope), [.. channels], relayHealth.IsRelayed))
+            if (RelayChannelRequirements.Refuses(RelayChannelRequirements.Of(severity, alertsOnLow), [.. channels], relayHealth.IsRelayed))
                 throw new InputRefusedException(RelayChannelRequirements.NonRelayFirstDetail);
         }
 
@@ -305,7 +305,7 @@ public class AlertSetupService(
             {
                 var created = StarterAlertRules.Build(kind, Starting(defaultMgdl), routing, scopeClassifier, enabled, StoppedAsStored(channelWrites, null, stopped));
                 if (enabled)
-                    RefuseRelayOnly(created.Rule.Severity, created.Rule.ScopeClass, channelWrites.Select(c => (c.ChannelType, c.FromLevel)));
+                    RefuseRelayOnly(created.Rule.Severity, AlertsOnLow(created.Rule), channelWrites.Select(c => (c.ChannelType, c.FromLevel)));
                 rearmed.Add(await writer.CreateAsync(created, ct));
                 continue;
             }
@@ -327,11 +327,12 @@ public class AlertSetupService(
             }
 
             var scope = scopeClassifier.Classify(rule.Rule.ConditionType, conditionParams);
+            var alertsOnLow = scopeClassifier.AlertsOnLow(scope, rule.Rule.ConditionType, conditionParams);
             // A rule already on that keeps its channels sends as it did before the save.
             if (enabled && request.KeepChannels && !rule.IsEnabled)
-                RefuseRelayOnly(rule.Rule.Severity, scope, rule.Channels.Select(c => (c.ChannelType, c.FromLevel)));
+                RefuseRelayOnly(rule.Rule.Severity, alertsOnLow, rule.Channels.Select(c => (c.ChannelType, c.FromLevel)));
             else if (enabled && !request.KeepChannels)
-                RefuseRelayOnly(rule.Rule.Severity, scope, channelWrites
+                RefuseRelayOnly(rule.Rule.Severity, alertsOnLow, channelWrites
                     .Select(c => (c.ChannelType, c.FromLevel))
                     .Concat(rule.Channels.Where(c => IsMemberChannel(c, callerId)).Select(c => (c.ChannelType, c.FromLevel))));
 
@@ -532,7 +533,7 @@ public class AlertSetupService(
             var health = await relay.HealthAsync(ct);
             if (urgentLow.IsEnabled
                 && RelayChannelRequirements.Refuses(
-                    RelayChannelRequirements.Of(urgentLow.Rule.Severity, urgentLow.Rule.ScopeClass), left, health.IsRelayed))
+                    RelayChannelRequirements.Of(urgentLow.Rule.Severity, scopeClassifier.AlertsOnLow(urgentLow.Rule)), left, health.IsRelayed))
                 throw new ConflictRefusedException(RelayChannelRequirements.NonRelayFirstDetail);
             await rules.RemoveChannelAsync(urgentLow.Rule.Id, existing.Id, ct);
         }
@@ -571,11 +572,14 @@ public class AlertSetupService(
     private RelayChannelRequirement RelayRequirementOf(StarterAlertKind kind, AlertRuleRecord? rule)
     {
         if (rule is not null)
-            return RelayChannelRequirements.Of(rule.Rule.Severity, rule.Rule.ScopeClass);
+            return RelayChannelRequirements.Of(rule.Rule.Severity, scopeClassifier.AlertsOnLow(rule.Rule));
         var built = StarterAlertRules.Build(
             kind, StarterAlertRules.Of(kind).DefaultMgdl, AlertRouting.ToYou, scopeClassifier, isEnabled: true, []);
-        return RelayChannelRequirements.Of(built.Rule.Severity, built.Rule.ScopeClass);
+        return RelayChannelRequirements.Of(built.Rule.Severity, AlertsOnLow(built.Rule));
     }
+
+    private bool AlertsOnLow(AlertRuleWrite rule) =>
+        scopeClassifier.AlertsOnLow(rule.ScopeClass, rule.ConditionType, rule.ConditionParams);
 
     private static IQueryable<AlertInstanceEntity> StarterTests(NocturneDbContext db) =>
         db.AlertInstances.AsNoTracking().Where(i => i.IsTest && i.AlertExcursion!.AlertRule!.StarterKind != null);

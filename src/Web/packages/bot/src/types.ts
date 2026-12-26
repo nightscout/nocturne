@@ -6,6 +6,7 @@ import type {
   ChatAlertRecipient,
   ChatRelayNoticeDispatch as GeneratedChatRelayNoticeDispatch,
   RelayNoticeKind,
+  ChatDisplay,
   ChatAcknowledgeRequest,
   DirectoryCandidate as GeneratedDirectoryCandidate,
   HeartbeatRequest,
@@ -15,6 +16,7 @@ import type {
   PendingLinkResponse,
   ActiveExcursionResponse,
 } from "@nocturne/api-client";
+import type { ReaderDisplay } from "./lib/reader-display.js";
 
 /**
  * Minimal interface matching the NSwag-generated ApiClient shape, whose date-times are ISO 8601
@@ -73,6 +75,14 @@ export interface BotApiClient {
       platformUserId: string,
       signal?: AbortSignal
     ): Promise<void>;
+
+    /** How the link's member reads glucose and times. Call it on the link's tenant client. */
+    getLinkDisplay(
+      linkId: string,
+      platform: string,
+      platformUserId: string,
+      signal?: AbortSignal
+    ): Promise<ChatDisplay>;
   };
   pendingLinks: {
     create(
@@ -91,9 +101,10 @@ export interface BotApiClient {
 
 /**
  * `acknowledged` stopped the alert for everyone, `muted` for the linked member only, and `closed`
- * means it had already ended.
+ * means it had already ended. `sent_again` answers only a request that says when it was given,
+ * which a chat button does not.
  */
-export type AcknowledgementOutcome = `${AlertAcknowledgementOutcome}`;
+export type AcknowledgementOutcome = Exclude<`${AlertAcknowledgementOutcome}`, "sent_again">;
 
 /**
  * An `acknowledged` result names who the API recorded as acknowledging, which is someone other than
@@ -145,11 +156,18 @@ export type MetPoint = Omit<
   limitFact?: string;
 };
 
-/** What the person an alert goes to may change; all false when they are not known, as in a group. */
-export type AlertRecipient = Required<Omit<ChatAlertRecipient, "profileSource" | "profileApp">> & {
+/**
+ * What the person an alert goes to may change, all false when they are not known, as in a group;
+ * and how they read it.
+ */
+export type AlertRecipient = Required<
+  Omit<ChatAlertRecipient, "profileSource" | "profileApp" | "display">
+> & {
   /** Where the therapy profile in use comes from, a plain string as the payload's enum fields are. */
   profileSource?: string;
   profileApp?: string;
+  /** Undefined when the server did not send it. */
+  display?: ReaderDisplay;
 };
 
 /** A message about Nocturne Relay for a fallback channel, as the API posts it. */

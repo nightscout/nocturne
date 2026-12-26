@@ -7,7 +7,13 @@ import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
 import { measuredMgdl, rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
 import { readServerClock, serverClockKnown, serverTime } from "./server-clock.svelte";
-import { readingKey, type ReadingIdentity, type ServedReading } from "./first-reading";
+import {
+  heldReadingOf,
+  readingKey,
+  type HeldReading,
+  type ReadingIdentity,
+  type ServedReading,
+} from "./first-reading";
 
 /** Longest a superseded reading stays on screen while the summary catches up. */
 export const PAIR_HOLD_MS = 5000;
@@ -87,9 +93,11 @@ function hold(answer: V4SummaryResponse, asked: number | undefined): boolean {
 }
 
 /** When the first of the summary's values stops holding, by the server's clock. */
-function firstHoldEnd({ iobDetail, cobDetail, basal }: V4SummaryResponse): number | undefined {
+function firstHoldEnd(summary: V4SummaryResponse): number | undefined {
+  const { iobDetail, cobDetail, basal, currentHoldsUntilMills } = summary;
   const ends = [iobDetail, cobDetail, basal]
     .map((served) => served?.holdsUntilMills)
+    .concat(currentHoldsUntilMills)
     .filter((end) => end != null);
   return ends.length > 0 ? Math.min(...ends) : undefined;
 }
@@ -118,6 +126,10 @@ interface SummaryTriggers {
   readonly firstReading: Reading;
   /** Changes when a record the summary is computed from may have changed. */
   readonly statusRevision: number;
+  /** Changes when a reading arrives among the newest, one older than the current reading included. */
+  readonly newestReadings: string;
+  /** Written here: the reading the server holds as the current one, null when it holds none. */
+  heldReading: HeldReading | null;
 }
 
 /**
@@ -132,6 +144,10 @@ interface SummaryTriggers {
  * the first value's hold reads it too. One read is waited for at a time, for at most
  * {@link SUMMARY_DEADLINE_MS}. One given up can still answer, and replaces only an older summary.
  *
+ * With a primary CGM the server alone says which reading is current, so the summary's reading is
+ * held in the store for as long as the server said, and every reading that arrives reads the
+ * summary.
+ *
  * While `enabled`, the first load starts straight away rather than once the store has a reading, so
  * it runs alongside the store's own initial load instead of a round-trip after it.
  */
@@ -144,6 +160,7 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   let firstLoadFailed = false;
   let settling: ReturnType<typeof setTimeout> | undefined;
   let seenRevision: number | undefined;
+  let seenReadings: string | undefined;
   // Whether the read that gives the document's summary a date, this page's first load, is open.
   let datingFirst = $state(false);
   let servedKey: string | undefined;
@@ -263,6 +280,23 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
     const lost = key !== undefined && key === servedKey;
     servedKey = undefined;
     if (lost) readNow();
+  });
+
+  $effect(() => {
+    if (!on) {
+      source.heldReading = null;
+      return;
+    }
+    if (held) source.heldReading = heldReadingOf(held);
+  });
+
+  $effect(() => {
+    if (!on) return;
+    const newest = source.newestReadings;
+    const arrived = seenReadings !== undefined && newest !== seenReadings;
+    seenReadings = newest;
+    const hasPrimary = untrack(() => held?.currentHoldsUntilMills != null || !!held?.primaryCgm);
+    if (arrived && hasPrimary) readNow();
   });
 
   $effect(() => {

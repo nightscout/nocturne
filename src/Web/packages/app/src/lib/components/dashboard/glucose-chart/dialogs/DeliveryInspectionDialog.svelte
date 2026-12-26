@@ -8,6 +8,7 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
   import { bgLabel, formatLocale, time, bgText, typedPercent } from "#lib/utils/formatting.js";
+  import { estimated, loopGlucoseText } from "#lib/utils/shown-glucose.svelte.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
@@ -218,14 +219,19 @@
           {#if snapshot.currentBg != null}
             <span class="text-muted-foreground">Current BG</span>
             <span class="font-medium">
-              {bgText(snapshot.currentBg, glucoseUnits)} {bgLabel(glucoseUnits)}
+              {loopGlucoseText(
+                snapshot.currentBg,
+                snapshot.currentBgOutsideSensorRange,
+                glucoseUnits
+              )}
             </span>
           {/if}
 
           {#if snapshot.eventualBg != null}
             <span class="text-muted-foreground">Eventual BG</span>
             <span class="font-medium">
-              {bgText(snapshot.eventualBg, glucoseUnits)} {bgLabel(glucoseUnits)}
+              {estimated(bgText(snapshot.eventualBg, glucoseUnits), snapshot.forecastIsEstimate)}
+              {bgLabel(glucoseUnits)}
             </span>
           {/if}
 

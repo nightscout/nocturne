@@ -534,4 +534,4 @@ public sealed record SendOwingFallback(
     bool Pending,
     string? FallbackReason,
     AlertRuleSeverity Severity,
-    RuleScopeClass ScopeClass);
+    RuleScope Rule);

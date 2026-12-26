@@ -54,6 +54,7 @@ public class AlertSweepJobRelayBackstopTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
         services.AddSingleton(_repository.Object);
         services.AddSingleton(_deliveries.Object);
         services.AddSweepServices();
@@ -64,7 +65,7 @@ public class AlertSweepJobRelayBackstopTests
     private static SendOwingFallback Send(
         TimeSpan age, bool pending = true, string? reason = null,
         AlertRuleSeverity severity = AlertRuleSeverity.Critical, RuleScopeClass scope = RuleScopeClass.Low) =>
-        new(Guid.NewGuid(), Now - age, pending, reason, severity, scope);
+        new(Guid.NewGuid(), Now - age, pending, reason, severity, new RuleScope(scope, AlertConditionType.Threshold, "{}"));
 
     [Fact]
     public async Task A_watched_send_with_no_status_past_the_bound_falls_back()

@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents;
@@ -81,5 +82,11 @@ public class OvernightLowDetectorTests
 
         result.Occurrences.Select(o => o.Time).Should().Equal("05:30");
         result.Breakdown!.Buckets.Single().StartHour.Should().Be(4);
+    }
+
+    [Fact]
+    public void ANadirThatIsAStandIn_SaysSo()
+    {
+        Result(new RecurringEventsScenario().Glucose(Local(0, 2), Local(0, 2, 30), 39)).Occurrences.Single().NadirOutsideSensorRange.Should().Be(SensorRangeSide.Below);
     }
 }

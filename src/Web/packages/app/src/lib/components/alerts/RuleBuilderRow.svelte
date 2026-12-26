@@ -59,9 +59,9 @@
     removeChild,
     rowLeafKind,
     rowLeafNode,
+    rowWrappers,
     waitsOnFiring,
     suggestAlertStates,
-    rowWrappers,
     unwrapChild,
     wrapChild,
   } from "./ruleTree";
@@ -83,9 +83,11 @@
      */
     shiftHeld: boolean;
     purpose: RulePurpose;
-    alertsThroughDnd: boolean;
     /** A group above this row is inside "for at least". */
     underSustained?: boolean;
+    /** The groups above this row put it under an odd number of NOTs. */
+    negated?: boolean;
+    alertsThroughDnd: boolean;
   }
 
   let {
@@ -94,8 +96,9 @@
     availableRules = [],
     shiftHeld,
     purpose,
-    alertsThroughDnd,
     underSustained = false,
+    negated = false,
+    alertsThroughDnd,
   }: Props = $props();
 
   let child = $derived(parent.composite!.conditions[index]);
@@ -155,6 +158,9 @@
   let inner = $derived(rowLeafNode(child));
   let wrappers = $derived(rowWrappers(child));
   let isSustained = $derived(wrappers.some((w) => w.type === "sustained"));
+  let isNegated = $derived(
+    wrappers.filter((w) => w.type === "not").length % 2 === 1 ? !negated : negated
+  );
   let refusesMargin = $derived(underSustained || isSustained);
   let margined = $derived(marginedPayload(inner, purpose, refusesMargin));
   let stored = $derived(marginPayload(inner));
@@ -181,13 +187,13 @@
   }
 
   function unwrap(): void {
-    const negated = child.type === "not";
+    const wasNot = child.type === "not";
     unwrapChild(parent, index);
-    if (negated) suggest();
+    if (wasNot) suggest();
   }
 
   function suggest(): void {
-    if (purpose === "notify") suggestAlertStates(parent.composite!.conditions[index], false);
+    if (purpose === "notify") suggestAlertStates(parent.composite!.conditions[index], negated);
   }
 
   function startDrag(e: DragEvent): void {
@@ -357,8 +363,9 @@
             bind:node={() => inner, () => {}}
             {availableRules}
             {purpose}
-            {alertsThroughDnd}
             underSustained={refusesMargin}
+            negated={isNegated}
+            {alertsThroughDnd}
             nested
           />
         </div>
@@ -447,7 +454,7 @@
         underSustained={refusesMargin}
       />
       {@render durations()}
-      {#if purpose === "notify" && alertsThroughDnd && waitsOnFiring(child)}
+      {#if purpose === "notify" && alertsThroughDnd && waitsOnFiring(child, negated)}
         <p class="basis-full text-xs text-status-warning" data-testid="alert-waits-on-firing">
           An alert that Do Not Disturb silences is still firing. This alert then stays quiet too. To
           prevent this, select "Delivered".

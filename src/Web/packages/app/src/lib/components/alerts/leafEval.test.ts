@@ -488,6 +488,15 @@ describe("RuleTruths", () => {
     expect(compose(y, log, 200, { rules: [x], disabled: new Set(["Xd"]) })).toBe(false);
   });
 
+  it("alert_state delivered is not known without the replay's answer", () => {
+    const x = rule("Xn", and(leaf("threshold")));
+    const log = logFrom([{ ruleId: "Xn", leafId: 0, points: [[0, true]] }]);
+    const delivered = rule("Yn", and(alertState("Xn", "delivered")));
+    expect(compose(delivered, log, 100, { rules: [x] })).toBe(false);
+    const firing = rule("Yn", and(alertState("Xn", "firing")));
+    expect(compose(firing, log, 100, { rules: [x] })).toBe(true);
+  });
+
   it("alert_state: a replayed alert is never acknowledged, so it stays unacknowledged", () => {
     const xLeaf = leaf("threshold");
     const x = rule("Xa", and(xLeaf));

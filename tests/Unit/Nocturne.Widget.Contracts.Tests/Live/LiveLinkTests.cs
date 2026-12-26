@@ -75,11 +75,11 @@ public class LiveLinkTests
 
         await link.ReadLoopPageAsync(Card, () => Task.FromResult<PaginatedResponse<ApsSnapshot>?>(new()));
 
-        link.LoopPageOf(Card).Should().Be(new LoopPage(null, IsStale: false));
+        link.LoopPageOf(Card).Should().Be(new LoopPage(null));
     }
 
     [Fact]
-    public async Task A_page_is_stale_by_the_time_since_it_was_asked_for()
+    public async Task No_card_is_drawn_from_a_page_that_was_asked_for_too_long_ago()
     {
         await using var h = Started();
         var link = h.Live.Link!;
@@ -90,10 +90,10 @@ public class LiveLinkTests
         });
 
         h.Clock.Advance(TimeSpan.FromMinutes(GlucoseConstants.StaleAfterMinutes - 1));
-        link.LoopPageOf(Card)!.IsStale.Should().BeFalse();
+        link.LoopPageOf(Card).Should().NotBeNull();
 
         h.Clock.Advance(TimeSpan.FromMilliseconds(1));
-        link.LoopPageOf(Card)!.IsStale.Should().BeTrue();
+        link.LoopPageOf(Card).Should().BeNull();
     }
 
     [Fact]

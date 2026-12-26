@@ -10,7 +10,8 @@ namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
 /// Falls back from a chat send, through Nocturne Relay or the server's own bot, that has no status
-/// <see cref="Bound"/> after it was handed to the bot, for an urgent or a low alert (<see cref="IsWatched"/>).
+/// <see cref="Bound"/> after it was handed to the bot, for an urgent alert or
+/// one on a low or a fall (<see cref="IsWatched"/>).
 /// </summary>
 /// <remarks>
 /// A timer per send keeps the bound to the second in the process that sent it; the sweep
@@ -18,7 +19,8 @@ namespace Nocturne.API.Services.Alerts;
 /// process that stopped before its timer ran. <see cref="IAlertDeliveryService.FallBackAsync"/>
 /// sends once per alert, so the two never send twice.
 /// </remarks>
-public sealed class RelayDeliveryWatch(IServiceScopeFactory scopes, TimeProvider time, ILogger<RelayDeliveryWatch> logger)
+public sealed class RelayDeliveryWatch(
+    IServiceScopeFactory scopes, TimeProvider time, IRuleScopeClassifier classifier, ILogger<RelayDeliveryWatch> logger)
 {
     /// <summary>How long a chat send may go without a status before its alert falls back.</summary>
     public static readonly TimeSpan Bound = TimeSpan.FromSeconds(60);
@@ -27,9 +29,12 @@ public sealed class RelayDeliveryWatch(IServiceScopeFactory scopes, TimeProvider
 
     internal static string NoStatus => RelayFallbackReasons.Wire(RelayFallbackReason.NoStatus);
 
-    /// <summary>Whether a send of a rule with <paramref name="severity"/> and <paramref name="scope"/> is watched: urgent, or low.</summary>
-    public static bool IsWatched(AlertRuleSeverity severity, RuleScopeClass? scope) =>
-        severity == AlertRuleSeverity.Critical || scope is RuleScopeClass.Low or RuleScopeClass.Composite;
+    /// <summary>Whether a send of <paramref name="rule"/> at <paramref name="severity"/> is watched: urgent, or one that alerts on a low or a fall.</summary>
+    public bool IsWatched(AlertRuleSeverity severity, RuleScope? rule) =>
+        severity == AlertRuleSeverity.Critical
+        || (rule is not null
+            && (rule.ScopeClass == RuleScopeClass.Low
+                || (classifier.AlertsOn(rule.ConditionType, rule.ConditionParams) & (RuleAlertsOn.Low | RuleAlertsOn.Fall)) != 0));
 
     /// <summary>Checks the delivery <see cref="Bound"/> after <paramref name="sentAt"/>.</summary>
     public void Watch(TenantContext tenant, Guid deliveryId, DateTime sentAt)

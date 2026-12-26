@@ -4,11 +4,11 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.Chat;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
@@ -224,27 +224,14 @@ internal sealed class RelayNoticeOutbox(
                 return;
             }
 
+            var display = await services.GetRequiredService<ChatDisplays>().ResolveAsync(readerId: null, ct);
             await services.GetRequiredService<ChatBotProvider>()
-                .SendNoticeAsync(id, row.ChannelType, row.Destination, notice, await TimeZoneAsync(ct), ct);
+                .SendNoticeAsync(id, row.ChannelType, row.Destination, notice, display.TimeZone, ct);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogWarning(ex, "Relay notice {NoticeId} failed via {ChannelType}", id, row.ChannelType);
             await MarkFailedAsync(id, ex.Message, ChatBotProvider.FailureOf(ex), ct);
-        }
-    }
-
-    /// <summary>The site's time zone, or null when none is set or it cannot be read: the message goes out in UTC then.</summary>
-    private async Task<string?> TimeZoneAsync(CancellationToken ct)
-    {
-        try
-        {
-            return await services.GetRequiredService<ITherapySettingsResolver>().GetTimezoneAsync(ct: ct);
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            logger.LogWarning(ex, "Could not read the time zone of tenant {TenantId} for a relay notice", tenantAccessor.TenantId);
-            return null;
         }
     }
 

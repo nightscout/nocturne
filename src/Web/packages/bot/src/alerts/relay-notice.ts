@@ -1,21 +1,21 @@
 import { RelayNoticeKind } from "@nocturne/api-client";
+import { clockTime } from "../lib/reader-display.js";
 import type { ChatRelayNoticeDispatch } from "../types.js";
 
-/** "Dec 25, 3:01 AM EST", in UTC for a site with no time zone or one this server does not know. */
+/**
+ * "Dec 25, 3:01 AM, New York time": with its date, since a notice can be sent long after the relay
+ * stopped. In UTC for a site with no time zone or one this server does not know.
+ */
 export function siteTime(at: string, timeZone: string | undefined): string {
-  const format = (zone: string) =>
-    new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      timeZone: zone,
-      timeZoneName: "short",
-    }).format(new Date(at));
+  const day = (zone: string) =>
+    new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: zone }).format(
+      new Date(at)
+    );
+  const time = clockTime(at, timeZone, "en-US");
   try {
-    return format(timeZone ?? "UTC");
+    return `${day(timeZone ?? "UTC")}, ${time}`;
   } catch {
-    return format("UTC");
+    return `${day("UTC")}, ${time}`;
   }
 }
 

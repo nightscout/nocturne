@@ -166,6 +166,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         var service = new WidgetSummaryService(
             entries.Object,
             Mock.Of<ICanonicalGlucoseService>(),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             reader.Object,
             delivery,
             CurrentBasalReaders.Over(delivery, _aps.Object, isShare),
@@ -493,15 +494,19 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.HoldsUntilMills.Should().Be(NowMills + 20 * Minute);
     }
 
-    [Fact]
-    public async Task AnExtendedBolusDeliveredAsATempBasal_IsServedUnderAnOriginInstalledWidgetsKnow()
+    [Theory]
+    [InlineData(TempBasalOrigin.ExtendedBolus, true)]
+    [InlineData(TempBasalOrigin.Manual, false)]
+    public async Task AnExtendedBolusDeliveredAsATempBasal_IsServedUnderAnOriginInstalledWidgetsKnowAndNamedBesideIt(
+        TempBasalOrigin stored, bool isExtendedBolus)
     {
         Schedule("Default", (0, 0.8));
-        _temps.Add(Temp(10, 20, 2.5, TempBasalOrigin.ExtendedBolus));
+        _temps.Add(Temp(10, 20, 2.5, stored));
 
         var basal = (await SummaryAsync()).Basal!;
 
         basal.Origin.Should().Be(BasalDeliveryOrigin.Manual);
+        basal.IsExtendedBolus.Should().Be(isExtendedBolus);
         basal.Rate.Should().Be(2.5);
     }
 
@@ -676,12 +681,14 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         (await SummaryAsync()).Basal!.Rate.Should().Be(rate);
     }
 
-    [Fact]
-    public async Task ASwitchToAnotherProfile_GivesThatProfilesRateAndName()
+    [Theory]
+    [InlineData("Weekend")]
+    [InlineData("Weekend@@@@@1700000000000 (90%)@@@@@1700000900000")]
+    public async Task ASwitchToAnotherProfile_GivesThatProfilesRateAndTheNameToShow(string profile)
     {
         Schedule("Default", (0, 0.8));
-        Schedule("Weekend", (0, 0.6));
-        Active(new ProfileSpan("Weekend", 0, null, null));
+        Schedule(profile, (0, 0.6));
+        Active(new ProfileSpan(profile, 0, null, null));
 
         var basal = (await SummaryAsync()).Basal!;
 

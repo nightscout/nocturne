@@ -12,6 +12,9 @@ public class SyncResult
     /// <summary>Why the run did not run or failed, which the web app words; null for a run that succeeded.</summary>
     public ConnectorSyncReason? Reason { get; set; }
 
+    /// <summary>The shutdown of the source that can be behind the failure, if any.</summary>
+    public ConnectorSourceEnd? SourceEnd { get; set; }
+
     /// <summary>
     /// When the source last changed the oldest record a re-import read: the stored records it did not reach
     /// were last changed no later. Null when the source did not say, and for a run that ends with any
@@ -62,8 +65,8 @@ public class SyncResult
     public int ItemsUnreadable { get; set; }
 
     /// <summary>
-    /// Records the run took but for a dose the source holds in a form the connector could not read. What was
-    /// stored of that dose is kept.
+    /// Records the run took but for a dose the source holds in a form the connector could not read, or gives no
+    /// time the connector can use. What was stored of that dose is kept.
     /// </summary>
     public int DosesUnreadable { get; set; }
 
@@ -74,10 +77,23 @@ public class SyncResult
     public List<UnreadableBasalProgram> UnreadableBasalPrograms { get; init; } = [];
 
     /// <summary>
+    /// The days the source did not answer for, oldest first. A run can succeed with some, and none of their
+    /// records is stored or deleted by it.
+    /// </summary>
+    public List<UnansweredDays> UnansweredDays { get; init; } = [];
+
+    /// <summary>
     /// Records the run fetched but did not write because a stored row of another source holds their
     /// legacy id. That row is left as it is.
     /// </summary>
     public int ItemsHeldByAnotherSource { get; set; }
+
+    /// <summary>
+    /// The history this run left out between the records stored before it and the start it was asked for,
+    /// which the next scheduled syncs read. Null when it left out none.
+    /// </summary>
+    public HistoryStretch? HistoryToCome { get; set; }
+
     public List<string> Errors { get; init; } = [];
 
     /// <summary>

@@ -197,13 +197,11 @@ export class RuleTruths {
     const logged = leafId === undefined ? undefined : this.options.log.stepsFor(ruleId, leafId);
     const target = node.alert_state?.alert_id;
     if (node.type !== "alert_state" || !target) return logged ?? [];
-    // The engine's answer knows when the other alert really opened and closed. Whether it reached
-    // somebody is only there, not in its conditions.
-    const switchedOff =
-      node.alert_state?.state === "delivered"
-        ? this.options.disabledRuleIds.has(target)
-        : this.readsDisabledRule(target);
-    return logged && !switchedOff
+    // Whether the other alert reached somebody is not in its conditions, only in the replay's answer.
+    if (node.alert_state?.state === "delivered" && !this.options.disabledRuleIds.has(target))
+      return logged ?? [];
+    // The engine's answer knows when the other alert really opened and closed.
+    return logged && !this.readsDisabledRule(target)
       ? logged
       : heldFor(
           this.ofAlertState(target, node.alert_state?.state),

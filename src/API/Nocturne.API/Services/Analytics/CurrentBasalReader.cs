@@ -287,23 +287,24 @@ public sealed class CurrentBasalReader(
 
         basal.ScheduledRate = basal.ScheduledRate is { } own ? ScaledRounding.Round(own, RateDigits) : null;
         basal.Rate = ScaledRounding.Round(basal.Rate, RateDigits);
-        basal.ProfileName = ProfileAt(schedule, now);
+        basal.ProfileName = ProfileAt(schedule, now) is { } profile ? ProfileDisplayName.Of(profile) : null;
         basal.HoldsUntilMills = Math.Min(
             basal.EndMills ?? long.MaxValue, NextScheduleChange(schedule, scheduled, now, holdLimit) ?? holdLimit);
         return basal;
     }
 
-    private static V4BasalStatus BasalOfRecord(TempBasal piece, double rate, List<TempBasal> records) =>
-        new()
+    private static V4BasalStatus BasalOfRecord(TempBasal piece, double rate, List<TempBasal> records)
+    {
+        var isExtendedBolus = piece.Origin == TempBasalOrigin.ExtendedBolus;
+        return new V4BasalStatus
         {
             Rate = ScaledRounding.Round(rate, RateDigits),
-            // An installed widget drops a whole summary that names an origin it does not know
-            Origin = piece.Origin == TempBasalOrigin.ExtendedBolus
-                ? BasalDeliveryOrigin.Manual
-                : piece.Origin.ToDeliveryOrigin(),
+            Origin = isExtendedBolus ? BasalDeliveryOrigin.Manual : piece.Origin.ToDeliveryOrigin(),
+            IsExtendedBolus = isExtendedBolus,
             StartMills = piece.RecordStartMills,
             EndMills = RecordOf(piece, records) is { } record ? record.EndMills ?? EndFromACopy(record, records) : null,
         };
+    }
 
     /// <summary>
     /// The end that another source's copy gives <paramref name="open"/>, a record with no end that runs now; null when

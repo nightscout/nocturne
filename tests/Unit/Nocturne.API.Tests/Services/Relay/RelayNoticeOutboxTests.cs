@@ -10,11 +10,12 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
+using Nocturne.API.Tests.Services.Chat;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Notifications;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -78,8 +79,8 @@ public class RelayNoticeOutboxTests
             .AddSingleton(new ChatBotProvider(clients.Object, configuration, tenant, NullLogger<ChatBotProvider>.Instance))
             .AddSingleton(new WebhookProvider(
                 WebhookTestHarness.Sender(_webhook), WebhookTestHarness.Encryption(), NullLogger<WebhookProvider>.Instance))
-            .AddSingleton(Mock.Of<ITherapySettingsResolver>(t =>
-                t.GetTimezoneAsync(null, It.IsAny<CancellationToken>()) == Task.FromResult<string?>("America/New_York")))
+            // As a Windows server stores it: the message needs the IANA id.
+            .AddSingleton(ChatDisplaysTests.Over(new Mock<ISubjectRepository>(), GlucoseUnitDefaults.MgDl, zone: "Eastern Standard Time"))
             .BuildServiceProvider();
         _fallback.Setup(f => f.ChannelsAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(() => _channels);
         var owners = new Mock<ITenantOwnerResolver>();

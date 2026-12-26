@@ -910,7 +910,10 @@ public class AlertRepository : IAlertRepository
                 d.Status == "pending",
                 d.FallbackReason,
                 d.AlertInstance!.AlertExcursion!.AlertRule!.Severity,
-                d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass))
+                new RuleScope(
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass,
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ConditionType,
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ConditionParams)))
             .ToListAsync(ct);
     }
 
@@ -1400,7 +1403,7 @@ public class AlertRepository : IAlertRepository
                     .Where(v => v.AlertExcursionId == e.Id && v.Kind == AlertExcursionEventKind.Acknowledged)
                     .Max(v => v.EndedAt),
                 DeliveredAt = context.AlertDeliveries
-                    .Where(d => d.AlertInstance!.AlertExcursionId == e.Id && d.AlertInstance.SuppressionReason == null
+                    .Where(d => d.AlertInstance!.AlertExcursionId == e.Id
                                 && !d.IsTest && d.Status == "delivered"
                                 && ChannelDestinations.OutsideApp.Contains(d.ChannelType))
                     .Min(d => d.DeliveredAt),

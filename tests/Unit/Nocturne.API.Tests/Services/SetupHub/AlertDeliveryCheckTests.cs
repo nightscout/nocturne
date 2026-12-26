@@ -1,6 +1,5 @@
 using FluentAssertions;
 using Nocturne.API.Services.SetupHub;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Xunit;
 

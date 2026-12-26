@@ -9,8 +9,8 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 /// <summary>
 /// Maps a Tandem pump-settings snapshot to a Nocturne <see cref="Profile"/> with one store entry per
 /// pump profile (IDP). Mirrors <c>tconnectsync</c>'s <c>tandemsource_profile_store</c>: basal and
-/// carb ratios are converted from milliunits to units, ISF/correction factors pass through, and the
-/// glucose targets come from the pump's CGM alert thresholds.
+/// carb ratios are converted from milliunits to units, and ISF/correction factors pass through. The target
+/// is the pump's own, where <c>tconnectsync</c> takes the CGM alert thresholds, which the pump does not aim at.
 /// </summary>
 public sealed class TandemProfileMapper(ILogger logger)
 {
@@ -24,7 +24,7 @@ public sealed class TandemProfileMapper(ILogger logger)
 
         var store = new Dictionary<string, ProfileData>();
         foreach (var pumpProfile in pumpProfiles)
-            store[pumpProfile.Name] = BuildProfileData(pumpProfile, settings.CgmSettings);
+            store[pumpProfile.Name] = BuildProfileData(pumpProfile);
 
         if (store.Count == 0)
             return null;
@@ -52,7 +52,7 @@ public sealed class TandemProfileMapper(ILogger logger)
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
             new { profile.DefaultProfile, profile.Units, profile.Store })));
 
-    private static ProfileData BuildProfileData(TandemPumpProfile profile, TandemPumpCgmSettings? cgm)
+    private static ProfileData BuildProfileData(TandemPumpProfile profile)
     {
         // tconnectsync drops all-zero placeholder segments globally (PumpProfile.__post_init__)
         // before building the profile store, so basal, carb-ratio and ISF all use the same
@@ -62,11 +62,6 @@ public sealed class TandemProfileMapper(ILogger logger)
             .OrderBy(s => s.StartTime)
             .ToList();
 
-        // A target is a range, and a reader takes a missing high target as the low one, so one side alone is no target.
-        var target = cgm is { LowGlucoseAlertMgPerDl: > 0 and var low, HighGlucoseAlertMgPerDl: > 0 and var high }
-            ? (Low: low, High: high)
-            : ((int Low, int High)?)null;
-
         return new ProfileData
         {
             Dia = profile.InsulinDuration > 0 ? profile.InsulinDuration / 60.0 : null,
@@ -75,8 +70,8 @@ public sealed class TandemProfileMapper(ILogger logger)
             Basal = Schedule(segments, s => s.BasalRate / 1000.0),
             CarbRatio = Schedule(segments, s => Set(s.CarbRatio) / 1000.0),
             Sens = Schedule(segments, s => Set(s.Isf)),
-            TargetLow = target is { Low: var from } ? [TimeValue(0, from)] : [],
-            TargetHigh = target is { High: var to } ? [TimeValue(0, to)] : [],
+            TargetLow = Schedule(segments, s => Set(s.TargetBg)),
+            TargetHigh = Schedule(segments, s => Set(s.TargetBg)),
         };
     }
 
