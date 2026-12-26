@@ -30,6 +30,9 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="ITreatmentService.GetTreatmentToEditAsync"/>
     Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetUploadBesideDoseAsync"/>
+    Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct = default);
+
     /// <summary>
     /// The upload stored under <paramref name="id"/>, as its own records hold it, or none. Reads may serve the id with
     /// the values of another source's copy of the dose.

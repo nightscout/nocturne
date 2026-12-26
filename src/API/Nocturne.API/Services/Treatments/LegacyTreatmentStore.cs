@@ -100,6 +100,38 @@ internal sealed class LegacyTreatmentStore(
             : null;
     }
 
+    /// <inheritdoc cref="ITreatmentStore.GetUploadBesideDoseAsync"/>
+    internal async Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct)
+    {
+        // An id that a temp basal shares with a dose reads the temp basal.
+        if (dose is not { LegacyId: { Length: > 0 } legacyId } || dose.EventType == eventType || TreatmentTypes.IsTempBasal(eventType))
+            return null;
+
+        if (await _projection.GetUploadedStateSpanTreatmentAsync(legacyId, ct) is { } span && span.EventType == eventType)
+        {
+            span.SrvModified = Math.Max(span.SrvModified ?? 0, dose.SrvModified ?? 0);
+            return span;
+        }
+
+        var key = new LegacyRecordKey.LegacyId(legacyId);
+        foreach (var table in TablesBesideDose)
+        {
+            if (await table.Records.FindAsync(_repositories, key, ct) is not { } record
+                || table.Project(record, CarbFoodIndex.Empty).EventType != eventType)
+                continue;
+
+            var upload = dose.ShallowCopy();
+            upload.EventType = eventType;
+            return upload;
+        }
+
+        return null;
+    }
+
+    /// <summary>The tables of <see cref="LegacyTreatmentTables.ByServedPrecedence"/> whose record a dose is read in place of.</summary>
+    private static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> TablesBesideDose =
+        [.. LegacyTreatmentTables.ByServedPrecedence.SkipWhile(t => t.Model != typeof(CarbIntake)).Skip(1)];
+
     /// <summary>The deleted records and state spans a client-sent treatment id names.</summary>
     internal async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct)
     {
