@@ -369,6 +369,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
                 FoodId = existing.FoodId,
                 Portions = existing.Portions,
                 Carbs = existing.Carbs,
+                CarbsUnknown = existing.CarbsUnknown,
                 TimeOffsetMinutes = timeOffset,
                 Note = note,
             };
@@ -388,6 +389,20 @@ public class NutritionController : ControllerBase, IWriteScopedController
         else if (foodId.HasValue)
         {
             catalogFood = await _foodRepo.GetCatalogFoodAsync(foodId.Value, ct);
+        }
+
+        // A line needs carbs above 0 to be worth adding, but unknown carbs can turn out to be 0.
+        if (existing is { CarbsUnknown: true } && request.Carbs == 0m && foodId == existing.FoodId)
+        {
+            return new TreatmentFood
+            {
+                CarbIntakeId = carbIntakeId,
+                FoodId = foodId,
+                Portions = existing.Portions,
+                Carbs = 0m,
+                TimeOffsetMinutes = timeOffset,
+                Note = note,
+            };
         }
 
         var portions = request.Portions ?? existing?.Portions ?? 0m;

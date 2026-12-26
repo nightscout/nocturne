@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Treatments;
@@ -146,6 +147,9 @@ internal interface ILegacyTreatmentTable
         CancellationToken ct
     );
 
+    /// <summary>Every live record that starts exactly at <paramref name="instant"/>, non-primary copies included.</summary>
+    Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(NocturneDbContext context, DateTime instant, CancellationToken ct);
+
     /// <summary>The shape of the query <see cref="AtAsync"/> runs.</summary>
     IQueryable AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants);
 
@@ -219,13 +223,6 @@ internal interface ILegacyTreatmentTable
         NocturneDbContext context, IReadOnlyList<FetchedRecord> rows, CancellationToken ct);
 
     /// <summary>
-    /// The row a by-id read, update or delete naming each of <paramref name="recordIds"/> reaches when it
-    /// is another, keyed by the id named (<see cref="DuplicateGroupServing.ServedPrimaryIdsAsync{TEntity}"/>).
-    /// </summary>
-    Task<IReadOnlyDictionary<Guid, Guid>> ServedPrimaryIdsAsync(
-        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct);
-
-    /// <summary>
     /// The duplicate groups of <paramref name="rows"/>, which a write linked or wrote over, each once, given the
     /// rows it <paramref name="inserted"/>. A group reads do not show the writer is left out.
     /// </summary>
@@ -261,14 +258,22 @@ internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
     LegacyKeyedRecords Records { get; }
 
     /// <summary>
-    /// <see cref="ILegacyTreatmentTable.LiveByCorrelationAsync"/>, only the records before <paramref name="before"/> and,
-    /// when it is given, not before <paramref name="from"/>.
+    /// The duplicate group of each of <paramref name="recordIds"/> that is a live member of one with a live primary,
+    /// keyed by the id named.
     /// </summary>
-    Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+    Task<IReadOnlyDictionary<Guid, ServedGroup>> ServedGroupsAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct);
+
+    /// <summary>
+    /// The records <see cref="ILegacyTreatmentTable.InRangeAsync"/> reads over a window, bounds inclusive, that carry
+    /// one of <paramref name="correlationIds"/>.
+    /// </summary>
+    Task<IReadOnlyList<FetchedRecord>> InWindowByCorrelationAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> correlationIds,
         DateTime? from,
-        DateTime before,
+        DateTime? to,
+        bool includeDeleted,
         CancellationToken ct
     );
 }
@@ -459,6 +464,11 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     IQueryable ILegacyTreatmentTable.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
         At(context, instants);
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
+        NocturneDbContext context, DateTime instant, CancellationToken ct) =>
+        [.. (await Table(context).AsNoTracking().AtInstants([instant]).InObservationOrder(descending: true).ToListAsync(ct)).Select(Fetch)];
+
     private IQueryable<TEntity> At(NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
     {
         return Table(context)
@@ -515,25 +525,26 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+    public Task<IReadOnlyList<FetchedRecord>> InWindowByCorrelationAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> correlationIds,
         DateTime? from,
-        DateTime before,
+        DateTime? to,
+        bool includeDeleted,
         CancellationToken ct
     )
     {
         var ids = correlationIds.Select(id => (Guid?)id).ToList();
+        var rows = includeDeleted ? Table(context).IncludingDeleted() : Table(context);
         return context.LookUpPlannedForAsync<IReadOnlyList<FetchedRecord>>(
             ids.Count,
             async token =>
             [
-                .. (await Table(context)
+                .. (await rows
                     .AsNoTracking()
                     .ExcludeDuplicates()
-                    .InWindow(from, null)
-                    .Where(e => e.Timestamp < before
-                        && ids.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId))))
+                    .InWindow(from, to)
+                    .Where(e => ids.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId))))
                     .ToListAsync(token)).Select(Fetch),
             ],
             ct);
@@ -589,9 +600,24 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<Guid, Guid>> ServedPrimaryIdsAsync(
-        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct) =>
-        DuplicateGroupServing.ServedPrimaryIdsAsync<TEntity>(context, recordIds, ct);
+    public async Task<IReadOnlyDictionary<Guid, ServedGroup>> ServedGroupsAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+    {
+        var named = recordIds.ToHashSet();
+        var groups = new Dictionary<Guid, ServedGroup>();
+        foreach (var group in await DuplicateGroupServing.GroupsOfAsync<TEntity>(context, recordIds, ct))
+        {
+            var served = new ServedGroup(
+                group.Primary.Id, group.Identity.Id,
+                new TreatmentCopies(
+                    ServedId(group.Identity.Id, group.Identity.LegacyId),
+                    group.Members.ToDictionary(m => m.Id, m => ServedId(m.Id, m.LegacyId))));
+            foreach (var member in group.Members.Where(m => named.Contains(m.Id)))
+                groups[member.Id] = served;
+        }
+
+        return groups;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ShownCopies>> CopiesAsync(
@@ -756,6 +782,11 @@ internal sealed class LegacyStateSpanTable(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
+        NocturneDbContext context, DateTime instant, CancellationToken ct) =>
+        [.. (await InStartOrder(Rows(context).AtInstants([instant]), descending: true).ToListAsync(ct)).Select(Fetched)];
+
+    /// <inheritdoc />
     /// <remarks>As it runs when no copy is shown: which copies are shown is read before it.</remarks>
     IQueryable ILegacyTreatmentTable.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
         InStartOrder(DuplicateGroupServing.ShownAmong(Rows(context).AtInstants(instants), keepDeleted: false, []), descending: true);
@@ -848,14 +879,6 @@ internal sealed class LegacyStateSpanTable(
         ];
     }
 
-    /// <inheritdoc />
-    /// <remarks>The span reached is the one the group is shown as (<see cref="DuplicateGroupServing.ReachedSpansAsync"/>).</remarks>
-    public async Task<IReadOnlyDictionary<Guid, Guid>> ServedPrimaryIdsAsync(
-        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct) =>
-        (await ReachedAsync(context, recordIds, ct))
-            .Where(r => r.Value.Id != r.Key)
-            .ToDictionary(r => r.Key, r => r.Value.Id);
-
     /// <summary>
     /// The span a by-id read, edit or delete naming each of <paramref name="recordIds"/> reaches, keyed by
     /// the id named (<see cref="DuplicateGroupServing.ReachedSpansAsync"/> over the spans this table serves).
@@ -863,6 +886,26 @@ internal sealed class LegacyStateSpanTable(
     internal Task<IReadOnlyDictionary<Guid, StateSpanEntity>> ReachedAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct) =>
         DuplicateGroupServing.ReachedSpansAsync(context, recordIds, Rows(context), ct);
+
+    /// <summary>
+    /// The span an upload naming each of <paramref name="recordIds"/> writes, keyed by the id named: the span itself
+    /// when this table serves it, else the one <see cref="ReachedAsync"/> finds, since a client that names a span no
+    /// treatment wrote knows it only as the group.
+    /// </summary>
+    internal async Task<IReadOnlyDictionary<Guid, StateSpanEntity>> UploadedAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+    {
+        Guid[] ids = [.. recordIds.Distinct()];
+        if (ids.Length == 0)
+            return new Dictionary<Guid, StateSpanEntity>();
+
+        var spans = await context.LookUpPlannedForAsync(
+            ids.Length, token => Rows(context).Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, token), ct);
+        Guid[] rest = [.. ids.Where(id => !spans.ContainsKey(id))];
+        foreach (var (id, span) in await ReachedAsync(context, rest, ct))
+            spans[id] = span;
+        return spans;
+    }
 
     /// <inheritdoc />
     /// <remarks>A span is never filled. A member this table does not serve was never sent to a client.</remarks>
@@ -1040,6 +1083,12 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     IQueryable ILegacyTreatmentTable.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
         At(context, instants);
 
+    /// <inheritdoc />
+    /// <remarks>An activation is never linked as a duplicate.</remarks>
+    public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
+        NocturneDbContext context, DateTime instant, CancellationToken ct) =>
+        [.. (await At(context, [instant]).ToListAsync(ct)).Select(Fetched)];
+
     private static IQueryable<ProfileActivationEntity> At(
         NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
     {
@@ -1088,11 +1137,12 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
 
     /// <inheritdoc />
     /// <remarks>An activation is never a meal's partner.</remarks>
-    public Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+    public Task<IReadOnlyList<FetchedRecord>> InWindowByCorrelationAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> correlationIds,
         DateTime? from,
-        DateTime before,
+        DateTime? to,
+        bool includeDeleted,
         CancellationToken ct
     ) => Task.FromResult<IReadOnlyList<FetchedRecord>>([]);
 
@@ -1119,9 +1169,9 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
         Task.FromResult<IReadOnlyList<FetchedRecord?>>([.. rows.Select(r => (FetchedRecord?)r)]);
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<Guid, Guid>> ServedPrimaryIdsAsync(
+    public Task<IReadOnlyDictionary<Guid, ServedGroup>> ServedGroupsAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyDictionary<Guid, Guid>>(new Dictionary<Guid, Guid>());
+        Task.FromResult<IReadOnlyDictionary<Guid, ServedGroup>>(new Dictionary<Guid, ServedGroup>());
 }
 
 /// <summary>
@@ -2022,8 +2072,8 @@ internal static class LegacyTreatmentTables
             CarbsRecordId = carb.Id,
             AdditionalProperties = TreatmentClientId.ToTreatment(bolus.AdditionalProperties),
             RawTimestamp = TreatmentUploadedTimestamp.Of(bolus.AdditionalProperties),
-            EventType = TreatmentUploadedEventType.Of(bolus.AdditionalProperties)
-                ?? TreatmentUploadedEventType.Of(carb.AdditionalProperties)
+            EventType = TreatmentUploadedEventType.For(bolus, bolus.AdditionalProperties)
+                ?? TreatmentUploadedEventType.For(bolus, carb.AdditionalProperties)
                 ?? TreatmentTypes.MealBolus,
             Mills = bolus.Mills,
             Insulin = bolus.Insulin,
@@ -2059,7 +2109,7 @@ internal static class LegacyTreatmentTables
             RecordId = bolus.Id,
             AdditionalProperties = TreatmentClientId.ToTreatment(bolus.AdditionalProperties),
             RawTimestamp = TreatmentUploadedTimestamp.Of(bolus.AdditionalProperties),
-            EventType = TreatmentUploadedEventType.Of(bolus.AdditionalProperties) ?? TreatmentTypes.CorrectionBolus,
+            EventType = TreatmentUploadedEventType.For(bolus, bolus.AdditionalProperties) ?? TreatmentTypes.CorrectionBolus,
             Mills = bolus.Mills,
             Insulin = bolus.Insulin,
             Programmed = bolus.Programmed,
@@ -2166,6 +2216,7 @@ internal static class LegacyTreatmentTables
             IsAnnouncement = note.IsAnnouncement,
             Duration = duration,
             DurationIsUploaded = duration is not null,
+            DurationIsNotKept = duration is null,
             DataSource = note.DataSource,
             SyncIdentifier = note.SyncIdentifier,
             UtcOffset = note.UtcOffset,

@@ -74,6 +74,17 @@ public class Treatment : ProcessableDocumentBase
     public bool WithheldFromLoops { get; set; }
 
     /// <summary>
+    /// The duplicate group the treatment is served for, on a temp basal found by its id. Null on one with no copy, on
+    /// every other treatment, and on those of a list. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public TreatmentCopies? Copies { get; set; }
+
+    /// <summary>The id of the record the treatment is read from, while <see cref="Id"/> names the whole duplicate group.</summary>
+    public string? OwnId() =>
+        Copies is { } copies && RecordId is { } record && copies.Ids.TryGetValue(record, out var own) ? own : Id;
+
+    /// <summary>
     /// The carbs a meal is served with that were not sent in one document with its insulin: a person or another upload
     /// put the two together. Null for a meal sent as one. Never on the wire.
     /// </summary>
@@ -1032,6 +1043,20 @@ public class Treatment : ProcessableDocumentBase
     /// <summary>Whether the record this is read from keeps the fields <see cref="UploadedRest"/> describes.</summary>
     [JsonIgnore]
     public bool KeepsUploadedRest { get; set; }
+
+    /// <summary>
+    /// Whether it goes only to a document upstream holds under its own legacy id: not to another app's document of the
+    /// same dose, which any other edit goes to, and not as a new one.
+    /// </summary>
+    [JsonIgnore]
+    public bool StaysUnderItsId { get; set; }
+
+    /// <summary>
+    /// Whether the record this is read from does not know its <see cref="Duration"/>: it was stored before Nocturne kept
+    /// one of its kind, and no edit gave it one or took one away. It is served 0, which may not be true.
+    /// </summary>
+    [JsonIgnore]
+    public bool DurationIsNotKept { get; set; }
 
     /// <summary>
     /// True when <see cref="Carbs"/> is left out because a person deleted the carbs, while the calculation this is read

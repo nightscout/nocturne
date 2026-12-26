@@ -603,6 +603,8 @@ class SocketIOServer {
   private overviewNsp: BridgeNamespace | null = null;
   /** The relay each tenant's storage events are reaching the bridge through. */
   private readonly relays = new Map<string, object>();
+  /** The relays that were lost and have not come back. */
+  private readonly lostRelays = new WeakSet<object>();
   private readonly legacyDeltas: LegacyDeltaBuffer;
 
   constructor(
@@ -1440,24 +1442,40 @@ class SocketIOServer {
   }
 
   /**
-   * Records whether a tenant's storage events are reaching the bridge. A classic socket waiting for
-   * them is sent `connected` once they are; one already sent it is disconnected when they stop,
-   * since it would otherwise wait on deltas that cannot arrive (see {@link announceConnected}). Its
-   * transport is closed, as {@link disconnectTenant} closes one, so its client reconnects and
-   * authorizes again. `relay` names the reporter: a relay that closes after another took over its
+   * Records whether a tenant's storage events are reaching the bridge, and returns whether they do
+   * again after a loss. `relay` names the reporter: a relay that closes after another took over its
    * slug does not end the other's.
+   *
+   * A classic socket waiting for the events is sent `connected` once they come; one already sent it
+   * is disconnected when they stop, since it would otherwise wait on deltas that cannot arrive (see
+   * {@link announceConnected}). Other clients read what they missed when the events come again, not
+   * at the loss, which would leave out the writes made after that read. The web app is told to by
+   * `relay_returned` and keeps its socket, since an alarm sent while it reconnects would be lost. A
+   * v3 client reads only when it connects, so its transport is closed, as {@link disconnectTenant}
+   * closes one.
    */
-  setRelayState(tenantSlug: string | undefined, relayed: boolean, relay: object = this): void {
-    if (!tenantSlug) return;
+  setRelayState(tenantSlug: string | undefined, relayed: boolean, relay: object = this): boolean {
+    if (!tenantSlug) return false;
     if (relayed) this.relays.set(tenantSlug, relay);
-    else if (this.relays.get(tenantSlug) === relay) this.relays.delete(tenantSlug);
-    else return;
+    else if (this.relays.get(tenantSlug) === relay) {
+      this.relays.delete(tenantSlug);
+      this.lostRelays.add(relay);
+    } else return false;
+    const returned = relayed && this.lostRelays.delete(relay);
 
     for (const socket of this.io?.of("/").sockets.values() ?? []) {
-      if (socket.data.tenantSlug !== tenantSlug || !socket.data.legacy) continue;
-      if (relayed) this.announceConnected(socket, true);
+      if (socket.data.tenantSlug !== tenantSlug) continue;
+      if (!socket.data.legacy) {
+        if (returned) socket.emit("relay_returned");
+      } else if (relayed) this.announceConnected(socket, true);
       else if (socket.data.connectedAnnounced) this.disconnectSocket(socket);
     }
+    if (returned) {
+      for (const socket of this.storageNsp?.sockets.values() ?? []) {
+        if (socket.data.tenantSlug === tenantSlug) this.disconnectSocket(socket);
+      }
+    }
+    return returned;
   }
 
   /**
