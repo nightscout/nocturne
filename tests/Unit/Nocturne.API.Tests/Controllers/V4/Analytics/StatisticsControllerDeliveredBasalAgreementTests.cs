@@ -349,7 +349,7 @@ public partial class StatisticsControllerTests
             return context;
         });
         return new DataOverviewService(
-            contexts.Object,
+            DataOverviewReaders.Over(contexts.Object),
             new TenantClockResolver(
                 _therapySettingsResolverMock.Object, new CategoryReadContext(), new ShareClockDouble(_therapySettingsResolverMock.Object),
                 NullLogger<TenantClockResolver>.Instance),
