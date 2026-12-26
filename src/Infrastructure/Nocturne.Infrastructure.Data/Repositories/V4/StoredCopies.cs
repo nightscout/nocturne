@@ -142,11 +142,18 @@ public static class StoredCopies
         {
             var ofKept = StandingIn(db.Entry(kept), changes[kept.Id], name => corrections.Values.ContainsKey((kept.Id, name)));
             var ofCopy = StandingIn(db.Entry(copy), changes[copy.Id], _ => false);
+            if (kept is StateSpanEntity)
+            {
+                AddMarked(ofKept, kept);
+                AddMarked(ofCopy, copy);
+            }
+
             bool KeptIsLater(IReadOnlyList<string> properties) =>
                 properties.Max(p => LastAt(ofKept, p)) is { } keptAt
                 && (properties.Max(p => LastAt(ofCopy, p)) is not { } copyAt || keptAt > copyAt);
 
-            if (kept is IPersonEditedEntity)
+            // The document is written between the two, by the marks the row has, which must not hold its values for the copy's.
+            if (kept is IPersonEditedEntity && (written || kept is not StateSpanEntity))
                 PersonEdits.Take(kept, copy, KeptIsLater);
             if (PersonEdits.MarksEveryEdit(typeof(T)))
                 continue;
@@ -160,7 +167,8 @@ public static class StoredCopies
                 continue;
             }
 
-            if (interval is { } times && times.Names.Any(n => ofKept.ContainsKey(n) || ofCopy.ContainsKey(n)))
+            if (interval is { } times && times.Names.Any(n => ofKept.ContainsKey(n) || ofCopy.ContainsKey(n))
+                && !MarksItsTimes(KeptIsLater(times.Names) ? kept : copy))
                 TakeInterval(row, db.Entry(copy), times, ofKept, ofCopy, KeptIsLater(times.Names), corrections);
             foreach (var name in ofKept.Keys.Union(ofCopy.Keys).Except(interval?.Names ?? []))
             {
@@ -188,6 +196,16 @@ public static class StoredCopies
             : new Interval(
                 entity.FindProperty(nameof(StateSpanEntity.StartTimestamp))?.Name ?? nameof(IV4TimeSeriesEntity.Timestamp), end.Name);
     }
+
+    /// <summary>
+    /// Whether <paramref name="row"/> says itself which of its start and length a person set, and has them by now: the
+    /// write leaves a marked one alone, and the other follows the document. Not a span, whose times are settled with its neighbours
+    /// (<see cref="SettleSpansAsync"/>).
+    /// </summary>
+    private static bool MarksItsTimes(object row) =>
+        row is not StateSpanEntity
+        && row is IPersonEditedEntity { EditedFields: { } edited }
+        && (edited.Contains(nameof(IV4TimeSeriesEntity.Timestamp)) || edited.Contains(nameof(TempBasalEntity.EndTimestamp)));
 
     private static void TakeInterval(
         EntityEntry row, EntityEntry copy, Interval times, Dictionary<string, DateTime> ofKept,
@@ -268,6 +286,13 @@ public static class StoredCopies
             var held = live.Select(LegacyIdCase.Stored).ToHashSet(StringComparer.Ordinal);
             twice.UnionWith(copies.Where(c => held.Contains(c.Key) && held.Contains(c.CopyId)));
         }
+    }
+
+    /// <summary>Adds the properties a person changed on <paramref name="row"/> before what the audit log still holds.</summary>
+    private static void AddMarked(Dictionary<string, DateTime> changes, object row)
+    {
+        foreach (var property in PersonEdits.PropertiesMarked(row))
+            changes.TryAdd(property, DateTime.MinValue);
     }
 
     private static DateTime? LastAt(Dictionary<string, DateTime> changes, string property) =>
@@ -376,7 +401,7 @@ public static class StoredCopies
         string.IsNullOrEmpty(json) ? null : JsonNode.Parse(json) as JsonObject;
 
     /// <summary>The creates and updates of <paramref name="rows"/> the audit log holds of persons.</summary>
-    private static async Task<List<MutationAuditLogEntity>> PersonWritesAsync<T>(NocturneDbContext db, Guid[] rows, CancellationToken ct)
+    internal static async Task<List<MutationAuditLogEntity>> PersonWritesAsync<T>(NocturneDbContext db, Guid[] rows, CancellationToken ct)
         where T : class
     {
         var type = MutationAuditInterceptor.EntityName(typeof(T));

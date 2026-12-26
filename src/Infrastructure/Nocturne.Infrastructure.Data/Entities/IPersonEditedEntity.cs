@@ -11,7 +11,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// otherwise write the source's value under the person's mark, which no later sync corrects. Its save fails instead,
 /// and the repository writes once more onto the row as it is then.
 /// </remarks>
-public interface IPersonEditedEntity : ISourcedEntity
+public interface IPersonEditedEntity
 {
     /// <summary>The field names of <see cref="PersonEdits"/> a person changed, or null when there are none.</summary>
     string[]? EditedFields { get; set; }

@@ -372,21 +372,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     protected void WriteOnto(TEntity row, Action write) => PersonEdits.Write(row, AuditContext, write);
 
     /// <summary>
-    /// Runs <paramref name="write"/> a second time, on a context of its own, when a person's edit committed between its
-    /// read of a row and its save (<see cref="IPersonEditedEntity"/>). The row can be of another type, moved with its
-    /// group (<see cref="TreatmentGroups"/>).
+    /// <see cref="PersonEdits.AgainAsync{TRow, TResult}"/>. The row can be of another type, moved with its group
+    /// (<see cref="TreatmentGroups"/>).
     /// </summary>
-    protected static async Task<T> AgainAfterAnEditAsync<T>(Func<Task<T>> write)
-    {
-        try
-        {
-            return await write();
-        }
-        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(entry => entry.Entity is TEntity or IPersonEditedEntity))
-        {
-            return await write();
-        }
-    }
+    protected static Task<T> AgainAfterAnEditAsync<T>(Func<Task<T>> write) => PersonEdits.AgainAsync<TEntity, T>(write);
 
     /// <summary>
     /// Settles the device links a write left on <paramref name="written"/>: one that named no device takes
@@ -1677,6 +1666,29 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var edited = (await ctx.Set<TEntity>().Where(e => ids.Contains(e.Id)).WhereEdited(ctx, edited: true, auditedSince)
             .Select(e => e.Id).ToListAsync(ct)).ToHashSet();
         return [.. newest.Select(e => new CopiedRecord(e.LegacyId!, e.Timestamp, edited.Contains(e.Id)))];
+    }
+
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetUnmarkedEditsAsync" />
+    public async Task<IReadOnlySet<string>> GetUnmarkedEditsAsync(
+        string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, CancellationToken ct = default)
+    {
+        if (legacyIds.Count == 0 || PersonEdits.MarksEveryEdit(typeof(TEntity)))
+            return new HashSet<string>();
+
+        string[] keys = [.. legacyIds.Distinct(StringComparer.Ordinal)];
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var edited = await ctx.Set<TEntity>().AsNoTracking().FromSource(source, keys)
+            .WhereEdited(ctx, edited: true, auditedSince).ToListAsync(ct);
+        if (edited.Count == 0)
+            return new HashSet<string>();
+
+        var logged = (await StoredCopies.PersonWritesAsync<TEntity>(ctx, [.. edited.Select(e => e.Id)], ct))
+            .Where(a => a is { Action: "update", ChangesJson: not null })
+            .ToLookup(a => a.EntityId!.Value, a => PersonEdits.PropertiesIn(a.ChangesJson!));
+        return edited
+            .Where(e => PersonEdits.MayHoldUnmarkedEdit(e, logged[e.Id].SelectMany(names => names), auditedSince))
+            .Select(e => e.LegacyId!)
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetChangedByPersonAsync" />

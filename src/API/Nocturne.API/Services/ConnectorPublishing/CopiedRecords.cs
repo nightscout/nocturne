@@ -65,23 +65,23 @@ internal sealed class CopiedRecords(
             return true;
 
         Purify(records);
-        var marksEveryEdit = typeof(IPersonEditable).IsAssignableFrom(typeof(T)) && !typeof(IPartlyMarkedEdits).IsAssignableFrom(typeof(T));
         return await RedateAsync(
             records, RepositoryOf<T>(), source, CopiedValues.Take, cancellationToken,
-            beforeWrite: marksEveryEdit ? null : LeaveEditedAsync, origin: WriteOrigin.Live);
+            beforeWrite: LeaveUnmarkedEditsAsync, origin: WriteOrigin.Live);
 
         // After the rows are read, so an edit saved since is not written over.
-        async Task LeaveEditedAsync(List<T> rows, CancellationToken ct)
+        async Task LeaveUnmarkedEditsAsync(List<T> rows, CancellationToken ct)
         {
-            var stored = await RepositoryOf<T>().GetByLegacyIdsAsync(rows.Select(r => r.LegacyId!), ct);
-            var times = stored.Select(r => r.Timestamp).ToList();
-            if (times.Count == 0)
-                return;
-
-            var changed = await GetChangedByPersonAsync<T>(source, times.Min(), times.Max(), ct);
-            rows.RemoveAll(row => changed.ContainsKey(row.LegacyId!));
+            var edited = await GetLeftWholeAsync<T>([.. rows.Select(r => r.LegacyId!)], source, ct);
+            rows.RemoveAll(row => edited.Contains(row.LegacyId!));
         }
     }
+
+    public async Task<IReadOnlySet<string>> GetLeftWholeAsync<T>(
+        IReadOnlyCollection<string> legacyIds, string source, CancellationToken cancellationToken = default)
+        where T : class, IV4Record =>
+        await RepositoryOf<T>().GetUnmarkedEditsAsync(
+            source, legacyIds, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
 
     public async Task<int> DeleteAsync<T>(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)

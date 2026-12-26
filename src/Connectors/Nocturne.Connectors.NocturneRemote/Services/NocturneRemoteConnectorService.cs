@@ -280,11 +280,15 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             var crawled = await CrawlAsync(type, from, request.To,
                 (pageFrom, pageTo) => FetchPagesAsync<T>(endpoint, pageFrom, pageTo, config, cancellationToken),
                 r => r.Timestamp,
-                async page => await PublishByRouteAsync(
-                    ImportHelper.PrepareForImport(await WithoutReplacementsAsync(
+                async page =>
+                {
+                    var records = ImportHelper.PrepareForImport(await WithoutReplacementsAsync(
                         endpoint, page, page.Select(record => record.Id.ToString()).ToHashSet(StringComparer.Ordinal), config,
-                        cancellationToken)),
-                    config, cancellationToken),
+                        cancellationToken));
+                    var edited = await LeftWholeAsync(records, cancellationToken);
+                    records.RemoveAll(record => edited.Contains(record.LegacyId!));
+                    return records.Count == 0 || await PublishByRouteAsync(records, config, cancellationToken);
+                },
                 config, result, cancellationToken);
             Crawled(type, from, crawled);
         }
@@ -406,7 +410,19 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         Task<bool> JudgeAsync(
             IConnectorPublisher publisher, IEnumerable<TempBasal> spans, string source, WriteOrigin origin,
             CancellationToken token) =>
-            publisher.Treatments.PublishTempBasalsAsync(spans, source, origin, token, kept: pageBefore);
+            PublishUneditedAsync(publisher, spans.ToList(), source, origin, reconcile: true, token);
+
+        // One a person edited is not written, and is still at the remote.
+        async Task<bool> PublishUneditedAsync(
+            IConnectorPublisher publisher, List<TempBasal> spans, string source, WriteOrigin origin, bool reconcile,
+            CancellationToken token)
+        {
+            var edited = await LeftWholeAsync(spans, token);
+            var unedited = spans.Where(span => !edited.Contains(span.LegacyId!)).ToList();
+            return unedited.Count == 0 || await publisher.Treatments.PublishTempBasalsAsync(
+                unedited, source, origin, token, kept: edited.Count == 0 ? pageBefore : pageBefore.Union(edited).ToHashSet(),
+                reconcile: reconcile);
+        }
 
         async Task<bool> PublishPageAsync(
             IConnectorPublisher publisher, IEnumerable<TempBasal> page, string source, WriteOrigin origin,
@@ -422,10 +438,8 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             var whole = spans.Where(span => !full || Start(span) > oldest).ToList();
             var cut = spans.Where(span => full && Start(span) == oldest).ToList();
 
-            var landed = (whole.Count == 0 || await publisher.Treatments.PublishTempBasalsAsync(
-                    whole, source, origin, token, kept: pageBefore))
-                && (cut.Count == 0 || await publisher.Treatments.PublishTempBasalsAsync(
-                    cut, source, origin, token, reconcile: false));
+            var landed = await PublishUneditedAsync(publisher, whole, source, origin, reconcile: true, token)
+                && await PublishUneditedAsync(publisher, cut, source, origin, reconcile: false, token);
 
             var ids = spans.Select(span => span.LegacyId!).ToHashSet();
             if (whole.Count == 0)
@@ -437,6 +451,13 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
         static DateTime Start(TempBasal span) => RecordTime.AtMillisecond(span.StartTimestamp);
     }
+
+    /// <summary><see cref="ICopiedRecords.GetLeftWholeAsync{T}"/>, for the types <see cref="IPartlyMarkedEdits"/> says to read so.</summary>
+    private async Task<IReadOnlySet<string>> LeftWholeAsync<T>(IReadOnlyCollection<T> records, CancellationToken ct)
+        where T : class, IV4Record =>
+        typeof(IPartlyMarkedEdits).IsAssignableFrom(typeof(T)) && typeof(T) != typeof(SensorGlucose) && records.Count > 0 && Publisher is { IsAvailable: true } publisher
+            ? await publisher.Copied.GetLeftWholeAsync<T>([.. records.Select(record => record.LegacyId!)], ConnectorSource, ct)
+            : new HashSet<string>();
 
     private async Task SyncStateSpansAsync(
         DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,

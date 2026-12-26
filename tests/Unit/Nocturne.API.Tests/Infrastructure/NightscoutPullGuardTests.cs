@@ -125,6 +125,7 @@ public class NightscoutPullGuardTests
         $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetNewestAsync)}",
         $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetChangedByPersonAsync)}",
         $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetHeldAsync)}",
+        $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetLeftWholeAsync)}",
     ];
 
     private static IEnumerable<(Type Store, MethodInfo Method)> Methods =>

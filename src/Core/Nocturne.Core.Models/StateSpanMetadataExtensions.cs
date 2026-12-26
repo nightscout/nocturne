@@ -63,6 +63,14 @@ public static class StateSpanMetadataExtensions
     public const string UploadedDurationKey = "duration";
 
     /// <summary>
+    /// <paramref name="metadata"/> without the length the span was uploaded with, for a span that has another length now:
+    /// v1 and v3 serve that length ahead of the span's bounds.
+    /// </summary>
+    public static Dictionary<string, object>? WithoutUploadedLength(this Dictionary<string, object>? metadata) =>
+        metadata?.Where(field => field.Key is not (UploadedDurationKey or UploadedLength.ExactKey))
+            .ToDictionary(field => field.Key, field => field.Value);
+
+    /// <summary>
     /// Metadata key for the end, in Unix milliseconds, that a suspension of the pump got although no status says when
     /// the pump resumed: none said suspended for more than a day, or for a while before one said delivering.
     /// </summary>

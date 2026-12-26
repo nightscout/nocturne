@@ -26,8 +26,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="MeterGlucose"/>
 /// <seealso cref="BGCheck"/>
 [JsonSchemaFlatten]
-public class SensorGlucose : V4RecordBase, IDeviceAttributed
+public class SensorGlucose : V4RecordBase, IDeviceAttributed, IPersonEditable, IPartlyMarkedEdits
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public string[]? EditedFields { get; set; }
+
     /// <summary>
     /// FK to the patient's registered CGM device (null if not yet resolved)
     /// </summary>
