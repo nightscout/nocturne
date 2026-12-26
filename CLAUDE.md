@@ -62,6 +62,7 @@ A rule stands once, in the comment on the code it is about. When you add one, wr
 - Session settings, pool: `src/Infrastructure/Nocturne.Infrastructure.Data/Interceptors/TenantConnectionInterceptor.cs` (`TenantConnectionInterceptor`)
 - A new tenant table, what a share or clamped member reads: `src/Core/Nocturne.Core.Models/Authorization/ShareDataCategories.cs` (`ShareDataCategories`), `src/Infrastructure/Nocturne.Infrastructure.Data/Security/ShareRlsPolicy.cs` (`ShareRlsPolicy`)
 - Reaching rows the 24-hour clamp hides: `src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/HistoryClampLiftExtensions.cs` (`HistoryClampLiftExtensions`)
+- Writing a tenant row, a grant or a membership that a cache holds a copy of: `src/Infrastructure/Nocturne.Infrastructure.Data/DbUnitOfWork.cs` (`EvictAtEnd`), `src/API/Nocturne.API/Multitenancy/TenantRowWrites.cs` (`TenantRowWrites`)
 - Caching tenant data: `src/API/Nocturne.API/Services/Caching/ITenantCache.cs` (`ITenantCache`); HTTP caching: `tests/Unit/Nocturne.API.Tests/Controllers/ResponseCachePolicyTests.cs` (`ResponseCachePolicyTests`)
 - Database work at startup: `src/API/Nocturne.API/Services/Database/DatabaseStartup.cs` (`DatabaseStartup`)
 - A new record table: `src/Infrastructure/Nocturne.Infrastructure.Data/Entities/IWriterStamped.cs` (`IWriterStamped`)

@@ -150,13 +150,13 @@ public sealed class MemberInviteControllerTeamReasonTests
         var controller = Controller();
 
         ShouldBeAccessFromTeam(await controller.UpdateMember(
-            member.Id, new UpdateMemberRequest { LimitTo24Hours = true }, TestPublicAccessCache.Create(), new FakeTimeProvider(Now), CancellationToken.None));
+            member.Id, new UpdateMemberRequest { LimitTo24Hours = true }, new FakeTimeProvider(Now), CancellationToken.None));
         ShouldBeAccessFromTeam(await controller.SetMemberRoles(
-            member.Id, new SetMemberRolesRequest([ViewerRole]), TestPublicAccessCache.Create(), CancellationToken.None));
+            member.Id, new SetMemberRolesRequest([ViewerRole]), CancellationToken.None));
         ShouldBeAccessFromTeam(await controller.SetMemberPermissions(
-            member.Id, new SetMemberPermissionsRequest([Scope.GlucoseRead]), TestPublicAccessCache.Create(), CancellationToken.None));
+            member.Id, new SetMemberPermissionsRequest([Scope.GlucoseRead]), CancellationToken.None));
         ShouldBeAccessFromTeam(await controller.SetMemberLimitTo24Hours(
-            member.Id, new SetMemberLimitTo24HoursRequest(true), TestPublicAccessCache.Create(), CancellationToken.None));
+            member.Id, new SetMemberLimitTo24HoursRequest(true), CancellationToken.None));
         ShouldBeAccessFromTeam(await controller.SetMemberAccessEnd(
             member.Id, new SetMemberAccessEndRequest(Now.AddDays(3)), new FakeTimeProvider(Now), CancellationToken.None));
 
@@ -190,7 +190,7 @@ public sealed class MemberInviteControllerTeamReasonTests
         var member = Given(Mixed(Guid.CreateVersion7()));
 
         var result = await Controller().SetMemberRoles(
-            member.Id, new SetMemberRolesRequest([CaretakerRole]), TestPublicAccessCache.Create(), CancellationToken.None);
+            member.Id, new SetMemberRolesRequest([CaretakerRole]), CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
         var change = ChangeOf(member);
@@ -204,7 +204,7 @@ public sealed class MemberInviteControllerTeamReasonTests
         var member = Given(Member(Guid.CreateVersion7(), [Viewer], [Direct([Viewer])]));
 
         var result = await Controller().SetMemberRoles(
-            member.Id, new SetMemberRolesRequest([ViewerRole, ForeignRole]), TestPublicAccessCache.Create(), CancellationToken.None);
+            member.Id, new SetMemberRolesRequest([ViewerRole, ForeignRole]), CancellationToken.None);
 
         var problem = result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
@@ -218,7 +218,7 @@ public sealed class MemberInviteControllerTeamReasonTests
         var member = Given(Mixed(Guid.CreateVersion7()));
 
         var result = await Controller().SetMemberRoles(
-            member.Id, new SetMemberRolesRequest([]), TestPublicAccessCache.Create(), CancellationToken.None);
+            member.Id, new SetMemberRolesRequest([]), CancellationToken.None);
 
         result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         NothingWasWritten();
@@ -230,7 +230,7 @@ public sealed class MemberInviteControllerTeamReasonTests
         var member = Given(Mixed(Guid.CreateVersion7()));
 
         var result = await Controller().SetMemberPermissions(
-            member.Id, new SetMemberPermissionsRequest(null), TestPublicAccessCache.Create(), CancellationToken.None);
+            member.Id, new SetMemberPermissionsRequest(null), CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
         ChangeOf(member).DirectPermissions!.Wanted.Should().BeEmpty();
@@ -268,7 +268,7 @@ public sealed class MemberInviteControllerTeamReasonTests
         var member = Given(PermissionOnlyDirect(Guid.CreateVersion7()));
 
         var result = await Controller().SetMemberRoles(
-            member.Id, new SetMemberRolesRequest([ViewerRole]), TestPublicAccessCache.Create(), CancellationToken.None);
+            member.Id, new SetMemberRolesRequest([ViewerRole]), CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
         var change = ChangeOf(member);
@@ -282,7 +282,7 @@ public sealed class MemberInviteControllerTeamReasonTests
         var member = Given(PermissionOnlyDirect(Guid.CreateVersion7()));
 
         var result = await Controller().SetMemberPermissions(
-            member.Id, new SetMemberPermissionsRequest(null), TestPublicAccessCache.Create(), CancellationToken.None);
+            member.Id, new SetMemberPermissionsRequest(null), CancellationToken.None);
 
         result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         NothingWasWritten();
@@ -294,7 +294,7 @@ public sealed class MemberInviteControllerTeamReasonTests
         var member = Given(Member(Guid.CreateVersion7(), [Viewer, Admin], [Direct([Viewer]), TeamGiving(Admin)]));
 
         var result = await Controller().SetMemberLimitTo24Hours(
-            member.Id, new SetMemberLimitTo24HoursRequest(true), TestPublicAccessCache.Create(), CancellationToken.None);
+            member.Id, new SetMemberLimitTo24HoursRequest(true), CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
         ChangeOf(member).LimitTo24Hours.Should().BeTrue();
@@ -307,7 +307,7 @@ public sealed class MemberInviteControllerTeamReasonTests
             Guid.CreateVersion7(), [Caretaker], [Direct([], [Scope.TenantSettings]), TeamReason], [Scope.TenantSettings]));
 
         var result = await Controller().SetMemberLimitTo24Hours(
-            member.Id, new SetMemberLimitTo24HoursRequest(true), TestPublicAccessCache.Create(), CancellationToken.None);
+            member.Id, new SetMemberLimitTo24HoursRequest(true), CancellationToken.None);
 
         result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         NothingWasWritten();

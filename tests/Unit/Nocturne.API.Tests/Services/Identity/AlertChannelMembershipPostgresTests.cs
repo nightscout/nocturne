@@ -254,7 +254,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
     private async Task RemoveGuestAsync(Site site)
     {
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(site.Contexts, site.Tenant);
-        var (outcome, _) = await unit.CommitAsync(ct => MembershipRemovals.StageAsync(
+        var outcome = await unit.CommitAsync(ct => MembershipRemovals.StageAsync(
             unit, new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             site.Tenant, site.Guest, site.UtcNow, ct));
         outcome.Should().Be(OwnerGuardedChange.Changed);

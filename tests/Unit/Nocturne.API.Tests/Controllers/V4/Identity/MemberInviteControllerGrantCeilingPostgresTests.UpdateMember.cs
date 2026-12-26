@@ -28,7 +28,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
     private const string NoPermissionLeftReason = "Cannot remove all permissions when member has no roles";
 
     private Task<IActionResult> UpdateTargetAsync(MemberInviteController controller, UpdateMemberRequest request) =>
-        controller.UpdateMember(_targetMemberId, request, _publicAccessCache, AccessEndClock, CancellationToken.None);
+        controller.UpdateMember(_targetMemberId, request, AccessEndClock, CancellationToken.None);
 
     /// <summary>Every part changed to what an Administrator may give the seeded target.</summary>
     private UpdateMemberRequest EveryPart() => new()
@@ -269,7 +269,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
         var audited = await TargetAuditAsync();
 
         var result = await BuildController(AdministratorScopes).UpdateMember(
-            _targetMemberId, empty ? new UpdateMemberRequest() : EveryPart(), _publicAccessCache,
+            _targetMemberId, empty ? new UpdateMemberRequest() : EveryPart(),
             new FakeTimeProvider(AccessEndNow.AddMinutes(1)), CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();

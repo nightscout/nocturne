@@ -288,6 +288,22 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
             .Should().NotBeNull("a refused delete removes no membership");
     }
 
+    [Fact]
+    public async Task ADeletionThatLandedAndThrewStillDropsTheSessionsItStopped()
+    {
+        var site = await SeedSiteAsync("landed");
+        var maker = await SeedMakerAsync("landed", site);
+        var made = await MakeAsync(site, maker);
+        var fault = TransactionFaultOptions.LandedCommitThrows();
+        var unit = new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, Guid.Empty, [fault]));
+
+        var delete = () => Deletion(unit: unit).DeleteAsync(maker, evenLastOwner: false, Ct);
+
+        await delete.Should().ThrowAsync<IOException>();
+        fault.Fired.Should().BeTrue();
+        _sessions.TryGet(site.Tenant, made.GuestLink, out _).Should().BeFalse();
+    }
+
     /// <summary>
     /// The delete is held at the subject's membership row, which it removes after it has saved the stop.
     /// Another connection then finds the channel's row written but not committed, and reads it running
@@ -564,7 +580,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         await using var after = Context(Guid.Empty);
         (await after.Subjects.AsNoTracking().AnyAsync(s => s.Id == maker)).Should().BeTrue();
         (await GrantAsync(site, made.GuestLink)).RevokedAt.Should().BeNull();
-        _sessions.TryGet(site.Tenant, made.GuestLink, out _).Should().BeTrue("what follows the commit did not run");
+        (await GuestLinks(site).ValidateSessionAsync(made.GuestLink, Ct)).Should().NotBeNull();
     }
 
     /// <summary>A commit that rolled back is replayed, not taken as landed: the delete happens once, by the replay.</summary>

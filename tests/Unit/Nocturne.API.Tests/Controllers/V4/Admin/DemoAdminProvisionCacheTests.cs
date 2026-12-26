@@ -21,6 +21,7 @@ using Xunit;
 using Nocturne.API.Services.Caching;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Security;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Tests.Controllers.V4.Admin;
 
@@ -42,6 +43,8 @@ public class DemoAdminProvisionCacheTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());
 
+    private INocturneDbContextFactory Contexts => _db.ContextFactory.AsNocturneFactory();
+
     public DemoAdminProvisionCacheTests()
     {
         _db = TestDbContextFactory.CreateSqlite();
@@ -60,7 +63,7 @@ public class DemoAdminProvisionCacheTests : IDisposable
 
         var controller = BuildController();
 
-        await controller.Provision(_cache, CancellationToken.None);
+        await controller.Provision(Contexts, _cache, CancellationToken.None);
 
         _cache.TryGetValue(TenantResolutionMiddleware.TenantCacheKey(DemoSlug), out _)
             .Should().BeFalse("the next request has to see is_demo = true");
@@ -74,7 +77,7 @@ public class DemoAdminProvisionCacheTests : IDisposable
         // IsActive rides on the same cached context as IsDemo, so deactivating the demo without
         // evicting keeps serving it for the cache lifetime.
         var controller = BuildController();
-        await controller.Provision(_cache, CancellationToken.None);
+        await controller.Provision(Contexts, _cache, CancellationToken.None);
 
         var staleContext = new TenantContext(
             Guid.Empty, DemoSlug, "Nocturne Demo", IsActive: true, IsDemo: true);
@@ -82,7 +85,7 @@ public class DemoAdminProvisionCacheTests : IDisposable
         _cache.Set(TenantResolutionMiddleware.SoleTenantCacheKey, staleContext);
 
         await controller.UpdateStatus(
-            new DemoStatusPatchDto(IsActive: false), _cache, CancellationToken.None);
+            new DemoStatusPatchDto(IsActive: false), Contexts, _cache, CancellationToken.None);
 
         _cache.TryGetValue(TenantResolutionMiddleware.TenantCacheKey(DemoSlug), out _)
             .Should().BeFalse("a deactivated demo must stop being served at once");
@@ -95,7 +98,7 @@ public class DemoAdminProvisionCacheTests : IDisposable
     {
         const string token = "share-token";
         var controller = BuildController();
-        await controller.Provision(_cache, CancellationToken.None);
+        await controller.Provision(Contexts, _cache, CancellationToken.None);
 
         var tenants = new TenantRepository(_db.ContextFactory.AsNocturneFactory());
         var demo = (await tenants.FindDemoTenantAsync(CancellationToken.None))!;
@@ -107,7 +110,7 @@ public class DemoAdminProvisionCacheTests : IDisposable
             .IsActive.Should().BeTrue();
 
         await controller.UpdateStatus(
-            new DemoStatusPatchDto(IsActive: false), _cache, CancellationToken.None);
+            new DemoStatusPatchDto(IsActive: false), Contexts, _cache, CancellationToken.None);
 
         (await shareLinks.ResolveWithoutRecordingAccessAsync(token, CancellationToken.None))!
             .IsActive.Should().BeFalse("a deactivated demo must stop being served on its share link at once");
@@ -119,13 +122,12 @@ public class DemoAdminProvisionCacheTests : IDisposable
         // The reset schedule is not carried on the tenant context, so evicting for it would throw
         // away a resolution the next request has to redo for nothing.
         var controller = BuildController();
-        await controller.Provision(_cache, CancellationToken.None);
+        await controller.Provision(Contexts, _cache, CancellationToken.None);
 
         _cache.Set(TenantResolutionMiddleware.TenantCacheKey(DemoSlug), "kept");
 
         await controller.UpdateStatus(
-            new DemoStatusPatchDto(NextResetAt: DateTime.UtcNow.AddHours(1)),
-            _cache, CancellationToken.None);
+            new DemoStatusPatchDto(NextResetAt: DateTime.UtcNow.AddHours(1)), Contexts, _cache, CancellationToken.None);
 
         _cache.TryGetValue(TenantResolutionMiddleware.TenantCacheKey(DemoSlug), out _)
             .Should().BeTrue();

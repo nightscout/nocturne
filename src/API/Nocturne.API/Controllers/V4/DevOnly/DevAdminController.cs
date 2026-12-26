@@ -11,6 +11,7 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Helpers;
 using Nocturne.API.Models.DevOnly;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.DevOnly;
 using Nocturne.API.Services.Seeding;
@@ -336,15 +337,13 @@ public class DevAdminController : ControllerBase
         [FromBody] DevSnapshotDto snapshot,
         CancellationToken ct)
     {
-        await using var db = await _contexts.CreateAsync(ct);
+        await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
+        var db = unit.Context;
         _logger.LogInformation("Dev snapshot import started ({TenantCount} tenants)",
             snapshot.Tenants.Count);
 
-        var cachedTenants = await db.ExecuteInTransactionAsync(async token =>
+        await unit.CommitAsync(async token =>
         {
-            // Declared inside the retryable body so a second attempt starts from an empty set.
-            var resolvableTenants = new HashSet<(string Slug, string? ShareTokenHash)>();
-
             // Collect all subject IDs and passkey IDs from the snapshot for non-scoped upsert
             var allSubjectDtos = snapshot.Tenants.SelectMany(t => t.Subjects).ToList();
             var allPasskeyDtos = snapshot.Tenants.SelectMany(t => t.PasskeyCredentials).ToList();
@@ -356,6 +355,14 @@ public class DevAdminController : ControllerBase
                 snapshot.Tenants.Select(t => t.Tenant.Id),
                 snapshot.Tenants.SelectMany(t => t.Members).Select(m => (m.TenantId, m.SubjectId)),
                 token);
+
+            unit.EvictAtEnd(() =>
+            {
+                foreach (var ts in snapshot.Tenants)
+                    PublicAccessCacheService.Evict(_cache, ts.Tenant.Id);
+                foreach (var c in snapshot.Tenants.SelectMany(ts => ts.ConnectorConfigurations))
+                    InvalidateConnector(c.ConnectorName, c.TenantId);
+            });
 
             // Phase 1: Per-tenant scoped cleanup (must happen before subject deletion to avoid FK violations)
             foreach (var ts in snapshot.Tenants)
@@ -405,7 +412,7 @@ public class DevAdminController : ControllerBase
                 if (existingTenant is not null)
                 {
                     // A rename leaves the outgoing slug cached and still resolving to this row.
-                    resolvableTenants.Add((existingTenant.Slug, existingTenant.ShareToken));
+                    TenantCacheEviction.EvictAtEnd(unit, _cache, existingTenant.Slug, existingTenant.ShareToken);
 
                     // Update scalar properties in-place
                     existingTenant.Slug = td.Slug;
@@ -427,7 +434,7 @@ public class DevAdminController : ControllerBase
                     });
                 }
 
-                resolvableTenants.Add((td.Slug, null));
+                TenantCacheEviction.EvictAtEnd(unit, _cache, td.Slug);
             }
             await db.SaveChangesAsync(token);
 
@@ -584,17 +591,7 @@ public class DevAdminController : ControllerBase
 
                 await db.SaveChangesAsync(token);
             }
-
-            return resolvableTenants;
-        }, ct: ct);
-
-        // After the commit, not beside the writes: a request served mid-transaction reads
-        // the pre-restore rows and would re-cache them for the full duration.
-        foreach (var (slug, shareTokenHash) in cachedTenants)
-            TenantCacheEviction.Evict(_cache, slug, shareTokenHash);
-
-        foreach (var c in snapshot.Tenants.SelectMany(ts => ts.ConnectorConfigurations))
-            InvalidateConnector(c.ConnectorName, c.TenantId);
+        }, ct);
 
         _logger.LogInformation("Dev snapshot import completed successfully");
         return Ok(new { success = true, tenantsImported = snapshot.Tenants.Count });
@@ -805,7 +802,8 @@ public class DevAdminController : ControllerBase
         [FromBody] TenantSnapshotDto snapshot,
         CancellationToken ct)
     {
-        await using var db = await _contexts.CreateAsync(ct);
+        await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
+        var db = unit.Context;
         var tenant = await db.Tenants.FindAsync([id], ct);
         if (tenant is null)
             return NotFound(new { error = $"Tenant {id} not found" });
@@ -821,8 +819,15 @@ public class DevAdminController : ControllerBase
             tenant.Slug, id, snapshot.Roles.Count, snapshot.Members.Count,
             snapshot.OAuthClients.Count, snapshot.ConnectorConfigurations.Count);
 
-        await db.ExecuteInTransactionAsync(async token =>
+        await unit.CommitAsync(async token =>
         {
+            unit.EvictAtEnd(() =>
+            {
+                PublicAccessCacheService.Evict(_cache, id);
+                foreach (var c in snapshot.ConnectorConfigurations)
+                    InvalidateConnector(c.ConnectorName, id);
+            });
+
             // Phase 1: Clean existing scoped data for this tenant
             await db.PinTenantAsync(id, token);
 
@@ -1027,9 +1032,6 @@ public class DevAdminController : ControllerBase
 
             await db.SaveChangesAsync(token);
         }, ct);
-
-        foreach (var c in snapshot.ConnectorConfigurations)
-            InvalidateConnector(c.ConnectorName, id);
 
         _logger.LogInformation("Scoped snapshot import completed for tenant {Slug}", tenant.Slug);
         return Ok(new { success = true });

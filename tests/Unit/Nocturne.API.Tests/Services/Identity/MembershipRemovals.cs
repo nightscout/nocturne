@@ -18,7 +18,7 @@ internal static class MembershipRemovals
     /// <see cref="MembershipRemoval.StageAsync"/> for the member <paramref name="subjectId"/> is, read under the
     /// locks. <paramref name="unit"/> is pinned to <paramref name="tenantId"/>, with a transaction open.
     /// </summary>
-    public static async Task<(OwnerGuardedChange Outcome, IReadOnlyList<OAuthGrantRecord> Grants)> StageAsync(
+    public static async Task<OwnerGuardedChange> StageAsync(
         DbUnitOfWork unit, GrantRevocationService grantRevocation, Guid tenantId, Guid subjectId, DateTime now,
         CancellationToken ct)
     {

@@ -66,6 +66,22 @@ public partial class TeamAccessEndPostgresTests
         return (site, first, firstAccess, second, secondAccess, staff);
     }
 
+    [Fact]
+    public async Task A_stop_that_landed_and_threw_still_drops_the_sessions_of_what_it_ended()
+    {
+        var (site, _, _, _, _, staff) = await StaffOfTwoTeamsAsync("block-landed", TeamStaffRule.TeamDecides);
+        var made = await MadeByAsync(site, staff);
+        var sessions = SessionsOf(site, made.Link, made.Credential);
+        var fault = TransactionFaultOptions.LandedCommitThrows();
+
+        var block = () => Service(site.Tenant, site.Owner, sessions, fault).BlockStaffAsync(site.Tenant, site.Owner, staff, Ct);
+
+        await block.Should().ThrowAsync<IOException>();
+        (await Members(site.Tenant).FindMemberAsync(site.Tenant, staff, Ct)).Should().BeNull();
+        sessions.TryGet(site.Tenant, made.Link, out _).Should().BeFalse();
+        sessions.TryGet(site.Tenant, made.Credential, out _).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(TeamStaffRule.OwnerApproves)]
     [InlineData(TeamStaffRule.TeamDecides)]

@@ -210,11 +210,17 @@ public class AuditController : ControllerBase
             mutationDays = effectiveSoftDeleteDays;
         }
 
-        var saved = await _auditConfig.SaveAsync(
-            new TenantAuditConfig(request.ReadAuditEnabled, request.ReadAuditRetentionDays, mutationDays),
-            ct);
-
-        _configCache.Invalidate(tenantId);
+        TenantAuditConfig saved;
+        try
+        {
+            saved = await _auditConfig.SaveAsync(
+                new TenantAuditConfig(request.ReadAuditEnabled, request.ReadAuditRetentionDays, mutationDays),
+                ct);
+        }
+        finally
+        {
+            _configCache.Invalidate(tenantId);
+        }
 
         return Ok(new AuditConfigDto
         {
