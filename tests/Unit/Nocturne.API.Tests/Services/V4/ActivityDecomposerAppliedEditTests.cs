@@ -78,6 +78,35 @@ public class ActivityDecomposerAppliedEditTests
         }
     }
 
+    /// <summary>An import removes the credentials of a page before it compares it with what write-back sent.</summary>
+    [Fact]
+    public async Task AnImportedCopyWithCredentials_IsStillTheEchoOfASentActivity()
+    {
+        static Activity WithCredentials()
+        {
+            var activity = Activity(30);
+            activity.AdditionalProperties = new() { ["secret"] = "s", ["token"] = "t", ["kept"] = 1 };
+            return activity;
+        }
+
+        var keys = new Mock<IDecomposedActivityKeys>();
+        keys.Setup(k => k.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { LegacyId }, new HashSet<string>()));
+        keys.Setup(k => k.GetLegacyIdsWriteBackMaySendAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new WriteBackSendable(LegacyId, "xdrip", WriteBackFingerprint.Accepted(null, [WriteBackFingerprint.Of(WithCredentials())], DateTimeOffset.UtcNow))]);
+        var imported = WithCredentials();
+        new Nocturne.API.Services.Legacy.DocumentProcessingService(
+            TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Services.Legacy.DocumentProcessingService>.Instance)
+            .PurifyDocument(imported);
+
+        using (NightscoutImport.Begin())
+            (await ActivityDecomposerDoubles.Build(keys: keys.Object).PointAtStoredAsync([imported])).GetValueOrDefault(imported)
+                .Should().Be(PulledCopy.Echo);
+
+        imported.AdditionalProperties.Should().ContainSingle().Which.Key.Should().Be("kept");
+    }
+
     private static Activity Activity(double minutes) => new()
     {
         Id = LegacyId,

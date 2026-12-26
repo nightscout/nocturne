@@ -76,7 +76,7 @@ public class AlexaController : ControllerBase
                     "Unauthorized Alexa request from {RemoteIpAddress}",
                     HttpContext.GetClientAddress()
                 );
-                return Unauthorized("Access denied");
+                return Unauthorized();
             }
 
             // Log locale information as per legacy implementation
@@ -104,7 +104,7 @@ public class AlexaController : ControllerBase
         catch (UnauthorizedAccessException ex)
         {
             _logger.LogError(ex, "Unauthorized Alexa request");
-            return Unauthorized(ex.Message);
+            return Unauthorized();
         }
         catch (Exception ex)
         {

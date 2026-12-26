@@ -137,6 +137,7 @@ public sealed class TreatmentSocketCollection(
         var moved = similar.ShallowCopy();
         moved.Created_at = record.Created_at;
         moved.Mills = record.Mills;
+        processing.SanitizeNamed(moved, []);
         try
         {
             return await treatments.UpdateTreatmentAsync(id, moved, cancellationToken) ?? similar;

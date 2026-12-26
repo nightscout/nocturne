@@ -87,6 +87,57 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
         return await read(db);
     }
 
+    /// <summary>
+    /// A document the source serves with a <c>secret</c> and a <c>token</c> is stored without them, and one pulled again
+    /// unchanged is not taken for edited at the source: an edit made in Nocturne stays.
+    /// </summary>
+    [Theory]
+    [InlineData("treatments")]
+    [InlineData("devicestatus")]
+    [InlineData("activity")]
+    public async Task A_document_with_credentials_is_stored_without_them_and_its_next_pull_keeps_an_edit(string collection)
+    {
+        var type = collection switch { "treatments" => SyncDataType.CarbIntake, "devicestatus" => SyncDataType.DeviceStatus, _ => SyncDataType.Activity };
+        var upstream = new FakeNightscoutTreatments("15.0.8", collection);
+        var marker = $"hidden{Guid.NewGuid():N}";
+        void Fill(JsonObject d)
+        {
+            if (collection == "devicestatus")
+                Status(d);
+            else
+                (d["eventType"], d["carbs"], d["type"], d["duration"]) = ("Carb Correction", 12, "exercise", 30);
+            (d["secret"], d["token"], d["otherField"]) = (marker, marker, "kept");
+        }
+
+        var id = MongoObjectId.NewObjectId();
+        upstream.Add(id, _at, Fill);
+        upstream.Add(MongoObjectId.NewObjectId(), DateTimeOffset.UtcNow.AddMinutes(-5), Fill);
+        await ImportAsync(upstream, type);
+
+        var kept = await ReadAsync(async db => collection switch
+        {
+            "treatments" => (await db.CarbIntakes.SingleAsync(c => c.LegacyId == id)).AdditionalPropertiesJson,
+            "devicestatus" => (await db.DeviceStatusExtras.Where(e => db.PumpSnapshots.Any(p => p.LegacyId == id && p.CorrelationId == e.CorrelationId)).SingleAsync()).ExtrasJson,
+            _ => (await db.StateSpans.SingleAsync(s => s.LegacyId == id)).MetadataJson,
+        });
+        kept.Should().Contain("otherField").And.NotContain(marker);
+
+        var end = _at.UtcDateTime.AddMinutes(77);
+        (await ReadAsync(db => collection switch
+        {
+            "treatments" => db.CarbIntakes.Where(c => c.LegacyId == id).ExecuteUpdateAsync(c => c.SetProperty(e => e.Carbs, 42d)),
+            "devicestatus" => db.PumpSnapshots.Where(p => p.LegacyId == id).ExecuteUpdateAsync(p => p.SetProperty(e => e.Reservoir, 42d)),
+            _ => db.StateSpans.Where(s => s.LegacyId == id).ExecuteUpdateAsync(s => s.SetProperty(e => e.EndTimestamp, end)),
+        })).Should().Be(1);
+        await CatchUpAsync(upstream, type);
+        (await ReadAsync(db => collection switch
+        {
+            "treatments" => db.CarbIntakes.AnyAsync(c => c.LegacyId == id && c.Carbs == 42),
+            "devicestatus" => db.PumpSnapshots.AnyAsync(p => p.LegacyId == id && p.Reservoir == 42),
+            _ => db.StateSpans.AnyAsync(s => s.LegacyId == id && s.EndTimestamp == end),
+        })).Should().BeTrue();
+    }
+
     #region Device statuses
 
     private readonly FakeNightscoutTreatments _statuses = new("15.0.8", "devicestatus");

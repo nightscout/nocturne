@@ -40,6 +40,34 @@ internal static class StoredStrings
     public static void RewriteNamed(object document, IReadOnlyCollection<string> named, Func<string, string> clean) =>
         Walk(document, named, clean, 0);
 
+    /// <summary>
+    /// Removes the fields <paramref name="names"/> names from the extension data of <paramref name="document"/> itself,
+    /// not of its nested objects, and returns those it had.
+    /// </summary>
+    /// <remarks>
+    /// The document gets a dictionary of its own without them: a shallow copy shares the one it had, and a connector
+    /// keeps a copy as it was read, to publish it a second time.
+    /// </remarks>
+    public static Dictionary<string, object> TakeUnknown(object document, IReadOnlyList<string> names)
+    {
+        var taken = new Dictionary<string, object>(StringComparer.Ordinal);
+        foreach (var member in PlanOf(document.GetType()).Members.Where(member => member.Extension))
+        {
+            if (member.Get(document) is not IDictionary fields || member.Set is not { } set || !names.Any(fields.Contains))
+                continue;
+
+            var rest = (IDictionary)Activator.CreateInstance(fields.GetType(), fields)!;
+            foreach (var name in names.Where(fields.Contains))
+            {
+                taken[name] = fields[name]!;
+                rest.Remove(name);
+            }
+            set(document, rest);
+        }
+
+        return taken;
+    }
+
     /// <summary>Whether a member of <paramref name="type"/> is passed over by the walk.</summary>
     public static bool IsSkipped(Type type) => ShapeOf(type) == Shape.Skip;
 

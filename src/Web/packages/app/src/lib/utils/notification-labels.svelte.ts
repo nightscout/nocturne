@@ -101,6 +101,11 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.MuteForMe]: "Mute for me",
   [NotificationLabel.Accept]: "Accept",
   [NotificationLabel.ManageKeys]: "Manage keys",
+  [NotificationLabel.ApiKeyInRecords]: "Replace an API key",
+  [NotificationLabel.ApiKeyInRecordsSubtitle]:
+    "An API key was in the text of old records. Nocturne removed it there. Make a new key and delete the old one.",
+  [NotificationLabel.ApiKeyInRecordsMemberSubtitle]:
+    "The API key of a member was in the text of old records. Nocturne removed it there. Tell the member to make a new key and delete the old one.",
   [NotificationLabel.RotateApiKey]: "Rotate your API key",
   [NotificationLabel.RotateApiKeySubtitle]:
     "Your API key has full access. Create a key for each device, and give each key only the access that it needs.",
@@ -169,6 +174,21 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
     case NotificationLabel.MembershipRequested: {
       const requester = metadataText(metadata, "requesterName");
       return requester && `Membership request from ${requester}`;
+    }
+    case NotificationLabel.ApiKeyInRecordsSubtitle: {
+      const key = metadataText(metadata, "keyName");
+      return (
+        key &&
+        `The API key ${key} was in the text of old records. Nocturne removed it there. Make a new key and delete this one.`
+      );
+    }
+    case NotificationLabel.ApiKeyInRecordsMemberSubtitle: {
+      const key = metadataText(metadata, "keyName");
+      const member = metadataText(metadata, "memberName");
+      if (!member) return undefined;
+      return key
+        ? `The API key ${key} of ${member} was in the text of old records. Nocturne removed it there. Tell ${member} to make a new key and delete this one.`
+        : `An API key of ${member} was in the text of old records. Nocturne removed it there. Tell ${member} to make a new key and delete the old one.`;
     }
     case NotificationLabel.MealMatchSuggested:
       return mealMatchText(values);

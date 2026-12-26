@@ -198,6 +198,17 @@ public enum NotificationLabel
     [EnumMember(Value = "manage_keys"), JsonStringEnumMemberName("manage_keys")]
     ManageKeys,
 
+    [EnumMember(Value = "api_key_in_records"), JsonStringEnumMemberName("api_key_in_records")]
+    ApiKeyInRecords,
+
+    /// <summary>For an owner who can replace the key, which the web app words with its name.</summary>
+    [EnumMember(Value = "api_key_in_records_subtitle"), JsonStringEnumMemberName("api_key_in_records_subtitle")]
+    ApiKeyInRecordsSubtitle,
+
+    /// <summary>For the key of another member, who alone can replace it. The web app words it with both names.</summary>
+    [EnumMember(Value = "api_key_in_records_member_subtitle"), JsonStringEnumMemberName("api_key_in_records_member_subtitle")]
+    ApiKeyInRecordsMemberSubtitle,
+
     [EnumMember(Value = "rotate_api_key"), JsonStringEnumMemberName("rotate_api_key")]
     RotateApiKey,
 

@@ -117,8 +117,7 @@ public class AlexaControllerTests
         var result = await _controller.HandleAlexaRequest(request, CancellationToken.None);
 
         // Assert
-        var unauthorizedResult = Assert.IsType<UnauthorizedObjectResult>(result.Result);
-        Assert.Equal("Access denied", unauthorizedResult.Value);
+        Assert.IsType<UnauthorizedResult>(result.Result);
     }
 
     public static TheoryData<string, string[]> CredentialsThatReadGlucose() =>
@@ -190,7 +189,7 @@ public class AlexaControllerTests
 
         var result = await _controller.HandleAlexaRequest(ValidRequest(), CancellationToken.None);
 
-        Assert.IsType<UnauthorizedObjectResult>(result.Result);
+        Assert.IsType<UnauthorizedResult>(result.Result);
         _mockAlexaService.Verify(
             x => x.ProcessRequestAsync(It.IsAny<AlexaRequest>(), It.IsAny<CancellationToken>()),
             Times.Never
@@ -300,8 +299,7 @@ public class AlexaControllerTests
         var result = await _controller.HandleAlexaRequest(request, CancellationToken.None);
 
         // Assert
-        var unauthorizedResult = Assert.IsType<UnauthorizedObjectResult>(result.Result);
-        Assert.Equal("Access denied", unauthorizedResult.Value);
+        Assert.IsType<UnauthorizedResult>(result.Result);
     }
 
     [Fact]

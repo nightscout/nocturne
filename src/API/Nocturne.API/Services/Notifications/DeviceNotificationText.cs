@@ -78,6 +78,7 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                     NotificationLabel.CompressionLowDetected => "Compression low detected",
                     NotificationLabel.MyLifeCloudEnding => "mylife Cloud ends",
                     NotificationLabel.RotateApiKey => "Rotate your API key",
+                    NotificationLabel.ApiKeyInRecords => "Replace an API key",
                     _ => null,
                 };
         }
@@ -158,6 +159,10 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "mylife Cloud ends on December 31, 2026 in Australia and Canada, and soon in other countries.",
             NotificationLabel.RotateApiKeySubtitle =>
                 "Your API key has full access, so a separate key for each device is safer.",
+            NotificationLabel.ApiKeyInRecordsSubtitle =>
+                "An API key was in the text of old records, so others possibly read it.",
+            NotificationLabel.ApiKeyInRecordsMemberSubtitle =>
+                "The API key of a member was in the text of old records, so others possibly read it.",
             _ => null,
         };
         return happened is null ? null : $"{happened} {Open}";
