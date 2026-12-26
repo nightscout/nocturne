@@ -74,10 +74,12 @@ public class TimezoneTimelineTests
     public void SecondShowing_IsNothingWithoutAZoneOrOnADeviceClock()
     {
         new TimezoneTimeline([], -4).SecondShowing(FakeUtc(2026, 11, 1, 1)).Should().BeNull();
-        new TimezoneTimeline(
-                [Origin("America/New_York")],
-                deviceClockSegments: [new DeviceClockSegment { FromUtc = Utc(2026, 10, 1, 0), ToUtc = Utc(2026, 12, 1, 0), OffsetMinutes = -240 }])
-            .SecondShowing(FakeUtc(2026, 11, 1, 1)).Should().BeNull();
+        var onADeviceClock = new TimezoneTimeline(
+            [Origin("America/New_York")],
+            deviceClockSegments: [new DeviceClockSegment { FromUtc = Utc(2026, 10, 1, 0), ToUtc = Utc(2026, 12, 1, 0), OffsetMinutes = -240 }]);
+        onADeviceClock.SecondShowing(FakeUtc(2026, 11, 1, 1)).Should().BeNull();
+        onADeviceClock.SecondShowingInZone(FakeUtc(2026, 11, 1, 1)).Should().Be(Utc(2026, 11, 1, 6));
+        new TimezoneTimeline([], -4).SecondShowingInZone(FakeUtc(2026, 11, 1, 1)).Should().BeNull();
     }
 
     // ── Travel (the Spain trip) ──────────────────────────────────────────────

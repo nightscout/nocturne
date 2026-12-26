@@ -34,6 +34,7 @@ internal sealed class GlookoSyncContext
         StepCountMapper = new GlookoStepCountMapper(connectorSource, TimeMapper, logger);
         HeartRateMapper = new GlookoHeartRateMapper(connectorSource, TimeMapper, logger);
         SettingsProfileMapper = new GlookoSettingsProfileMapper(connectorSource, logger, clock);
+        ClockCheck = new GlookoClockCheck(TimeMapper);
     }
 
     internal GlookoConnectorConfiguration Config { get; }
@@ -59,6 +60,9 @@ internal sealed class GlookoSyncContext
     internal GlookoStepCountMapper StepCountMapper { get; }
     internal GlookoHeartRateMapper HeartRateMapper { get; }
     internal GlookoSettingsProfileMapper SettingsProfileMapper { get; }
+
+    /// <summary>Which clock the fields fit that this run read.</summary>
+    internal GlookoClockCheck ClockCheck { get; }
 
     /// <summary>Glooko's session cookie, which doubles as this run's auth token. Null until authenticated.</summary>
     internal string? SessionCookie { get; set; }
