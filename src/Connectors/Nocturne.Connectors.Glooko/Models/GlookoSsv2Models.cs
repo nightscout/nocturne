@@ -77,7 +77,7 @@ public class GlookoPumpEventPage : GlookoSsv2Page
 ///     A single pump device event from the SSV2 <c>pumps/events</c> feed. <see cref="Type"/> is a
 ///     snake_case event kind (e.g. <c>reservoir_change</c>) mapped to a strongly-typed DeviceEventType.
 /// </summary>
-public class GlookoPumpEvent
+public class GlookoPumpEvent : IGlookoDeletable
 {
     [JsonPropertyName("pumpTimestamp")] public string? PumpTimestamp { get; set; }
 
@@ -88,12 +88,14 @@ public class GlookoPumpEvent
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 }
 
 /// <summary>
 ///     A single estimated glucose value from the SSV2 egvs feed.
 /// </summary>
-public class GlookoEgv
+public class GlookoEgv : IGlookoDeletable
 {
     /// <summary>
     ///     Local display wall-clock (fake-UTC, unlike <see cref="IGlookoStamped"/>). This is the reading's
@@ -122,9 +124,12 @@ public class GlookoEgv
     ///     True when the value was interpolated/back-filled rather than measured; excluded from ingest,
     ///     matching the v3 graph path which drops calculated readings.
     /// </summary>
-    [JsonPropertyName("calculated")] public bool Calculated { get; set; }
+    [JsonPropertyName("calculated"), JsonConverter(typeof(FlexibleNonNullableBooleanJsonConverter))]
+    public bool Calculated { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 }
 
 /// <summary>A page of <c>/api/v2/pumps/injection_boluses</c> (manual pen-injected boluses).</summary>
@@ -175,7 +180,7 @@ public class GlookoSsv2AlarmPage : GlookoSsv2Page
 ///     "raw_occlusion") and <see cref="AlarmSeverity"/> the severity ("hazard"/"warning"/...). The SSV2
 ///     counterpart to the v3 graph's <c>pumpAlarm</c> series.
 /// </summary>
-public class GlookoSsv2Alarm
+public class GlookoSsv2Alarm : IGlookoDeletable
 {
     [JsonPropertyName("pump_timestamp")] public string? PumpTimestamp { get; set; }
 
@@ -188,6 +193,8 @@ public class GlookoSsv2Alarm
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("soft_deleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 }
 
 /// <summary>A page of <c>/api/v2/cgm/carbs_events</c> (standalone app-logged carbs → CarbIntake).</summary>
@@ -262,7 +269,7 @@ public class GlookoNotePage : GlookoSsv2Page
 ///     A free-text note logged in the Glooko app, mapped to <see cref="Nocturne.Core.Models.V4.Note"/>.
 ///     camelCase. <see cref="Value"/> is the note text, <see cref="Timestamp"/> the time.
 /// </summary>
-public class GlookoSsv2Note : GlookoStampedRecord
+public class GlookoSsv2Note : GlookoStampedRecord, IGlookoDeletable
 {
     [JsonPropertyName("timestamp")] public string? Timestamp { get; set; }
 
@@ -272,7 +279,10 @@ public class GlookoSsv2Note : GlookoStampedRecord
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
 
-    [JsonPropertyName("manuallyEnteredText")] public bool ManuallyEnteredText { get; set; }
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
+
+    [JsonPropertyName("manuallyEnteredText"), JsonConverter(typeof(FlexibleNonNullableBooleanJsonConverter))]
+    public bool ManuallyEnteredText { get; set; }
 }
 
 /// <summary>A page of <c>/api/v2/exercises</c> (app-logged exercises → Activity).</summary>
@@ -286,7 +296,7 @@ public class GlookoExercisePage : GlookoSsv2Page
 ///     camelCase. <see cref="Duration"/> is in <b>seconds</b> (normalized to minutes on mapping);
 ///     <see cref="Intensity"/> is numeric (0–100); <see cref="Name"/> is the activity name.
 /// </summary>
-public class GlookoSsv2Exercise : GlookoStampedRecord
+public class GlookoSsv2Exercise : GlookoStampedRecord, IGlookoDeletable
 {
     [JsonPropertyName("name")] public string? Name { get; set; }
 
@@ -295,13 +305,17 @@ public class GlookoSsv2Exercise : GlookoStampedRecord
     [JsonPropertyName("intensity")] public double? Intensity { get; set; }
 
     /// <summary>Duration in <b>seconds</b> (e.g. 3600 = 1h).</summary>
-    [JsonPropertyName("duration")] public double Duration { get; set; }
+    [JsonPropertyName("duration")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double Duration { get; set; }
 
     [JsonPropertyName("caloriesBurned")] public double? CaloriesBurned { get; set; }
 
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 }
 
 /// <summary>A page of <c>/api/v2/cgm/exercise_events</c> (a second app-logged exercise source → Activity).</summary>
@@ -317,20 +331,24 @@ public class GlookoExerciseEventPage : GlookoSsv2Page
 ///     normalize to minutes on mapping. <see cref="Intensity"/> is a string ("light"/"moderate"/"vigorous").
 ///     Uses <see cref="DisplayTime"/> (falling back to <see cref="EventTime"/>).
 /// </summary>
-public class GlookoSsv2ExerciseEvent
+public class GlookoSsv2ExerciseEvent : IGlookoDeletable
 {
     [JsonPropertyName("display_time")] public string? DisplayTime { get; set; }
 
     [JsonPropertyName("event_time")] public string? EventTime { get; set; }
 
     /// <summary>Duration in <b>minutes</b> (e.g. 30).</summary>
-    [JsonPropertyName("duration")] public double Duration { get; set; }
+    [JsonPropertyName("duration")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double Duration { get; set; }
 
     [JsonPropertyName("intensity")] public string? Intensity { get; set; }
 
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("soft_deleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 }
 
 /// <summary>A page of <c>/api/v2/pumps/extended_boluses</c> (square/dual-wave boluses).</summary>
@@ -560,17 +578,20 @@ public class GlookoWeightPage : GlookoSsv2Page
 ///     account's display unit. The third-party counterpart is <see cref="GlookoSsv2ValidicWeight"/>, which
 ///     carries kilograms directly. → <see cref="Nocturne.Core.Models.BodyWeight"/>.
 /// </summary>
-public class GlookoSsv2Weight : GlookoStampedRecord
+public class GlookoSsv2Weight : GlookoStampedRecord, IGlookoDeletable
 {
     [JsonPropertyName("timestamp")] public string? Timestamp { get; set; }
 
     /// <summary>Weight in <b>grams</b> (integer-ish encoding, e.g. 86700 = 86.7 kg).</summary>
-    [JsonPropertyName("value")] public double Value { get; set; }
+    [JsonPropertyName("value")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double Value { get; set; }
 
     /// <summary>The account's display unit (e.g. "kg"); informational only — <see cref="Value"/> is always grams.</summary>
     [JsonPropertyName("weightUnit")] public string? WeightUnit { get; set; }
 
-    [JsonPropertyName("manual")] public bool Manual { get; set; }
+    [JsonPropertyName("manual"), JsonConverter(typeof(FlexibleNonNullableBooleanJsonConverter))]
+    public bool Manual { get; set; }
 
     [JsonPropertyName("source")] public string? Source { get; set; }
 
@@ -579,6 +600,8 @@ public class GlookoSsv2Weight : GlookoStampedRecord
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 }
 
 /// <summary>A page of <c>/api/v2/validic/weights</c> (third-party / Validic weight entries → BodyWeight).</summary>
@@ -592,7 +615,7 @@ public class GlookoValidicWeightPage : GlookoSsv2Page
 ///     Unlike <see cref="GlookoSsv2Weight"/>, <see cref="Weight"/> is already in <b>kilograms</b> (e.g. 68),
 ///     and <see cref="Bmi"/>/<see cref="Height"/> may be present. → <see cref="Nocturne.Core.Models.BodyWeight"/>.
 /// </summary>
-public class GlookoSsv2ValidicWeight : GlookoStampedRecord
+public class GlookoSsv2ValidicWeight : GlookoStampedRecord, IGlookoDeletable
 {
     [JsonPropertyName("timestamp")] public string? Timestamp { get; set; }
 
@@ -610,6 +633,8 @@ public class GlookoSsv2ValidicWeight : GlookoStampedRecord
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 }
 
 /// <summary>A page of <c>/api/v2/validic/routines</c> (daily activity summary → StepCount).</summary>
@@ -624,7 +649,7 @@ public class GlookoRoutinePage : GlookoSsv2Page
 ///     for Nocturne <see cref="Nocturne.Core.Models.StepCount"/> (per-workout steps also appear in
 ///     <c>validic/fitnesses</c> but are not ingested here to avoid double-counting the daily total).
 /// </summary>
-public class GlookoSsv2Routine : GlookoStampedRecord
+public class GlookoSsv2Routine : GlookoStampedRecord, IGlookoDeletable
 {
     [JsonPropertyName("timestamp")] public string? Timestamp { get; set; }
 
@@ -644,6 +669,8 @@ public class GlookoSsv2Routine : GlookoStampedRecord
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 }
 
 /// <summary>A page of <c>/api/v2/validic/biometric_measurements</c> (biometric panel → HeartRate).</summary>
@@ -659,7 +686,7 @@ public class GlookoBiometricMeasurementPage : GlookoSsv2Page
 ///     supplies it); Glooko has no continuous/time-series HR stream. Records without it are skipped. →
 ///     <see cref="Nocturne.Core.Models.HeartRate"/>.
 /// </summary>
-public class GlookoSsv2BiometricMeasurement : GlookoStampedRecord
+public class GlookoSsv2BiometricMeasurement : GlookoStampedRecord, IGlookoDeletable
 {
     [JsonPropertyName("timestamp")] public string? Timestamp { get; set; }
 
@@ -673,4 +700,6 @@ public class GlookoSsv2BiometricMeasurement : GlookoStampedRecord
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 }

@@ -87,6 +87,7 @@ public class TreatmentPublisherTests
             _mockPatientInsulinRepository.Object,
             _mockBasalRateResolver.Object,
             Mock.Of<IPatientDeviceStamper>(),
+            TestAuditHorizon.NeverPurged(),
             auditContext,
             new PublishSkipTally(),
             new SettableTenantAccessor(),
@@ -1862,18 +1863,18 @@ public class TreatmentPublisherTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task WithdrawDosesAsync_DeletesAsTheSystem_AndTakesOnlyWhatWasDeletedOutOfNightscout(bool found)
+    public async Task WithdrawTreatmentsAsync_DeletesAsTheSystem_AndTakesOnlyWhatWasDeletedOutOfNightscout(bool found)
     {
         var actor = new AuditContext();
         var asSystem = false;
         var keys = new HashSet<string> { "glooko_carbs" };
         var row = new CarbIntake { Id = Guid.CreateVersion7(), Carbs = 40 };
         _mockCarbIntakeRepository
-            .Setup(r => r.WithdrawUneditedAsync("glooko-connector", keys, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Setup(r => r.WithdrawUneditedAsync("glooko-connector", keys, null, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .Callback(() => asSystem = actor.IsSystem)
             .ReturnsAsync(found ? [row] : []);
 
-        (await CreatePublisher(actor).WithdrawDosesAsync(SyncDataType.CarbIntake, "glooko-connector", keys))
+        (await CreatePublisher(actor).WithdrawTreatmentsAsync(SyncDataType.CarbIntake, "glooko-connector", keys))
             .Should().Be(found ? 1 : 0);
 
         asSystem.Should().BeTrue();
@@ -1883,9 +1884,9 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
-    public async Task WithdrawDosesAsync_OfATypeThatIsNoDose_IsRefused()
+    public async Task WithdrawTreatmentsAsync_OfATypeThatIsNoTreatment_IsRefused()
     {
-        var withdraw = () => _publisher.WithdrawDosesAsync(SyncDataType.Notes, "glooko-connector", new HashSet<string> { "a" });
+        var withdraw = () => _publisher.WithdrawTreatmentsAsync(SyncDataType.Glucose, "glooko-connector", new HashSet<string> { "a" });
 
         await withdraw.Should().ThrowAsync<ArgumentOutOfRangeException>();
     }

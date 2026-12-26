@@ -32,11 +32,10 @@ public class GlookoBodyWeightMapper(string connectorSource, GlookoTimeMapper tim
             {
                 if (w.SoftDeleted) continue;
 
-                // value is grams (e.g. 86700 = 86.7 kg).
-                var weightKg = (w.Value / 1000.0).ToDecimal();
+                var weightKg = Kilograms(w);
                 if (weightKg <= 0) continue;
 
-                results.Add(BuildWeight(w.Timestamp, weightKg, bodyFat: null, "ssv2_weight", w.Guid));
+                results.Add(BuildWeight(RawTime(w), weightKg, IdOf(w)));
             }
             catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
             {
@@ -61,9 +60,7 @@ public class GlookoBodyWeightMapper(string connectorSource, GlookoTimeMapper tim
             {
                 if (w.SoftDeleted || w.Weight is not > 0) continue;
 
-                var weightKg = w.Weight.Value.ToDecimal();
-
-                results.Add(BuildWeight(w.Timestamp, weightKg, bodyFat: null, "ssv2_validic_weight", w.Guid));
+                results.Add(BuildWeight(RawTime(w), Kilograms(w), IdOf(w)));
             }
             catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
             {
@@ -77,26 +74,44 @@ public class GlookoBodyWeightMapper(string connectorSource, GlookoTimeMapper tim
         return results;
     }
 
-    private BodyWeight BuildWeight(string? timestamp, decimal weightKg, decimal? bodyFat, string eventType, string? guid)
-    {
-        var rawTimestamp = _timeMapper.GetRawGlookoDate(timestamp ?? string.Empty, null);
-        var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
-        var mills = correctedTimestamp.ToMills();
+    /// <summary>The ids of the body weights that Glooko deleted.</summary>
+    public IReadOnlySet<string> DeletedIds(
+        IReadOnlyList<GlookoSsv2Weight> weights, IReadOnlyList<GlookoSsv2ValidicWeight> validicWeights) =>
+        GlookoDeletions.RowIds(weights, IdOf).Union(GlookoDeletions.RowIds(validicWeights, IdOf)).ToHashSet(StringComparer.Ordinal);
 
-        // Stable upsert key: a deterministic GUID derived from the Glooko guid (raw-timestamp hash fallback).
-        // Carried in Id so the publisher's get-by-id round-trips to the entity PK and re-syncs update in place.
-        var key = !string.IsNullOrEmpty(guid) ? guid! : $"{eventType}:{rawTimestamp.Ticks}:{weightKg}";
+    /// <inheritdoc cref="GlookoDeletions.UnsettledFrom{T}"/>
+    public DateTime? UnsettledFrom(IEnumerable<GlookoSsv2Weight?> weights) => GlookoDeletions.UnsettledFrom(weights, RawTime);
 
-        return new BodyWeight
+    /// <inheritdoc cref="GlookoDeletions.UnsettledFrom{T}"/>
+    public DateTime? UnsettledFrom(IEnumerable<GlookoSsv2ValidicWeight?> weights) => GlookoDeletions.UnsettledFrom(weights, RawTime);
+
+    private DateTime RawTime(GlookoSsv2Weight weight) => _timeMapper.GetRawGlookoDate(weight.Timestamp ?? string.Empty, null);
+
+    private DateTime RawTime(GlookoSsv2ValidicWeight weight) => _timeMapper.GetRawGlookoDate(weight.Timestamp ?? string.Empty, null);
+
+    private static decimal Kilograms(GlookoSsv2Weight weight) => (weight.Value / 1000.0).ToDecimal();
+
+    private static decimal Kilograms(GlookoSsv2ValidicWeight weight) => (weight.Weight ?? 0).ToDecimal();
+
+    private string IdOf(GlookoSsv2Weight weight) =>
+        IdOf("ssv2_weight", weight.Guid, () => RawTime(weight), Kilograms(weight));
+
+    private string IdOf(GlookoSsv2ValidicWeight weight) =>
+        IdOf("ssv2_validic_weight", weight.Guid, () => RawTime(weight), Kilograms(weight));
+
+    private static string IdOf(string eventType, string? guid, Func<DateTime> rawTime, decimal weightKg) =>
+        GlookoHealthIds.Derive(
+            eventType, !string.IsNullOrEmpty(guid) ? guid : $"{eventType}:{rawTime().Ticks}:{weightKg}").ToString();
+
+    private BodyWeight BuildWeight(DateTime rawTimestamp, decimal weightKg, string id) =>
+        new()
         {
-            Id = GlookoHealthIds.Derive(eventType, key).ToString(),
-            Mills = mills,
+            Id = id,
+            Mills = _timeMapper.GetCorrectedGlookoTime(rawTimestamp).ToMills(),
             WeightKg = weightKg,
-            BodyFatPercent = bodyFat,
             Device = _connectorSource,
             EnteredBy = _connectorSource,
         };
-    }
 }
 
 /// <summary>

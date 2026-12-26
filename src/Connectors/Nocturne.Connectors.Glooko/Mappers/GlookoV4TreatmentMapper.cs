@@ -461,38 +461,18 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     private DateTime RawTime(GlookoSsv2CarbsEvent carbs) =>
         _timeMapper.GetRawGlookoDate(carbs.EventTime ?? carbs.Timestamp ?? string.Empty, carbs.DisplayTime);
 
-    /// <summary>
-    /// The earliest raw time of the deleted ones of <paramref name="records"/> whose rows a live record can have too
-    /// (<see cref="IGlookoDeletable.IsNamedByGuid"/>), or null when there is none.
-    /// </summary>
-    public DateTime? UnsettledFrom<T>(IEnumerable<T?> records) where T : class, IGlookoDeletable
-    {
-        DateTime? earliest = null;
-        foreach (var record in records.Where(record => record is { IsDeleted: true, IsNamedByGuid: false }))
+    /// <inheritdoc cref="GlookoDeletions.UnsettledFrom{T}"/>
+    public DateTime? UnsettledFrom<T>(IEnumerable<T?> records) where T : class, IGlookoDeletable =>
+        GlookoDeletions.UnsettledFrom(records, record => record switch
         {
-            try
-            {
-                var raw = record switch
-                {
-                    GlookoBolus bolus => RawTime(bolus),
-                    GlookoFood food => RawTime(food),
-                    GlookoInjectionInsulin dose => RawTime(dose),
-                    GlookoExtendedBolus bolus => RawTime(bolus),
-                    GlookoSsv2InsulinEvent dose => RawTime(dose),
-                    GlookoSsv2CarbsEvent carbs => RawTime(carbs),
-                    _ => throw new NotSupportedException($"No time is known for {typeof(T).Name}."),
-                };
-                if (earliest is null || raw < earliest)
-                    earliest = raw;
-            }
-            catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
-            {
-                // It names no row, so nothing is removed for it.
-            }
-        }
-
-        return earliest;
-    }
+            GlookoBolus bolus => RawTime(bolus),
+            GlookoFood food => RawTime(food),
+            GlookoInjectionInsulin dose => RawTime(dose),
+            GlookoExtendedBolus bolus => RawTime(bolus),
+            GlookoSsv2InsulinEvent dose => RawTime(dose),
+            GlookoSsv2CarbsEvent carbs => RawTime(carbs),
+            _ => throw new NotSupportedException($"No time is known for {typeof(T).Name}."),
+        });
 
     /// <summary>The rows of the boluses and foods of <paramref name="batchData"/> that Glooko deleted.</summary>
     /// <param name="batchData">The answer.</param>
@@ -552,24 +532,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         IReadOnlyList<GlookoSsv2CarbsEvent> carbsEvents, IReadOnlyList<CarbIntake> liveCarbs) =>
         new() { Carbs = Without(DeletedIds(carbsEvents, CarbsEventId), liveCarbs) };
 
-    /// <summary>The ids of the rows of the deleted records. A record whose id cannot be made names no row.</summary>
-    private static List<string> DeletedIds<T>(IEnumerable<T?> records, Func<T, string> idOf) where T : class, IGlookoDeletable
-    {
-        var ids = new List<string>();
-        foreach (var record in records.Where(record => record is { IsDeleted: true }))
-        {
-            try
-            {
-                ids.Add(idOf(record!));
-            }
-            catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
-            {
-                // Without its guid and its time the record names no row.
-            }
-        }
-
-        return ids;
-    }
+    private static List<string> DeletedIds<T>(IEnumerable<T?> records, Func<T, string> idOf) where T : class, IGlookoDeletable =>
+        GlookoDeletions.Ids(records, idOf, deleted: true);
 
     private static HashSet<string> Without<T>(IEnumerable<string> ids, IEnumerable<T> live) where T : IV4Record =>
         ids.Except(live.Select(record => (record as ISyncIdentified)?.SyncIdentifier ?? record.LegacyId!), StringComparer.Ordinal)

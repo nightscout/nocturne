@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
@@ -52,6 +53,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     private readonly ProfileActivationWriter _profileActivationWriter;
     private readonly IBasalScheduleRepository _basalSchedules;
     private readonly ITherapySettingsRepository _therapySettings;
+    private readonly MutationAuditHorizon _auditHorizon;
 
     public MetadataPublisher(
         IProfileWriteService profileWriteService,
@@ -73,6 +75,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         ProfileActivationWriter profileActivationWriter,
         IBasalScheduleRepository basalSchedules,
         ITherapySettingsRepository therapySettings,
+        MutationAuditHorizon auditHorizon,
         IAuditContext auditContext,
         PublishSkipTally skips,
         IDocumentProcessingService processing,
@@ -84,6 +87,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         _profileActivationWriter = profileActivationWriter ?? throw new ArgumentNullException(nameof(profileActivationWriter));
         _basalSchedules = basalSchedules ?? throw new ArgumentNullException(nameof(basalSchedules));
         _therapySettings = therapySettings ?? throw new ArgumentNullException(nameof(therapySettings));
+        _auditHorizon = auditHorizon ?? throw new ArgumentNullException(nameof(auditHorizon));
         _profileWriteService = profileWriteService ?? throw new ArgumentNullException(nameof(profileWriteService));
         _foodService = foodService ?? throw new ArgumentNullException(nameof(foodService));
         _connectorFoodEntryService = connectorFoodEntryService ?? throw new ArgumentNullException(nameof(connectorFoodEntryService));
@@ -408,10 +412,47 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         using (PushSystemAudit())
             deleted = await _activityKeys.DeleteFromSourceAsync(source, ids, cancellationToken);
 
+        return await AnnounceDeletedActivitiesAsync(deleted);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> WithdrawActivitiesAsync(
+        string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
+    {
+        IReadOnlySet<string> deleted;
+        using (PushSystemAudit())
+            deleted = await _activityKeys.WithdrawUneditedSpansAsync(
+                source, ids, await _auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
+
+        return await AnnounceDeletedActivitiesAsync(deleted);
+    }
+
+    private async Task<int> AnnounceDeletedActivitiesAsync(IReadOnlySet<string> deleted)
+    {
         if (deleted.Count > 0)
             await _activityService.AnnounceDeletedAsync(deleted);
         return deleted.Count;
     }
+
+    /// <inheritdoc />
+    public Task<int> WithdrawBodyWeightsAsync(
+        string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
+        => _bodyWeightService.WithdrawAsync(source, ids, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> WithdrawStepCountsAsync(
+        string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
+        => _stepCountService.WithdrawAsync(source, ids, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> WithdrawHeartRatesAsync(
+        string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
+        => _heartRateService.WithdrawAsync(source, ids, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> WithdrawSystemEventsAsync(
+        string source, IReadOnlySet<string> originalIds, CancellationToken cancellationToken = default)
+        => _systemEventRepository.DeleteFromSourceAsync(source, originalIds, cancellationToken);
 
     /// <remarks>
     /// A Profile span, as an instance before profile activations replays it, is published as the

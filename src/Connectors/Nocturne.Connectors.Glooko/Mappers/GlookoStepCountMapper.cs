@@ -31,17 +31,14 @@ public class GlookoStepCountMapper(string connectorSource, GlookoTimeMapper time
             {
                 if (r.SoftDeleted || r.Steps is not > 0) continue;
 
-                var rawTimestamp = _timeMapper.GetRawGlookoDate(r.Timestamp ?? string.Empty, null);
-                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
+                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(RawTime(r));
 
-                var steps = (int)Math.Round(r.Steps.Value, MidpointRounding.AwayFromZero);
+                var steps = Whole(r);
                 if (steps <= 0) continue;
-
-                var key = !string.IsNullOrEmpty(r.Guid) ? r.Guid! : $"ssv2_routine:{rawTimestamp.Ticks}:{steps}";
 
                 results.Add(new StepCount
                 {
-                    Id = GlookoHealthIds.Derive("ssv2_routine", key).ToString(),
+                    Id = IdOf(r),
                     Timestamp = correctedTimestamp,
                     Metric = steps,
                     Source = AbsoluteTotalSource,
@@ -60,4 +57,19 @@ public class GlookoStepCountMapper(string connectorSource, GlookoTimeMapper time
 
         return results;
     }
+
+    /// <summary>The ids of the step counts whose routines Glooko deleted.</summary>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoSsv2Routine> routines) => GlookoDeletions.RowIds(routines, IdOf);
+
+    /// <inheritdoc cref="GlookoDeletions.UnsettledFrom{T}"/>
+    public DateTime? UnsettledFrom(IEnumerable<GlookoSsv2Routine?> routines) => GlookoDeletions.UnsettledFrom(routines, RawTime);
+
+    private DateTime RawTime(GlookoSsv2Routine routine) => _timeMapper.GetRawGlookoDate(routine.Timestamp ?? string.Empty, null);
+
+    private static int Whole(GlookoSsv2Routine routine) => (int)Math.Round(routine.Steps ?? 0, MidpointRounding.AwayFromZero);
+
+    private string IdOf(GlookoSsv2Routine routine) =>
+        GlookoHealthIds.Derive(
+            "ssv2_routine",
+            !string.IsNullOrEmpty(routine.Guid) ? routine.Guid : $"ssv2_routine:{RawTime(routine).Ticks}:{Whole(routine)}").ToString();
 }

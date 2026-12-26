@@ -156,6 +156,45 @@ public sealed class DecomposedActivityKeys(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The rows are locked before the edited ones are left out: an edit that committed first is then seen, and one that did
+    /// not waits and finds the row deleted. Their duplicate groups come first, the order a delete and an edit take them in.
+    /// </remarks>
+    public async Task<IReadOnlySet<string>> WithdrawUneditedSpansAsync(
+        string source, IReadOnlySet<string> ids, DateTime? auditedSince, CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+            return new HashSet<string>();
+
+        string[] keys = [.. ids];
+        await using var db = await contexts.CreateAsync(ct);
+        var reopened = new HashSet<Guid>();
+        var deleted = await db.ExecuteInTransactionAsync(async token =>
+        {
+            reopened.Clear();
+            var spans = Spans(db).FromSource(SourcedLegacyRows.Spans, source, keys);
+            await DuplicateGroupPrimaries.LockGroupsOfAsync(
+                db, RecordType.StateSpan, await spans.Select(s => s.Id).ToListAsync(token), token);
+            await spans.ExecuteUpdateAsync(s => s.SetProperty(e => e.DeletedAt, e => e.DeletedAt), token);
+
+            var unedited = await spans.WhereEdited(db, edited: false, auditedSince)
+                .Select(s => new { s.Id, LegacyId = s.LegacyId! }).ToListAsync(token);
+            Guid[] rows = [.. unedited.Select(s => s.Id)];
+            if (rows.Length > 0)
+                await db.AuditedSoftDeleteAsync(
+                    db.StateSpans.Where(s => rows.Contains(s.Id)), db.AuditContext,
+                    $"data_source={source};legacy_id={string.Join(",", unedited.Select(s => s.LegacyId))}", reopened: reopened, ct: token);
+            return unedited.Select(s => s.LegacyId).ToHashSet(StringComparer.Ordinal);
+        }, ct: ct);
+
+        if (deleted.Count > 0)
+            await changes.PublishWrittenAsync([typeof(StateSpan)]);
+        await ReopenedSpans.AnnounceAsync(db, reopened, changes, logger);
+
+        return deleted;
+    }
+
+    /// <inheritdoc />
     public async Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default)
     {

@@ -76,4 +76,8 @@ public class StepCountService(
         string id,
         CancellationToken cancellationToken = default
     ) => _series.DeleteAsync(id, cancellationToken);
+
+    public Task<int> WithdrawAsync(
+        string source, IReadOnlyCollection<string> ids, CancellationToken cancellationToken = default
+    ) => repository.RetireAsync(source, [.. ids.Select(Guid.Parse)], deletedAt: null, cancellationToken);
 }

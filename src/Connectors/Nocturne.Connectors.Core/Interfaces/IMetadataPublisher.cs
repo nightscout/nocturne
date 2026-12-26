@@ -149,6 +149,51 @@ public interface IMetadataPublisher
         IReadOnlySet<string> ids,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// As <see cref="DeleteActivityAsync"/>, for activities <paramref name="source"/> deleted that are stored as state
+    /// spans. One a person edited stays.
+    /// </summary>
+    /// <returns>How many activities were deleted. A failure of the store is thrown.</returns>
+    Task<int> WithdrawActivitiesAsync(
+        string source,
+        IReadOnlySet<string> ids,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Soft-deletes the body weights of <paramref name="source"/> under <paramref name="ids"/>, uuids it gave them, that it
+    /// deleted, as a system sweep, so it can publish them again. One an API client edited goes too: the store keeps no
+    /// mark of an edit of a health series, and no page of the app makes one.
+    /// </summary>
+    /// <returns>How many were deleted. A failure of the store is thrown.</returns>
+    Task<int> WithdrawBodyWeightsAsync(
+        string source,
+        IReadOnlySet<string> ids,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="WithdrawBodyWeightsAsync"/>
+    /// <summary>As <see cref="WithdrawBodyWeightsAsync"/>, for step counts.</summary>
+    Task<int> WithdrawStepCountsAsync(
+        string source,
+        IReadOnlySet<string> ids,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="WithdrawBodyWeightsAsync"/>
+    /// <summary>As <see cref="WithdrawBodyWeightsAsync"/>, for heart rates.</summary>
+    Task<int> WithdrawHeartRatesAsync(
+        string source,
+        IReadOnlySet<string> ids,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes the system events of <paramref name="source"/> under <paramref name="originalIds"/>, because the source
+    /// deleted them. No one can edit one.
+    /// </summary>
+    /// <returns>How many were deleted. A failure of the store is thrown.</returns>
+    Task<int> WithdrawSystemEventsAsync(
+        string source,
+        IReadOnlySet<string> originalIds,
+        CancellationToken cancellationToken = default);
+
     Task<bool> PublishStateSpansAsync(
         IEnumerable<StateSpan> stateSpans,
         string source,

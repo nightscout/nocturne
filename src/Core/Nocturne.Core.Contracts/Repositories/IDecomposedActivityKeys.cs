@@ -48,4 +48,12 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackS
     /// </summary>
     /// <returns>The ids whose rows were deleted.</returns>
     Task<IReadOnlySet<string>> DeleteFromSourceAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="DeleteFromSourceAsync"/>, for the activities stored as state spans alone. One a person edited stays.
+    /// </summary>
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    /// <returns>The ids whose rows were deleted.</returns>
+    Task<IReadOnlySet<string>> WithdrawUneditedSpansAsync(
+        string source, IReadOnlySet<string> ids, DateTime? auditedSince, CancellationToken ct = default);
 }

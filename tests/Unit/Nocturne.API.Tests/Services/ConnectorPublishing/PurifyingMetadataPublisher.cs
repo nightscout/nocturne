@@ -68,6 +68,7 @@ internal static class PurifyingMetadataPublisher
                 : ProfileActivationTestDeps.Writer(activationContext),
             Mock.Of<IBasalScheduleRepository>(),
             Mock.Of<ITherapySettingsRepository>(),
+            TestAuditHorizon.NeverPurged(),
             new AuditContext(),
             new PublishSkipTally(),
             Processing,

@@ -69,6 +69,7 @@ internal sealed class SqliteTreatmentStore : IDisposable
             Mock.Of<IPatientInsulinRepository>(),
             basalRates.Object,
             Mock.Of<IPatientDeviceStamper>(),
+            TestAuditHorizon.NeverPurged(),
             audit,
             new PublishSkipTally(),
             new SettableTenantAccessor(),
