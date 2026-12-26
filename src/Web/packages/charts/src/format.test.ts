@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatHourLabel,
-  formatWeekdayDate,
   formatCarbDisplay,
   formatInsulinDisplay,
+  formatHourLabel,
+  formatWeekdayDate,
   glucoseEdges,
   glucoseText,
   glucoseTickText,

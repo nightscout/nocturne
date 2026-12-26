@@ -386,6 +386,7 @@ describe("EntryEditDialog saves", () => {
 
     const time = page.getByLabelText("Date & time");
     await expect.element(time).toHaveValue("2026-03-15T02:00");
+    await expect.element(page.getByText(/in the Asia\/Kathmandu time zone/)).toBeVisible();
     await time.fill("2026-03-15T03:00");
     await enterMeal();
     await saveButton().click();

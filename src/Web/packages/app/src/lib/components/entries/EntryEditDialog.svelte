@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { clockInputMills, clockInputValue } from "#lib/utils/clock-input.js";
   import { tick } from "svelte";
   import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
@@ -1227,6 +1228,9 @@
             if (!Number.isNaN(at)) mills = at;
           }}
         />
+        {#if zone.current}
+          <TimeZoneLine />
+        {/if}
       </div>
 
       {#if isEditing && sourceDisplayName}

@@ -25,8 +25,8 @@ vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
     remoteQuery(() => ({ formulation: nameMatches[params.name] })),
 }));
 
-import RecordZone from "#lib/test-stubs/RecordZone.test-stub.svelte";
 import { formatDateTimeCompact } from "#lib/utils/formatting.js";
+import RecordZone from "#lib/test-stubs/RecordZone.test-stub.svelte";
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
 import { BolusType, GlucoseType, GlucoseUnit } from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -42,13 +42,6 @@ async function openWith(record: EntryRecord | null, onSave = vi.fn()) {
   });
   return onSave;
 }
-
-const renderInZone = (zone: string, given: Record<string, unknown>) =>
-  renderDialog(RecordZone, {
-    component: TreatmentEditDialog as unknown as Component<Record<string, unknown>>,
-    given,
-    zone,
-  });
 
 const mills = new Date("2026-03-01T08:30:00Z").getTime();
 
@@ -78,11 +71,15 @@ describe("TreatmentEditDialog", () => {
     ["Pacific/Niue", "2026-02-28T21:30", "2026-02-28T23:50", Date.UTC(2026, 2, 1, 10, 50)],
   ])("shows and stores the time on the clock of %s", async (timeZone, shown, typed, stored) => {
     const onSave = vi.fn();
-    await renderInZone(timeZone, {
-      open: true,
-      record: { kind: "carbs", data: { id: "c1", mills, carbs: 45 } },
-      onClose: vi.fn(),
-      onSave,
+    await renderDialog(RecordZone, {
+      component: TreatmentEditDialog as unknown as Component<Record<string, unknown>>,
+      given: {
+        open: true,
+        record: { kind: "carbs", data: { id: "c1", mills, carbs: 45 } },
+        onClose: vi.fn(),
+        onSave,
+      },
+      zone: timeZone,
     });
 
     const input = page.getByLabelText("Date & time");
@@ -98,12 +95,16 @@ describe("TreatmentEditDialog", () => {
     const timeZone = "Asia/Kathmandu";
     const bolus: EntryRecord = { kind: "bolus", data: { id: "b1", mills, insulin: 2 } };
     const carbs: EntryRecord = { kind: "carbs", data: { id: "c1", mills, carbs: 45 } };
-    await renderInZone(timeZone, {
-      open: true,
-      record: bolus,
-      correlatedRecords: [carbs],
-      onClose: vi.fn(),
-      onSave: vi.fn(),
+    await renderDialog(RecordZone, {
+      component: TreatmentEditDialog as unknown as Component<Record<string, unknown>>,
+      given: {
+        open: true,
+        record: bolus,
+        correlatedRecords: [carbs],
+        onClose: vi.fn(),
+        onSave: vi.fn(),
+      },
+      zone: timeZone,
     });
 
     // The time of the record itself, and of each of the two in the panel.
@@ -960,7 +961,7 @@ describe("TreatmentEditDialog", () => {
   });
 });
 
-describe("the time typed for a record", () => {
+describe("the time of a record", () => {
   it("keeps the time when the date typed is not one", async () => {
     const onSave = await openWith({ kind: "carbs", data: { id: "c1", mills, carbs: 45 } });
 

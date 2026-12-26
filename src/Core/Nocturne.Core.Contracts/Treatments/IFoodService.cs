@@ -31,7 +31,11 @@ public interface IFoodService
     /// A <see cref="FoodWriteMode.Native"/> batch skips a food whose name sanitizes to empty and creates the rest.
     /// A food sent with <c>isValid: false</c> is stored deleted, or deletes the live food its id names.
     /// </remarks>
-    /// <returns>Each food as stored, or as given where it wrote nothing.</returns>
+    /// <returns>
+    /// Each food as stored, or as given where it wrote nothing. A food that
+    /// <see cref="Repositories.IFoodRepository.CreateFoodAsync"/> left deleted has <c>isValid: false</c> and is counted
+    /// in <see cref="BulkWrite{TRecord}.SkippedDeleted"/>.
+    /// </returns>
     Task<BulkWrite<Food>> CreateFoodAsync(
         IEnumerable<Food> foods,
         FoodWriteMode mode,
