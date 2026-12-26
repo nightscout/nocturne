@@ -80,7 +80,7 @@ public class RelayNoticeOutboxTests
             .AddSingleton(new WebhookProvider(
                 WebhookTestHarness.Sender(_webhook), WebhookTestHarness.Encryption(), NullLogger<WebhookProvider>.Instance))
             // As a Windows server stores it: the message needs the IANA id.
-            .AddSingleton(ChatDisplaysTests.Over(new Mock<ISubjectRepository>(), GlucoseUnitDefaults.MgDl, zone: "Eastern Standard Time"))
+            .AddSingleton(ChatDisplaysTests.Over(new Mock<ISubjectRepository>(), GlucoseUnitDefaults.MgDl, zone: "Eastern Standard Time", ownerTimeFormat: "24"))
             .BuildServiceProvider();
         _fallback.Setup(f => f.ChannelsAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(() => _channels);
         var owners = new Mock<ITenantOwnerResolver>();
@@ -133,7 +133,7 @@ public class RelayNoticeOutboxTests
     }
 
     [Fact]
-    public async Task A_chat_or_email_gets_it_by_its_own_route_with_the_sites_time_zone_and_no_cause()
+    public async Task A_chat_or_email_gets_it_by_its_own_route_with_the_sites_time_zone_and_clock_and_no_cause()
     {
         _channels = [Channel(ChannelType.ResendEmail, Email)];
 
@@ -144,6 +144,7 @@ public class RelayNoticeOutboxTests
         body.GetProperty("destination").GetString().Should().Be(Email);
         body.GetProperty("kind").GetString().Should().Be("relay_stopped");
         body.GetProperty("timeZone").GetString().Should().Be("America/New_York");
+        body.GetProperty("timeFormat").GetString().Should().Be("24");
         body.GetProperty("deliveryId").GetGuid().Should().Be((await RowsAsync()).Single().Id);
         body.TryGetProperty("cause", out _).Should().BeFalse();
         body.TryGetProperty("payload", out _).Should().BeFalse();

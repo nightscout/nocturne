@@ -129,7 +129,7 @@ internal sealed class ChatBotProvider(
     /// </summary>
     /// <inheritdoc cref="SendAsync"/>
     public Task SendNoticeAsync(
-        Guid deliveryId, ChannelType channelType, string destination, RelayNoticeMessage notice, string? timeZone, CancellationToken ct) =>
+        Guid deliveryId, ChannelType channelType, string destination, RelayNoticeMessage notice, ChatDisplay display, CancellationToken ct) =>
         PostAsync("notice", deliveryId, channelType, tenantSlug => new ChatRelayNoticeDispatch
         {
             DeliveryId = deliveryId,
@@ -138,7 +138,8 @@ internal sealed class ChatBotProvider(
             Kind = notice.Kind,
             Site = notice.Site,
             Since = notice.Since,
-            TimeZone = timeZone,
+            TimeZone = display.TimeZone,
+            TimeFormat = display.TimeFormat,
             TenantSlug = tenantSlug,
         }, ct);
 

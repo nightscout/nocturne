@@ -1096,6 +1096,7 @@ describe("AlertDeliveryHandler.deliverNotice", () => {
     kind: RelayNoticeKind.RelayStopped,
     site: "Alex at home",
     since: "2026-12-25T08:01:00Z",
+    clock: {},
   };
 
   it("posts plain text to the destination and records it", async () => {
