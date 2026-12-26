@@ -1425,7 +1425,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 var replacement = extrasList.SingleOrDefault()
                     ?? new V4Models.DeviceStatusExtras
                     {
-                        CorrelationId = alone.CorrelationId, Timestamp = alone.Timestamp, Device = alone.Device, UtcOffset = alone.UtcOffset,
+                        CorrelationId = alone.CorrelationId,
+                        Timestamp = alone.Timestamp,
+                        Device = alone.Device,
+                        UtcOffset = alone.UtcOffset,
                     };
                 replacement.Id = alone.Id;
                 if (await _extrasRepo.UpdateAsync(replacement, ct) is { } updated)
@@ -1484,7 +1487,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             ((V4Models.IV4Record?)m.Aps ?? (V4Models.IV4Record?)m.Pump ?? m.Uploader) is { } snapshot
                 ? new V4Models.DeviceStatusExtras
                 {
-                    CorrelationId = m.CorrelationId, Timestamp = snapshot.Timestamp, Device = snapshot.Device ?? "",
+                    CorrelationId = m.CorrelationId,
+                    Timestamp = snapshot.Timestamp,
+                    Device = snapshot.Device ?? "",
                     UtcOffset = snapshot.UtcOffset,
                 }
                 : null;

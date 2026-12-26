@@ -245,17 +245,17 @@ public class BatchResendMatchesSingleTests : IDisposable
     public async Task DeviceStatus_ReadFromItsSourceAgain_FollowsWithItsExtrasAndSensorStateReport()
     {
         var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
-        Task<Nocturne.API.Services.DeviceStatuses.DeviceStatusDecomposition> Read(params string[] states) => decomposer.DecomposeBatchAsync(
-            [.. states.Select(CareLinkStatus)], "carelink-connector", WriteOrigin.Live);
+        async Task<IReadOnlyList<bool>> Read(params string[] states) => (await decomposer.DecomposeBatchAsync(
+            [.. states.Select(CareLinkStatus)], "carelink-connector", WriteOrigin.Live)).Wrote;
 
         await Read("WARM_UP");
-        (await Read("SENSOR_ERROR")).Wrote.Should().Equal(true);
+        (await Read("SENSOR_ERROR")).Should().Equal(true);
 
         LiveSensorStateReports().Should().ContainSingle().Which.State.Should().Be(SensorState.Error);
         LiveExtras().Should().ContainSingle().Which.ExtrasJson.Should().Contain("SENSOR_ERROR").And.NotContain("WARM_UP");
 
         var before = LiveExtras().Single().Id;
-        (await Read("SENSOR_ERROR")).Wrote.Should().Equal(false);
+        (await Read("SENSOR_ERROR")).Should().Equal(false);
         LiveExtras().Single().Id.Should().Be(before, "an unchanged status writes nothing");
 
         await Read("SENSOR_ERROR", "WARM_UP");
