@@ -197,18 +197,11 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         await using var db = Context(site.Tenant);
         db.MigrationSources.Add(new MigrationSourceEntity
         {
-            Id = source,
-            TenantId = site.Tenant,
-            SourceIdentifier = $"https://{source:N}.example.invalid",
+            Id = source, TenantId = site.Tenant, SourceIdentifier = $"https://{source:N}.example.invalid",
         });
         db.MigrationRuns.Add(new MigrationRunEntity
         {
-            Id = run,
-            SourceId = source,
-            TenantId = site.Tenant,
-            CreatedAt = UtcNow,
-            StartedAt = UtcNow,
-            State = "Running",
+            Id = run, SourceId = source, TenantId = site.Tenant, CreatedAt = UtcNow, StartedAt = UtcNow, State = "Running",
             StartedBySubjectId = starter,
         });
         await db.SaveChangesAsync();
@@ -468,10 +461,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         });
         db.WrappedLinkRoutes.Add(new WrappedLinkRouteEntity
         {
-            TokenHash = CredentialHash.ShareToken(token),
-            TenantId = site.Tenant,
-            LinkId = link,
-            ExpiresAt = expiresAt,
+            TokenHash = CredentialHash.ShareToken(token), TenantId = site.Tenant, LinkId = link, ExpiresAt = expiresAt,
         });
         await db.SaveChangesAsync();
         return (link, token);
