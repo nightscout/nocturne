@@ -326,9 +326,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         var origins = new Mock<IProfileOrigins>();
         origins.Setup(o => o.OfAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(new ProfileOrigin
         {
-            ProfileName = "Default",
-            Source = TherapySource.Synced,
-            SourceName = "Loop",
+            ProfileName = "Default", Source = TherapySource.Synced, SourceName = "Loop",
         });
 
         await FireAsync(
