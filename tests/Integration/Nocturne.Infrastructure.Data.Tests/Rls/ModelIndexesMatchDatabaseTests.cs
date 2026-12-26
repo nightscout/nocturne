@@ -64,7 +64,7 @@ public class ModelIndexesMatchDatabaseTests
     /// does not see one a migration failed to drop.
     /// </summary>
     [Fact]
-    public async Task NoTableWithATenantLedTimeIndex_HasOneOnTimeAlone()
+    public async Task NoRecordTable_HasAnIndexOnTimeAlone()
     {
         await using var connection = await _fixture.OpenMigratorConnectionAsync();
         await using var command = connection.CreateCommand();
@@ -76,7 +76,7 @@ public class ModelIndexesMatchDatabaseTests
               AND pg_get_indexdef(i.indexrelid, 1, true) IN ('"timestamp"', 'start_timestamp', 'placed_at', 'mills')
             """;
         var tables = TimeOrderedTables();
-        tables.Should().HaveCount(21, "the check covers the record tables, body weights and profile activations");
+        tables.Should().HaveCount(27, "the check covers every record table");
         command.Parameters.AddWithValue("tables", tables);
 
         var found = new List<string>();
@@ -95,8 +95,6 @@ public class ModelIndexesMatchDatabaseTests
                 .Options);
 
         return [.. V4RecordTables.All.Select(t => t.Entity)
-            .Except(NocturneDbContext.TimestampIndexedEntities)
-            .Except([typeof(StateSpanEntity)])
             .Select(t => context.Model.FindEntityType(t)!.GetTableName()!)];
     }
 
