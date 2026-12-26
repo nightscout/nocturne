@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
@@ -671,7 +672,7 @@ public class DataFetchStageTests
                 Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), MockBasalSegments.None().Object,
                 Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), MockStateSpans.Empty().Object),
             Mock.Of<ICobCalculator>(), basalSeries.Object, timelines.Object, MockBasalSegments.Flat(1.0).Object,
-            TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())), NullLogger<IobCobComputeStage>.Instance);
+            TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())), new CategoryReadContext(), NullLogger<IobCobComputeStage>.Instance);
     }
 
     private async Task<List<double>> ChartIob(StateSpan suspension, params TempBasal[] temps)

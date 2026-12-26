@@ -662,8 +662,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         try
         {
-            var result = await _deps.Iob.CalculateTotalAsync(
-                inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
+            var result = inputs.Whole(await _deps.Iob.CalculateTotalAsync(
+                inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct));
             _logger.LogDebug(
                 "IOB compute @ {Now}: boluses={BolusCount}, tempBasals={TempBasalCount}, result.Iob={Iob}, source={Source}",
                 now, inputs.Boluses.Count, inputs.TempBasals.Count, result.Iob, result.Source ?? "(none)");
@@ -684,8 +684,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         try
         {
-            var result = await _deps.Cob.CalculateTotalAsync(
-                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
+            var result = inputs.Whole(await _deps.Cob.CalculateTotalAsync(
+                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct));
             _logger.LogDebug(
                 "COB compute @ {Now}: carbIntakes={CarbCount}, result.Cob={Cob}, source={Source}",
                 now, inputs.CarbIntakes.Count, result?.Cob, result?.Source ?? "(none)");
