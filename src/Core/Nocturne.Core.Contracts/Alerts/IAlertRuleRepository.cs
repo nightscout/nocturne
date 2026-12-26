@@ -77,6 +77,9 @@ public interface IAlertRuleRepository
     /// <summary>The rules whose <c>ManagedBy</c> tag is <paramref name="managedBy"/>, by id.</summary>
     Task<IReadOnlyDictionary<Guid, AlertRuleRecord>> GetManagedRulesAsync(string managedBy, CancellationToken ct);
 
+    /// <summary>Each <c>ManagedBy</c> tag the tenant's rules carry, once.</summary>
+    Task<IReadOnlyList<string>> GetManagersAsync(CancellationToken ct);
+
     /// <summary>
     /// The setup hub's starter rules by kind. A kind stored more than once is its earliest-created
     /// rule.

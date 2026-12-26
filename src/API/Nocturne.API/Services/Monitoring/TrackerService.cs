@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Abstractions;
 
 namespace Nocturne.API.Services.Monitoring;
 
@@ -52,9 +53,8 @@ public interface ITrackerService
     Task<TrackerDefinitionResult?> UpdateDefinitionAsync(Guid id, TrackerDefinitionEdit edit, CancellationToken ct);
 
     /// <summary>
-    /// Deletes the definition, then its managed rules, then broadcasts it. If the delete fails the
-    /// tracker keeps its rules; rules left by an interrupted cleanup fail closed, since a deleted
-    /// definition has no running instance.
+    /// Deletes the definition and its managed rules in one transaction, then broadcasts it. If the delete
+    /// fails, the tracker and its rules stay.
     /// </summary>
     /// <returns>False when there is no such definition.</returns>
     Task<bool> DeleteDefinitionAsync(Guid id, CancellationToken ct);
@@ -193,6 +193,7 @@ public sealed record TrackerCorrection(
 /// <inheritdoc />
 public sealed class TrackerService(
     ITrackerRepository repository,
+    ITrackerConsumableLock consumableLock,
     ISignalRBroadcastService broadcast,
     ITrackerAlertRuleSyncService ruleSync,
     IAlertRepository alerts,
@@ -278,11 +279,22 @@ public sealed class TrackerService(
     /// <inheritdoc />
     public async Task<bool> DeleteDefinitionAsync(Guid id, CancellationToken ct)
     {
-        if (await repository.GetDefinitionByIdAsync(id, ct) is null)
+        var rules = await consumableLock.ExecuteAsync(
+            async (tx, unit, token) =>
+            {
+                if (await tx.GetDefinitionByIdAsync(id, token) is null)
+                    return null;
+
+                var deleted = await ruleSync.DeleteRulesAsync(unit, id, token);
+                await tx.DeleteDefinitionAsync(id, token);
+                return deleted;
+            },
+            standsWithoutCheck: attempt => attempt is null,
+            ct);
+        if (rules is null)
             return false;
 
-        await repository.DeleteDefinitionAsync(id, ct);
-        await ruleSync.DeleteRulesForDefinitionAsync(id, CancellationToken.None);
+        await ruleSync.FinishDeleteAsync(rules, CancellationToken.None);
         await broadcast.BroadcastTrackerDefinitionUpdateAsync(id);
 
         logger.LogInformation("Deleted tracker definition {Id}", id);
