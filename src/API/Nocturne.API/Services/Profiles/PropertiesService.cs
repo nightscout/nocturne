@@ -263,7 +263,8 @@ public class PropertiesService : IPropertiesService
             {
                 // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
                 if (iobCob.Iob.Iob is not null)
-                    SetIobProperties(properties, iobCob.Iob, await IobSourceAsync(iobCob.Iob, cancellationToken), ddata, now);
+                    SetIobProperties(
+                        properties, iobCob.Iob, await IobSourceAsync(iobCob.Iob, cancellationToken), ddata, now, iobCob.Inputs.LacksHiddenInsulin);
                 if (iobCob.Cob is { ReportedByDevice: true } deviceCob)
                     SetCobProperties(
                         properties, deviceCob, null, ddata, now,
@@ -519,7 +520,8 @@ public class PropertiesService : IPropertiesService
     /// clients treat a missing <c>iob</c> as "server doesn't support it" rather than "zero".
     /// </summary>
     private static void SetIobProperties(
-        Dictionary<string, object> properties, IobResult iobResult, string source, DData ddata, long now)
+        Dictionary<string, object> properties, IobResult iobResult, string source, DData ddata, long now,
+        bool lacksHiddenInsulin)
     {
         var lastBolus = iobResult.LastBolus;
 
@@ -537,8 +539,9 @@ public class PropertiesService : IPropertiesService
             ["lastBolus"] = lastBolus is null
                 ? null
                 : ChartedTreatment(ddata, lastBolus, t => t.Mills == lastBolus.Mills && t.Insulin == lastBolus.Insulin),
-            ["treatmentIob"] = iobResult.TreatmentIob ?? 0,
         };
+        if (!lacksHiddenInsulin)
+            iob["treatmentIob"] = iobResult.TreatmentIob ?? 0;
         if (!iobResult.ReportedByDevice)
         {
             // Legacy calcTotal reports zeros rather than nulls for the numeric parts.

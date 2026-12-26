@@ -64,11 +64,27 @@ public sealed class IobCobReader(
         var timeline = await therapyTimelineResolver.BuildAsync(at, at + 1, ct: ct);
         var readableFrom = VisibleHistory.InsulinReadableFrom(edge, IobCobSeries.LongestDiaMs(
             inputs.Boluses.Select(b => b.InsulinContext).Concat(inputs.TempBasals.Select(t => t.InsulinContext)), timeline, at, at));
+        var before = at < readableFrom ? [] : inputs.CarbIntakes.Where(c => c.Mills < readableFrom).ToList();
+        var onBoard = before.Count > 0 ? await CobOfAsync(before) : 0;
         return inputs with
         {
             LacksHiddenInsulin = at < readableFrom,
-            LacksHiddenCarbs = !VisibleHistory.CarbsReadableAt(at, readableFrom, inputs.CarbIntakes.Where(c => c.Carbs > 0).Select(c => c.Mills)),
+            LacksHiddenCarbs = !VisibleHistory.CarbsReadableAt(at, readableFrom, inputs.CarbIntakes, _ => onBoard),
         };
+
+        async Task<double?> CobOfAsync(List<CarbIntake> intakes)
+        {
+            try
+            {
+                return (await cobCalculator.CalculateFromTreatmentsAsync(
+                    intakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, at, ct: ct))?.Cob;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "COB calculation failed at {At}; carbs on board stay unknown", at);
+                return null;
+            }
+        }
     }
 
     private async Task<ExtendedBolusCopies> ReadTempBasalsAsync(DateTime insulinFrom, DateTime to, CancellationToken ct) =>

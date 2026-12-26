@@ -80,9 +80,23 @@ public class PredictionAsOfTests
         forecast.CurrentBg.Should().Be(minutesAgo == 0 ? 401 : 150, "the stand-in is still what the forecast starts from");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CarbsBesideInsulinTheClampHides_AreNotCountedInTheForecast(bool lacksHiddenCarbs)
+    {
+        var forecast = await new Run(lacksHiddenCarbs).Service.GetPredictionsAsync(asOf: AsOf);
+
+        (forecast.Cob is null, forecast.CarbsNotCounted).Should().Be((lacksHiddenCarbs, lacksHiddenCarbs));
+    }
+
     private sealed class Run
     {
-        public Run(params Entry[] readings)
+        public Run(params Entry[] readings) : this(lacksHiddenCarbs: false, readings)
+        {
+        }
+
+        public Run(bool lacksHiddenCarbs, params Entry[] readings)
         {
             if (readings.Length == 0)
                 readings = Enumerable.Range(0, 5).Select(i => new Entry { Mgdl = 150, Mills = AsOfMills - i * 5 * Minute }).ToArray();
@@ -105,7 +119,7 @@ public class PredictionAsOfTests
             var iobCob = new Mock<IIobCobReader>();
             iobCob.Setup(r => r.ReadInputsAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
                 .Callback((long at, CancellationToken _) => TimesRead.Add(at))
-                .ReturnsAsync(new IobCobInputs([], [], [], PumpSuspensions.None));
+                .ReturnsAsync(new IobCobInputs([], [], [], PumpSuspensions.None) { LacksHiddenCarbs = lacksHiddenCarbs });
             var iob = new Mock<IIobCalculator>();
             iob.Setup(i => i.NetBasalStepsAsync(
                     It.IsAny<List<Core.Models.V4.TempBasal>>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long>(),

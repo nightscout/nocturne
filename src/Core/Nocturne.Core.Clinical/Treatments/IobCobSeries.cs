@@ -15,7 +15,7 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// <param name="IobSource">Device or calculated.</param>
 /// <param name="Cob">Grams; null when it is unknown (<see cref="ICobCalculator.FromCarbIntakes"/>).</param>
 /// <param name="CobSource">Device or calculated.</param>
-/// <param name="CobMissingSettings">The settings whose absence made <paramref name="Cob"/> null; null when it is known.</param>
+/// <param name="CobMissingSettings">The settings whose absence made <paramref name="Cob"/> null; null when it is known, or hidden history does.</param>
 /// <param name="ExtendedBolusCountedWhole">As <see cref="IobResult.ExtendedBolusCountedWhole"/>; false on a device's <paramref name="Iob"/>.</param>
 /// <param name="IobNeedsHiddenHistory">Whether <paramref name="Iob"/> is null because of <see cref="VisibleHistory.InsulinReadableFrom"/>.</param>
 public readonly record struct IobCobTick(
@@ -75,7 +75,8 @@ public static class IobCobSeries
     /// <param name="ct">Cancels the build.</param>
     /// <param name="historyVisibleFrom">
     /// The edge of a history-clamped reader (<see cref="CategoryReadContextExtensions.HistoryVisibleFrom"/>), or null for
-    /// any other. What is not calculated whole after it is null (<see cref="VisibleHistory"/>); a device's value stands.
+    /// any other. A calculated value is null where <see cref="VisibleHistory"/> gives the reader none; a device's stands. The
+    /// wait takes the longest DIA of all the ticks, so it can be longer than for a reading at one time, never shorter.
     /// </param>
     public static List<IobCobTick> Build(
         IIobCalculator iobCalculator,
@@ -164,6 +165,21 @@ public static class IobCobSeries
                 .. extendedBoluses.Where(b => b.Bolus.Mills <= t && b.EndMills >= since).Select(b => b.Bolus),
             ];
 
+            // The carb delay reads the activity while the carbs were absorbed, so insulin that acts no more at the
+            // tick counts, as it does in a reading at one time.
+            CobResult? CobOf(List<CarbIntake> intakes, Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null) =>
+                cobCalculator.FromCarbIntakes(
+                    intakes,
+                    BolusesSince(carbInsulinLo, t - InsulinLookbackMs),
+                    basalHi > carbBasalLo
+                        ? sortedTempBasals.GetRange(carbBasalLo, basalHi - carbBasalLo)
+                        : null,
+                    timeline,
+                    scheduled.Under,
+                    t,
+                    onUnknown,
+                    settled);
+
             var actingBoluses = BolusesSince(insulinLo, t - diaMs);
             var basalCount = basalHi - basalLo;
 
@@ -211,29 +227,17 @@ public static class IobCobSeries
                 cobSource = IobCobSource.Device;
             }
             else if (historyVisibleFrom is not null
-                && !VisibleHistory.CarbsReadableAt(t, insulinReadableFrom, sortedCarbs.GetRange(carbLo, carbHi - carbLo).Select(c => c.Mills)))
+                && !VisibleHistory.CarbsReadableAt(
+                    t, insulinReadableFrom, sortedCarbs.GetRange(carbLo, carbHi - carbLo), before => CobOf(before)?.Cob))
             {
                 cob = null;
                 cobSource = IobCobSource.Calculated;
             }
             else
             {
-                // The carb delay reads the activity while the carbs were absorbed, so insulin that acts no more at the
-                // tick counts, as it does in a reading at one time.
                 var carbCount = carbHi - carbLo;
                 var cobResult = carbCount > 0
-                    ? cobCalculator.FromCarbIntakes(
-                        sortedCarbs.GetRange(carbLo, carbCount),
-                        BolusesSince(carbInsulinLo, t - InsulinLookbackMs),
-                        basalHi > carbBasalLo
-                            ? sortedTempBasals.GetRange(carbBasalLo, basalHi - carbBasalLo)
-                            : null,
-                        timeline,
-                        scheduled.Under,
-                        t,
-                        missing => cobMissingSettings = missing,
-                        settled
-                    )
+                    ? CobOf(sortedCarbs.GetRange(carbLo, carbCount), missing => cobMissingSettings = missing)
                     : new CobResult { Cob = 0 };
                 cob = cobResult?.Cob;
                 cobSource = IobCobSource.Calculated;

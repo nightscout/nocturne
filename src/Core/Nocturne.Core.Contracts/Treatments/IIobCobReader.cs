@@ -77,8 +77,14 @@ public sealed record IobCobInputs(
     /// <summary>As <see cref="LacksHiddenInsulin"/>, for carbs on board.</summary>
     public bool LacksHiddenCarbs { get; init; }
 
-    /// <summary><paramref name="iob"/>, or an unknown one when it was calculated and <see cref="LacksHiddenInsulin"/>.</summary>
-    public IobResult Whole(IobResult iob) => LacksHiddenInsulin && !iob.ReportedByDevice ? new IobResult() : iob;
+    /// <summary>
+    /// <paramref name="iob"/>, less what was calculated in it when <see cref="LacksHiddenInsulin"/>: a device's keeps its
+    /// own total, and any other is unknown.
+    /// </summary>
+    public IobResult Whole(IobResult iob) =>
+        !LacksHiddenInsulin ? iob
+        : iob.ReportedByDevice ? iob.WithoutTreatmentIob()
+        : new IobResult();
 
     /// <summary><paramref name="cob"/>, or null when it was calculated and <see cref="LacksHiddenCarbs"/>.</summary>
     public CobResult? Whole(CobResult? cob) => LacksHiddenCarbs && cob is not { ReportedByDevice: true } ? null : cob;
@@ -114,8 +120,8 @@ public sealed record IobCobReading(IobResult Iob, CobResult? Cob, IobCobInputs I
     public bool NoInsulinActionTime => Iob.Iob is null && !Inputs.LacksHiddenInsulin;
 
     /// <summary>
-    /// The settings whose absence made <see cref="Cob"/> null; null when it is known, a device's, or the
-    /// calculation failed. Set by the reader from <see cref="ICobCalculator.CalculateTotalAsync"/>.
+    /// The settings whose absence made <see cref="Cob"/> null; null when it is known, a device's, the
+    /// calculation failed, or <see cref="IobCobInputs.LacksHiddenCarbs"/>. Set by the reader from <see cref="ICobCalculator.CalculateTotalAsync"/>.
     /// </summary>
     public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; init; }
 

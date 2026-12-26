@@ -172,7 +172,8 @@ public class PredictionService : IPredictionService
         var iobData = CalculateIob(profile, orefTreatments, now)
             ?? throw new NoForecastToGiveException("oref could not calculate IOB, so there is no forecast");
 
-        var cob = hasCarbRatio ? CobOfEveryMeal(profile, orefGlucose, orefTreatments, now) : null;
+        // Carbs on board come from the insulin that acted since each meal, so hidden insulin leaves them unknown.
+        var cob = hasCarbRatio && !insulin.LacksHiddenCarbs ? CobOfEveryMeal(profile, orefGlucose, orefTreatments, now) : null;
 
         // Current temp basal (simplified - no active temp)
         var currentTemp = new OrefModels.CurrentTemp { Rate = profile.CurrentBasal, Duration = 0 };

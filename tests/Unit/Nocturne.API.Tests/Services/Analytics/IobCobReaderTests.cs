@@ -1335,6 +1335,64 @@ public class IobCobReaderTests
         _time = new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EdgeNow));
     }
 
+    /// <summary>At 10 g an hour the meal is on board for 10 hours and 20 minutes, 21 hours and 20 minutes after the edge.</summary>
+    [Fact]
+    public async Task ForAClampedReader_AMealFromBeforeTheInsulinIsWhole_LeavesNoCobWhileItIsOnBoard()
+    {
+        _carbsPerHour = 10;
+        _storedCarbs.Add(new CarbIntake { Timestamp = Utc(Edge + 11 * Hour), Carbs = 100 });
+        _storedCarbs.Add(new CarbIntake { Timestamp = Utc(Edge + 20 * Hour), Carbs = 60 });
+        Clamp();
+        var window = new IobCobSeriesWindow(InsulinWholeFrom, EdgeNow, 30 * Minute);
+
+        var ticks = (await NewReader().ReadSeriesAsync(window, EdgeNow, readCarbs: true)).Ticks;
+
+        ticks.Where(t => t.Cob is not null).Select(t => t.Mills).Should().Equal(
+            ticks.Select(t => t.Mills).Where(t => t >= Edge + 21.5 * Hour));
+        ticks[^1].Cob.Should().BeGreaterThan(0);
+        foreach (var tick in ticks)
+            ((await NewReader().ReadTotalAsync(tick.Mills, live: false)).Cob?.Cob).Should().Be(tick.Cob);
+    }
+
+    [Theory]
+    [InlineData(NarrowedReaders.ClampedMember, false)]
+    [InlineData(NarrowedReaders.Share, false)]
+    [InlineData(NarrowedReaders.FullHistoryShare, true)]
+    public async Task OnlyAReaderWithAnEdge_GetsNoValueAfterIt(string reader, bool known)
+    {
+        _reads = NarrowedReaders.Context(reader);
+        _edge = Utc(Edge);
+        _time = new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EdgeNow));
+        _storedBoluses.Add(new Bolus { Timestamp = Utc(Edge + Minute), Insulin = 3 });
+
+        var (reading, tick) = await ReadSoonAfterTheEdgeAsync();
+
+        (reading.Iob.Iob is not null, tick.Iob is not null).Should().Be((known, known));
+    }
+
+    private async Task<(IobCobReading Reading, IobCobTick Tick)> ReadSoonAfterTheEdgeAsync()
+    {
+        var window = new IobCobSeriesWindow(Edge + Hour, Edge + Hour, 5 * Minute);
+        return (await NewReader().ReadTotalAsync(Edge + Hour, live: false),
+            (await NewReader().ReadSeriesAsync(window, EdgeNow, readCarbs: true)).Ticks.Single());
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(17, true)]
+    public async Task ForAClampedReader_TheBolusIobBesideADevicesValue_IsLeftOutWhileHiddenInsulinCouldAct(int hoursAfterEdge, bool known)
+    {
+        Clamp();
+        var at = Edge + hoursAfterEdge * Hour;
+        _snapshots.Add(new ApsSnapshot { AidAlgorithm = AidAlgorithm.Trio, Timestamp = Utc(at), Iob = 2.5, Cob = 20 });
+        _storedBoluses.Add(new Bolus { Timestamp = Utc(at - 30 * Minute), Insulin = 1 });
+
+        var reading = await NewReader().ReadTotalAsync(at, live: false);
+
+        reading.Iob.Iob.Should().Be(2.5);
+        (reading.Iob.TreatmentIob > 0).Should().Be(known);
+    }
+
     private void HideJustBeforeTheEdge(string hidden)
     {
         var start = Utc(Edge - Minute);
