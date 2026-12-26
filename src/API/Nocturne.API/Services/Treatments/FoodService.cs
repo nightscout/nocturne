@@ -129,7 +129,7 @@ public class FoodService : IFoodService
                 if (mode == FoodWriteMode.Legacy)
                 {
                     _documentProcessingService.PurifyDocument(food);
-                    food.ExtensionData ??= [];
+                    food.AsWholeDocument();
                     processed.Add(food);
                     continue;
                 }
@@ -225,8 +225,25 @@ public class FoodService : IFoodService
             throw new FoodNameRequiredException();
         }
 
+        if (string.IsNullOrEmpty(food.Id))
+            StateTypedZeros(food);
+
         var created = await PersistCreatedAsync([food], cancellationToken);
         return created.First();
+    }
+
+    /// <summary>
+    /// Takes a new food as a whole document, less the zeros the food form fills in. The form has a person type the carbs
+    /// and the portion, and starts every other amount at 0. It makes no quickpick, so the foods of one state no 0 either.
+    /// </summary>
+    private static void StateTypedZeros(Food food)
+    {
+        foreach (var amount in Food.Amounts.Where(a => a.Name is not ("carbs" or "portion") && a.Get(food) == 0))
+            amount.Set(food, null);
+        foreach (var item in food.Foods ?? [])
+            foreach (var amount in QuickPickFood.Amounts.Where(a => a.Get(item) == 0))
+                amount.Set(item, null);
+        food.AsWholeDocument();
     }
 
     /// <inheritdoc />
@@ -237,7 +254,7 @@ public class FoodService : IFoodService
 
         _documentProcessingService.PurifyDocuments(foods);
         foreach (var food in foods)
-            food.ExtensionData ??= [];
+            food.AsWholeDocument();
 
         var (storable, refused) = await RefuseUnstorableAsync(foods);
         if (storable.Count > 0)
@@ -390,7 +407,7 @@ public class FoodService : IFoodService
         }
 
         if (mode == FoodWriteMode.Legacy)
-            food.ExtensionData ??= [];
+            food.AsWholeDocument();
 
         // Stryker disable once Statement,String : a debug trace line, not behaviour
         _logger.LogDebug("Updating food record with ID: {Id}", id);

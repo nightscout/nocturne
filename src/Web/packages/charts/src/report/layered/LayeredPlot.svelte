@@ -49,6 +49,7 @@
     type SideScale,
     type TrackBand,
   } from "./layered-layout.js";
+  import { axisTimeTicks } from "./axis-format.js";
   import MarkArea from "../marks/MarkArea.svelte";
   import MarkBand from "../marks/MarkBand.svelte";
   import MarkBars from "../marks/MarkBars.svelte";
@@ -538,6 +539,7 @@
 {#if groups.length === 1}
   <Axis
     placement="bottom"
+    ticks={axisTimeTicks(groups[0].kind, format)}
     format={(value) => formatTick(value, groups[0].kind)}
     tickOcclusion
     rule={false}
@@ -550,6 +552,7 @@
       <Axis
         placement="bottom"
         scale={xScales[g]}
+        ticks={axisTimeTicks(group.kind, format)}
         format={(value) => formatTick(value, group.kind)}
         tickOcclusion
         rule={false}

@@ -132,8 +132,8 @@ public sealed class RejectedUploadRecorder(
         JsonNode? node;
         try
         {
-            treatment.AdditionalProperties = received?.ToDictionary(p => Clean(p.Key)!, p => StorableValue(p.Value));
-            node = Cleaned(JsonSerializer.SerializeToNode(treatment, PayloadOptions));
+            treatment.AdditionalProperties = received is null ? null : WithStorableNames(received);
+            node = WithDosesAsSent(Storable(JsonSerializer.SerializeToElement(treatment, PayloadOptions)), treatment.UnreadDosesAsSent);
         }
         finally
         {
@@ -151,24 +151,69 @@ public sealed class RejectedUploadRecorder(
     }
 
     /// <summary>
-    /// An extension value as jsonb can hold it. A <see cref="JsonElement"/> keeps the escapes the
-    /// client sent, and one for an unpaired surrogate cannot even be read back as a string.
+    /// <paramref name="payload"/> with the fields <paramref name="sent"/> holds in place of what was read of them. They come
+    /// first, so an excerpt holds them.
     /// </summary>
-    private static object StorableValue(object value) => value switch
+    private static JsonNode? WithDosesAsSent(JsonNode? payload, IReadOnlyDictionary<string, JsonElement>? sent)
     {
-        JsonElement element => JsonNode.Parse(StorableText.RepairJsonEscapes(element.GetRawText()))!,
-        string text => Clean(text)!,
-        _ => value,
-    };
+        if (sent is null || payload is not JsonObject read)
+            return payload;
 
-    private static JsonNode? Cleaned(JsonNode? node) => node switch
+        var shown = new JsonObject();
+        foreach (var (name, value) in sent)
+            shown[Clean(name)!] = Storable(value);
+        foreach (var (name, value) in read.Where(field => !sent.Keys.Contains(field.Key, StringComparer.OrdinalIgnoreCase)))
+            shown[name] = value?.DeepClone();
+        return shown;
+    }
+
+    /// <summary>The extension data as the serializer can write it: it refuses the escape of an unpaired surrogate.</summary>
+    private static Dictionary<string, object> WithStorableNames(Dictionary<string, object> received)
     {
-        JsonObject obj => new JsonObject(obj.Select(p =>
-            KeyValuePair.Create(Clean(p.Key)!, Cleaned(p.Value?.DeepClone())))),
-        JsonArray array => new JsonArray([.. array.Select(e => Cleaned(e?.DeepClone()))]),
-        JsonValue value when value.TryGetValue<string>(out var text) => JsonValue.Create(Clean(text)),
-        _ => node?.DeepClone(),
-    };
+        var storable = new Dictionary<string, object>();
+        foreach (var (name, value) in received)
+            storable[Clean(name)!] = value is JsonElement element ? Repaired(element) : value;
+        return storable;
+    }
+
+    private static JsonElement Repaired(JsonElement value) =>
+        JsonElement.Parse(StorableText.RepairJsonEscapes(value.GetRawText()));
+
+    /// <summary>
+    /// <paramref name="value"/> as jsonb can hold it. As in jsonb, the last of two fields with one name counts. A number
+    /// that jsonb refuses, or would write out in thousands of digits, is kept as text.
+    /// </summary>
+    private static JsonNode? Storable(JsonElement value) => StorableNode(Repaired(value));
+
+    private static JsonNode? StorableNode(JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var obj = new JsonObject();
+                foreach (var property in value.EnumerateObject())
+                    obj[Clean(property.Name)!] = StorableNode(property.Value);
+                return obj;
+            case JsonValueKind.Array:
+                return new JsonArray([.. value.EnumerateArray().Select(StorableNode)]);
+            case JsonValueKind.String:
+                return JsonValue.Create(Clean(value.GetString()));
+            case JsonValueKind.Number when !IsStorableNumber(value):
+                return JsonValue.Create(value.GetRawText());
+            case JsonValueKind.Null:
+                return null;
+            default:
+                return JsonValue.Create(value);
+        }
+    }
+
+    private static bool IsStorableNumber(JsonElement value)
+    {
+        const int maxDigits = 64;
+        var raw = value.GetRawText();
+        return raw.Length <= maxDigits && value.TryGetDecimal(out var number)
+            && (number != 0 || !raw.Contains('e', StringComparison.OrdinalIgnoreCase));
+    }
 
     private static JsonNode? Shortened(JsonNode? node) => node switch
     {

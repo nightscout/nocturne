@@ -13,6 +13,9 @@
   import { getDataQualityReport } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { setRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import {
     buildDayBuckets,
@@ -29,6 +32,7 @@
   import { plural } from "#lib/utils/plural.js";
 
   const params = requireDateParamsContext(14);
+  setRecordZone(reportTimeZone);
 
   const readReport = documentAnswers().over("getDataQualityReport", getDataQualityReport);
   const resource = contextResource(() => readReport(params.dateRangeInput), {
@@ -88,6 +92,8 @@
         </div>
       </div>
     </div>
+
+    <TimeZoneLine />
 
     <DataQualityHeadline {summary} />
 

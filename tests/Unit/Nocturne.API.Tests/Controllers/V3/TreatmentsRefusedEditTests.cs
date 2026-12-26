@@ -65,7 +65,7 @@ public class TreatmentsRefusedEditTests
                     Rejected = [new BulkWriteRejection<Treatment>(0, sent.First(), Reason)],
                 });
 
-        var result = await CreateController().CreateTreatments(
+        var result = await CreateController("""[{"eventType":"Note","notes":"long"},{"eventType":"Correction Bolus","insulin":1}]""").CreateTreatments(
         [
             new Treatment { EventType = "Note", Notes = "long" },
             new Treatment { EventType = "Correction Bolus", Insulin = 1 },
