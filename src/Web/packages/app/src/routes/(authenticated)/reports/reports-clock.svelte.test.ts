@@ -109,5 +109,6 @@ describe("for a viewer in another zone than the patient's", () => {
     await userEvent.hover(page.getByTestId("actogram-glucose-reading").first(), { force: true });
 
     await expect.element(page.getByText("02:00", { exact: true })).toBeVisible();
+    await expect.element(zoneLine()).toBeVisible();
   });
 });

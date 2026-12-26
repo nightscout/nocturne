@@ -49,22 +49,22 @@ describe("a horizontal axis's ticks", () => {
     ]);
   });
 
-  it("are the midnights of the report's zone over days", () => {
-    const ticks = axisTimeTicks("day", kathmandu)!(over(midnight, midnight + 6 * 86_400_000));
+  it.each([1, 3, 6])("name each date once over %s days", (days) => {
+    const ticks = axisTimeTicks("day", kathmandu)!(over(midnight, midnight + days * 86_400_000));
 
-    expect(ticks.length).toBeGreaterThan(3);
-    for (const at of ticks) expect((at.getTime() - midnight) % 86_400_000).toBe(0);
+    expect(ticks.map((at) => (at.getTime() - midnight) / 86_400_000)).toEqual(
+      Array.from({ length: days + 1 }, (_, day) => day)
+    );
   });
 
-  it("are round minutes of the day, whatever the zones", () => {
-    const ticks = axisTimeTicks("time_of_day", kathmandu)!(
-      over(toDomain("time_of_day", 0), toDomain("time_of_day", 1440))
-    );
+  it.each(["time_of_day", "offset"] as const)("are round minutes of a %s axis", (kind) => {
+    // The scale's own ticks stand for a browser whose clock is not round in UTC.
+    const elsewhere = Object.assign(over(toDomain(kind, 0), toDomain(kind, 1440)), {
+      ticks: () => [toDomain(kind, 15)],
+    });
 
-    expect(ticks.map((at) => formatAxisValue("time_of_day", at, kathmandu)).slice(0, 3)).toEqual(
-      [0, 180, 360].map((minute) =>
-        formatAxisValue("time_of_day", toDomain("time_of_day", minute), kathmandu)
-      )
+    expect(axisTimeTicks(kind, kathmandu)!(elsewhere)).toEqual(
+      [0, 180, 360, 540, 720, 900, 1080, 1260, 1440].map((minute) => toDomain(kind, minute))
     );
   });
 
