@@ -44,4 +44,19 @@ describe("hourTicks", () => {
   it("still yields ticks on a very narrow axis", () => {
     expect(hourTicks(window(6, 40)).length).toBeGreaterThan(0);
   });
+
+  it("lands on the hours of the zone given", () => {
+    const from = Date.parse("2026-03-14T18:15:00Z"); // 00:00 in Kathmandu, 5:45 ahead of UTC.
+    const day = scaleTime()
+      .domain([new Date(from), new Date(from + 24 * 60 * 60 * 1000)])
+      .range([0, 960]);
+
+    const ticks = hourTicks(day, "Asia/Kathmandu");
+
+    expect(+ticks[0]).toBe(from);
+    expect(ticks.length).toBeGreaterThan(3);
+    for (const tick of ticks) {
+      expect((+tick - from) % (60 * 60 * 1000)).toBe(0);
+    }
+  });
 });
