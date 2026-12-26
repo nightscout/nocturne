@@ -6,10 +6,13 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Services.AidConfigurations;
 
 /// <summary>
-/// Puts what AAPS 3.4 and AAPS 4.0 send in one form, so that an update of the app does not read as changed settings:
-/// a plugin by the class name AAPS 4.0 gives it, a setting as the number or boolean it is, glucose in mg/dL.
+/// Puts what AAPS 3.4 and AAPS 4.0 send in one form, so that the same value reads the same from both: a plugin by its
+/// class name, a setting as the number or boolean it is, glucose in mg/dL.
 /// </summary>
-/// <remarks>The history stores what was sent, so a correction here also corrects the past. An unknown value stays as sent.</remarks>
+/// <remarks>
+/// The history stores what was sent, so a correction here also corrects the past. An unknown value stays as sent. In
+/// simple mode the two still differ: AAPS 3.4 sends the default it uses then, AAPS 4.0 the value the person once set.
+/// </remarks>
 internal static class AapsVocabulary
 {
     private static readonly Dictionary<string, string> ApsPlugins = new(StringComparer.Ordinal)

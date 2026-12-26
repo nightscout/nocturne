@@ -100,9 +100,9 @@ describe("the AAPS setups of a range", () => {
     await expect.element(page.getByRole("row", { name: "SMB Off On" })).toBeVisible();
     expect(page.getByRole("row").elements()).toHaveLength(4);
 
-    await page.getByText("AAPS stopped sending (1)").click();
+    await page.getByText("No longer recorded (1)").click();
     await expect.element(page.getByText("Lyumjev")).toBeVisible();
-    await page.getByText("AAPS started to send (1)").click();
+    await page.getByText("Newly recorded (1)").click();
     await expect.element(page.getByText("Simple mode")).toBeVisible();
   });
 
@@ -117,7 +117,47 @@ describe("the AAPS setups of a range", () => {
     await page.getByText("All settings").click();
     await expect.element(page.getByText("OpenAPS SMB")).toBeVisible();
     await expect.element(page.getByText("5 min")).toBeVisible();
-    await expect.element(page.getByText(/In simple mode, AAPS uses its own default/)).toBeVisible();
+    await expect.element(page.getByText(/AAPS is in simple mode here/)).toBeVisible();
+  });
+
+  it.each([
+    { on: "after the change", now: true, before: undefined, notes: 1 },
+    { on: "before the change", now: false, before: true, notes: 1 },
+    { on: "at no time", now: false, before: undefined, notes: 0 },
+  ])("warns beside a change when simple mode was on $on", async ({ now, before, notes }) => {
+    const part = AidConfigurationPart.Setting;
+    const changes = [
+      { part, setting: "autosens_max", before: 1.2, after: 1.5 },
+      ...(before ? [{ part, setting: "simple_mode", before, after: now }] : []),
+    ];
+    const settings = { simple_mode: now };
+    await show(history({ unknown: [], configurations: [setup(0, 100, { settings, changes })] }));
+
+    await expect.element(page.getByRole("row", { name: /Maximum autosens/ })).toBeVisible();
+    const outsideTheClosedList = page
+      .getByText(/AAPS is in simple mode here/)
+      .elements()
+      .filter((note) => !note.closest("details"));
+    expect(outsideTheClosedList).toHaveLength(notes);
+  });
+
+  it("says that a setup on both sides of a gap has one", async () => {
+    await show(history({ configurations: [setup(0, 100)] }));
+
+    await expect.element(page.getByText("Part of this time is not known.")).toBeVisible();
+  });
+
+  it("says where a list starts that does not reach back to the range asked for", async () => {
+    await show(history({ from: from + 50 * HOUR, unknown: [], configurations: [setup(0, 100)] }));
+
+    await expect.element(page.getByText(/This list starts at Dec 3, 2026, 2:00/)).toBeVisible();
+  });
+
+  it("does not tell a reader of a future range that their access is limited", async () => {
+    await show(history({ from: from - HOUR, to: from - HOUR, unknown: [], configurations: [] }));
+
+    await expect.element(page.getByText("This range is in the future.")).toBeVisible();
+    expect(page.getByText(/last 24 hours/).query()).toBeNull();
   });
 
   it("shows a long history in parts", async () => {
@@ -195,6 +235,17 @@ describe("the AAPS setups of two periods", () => {
       bFrom: b.from.toISOString(),
       bTo: b.to.toISOString(),
     });
+  });
+
+  it("warns beside the differences when a period ended in simple mode", async () => {
+    await show({
+      b: history({ configurations: [setup(0, 100, { settings: { simple_mode: true } })] }),
+      differences: [
+        { part: AidConfigurationPart.Setting, setting: "openapsmb_max_iob", before: 5, after: 7 },
+      ],
+    });
+
+    await expect.element(page.getByText(/AAPS is in simple mode here/).first()).toBeVisible();
   });
 
   it("does not call two setups the same when one is not known", async () => {

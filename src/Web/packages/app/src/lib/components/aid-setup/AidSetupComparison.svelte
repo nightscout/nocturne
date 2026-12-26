@@ -31,12 +31,17 @@
   const setups = $derived(query?.current);
   const recorded = $derived(!!setups?.a?.recorded || !!setups?.b?.recorded);
   const sides = $derived([
-    { key: "a", label: a.label, history: setups?.a },
-    { key: "b", label: b.label, history: setups?.b },
+    { key: "a", label: a.label, askedFrom: a.from.getTime(), history: setups?.a },
+    { key: "b", label: b.label, askedFrom: b.from.getTime(), history: setups?.b },
   ]);
 
+  const simpleMode = $derived(
+    sides.some(({ history }) => history?.configurations?.at(-1)?.settings?.simple_mode === true)
+  );
+
+  // Settled: a card that did not load says so on paper and does not stop the print.
   setReportPrintPreparation(async () => {
-    if (query && !query.current) await query.refresh();
+    if (query && !query.current) await Promise.allSettled([query.refresh()]);
   });
 </script>
 
@@ -54,7 +59,8 @@
           <h3 class="text-sm font-medium">Last known setup of each period</h3>
           {#if !setups?.differences}
             <p class="text-sm text-muted-foreground">
-              There is no comparison, because the setup is not known in one or both periods.
+              There is no comparison, because the setup of a period is not known or is not shown to
+              you.
             </p>
           {:else if setups.differences.length === 0}
             <p class="text-sm text-muted-foreground">
@@ -63,6 +69,7 @@
           {:else}
             <AidChanges
               changes={setups.differences}
+              {simpleMode}
               beforeLabel={a.label}
               afterLabel={b.label}
               onlyBeforeLabel={/* @wc-include */ "Sent only in the first period"}
@@ -75,7 +82,7 @@
             {#if side.history}
               <section class="min-w-0 space-y-3">
                 <h3 class="text-sm font-medium">{side.label}</h3>
-                <AidSetupHistory history={side.history} />
+                <AidSetupHistory history={side.history} askedFrom={side.askedFrom} />
               </section>
             {/if}
           {/each}

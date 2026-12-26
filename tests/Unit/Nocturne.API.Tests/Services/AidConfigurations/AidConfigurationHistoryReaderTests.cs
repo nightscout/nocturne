@@ -138,7 +138,7 @@ public class AidConfigurationHistoryReaderTests
     }
 
     [Fact]
-    public async Task An_update_from_AAPS_3_4_to_4_0_changes_only_what_a_person_changed()
+    public async Task Values_that_AAPS_3_4_and_4_0_write_differently_are_no_change()
     {
         var answer = await GetAsync(0, 500,
             Ran(Status, 0, 10, new() { Version = "3.4.2", ApsPlugin = "SMB", SensitivityPlugin = "2", SmoothingPlugin = "NoSmoothingPlugin", Pump = "Dash" },

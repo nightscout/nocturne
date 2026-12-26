@@ -24,10 +24,7 @@ interface SettingText {
   quantity?: Quantity;
 }
 
-/**
- * The settings in the order the page lists them, by the name AAPS stores them under, with the names
- * AAPS shows.
- */
+/** The settings in the order the page lists them, by the name AAPS stores them under. */
 export function aidSettings(): Record<string, SettingText> {
   return {
     simple_mode: { label: "Simple mode" },
@@ -71,8 +68,8 @@ export function aidSettings(): Record<string, SettingText> {
     openapsama_enable_autoISF: { label: "Auto ISF" },
     autoISF_min: { label: "Minimum Auto ISF ratio" },
     autoISF_max: { label: "Maximum Auto ISF ratio" },
-    bgAccel_ISF_weight: { label: "ISF weight for faster glucose change" },
-    bgBrake_ISF_weight: { label: "ISF weight for slower glucose change" },
+    bgAccel_ISF_weight: { label: "ISF weight while glucose accelerates" },
+    bgBrake_ISF_weight: { label: "ISF weight while glucose slows down" },
     lower_ISFrange_weight: { label: "ISF weight below target" },
     higher_ISFrange_weight: { label: "ISF weight above target" },
     pp_ISF_weight: { label: "ISF weight after a meal" },

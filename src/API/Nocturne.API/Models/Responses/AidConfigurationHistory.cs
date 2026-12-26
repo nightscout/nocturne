@@ -53,7 +53,7 @@ public sealed record UnknownAidConfiguration(long From, long To);
 
 /// <summary>A configuration and the time it ran.</summary>
 /// <remarks>
-/// A plugin has the class name AAPS 4.0 gives it, also when AAPS 3.4 sent a number. AAPS 4.0 sends no insulin, and AAPS
+/// A plugin has its class name in AAPS, also when AAPS 3.4 sent a number. AAPS 4.0 sends no insulin, and AAPS
 /// 3.4 only the settings of the plugins that run.
 /// </remarks>
 public sealed record AidConfigurationDto

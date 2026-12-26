@@ -11,7 +11,13 @@
   import AidChanges from "./AidChanges.svelte";
   import AidSetupDetails from "./AidSetupDetails.svelte";
 
-  let { history }: { history: AidConfigurationHistory } = $props();
+  interface Props {
+    history: AidConfigurationHistory;
+    /** The start of the range asked for, in Unix milliseconds. The history can start later. */
+    askedFrom: number;
+  }
+
+  let { history, askedFrom }: Props = $props();
 
   const PAGE = 20;
   let shown = $state(PAGE);
@@ -34,13 +40,24 @@
     ].sort((a, b) => b.at - a.at)
   );
 
+  const hasGap = (row: Row) =>
+    (history.unknown ?? []).some((gap) => (gap.from ?? 0) > row.at && (gap.to ?? 0) < row.end);
+
+  const inSimpleMode = (setup: AidConfigurationDto) =>
+    setup.settings?.simple_mode === true ||
+    (setup.changes ?? []).some((c) => c.setting === "simple_mode" && c.before === true);
+
   const zone = $derived(reportTimeZone());
   const at = (mills: number) => formatMediumDateTime(mills, zone);
 </script>
 
 {#if rows.length === 0}
   <p class="text-sm text-muted-foreground">
-    You can see only the last 24 hours. This range is before that.
+    {#if (history.from ?? 0) < askedFrom}
+      This range is in the future.
+    {:else}
+      You can see only the last 24 hours. This range is before that.
+    {/if}
   </p>
 {:else}
   <ol class="space-y-4">
@@ -62,17 +79,21 @@
                 {at(row.at)} – {at(row.end)}
               {/if}
             </p>
+            {#if hasGap(row)}
+              <p class="text-xs text-muted-foreground">Part of this time is not known.</p>
+            {/if}
           </div>
           {#if setup.changes}
             <AidChanges
               changes={setup.changes}
+              simpleMode={inSimpleMode(setup)}
               beforeLabel={/* @wc-include */ "Before"}
               afterLabel={/* @wc-include */ "After"}
-              onlyBeforeLabel={/* @wc-include */ "AAPS stopped sending"}
-              onlyAfterLabel={/* @wc-include */ "AAPS started to send"}
+              onlyBeforeLabel={/* @wc-include */ "No longer recorded"}
+              onlyAfterLabel={/* @wc-include */ "Newly recorded"}
             />
           {/if}
-          <details>
+          <details class="print:hidden">
             <DisclosureSummary size="xs">All settings</DisclosureSummary>
             <AidSetupDetails configuration={setup} />
           </details>
@@ -86,8 +107,16 @@
       </li>
     {/each}
   </ol>
+  {#if (history.from ?? 0) > askedFrom}
+    <p class="mt-4 text-xs text-muted-foreground">
+      This list starts at {at(history.from ?? 0)}. The time before that is not shown.
+    </p>
+  {/if}
   {#if rows.length > shown}
-    <Button variant="outline" size="sm" class="mt-4" onclick={() => (shown += PAGE)}>
+    <p class="mt-4 hidden text-xs text-muted-foreground print:block">
+      Older entries are not on this page.
+    </p>
+    <Button variant="outline" size="sm" class="mt-4 print:hidden" onclick={() => (shown += PAGE)}>
       Show more
     </Button>
   {/if}

@@ -1,6 +1,7 @@
 <script lang="ts">
   /** Everything AAPS sent of one setup. */
   import { AidConfigurationPart, type AidConfigurationDto } from "#lib/api/index.js";
+  import SimpleModeNote from "./SimpleModeNote.svelte";
   import {
     aidPartLabel,
     aidSettingLabel,
@@ -39,10 +40,7 @@
 </script>
 
 {#if configuration.settings?.simple_mode === true}
-  <p class="mt-1 text-xs text-muted-foreground">
-    In simple mode, AAPS uses its own default for many of these settings. The values here can be
-    different from the values that AAPS uses.
-  </p>
+  <SimpleModeNote />
 {/if}
 <dl class="mt-1 text-sm">
   {#each rows as row (row.key)}

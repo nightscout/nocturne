@@ -7,8 +7,8 @@ namespace Nocturne.API.Services.AidConfigurations;
 /// <remarks>
 /// The names are the keys of <c>core/keys</c> in the AAPS source (3.4.2.6 and 4.0.1). AAPS 4.0 sends those whose key
 /// has a cold <c>SyncSpec</c>, AAPS 3.4 the few that the <c>configuration()</c> of its running plugins names. The JSON
-/// documents AAPS syncs beside them, such as profiles, scenes and insulins, are left out: a profile switch says which
-/// of them ran.
+/// documents AAPS syncs beside them are not kept. A profile switch says which profile and insulin ran, but nothing here
+/// says which automations, scenes, temporary target presets or quick bolus entries a person had.
 /// </remarks>
 internal static class AapsTherapyPreferences
 {

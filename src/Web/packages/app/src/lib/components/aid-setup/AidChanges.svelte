@@ -5,19 +5,23 @@
    */
   import type { AidConfigurationChange } from "#lib/api/index.js";
   import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
+  import SimpleModeNote from "./SimpleModeNote.svelte";
   import { aidChangeLabel, aidValueText } from "./aid-setup-labels.svelte.js";
 
   interface Props {
     changes: AidConfigurationChange[];
     beforeLabel: string;
     afterLabel: string;
+    /** Whether AAPS was in simple mode in either setup. */
+    simpleMode: boolean;
     /** The heading of the values that only the first setup holds. */
     onlyBeforeLabel: string;
     /** The heading of the values that only the second setup holds. */
     onlyAfterLabel: string;
   }
 
-  let { changes, beforeLabel, afterLabel, onlyBeforeLabel, onlyAfterLabel }: Props = $props();
+  let { changes, beforeLabel, afterLabel, simpleMode, onlyBeforeLabel, onlyAfterLabel }: Props =
+    $props();
 
   const changed = $derived(changes.filter((c) => c.before != null && c.after != null));
   const oneSided = $derived(
@@ -38,6 +42,9 @@
   const keyOf = (c: AidConfigurationChange) => c.setting ?? c.part;
 </script>
 
+{#if simpleMode && changes.length > 0}
+  <SimpleModeNote />
+{/if}
 {#if changed.length > 0}
   <table class="w-full text-sm">
     <thead>

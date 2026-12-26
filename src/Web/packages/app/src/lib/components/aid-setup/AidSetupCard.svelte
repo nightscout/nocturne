@@ -32,7 +32,7 @@
     <Card.Content>
       {#if history?.recorded}
         {#key `${from}-${to}`}
-          <AidSetupHistory {history} />
+          <AidSetupHistory {history} askedFrom={from} />
         {/key}
       {:else}
         <p class="text-sm text-muted-foreground">
