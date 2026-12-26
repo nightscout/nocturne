@@ -107,6 +107,17 @@ public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISy
     }
 
     /// <summary>
+    /// A shallow copy of a dual bolus that gave <paramref name="extended"/> of its units over <paramref name="minutes"/>
+    /// minutes and the rest at once.
+    /// </summary>
+    public Bolus WithExtendedPart(double extended, double minutes)
+    {
+        var copy = (Bolus)MemberwiseClone();
+        (copy.ImmediateInsulin, copy.Duration) = (Insulin - extended, minutes);
+        return copy;
+    }
+
+    /// <summary>
     /// How long an extended part ran that was programmed to give <paramref name="programmed"/> units in
     /// <paramref name="programmedMinutes"/>. A pump keeps the programmed rate, so one that gave only
     /// <paramref name="given"/> units was stopped, or still runs, after that share of the time.
@@ -133,6 +144,25 @@ public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISy
     /// Snapshot of the patient's insulin pharmacokinetic settings at delivery time.
     /// </summary>
     public TreatmentInsulinContext? InsulinContext { get; set; }
+
+    /// <summary>
+    /// Whether a write onto a stored row keeps the <see cref="InsulinContext"/> of the row. Set for a dose sent again by
+    /// a writer who may not see the row, since a copy of the settings on this record would be in the answer. It has no
+    /// effect on a new row, or on one that holds no settings.
+    /// </summary>
+    [JsonIgnore]
+    public bool KeepsStoredInsulin { get; set; }
+
+    /// <summary>
+    /// The <see cref="InsulinType"/> of a bolus that keeps its stored <paramref name="context"/>: what the writer
+    /// <paramref name="sent"/> can change the spelling, or give the name when the stored bolus has none.
+    /// </summary>
+    public static string? KeptInsulinType(string? sent, string? storedType, TreatmentInsulinContext context)
+    {
+        string?[] names = [.. new[] { storedType, context.InsulinName }.Where(TreatmentInsulinContext.IsInsulinName)];
+        sent = sent?.Trim();
+        return names.Length == 0 || names.Contains(sent, StringComparer.OrdinalIgnoreCase) ? sent : names[0];
+    }
 
     /// <summary>
     /// Unabsorbed insulin from previous boluses at time of delivery

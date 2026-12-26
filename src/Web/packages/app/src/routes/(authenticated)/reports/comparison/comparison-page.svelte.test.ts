@@ -284,6 +284,10 @@ describe("the comparison page", () => {
       data: { user: USER, effectivePermissions: ["glucose.read"] },
     },
     { reader: "on a share or guest link", data: { user: null, effectivePermissions: READER } },
+    {
+      reader: "limited to 24 hours",
+      data: { user: USER, effectivePermissions: READER, limitTo24Hours: true },
+    },
   ])("offers no builder to a reader $reader", async ({ data }) => {
     pageState.data = data;
     await render(ReportMenuHarness, {
@@ -292,7 +296,7 @@ describe("the comparison page", () => {
     });
     await cells("In range");
     await page.getByRole("button", { name: "Report actions" }).click();
-    await expect.element(page.getByRole("menuitem", { name: "Print" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Print or save PDF" })).toBeVisible();
     expect(page.getByRole("menuitem", { name: "Open as custom report" }).query()).toBeNull();
   });
 });

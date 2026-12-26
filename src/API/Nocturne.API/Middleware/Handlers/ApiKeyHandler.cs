@@ -150,12 +150,12 @@ public class ApiKeyHandler : IAuthHandler
             await notificationService.CreateNotificationAsync(
                 userId: recipient,
                 type: InAppNotificationType.ApiKeyRotation,
-                title: "Rotate your API key",
+                title: NotificationLabel.RotateApiKey.ToWireString(),
                 category: NotificationCategory.ActionRequired,
                 urgency: NotificationUrgency.Info,
                 icon: "key",
                 source: "api-key-handler",
-                subtitle: "Your API key has full access. Create per-device keys with least privilege.",
+                subtitle: NotificationLabel.RotateApiKeySubtitle.ToWireString(),
                 sourceId: grant.Id.ToString(),
                 actions:
                 [

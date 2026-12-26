@@ -38,6 +38,7 @@ public class MeterGlucoseController(
     IMeterGlucoseRepository repo,
     IPatientDeviceRepository patientDevices,
     IPatientDeviceStamper deviceStamper,
+    TimeProvider time,
     IUpstreamDeletion<Entry>? upstreamDeletion = null)
     : V4CrudControllerBase<MeterGlucose, UpsertMeterGlucoseRequest, UpsertMeterGlucoseRequest, IMeterGlucoseRepository>(repo)
 {
@@ -52,6 +53,9 @@ public class MeterGlucoseController(
 
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Meter glucose", "readings");
+
+    /// <inheritdoc/>
+    protected override TimeProvider? FutureDatedClock => time;
 
     /// <inheritdoc/>
     /// <remarks>

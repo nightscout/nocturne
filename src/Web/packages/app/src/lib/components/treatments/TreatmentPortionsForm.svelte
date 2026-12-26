@@ -3,19 +3,21 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import Scale from "@lucide/svelte/icons/scale";
+  import { typedNumber } from "#lib/components/entries/number-fields.js";
 
   interface Props {
     portions: number | null;
     entryCarbs: number | null;
-    timeOffsetMinutes: number;
+    timeOffsetMinutes: number | null;
     note: string;
     foodCarbs: number | null;
     totalCarbs?: number;
     unspecifiedCarbs?: number;
     showPortions: boolean;
     onScaleToFit: () => void;
-    onPortionsChange?: (value: number) => void;
-    onCarbsChange?: (value: number) => void;
+    /** Null for a field that is empty or cannot be read. */
+    onPortionsChange?: (value: number | null) => void;
+    onCarbsChange?: (value: number | null) => void;
   }
 
   let {
@@ -56,7 +58,7 @@
           min="0"
           value={portions}
           oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-            onPortionsChange?.(parseFloat(e.currentTarget.value) || 0)
+            onPortionsChange?.(typedNumber(e.currentTarget))
           }
         />
       </div>
@@ -70,13 +72,13 @@
         min="0"
         value={entryCarbs}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          onCarbsChange?.(parseFloat(e.currentTarget.value) || 0)
+          onCarbsChange?.(typedNumber(e.currentTarget))
         }
       />
     </div>
     <div class="space-y-2">
       <Label for="offset">Time offset (min)</Label>
-      <Input id="offset" type="number" step="1" bind:value={timeOffsetMinutes} />
+      <Input id="offset" type="number" data-whole step="1" bind:value={timeOffsetMinutes} />
     </div>
   </div>
 

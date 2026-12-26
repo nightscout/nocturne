@@ -110,37 +110,43 @@ public class TherapySetupServiceTests : IDisposable
 
     private static Profile UploadedProfile(
         string documentId, string enteredBy = "Loop", string units = "mg/dL", DateTime? madeAt = null) => new()
-    {
-        Id = documentId,
-        DefaultProfile = "Default",
-        Units = units,
-        EnteredBy = enteredBy,
-        Mills = new DateTimeOffset(madeAt ?? ProfileMadeAt).ToUnixTimeMilliseconds(),
-        Store = new Dictionary<string, ProfileData>
         {
-            ["Default"] = new()
+            Id = documentId,
+            DefaultProfile = "Default",
+            Units = units,
+            EnteredBy = enteredBy,
+            Mills = new DateTimeOffset(madeAt ?? ProfileMadeAt).ToUnixTimeMilliseconds(),
+            Store = new Dictionary<string, ProfileData>
             {
-                Units = units,
-                Basal = [new TimeValue { Time = "00:00", Value = 0.8 }],
-                CarbRatio = [new TimeValue { Time = "00:00", Value = 10 }],
-                Sens = [new TimeValue { Time = "00:00", Value = units == "mmol" ? 3 : 50 }],
-                TargetLow = [new TimeValue { Time = "00:00", Value = units == "mmol" ? 5.5 : 100 }],
-                TargetHigh = [new TimeValue { Time = "00:00", Value = units == "mmol" ? 7 : 120 }],
+                ["Default"] = new()
+                {
+                    Units = units,
+                    Basal = [new TimeValue { Time = "00:00", Value = 0.8 }],
+                    CarbRatio = [new TimeValue { Time = "00:00", Value = 10 }],
+                    Sens = [new TimeValue { Time = "00:00", Value = units == "mmol" ? 3 : 50 }],
+                    TargetLow = [new TimeValue { Time = "00:00", Value = units == "mmol" ? 5.5 : 100 }],
+                    TargetHigh = [new TimeValue { Time = "00:00", Value = units == "mmol" ? 7 : 120 }],
+                },
             },
-        },
-    };
+        };
 
     private async Task MigrationRunning(DateTime startedAt, DateTime? completedAt = null)
     {
         var source = new MigrationSourceEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, SourceIdentifier = $"https://ns-{Guid.NewGuid()}.example",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            SourceIdentifier = $"https://ns-{Guid.NewGuid()}.example",
         };
         _db.MigrationSources.Add(source);
         _db.MigrationRuns.Add(new MigrationRunEntity
         {
-            Id = Guid.CreateVersion7(), SourceId = source.Id, TenantId = TenantId,
-            CreatedAt = startedAt, StartedAt = startedAt, CompletedAt = completedAt,
+            Id = Guid.CreateVersion7(),
+            SourceId = source.Id,
+            TenantId = TenantId,
+            CreatedAt = startedAt,
+            StartedAt = startedAt,
+            CompletedAt = completedAt,
             State = completedAt is null ? "Running" : "Completed",
         });
         await _db.SaveChangesAsync();
@@ -256,6 +262,51 @@ public class TherapySetupServiceTests : IDisposable
             "done never reverts");
     }
 
+    [Theory]
+    [InlineData("basal")]
+    [InlineData("carbRatio")]
+    [InlineData("sensitivity")]
+    [InlineData("target")]
+    [InlineData("dia")]
+    [InlineData("nothing")]
+    public async Task AConfirmation_EndsWhenTheAppChangesTheSameDocument(string changed)
+    {
+        const string DocumentId = "5f0000000000000000000001";
+        await Decomposer().DecomposeBatchAsync([UploadedProfile(DocumentId)], WriteOrigin.Live);
+        var confirmed = await ConfirmShownAsync();
+
+        var again = UploadedProfile(DocumentId);
+        var store = again.Store["Default"];
+        List<TimeValue> Now(double value) => [new TimeValue { Time = "00:00", Value = value }];
+        switch (changed)
+        {
+            case "basal": store.Basal = Now(0.9); break;
+            case "carbRatio": store.CarbRatio = Now(12); break;
+            case "sensitivity": store.Sens = Now(60); break;
+            case "target": store.TargetHigh = Now(130); break;
+            case "dia": store.Dia = 7; break;
+        }
+        await Decomposer().DecomposeBatchAsync([again], WriteOrigin.Live);
+
+        var review = await Service().GetReviewAsync(CancellationToken.None);
+        review.Settings!.Id.Should().Be(confirmed.Settings!.Id);
+        review.Confirmed.Should().Be(changed == "nothing");
+        (await ConfirmShownAsync()).Confirmed.Should().BeTrue();
+        (await Service().GetReviewAsync(CancellationToken.None)).Confirmed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AConfirmationStoredWithoutARevision_HoldsForNoValues_AndTheItemStaysDone()
+    {
+        await Decomposer().DecomposeBatchAsync([UploadedProfile("5f0000000000000000000001")], WriteOrigin.Live);
+        await ConfirmShownAsync();
+        (await Hub().GetAsync(null, CancellationToken.None)).Items.Single().State.Should().Be(SetupHubItemState.Done);
+        await _db.SetupHubItems.ExecuteUpdateAsync(s => s.SetProperty(i => i.ConfirmedRevision, (string?)null));
+
+        (await Service().GetReviewAsync(CancellationToken.None)).Confirmed.Should().BeFalse();
+        (await Hub().GetAsync(null, CancellationToken.None)).Items.Single().State.Should().Be(SetupHubItemState.Done);
+    }
+
     private static Profile TwoStores(string documentId, string? defaultProfile, DateTime? madeAt = null, double nightBasal = 0.4)
     {
         var profile = UploadedProfile(documentId, madeAt: madeAt);
@@ -311,14 +362,20 @@ public class TherapySetupServiceTests : IDisposable
     [Fact]
     public async Task DuringAProfileSwitch_TheDefaultIsReviewed_AndTheProfileInUseIsNamed()
     {
-        await Decomposer().DecomposeBatchAsync([TwoStores("5f0000000000000000000001", "Default")], WriteOrigin.Live);
+        const string saved = "Alpha@@@@@1700000000000 (90%)";
+        const string byDefault = "Night@@@@@1700000000000 (80%)";
+        var profile = UploadedProfile("5f0000000000000000000001");
+        profile.Store = new Dictionary<string, ProfileData> { [saved] = profile.Store["Default"], [byDefault] = profile.Store["Default"] };
+        profile.DefaultProfile = byDefault;
+        await Decomposer().DecomposeBatchAsync([profile], WriteOrigin.Live);
         await ProfileActivationTestDeps.Repository(_factory).CreateAsync(
-            new ProfileActivation { BaseProfileName = "Alpha", StartTimestamp = DateTime.UtcNow.AddHours(-1) },
+            new ProfileActivation { BaseProfileName = saved, StartTimestamp = DateTime.UtcNow.AddHours(-1) },
             WriteOrigin.Live);
 
         var review = await Service().GetReviewAsync(CancellationToken.None);
 
-        review.Settings!.ProfileName.Should().Be("Default");
+        review.Settings!.ProfileName.Should().Be(byDefault);
+        review.DisplayName.Should().Be("Night");
         review.ProfileInUse.Should().Be("Alpha");
     }
 

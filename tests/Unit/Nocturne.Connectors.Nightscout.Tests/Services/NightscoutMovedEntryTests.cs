@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -134,6 +135,23 @@ public class NightscoutMovedEntryTests
         harness.Republished.Should().Equal(Subject);
         harness.Store.Should().NotContainKey(upstreamId);
         harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_moved_entry_under_a_string_id_takes_the_time_of_its_own_document_and_not_of_a_copy_that_names_it()
+    {
+        var harness = new Harness("sgv");
+        harness.AddBoth(Subject, asObjectId: false);
+        harness.Move(Subject, StoredAt.AddDays(-10));
+        harness.Upstream.Add("bbbbbbbbbbbbbbbbbbbbbbb1", StoredAt.AddDays(-9), d =>
+        {
+            harness.Fill(d);
+            d["identifier"] = Subject;
+        });
+
+        await harness.SyncAsync();
+
+        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
     }
 
     /// <summary>A script that corrects <c>date</c> alone leaves <c>dateString</c> at the old time.</summary>
@@ -359,7 +377,98 @@ public class NightscoutMovedEntryTests
 
         harness.Deleted.Should().BeEmpty();
         lost.Should().OnlyContain(id => harness.Store[id] == StoredAt.UtcDateTime);
-        harness.Upstream.IdReads.Should().HaveCount(44, "two lists, two patterns and each record alone");
+        harness.Upstream.IdReads.Should().HaveCount(
+            52, "two lists, two patterns, each record alone and each group of five by its identifier");
+    }
+
+    private static bool AsksByIdentifier(string query) => query.Contains("find[identifier]", StringComparison.Ordinal);
+
+    /// <summary>A harness of twelve moved records whose row has the key that the source holds as <c>identifier</c> alone.</summary>
+    private static (Harness Harness, string[] Moved) WithManyMovedUnderIdentifier(string kind, string version = "15.0.8")
+    {
+        var harness = new Harness(kind, version);
+        var moved = Ids('d', 12);
+        var upstreamIds = Ids('e', 12);
+        for (var i = 0; i < moved.Length; i++)
+        {
+            var key = moved[i];
+            harness.Store[key] = StoredAt.UtcDateTime.AddMinutes(i);
+            harness.Upstream.Add(upstreamIds[i], MovedAt(i), d =>
+            {
+                harness.Fill(d);
+                d["identifier"] = key;
+            });
+        }
+
+        return (harness, moved);
+    }
+
+    [Theory]
+    [InlineData("sgv", "15.0.6")]
+    [InlineData("sgv", "15.0.8")]
+    [InlineData("exercise", "15.0.6")]
+    [InlineData("exercise", "15.0.8")]
+    public async Task Many_moved_records_the_source_holds_under_their_identifier_are_followed(string kind, string version)
+    {
+        var (harness, moved) = WithManyMovedUnderIdentifier(kind, version);
+        var bound = kind == "sgv" ? "find[date][$gte]=0" : "find[created_at][$gte]=1970-01-01";
+
+        for (var sync = 0; sync < 3; sync++)
+        {
+            var before = harness.Upstream.IdReads.Count(AsksByIdentifier);
+            (await harness.SyncAsync()).Success.Should().BeTrue();
+            (harness.Upstream.IdReads.Count(AsksByIdentifier) - before).Should().BeLessThanOrEqualTo(4);
+        }
+
+        harness.Upstream.IdReads.Where(q => AsksByIdentifier(q) && ListsIds(q)).Should().NotBeEmpty()
+            .And.OnlyContain(q => q.Contains(bound), "the source searches a few days without a bound");
+        harness.Republished.Should().BeEquivalentTo(moved);
+        harness.Store.Keys.Should().NotContain(Ids('e', 12));
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>The find reads the whole collection, and the one of device statuses is the largest.</summary>
+    [Fact]
+    public async Task Many_missing_device_statuses_are_not_searched_for_by_identifier()
+    {
+        var (harness, _) = WithManyMovedUnderIdentifier("devicestatus");
+
+        for (var sync = 0; sync < 3; sync++)
+            (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Upstream.IdReads.Should().NotBeEmpty().And.NotContain(q => AsksByIdentifier(q));
+        harness.Republished.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>An entries collection too slow for a field without an index still answers the finds by <c>_id</c>.</summary>
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("exercise")]
+    public async Task A_search_by_identifier_that_is_cut_off_is_sent_again_after_six_hours_and_stops_no_search_by_id(string kind)
+    {
+        var (harness, _) = WithManyMovedUnderIdentifier(kind);
+        var slow = 0;
+        harness.Upstream.BeforeAnswer = async (query, ct) =>
+        {
+            if (!AsksByIdentifier(query))
+                return;
+            slow++;
+            harness.Clock.Advance(TimeSpan.FromSeconds(10));
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        };
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.AddBoth(Subject);
+        harness.Move(Subject, StoredAt.AddDays(-10));
+        harness.Clock.Advance(TimeSpan.FromMinutes(5));
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Republished.Should().Equal(Subject);
+        slow.Should().Be(1);
+        harness.Clock.Advance(TimeSpan.FromHours(6));
+        await harness.SyncAsync();
+        slow.Should().Be(2);
     }
 
     /// <summary>
@@ -659,7 +768,7 @@ public class NightscoutMovedEntryTests
     private sealed class Harness
     {
         private readonly string _kind;
-        private readonly NightscoutLookups _lookups = new();
+        private readonly RecordLookups _lookups = new();
         private readonly NightscoutConnectorConfiguration _config = new()
         {
             Url = $"https://{Guid.NewGuid():N}.ns.example",
@@ -671,7 +780,7 @@ public class NightscoutMovedEntryTests
         public Harness(string kind, string version = "15.0.8")
         {
             _kind = kind;
-            Upstream = new FakeNightscoutTreatments(version, IsEntry ? "entries" : kind) { Now = Now };
+            Upstream = new FakeNightscoutTreatments(version, IsEntry ? "entries" : IsActivity ? "activity" : kind) { Now = Now };
             foreach (var key in new[] { "EntriesFullReconcile", "ActivityFullReconcile" })
                 State.Resume[key] = Now.UtcDateTime.AddMinutes(-20);
             Upstream.Add(Canary, Now.AddMinutes(-10), Fill);

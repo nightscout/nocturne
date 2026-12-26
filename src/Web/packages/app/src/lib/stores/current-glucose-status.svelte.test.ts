@@ -1,7 +1,7 @@
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
-import { GlucoseStatus } from "@nocturne/api-client";
+import { GlucoseStatus, PrimaryCgmState } from "@nocturne/api-client";
 import { freshServerClock, serverTime } from "#lib/test-stubs/fresh-server-clock.js";
 import {
   CHANGE_SETTLE_MS,
@@ -9,6 +9,7 @@ import {
   SUMMARY_DEADLINE_MS,
   SUMMARY_MAX_AGE_MS,
 } from "./current-glucose-status.svelte";
+import type { HeldReading } from "./first-reading";
 
 type Store = typeof import("./current-glucose-status.svelte");
 
@@ -51,6 +52,8 @@ interface Answer {
   current?: { mills: number; sgv: number; status?: GlucoseStatus; delta?: number };
   serverMills?: number;
   basal?: { holdsUntilMills: number };
+  currentHoldsUntilMills?: number;
+  primaryCgm?: { state: PrimaryCgmState };
 }
 
 // Reactive, as the real query is: the first load landing is what re-runs the check.
@@ -71,6 +74,8 @@ const source = $state({
   currentEntry: { sgv: 120 } as SourceReading,
   firstReading: null as SourceReading | null,
   statusRevision: 0,
+  newestReadings: "",
+  heldReading: null as HeldReading | null,
 });
 
 const roots: Array<() => void> = [];
@@ -166,6 +171,8 @@ afterEach(() => {
   summary.loading = false;
   summary.current = undefined;
   source.firstReading = null;
+  source.newestReadings = "";
+  source.heldReading = null;
   summary.read.mockReset();
   summary.read.mockImplementation(() => Promise.resolve(undefined));
   queries.created = 0;
@@ -539,10 +546,10 @@ describe("keepSummaryFresh on other records", () => {
 describe("keepSummaryFresh with no event", () => {
   beforeEach(() => landRefreshFor(1000));
 
-  it("refreshes a summary that has reached its largest age", async () => {
+  it("refreshes a summary once it is 5 minutes old", async () => {
     startWithReading(1000);
 
-    await vi.advanceTimersByTimeAsync(SUMMARY_MAX_AGE_MS - 1);
+    await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
     expect(summary.read).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
 
@@ -745,5 +752,64 @@ describe("keptSummary and serverTime", () => {
 
     expect(store.keptSummary()).toBeUndefined();
     expect(queries.created).toBe(0);
+  });
+});
+
+describe("keepSummaryFresh with a primary CGM", () => {
+  const PRIMARY = { mills: 1000, sgv: 66 };
+
+  function arrive(readings: string) {
+    source.newestReadings = readings;
+    flushSync();
+  }
+
+  it("holds the summary's reading by the server's clock, and reads when its time is over", async () => {
+    startLoading();
+    const servedAt = Date.now() + 3_600_000;
+    land(servedAt, { current: PRIMARY, currentHoldsUntilMills: servedAt + 60_000 });
+    expect(source.heldReading).toMatchObject({ ...PRIMARY, heldUntil: servedAt + 60_000 });
+    summary.read.mockClear();
+
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(summary.read).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1_000 + CHANGE_SETTLE_MS);
+    expect(summary.read).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds nothing once the server no longer does", () => {
+    startLoading();
+    const servedAt = Date.now();
+    land(servedAt, { current: PRIMARY, currentHoldsUntilMills: servedAt + 60_000 });
+
+    vi.setSystemTime(servedAt + 10);
+    land(servedAt + 10, { current: { mills: 2000, sgv: 84 } });
+
+    expect(source.heldReading).toBeNull();
+  });
+
+  it.each([
+    ["it sends", { currentHoldsUntilMills: Date.now() + 86_400_000 }],
+    ["it does not send", { primaryCgm: { state: PrimaryCgmState.NotSending } }],
+  ])(
+    "reads for each arrival while %s, since only the server knows which is current",
+    (_name, over) => {
+      startLoading();
+      land(Date.now(), { current: PRIMARY, ...over });
+      summary.read.mockClear();
+
+      arrive("2000:84,1000:66");
+      expect(summary.read).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("leaves arrivals alone with no primary", () => {
+    startLoading();
+    land(Date.now(), { current: PRIMARY });
+    summary.read.mockClear();
+
+    arrive("2000:84,1000:66");
+
+    expect(summary.read).not.toHaveBeenCalled();
   });
 });

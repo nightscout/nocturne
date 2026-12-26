@@ -26,6 +26,7 @@ public static class BasalInjectionMapper
             InsulinContextJson = model.InsulinContext is not null
                 ? JsonSerializer.Serialize(model.InsulinContext)
                 : null,
+            KeepsStoredInsulin = model.KeepsStoredInsulin,
         }.WithHeaderFrom(model);
     }
 
@@ -45,6 +46,7 @@ public static class BasalInjectionMapper
             InsulinContext = MapperHelpers.DeserializeJson<TreatmentInsulinContext>(
                 entity.InsulinContextJson
             ),
+            KeepsStoredInsulin = entity.KeepsStoredInsulin,
         }.WithHeaderFrom(entity);
     }
 
@@ -60,8 +62,11 @@ public static class BasalInjectionMapper
         entity.PatientDeviceId = model.PatientDeviceId;
         entity.Units = model.Units;
         entity.Notes = model.Notes;
-        entity.InsulinContextJson = model.InsulinContext is not null
-            ? JsonSerializer.Serialize(model.InsulinContext)
-            : null;
+        if (!model.KeepsStoredInsulin || entity.InsulinContextJson is null)
+        {
+            entity.InsulinContextJson = model.InsulinContext is not null
+                ? JsonSerializer.Serialize(model.InsulinContext)
+                : null;
+        }
     }
 }

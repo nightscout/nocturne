@@ -126,7 +126,7 @@ public class SensorGlucoseRepositoryQualityTests : IDisposable
     {
         await SeedEpisodeAsync();
 
-        (await _repo.CountForEntriesAsync(null, null)).Should().Be(2);
+        (await _repo.CountForEntriesAsync(null, null, null, GlucoseStreams.Canonical)).Should().Be(2);
         (await _repo.CountAsync(null, null, null, null, patientDeviceId: null)).Should().Be(13);
     }
 
