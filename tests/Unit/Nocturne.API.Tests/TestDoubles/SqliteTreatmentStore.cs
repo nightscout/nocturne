@@ -62,12 +62,12 @@ internal sealed class SqliteTreatmentStore : IDisposable
                 bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, Changes),
                 tempBasals: TempBasals),
             Mock.Of<IBasalInjectionRepository>(),
-            Mock.Of<IPatientInsulinRepository>(),
+            Insulins = new PatientInsulinRepository(contexts, NullLogger<PatientInsulinRepository>.Instance, TimeProvider.System),
             basalRates.Object,
             Mock.Of<IPatientDeviceStamper>(),
             TestAuditHorizon.NeverPurged(),
             audit,
-            new PublishSkipTally(),
+            Skips,
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<TreatmentPublisher>.Instance);
@@ -78,6 +78,10 @@ internal sealed class SqliteTreatmentStore : IDisposable
     public TreatmentPublisher Publisher { get; }
 
     public TempBasalRepository TempBasals { get; }
+
+    public PatientInsulinRepository Insulins { get; }
+
+    public PublishSkipTally Skips { get; } = new();
 
     /// <summary>What the temp basal writes announced.</summary>
     public RecordingRecordChanges Changes { get; } = new();

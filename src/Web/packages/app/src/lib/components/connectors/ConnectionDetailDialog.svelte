@@ -49,6 +49,7 @@
   import ConnectionLogo from "./ConnectionLogo.svelte";
   import ConnectionStatusLabel from "./ConnectionStatusLabel.svelte";
   import ConnectionTime from "./ConnectionTime.svelte";
+  import TypesNotPermittedNote from "./TypesNotPermittedNote.svelte";
   import DeleteRecordsConfirmDialog from "./DeleteRecordsConfirmDialog.svelte";
   import SyncRunningNote from "./SyncRunningNote.svelte";
   import UnreadRecordsNote from "./UnreadRecordsNote.svelte";
@@ -340,6 +341,10 @@
             records that come from time to time, such as treatments. This is normal.
           </p>
         {/if}
+        <TypesNotPermittedNote
+          types={connection.typesNotPermitted}
+          class="text-sm text-muted-foreground"
+        />
       </Dialog.Header>
 
       <div class="-mx-6 min-h-0 flex-1 space-y-6 overflow-y-auto px-6">

@@ -105,6 +105,12 @@ public class SyncResult
     public int ItemsHeldByAnotherSource { get; set; }
 
     /// <summary>
+    /// The types the run left out because the token the connector signs in with has no right to read them. The run
+    /// is good without them.
+    /// </summary>
+    public List<SyncDataType> TypesNotPermitted { get; init; } = [];
+
+    /// <summary>
     /// The history this run left out between the records stored before it and the start it was asked for,
     /// which the next scheduled syncs read. Null when it left out none.
     /// </summary>
