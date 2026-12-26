@@ -3188,39 +3188,22 @@ internal class MigrationJob
         var totalFailed = 0L;
         var totalSkipped = 0L;
 
-        // 1. Fetch roles to build name->permissions lookup
-        var rolePermissions = await FetchNightscoutRolePermissionsAsync(httpClient, ct);
-
-        // 2. Fetch subjects
-        string content;
-        try
-        {
-            content = await ReadFromSourceAsync(
-                httpClient, "api/v2/authorization/subjects", collectionName, ct);
-        }
-        catch (MigrationSourceException ex) when (ex.Cause is not (MigrationFailureCause.Unreachable or MigrationFailureCause.NotSent))
-        {
-            if (ex.Cause is MigrationFailureCause.ApiSecretRejected)
-            {
-                _logger.LogInformation(
-                    "Skipping subject migration: the API secret lacks admin access ({Reason})", ex.Message);
-                RecordCollectionSkipped(collectionName, MigrationSkipCause.NeedsAdminSecret);
-            }
-            else
-            {
-                _logger.LogWarning("Failed to fetch subjects: {Reason}", ex.Message);
-                RecordCollectionFailure(collectionName, ex.Cause);
-            }
-
+        if (await ReadAuthorizationListAsync<NightscoutSubject>(httpClient, collectionName, "subjects", ct) is not { } subjects)
             return;
-        }
-
-        var subjects = System.Text.Json.JsonSerializer.Deserialize<NightscoutSubject[]>(
-            content,
-            JsonDefaults.CaseInsensitive) ?? [];
 
         UpdateCollectionProgress(collectionName, subjects.Length, 0, 0, false);
         UpdateOverallProgress();
+
+        Dictionary<string, List<string>> rolePermissions = new(StringComparer.Ordinal);
+        if (subjects.Length > 0)
+        {
+            if (await ReadAuthorizationListAsync<NightscoutRole>(httpClient, collectionName, "roles", ct) is not { } roles)
+                return;
+
+            // Nightscout takes the first role of a name, and can hold two.
+            foreach (var role in roles.Where(role => !string.IsNullOrWhiteSpace(role.Name)))
+                rolePermissions.TryAdd(role.Name!, role.Permissions ?? []);
+        }
 
         var existingHashes = (await grants.GetTokenHashesAsync(ct)).ToHashSet(StringComparer.Ordinal);
 
@@ -3267,7 +3250,7 @@ internal class MigrationJob
 
                 if (addsMissingRoles)
                     await AddMissingRolesAsync(roleCatalogue, nocturneRoles, rolePermissions, subject.Roles, ct);
-                var scopes = ScopeTranslator.FromPermissions(GrantedPermissions(subject.Roles, nocturneRoles, rolePermissions));
+                var scopes = ScopeTranslator.FromPermissions(GrantedPermissions(subject.Roles, rolePermissions));
 
                 // A subject whose permissions all fall outside Nocturne's vocabulary would get a
                 // credential that authorizes nothing. Skip it rather than leave a token on the list
@@ -3366,50 +3349,48 @@ internal class MigrationJob
     }
 
     /// <summary>
-    /// The legacy permissions a subject's roles grant it on the source instance. The source's own
-    /// definition wins over the same-named Nocturne role, which may be a wider seeded role that
-    /// merely shares a name (a hand-written Nightscout role called <c>admin</c> need not mean
-    /// <c>*</c>). The local definition is the fallback for a source whose roles endpoint was
-    /// inaccessible. "denied" grants nothing.
+    /// The legacy permissions a subject's roles grant it on the source instance, by the source's own
+    /// definitions alone. A same-named Nocturne role may be wider (a hand-written Nightscout role called
+    /// <c>admin</c> need not mean <c>*</c>), and a name the source does not define grants nothing there.
+    /// "denied" grants nothing.
     /// </summary>
     private static IEnumerable<string> GrantedPermissions(
-        List<string>? roleNames, Dictionary<string, AuthRole> knownRoles, Dictionary<string, List<string>> sourcePermissions) =>
-        (roleNames ?? []).Where(name => name != "denied").SelectMany(name =>
-            sourcePermissions.TryGetValue(name, out var fromSource) ? fromSource
-            : knownRoles.TryGetValue(name, out var local) ? local.Permissions
-            : []);
+        List<string>? roleNames, Dictionary<string, List<string>> sourcePermissions) =>
+        (roleNames ?? []).Where(name => name != "denied")
+            .SelectMany(name => sourcePermissions.GetValueOrDefault(name, []));
 
     /// <summary>
-    /// Fetches Nightscout role definitions and returns a name-to-permissions lookup.
-    /// Falls back gracefully if the endpoint is inaccessible.
+    /// Reads one of the source's two authorization lists. An answer that gives no list is recorded on
+    /// <paramref name="collectionName"/> and returned as <see langword="null"/>: without both lists no token
+    /// can be given the permissions it has on the source, so none is stored. A source that cannot be
+    /// reached is thrown, because it ends the other collections too.
     /// </summary>
-    private async Task<Dictionary<string, List<string>>> FetchNightscoutRolePermissionsAsync(
-        HttpClient httpClient, CancellationToken ct)
+    private async Task<T[]?> ReadAuthorizationListAsync<T>(
+        HttpClient httpClient, string collectionName, string list, CancellationToken ct)
     {
-        var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-
         try
         {
-            var content = await ReadFromSourceAsync(
-                httpClient, "api/v2/authorization/roles", "roles", ct);
-            var roles = System.Text.Json.JsonSerializer.Deserialize<NightscoutRole[]>(
-                content,
-                JsonDefaults.CaseInsensitive) ?? [];
-
-            foreach (var role in roles)
-            {
-                if (!string.IsNullOrWhiteSpace(role.Name))
-                {
-                    result[role.Name] = role.Permissions ?? [];
-                }
-            }
+            var content = await ReadFromSourceAsync(httpClient, $"api/v2/authorization/{list}", list, ct);
+            return System.Text.Json.JsonSerializer.Deserialize<T[]>(content, JsonDefaults.CaseInsensitive) ?? [];
         }
-        catch (Exception ex)
+        catch (MigrationSourceException ex) when (ex.Cause is MigrationFailureCause.ApiSecretRejected)
         {
-            _logger.LogWarning(ex, "Error fetching Nightscout roles. Custom roles may not have correct permissions.");
+            _logger.LogInformation(
+                "Skipping subject migration: the API secret lacks admin access ({Reason})", ex.Message);
+            RecordCollectionSkipped(collectionName, MigrationSkipCause.NeedsAdminSecret);
+        }
+        catch (MigrationSourceException ex) when (ex.Cause is not (MigrationFailureCause.Unreachable or MigrationFailureCause.NotSent))
+        {
+            _logger.LogWarning("Failed to fetch {List}: {Reason}", list, ex.Message);
+            RecordCollectionFailure(collectionName, ex.Cause);
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            _logger.LogWarning(ex, "Nightscout's list of {List} is not readable", list);
+            RecordCollectionFailure(collectionName, MigrationFailureCause.Internal);
         }
 
-        return result;
+        return null;
     }
 
     private record NightscoutSubject
