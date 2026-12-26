@@ -92,7 +92,7 @@ public class ClampedOnBoardIntegrationTests(ApiIntegrationTestFixture fixture, I
         context.TempBasals.Add(new TempBasalEntity
         {
             Id = Guid.NewGuid(),
-            StartTimestamp = start.UtcDateTime,
+            Timestamp = start.UtcDateTime,
             EndTimestamp = end.UtcDateTime,
             Rate = rate,
             Origin = "Algorithm",
