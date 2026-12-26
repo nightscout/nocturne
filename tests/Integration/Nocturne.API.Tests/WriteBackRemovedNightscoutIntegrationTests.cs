@@ -387,7 +387,12 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     {
         CarbIntake Carbs(string id, double grams) => new()
         {
-            Timestamp = _at.UtcDateTime, Carbs = grams, LegacyId = id, SyncIdentifier = id, DataSource = Pump, Device = Pump,
+            Timestamp = _at.UtcDateTime,
+            Carbs = grams,
+            LegacyId = id,
+            SyncIdentifier = id,
+            DataSource = Pump,
+            Device = Pump,
         };
         MealEntry entry = new("meal", 25, Deleted: false, [new MealBolus("bolus-1", NamesCarbs: true, Deleted: false)]);
         await WithTenantScopeAsync(services => services.GetRequiredService<ICarbIntakeRepository>().CreateAsync(Carbs("meal", 25), WriteOrigin.Live));

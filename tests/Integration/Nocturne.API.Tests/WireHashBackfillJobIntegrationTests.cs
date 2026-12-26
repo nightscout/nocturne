@@ -83,7 +83,12 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
         var row = Guid.CreateVersion7();
         RecreationBlockEntity Block(string table, string kind, string key) => new()
         {
-            TenantId = tenant.TenantId, RecordTable = table, KeyKind = kind, Key = key, DataSource = "pump", DeletedAt = At,
+            TenantId = tenant.TenantId,
+            RecordTable = table,
+            KeyKind = kind,
+            Key = key,
+            DataSource = "pump",
+            DeletedAt = At,
         };
         await using (var scope = Scope(tenant))
         await using (var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())

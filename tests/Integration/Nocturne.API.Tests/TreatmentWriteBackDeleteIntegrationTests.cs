@@ -821,7 +821,11 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         await CreateAsync(upstream, Bolus(legacyId, slot));
         await CreateAsync(upstream, new Treatment
         {
-            Id = pumpId, EventType = "Correction Bolus", Insulin = 0.7, CreatedAt = At(slot.AddSeconds(5)), DataSource = DataSources.MyLifeConnector,
+            Id = pumpId,
+            EventType = "Correction Bolus",
+            Insulin = 0.7,
+            CreatedAt = At(slot.AddSeconds(5)),
+            DataSource = DataSources.MyLifeConnector,
         }, writeBackEnabled: false);
 
         (await WithWriteBackAsync(upstream, s => s.TakeBackTreatmentAsync(legacyId))).Should().BeTrue();
@@ -844,7 +848,12 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         var upstream = Upstream(slot);
         await CreateAsync(upstream, new Treatment
         {
-            Id = legacyId, EventType = "Meal Bolus", Insulin = 0.7, Carbs = 20, CreatedAt = At(slot), DataSource = "careportal",
+            Id = legacyId,
+            EventType = "Meal Bolus",
+            Insulin = 0.7,
+            Carbs = 20,
+            CreatedAt = At(slot),
+            DataSource = "careportal",
         });
         await UpstreamAcceptedAsync(legacyId);
         var own = await WithWriteBackAsync(upstream, async (ITreatmentService _, IServiceProvider services) =>
@@ -853,13 +862,20 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             var sent = (await carbs.GetByLegacyIdAsync(legacyId))!;
             await carbs.CreateAsync(new CarbIntake
             {
-                Timestamp = sent.Timestamp, CorrelationId = sent.CorrelationId, Carbs = 50, DataSource = "careportal", LegacyId = MongoObjectId.NewObjectId(),
+                Timestamp = sent.Timestamp,
+                CorrelationId = sent.CorrelationId,
+                Carbs = 50,
+                DataSource = "careportal",
+                LegacyId = MongoObjectId.NewObjectId(),
             }, WriteOrigin.Live);
             return sent.Id;
         });
         await CreateAsync(upstream, new Treatment
         {
-            Id = MongoObjectId.NewObjectId(), EventType = "Carb Correction", Carbs = 20, CreatedAt = At(slot.AddSeconds(5)),
+            Id = MongoObjectId.NewObjectId(),
+            EventType = "Carb Correction",
+            Carbs = 20,
+            CreatedAt = At(slot.AddSeconds(5)),
             DataSource = DataSources.MyLifeConnector,
         }, writeBackEnabled: false);
 

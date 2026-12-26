@@ -53,18 +53,18 @@ public class TreatmentPreBolusWriteBackTests
 
     private static Treatment MealBolus(
         double? carbs, double preBolus, string eventType = "Meal Bolus", string id = Key, double? insulin = 2) => new()
-    {
-        Id = Guid.NewGuid().ToString(),
-        LegacyId = id,
-        EventType = eventType,
-        CreatedAt = BolusTime,
-        Mills = DateTimeOffset.Parse(BolusTime, CultureInfo.InvariantCulture).ToUnixTimeMilliseconds(),
-        Insulin = insulin,
-        Carbs = carbs,
-        PreBolus = preBolus,
-        Notes = "lunch",
-        DataSource = "careportal",
-    };
+        {
+            Id = Guid.NewGuid().ToString(),
+            LegacyId = id,
+            EventType = eventType,
+            CreatedAt = BolusTime,
+            Mills = DateTimeOffset.Parse(BolusTime, CultureInfo.InvariantCulture).ToUnixTimeMilliseconds(),
+            Insulin = insulin,
+            Carbs = carbs,
+            PreBolus = preBolus,
+            Notes = "lunch",
+            DataSource = "careportal",
+        };
 
     /// <summary>What a write-back sent before preBolus was left out: the treatment as it stands.</summary>
     private static JsonArray SentWithPreBolus(string carbs, string preBolus, string eventType) => JsonNode.Parse($$"""

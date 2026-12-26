@@ -779,8 +779,15 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         var food = new FoodEntity { Id = Guid.CreateVersion7(), Type = "food", Name = "Porridge", Portion = 100, Unit = "g", Carbs = 25 };
         var entry = new ConnectorFoodEntryEntity
         {
-            Id = Guid.CreateVersion7(), ConnectorSource = "food-log", ExternalEntryId = "1", ExternalFoodId = "1", FoodId = food.Id,
-            ConsumedAt = _at, MealName = "Breakfast", Carbs = 25, Servings = 1,
+            Id = Guid.CreateVersion7(),
+            ConnectorSource = "food-log",
+            ExternalEntryId = "1",
+            ExternalFoodId = "1",
+            FoodId = food.Id,
+            ConsumedAt = _at,
+            MealName = "Breakfast",
+            Carbs = 25,
+            Servings = 1,
         };
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
         {
@@ -790,7 +797,10 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
         await V4Async(HttpMethod.Post, "meal-matching/accept", new JsonObject
         {
-            ["foodEntryId"] = entry.Id.ToString(), ["carbIntakeId"] = carbs, ["carbs"] = 25, ["timeOffsetMinutes"] = 0,
+            ["foodEntryId"] = entry.Id.ToString(),
+            ["carbIntakeId"] = carbs,
+            ["carbs"] = 25,
+            ["timeOffsetMinutes"] = 0,
         });
 
         ((string?)(await TreatmentUpstreamAsync())["foodType"]).Should().Be("Porridge");
