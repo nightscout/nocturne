@@ -153,7 +153,8 @@ public sealed record CatalogFoodPortion(Guid Id, double CarbsPerPortion);
 /// <summary>
 /// What a person gives for a food entry of a carb intake. <paramref name="FoodId"/> is the id or the legacy id of a
 /// catalog food. No <paramref name="InputMode"/> means <see cref="CarbIntakeFoodInputMode.Carbs"/> when carbs are given
-/// and portions are not, else <see cref="CarbIntakeFoodInputMode.Portions"/>.
+/// and portions are not, else <see cref="CarbIntakeFoodInputMode.Portions"/>. No <paramref name="Note"/> keeps the note
+/// of the entry, and an empty one removes it.
 /// </summary>
 public sealed record CarbIntakeFoodValues(
     string? FoodId = null,

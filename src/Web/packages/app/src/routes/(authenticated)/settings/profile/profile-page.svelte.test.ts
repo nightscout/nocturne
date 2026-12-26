@@ -230,6 +230,24 @@ describe("settings/profile editing", () => {
     expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(0);
   });
 
+  it.each([
+    ["Synced", "Loop", /Loop manages these settings\./],
+    ["Synced", undefined, /The app that sent it manages these settings\./],
+    ["Imported", undefined, /An app possibly manages these\s+settings\./],
+  ] as const)(
+    "tells a reader of a %s profile from %s who manages it, not to copy it",
+    async (source, enteredBy, text) => {
+      permissions(["therapy.read"]);
+      therapySettings = [therapy({ profileName: "Default", isDefault: true, source, enteredBy })];
+
+      await render(ProfilePage, {});
+
+      const notice = page.getByTestId("profile-read-only");
+      await expect.element(notice).toMatchTextContent(text);
+      await expect.element(notice).not.toMatchTextContent(/copy the profile/);
+    }
+  );
+
   it("shows the profile's insulin action time beside the one of the primary insulin in use", async () => {
     therapySettings = [therapy({ profileName: "Mine", isDefault: true, dia: 4 })];
     actionTime = { source: "PrimaryInsulin", hours: 5.5, primaryInsulinName: "Fiasp" };

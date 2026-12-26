@@ -25,18 +25,20 @@ internal static class MyLifeArchives
         return memory.ToArray();
     }
 
-    public static string Encrypted(params string[] files)
+    public static string Encrypted(params string[] files) => Encrypted(Zip(files));
+
+    public static string Encrypted(byte[] data)
     {
         using var aes = Aes.Create();
         aes.Key = Encoding.UTF8.GetBytes(MyLifeConstants.Crypto.ZipAesKey);
         return Convert.ToBase64String(aes.EncryptCbc(
-            Zip(files), Encoding.UTF8.GetBytes(MyLifeConstants.Crypto.ZipAesIv)));
+            data, Encoding.UTF8.GetBytes(MyLifeConstants.Crypto.ZipAesIv)));
     }
 
-    public static IReadOnlyList<MyLifeEvent> Events(string json) => MyLifeArchiveReader.ReadEvents(Zip(json));
+    public static IReadOnlyList<MyLifeEvent> Events(string json) => MyLifeArchiveReader.Read<MyLifeEvent>(Encrypted(json));
 
     public static IReadOnlyList<MyLifePumpSettingsReadout> Readouts(string json) =>
-        MyLifeArchiveReader.ReadPumpSettings(Zip(json));
+        MyLifeArchiveReader.Read<MyLifePumpSettingsReadout>(Encrypted(json));
 
     /// <summary>The number mylife writes for a time: 100 ns ticks since 1970.</summary>
     public static long Ticks(DateTime at) => (at - DateTime.UnixEpoch).Ticks;

@@ -438,6 +438,7 @@
               totalInsulin={delivery?.totalInsulin ?? 0}
               carbIntakes={dayData?.carbIntakes ?? []}
               onBolusClick={openBolusDialog}
+              timeZone={loadedZone}
             />
           {/key}
           <BasalScheduleNote hours={delivery?.basalScheduleMissingHours} />
@@ -484,7 +485,7 @@
           onTimeChange={handleScrubberTimeChange}
           stepMinutes={5}
         />
-        <ApsStateCard snapshot={selectedSnapshot} />
+        <ApsStateCard snapshot={selectedSnapshot} timeZone={loadedZone} />
       </div>
     {/if}
 
@@ -550,7 +551,7 @@
                   {@const style = getRowTypeStyle(row.rowType)}
                   <Table.Row class="cursor-pointer" onclick={() => handleTreatmentClick(row)}>
                     <Table.Cell class="font-medium">
-                      {row.mills ? time(row.mills) : "—"}
+                      {row.mills ? time(row.mills, { timeZone: loadedZone }) : "—"}
                     </Table.Cell>
                     <Table.Cell>
                       <Badge variant={style.badge}>
@@ -616,5 +617,6 @@
     }}
     isLoading={editSaving}
     onSave={handleEditSave}
+    timeZone={loadedZone}
   />
 {/if}

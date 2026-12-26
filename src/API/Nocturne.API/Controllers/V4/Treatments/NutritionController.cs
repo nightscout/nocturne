@@ -356,7 +356,12 @@ public class CarbIntakeFoodRequest : IRepeatableCreateRequest
     public decimal? Portions { get; set; }
     public decimal? Carbs { get; set; }
     public int? TimeOffsetMinutes { get; set; }
+
+    /// <summary>
+    /// The note of the entry. In an update, leave it out to keep the stored note, and send an empty text to remove it.
+    /// </summary>
     public string? Note { get; set; }
+
     public CarbIntakeFoodInputMode? InputMode { get; set; }
 }
 

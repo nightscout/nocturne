@@ -80,7 +80,7 @@ public class TreatmentFoodService : ITreatmentFoodService
     )
     {
         var timeOffset = values.TimeOffsetMinutes ?? existing?.TimeOffsetMinutes ?? 0;
-        var note = values.Note ?? existing?.Note;
+        var note = values.Note is null ? existing?.Note : values.Note.Trim() is { Length: > 0 } text ? text : null;
 
         if (existing != null
             && values.FoodId == null

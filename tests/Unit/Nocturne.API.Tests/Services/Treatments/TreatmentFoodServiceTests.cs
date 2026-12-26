@@ -153,6 +153,21 @@ public class TreatmentFoodServiceTests
         _foods.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData(null, "Stored")]
+    [InlineData("", null)]
+    [InlineData("  ", null)]
+    [InlineData(" New ", "New")]
+    public async Task ANoteLeftOutStays_AndAnEmptyOneIsRemoved(string? sent, string? expected)
+    {
+        var existing = new TreatmentFood { Id = Guid.NewGuid(), Carbs = 10m, Note = "Stored" };
+
+        var noteAlone = await _service.BuildEntryAsync(CarbId, new CarbIntakeFoodValues(Note: sent), existing);
+        var withCarbs = await _service.BuildEntryAsync(CarbId, new CarbIntakeFoodValues(Note: sent, Carbs: 12m), existing);
+
+        new[] { noteAlone!.Note, withCarbs!.Note }.Should().Equal(expected, expected);
+    }
+
     private void HoldFood(double carbsPerPortion) =>
         _foods.Setup(f => f.GetCatalogFoodAsync(FoodId.ToString(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CatalogFoodPortion(FoodId, carbsPerPortion));

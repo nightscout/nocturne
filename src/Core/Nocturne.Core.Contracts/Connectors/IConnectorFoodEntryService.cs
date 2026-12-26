@@ -29,6 +29,20 @@ public interface IConnectorFoodEntryService
         CancellationToken cancellationToken = default
     );
 
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.GetLinkedCarbIntakesAsync"/>
+    Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.GetTakenIdsAsync"/>
+    Task<IReadOnlyDictionary<string, string?>> GetTakenIdsAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    );
+
     /// <inheritdoc cref="IConnectorFoodEntryRepository.GetBySourceExternalIdsAsync"/>
     Task<IReadOnlyList<ConnectorFoodEntry>> GetByExternalIdsAsync(
         string connectorSource,

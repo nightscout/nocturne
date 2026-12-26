@@ -19,6 +19,7 @@ internal static class AlertRuleResponses
         DestinationLabel = c.DestinationLabel,
         SortOrder = c.SortOrder,
         FromLevel = c.FromLevel,
+        SendsFollowUps = c.SendsFollowUps,
         Metadata = c.Metadata is null ? null : Json(c.Metadata),
         HasSecret = c.Secret is not null,
     };
