@@ -21,6 +21,8 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
     private static readonly (string Name, JobEnrolment Enrolment)[] Jobs =
     [
         ("aaps-icfg-insulin-repair-v3", JobEnrolment.PerTenant),
+        ("aaps-scheduled-rate", JobEnrolment.PerTenant),
+        ("aaps-scheduled-rate-backfill", JobEnrolment.PerTenant),
         ("abandoned-enrolment-cleanup", JobEnrolment.Platform),
         ("aid-configuration-backfill", JobEnrolment.PerTenant),
         ("alarm-reraise-into-renotify", JobEnrolment.PerTenant),
@@ -36,6 +38,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("demo-sample-seed", JobEnrolment.OnRequest),
         ("duplicate-flag-audit", JobEnrolment.PerTenant),
         ("duplicate-relay-primary-repick-v2", JobEnrolment.PerTenant),
+        ("duplicate-stored-dose-merge", JobEnrolment.PerTenant),
         ("glucose-stream-recompute", JobEnrolment.PerTenant),
         ("glucose-stream-recompute-repair", JobEnrolment.OnRequest),
         ("glucose-stream-recompute-requested", JobEnrolment.OnRequest),

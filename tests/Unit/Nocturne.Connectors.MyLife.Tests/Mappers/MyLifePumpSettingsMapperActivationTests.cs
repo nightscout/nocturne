@@ -106,12 +106,12 @@ public class MyLifePumpSettingsMapperActivationTests
             Readout("r1", Ticks(2026, 4, 1, 10), "A"),
             Readout("r2", Ticks(2026, 4, 2, 10), null),
             Readout("r3", Ticks(2026, 4, 3, 10), ""),
+            Readout("r4", Ticks(2026, 4, 4, 10), "B"),
         };
 
         var spans = MyLifePumpSettingsMapper.MapToProfileActivations(readouts);
 
-        spans.Should().HaveCount(1);
-        spans[0].BaseProfileName.Should().Be("A");
+        spans.Select(s => s.BaseProfileName).Should().Equal("A", "B");
         spans[0].EndTimestamp.Should().Be(
             new DateTime(2026, 4, 2, 10, 0, 0, DateTimeKind.Utc),
             because: "the next readout's timestamp closes the prior span even when its program is null");

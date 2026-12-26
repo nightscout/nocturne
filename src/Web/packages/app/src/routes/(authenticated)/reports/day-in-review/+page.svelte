@@ -180,6 +180,13 @@
   let editDialogRecord = $state<EntryRecord | null>(null);
   let editCorrelatedRecords = $state<EntryRecord[]>([]);
 
+  function linkedNotes(correlationId: string | undefined): EntryRecord[] {
+    if (!correlationId) return [];
+    return (dayData?.notes ?? [])
+      .filter((note) => note.correlationId === correlationId)
+      .map((note) => ({ kind: "note", data: note }));
+  }
+
   let editSaving = $state(false);
 
   async function handleEditSave(record: EntryRecord) {
@@ -202,7 +209,7 @@
       if (linkedCarb) correlated.push({ kind: "carbs", data: linkedCarb });
     }
     editDialogRecord = record;
-    editCorrelatedRecords = correlated;
+    editCorrelatedRecords = [...correlated, ...linkedNotes(bolus.correlationId)];
     editDialogOpen = true;
   }
 
@@ -218,7 +225,7 @@
         );
         if (linkedBolus) correlated.push({ kind: "bolus", data: linkedBolus });
       }
-      editCorrelatedRecords = correlated;
+      editCorrelatedRecords = [...correlated, ...linkedNotes(row.correlationId)];
       editDialogOpen = true;
     }
   }

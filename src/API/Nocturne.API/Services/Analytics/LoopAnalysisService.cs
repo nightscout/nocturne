@@ -189,10 +189,12 @@ internal sealed partial class LoopAnalysisService(
         spans[StateSpanCategory.Override] = overrides;
         var profiles = await activeProfileResolver.GetProfileSpansForRangeAsync(from, to, ct);
         var clock = await deviceDates.ResolveAsync(ct);
+        var copies = await ExtendedBolusCopies.ReadAsync(
+            await tempBasalTask, bolusRepository, basalSegmentService, stateSpanRepository, null, toUtc, ct);
         return new Common(
             [.. await glucoseTask],
-            [.. await bolusTask],
-            [.. await tempBasalTask],
+            copies.Split(await bolusTask),
+            copies.TempBasals,
             await suspensionTask,
             spans,
             [.. await deviceTask],
@@ -245,21 +247,14 @@ internal sealed partial class LoopAnalysisService(
     /// </summary>
     internal static NetInsulinAboveSchedule NetInsulinOf(
         IEnumerable<DeliveredBasalSegment> delivered, IEnumerable<RateSegment> scheduled, IReadOnlyList<Bolus> boluses,
-        long from, long to, long now, IEnumerable<TempBasal>? temps = null, IEnumerable<TempBasal>? records = null)
-    {
-        InsulinDose Dose(Bolus bolus, long mills, double units) =>
-            new(mills, units, bolus.Kind == BolusKind.Algorithm, bolus.CorrelationId);
-
-        return new NetInsulinAboveSchedule(
+        long from, long to, long now, IEnumerable<TempBasal>? temps = null, IEnumerable<TempBasal>? records = null) =>
+        new(
             delivered,
             scheduled,
-            boluses.Where(b => b.Mills >= from && b.Mills < to).Select(b => Dose(b, b.Mills, b.Insulin)),
-            boluses.SelectMany(b => BolusDelivery.Of(b).Steps(Math.Min(to, now))
-                .Where(step => step.Mills >= from && step.Mills < to)
-                .Select(step => Dose(b, step.Mills, step.Units))),
+            boluses.Where(b => b.Mills >= from && b.Mills < to).Select(InsulinDose.Of),
+            boluses.SelectMany(b => InsulinDose.GivenBy(b, Math.Min(to, now))).Where(d => d.Mills >= from && d.Mills < to),
             temps,
             records);
-    }
 
     private static List<ProfileInterval> ProfileIntervals(IEnumerable<ProfileSpan> profiles, long to) =>
         [.. profiles.Select(p => new ProfileInterval(ProfileDisplayName.Of(p.ProfileName), p.StartMills, p.EndMills ?? to))];

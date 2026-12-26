@@ -229,7 +229,7 @@
           portions: submitPortions,
           carbs: submitCarbs,
           timeOffsetMinutes: editOffset ?? 0,
-          note: editNote.trim() || null,
+          note: editNote.trim(),
           inputMode,
         },
       });

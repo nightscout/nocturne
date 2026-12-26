@@ -34,6 +34,7 @@ const GUEST: NavViewer = {
 const OWNER_ONLY = [
   "Food",
   "Meals",
+  "Notes",
   "Tools",
   "Alerts",
   "Trackers",
@@ -134,6 +135,14 @@ describe("buildAppNavigation", () => {
     expect(withoutReports).not.toContain("Reports");
     expect(withoutReports).toContain("Dashboard");
     expect(titles({ ...MEMBER, grantedScopes: ["reports.read"] })).toContain("Reports");
+  });
+
+  it("offers Notes to a member who reads treatments, and to no share or guest link", () => {
+    const grantedScopes = ["glucose.read", "reports.read", "treatments.read"];
+    expect(titles({ ...MEMBER, grantedScopes })).toContain("Notes");
+    expect(titles({ ...MEMBER, grantedScopes: ["glucose.read"] })).not.toContain("Notes");
+    expect(titles({ ...REPORTING_SHARE, grantedScopes })).not.toContain("Notes");
+    expect(titles({ ...GUEST, grantedScopes })).not.toContain("Notes");
   });
 
   it("offers Goals, after Reports, to a member holding reports.read, and to no one else", () => {
