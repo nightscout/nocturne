@@ -317,6 +317,28 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
         (await RulesAsync(definition)).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(DeletedFrom.TheTrackerPage)]
+    [InlineData(DeletedFrom.TheSetupHub)]
+    public async Task A_delete_beside_a_save_of_the_tracker_waits_for_it_and_does_not_deadlock(DeletedFrom from)
+    {
+        var (definition, delete) = await GivenAsync(from);
+        await using var saving = await DbUnitOfWork.OpenAsync(
+            new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, _tenant)));
+        await using var transaction = await saving.Context.Database.BeginTransactionAsync();
+        await new AlertRuleRepository(saving, TimeProvider.System).LockRelationsAsync(default);
+
+        var deleting = Task.Run(delete);
+        deleting.Wait(TimeSpan.FromSeconds(1)).Should().BeFalse("the save holds the relation lock");
+        await saving.Context.TrackerDefinitions.Where(d => d.Id == definition)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.Name, "Renamed"));
+        await transaction.CommitAsync();
+        await deleting;
+
+        (await ExistsAsync(definition)).Should().BeFalse();
+        (await RulesAsync(definition)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Deleting_a_tracker_that_is_gone_finds_none()
     {

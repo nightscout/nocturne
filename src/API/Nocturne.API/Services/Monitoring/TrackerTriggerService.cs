@@ -173,7 +173,7 @@ public class TrackerTriggerService : IDeviceEventReactor
                     return (Reopened: (IReadOnlyList<TrackerInstance>)[], Moved: movedRuns, Completed: completed);
 
                 var resumed = await tx.ReopenCompletedByAsync(definition.Id, copies, token);
-                if (await MoveEndsAsync(tx, definition.Id, deviceEvent, copies, movedRuns, token))
+                if (await MoveCopiesEndsAsync(tx, definition.Id, deviceEvent, copies, movedRuns, token))
                     return (Reopened: resumed, Moved: movedRuns, Completed: completed);
 
                 foreach (var run in await tx.GetActiveInstancesForDefinitionAsync(definition.Id, token))
@@ -405,7 +405,7 @@ public class TrackerTriggerService : IDeviceEventReactor
                 {
                     List<TrackerInstance> movedRuns = [];
                     if (await CopiesOfAsync(tx, survivor, token) is { } now)
-                        await MoveEndsAsync(tx, definitionId, survivor, now, movedRuns, token);
+                        await MoveCopiesEndsAsync(tx, definitionId, survivor, now, movedRuns, token);
                     return movedRuns;
                 },
                 standsWithoutCheck: attempt => attempt.Count == 0,
@@ -421,7 +421,7 @@ public class TrackerTriggerService : IDeviceEventReactor
     /// survivor's time cannot be (<see cref="ITrackerRepository.MoveEndAsync"/>) stays.
     /// </summary>
     /// <returns>Whether a copy had ended a run, moved or not.</returns>
-    private static async Task<bool> MoveEndsAsync(
+    private static async Task<bool> MoveCopiesEndsAsync(
         ITrackerRepository tx, Guid definitionId, DeviceEvent survivor, IReadOnlySet<string> copies,
         List<TrackerInstance> moved, CancellationToken ct)
     {

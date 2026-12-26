@@ -711,6 +711,30 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
     }
 
     [Fact]
+    public async Task A_live_end_that_moved_an_end_is_reported_although_its_commit_reported_a_failure()
+    {
+        await EndsOnSensorStopAsync();
+        var (copy, sent) = Stops(-5);
+        await Events().CreateAsync(copy, WriteOrigin.Live);
+        await Trackers().StartInstanceAsync(_definition, "owner", startedAt: ChangedAt.AddHours(2));
+        var own = await Events(reacts: false).CreateAsync(sent, WriteOrigin.Live);
+        _broadcasts.Clear();
+        // The copy's undo commits first, and finds nothing to reopen.
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, passing: 1);
+        var trackers = new TrackerRepository(
+            new SuppliedContextFactory(() => TestContexts.Context(
+                database.AppConnectionString, _tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))),
+            TimeProvider.System);
+
+        await Trigger(trackers).OnCreatedAsync([own]);
+
+        fault.Fired.Should().BeTrue();
+        var ended = (await Trackers().GetCompletedInstancesAsync()).Single();
+        ended.CompletedAt.Should().Be(own.Timestamp);
+        _broadcasts.Should().Equal((TrackerRealtimeAction.Complete, ended.Id));
+    }
+
+    [Fact]
     public async Task A_live_end_keeps_the_reason_and_the_notes_a_person_gave_a_run_that_a_later_one_followed()
     {
         await EndsOnSensorStopAsync();
