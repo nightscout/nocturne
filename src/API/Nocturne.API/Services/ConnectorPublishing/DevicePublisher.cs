@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -54,8 +55,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
         ILogger<DevicePublisher> logger,
+        IRejectedUploadRecorder? rejected = null,
         TreatmentTelling? telling = null)
-        : base(auditContext, skips, tenantAccessor, processing, logger, telling)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling)
     {
         _deviceStatuses = deviceStatuses ?? throw new ArgumentNullException(nameof(deviceStatuses));
         _deviceEventRepository = deviceEventRepository ?? throw new ArgumentNullException(nameof(deviceEventRepository));
@@ -93,13 +95,13 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                 {
                     // Upsert on the connector's deterministic Id so re-syncs update the same row.
                     var existing = await _patientDeviceRepository.GetByIdAsync(device.Id, cancellationToken);
-                    if (existing != null)
-                        await _patientDeviceRepository.UpdateAsync(
-                            device.Id, WithStoredValues(device, existing), origin, cancellationToken);
-                    else if (await _patientDeviceRepository.IsDeletedAsync(device.Id, cancellationToken))
+                    if (existing is null && await _patientDeviceRepository.IsDeletedAsync(device.Id, cancellationToken))
                         skippedDeleted++;
                     else
-                        await _patientDeviceRepository.CreateAsync(device, origin, cancellationToken);
+                        await WriteRefusingAsync(device, source, () => existing is null
+                            ? _patientDeviceRepository.CreateAsync(device, origin, cancellationToken)
+                            : _patientDeviceRepository.UpdateAsync(
+                                device.Id, WithStoredValues(device, existing), origin, cancellationToken));
                 }
             }
 

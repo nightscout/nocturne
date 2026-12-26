@@ -93,7 +93,7 @@ public class TreatmentPublisherTests
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<TreatmentPublisher>.Instance,
-            telling);
+            telling: telling);
     }
 
     [Theory]
