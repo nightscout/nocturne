@@ -26,8 +26,8 @@ namespace Nocturne.API.Services.Alerts;
 /// acknowledgement is announced (<see cref="IRecordChangePublisher"/>) as <see cref="AlertExcursion"/>,
 /// naming no record; a mute is not, since no alert fact reads it.
 /// Answering an alert is also seeing it, so the member who answered gets a receipt
-/// (<see cref="AlertReceiptService"/>) whoever calls this and whatever the answer found, except an answer
-/// that left the alert open. The system, a clock face and a credential with no member get none.
+/// (<see cref="AlertReceiptService"/>) whoever calls this, also for a mute and for an alert that was
+/// answered already, but not for an answer from before the alert was sent again. The system, a clock face and a credential with no member get none.
 /// </summary>
 /// <seealso cref="IAlertAcknowledgementService"/>
 /// <seealso cref="ISignalRBroadcastService"/>
@@ -108,7 +108,7 @@ internal sealed class AlertAcknowledgementService(
             await BroadcastAcknowledgedAsync(tenantId, written.Acknowledged, acknowledgedBy, written.At);
         }
 
-        await alarmRelay.ClearIfQuietAsync(written.Answered, ct);
+        await alarmRelay.ClearIfQuietAsync(written.Answered, CancellationToken.None);
 
         logger.LogInformation(
             "Acknowledged {ExcursionCount} excursions and {InstanceCount} instances for tenant {TenantId} by {AcknowledgedBy}",
@@ -220,7 +220,7 @@ internal sealed class AlertAcknowledgementService(
 
         await changes.PublishWrittenAsync([typeof(AlertExcursion)]);
 
-        await alarmRelay.ClearIfQuietAsync([excursionId], ct);
+        await alarmRelay.ClearIfQuietAsync([excursionId], CancellationToken.None);
 
         if (broadcast)
         {

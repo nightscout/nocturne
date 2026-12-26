@@ -1014,6 +1014,45 @@ public class AlertAcknowledgementServiceTests
         Broadcasts().Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_answer_whose_caller_leaves_after_it_is_stored_is_recorded_broadcast_and_quiets_the_alarm(bool all)
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var member = Guid.NewGuid();
+        using var caller = new CancellationTokenSource();
+        var receiptContexts = new Mock<INocturneDbContextFactory>();
+        receiptContexts.Setup(f => f.CreateAsync(It.IsAny<CancellationToken>())).Returns((CancellationToken ct) =>
+        {
+            caller.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return _factory.CreateAsync(ct);
+        });
+        var quieted = false;
+        _alarmRelay
+            .Setup(r => r.ClearIfQuietAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyCollection<Guid> _, CancellationToken ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                quieted = true;
+                return Task.CompletedTask;
+            });
+        var service = ServiceActingAs(
+            new TestAuditActor { SubjectId = member, AuthType = "SessionCookie" }, receiptContexts.Object);
+
+        if (all)
+            await service.AcknowledgeAllAsync(_tenantId, "user:sam", caller.Token);
+        else
+            await service.AcknowledgeExcursionAsync(
+                _tenantId, excursionId, "user:sam", Member(member, [Scope.AlertsReadWrite]), broadcast: true, caller.Token);
+
+        caller.IsCancellationRequested.Should().BeTrue();
+        (await ReceiptsAsync()).Should().ContainSingle();
+        Broadcasts().Should().ContainSingle();
+        quieted.Should().BeTrue();
+    }
+
     // ---- AcknowledgeAllAsync ----
 
     [Fact]
