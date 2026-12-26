@@ -245,7 +245,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Glucose", ex);
+                RecordTypeSyncError(result, ConnectorRead.Glucose, ex);
             }
         }
 
@@ -280,7 +280,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Treatments", ex);
+                RecordTypeSyncError(result, ConnectorRead.Treatments, ex);
             }
         }
 
@@ -288,26 +288,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         {
             try
             {
-                var readAt = Clock.GetUtcNow().UtcDateTime;
-                var wholeHistory = !openEnded || (!LookedUpRecently(ProfileHistoryCut, readAt) && await ReadStateBestEffortAsync(
-                    "read when the profile history was last read", (DateTime?)null,
-                    () => ResumeStampAsync(ProfileHistoryStamp, cancellationToken), cancellationToken) is null);
-
-                var (profiles, cut) = await FetchProfilesAsync(wholeHistory, cancellationToken);
-                if (cut)
-                    _lookups.Remember(LookupSource, ProfileHistoryCut, readAt + LookUpAgainAfter);
-                var published = await PublishRecordTypeAsync(result, activeTypes,
-                    profiles?.ToList() ?? [], config, cancellationToken);
-
-                if (wholeHistory && !cut && profiles is not null && (published || profiles.Count == 0))
-                    await WriteStateBestEffortAsync(
-                        "record that the profile history was read",
-                        () => SetResumeStampAsync(ProfileHistoryStamp, readAt, cancellationToken),
-                        cancellationToken);
+                await SyncProfilesAsync(result, activeTypes, openEnded, config, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Profiles", ex);
+                RecordTypeSyncError(result, ConnectorRead.Profiles, ex);
             }
         }
 
@@ -330,7 +315,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "DeviceStatus", ex);
+                RecordTypeSyncError(result, ConnectorRead.DeviceStatus, ex);
             }
         }
 
@@ -344,7 +329,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Food", ex);
+                RecordTypeSyncError(result, ConnectorRead.Food, ex);
             }
         }
 
@@ -367,7 +352,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Activity", ex);
+                RecordTypeSyncError(result, ConnectorRead.Activity, ex);
             }
         }
 

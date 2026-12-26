@@ -147,6 +147,55 @@ describe("TreatmentEditDialog", () => {
     expect(toUpdateEntryInput(saved).data).toMatchObject({ patientInsulinId: "ins-humalog" });
   });
 
+  describe("a linked insulin that is no longer in use", () => {
+    const linkedBolus: EntryRecord = {
+      kind: "bolus",
+      data: {
+        id: "b1",
+        mills,
+        insulin: 2,
+        insulinType: "Fiasp",
+        insulinContext: { patientInsulinId: "ins-fiasp", insulinName: "Fiasp at the time" },
+      },
+    };
+
+    it("shows its name, and can be chosen again after another one", async () => {
+      insulinsCurrent = [{ ...fiasp, isCurrent: false }, humalog];
+      const onSave = await openWith(linkedBolus);
+
+      await page.getByText("Fiasp (Faster Aspart)").click();
+      await page.getByRole("option", { name: "Humalog" }).click();
+      await expect.element(page.getByText("Fiasp (Faster Aspart)")).not.toBeInTheDocument();
+      await page.getByText("Humalog").click();
+      await page.getByRole("option", { name: "Fiasp (Faster Aspart)" }).click();
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      const saved = onSave.mock.calls[0][0] as EntryRecord;
+      expect(toUpdateEntryInput(saved).data).toMatchObject({ patientInsulinId: "ins-fiasp" });
+    });
+
+    it("shows the name on the record when the insulin is deleted, until another is chosen", async () => {
+      insulinsCurrent = [humalog];
+      await openWith(linkedBolus);
+
+      await page.getByText("Fiasp at the time").click();
+      await page.getByRole("option", { name: "Humalog" }).click();
+
+      await expect.element(page.getByText("Humalog")).toBeVisible();
+      await expect.element(page.getByText("Fiasp at the time")).not.toBeInTheDocument();
+    });
+
+    it("is not offered for a bolus that is not linked to it", async () => {
+      insulinsCurrent = [{ ...fiasp, isCurrent: false }, humalog];
+      await openWith({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
+
+      await page.getByText("Select insulin...").click();
+
+      await expect.element(page.getByRole("option", { name: "Humalog" })).toBeVisible();
+      expect(page.getByRole("option", { name: /Fiasp/ }).elements()).toHaveLength(0);
+    });
+  });
+
   it("shows the type of a stored bolus, and lets only a new one take another", async () => {
     const reason = page.getByText("Nocturne cannot save a new type for a stored bolus.");
     const { rerender } = await renderDialog(TreatmentEditDialog, {

@@ -44,15 +44,43 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         : LegacyIds.Of("food", foodDate.Ticks, carbs, OccurrencePart(occurrence));
 
     /// <summary>
+    /// <paramref name="id"/> trimmed, as the repository stores it, or the hash of all of it when the column cannot hold
+    /// it. No longer id was ever stored, so none is stored twice for it.
+    /// </summary>
+    private static string Storable(string id, int length)
+    {
+        var trimmed = id.Trim();
+        return trimmed.Length <= length ? trimmed : LegacyIds.Hashed(trimmed);
+    }
+
+    /// <summary>The id of the food of an entry, which the entry and the food catalog hold alike.</summary>
+    private static string StorableFoodId(string id) =>
+        Storable(id, Math.Min(ColumnLengths.ConnectorFoodEntry.ExternalFoodId, ColumnLengths.Food.ExternalId));
+
+    /// <summary>
     /// The external entry id a V3 history food entry is stored under. The name is trimmed because
     /// the repository trims the id it stores. <paramref name="occurrence"/> is the rank of this food
     /// among the foods of its meal with no guid and the same trimmed name, and is 0 for a food with
     /// no twin.
     /// </summary>
-    public static string V3FoodEntryExternalId(string? foodGuid, string? mealGuid, string? foodName, int occurrence = 0) =>
-        !string.IsNullOrEmpty(foodGuid) ? foodGuid
-        : occurrence == 0 ? $"v3meal_{mealGuid}_{foodName?.Trim()}"
-        : $"v3meal_{mealGuid}_{foodName?.Trim()}_{OccurrencePart(occurrence)}";
+    /// <param name="mealKey">
+    /// The guid of the meal, or for a meal without one the legacy id of its carb intake
+    /// (<see cref="MealCarbIntakeLegacyId"/>).
+    /// </param>
+    public static string V3FoodEntryExternalId(string? foodGuid, string? mealKey, string? foodName, int occurrence = 0) =>
+        !string.IsNullOrEmpty(foodGuid)
+            ? foodGuid
+            : Storable(V3NamedFoodId(mealKey, foodName, occurrence), ColumnLengths.ConnectorFoodEntry.ExternalEntryId);
+
+    /// <summary>
+    /// The id that the same-named foods of all meals without a guid shared, for a food without one. It names the row
+    /// one of them is stored in.
+    /// </summary>
+    private static string V3SharedFoodEntryId(string? foodName, int occurrence) => V3NamedFoodId(null, foodName, occurrence);
+
+    private static string V3NamedFoodId(string? mealKey, string? foodName, int occurrence) =>
+        occurrence == 0 ? $"v3meal_{mealKey}_{foodName?.Trim()}"
+        : $"v3meal_{mealKey}_{foodName?.Trim()}_{OccurrencePart(occurrence)}";
 
     private static string OccurrencePart(int occurrence) => $"occurrence:{occurrence}";
 
@@ -113,11 +141,15 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// <summary>
     /// The V2 foods that become a carb intake and a food entry, with the occurrence each is stored
     /// under. Every V2 food mapping reads this, so a carb intake and its food entry skip the same
-    /// foods and rank the same twins.
+    /// foods and rank the same twins. A food that <see cref="GlookoBatchData.FoodNumbers"/> leaves out is not among them.
     /// </summary>
     private IReadOnlyList<MappableFood> MappableFoods(GlookoBatchData batchData)
     {
         var foods = ReadFoods(batchData, deleted: false);
+        if (batchData.FoodNumbers is { } numbers)
+            return [.. foods.Where(f => numbers.TryGet(f.Food, out _))
+                .Select(f => numbers.TryGet(f.Food, out var number) ? f with { Occurrence = number.Value } : f)];
+
         var occurrences = Occurrences(
             foods,
             f => string.IsNullOrEmpty(f.Food.Guid) ? FoodCarbIntakeLegacyId(null, f.FoodDate, f.CarbValue) : null,
@@ -125,6 +157,22 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
         return [.. foods.Select((f, i) => f with { Occurrence = occurrences[i] })];
     }
+
+    /// <summary>The foods of <paramref name="batchData"/> without a guid, by what their ids hold.</summary>
+    public IReadOnlyList<GlookoFoodGroup> FoodsWithoutGuid(GlookoBatchData batchData) =>
+    [
+        .. ReadFoods(batchData, deleted: false)
+            .Where(f => string.IsNullOrEmpty(f.Food.Guid))
+            .GroupBy(f => FoodCarbIntakeLegacyId(null, f.FoodDate, f.CarbValue), StringComparer.Ordinal)
+            .Select(group => new GlookoFoodGroup(
+                group.First().FoodDate, group.First().CorrectedDate, group.First().CarbValue,
+                [
+                    .. group.OrderBy(f => f.Food, Comparer<GlookoFood>.Create(TiebreakV2Foods))
+                        .Select(f => (f.Food, MealNameOf(f.Food))),
+                ])),
+    ];
+
+    private static string MealNameOf(GlookoFood food) => FirstText(food.Description, food.Name);
 
     /// <summary>
     /// The V2 foods that can name a carb intake, either the live ones or those Glooko marks deleted. A deleted
@@ -313,11 +361,18 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     /// <summary>
     /// The stored carb intakes of the deleted foods. The live foods come first: they are published under the lowest
-    /// ranks (<see cref="MappableFoods"/>), so the rows the deleted twins leave behind hold the ranks above.
+    /// ranks (<see cref="MappableFoods"/>), so the rows the deleted twins leave behind hold the ranks above. A stored
+    /// row that <see cref="GlookoBatchData.FoodNumbers"/> gives to no food is among them.
     /// </summary>
     private IEnumerable<CarbIntake> DeletedFoodRows(GlookoBatchData batchData)
     {
         var named = MappableFoods(batchData).Select(f => ToCarbIntake(f).LegacyId!).ToHashSet(StringComparer.Ordinal);
+        foreach (var (legacyId, at) in batchData.FoodNumbers?.StoredCarbIntakes ?? [])
+        {
+            if (named.Add(legacyId))
+                yield return new CarbIntake { Timestamp = at, LegacyId = legacyId };
+        }
+
         foreach (var food in ReadFoods(batchData, deleted: true))
         {
             var legacyId = Enumerable.Range(0, string.IsNullOrEmpty(food.Food.Guid) ? int.MaxValue : 1)
@@ -590,7 +645,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             {
                 var externalEntryId = FoodEntryExternalId(food.Guid, foodDate, carbValue, occurrence);
 
-                var externalFoodId = food.ExternalId ?? food.Guid ?? string.Empty;
+                var externalFoodId = StorableFoodId(food.ExternalId ?? food.Guid ?? string.Empty);
 
                 results.Add(new GlookoFoodEntryImport(
                     new ConnectorFoodEntryImport
@@ -599,7 +654,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                         ExternalEntryId = externalEntryId,
                         ExternalFoodId = externalFoodId,
                         ConsumedAt = new DateTimeOffset(correctedDate, TimeSpan.Zero),
-                        MealName = FirstText(food.Description, food.Name),
+                        MealName = MealNameOf(food),
                         Carbs = carbValue.ToDecimal(),
                         Protein = (food.Protein ?? 0).ToDecimal(),
                         Fat = (food.Fat ?? 0).ToDecimal(),
@@ -970,10 +1025,12 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 var consumedAt = new DateTimeOffset(_timeMapper.GetCorrectedGlookoTime(rawTimestamp), TimeSpan.Zero);
                 var mealCarbLegacyId = MealCarbIntakeLegacyId(meal.Guid, rawTimestamp, meal.Carbs ?? 0);
 
+                var mealKey = string.IsNullOrEmpty(meal.Guid) ? mealCarbLegacyId : meal.Guid;
+
                 var liveFoods = Records(meal.Foods, "V3 history food").Where(f => f.SoftDeleted != true).ToList();
                 var occurrences = Occurrences(
                     liveFoods,
-                    f => string.IsNullOrEmpty(f.Guid) ? V3FoodEntryExternalId(null, meal.Guid, f.Name) : null,
+                    f => string.IsNullOrEmpty(f.Guid) ? V3FoodEntryExternalId(null, mealKey, f.Name) : null,
                     TiebreakV3Foods);
 
                 var valuesAreForOneServing = ValuesAreForOneServing(meal, liveFoods);
@@ -995,17 +1052,22 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                             ? v2
                             : null;
 
-                        var externalEntryId = V3FoodEntryExternalId(food.Guid, meal.Guid, food.Name, occurrences[foodIndex]);
+                        var externalEntryId = V3FoodEntryExternalId(food.Guid, mealKey, food.Name, occurrences[foodIndex]);
 
                         // ExternalFoodId: prefer V2 externalId (Nutritionix ID) for proper deduplication,
                         // fall back to food name when V2 data is unavailable
-                        var externalFoodId = v2Match?.ExternalId ?? food.ExternalId ?? food.Name ?? string.Empty;
+                        var externalFoodId = StorableFoodId(
+                            v2Match?.ExternalId ?? food.ExternalId ?? food.Name ?? string.Empty);
 
                         results.Add(new GlookoFoodEntryImport(
                             new ConnectorFoodEntryImport
                             {
                                 ConnectorSource = _connectorSource,
                                 ExternalEntryId = externalEntryId,
+                                FormerExternalEntryId = string.IsNullOrEmpty(meal.Guid) && string.IsNullOrEmpty(food.Guid)
+                                    ? V3SharedFoodEntryId(food.Name, occurrences[foodIndex])
+                                    : null,
+                                CarbIntakeLegacyId = mealCarbLegacyId,
                                 ExternalFoodId = externalFoodId,
                                 ConsumedAt = consumedAt,
                                 MealName = mealLabel,
