@@ -180,7 +180,7 @@ internal sealed partial class LoopAnalysisService(
         var overrideTask = ScheduledBasal.ReadOverridesAsync(
             stateSpanRepository, series.TempBasalReadStart, to, ct);
         var suspensionTask = StatisticsService.ReadPumpSuspensionsAsync(
-            stateSpanRepository, tempBasalRepository, bolusRepository, series.InsulinReadStart.ToUtcDateTime(), toUtc, ct);
+            stateSpanRepository, tempBasalRepository, bolusRepository, pumpSnapshotRepository, series.InsulinReadStart.ToUtcDateTime(), toUtc, ct);
         var marksTask = exerciseTime.MarksAsync(ct);
         await Task.WhenAll(glucoseTask, bolusTask, tempBasalTask, spanTask, deviceTask, overrideTask, suspensionTask, marksTask);
 

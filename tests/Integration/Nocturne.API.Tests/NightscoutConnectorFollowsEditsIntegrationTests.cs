@@ -1420,7 +1420,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         };
         await PublishAsync(BasalOf(HashedKey, _started));
         var stored = (await IntervalsAsync()).Single();
-        await CorrectAsPersonAsync("TempBasal", stored.Id, stored.Start.AddMinutes(5), stored.Start.AddMinutes(20));
+        await CorrectAsPersonAsync("TempBasal", stored.Id, stored.Start.AddMinutes(5), stored.Start.AddMinutes(20), marked: false);
         await PublishAsync(BasalOf(HashedKey, _started.AddHours(2)));
         await PublishAsync(BasalOf(id, at));
 
@@ -1440,8 +1440,11 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         ];
     }
 
-    /// <summary>Writes the times and the audit row that a person's edit through the API leaves.</summary>
-    private async Task CorrectAsPersonAsync(string type, Guid row, DateTime? start, DateTime end)
+    /// <summary>
+    /// Writes the times and the audit row that a person's edit through the API leaves, and on a temp basal its marks, which
+    /// one made before the table had them is without.
+    /// </summary>
+    private async Task CorrectAsPersonAsync(string type, Guid row, DateTime? start, DateTime end, bool marked = true)
     {
         await using var scope = OpenScope();
         await using var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
@@ -1452,6 +1455,8 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             stored.EndTimestamp = end;
             if (start is { } from)
                 (stored.Timestamp, changes["Timestamp"]) = (from, new { @new = from });
+            if (marked)
+                stored.EditedFields = start is null ? ["EndTimestamp"] : ["EndTimestamp", "Timestamp"];
         }
         else
         {

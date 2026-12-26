@@ -742,14 +742,17 @@ internal static class DuplicateGroupPrimaries
     /// committed is invisible to every other transaction, so it needs no lock and no primary change
     /// (<see cref="SetPrimariesAsync"/>).
     /// </summary>
+    /// <returns>The glucose readings the flags made canonical.</returns>
     /// <exception cref="InvalidOperationException">No transaction is open on a relational context.</exception>
-    public static async Task FlagInsertedLinksAsync(
+    public static async Task<IReadOnlyList<Guid>> FlagInsertedLinksAsync(
         NocturneDbContext ctx, RecordType recordType, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
     {
         RequireTransaction(ctx);
         await LockStreamsAsync(ctx, recordType, ct);
+        List<Guid> streamPromoted = [];
         foreach (var chunk in recordIds.Order().Chunk(SetPrimariesChunkSize))
-            _ = await DeriveAndRecomputeStreamsAsync(ctx, recordType, chunk, ct);
+            streamPromoted.AddRange((await DeriveAndRecomputeStreamsAsync(ctx, recordType, chunk, ct)).StreamPromoted);
+        return streamPromoted;
     }
 
     /// <summary>

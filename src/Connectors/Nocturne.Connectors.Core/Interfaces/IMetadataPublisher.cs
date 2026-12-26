@@ -102,6 +102,16 @@ public interface IMetadataPublisher
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Withdraws the food entries of <paramref name="source"/> under <paramref name="externalEntryIds"/>, which
+    /// the source says that it deleted, with their match suggestions.
+    /// </summary>
+    /// <returns>The number of entries withdrawn. A failure of the store is thrown.</returns>
+    Task<int> WithdrawConnectorFoodEntriesAsync(
+        string source,
+        IReadOnlySet<string> externalEntryIds,
+        CancellationToken cancellationToken = default);
+
     Task<bool> PublishActivityAsync(
         IEnumerable<Activity> activities,
         string source,

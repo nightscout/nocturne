@@ -80,6 +80,23 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
 
     /// <inheritdoc />
     /// <remarks>
+    /// A food line has the id of the food entry it was made from. An older one has an id of its own, and is known by the
+    /// food and the carbs of an entry matched to the intake. Any other line, or one more than there are such entries, is
+    /// food a person put there or that of another source.
+    /// </remarks>
+    protected override IQueryable<CarbIntakeEntity> WithoutAdditions(
+        NocturneDbContext ctx, IQueryable<CarbIntakeEntity> rows, string dataSource) =>
+        rows.Where(e =>
+            !ctx.TreatmentFoods.Any(line => line.CarbIntakeId == e.Id
+                && !ctx.ConnectorFoodEntries.Any(entry => entry.ConnectorSource == dataSource
+                    && (entry.Id == line.Id
+                        || (entry.MatchedCarbIntakeId == e.Id && entry.FoodId == line.FoodId
+                            && !line.CarbsUnknown && entry.Carbs == line.Carbs))))
+            && ctx.TreatmentFoods.Count(line => line.CarbIntakeId == e.Id)
+                <= ctx.ConnectorFoodEntries.Count(entry => entry.ConnectorSource == dataSource && entry.MatchedCarbIntakeId == e.Id));
+
+    /// <inheritdoc />
+    /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetCorrelationIdsByLegacyIdAsync"/>
     /// does: a meal whose bolus the clamp hides keeps its carbs keyed apart from the bolus in the bolus's group.
     /// </remarks>
@@ -283,9 +300,9 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     /// (<see cref="FoodLogForms"/>).
     /// </remarks>
     protected override Task<int> SaveWriteAsync(
-        NocturneDbContext ctx, CarbIntakeEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct) =>
+        NocturneDbContext ctx, CarbIntakeEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct) =>
         ctx.Entry(written).State != EntityState.Added || !FoodLogForms.Has(written.SyncIdentifier)
-            ? base.SaveWriteAsync(ctx, written, vacatedAt, promoted, ct)
+            ? base.SaveWriteAsync(ctx, written, vacatedAt, flips, ct)
             : ctx.ExecuteInTransactionJudgedByCommitAsync(
                 async token =>
                 {
@@ -293,7 +310,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
                     var live = await ctx.LiveFoodLogKeysAsync([written.SyncIdentifier!], token);
                     if (live.Any(key => key.DataSource == written.DataSource))
                         throw RecreationBlockedException.ForSyncKey(nameof(CarbIntake), written.DataSource!, written.SyncIdentifier!);
-                    return await base.SaveWriteAsync(ctx, written, vacatedAt, promoted, token);
+                    return await base.SaveWriteAsync(ctx, written, vacatedAt, flips, token);
                 },
                 standsWithoutCheck: _ => false,
                 ct: ct);
