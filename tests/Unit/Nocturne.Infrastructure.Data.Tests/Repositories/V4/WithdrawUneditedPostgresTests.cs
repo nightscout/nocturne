@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -145,26 +146,37 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
     }
 
     /// <summary>The line of the source's own food entry goes with its carbs. Food from anywhere else keeps them.</summary>
+    /// <param name="entryOf">The source of the entry matched to the carbs, or null for a line without one.</param>
+    /// <param name="lineHasItsId">Whether the line has the id of the entry. An older one does not.</param>
+    /// <param name="lineCarbs">The carbs of the line, where the entry has 30.</param>
+    /// <param name="twice">Whether a person added the same food once more.</param>
     [Theory]
-    [InlineData(null, 0)]
-    [InlineData(Source, 1)]
-    [InlineData(DataSources.MyFitnessPalConnector, 0)]
-    public async Task Carbs_stay_when_food_was_added_that_is_not_the_source_s_own(string? entryOf, int gone)
+    [InlineData(null, false, 30, false, 0)]
+    [InlineData(Source, true, 30, false, 1)]
+    [InlineData(Source, true, 20, false, 1)]
+    [InlineData(Source, true, 30, true, 0)]
+    [InlineData(Source, false, 30, false, 1)]
+    [InlineData(Source, false, 20, false, 0)]
+    [InlineData(Source, false, 30, true, 0)]
+    [InlineData(DataSources.MyFitnessPalConnector, true, 30, false, 0)]
+    [InlineData(DataSources.MyFitnessPalConnector, false, 30, false, 0)]
+    public async Task Carbs_stay_when_food_was_added_that_is_not_the_source_s_own(
+        string? entryOf, bool lineHasItsId, int lineCarbs, bool twice, int gone)
     {
         var tenant = await SeedAsync();
         await Carbs(tenant).BulkCreateAsync(
             [new CarbIntake { Timestamp = Noon, DataSource = Source, LegacyId = "food", Carbs = 30 }], WriteOrigin.Backfill);
         await using (var ctx = Context(tenant))
         {
-            var line = new TreatmentFoodEntity
-            {
-                Id = Guid.CreateVersion7(), TenantId = tenant, CarbIntakeId = (await ctx.CarbIntakes.SingleAsync()).Id, Carbs = 30, Portions = 1,
-            };
-            ctx.Add(line);
+            var intake = (await ctx.CarbIntakes.SingleAsync()).Id;
+            var entry = Guid.CreateVersion7();
+            foreach (var id in new[] { lineHasItsId ? entry : Guid.CreateVersion7(), Guid.CreateVersion7() }.Take(twice ? 2 : 1))
+                ctx.Add(new TreatmentFoodEntity { Id = id, TenantId = tenant, CarbIntakeId = intake, Carbs = lineCarbs, Portions = 1 });
             if (entryOf is not null)
                 ctx.Add(new ConnectorFoodEntryEntity
                 {
-                    Id = line.Id, TenantId = tenant, ConnectorSource = entryOf, ExternalEntryId = "entry", ConsumedAt = Noon, Carbs = 30,
+                    Id = entry, TenantId = tenant, ConnectorSource = entryOf, ExternalEntryId = "entry", ConsumedAt = Noon, Carbs = 30,
+                    Status = ConnectorFoodEntryStatus.Matched, MatchedCarbIntakeId = intake,
                 });
             await ctx.SaveChangesAsync();
         }
