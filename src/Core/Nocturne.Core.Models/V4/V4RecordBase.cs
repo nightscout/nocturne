@@ -67,4 +67,12 @@ public abstract class V4RecordBase : IV4Record
 
     /// <inheritdoc />
     public Dictionary<string, object?>? AdditionalProperties { get; set; }
+
+    /// <summary>A shallow copy with another <see cref="CorrelationId"/>.</summary>
+    public V4RecordBase InGroup(Guid? correlationId)
+    {
+        var copy = (V4RecordBase)MemberwiseClone();
+        copy.CorrelationId = correlationId;
+        return copy;
+    }
 }

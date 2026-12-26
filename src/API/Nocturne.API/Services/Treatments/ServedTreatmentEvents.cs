@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -11,9 +12,108 @@ namespace Nocturne.API.Services.Treatments;
 /// <param name="events">The sends.</param>
 /// <param name="overlapping">The writes that overlap this scope's; none in tests of one write.</param>
 /// <param name="read">What reads serve some rows as now.</param>
+/// <param name="reshape">
+/// What a write changed of the treatments beside those it stored; none for a caller that uses only <see cref="TellAsync"/>.
+/// </param>
+/// <param name="logger">Told of a failed read of <paramref name="reshape"/>.</param>
+/// <param name="withheld">Those of some rows v3 clients are not told of; none in tests that mark no row.</param>
 internal sealed class ServedTreatmentEvents(
-    IDataEventSink<Treatment> events, OverlappingWrites? overlapping, Func<IReadOnlyCollection<Guid>, Task<ServedByRows>> read)
+    IDataEventSink<Treatment> events, OverlappingWrites? overlapping, Func<IReadOnlyCollection<Guid>, Task<ServedByRows>> read,
+    Func<LinkedCopies, IReadOnlySet<Guid>, Task<ServedReshape>>? reshape = null, ILogger? logger = null,
+    Func<IReadOnlyCollection<Guid>, Task<IReadOnlySet<Guid>>>? withheld = null)
 {
+    /// <summary>
+    /// Tells clients what a write changed of the treatments reads serve, each once: <paramref name="written"/>, what
+    /// it changed by storing records, and what the records it deleted, resized or moved to another group, and those of
+    /// <paramref name="besideStored"/> it inserted for a treatment that keeps a stored record, changed of the others. A treatment of
+    /// <paramref name="deleted"/> that is still served, because only a part of it went or a copy took its place, is
+    /// not deleted for them.
+    /// </summary>
+    /// <param name="written">What the write changed by storing records.</param>
+    /// <param name="deleted">The treatments it deleted.</param>
+    /// <param name="copies">What it did to the stored records.</param>
+    /// <param name="began"><see cref="OverlappingWrites.Begin"/> of the write; the start of the scope when it has none.</param>
+    /// <param name="besideStored">The rows it inserted for a treatment that keeps a stored record.</param>
+    /// <param name="rows">The rows it stored, beside those <paramref name="written"/> names.</param>
+    /// <returns>What the write changed of the treatments beside those it wrote.</returns>
+    public async Task<ServedReshape> TellWriteAsync(
+        ToldChanges written, IReadOnlyList<Treatment> deleted, LinkedCopies? copies, long? began,
+        IReadOnlySet<Guid>? besideStored = null, IEnumerable<Guid>? rows = null)
+    {
+        var reshaped = ServedReshape.None;
+        var readFailed = false;
+        if (reshape is not null && copies is not null && copies.Deleted.Count + copies.Resized.Count + copies.Regrouped.Count + (besideStored?.Count ?? 0) > 0)
+        {
+            try
+            {
+                reshaped = await reshape(copies, besideStored ?? new HashSet<Guid>());
+            }
+            catch (Exception ex) when (StoreFailure.Is(ex))
+            {
+                logger?.LogWarning(ex, "What reads serve of the records beside those a write changed could not be read");
+                readFailed = true;
+                // A client drops an update of a dose it does not hold, so one served under a new row is still created.
+                var started = (besideStored ?? new HashSet<Guid>()).Except(copies.Joined.SelectMany(ids => ids)).ToHashSet();
+                written = written with
+                {
+                    Changes = [.. written.Changes.Select(change =>
+                        change with { Created = change.Created || (change.Served.RecordId is { } lead && started.Contains(lead)) })],
+                };
+            }
+        }
+
+        List<ServedChange> changes =
+        [
+            .. written.Changes.Concat(reshaped.Changes)
+                .GroupBy(change => change.Served.Id)
+                .Select(same => new ServedChange(same.First().Served, same.Any(change => change.Created))),
+        ];
+        var served = changes.Select(change => change.Served.Id).Concat(reshaped.Served).ToHashSet();
+        List<Treatment> removed =
+        [
+            .. deleted.SelectMany(treatment => DocumentsOf(treatment, copies, readFailed))
+                .Concat(written.Removed).Concat(reshaped.Removed)
+                .Where(treatment => !served.Contains(treatment.Id))
+                .DistinctBy(treatment => treatment.Id),
+        ];
+        await TellAsync(
+            written with { Changes = changes, Removed = removed },
+            [
+                .. (rows ?? []).Concat(copies?.Deleted.SelectMany(ids => ids) ?? [])
+                    .Concat(copies?.Resized.Select(record => record.Id) ?? []).Concat(copies?.Regrouped.Select(record => record.Id) ?? []),
+            ], began);
+        return reshaped;
+    }
+
+    /// <summary>
+    /// <paramref name="deleted"/> under each id a client may hold it by: the one it was served under, then the own id of
+    /// each of its copies the write deleted (<see cref="TreatmentCopies.Ids"/>). The first is left out when a copy is
+    /// left and it is not known what reads serve now (<paramref name="readFailed"/>): its removal would take a delivered
+    /// dose from clients.
+    /// </summary>
+    private static IEnumerable<Treatment> DocumentsOf(Treatment deleted, LinkedCopies? copies, bool readFailed)
+    {
+        if (deleted.Copies is not { } dose)
+            return [deleted];
+
+        var gone = (copies?.Deleted.SelectMany(ids => ids) ?? []).ToHashSet();
+        if (deleted.RecordId is { } record)
+            gone.Add(record);
+        var ids = dose.Ids.Where(copy => gone.Contains(copy.Key)).Select(copy => copy.Value).Prepend(dose.ServedId).Distinct();
+        return (readFailed && !dose.Ids.Keys.All(gone.Contains) ? ids.Where(id => id != dose.ServedId) : ids)
+            .Select(id => Under(deleted, id));
+    }
+
+    internal static Treatment Under(Treatment treatment, string? id)
+    {
+        if (treatment.Id == id)
+            return treatment;
+
+        var document = treatment.ShallowCopy();
+        document.Id = id;
+        return document;
+    }
+
     /// <param name="told">What to tell.</param>
     /// <param name="rows">The rows the write inserted, wrote over or deleted.</param>
     /// <param name="began"><see cref="OverlappingWrites.Begin"/> of the write; the start of the scope when it has none.</param>
@@ -141,6 +241,31 @@ internal sealed class ServedTreatmentEvents(
     private static Guid? DocumentOf(Treatment served) =>
         MongoObjectId.TryGetGuidPrefixRange(served.Id, out var document, out _) ? document : null;
 
+    /// <remarks>
+    /// When the marks cannot be read, no v3 client is told: one that misses a dose finds it in its change list, and a loop
+    /// that dropped its own could deliver it again. A treatment that shares a half with one that is withheld is withheld
+    /// too: carbs that moved into or out of a meal a v3 client is not told of stay where it holds them.
+    /// </remarks>
+    private async Task WithholdAsync(IReadOnlyList<Treatment> treatments)
+    {
+        if (withheld is null)
+            return;
+
+        IReadOnlySet<Guid>? rows = null;
+        try
+        {
+            rows = await withheld([.. treatments.SelectMany(RowsOf).Distinct()]);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger?.LogWarning(ex, "Which treatments a loop keeps could not be read, so v3 clients are not told of {Count}", treatments.Count);
+        }
+
+        var held = rows is null ? [] : treatments.Where(treatment => RowsOf(treatment).Any(rows.Contains)).SelectMany(RowsOf).ToHashSet();
+        foreach (var treatment in treatments)
+            treatment.WithheldFromLoops = rows is null || RowsOf(treatment).Any(held.Contains);
+    }
+
     /// <summary>Uncancellable, since the write has committed.</summary>
     /// <returns>
     /// The documents one write deleted while another created them. Clients may hold each or not, so it is deleted again
@@ -155,6 +280,7 @@ internal sealed class ServedTreatmentEvents(
         var crossed = new List<CrossedRow>();
         try
         {
+            await WithholdAsync([.. changes.Select(change => change.Served), .. removed]);
             await events.OnServedChangedAsync(
                 [.. changes.Where(change => change.Created).Select(change => change.Served)],
                 [.. changes.Where(change => !change.Created).Select(change => change.Served)],

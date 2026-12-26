@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Treatments;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -37,6 +38,7 @@ public class DataSourceService : IDataSourceService
     private readonly ISourceOwnedDataReader _sourceData;
     private readonly ISourceOwnedDataPurge _sourcePurge;
     private readonly IDemoDataPurge _demoPurge;
+    private readonly ITreatmentService _treatments;
     private readonly IConnectorConfigurationRepository _configurations;
     private readonly ISensorGlucoseRepository _sensorGlucose;
     private readonly IMeterGlucoseRepository _meterGlucose;
@@ -55,6 +57,7 @@ public class DataSourceService : IDataSourceService
         ISourceOwnedDataReader sourceData,
         ISourceOwnedDataPurge sourcePurge,
         IDemoDataPurge demoPurge,
+        ITreatmentService treatments,
         IConnectorConfigurationRepository configurations,
         ISensorGlucoseRepository sensorGlucose,
         IMeterGlucoseRepository meterGlucose,
@@ -72,6 +75,7 @@ public class DataSourceService : IDataSourceService
     {
         _sourceData = sourceData ?? throw new ArgumentNullException(nameof(sourceData));
         _sourcePurge = sourcePurge ?? throw new ArgumentNullException(nameof(sourcePurge));
+        _treatments = treatments ?? throw new ArgumentNullException(nameof(treatments));
         _demoPurge = demoPurge ?? throw new ArgumentNullException(nameof(demoPurge));
         _configurations = configurations ?? throw new ArgumentNullException(nameof(configurations));
         _profileActivationWriter = profileActivationWriter;
@@ -948,7 +952,12 @@ public class DataSourceService : IDataSourceService
         Add(nameof(SyncDataType.Glucose), sensorGlucoseDeleted);
         Add(nameof(SyncDataType.ManualBG), meterGlucoseDeleted);
         Add(nameof(SyncDataType.Calibrations), calibrationsDeleted);
-        var purged = await _sourcePurge.SoftDeleteAsync(selector, cancellationToken);
+        var purged = await _treatments.AnnouncingPurgeAsync(
+            _time.GetUtcNow().UtcDateTime,
+            (since, now) => _sourcePurge.CurrentTreatmentRowsAsync(selector, since, now, cancellationToken),
+            () => _sourcePurge.SoftDeleteAsync(selector, cancellationToken),
+            result => _sourceData.TreatmentDataTypes.Append(SourceDataTypes.StateSpans).Sum(type => result.DeletedCounts.GetValueOrDefault(type)),
+            cancellationToken);
         foreach (var (type, deleted) in purged.DeletedCounts)
             Add(type, deleted);
         await _remoteControl.PurgeAsync(selector, cancellationToken);

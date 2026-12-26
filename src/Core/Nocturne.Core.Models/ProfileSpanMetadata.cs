@@ -148,8 +148,7 @@ public sealed record ProfileSpanMetadata
         double timeshift, string? enteredBy, string? app, string? originalProfileName)
     {
         var fromAaps = !string.IsNullOrEmpty(originalProfileName)
-            || enteredBy?.StartsWith("openaps://AndroidAPS", StringComparison.OrdinalIgnoreCase) == true
-            || string.Equals(app, "AAPS", StringComparison.OrdinalIgnoreCase);
+            || UploadedAppFields.IsAaps(app, enteredBy);
 
         return fromAaps || Math.Abs(timeshift) > 24
             ? ProfileTimeshiftUnit.Milliseconds

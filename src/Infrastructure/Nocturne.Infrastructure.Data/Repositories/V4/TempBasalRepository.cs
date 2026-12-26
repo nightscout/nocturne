@@ -123,11 +123,17 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A delete of more rows than <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/> names none, so
+    /// the rows from <paramref name="nameFrom"/> on are deleted first, a cap at a time.
+    /// </remarks>
     public async Task<int> SoftDeleteAbsentBySourceAndDateRangeAsync(
         string source,
         DateTime from,
         DateTime to,
         IReadOnlySet<string> keepLegacyIds,
+        DateTime nameFrom,
+        WriteOrigin origin,
         CancellationToken ct = default
     )
     {
@@ -136,19 +142,21 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         // tenant. Soft-delete only the window's rows whose legacy id the source no longer reports;
         // a row with no legacy id can't be matched against the incoming set, so treat it as absent.
         var keep = LegacyIdCase.LookupForms(keepLegacyIds);
-        var deleted = await ctx.ExecuteInTransactionJudgedByCommitAsync(
-            async token =>
-            {
-                await ctx.PlanForEachArrayAsync(keep.Length, token);
-                return await ctx.AuditedSoftDeleteAsync(
-                    AbsentFromSource(ctx, source, from, to, keep),
-                    AuditContext, $"data_source={source};timestamp={from:O}..{to:O}", ct: token);
-            },
-            standsWithoutCheck: _ => false,
-            ct: ct);
-        if (deleted > 0)
-            await ReportWrittenAsync();
-        return deleted;
+        var absent = AbsentFromSource(ctx, source, from, to, keep);
+        var scope = $"data_source={source};timestamp={from:O}..{to:O}";
+        var deleted = 0;
+        if (to >= nameFrom)
+        {
+            var named = await ctx.ReadPlannedForAsync(keep.Length, token => absent
+                .Where(e => e.Timestamp >= nameFrom).OrderByDescending(e => e.Timestamp).Select(e => e.Id).ToListAsync(token), ct);
+            foreach (var ids in named.Chunk(AuditedBulkDeleteExtensions.BroadcastMaterializationCap))
+                deleted += await DeleteAsync(ctx.TempBasals.Where(e => ids.Contains(e.Id)), ids.Length);
+        }
+
+        return from < nameFrom ? deleted + await DeleteAsync(absent.Where(e => e.Timestamp < nameFrom), keep.Length) : deleted;
+
+        Task<int> DeleteAsync(IQueryable<TempBasalEntity> rows, int longestList) =>
+            AuditedSoftDeleteAndBroadcastAsync(ctx, rows, scope, DuplicateDelete.PromoteSurvivor, origin, ct, longestList);
     }
 
     /// <inheritdoc />

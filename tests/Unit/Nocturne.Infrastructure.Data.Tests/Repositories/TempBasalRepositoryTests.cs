@@ -25,6 +25,7 @@ public class TempBasalRepositoryTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TempBasalRepository _repository;
+    private readonly TestAuditActor _actor = new();
 
     public TempBasalRepositoryTests()
     {
@@ -35,7 +36,7 @@ public class TempBasalRepositoryTests : IDisposable
         _repository = new TempBasalRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new TestAuditActor(),
+            _actor,
             NullLogger<TempBasalRepository>.Instance);
     }
 
@@ -163,10 +164,12 @@ public class TempBasalRepositoryTests : IDisposable
         await _context.SaveChangesAsync();
         IReadOnlySet<string> keep = new HashSet<string> { "kept" };
 
+        _actor.IsSystem = true;
+
         var absent = await _repository.GetAbsentLegacyIdsAsync("pump", from, from.AddHours(5), keep);
 
         absent.Should().BeEquivalentTo("first", "last");
-        (await _repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(5), keep))
+        (await _repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(5), keep, from.AddDays(1), WriteOrigin.Live))
             .Should().Be(3, "the row without a legacy id goes too");
         (await _context.MutationAuditLog.AsNoTracking().SingleAsync(l => l.Action == "bulk_delete")).ChangesJson
             .Should().Contain($"data_source=pump;timestamp={from:O}..{from.AddHours(5):O}", "the summary names the window the source was reconciled over");

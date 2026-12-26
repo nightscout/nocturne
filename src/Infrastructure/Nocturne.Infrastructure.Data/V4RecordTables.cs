@@ -630,6 +630,13 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     public abstract Task<int> SoftDeleteAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct);
 
+    /// <summary>
+    /// The live rows <paramref name="selector"/> names that start from <paramref name="since"/> on, or have an end after
+    /// <paramref name="now"/>, or can have one and have none.
+    /// </summary>
+    public abstract Task<List<Guid>> CurrentAsync(
+        NocturneDbContext db, RecordSelector selector, DateTime since, DateTime now, CancellationToken ct);
+
     /// <summary>Releases the user tombstones of the rows <paramref name="selector"/> names.</summary>
     public abstract Task<int> AllowReimportAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
@@ -884,7 +891,49 @@ internal sealed class V4RecordTable<T> : V4RecordTable
 
     public override Task<int> SoftDeleteAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct) =>
-        db.AuditedSoftDeleteAsync(Selected(db, selector), audit, selector.Scope, reopened: reopened, ct: ct);
+        DeleteWithholdingAsync(db, Selected(db, selector), audit, selector.Scope, reopened, ct);
+
+    /// <summary>Soft-deletes <paramref name="rows"/> and marks those v3 clients are not told of (<see cref="LoopRecords"/>).</summary>
+    internal static async Task<int> DeleteWithholdingAsync(
+        NocturneDbContext db, IQueryable<T> rows, IAuditContext? audit, string scope, ISet<Guid> reopened, CancellationToken ct)
+    {
+        if (!LoopRecords.Entities.Contains(typeof(T)))
+            return await db.AuditedSoftDeleteAsync(rows, audit, scope, reopened: reopened, ct: ct);
+
+        var (count, kept) = await db.ExecuteInTransactionJudgedByCommitAsync(
+            token => DeleteMarkingAsync(db, rows, audit, scope, reopened, token), standsWithoutCheck: _ => false, ct: ct);
+        await LoopRecords.WithholdCopiesAsync<T>(db, kept, CancellationToken.None);
+        return count;
+    }
+
+    /// <summary>
+    /// The part of <see cref="DeleteWithholdingAsync"/> its transaction holds, for a caller with one of its own, which calls
+    /// <see cref="LoopRecords.WithholdCopiesAsync{T}"/> once that has committed.
+    /// </summary>
+    internal static async Task<(int Count, IReadOnlyList<Guid> Kept)> DeleteMarkingAsync(
+        NocturneDbContext db, IQueryable<T> rows, IAuditContext? audit, string scope, ISet<Guid> reopened, CancellationToken ct)
+    {
+        var deleted = await db.SoftDeleteWithSummaryAsync(rows, audit, scope, DuplicateDelete.PromoteSurvivor, reopened, ct);
+        return (deleted.Count, await LoopRecords.WithholdAsync<T>(db, deleted.Entities, ct));
+    }
+
+    public override async Task<List<Guid>> CurrentAsync(
+        NocturneDbContext db, RecordSelector selector, DateTime since, DateTime now, CancellationToken ct)
+    {
+        var rows = Selected(db, selector);
+        if (rows is IQueryable<StateSpanEntity> spans)
+            return await spans.Where(s => s.StartTimestamp >= since || s.EndTimestamp == null || s.EndTimestamp > now).Select(s => s.Id).ToListAsync(ct);
+        if (rows is IQueryable<TempBasalEntity> temps)
+            return await temps.Where(t => t.Timestamp >= since || t.EndTimestamp > now).Select(t => t.Id).ToListAsync(ct);
+
+        var recent = await Since(rows, since).Select(e => EF.Property<Guid>(e, "Id")).ToListAsync(ct);
+        if (rows is not IQueryable<ProfileActivationEntity> switches)
+            return recent;
+
+        var temporary = await switches.Where(a => a.Timestamp < since && a.RequestedDurationMs > 0)
+            .Select(a => new { a.Id, a.Timestamp, a.RequestedDurationMs }).ToListAsync(ct);
+        return [.. recent, .. temporary.Where(a => a.RequestedDurationMs > (now - a.Timestamp).TotalMilliseconds).Select(a => a.Id)];
+    }
 
     /// <remarks>Releases the blocks of the erased rows <paramref name="selector"/> names too (<see cref="RecreationBlockStore.ReleaseAsync{TEntity}"/>).</remarks>
     public override async Task<int> AllowReimportAsync(
@@ -978,6 +1027,8 @@ internal abstract class DeduplicatedTable(RecordType recordType)
 {
     public RecordType RecordType { get; } = recordType;
 
+    public abstract Type Entity { get; }
+
     /// <summary>Stamps promoted copies with the given instant.</summary>
     public abstract Func<NocturneDbContext, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> Touch { get; }
 
@@ -1032,6 +1083,8 @@ internal sealed class DeduplicatedTable<T>(
     where T : class, ITenantScoped, ISoftDeletable, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
 {
     private V4RecordTable<T> Table => timed.Table;
+
+    public override Type Entity => typeof(T);
 
     public override Func<NocturneDbContext, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> Touch { get; } =
         (ctx, ids, touchAt, ct) => touch(timed.Table.Set(ctx), ids, touchAt, ct);

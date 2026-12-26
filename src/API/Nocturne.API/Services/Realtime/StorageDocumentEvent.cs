@@ -36,6 +36,14 @@ internal sealed record StorageDocumentEvent(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool BeyondClockSkew { get; init; }
 
+    /// <summary>
+    /// The bridge does not send the event to v3 <c>/storage</c> clients (<see cref="Treatment.WithheldFromLoops"/>), and
+    /// strips the field, <c>WITHHELD_FROM_V3_FIELD</c> in its <c>legacy-delta.ts</c>. Absent from the wire when false.
+    /// </summary>
+    [JsonPropertyName("withheldFromV3")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WithheldFromV3 { get; init; }
+
     private static readonly ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> OmittingNulls = [];
 
     /// <summary>

@@ -43,12 +43,20 @@ internal class SignalRTreatmentEventSink : IDataEventSink<Treatment>
     {
         foreach (var treatment in removed)
             await _broadcast.BroadcastStorageDeleteAsync(
-                Collection, new StorageDeleteEvent(Collection, treatment.Id, treatment));
+                Collection, new StorageDeleteEvent(Collection, treatment.Id, treatment) { WithheldFromV3 = treatment.WithheldFromLoops });
 
         foreach (var treatment in created)
-            await _broadcast.BroadcastStorageCreateAsync(Collection, new StorageDocumentEvent(Collection, treatment));
+            await _broadcast.BroadcastStorageCreateAsync(Collection, Event(treatment));
 
         foreach (var treatment in updated)
-            await _broadcast.BroadcastStorageUpdateAsync(Collection, new StorageDocumentEvent(Collection, treatment));
+            await _broadcast.BroadcastStorageUpdateAsync(Collection, Event(treatment));
     }
+
+    /// <inheritdoc />
+    /// <remarks>LoopFollow reads its treatments again when it is told that the collection changed.</remarks>
+    public Task OnBulkDeletedAsync(long deletedCount, CancellationToken ct = default) =>
+        _broadcast.BroadcastStorageDeleteAsync(Collection, new StorageBulkDeleteEvent(Collection, deletedCount));
+
+    private static StorageDocumentEvent Event(Treatment treatment) =>
+        new(Collection, treatment) { WithheldFromV3 = treatment.WithheldFromLoops };
 }

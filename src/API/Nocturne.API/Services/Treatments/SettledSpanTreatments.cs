@@ -59,7 +59,8 @@ internal sealed class SettledSpanTreatments(
 
         foreach (var (id, treatment) in served)
             treatment.DataSource ??= settled[Guid.Parse(id)];
-        await new ServedTreatmentEvents(clients, overlapping, rows => projection.GetServedRowsAsync(rows, CancellationToken.None))
+        await new ServedTreatmentEvents(clients, overlapping, rows => projection.GetServedRowsAsync(rows, CancellationToken.None),
+                logger: logger, withheld: rows => projection.GetWithheldFromLoopsAsync(rows, CancellationToken.None))
             .TellAsync(
                 new ToldChanges([.. served.Values.DistinctBy(treatment => treatment.Id).Select(t => new ServedChange(t, Created: false))]),
                 settled.Keys);

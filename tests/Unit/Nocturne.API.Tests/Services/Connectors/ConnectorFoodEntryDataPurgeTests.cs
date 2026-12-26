@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -82,7 +83,7 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         return new DataSourceService(
             data, data,
             new DemoDataPurgeRepository(_context.AsFactory(), _clock, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
-            _configurations,
+            PurgingTreatments.Service, _configurations,
             Mock.Of<ISensorGlucoseRepository>(), Mock.Of<IMeterGlucoseRepository>(), Mock.Of<ICalibrationRepository>(),
             Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<IRemoteControlRegistrationPurge>(), audit, Mock.Of<IConnectorConfigurationService>(),
