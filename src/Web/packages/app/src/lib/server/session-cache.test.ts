@@ -126,6 +126,52 @@ describe("session cache", () => {
     expect((await getCachedSession("k", next)).name).toBe("after");
   });
 
+  it("does not hand a later request the lookup that was running when a write finished", async () => {
+    let answer!: (value: SessionLoad) => void;
+    const slow = vi.fn(() => new Promise<SessionLoad>((resolve) => (answer = resolve)));
+    const read = getCachedSession("k", slow);
+    forgetSession("k");
+
+    const next = loadOf(signedIn("after"));
+    const later = getCachedSession("k", next);
+    answer({ session: signedIn("before"), cacheable: true });
+    await read;
+
+    expect((await later).name).toBe("after");
+    expect((await getCachedSession("k", loadOf(signedIn("third")))).name).toBe("after");
+  });
+
+  it("lets an older lookup end without ending the one that replaced it", async () => {
+    const answers: ((value: SessionLoad) => void)[] = [];
+    const slow = () => new Promise<SessionLoad>((resolve) => answers.push(resolve));
+    const before = getCachedSession("k", slow);
+    forgetSession("k");
+    const after = getCachedSession("k", slow);
+    answers[0]({ session: signedIn("before"), cacheable: true });
+    await before;
+
+    const third = loadOf(signedIn("third"));
+    const shared = getCachedSession("k", third);
+    answers[1]({ session: signedIn("after"), cacheable: true });
+
+    expect((await after).name).toBe("after");
+    expect((await shared).name).toBe("after");
+    expect(third).not.toHaveBeenCalled();
+  });
+
+  it("keeps the running lookup of another person when a write finishes", async () => {
+    let answer!: (value: SessionLoad) => void;
+    const slow = vi.fn(() => new Promise<SessionLoad>((resolve) => (answer = resolve)));
+    const read = getCachedSession("k", slow);
+
+    forgetSession("other");
+    answer({ session: signedIn(), cacheable: true });
+    await read;
+    await getCachedSession("k", slow);
+
+    expect(slow).toHaveBeenCalledTimes(1);
+  });
+
   it("keys different hosts and tokens apart", () => {
     expect(sessionCacheKey(["t", undefined, undefined, "a.example", "https"])).not.toBe(
       sessionCacheKey(["t", undefined, undefined, "b.example", "https"])

@@ -287,6 +287,25 @@ describe("the status a generated remote function lets through", () => {
     );
   });
 
+  it.each([
+    [400, "Bad Request"],
+    [409, "Conflict"],
+  ])("leaves the page its own sentence for a bare %i", async (status, title) => {
+    const { detail: _none, ...titled } = problemDetails(status, "", title);
+
+    for (const bare of [titled, { status }, nswagApiException(status, "")]) {
+      const crossed = await crossTheBoundary(bare);
+
+      expect(errorStatus(crossed)).toBe(status);
+      expect(describeSubmitError(crossed, "The entry is not saved.")).toBe(
+        "The entry is not saved."
+      );
+      expect(remoteErrorMessage(crossed, "The entry did not load.")).toBe(
+        "The entry did not load."
+      );
+    }
+  });
+
   it("names the field a validation failure came from, not the summary above it", async () => {
     const crossed = await crossTheBoundary({
       ...problemDetails(400, "One or more validation errors occurred.", "Bad Request"),
