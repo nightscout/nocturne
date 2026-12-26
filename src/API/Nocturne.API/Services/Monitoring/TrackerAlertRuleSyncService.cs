@@ -43,9 +43,9 @@ public interface ITrackerAlertRuleSyncService
     /// <paramref name="unit"/> and inside its transaction, so the rules go with the definition or stay
     /// with it: once the definition is gone, no person can delete them. A rule that another rule names is
     /// turned off instead, and is then no longer managed, so a person can delete it or turn it on again.
-    /// The caller calls it before it
-    /// deletes the definition, since a sync takes the relation lock first and the definition's rows
-    /// after it, and passes the result to <see cref="FinishDeleteAsync"/> once it commits.
+    /// The caller calls it before it deletes the definition, since a sync takes the relation lock first
+    /// and the definition's rows after it, and passes the result to <see cref="FinishDeleteAsync"/> once
+    /// it commits.
     /// </summary>
     Task<DeletedTrackerRules> DeleteRulesAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct = default);
 
