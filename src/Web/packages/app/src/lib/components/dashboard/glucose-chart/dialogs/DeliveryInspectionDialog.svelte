@@ -12,7 +12,11 @@
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
-  import { chartSpanStateLabel, noBasalScheduleLabel } from "../chart-labels.svelte";
+  import {
+    basalMayBeHidden,
+    chartSpanStateLabel,
+    noBasalScheduleLabel,
+  } from "../chart-labels.svelte";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -103,7 +107,7 @@
       case BasalDeliveryOrigin.Inferred:
         return "Inferred";
       case BasalDeliveryOrigin.Unknown:
-        return noBasalScheduleLabel(!!page.data.isShareHost);
+        return noBasalScheduleLabel(basalMayBeHidden(page.data));
       default:
         return pumpMode ? chartSpanStateLabel(pumpMode) : "Unknown";
     }

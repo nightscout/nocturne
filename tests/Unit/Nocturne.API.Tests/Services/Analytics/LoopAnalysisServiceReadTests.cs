@@ -395,21 +395,6 @@ public class LoopAnalysisServiceReadTests
         clamped.Should().BeSubsetOf(owner);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TheBasalSeriesGetsTheEdgeOfTheCallersHistory(bool clamped)
-    {
-        DateTime? visibleFrom = clamped ? From.AddHours(3) : null;
-        var filter = new LoopAnalysisFilter { From = From, To = To, Now = To, HistoryVisibleFrom = visibleFrom };
-
-        await Service().GetDailyProfileAsync(filter, Utc);
-
-        _series.Verify(b => b.BuildAsync(
-            It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(),
-            visibleFrom == null ? null : visibleFrom.Value.ToMills(), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
     /// <summary>The hours of the day at which the daily profile has an insulin on board, after a bolus at each of <paramref name="doseHours"/>.</summary>
     private async Task<List<int>> HoursWithIob(DateTime from, DateTime? visibleFrom, double? ownDia, params int[] doseHours)
     {

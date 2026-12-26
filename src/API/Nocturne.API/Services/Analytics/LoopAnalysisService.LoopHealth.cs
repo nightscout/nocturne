@@ -43,7 +43,7 @@ internal sealed partial class LoopAnalysisService
 
         var cycles = await cyclesTask;
         var common = await commonTask;
-        var delivery = await DeliveryAsync(common, window, filter, ct);
+        var delivery = await DeliveryAsync(common, window, filter.Now.ToMills(), ct);
 
         var inputs = new LoopHealthInputs
         {

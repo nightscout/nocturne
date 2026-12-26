@@ -1790,7 +1790,7 @@ public class ChartDataServiceTests
 
             var series = await service.GetBasalSeriesAsync(Start, Start + 24 * hour);
 
-            series.Select(p => (p.Timestamp, p.Rate)).Should().Equal((Start, null), (Start + 12 * hour, 1.0));
+            series.Select(p => (p.Timestamp, p.Rate, p.ScheduledRate)).Should().Equal((Start, null, 1.0), (Start + 12 * hour, 1.0, 1.0));
         }
 
         private static ChartDataService Service(
@@ -1812,7 +1812,8 @@ public class ChartDataServiceTests
                 stateSpans ?? NoOverrides(),
                 segments ?? MockBasalSegments.None().Object,
                 InsulinDeliveryReaders.Over(repository, boluses: boluses, stateSpans: stateSpans, pumpSnapshots: pumpSnapshots),
-                readContext ?? new CategoryReadContext(),                timeProvider,
+                readContext ?? new CategoryReadContext(),
+                timeProvider,
                 NullLogger<ChartDataService>.Instance);
         }
     }

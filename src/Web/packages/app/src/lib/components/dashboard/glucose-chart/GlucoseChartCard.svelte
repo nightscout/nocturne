@@ -43,7 +43,7 @@
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { chartTimeHref } from "./day-in-review";
-  import { glucoseChartLabels } from "./chart-labels.svelte";
+  import { basalMayBeHidden, glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
@@ -206,7 +206,7 @@
     },
     () => glucoseUnits,
     canLogEvents,
-    () => !!page.data.isShareHost
+    () => basalMayBeHidden(page.data)
   );
 
   // ===== BRUSH / ZOOM =====
@@ -384,7 +384,7 @@
       {legend}
       glucoseUnits={glucoseUnits ?? glucoseUnitsPreference.current}
       rangePalette={glucoseRangePalette.current}
-      labels={glucoseChartLabels(!!page.data.isShareHost)}
+      labels={glucoseChartLabels(basalMayBeHidden(page.data))}
       format={chartFormat()}
       printing={print.active}
       padding={chartPadding}

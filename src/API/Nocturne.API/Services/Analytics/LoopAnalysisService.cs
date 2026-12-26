@@ -216,21 +216,22 @@ internal sealed partial class LoopAnalysisService(
     /// Basal delivered against <see cref="ScheduledBasal"/> and every bolus in the window, as
     /// <see cref="NetInsulinAboveSchedule"/> defines them, and the schedule the window's IOB is read
     /// against, which reaches back as far as the timeline. A temp basal still running stops at
-    /// <see cref="LoopAnalysisFilter.Now"/>, or the window's end when that comes first: a padded window can end
+    /// <paramref name="now"/>, or the window's end when that comes first: a padded window can end
     /// after now.
     /// </summary>
-    private async Task<Delivery> DeliveryAsync(Common common, Window window, LoopAnalysisFilter filter, CancellationToken ct)
+    private async Task<Delivery> DeliveryAsync(Common common, Window window, long now, CancellationToken ct)
     {
         var from = window.From;
         var to = window.To;
-        var now = filter.Now.ToMills();
         var tickStart = window.Series.FirstTick;
         var actingFrom = window.Series.TherapyStart;
         var timeline = await therapyTimelineResolver.BuildAsync(actingFrom, window.Series.TimelineEnd, ct: ct);
 
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(common.TempBasals, common.Suspensions, Math.Min(to, now));
         var scheduled = new ScheduledBasal(await ScheduleAsync(actingFrom, to, ct), common.Overrides);
-        var series = await basalSeriesBuilder.BuildAsync(clipped, tickStart, to, common.Overrides, filter.HistoryVisibleFrom?.ToMills(), ct);
+        // No edge: the evidence keeps the schedule only in short gaps between two records the caller sees, and without
+        // them the shares of the known time would shift.
+        var series = await basalSeriesBuilder.BuildAsync(clipped, tickStart, to, common.Overrides, visibleFrom: null, ct);
         var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(series, to, evidence);
 
         return new Delivery(

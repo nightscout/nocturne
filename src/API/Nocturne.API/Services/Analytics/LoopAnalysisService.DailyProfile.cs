@@ -82,7 +82,7 @@ internal sealed partial class LoopAnalysisService
         var apsPoints = await apsTask;
         var common = await commonTask;
         var now = filter.Now.ToMills();
-        var delivery = await DeliveryAsync(common, window, filter, ct);
+        var delivery = await DeliveryAsync(common, window, now, ct);
 
         var visibleFrom = filter.HistoryVisibleFrom?.ToMills();
         var iobCob = IobCobSeries.Build(

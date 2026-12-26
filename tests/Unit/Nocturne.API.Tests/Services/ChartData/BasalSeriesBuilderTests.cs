@@ -227,7 +227,7 @@ public class BasalSeriesBuilderTests
 
     private static Task<List<BasalPoint>> BuildForAsync(long? visibleFrom, long start, long end, params TempBasal[] temps) =>
         new BasalSeriesBuilder(
-            ScheduleOf((long.MinValue, Edge + 14 * Hour, 1.0), (Edge + 14 * Hour, long.MaxValue, 2.0)).Object,
+            ScheduleOf((Edge - 48 * Hour, Edge + 6 * Hour, 1.5), (Edge + 6 * Hour, Edge + 14 * Hour, 1.0), (Edge + 14 * Hour, long.MaxValue, 2.0)).Object,
             NullLogger<BasalSeriesBuilder>.Instance)
         .BuildAsync([.. temps], start, end, [], visibleFrom, CancellationToken.None);
 
@@ -235,33 +235,37 @@ public class BasalSeriesBuilderTests
     private static double? RateAt(List<BasalPoint> series, long mills) => series.Last(p => p.Timestamp <= mills).Rate;
 
     [Fact]
-    public async Task BuildAsync_ForAClampedReader_LeavesTheScheduleOutUntilTwelveHoursAfterTheEdge()
+    public async Task BuildAsync_ForAClampedReader_GivesOnlyTheScheduledRateUntilTwelveHoursAfterTheEdge()
     {
         var result = await BuildForAsync(Edge, Edge - 72 * Hour, Edge + 24 * Hour);
 
         result.Select(Drawn).Should().Equal(
             Gap(Edge - 72 * Hour),
+            (Edge - 48 * Hour, null, 1.5, BasalDeliveryOrigin.Unknown),
+            (Edge + 6 * Hour, null, 1.0, BasalDeliveryOrigin.Unknown),
             (Edge + 12 * Hour, 1.0, 1.0, BasalDeliveryOrigin.Inferred),
             (Edge + 14 * Hour, 2.0, 2.0, BasalDeliveryOrigin.Inferred));
     }
 
     [Fact]
-    public async Task BuildAsync_ForAClampedReader_WithAWindowThatEndsBeforeTheWait_IsOneGap() =>
-        (await BuildForAsync(Edge, Edge + Hour, Edge + 12 * Hour)).Select(Drawn).Should().Equal(Gap(Edge + Hour));
+    public async Task BuildAsync_ForAClampedReader_WithAWindowThatEndsWithTheWait_HasNoDeliveredRate() =>
+        (await BuildForAsync(Edge, Edge + 7 * Hour, Edge + 12 * Hour)).Select(Drawn).Should().Equal(
+            (Edge + 7 * Hour, null, 1.0, BasalDeliveryOrigin.Unknown));
 
     [Fact]
-    public async Task BuildAsync_ForAClampedReader_KeepsTheVisibleTempsAndLeavesTheTimeBetweenThemOut()
+    public async Task BuildAsync_ForAClampedReader_KeepsTheVisibleTempsAndNoDeliveredRateBetweenThem()
     {
         var result = await BuildForAsync(Edge, Edge, Edge + 13 * Hour,
             Temp(Edge + Hour, Edge + 2 * Hour, 0.4), Temp(Edge + 3 * Hour, Edge + 4 * Hour, rate: null), Temp(Edge + 11 * Hour, Edge + 12 * Hour + 1, 0.6));
 
         result.Select(p => (p.Timestamp, p.Rate)).Should().Equal(
-            (Edge, null), (Edge + Hour, 0.4), (Edge + 2 * Hour, null), (Edge + 11 * Hour, 0.6), (Edge + 12 * Hour + 1, 1.0));
-        result[1].ScheduledRate.Should().Be(1.0);
+            (Edge, null), (Edge + Hour, 0.4), (Edge + 2 * Hour, null), (Edge + 3 * Hour, null),
+            (Edge + 4 * Hour, null), (Edge + 6 * Hour, null), (Edge + 11 * Hour, 0.6), (Edge + 12 * Hour + 1, 1.0));
+        result.Select(p => p.ScheduledRate).Should().Equal(1.5, 1.5, 1.5, 1.5, 1.5, 1.0, 1.0, 1.0);
     }
 
     [Fact]
-    public async Task BuildAsync_ForAClampedReader_GivesTheOwnersRateOrNone_AndTheSameWhetherOrNotATempIsHidden()
+    public async Task BuildAsync_ForAClampedReader_GivesTheOwnersRateOrNone()
     {
         var hidden = Temp(Edge - Minute, Edge + 12 * Hour - Minute, 3.0);
         var shown = Temp(Edge + 13 * Hour, Edge + 14 * Hour, 0.5);

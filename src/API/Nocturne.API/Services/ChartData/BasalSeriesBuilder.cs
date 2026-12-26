@@ -15,8 +15,8 @@ namespace Nocturne.API.Services.ChartData;
 /// Gaps in TempBasal coverage are filled from <see cref="ScheduledBasal"/>, stepping
 /// at its exact boundaries; when no TempBasal records exist the entire series is
 /// inferred from it. The series is a step series, so a point holds until the next one: time that
-/// neither covers, or that a hidden temp basal may cover (<see cref="VisibleHistory.BasalReadableFrom"/>), starts with a
-/// point of no rate (<see cref="BasalDeliveryOrigin.Unknown"/>).
+/// neither covers starts with a point of no rate (<see cref="BasalDeliveryOrigin.Unknown"/>). Where a hidden temp basal
+/// may have run (<see cref="VisibleHistory.BasalReadableFrom"/>), the points have that origin and the scheduled rate only.
 /// </summary>
 internal sealed class BasalSeriesBuilder(
     IBasalSegmentService basalSegmentService,
@@ -89,8 +89,8 @@ internal sealed class BasalSeriesBuilder(
     }
 
     /// <summary>
-    /// The schedule's steps over <c>[startTime, endTime)</c>, with a gap point where no segment covers it and for the time
-    /// before <paramref name="readableFrom"/>.
+    /// The schedule's steps over <c>[startTime, endTime)</c>, with a gap point where no segment covers it. Before
+    /// <paramref name="readableFrom"/> they say what was scheduled, not what was delivered.
     /// </summary>
     private static void FillFromSchedule(
         List<BasalPoint> series,
@@ -104,13 +104,13 @@ internal sealed class BasalSeriesBuilder(
         if (startTime >= endTime)
             return;
 
-        if (startTime < readableFrom)
+        if (startTime < readableFrom && readableFrom < endTime)
         {
-            AddGap(series, startTime);
+            FillFromSchedule(series, segments, ref cursor, readableFrom, startTime, readableFrom);
             startTime = readableFrom;
-            if (startTime >= endTime)
-                return;
         }
+
+        var delivered = startTime >= readableFrom;
 
         double? prevRate = null;
         var coveredTo = startTime;
@@ -134,7 +134,8 @@ internal sealed class BasalSeriesBuilder(
             var rate = segment.Rate;
             if (prevRate == null || Math.Abs(rate - prevRate.Value) > 0.001)
             {
-                series.Add(PointOf(Math.Max(startTime, segment.Start), rate, rate, BasalDeliveryOrigin.Inferred));
+                series.Add(PointOf(Math.Max(startTime, segment.Start), delivered ? rate : null, rate,
+                    delivered ? BasalDeliveryOrigin.Inferred : BasalDeliveryOrigin.Unknown));
                 prevRate = rate;
             }
             coveredTo = segment.End;
@@ -146,7 +147,7 @@ internal sealed class BasalSeriesBuilder(
 
     private static void AddGap(List<BasalPoint> series, long start)
     {
-        if (series is [.., { Origin: BasalDeliveryOrigin.Unknown } last] && last.Timestamp <= start)
+        if (series is [.., { Origin: BasalDeliveryOrigin.Unknown, ScheduledRate: null } last] && last.Timestamp <= start)
             return;
         series.Add(PointOf(start, rate: null, scheduledRate: null, BasalDeliveryOrigin.Unknown));
     }

@@ -45,6 +45,22 @@ public class CurrentBasalReaderRunningTests
         (await RunningAsync(new CategoryReadContext())).IsUnknown.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(-21, 1.2, false)]
+    [InlineData(-19, null, true)]
+    public async Task For_a_clamped_reader_a_visible_temp_basal_is_the_answer_only_while_it_runs(double hour, double? rate, bool unknown)
+    {
+        PumpDeliveryStores.HoldTempBasals(_temps, Temp(22, 20));
+        var reads = new CategoryReadContext();
+        reads.ClampMemberHistory();
+        var delivery = InsulinDeliveryReaders.Over(_temps.Object, boluses: _boluses.Object, stateSpans: _spans.Object);
+
+        var running = await CurrentBasalReaders.Over(delivery, reads: reads, time: new FakeTimeProvider(Now))
+            .ReadRunningAsync(Now.AddHours(hour), CancellationToken.None);
+
+        (running.Piece?.Rate, running.IsUnknown).Should().Be((rate, unknown));
+    }
+
     private static TempBasal Temp(double hoursAgo, double? endHoursAgo = null, double? rate = 1.2, string device = "loop") => new()
     {
         Id = Guid.NewGuid(),

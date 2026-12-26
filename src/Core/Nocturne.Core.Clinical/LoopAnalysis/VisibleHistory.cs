@@ -25,7 +25,8 @@ public static class VisibleHistory
     /// <summary>
     /// The first instant at which a reader who sees no temp basal is told that the schedule ran, or that no temp basal did;
     /// before it, a temp basal the clamp hides by its start could still run, so the basal is unknown. It waits for as long
-    /// as <see cref="InsulinReadableFrom"/> waits for a hidden dose to end, with the same limit.
+    /// as <see cref="InsulinReadableFrom"/> waits for a hidden dose to end, with the same limit. A visible temp basal does
+    /// not end the wait, since another source's hidden one can run on beside it.
     /// </summary>
     /// <param name="visibleFrom">As for <see cref="ReadableFrom"/>.</param>
     public static long BasalReadableFrom(long? visibleFrom) =>

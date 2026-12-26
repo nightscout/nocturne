@@ -1,6 +1,9 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { noBasalScheduleLabel } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
+  import {
+    basalMayBeHidden,
+    noBasalScheduleLabel,
+  } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
   import { Chart, Svg, Axis, Circle, Path, Pattern, Rect, Tooltip } from "layerchart";
   import { scaleTime, scaleLinear } from "d3-scale";
   import { timeScale } from "#lib/components/charts/scale-guards.js";
@@ -518,7 +521,7 @@
                     <div class="size-2 rounded-full bg-insulin-basal-unknown"></div>
                     <span class="text-muted-foreground">Basal</span>
                     <span class="ml-auto pl-3 font-medium">
-                      {noBasalScheduleLabel(!!page.data.isShareHost)}
+                      {noBasalScheduleLabel(basalMayBeHidden(page.data))}
                     </span>
                   </div>
                 {/if}
