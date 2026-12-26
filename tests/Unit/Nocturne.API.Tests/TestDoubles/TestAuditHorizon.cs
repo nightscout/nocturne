@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Nocturne.API.Services.Audit;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.TestDoubles;
 

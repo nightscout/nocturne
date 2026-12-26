@@ -111,7 +111,7 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
     /// Their sync identifiers. A row with none is matched by its legacy id. One with a sync identifier is not: after
     /// <see cref="ReplaceChangedAsync"/> its legacy id is that of another record.
     /// </param>
-    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    /// <param name="auditedSince">As for <see cref="ILegacyKeyedRepository{TRecord}.GetNewestCopiedAsync"/>.</param>
     /// <param name="origin">How the delete is announced.</param>
     /// <param name="ct">Stops the write.</param>
     /// <returns>The deleted rows.</returns>

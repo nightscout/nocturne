@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
@@ -71,7 +72,7 @@ public class TreatmentPublisherTests
         _publisher = CreatePublisher(new AuditContext());
     }
 
-    private TreatmentPublisher CreatePublisher(IAuditContext auditContext)
+    private TreatmentPublisher CreatePublisher(IAuditContext auditContext, MutationAuditHorizon? auditHorizon = null)
     {
         return new TreatmentPublisher(
             _mockTreatmentService.Object,
@@ -87,7 +88,7 @@ public class TreatmentPublisherTests
             _mockPatientInsulinRepository.Object,
             _mockBasalRateResolver.Object,
             Mock.Of<IPatientDeviceStamper>(),
-            TestAuditHorizon.NeverPurged(),
+            auditHorizon ?? TestAuditHorizon.NeverPurged(),
             auditContext,
             new PublishSkipTally(),
             new SettableTenantAccessor(),
@@ -1881,6 +1882,26 @@ public class TreatmentPublisherTests
         _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
             It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0),
             It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == row)), Times.Exactly(found ? 1 : 0));
+    }
+
+    /// <summary>A table that marks no edited fields is read from the audit log, which is purged.</summary>
+    [Fact]
+    public async Task WithdrawTreatmentsAsync_OfNotes_SaysSinceWhenTheAuditLogIsComplete()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 4, 9, 0, 0, TimeSpan.Zero));
+        var keys = new HashSet<string> { "glooko_note" };
+        var row = new Note { Id = Guid.CreateVersion7() };
+        _mockNoteRepository
+            .Setup(r => r.WithdrawUneditedAsync(
+                "glooko-connector", keys, new DateTime(2026, 11, 4, 9, 0, 0, DateTimeKind.Utc), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([row]);
+
+        (await CreatePublisher(new AuditContext(), TestAuditHorizon.KeptFor(30, clock))
+            .WithdrawTreatmentsAsync(SyncDataType.Notes, "glooko-connector", keys)).Should().Be(1);
+
+        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
+            It.IsAny<IReadOnlyCollection<IV4Record>>(), It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == row)), Times.Once);
+        _mockTreatmentService.Verify(s => s.SettleDeletedPumpEventsAsync(It.IsAny<IReadOnlyCollection<Guid>>()), Times.Never);
     }
 
     [Fact]
