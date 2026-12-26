@@ -464,7 +464,7 @@ public class TokenConnectorServiceTests
 
         public Task<SyncResult> RunScheduledAsync() => SyncDataAsync(_config, CancellationToken.None);
 
-        public ConnectorSyncReason WhyFailed => RequestFailure;
+        public ConnectorSyncReason WhyFailed => RequestFailure.Reason;
 
         public Task<string?> AskAsync(Func<string, string> answer) => AskAsync(token => Task.FromResult(answer(token)));
 
