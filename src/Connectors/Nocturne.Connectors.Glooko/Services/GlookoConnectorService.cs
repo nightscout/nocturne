@@ -1078,17 +1078,25 @@ public class GlookoConnectorService
 
     /// <summary>
     ///     Moves the stored basals that are still at their general time (<see cref="GlookoTempBasals.GeneralStarts"/>)
-    ///     to the pump's clock, since a publish skips a stored basal. A run that moves rows does it with the others.
+    ///     to the pump's clock, since a publish skips a stored basal, and those Glooko replaced to the start of the new
+    ///     one. A run that moves rows does it with the others.
     /// </summary>
     /// <returns>Whether every row was moved.</returns>
-    private Task<bool> MoveBasalsToPumpClockAsync(
-        SyncResult result, HashSet<SyncDataType> activeTypes, GlookoTempBasals tempBasals, CancellationToken cancellationToken) =>
-        MovesRows
-            ? Task.FromResult(true)
-            : MoveRowsAsync(result, activeTypes, SyncDataType.TempBasals,
-                [.. tempBasals.Spans.Where(span => tempBasals.GeneralStarts.ContainsKey(span.LegacyId!))],
-                (treatments, rows) => treatments.RedateTempBasalsAsync(
-                    rows, ConnectorSource, cancellationToken, movesFrom: tempBasals.GeneralStarts));
+    private async Task<bool> MoveBasalsToPumpClockAsync(
+        SyncResult result, HashSet<SyncDataType> activeTypes, GlookoTempBasals tempBasals, CancellationToken cancellationToken)
+    {
+        if (MovesRows)
+            return true;
+
+        var moved = await MoveRowsAsync(result, activeTypes, SyncDataType.TempBasals,
+            [.. tempBasals.Spans.Where(span => tempBasals.GeneralStarts.ContainsKey(span.LegacyId!))],
+            (treatments, rows) => treatments.RedateTempBasalsAsync(
+                rows, ConnectorSource, cancellationToken, movesFrom: tempBasals.GeneralStarts));
+        return moved & await MoveRowsAsync(result, activeTypes, SyncDataType.TempBasals,
+            [.. tempBasals.Spans.Where(span => tempBasals.ReplacedIds.Contains(span.LegacyId!))],
+            (treatments, rows) => treatments.RedateTempBasalsAsync(
+                rows, ConnectorSource, cancellationToken, keepLengthOf: tempBasals.ReplacedIds));
+    }
 
     /// <summary>
     ///     Writes each bolus whose amount Glooko changed, and its carbs, onto the rows they are stored in
@@ -1590,19 +1598,22 @@ public class GlookoConnectorService
         try
         {
             var names = await publisher.Metadata.GetMealNamesAsStoredAsync(
-                [.. groups.SelectMany(group => group.Foods.Select(food => food.Name)).Distinct(StringComparer.Ordinal)],
+                [.. groups.SelectMany(group => group.Foods.Concat(group.Deleted).Select(food => food.Name)).Distinct(StringComparer.Ordinal)],
                 cancellationToken);
             var stored = await StoredFoodsAsync(publisher, groups, cancellationToken);
             var numbers = new GlookoFoodNumbers();
             for (var i = 0; i < groups.Count; i++)
                 numbers.Settle(
-                    groups[i] with { Foods = [.. groups[i].Foods.Select(food => (food.Food, names[food.Name].Trim()))] },
+                    groups[i] with { Foods = AsStored(groups[i].Foods), Deleted = AsStored(groups[i].Deleted) },
                     stored[i], holdsAll, storesCarbs: activeTypes.Contains(SyncDataType.CarbIntake));
 
             batchData.FoodNumbers = numbers;
             context.FoodCounts.SameName += numbers.SameName;
             result.FoodsNotToldApart += numbers.LeftOut;
             return true;
+
+            List<(GlookoFood Food, string Name)> AsStored(IReadOnlyList<(GlookoFood Food, string Name)> foods) =>
+                [.. foods.Select(food => (food.Food, names[food.Name].Trim()))];
         }
         catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
         {
@@ -1614,7 +1625,7 @@ public class GlookoConnectorService
         }
     }
 
-    /// <summary>What is stored for each of <paramref name="groups"/>, up to as many free numbers as it has foods.</summary>
+    /// <summary>What is stored for each of <paramref name="groups"/>, up to its <see cref="GlookoFoodGroup.FreeNumbers"/>.</summary>
     private async Task<IReadOnlyList<IReadOnlyDictionary<int, GlookoStoredFood>>> StoredFoodsAsync(
         IConnectorPublisher publisher, IReadOnlyList<GlookoFoodGroup> groups, CancellationToken cancellationToken)
     {
@@ -1622,7 +1633,7 @@ public class GlookoConnectorService
         var asked = new int[groups.Count];
         for (var open = Enumerable.Range(0, groups.Count).ToList(); open.Count > 0;)
         {
-            var numbers = open.SelectMany(i => Enumerable.Range(asked[i], groups[i].Foods.Count + 1)
+            var numbers = open.SelectMany(i => Enumerable.Range(asked[i], groups[i].FreeNumbers + 1)
                 .Select(number => (Group: i, Number: number))).ToList();
             var entries = await publisher.Metadata.GetTakenFoodEntryIdsAsync(
                 ConnectorSource, [.. numbers.Select(n => groups[n.Group].EntryId(n.Number))], cancellationToken);
@@ -1639,7 +1650,7 @@ public class GlookoConnectorService
                         name, carbs.Held.Contains(carbId), carbs.DeletedByUser.Contains(carbId));
             }
 
-            open.RemoveAll(i => asked[i] - stored[i].Count >= groups[i].Foods.Count);
+            open.RemoveAll(i => asked[i] - stored[i].Count >= groups[i].FreeNumbers);
         }
 
         return stored;

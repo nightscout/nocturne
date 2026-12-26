@@ -253,6 +253,21 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
             .Equal((Midnight.AddHours(9), (double?)1), (Midnight.AddHours(11), 1));
     }
 
+    /// <summary>The id holds the general time, which is the same for both.</summary>
+    [Fact]
+    public async Task A_basal_that_replaces_a_deleted_one_at_another_pump_time_starts_there()
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 14];
+        _pumpBehind = 1;
+        await SyncAsync(Api.Ssv2, ranged: true);
+
+        _pumpBehind = 2;
+        _deleted = [10];
+        (await SyncAsync(Api.Ssv2, ranged: false)).Success.Should().BeTrue();
+
+        (await BasalsAsync()).Should().Equal((8, 1, 600), (13, 1, 600));
+    }
+
     private sealed class StoreDown() : System.Data.Common.DbException("The store is down.");
 
     [Fact]

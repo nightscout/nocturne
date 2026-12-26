@@ -203,18 +203,26 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     }
 
     /// <summary>The foods of <paramref name="batchData"/> without a guid whose carbs are known, by what their ids hold.</summary>
-    public IReadOnlyList<GlookoFoodGroup> FoodsWithoutGuid(GlookoBatchData batchData) =>
-    [
-        .. ReadFoods(batchData, deleted: false)
-            .Where(f => string.IsNullOrEmpty(f.Food.Guid) && f.CarbValue is not null)
-            .GroupBy(f => FoodCarbIntakeLegacyId(null, f.FoodDate, f.CarbValue!.Value), StringComparer.Ordinal)
-            .Select(group => new GlookoFoodGroup(
-                group.First().FoodDate, group.First().CorrectedDate, group.First().CarbValue!.Value,
-                [
-                    .. group.OrderBy(f => f.Food, Comparer<GlookoFood>.Create(TiebreakV2Foods))
-                        .Select(f => (f.Food, MealNameOf(f.Food))),
-                ])),
-    ];
+    public IReadOnlyList<GlookoFoodGroup> FoodsWithoutGuid(GlookoBatchData batchData)
+    {
+        var deleted = ReadFoods(batchData, deleted: true);
+        return
+        [
+            .. ReadFoods(batchData, deleted: false).Select(food => (Food: food, Deleted: false))
+                .Concat(deleted.Select(food => (Food: food, Deleted: true)))
+                .Where(f => string.IsNullOrEmpty(f.Food.Food.Guid) && f.Food.CarbValue is not null)
+                .GroupBy(f => FoodCarbIntakeLegacyId(null, f.Food.FoodDate, f.Food.CarbValue!.Value), StringComparer.Ordinal)
+                .Select(group => new GlookoFoodGroup(
+                    group.First().Food.FoodDate, group.First().Food.CorrectedDate, group.First().Food.CarbValue!.Value,
+                    Named(group.Where(f => !f.Deleted)), Named(group.Where(f => f.Deleted)))),
+        ];
+
+        static List<(GlookoFood Food, string Name)> Named(IEnumerable<(MappableFood Food, bool Deleted)> foods) =>
+        [
+            .. foods.Select(f => f.Food.Food).OrderBy(food => food, Comparer<GlookoFood>.Create(TiebreakV2Foods))
+                .Select(food => (food, MealNameOf(food))),
+        ];
+    }
 
     private static string MealNameOf(GlookoFood food) => FirstText(food.Description, food.Name);
 
@@ -399,13 +407,21 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     /// <summary>
     /// The deleted foods with the rank each is stored under. The live foods come first: they are published under the
-    /// lowest ranks (<see cref="MappableFoods"/>), so the rows the deleted twins leave behind hold the ranks above.
+    /// lowest ranks (<see cref="MappableFoods"/>), so the rows the deleted twins leave behind hold the ranks above, unless
+    /// <see cref="GlookoBatchData.FoodNumbers"/> says which rows those are.
     /// </summary>
     private IEnumerable<MappableFood> DeletedFoods(GlookoBatchData batchData)
     {
         var named = MappableFoods(batchData).Select(f => f.CarbIntakeLegacyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
         foreach (var food in ReadFoods(batchData, deleted: true))
         {
+            if (batchData.FoodNumbers is { } numbers && string.IsNullOrEmpty(food.Food.Guid))
+            {
+                if (numbers.TryGet(food.Food, out var number))
+                    yield return food with { Occurrence = number.Value };
+                continue;
+            }
+
             var ranked = Enumerable.Range(0, string.IsNullOrEmpty(food.Food.Guid) ? int.MaxValue : 1)
                 .Select(rank => food with { Occurrence = rank })
                 .Where(f => named.Add(StoredCarbIntakeId(f)))

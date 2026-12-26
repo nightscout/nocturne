@@ -117,7 +117,7 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
         _ => FakeHttpHandler.Json("""{"lastPage":true}"""),
     };
 
-    private static object Food(string? name, double? carbs = 30, double protein = 0, string? guid = null, int hour = 12) => new
+    private static object Food(string? name, double? carbs = 30, double protein = 0, string? guid = null, int hour = 12, bool deleted = false) => new
     {
         timestamp = $"2026-12-03T{hour:00}:00:00Z",
         pumpTimestamp = $"2026-12-03T{hour:00}:00:00Z",
@@ -125,6 +125,7 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
         protein,
         name,
         guid,
+        softDeleted = deleted,
     };
 
     private static object Meal(int hour, double? carbs, params object[] foods) => new
@@ -336,6 +337,50 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
         (await EntriesAsync()).Select(entry => (entry.Id, entry.MealName, entry.Protein))
             .Should().Equal((before[0].Id, "Rice", 5m), (before[1].Id, "Bread", 3m));
         result.FoodsNotToldApart.Should().Be(0);
+    }
+
+    /// <summary>Neither name can be compared: the food entries are off, or the food has none.</summary>
+    [Theory]
+    [InlineData("Rice", false)]
+    [InlineData(null, true)]
+    public async Task A_deleted_twin_does_not_take_the_carbs_of_the_food_that_is_still_there(string? name, bool entries)
+    {
+        SyncDataType[] types = entries ? [SyncDataType.Food, SyncDataType.CarbIntake] : [SyncDataType.CarbIntake];
+        await SyncAsync(ssv2: true, types, [Food(name)]);
+
+        (await SyncAsync(ssv2: true, types, [Food(name, deleted: true), Food(name)])).Success.Should().BeTrue();
+
+        (await CarbsOfTheDayAsync()).Should().Be(30);
+    }
+
+    [Fact]
+    public async Task Foods_deleted_one_after_the_other_each_take_their_own_carbs_with_them()
+    {
+        await CursorAsync(Food("Apple"), Food("Bread"), Food("Cake"));
+
+        await CursorAsync(Food("Apple", deleted: true), Food("Bread"), Food("Cake"));
+        (await CarbsOfTheDayAsync()).Should().Be(60);
+
+        await CursorAsync(Food("Bread", deleted: true), Food("Cake"));
+        (await CarbsOfTheDayAsync()).Should().Be(30);
+
+        await CursorAsync(Food("Cake", deleted: true));
+        (await CarbsOfTheDayAsync()).Should().Be(0);
+        (await _store.Context.ConnectorFoodEntries.AsNoTracking().ToListAsync())
+            .Should().HaveCount(3).And.OnlyContain(entry => entry.Status == ConnectorFoodEntryStatus.Deleted);
+    }
+
+    [Fact]
+    public async Task A_deleted_food_takes_its_own_row_and_a_renamed_one_keeps_what_is_left()
+    {
+        await CursorAsync(Food("Apple"), Food("Bread"));
+        var bread = (await EntriesAsync()).Single(entry => entry.MealName == "Bread").Id;
+
+        await CursorAsync(Food("Apple", deleted: true), Food("Brown bread"));
+
+        (await CarbsOfTheDayAsync()).Should().Be(30);
+        (await EntriesAsync()).Single(entry => entry.Status != ConnectorFoodEntryStatus.Deleted)
+            .Should().Match<ConnectorFoodEntryEntity>(entry => entry.Id == bread && entry.MealName == "Brown bread");
     }
 
     [Fact]
