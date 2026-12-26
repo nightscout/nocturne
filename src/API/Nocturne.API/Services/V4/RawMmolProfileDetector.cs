@@ -51,32 +51,60 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
     private static string AnyRaw(string json, string test) =>
         $"EXISTS (SELECT 1 FROM jsonb_array_elements({AsArray(json)}) e WHERE {test})";
 
-    private static string SameStore(string a, string b) =>
-        $"({a}.legacy_id = {b}.legacy_id OR ({a}.correlation_id = {b}.correlation_id AND {a}.profile_name = {b}.profile_name))";
-
-    private static string Owner(string alias, string units) => $"""
-        EXISTS (
-            SELECT 1 FROM therapy_settings ts
-            WHERE LIVE_ROWS(ts)
-              AND {units}
-              AND {SameStore("ts", alias)})
+    /// <summary>
+    /// Whether the store of <paramref name="row"/> has a row in <paramref name="live"/>, a <c>FROM</c> and
+    /// <c>WHERE</c> over the alias <paramref name="of"/>. Each key is looked up in a set the planner hashes. An
+    /// <c>EXISTS</c> over the two keys is planned from how many rows a tenant has under one profile name, and
+    /// where that is guessed too low it reads the whole history of the profile for every row.
+    /// </summary>
+    /// <remarks>A null inside a hashed row comparison is searched for row by row, so both sides leave it out.</remarks>
+    private static string InStoreOf(string row, string of, string live) => $"""
+        (({row}.legacy_id IS NOT NULL
+          AND {row}.legacy_id IN (SELECT {of}.legacy_id {live} AND {of}.legacy_id IS NOT NULL))
+         OR ({row}.correlation_id IS NOT NULL
+             AND ({row}.correlation_id, {row}.profile_name) IN (
+                 SELECT {of}.correlation_id, {of}.profile_name {live} AND {of}.correlation_id IS NOT NULL)))
         """;
+
+    private static string Owner(string alias, string units) =>
+        InStoreOf(alias, "ts", $"FROM therapy_settings ts WHERE LIVE_ROWS(ts) AND {units}");
 
     private static string MmolOwner(string alias) => Owner(alias, "lower(ts.units) IN ('mmol', 'mmol/l')");
 
     private static string MgdlOwner(string alias) =>
         Owner(alias, "lower(COALESCE(ts.units, '')) NOT IN ('mmol', 'mmol/l')");
 
-    private static string MaybeRawIsf(string si) => $"""
-        ({AnyRaw($"{si}.entries_json", RawIsf)}
-         AND NOT ({MgdlOwner(si)} AND NOT {MmolOwner(si)})
-         AND NOT (EXISTS (SELECT 1 FROM target_range_schedules x
-                          WHERE LIVE_ROWS(x) AND {SameStore("x", si)})
-                  AND NOT EXISTS (SELECT 1 FROM target_range_schedules x
-                                  WHERE LIVE_ROWS(x) AND {SameStore("x", si)}
-                                    AND (x.timestamp IS DISTINCT FROM {si}.timestamp
-                                         OR x.sys_updated_at > {si}.sys_updated_at + interval '1 minute'
-                                         OR {AnyRaw("x.entries_json", AnyRawTarget)}))))
+    /// <summary>
+    /// The ids of the ISF schedules with a target row under the same <paramref name="key"/> that was not written with
+    /// them or is raw itself. One ordered pass over both tables, for the reason <see cref="InStoreOf"/> gives.
+    /// </summary>
+    private static string IsfWithOtherTargets(string key, string columns) => $"""
+        SELECT store.id FROM (
+            SELECT k.id, k.isf_at, k.isf_written,
+                   min(k.target_at) OVER store_rows AS first_target, max(k.target_at) OVER store_rows AS last_target,
+                   max(k.target_written) OVER store_rows AS targets_written, bool_or(k.raw) OVER store_rows AS raw
+            FROM (
+                SELECT i.id, i.timestamp AS isf_at, i.sys_updated_at AS isf_written, i.legacy_id, i.correlation_id, i.profile_name,
+                       NULL::timestamptz AS target_at, NULL::timestamptz AS target_written, false AS raw
+                FROM sensitivity_schedules i
+                WHERE LIVE_ROWS(i) AND i.{key} IS NOT NULL
+                UNION ALL
+                SELECT NULL, NULL, NULL, x.legacy_id, x.correlation_id, x.profile_name,
+                       x.timestamp, x.sys_updated_at, {AnyRaw("x.entries_json", AnyRawTarget)}
+                FROM target_range_schedules x
+                WHERE LIVE_ROWS(x) AND x.{key} IS NOT NULL) k
+            WINDOW store_rows AS (PARTITION BY {columns})) store
+        WHERE store.id IS NOT NULL
+          AND (store.first_target <> store.isf_at OR store.last_target <> store.isf_at
+               OR store.targets_written > store.isf_written + interval '1 minute' OR store.raw)
+        """;
+
+    private static readonly string MaybeRawIsf = $"""
+        ({AnyRaw("si.entries_json", RawIsf)}
+         AND NOT ({MgdlOwner("si")} AND NOT {MmolOwner("si")})
+         AND NOT ({InStoreOf("si", "x", "FROM target_range_schedules x WHERE LIVE_ROWS(x)")}
+                  AND NOT (si.id IN ({IsfWithOtherTargets("legacy_id", "k.legacy_id")})
+                           OR si.id IN ({IsfWithOtherTargets("correlation_id", "k.correlation_id, k.profile_name")}))))
         """;
 
     private static readonly string DetectSql = LiveRows.Expand($"""
@@ -93,10 +121,10 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
                COALESCE(si.entries_json, '[]'::jsonb)::text
         FROM sensitivity_schedules si
         WHERE LIVE_ROWS(si)
-          AND ({MaybeRawIsf("si")} OR ({MmolOwner("si")} AND {AnyRaw("si.entries_json", IsfUnder9)}))
+          AND ({MaybeRawIsf} OR ({MmolOwner("si")} AND {AnyRaw("si.entries_json", IsfUnder9)}))
           AND NOT {Owner("si", $"ts.additional_properties->>'{IsfIsMgdlKey}' = 'true'")}
         ORDER BY "Kind" DESC, "ProfileName", "Timestamp", "Id"
-        """, "@tenant", "ts", "x", "tr", "si");
+        """, "@tenant", "ts", "x", "tr", "si", "i");
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<RawMmolSchedule>> DetectAsync(CancellationToken ct = default)
