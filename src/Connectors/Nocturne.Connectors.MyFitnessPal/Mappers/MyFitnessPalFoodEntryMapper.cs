@@ -26,13 +26,18 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     ///     Entry id to stored meal name, which an entry missing from <paramref name="mealNames"/> and
     ///     reported without a time takes its hour from (<see cref="ConnectorFoodEntryImport.StoredMealName"/>).
     /// </param>
+    /// <param name="moved">
+    ///     Ids of the entries stored on another local day than the diary has them on. The hour of one with no time
+    ///     is a guess, so it is kept when any part of its day is in the window.
+    /// </param>
     public List<ConnectorFoodEntryImport> Map(
         IEnumerable<MfpFoodDiaryEntryNode> entries,
         MyFitnessPalClock clock,
         DateTimeOffset from,
         DateTimeOffset to,
         IReadOnlyDictionary<string, string>? mealNames = null,
-        IReadOnlyDictionary<string, string>? storedMealNames = null)
+        IReadOnlyDictionary<string, string>? storedMealNames = null,
+        IReadOnlySet<string>? moved = null)
     {
         var imports = new List<ConnectorFoodEntryImport>();
 
@@ -47,7 +52,8 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
             var mealName = mealNames?.GetValueOrDefault(entry.Id);
             var storedMealName = mealName is null ? storedMealNames?.GetValueOrDefault(entry.Id) : null;
             var (consumedAt, isTimeInferred) = ResolveConsumedAt(entry, date, mealName ?? storedMealName, clock);
-            if (consumedAt < from || consumedAt > to)
+            var goesToItsDay = isTimeInferred && moved?.Contains(entry.Id) == true && clock.Overlaps(date, from, to);
+            if ((consumedAt < from || consumedAt > to) && !goesToItsDay)
                 continue;
 
             var nutrition = entry.ConsumedNutrientSet;
