@@ -73,6 +73,7 @@ public class V3ProfileSearchTests
     [InlineData("defaultProfile$eq=Beta&skip=1&limit=1", "d")]
     [InlineData("defaultProfile$eq=Beta&sort$desc=date", "da")]
     [InlineData("defaultProfile$eq=beta", "")]
+    [InlineData("defaultProfile$ne=Gamma&sort=date", "abd")]
     [InlineData("srvModified$gte=200", "abc")]
     [InlineData("srvModified$gte=200&sort=srvModified&limit=2", "cb")]
     [InlineData("filter={\"defaultProfile\":\"Gamma\"}", "c")]
@@ -145,7 +146,7 @@ public class V3ProfileSearchTests
         {
             Id = $"5f8d0c1e8a7b4c3d9e5f000{name[0] - 'a' + 1}",
             // Texts whose characters are not in the order of the instants they name
-            StartDate = Start.AddDays(start).ToOffset(TimeSpan.FromHours(start == 0 ? 14 : -10)).ToString("yyyy-MM-ddTHH:mm:sszzz"),
+            StartDate = Start.AddDays(start).ToOffset(TimeSpan.FromHours(start == 0 ? 14 : -12)).ToString("yyyy-MM-ddTHH:mm:sszzz"),
             Mills = Day(start),
             Date = date,
             DefaultProfile = defaultProfile,
