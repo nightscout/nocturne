@@ -48,10 +48,18 @@
   import GoogleHealthCategoryTable from "./GoogleHealthCategoryTable.svelte";
   import GoogleHealthSyncProgress from "./GoogleHealthSyncProgress.svelte";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { getStatus as getConnectorStatuses } from "#lib/api/generated/connectorStatus.generated.remote.js";
+  import UnreadRecordsNote from "#lib/components/connectors/UnreadRecordsNote.svelte";
+  import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
+  import { page } from "$app/state";
   import { knownSyncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { formatList } from "#lib/utils/formatting.js";
 
+  const CONNECTOR_ID = "googlehealth";
+
   let status = $state<GoogleHealthStatus | null>(null);
+  const connectorStatuses = getConnectorStatuses();
+  const unread = $derived(connectorStatuses.current?.find((s) => s.id === CONNECTOR_ID)?.unread);
   let importFrom = $state(""),
     historyDays = $state(7);
   let selected = $state<string[]>([
@@ -104,7 +112,12 @@
     }
   }
 
+  function refreshUnread() {
+    connectorStatuses.refresh().catch(() => {});
+  }
+
   async function refresh() {
+    refreshUnread();
     status = await fresh(getGoogleHealth());
     selected = status.configured ? (status.selectedTypes ?? []) : selected;
     historyDays = status.historyDays ?? 7;
@@ -144,6 +157,7 @@
   async function syncNow() {
     try {
       status = await syncGoogleHealth();
+      refreshUnread();
       notice = status.isSyncing ? "importRunning" : status.errorCode ? null : "importCompleted";
     } catch (error) {
       if (!isGoogleHealthAlreadyRunningError(error)) throw error;
@@ -199,6 +213,7 @@
           const next = await fresh(getGoogleHealth());
           if (disposed) return;
           status = next;
+          if (wasSyncing && !next.isSyncing) refreshUnread();
           if (wasSyncing && !next.isSyncing && importFrom === day(previousImportFrom))
             importFrom = day(next.importFrom);
           if (notice === "statusUnavailable") notice = null;
@@ -282,6 +297,17 @@
       </p>
     </div>
   {/if}
+  {#if unread}
+    <UnreadRecordsNote
+      connectorId={CONNECTOR_ID}
+      {unread}
+      canDismiss={canSetUpConnectors(
+        page.data.effectivePermissions,
+        page.data.refusedAsDemoSubject
+      )}
+    />
+  {/if}
+
   {#if status?.isSyncing}
     <GoogleHealthSyncProgress {status} />
   {/if}

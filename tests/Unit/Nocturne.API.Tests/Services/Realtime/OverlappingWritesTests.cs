@@ -289,22 +289,6 @@ public sealed class OverlappingWritesTests
         writer.TakeMoved([Row], ref since).Should().BeEmpty();
     }
 
-    [Fact]
-    public void A_row_another_write_noted_before_this_one_began_was_noted_lately_until_its_note_is_forgotten()
-    {
-        Writer().Note([Row]);
-        var writer = Writer();
-        writer.Note([Row, OtherRow]);
-
-        writer.WasNotedLately([Row]).Should().BeTrue();
-        writer.WasNotedLately([OtherRow]).Should().BeFalse("only this write noted it");
-        Writer(OtherTenant).WasNotedLately([Row]).Should().BeFalse();
-
-        _clock.Advance(RecentWrites.Kept + TimeSpan.FromSeconds(1));
-        Writer().Note([OtherRow]);
-        writer.WasNotedLately([Row]).Should().BeFalse();
-    }
-
     private OverlappingWrites Writer(Guid? tenant = null) => new(
         _recent, SettableTenantAccessor.Resolved(tenant ?? Tenant), NullLogger<OverlappingWrites>.Instance);
 

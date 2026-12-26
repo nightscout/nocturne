@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -181,16 +182,20 @@ internal interface ITreatmentStore
     /// Deletes a treatment by ID, removing corresponding V4 decomposed records.
     /// </summary>
     /// <param name="id">The identifier as received from the client.</param>
-    /// <param name="findUpstreamCopies">
-    /// Whether to name the records whose upstream copy may be deleted
-    /// (<see cref="TreatmentDeletion.UpstreamLegacyIds"/>), at the cost of a read; left unasked, none are.
-    /// </param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>What was deleted, or <c>null</c> when nothing is stored under the id.</returns>
-    Task<TreatmentDeletion?> DeleteAsync(string id, bool findUpstreamCopies, CancellationToken ct = default);
+    Task<TreatmentDeletion?> DeleteAsync(string id, CancellationToken ct = default);
 
-    /// <inheritdoc cref="IWriteBackSentRecords.GetDeletedSentKeysAsync"/>
-    Task<IReadOnlySet<string>> GetDeletedSentKeysAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+    /// <summary>
+    /// The documents of <see cref="IWriteBackSentRecords.GetDeletedDocumentsAsync"/> to remove upstream, without those a
+    /// live row holds the key of.
+    /// </summary>
+    Task<IReadOnlyCollection<SentDocument>> GetDeletedDocumentsAsync(
+        IReadOnlyCollection<Guid> rows, bool asOneDocument, CancellationToken ct = default);
+
+    /// <inheritdoc cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(
+        IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.TakeBackTreatmentAsync"/>
     /// <returns>What was deleted, or <c>null</c> when nothing is stored under the id.</returns>
@@ -270,16 +275,8 @@ internal abstract record StoredTreatment(Treatment Created)
 /// The treatment as reads served it before the delete, or <c>null</c> for a record reads do not
 /// serve.
 /// </param>
-/// <param name="UpstreamLegacyIds">
-/// The legacy ids of the deleted records whose upstream copy write-back may delete, as
-/// <see cref="LegacyTreatmentStore.UpstreamCopiesMayBeDeletedAsync"/> decides it, and for a state span the treatment id
-/// it was written under when its own row holds a send upstream accepted.
-/// </param>
-internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string> UpstreamLegacyIds)
+internal sealed record TreatmentDeletion(Treatment? Served)
 {
-    /// <summary>A deletion whose upstream copies stay.</summary>
-    public TreatmentDeletion(Treatment? served) : this(served, []) { }
-
     /// <summary>The id of the treatment left of a meal whose carbs alone were deleted, or <c>null</c>.</summary>
     public string? LeftId { get; init; }
 

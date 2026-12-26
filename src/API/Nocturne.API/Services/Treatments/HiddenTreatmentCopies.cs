@@ -59,6 +59,13 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     {
         foreach (var change in batch.Changes)
         {
+            // Upstream loses what a connector's first sync deletes too, which no client is told of.
+            if (LegacyTreatmentTables.Models.Contains(change.RecordType))
+            {
+                foreach (var row in change.Deleted.Select(V4TreatmentChanges.DeletedRowOf).OfType<V4TreatmentChanges.Row>())
+                    _deletedRows.Enqueue(row);
+            }
+
             if (change.Origin == WriteOrigin.Live)
                 Keep(change);
         }
@@ -88,8 +95,6 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
         Keep(_deletedCopies, change.DeletedCopies);
         Keep(_dosed, DosedBy(change));
-        foreach (var row in change.Deleted.Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
-            _deletedRows.Enqueue(row);
         var updated = change.Updated.OfType<IV4Record>().ToLookup(record => record.Id);
         foreach (var before in change.Vacated.OfType<IV4Record>())
         {

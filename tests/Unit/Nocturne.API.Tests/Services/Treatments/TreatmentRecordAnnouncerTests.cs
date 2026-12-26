@@ -531,6 +531,22 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_dose_an_app_takes_back_by_its_id_is_deleted_once()
+    {
+        _writeBack.Setup(s => s.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        _writeBack.Setup(s => s.OnDeletedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        await new Scope(this).Service.CreateTreatmentsAsync(
+            [new Treatment { EventType = "Correction Bolus", Mills = Now.ToMills(), Insulin = 2, DataSource = DataSources.AndroidAps }]);
+        var held = _sent.Single().Id;
+        _sent.Clear();
+
+        (await new Scope(this).Service.TakeBackTreatmentAsync(held)).Should().BeTrue();
+
+        _sent.Should().Equal(("delete", held));
+        await HoldsWhatReadsServeAsync(0);
+    }
+
+    [Fact]
     public async Task A_backfill_outside_a_sync_sends_nothing()
     {
         await new Scope(this).Boluses.BulkCreateAsync([Bolus(Now)], WriteOrigin.Backfill);

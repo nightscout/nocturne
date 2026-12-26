@@ -2,7 +2,9 @@ using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Models;
 using Nocturne.Connectors.CareLink.Utilities;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using BolusType = Nocturne.Core.Models.V4.BolusType;
 
@@ -38,9 +40,9 @@ public static class CareLinkTreatmentMapper
     /// </summary>
     private const int MaxAutoBasalIntervalMinutes = DefaultAutoBasalIntervalMinutes + 1;
 
-    /// <param name="withoutAmount">Takes the times of the boluses left out because no delivered amount is known.</param>
+    /// <param name="served">Takes every bolus marker with a time. One with no known delivered amount is left out.</param>
     public static List<Bolus> MapBoluses(
-        CareLinkData data, double pumpOffsetMs, ICollection<DateTime>? withoutAmount = null)
+        CareLinkData data, double pumpOffsetMs, ICollection<FeedRecord>? served = null)
     {
         if (data.Markers is not { Count: > 0 })
             return [];
@@ -55,11 +57,12 @@ public static class CareLinkTreatmentMapper
                 continue;
 
             var bolusType = MapBolusType(marker.BolusType);
-            if (!DeliveredAmountKnown(marker, bolusType))
-            {
-                withoutAmount?.Add(timestamp.Value);
+            var isUnread = !DeliveredAmountKnown(marker, bolusType);
+            // The time as the pump sent it: the corrected one moves when the pump's offset is learned anew.
+            served?.Add(new FeedRecord(
+                UnreadRecord.KeyOf("insulin", marker.Id?.ToString() ?? bolusType.ToString(), marker.DateTime), timestamp, isUnread));
+            if (isUnread)
                 continue;
-            }
 
             var programmed = (marker.ProgrammedFastAmount ?? 0) + (marker.ProgrammedExtendedAmount ?? 0);
             var delivered = (marker.DeliveredFastAmount ?? 0) + (marker.DeliveredExtendedAmount ?? 0);

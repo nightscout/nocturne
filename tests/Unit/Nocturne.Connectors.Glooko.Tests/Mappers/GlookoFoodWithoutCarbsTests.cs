@@ -126,6 +126,21 @@ public class GlookoFoodWithoutCarbsTests
             .Which.Should().Match<CarbIntake>(c => c.Carbs == 30 && c.LegacyId == imports[3].CarbIntakeLegacyId);
     }
 
+    [Fact]
+    public void A_live_v2_food_is_left_out_only_when_its_time_cannot_be_read()
+    {
+        var batch = JsonSerializer.Deserialize<GlookoBatchData>(
+            """
+            {"foods":[
+              {"timestamp":"2026-06-20T12:00:00.000Z","guid":"no-carbs","name":"Jam"},
+              {"timestamp":"someday","guid":"no-time","name":"Tea","carbs":5},
+              {"timestamp":"someday","guid":"deleted","name":"Tea","carbs":5,"softDeleted":true}]}
+            """)!;
+
+        _mapper.MapFoodsToConnectorEntries(batch).Should().ContainSingle().Which.Entry.ExternalEntryId.Should().Be("no-carbs");
+        _mapper.FoodRecords(batch).Where(f => f.IsUnread).Select(f => f.Key).Should().Equal("food:no-time");
+    }
+
     private IReadOnlyList<ConnectorFoodEntryImport> Guidless(params (string Name, double? Carbs)[] foods) =>
     [
         .. _mapper.MapFoodsToConnectorEntries(new GlookoBatchData

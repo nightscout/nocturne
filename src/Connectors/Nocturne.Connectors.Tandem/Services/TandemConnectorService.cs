@@ -359,8 +359,11 @@ public partial class TandemConnectorService
             : await ReadHeldExercisesAsync(
                 region, pumperId, device, pump, time, follows, position, fetchFrom, now, config, session, cancellationToken);
 
-        var dosesAhead = DropEventsAhead(allEvents, clock, now).Count(TandemBolusMapper.Completes);
-        ReportLeftOut(result, activeTypes, fetched.Untimed, dosesAhead);
+        var ahead = DropEventsAhead(allEvents, clock, now);
+        ReportLeftOut(pump, activeTypes, fetched.Untimed, ahead);
+        Unread.Take(UnreadRecordKind.Record, [.. allEvents
+            .Where(ev => TypeOf(ev) is { } type && asked.Contains(type) && (window is not { } own || own.Holds(clock.ToUtc(ev))))
+            .Select(ev => new FeedRecord(RecordKeyOf(pump, ev), At: null, IsUnread: false))]);
         // What is published starts with the first day of the read.
         completeFrom = fetched.Answered ? completeFrom?.Date : null;
 
@@ -480,23 +483,29 @@ public partial class TandemConnectorService
         string.Create(CultureInfo.InvariantCulture, $"{from:yyyy-MM-dd} to {through:yyyy-MM-dd}");
 
     /// <summary>
-    /// Counts the records left out before they are mapped: those of the <paramref name="untimed"/> events, whose doses
-    /// the bolus mapper counts itself (<see cref="TandemBolusResult.LeftOut"/>), and <paramref name="dosesAhead"/>, the
-    /// boluses of <see cref="DropEventsAhead"/>.
+    /// Reports the records left out before they are mapped: those of the <paramref name="untimed"/> events, whose doses
+    /// the bolus mapper reports itself (<see cref="TandemBolusResult.Doses"/>), and the boluses among the events of
+    /// <paramref name="ahead"/> (<see cref="DropEventsAhead"/>), whose time the pump clock got wrong.
     /// </summary>
     private void ReportLeftOut(
-        SyncResult result, HashSet<SyncDataType> activeTypes, IReadOnlyList<TandemPumpEvent> untimed, int dosesAhead)
+        TandemPumpKey pump, HashSet<SyncDataType> activeTypes, IReadOnlyList<TandemPumpEvent> untimed,
+        IReadOnlyList<TandemPumpEvent> ahead)
     {
         if (activeTypes.Contains(SyncDataType.Boluses))
-            result.DosesUnreadable += dosesAhead;
+            Unread.Take(UnreadRecordKind.Insulin, [.. ahead.Where(TandemBolusMapper.Completes)
+                .Select(ev => new FeedRecord(TandemBolusMapper.DoseKeyOf(pump, ev), At: null, IsUnread: true))]);
 
-        var records = untimed.Count(ev => TypeOf(ev) is { } type && activeTypes.Contains(type));
-        result.ItemsUnreadable += records;
+        var records = Unread.Take(UnreadRecordKind.Record, [.. untimed
+            .Where(ev => TypeOf(ev) is { } type && activeTypes.Contains(type))
+            .Select(ev => new FeedRecord(RecordKeyOf(pump, ev), At: null, IsUnread: true))]);
         if (untimed.Count > 0)
             _logger.LogWarning(
                 "[{Source}] {Count} pump events have no readable time; {Records} records of them are left out",
                 ConnectorSource, untimed.Count, records);
     }
+
+    private static string RecordKeyOf(TandemPumpKey pump, TandemPumpEvent ev) =>
+        UnreadRecord.KeyOf("event", TandemMapHelpers.EventKey(pump, ev));
 
     /// <summary>The type of the record <paramref name="ev"/> makes by itself, or <c>null</c> when it makes none.</summary>
     private static SyncDataType? TypeOf(TandemPumpEvent ev) => TandemEventClasses.ForEvent(ev) switch
@@ -965,15 +974,14 @@ public partial class TandemConnectorService
         if (records.Boluses is { } decomposed)
         {
             // One with no time is counted by every run that reads it, since no run can tell whose window it is in.
-            var leftOut = Inside(decomposed.WithoutAmount, at => at).Count
-                + decomposed.LeftOut.Count(at => at is not { } time || window is not { } bounds || bounds.Holds(time));
-            if (leftOut > 0 && activeTypes.Contains(SyncDataType.Boluses))
-            {
-                result.DosesUnreadable += leftOut;
+            List<FeedRecord> doses =
+                [.. decomposed.Doses.Where(dose => dose.At is not { } at || window is not { } bounds || bounds.Holds(at))];
+            if (activeTypes.Contains(SyncDataType.Boluses)
+                && Unread.Take(
+                    UnreadRecordKind.Insulin, await WithoutStoredEndsAsync(doses, decomposed.EndsAlone, cancellationToken)) is > 0 and var leftOut)
                 _logger.LogWarning(
                     "[{Source}] Left out {Count} doses with no delivered amount, no readable time or no bolus in the pump log",
                     ConnectorSource, leftOut);
-            }
 
             await RedateAsync(result, activeTypes, SyncDataType.Boluses, Recorrecting ? decomposed.Boluses : [],
                 (treatments, moved) => treatments.RedateBolusesAsync(moved, ConnectorSource, cancellationToken));

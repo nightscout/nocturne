@@ -15,6 +15,25 @@ public static class UnreadDoseFields
         | (HoldsUnreadRate(document, treatment) ? UnreadDoses.Rate : UnreadDoses.None);
 
     /// <summary>
+    ///     The doses a <paramref name="document"/> holds that no treatment could be read from at all. An amount of 0 is
+    ///     none, but a rate of 0 is one: the pump then gives less than its schedule, unless the length is 0 too, a cancel.
+    /// </summary>
+    public static UnreadDoses HeldBy(JsonElement document)
+    {
+        if (document.ValueKind != JsonValueKind.Object)
+            return UnreadDoses.None;
+
+        bool Holds(string name) => Given(document, name) is { } value && !IsZero(value);
+        return (Holds("insulin") || Holds("amount") ? UnreadDoses.Insulin : UnreadDoses.None)
+            | (Holds("carbs") ? UnreadDoses.Carbs : UnreadDoses.None)
+            | (HoldsRate() ? UnreadDoses.Rate : UnreadDoses.None);
+
+        bool HoldsRate() =>
+            !(Given(document, "duration") is { } length && IsZero(length))
+            && (Given(document, "absolute") is not null || Given(document, "rate") is not null || Holds("percent"));
+    }
+
+    /// <summary>
     /// The fields of <paramref name="treatment"/> that say how much was delivered or eaten and were sent as something that
     /// is no number, so it is stored without them. Empty when none of its dose is lost.
     /// </summary>

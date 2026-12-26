@@ -15,7 +15,7 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// <remarks>
 /// It writes the hash columns alone: no <c>sys_updated_at</c>, audit row or change event, since what a row serves does
 /// not change. The ids are hashed here rather than in SQL, so <see cref="MongoObjectId.HashOf"/> is the one rule of
-/// what is hashed. A row that got another legacy id since it was read is left to the write that gave it. A hash an older
+/// what is hashed. The blocks erased treatments left are named last. A row that got another legacy id since it was read is left to the write that gave it. A hash an older
 /// version left behind when it changed the id is corrected too.
 /// </remarks>
 public sealed class WireHashBackfill : IWireHashBackfill
@@ -43,7 +43,7 @@ public sealed class WireHashBackfill : IWireHashBackfill
         await using var db = await contexts.CreateAsync(ct);
         var tables = Tables(db);
         if (position.Table >= tables.Count)
-            return new WireHashBackfillStep(null, 0);
+            return new WireHashBackfillStep(null, await NameBlocksAsync(db, tables, ct));
 
         var (_, name, key) = tables[position.Table];
         var rows = await db.Database.SqlQueryRaw<KeyedRow>(
@@ -79,6 +79,54 @@ public sealed class WireHashBackfill : IWireHashBackfill
                         token);
                 },
                 ct: ct);
+        }
+    }
+
+    /// <summary>
+    /// Gives the blocks of treatments erased before a block was kept for each id Nightscout may hold one under
+    /// (<see cref="RecreationBlockStore"/>) those ids. They hold no hash and no longer have a row, and only a person's
+    /// erasing leaves one, so a tenant has few enough to read at once.
+    /// </summary>
+    private static async Task<int> NameBlocksAsync(NocturneDbContext db, List<Table> tables, CancellationToken ct)
+    {
+        string[] names = [.. tables.Select(t => t.Name)];
+        var carbs = tables.Single(t => t.Entity == typeof(CarbIntakeEntity)).Name;
+        var blocks = await db.RecreationBlocks.AsNoTracking()
+            .Where(b => names.Contains(b.RecordTable) && (b.KeyKind == RecreationBlockKind.LegacyId || b.KeyKind == RecreationBlockKind.Id))
+            .ToListAsync(ct);
+        var held = blocks.Where(b => b.KeyKind == RecreationBlockKind.LegacyId).Select(b => (b.RecordTable, b.Key)).ToHashSet();
+        // What another block gives is no id of a record itself, and has no names of its own.
+        var derived = blocks.SelectMany(b => NamesOf(b).Where(name => b.KeyKind == RecreationBlockKind.Id || name != b.Key).Select(name => (b.RecordTable, Key: name))).ToHashSet();
+        List<RecreationBlockEntity> missing =
+        [
+            .. blocks
+                .Where(b => b.KeyKind == RecreationBlockKind.Id || !derived.Contains((b.RecordTable, b.Key)))
+                .SelectMany(b => NamesOf(b).Where(name => !held.Contains((b.RecordTable, name))).Select(name => new RecreationBlockEntity
+                {
+                    TenantId = b.TenantId,
+                    RecordTable = b.RecordTable,
+                    KeyKind = RecreationBlockKind.LegacyId,
+                    Key = name,
+                    DataSource = b.DataSource,
+                    Device = b.Device,
+                    WriterGrantId = b.WriterGrantId,
+                    DeletedAt = b.DeletedAt,
+                }))
+                .DistinctBy(b => (b.RecordTable, b.Key)),
+        ];
+        if (missing.Count == 0)
+            return 0;
+
+        db.RecreationBlocks.AddRange(missing);
+        return await db.SaveChangesAsync(ct);
+
+        IEnumerable<string> NamesOf(RecreationBlockEntity block)
+        {
+            if (block.KeyKind == RecreationBlockKind.Id)
+                yield return block.Key;
+            yield return MongoObjectId.Coerce(block.Key)!;
+            if (block.KeyKind == RecreationBlockKind.LegacyId && block.RecordTable == carbs)
+                yield return PreBolusSplit.WriteBackCarbsHash(block.Key)!;
         }
     }
 
