@@ -70,13 +70,22 @@ public class MyLifeConnectorService(
     ///     The run starts at the earlier of the points of the families it reads, a range too
     ///     (<see cref="BaseConnectorService{TConfig}.GaplessWindowStart"/>).
     /// </summary>
-    protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, MyLifeConnectorConfiguration config)
+    protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, MyLifeConnectorConfiguration config) =>
+        Families(ResolveActiveTypes(request, config), config).Keys.Select(family => (ResumeKey)family);
+
+    /// <summary>
+    ///     The families a run asked for <paramref name="activeTypes"/> reads, each with all of its types that are
+    ///     switched on.
+    /// </summary>
+    private Dictionary<ResumeFamily, HashSet<SyncDataType>> Families(
+        HashSet<SyncDataType> activeTypes, MyLifeConnectorConfiguration config)
     {
-        var activeTypes = ResolveActiveTypes(request, config);
+        var families = new Dictionary<ResumeFamily, HashSet<SyncDataType>>();
         if (activeTypes.Contains(SyncDataType.Glucose))
-            yield return ResumeFamily.Glucose;
+            families[ResumeFamily.Glucose] = [SyncDataType.Glucose];
         if (activeTypes.Overlaps(TreatmentTypes))
-            yield return ResumeFamily.Treatments;
+            families[ResumeFamily.Treatments] = [.. EnabledTypes(config).Intersect(TreatmentTypes)];
+        return families;
     }
 
     /// <summary>The treatment types stored as records of their own; the temp basals come under state spans.</summary>
@@ -143,6 +152,10 @@ public class MyLifeConnectorService(
                 return result;
             }
 
+            var families = Families(activeTypes, config);
+            var readThrough = await ReadThroughAsync(session.PatientId, cancellationToken);
+            ResumeFromReadThrough(request, families, readThrough, orNewestRecord: true);
+
             // Determine which categories are needed
             var needGlucose = activeTypes.Contains(SyncDataType.Glucose);
 
@@ -178,9 +191,13 @@ public class MyLifeConnectorService(
                     cancellationToken)
                 : AsyncEnumerable.Empty<MyLifeMonthBatch>();
             var unreadDualFields = new SortedSet<string>(StringComparer.Ordinal);
+            var nowTicks = Ticks(Clock.GetUtcNow().UtcDateTime);
+            var newestTicks = 0L;
             await foreach (var (batch, earlier, later, earlierUnread, laterUnread) in WithNeighboursAsync(
                 months, request.From, result, cancellationToken))
             {
+                newestTicks = batch.Events.Select(ev => ev.EventDateTime).Where(at => at <= nowTicks).Append(newestTicks).Max();
+
                 // SensorGlucose — filter by glucose since, publish inline (needs stamping)
                 if (needGlucose)
                 {
@@ -200,6 +217,12 @@ public class MyLifeConnectorService(
                 foreach (var (types, since) in treatmentReads)
                     await PublishTreatmentsAsync(types, since, batch, earlier, later, earlierUnread, laterUnread);
             }
+
+            // One family can reach mylife days after another, so what was read counts only to a week before the newest event.
+            var through = MyLifeMapperHelpers.FromInstantTicks(newestTicks).UtcDateTime.AddDays(-7);
+            if (request.To is null && result.Success && newestTicks > 0)
+                await RememberReadThroughAsync(
+                    session.PatientId, families, through, readThrough, cancellationToken);
 
             if (unreadDualFields.Count > 0)
                 _logger.LogInformation(

@@ -19,7 +19,7 @@ public class UpsertHeartRateRequest
     /// <summary>
     /// Heart rate in beats per minute.
     /// </summary>
-    public int Bpm { get; set; }
+    public required int Bpm { get; set; }
 
     /// <summary>
     /// Sensor accuracy indicator (device-specific scale).

@@ -387,16 +387,30 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entity = await UsableOfDevice(ctx, patientDeviceId, from, to, source).FirstOrDefaultAsync(ct);
+        return entity is null ? null : SensorGlucoseMapper.ToDomainModel(entity);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SensorGlucose>> GetUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return (await UsableOfDevice(ctx, patientDeviceId, from, to, source).ToListAsync(ct))
+            .Select(SensorGlucoseMapper.ToDomainModel).ToList();
+    }
+
+    private static IQueryable<SensorGlucoseEntity> UsableOfDevice(
+        NocturneDbContext ctx, Guid patientDeviceId, DateTime from, DateTime to, string? source)
+    {
         var query = ctx.SensorGlucose.AsNoTracking()
             .WithUsableValue()
             .Where(e => e.PatientDeviceId == patientDeviceId && e.Timestamp >= from && e.Timestamp <= to);
         query = source is null ? WithoutEphemeral(query) : query.Where(e => e.DataSource == source);
-        var entity = await query
+        return query
             .OrderByDescending(e => e.Timestamp)
             .ThenBy(e => e.IsDuplicate)
-            .ThenByDescending(e => e.Id)
-            .FirstOrDefaultAsync(ct);
-        return entity is null ? null : SensorGlucoseMapper.ToDomainModel(entity);
+            .ThenByDescending(e => e.Id);
     }
 
     /// <inheritdoc />

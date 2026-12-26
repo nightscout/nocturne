@@ -27,6 +27,12 @@ env:
   # the log names the tests that were running; it names none when a fixture hung before its first test.
   # Without it a hang runs to the job's limit and says nothing.
   DOTNET_TEST_HANG: --blame-hang-timeout 5m --blame-hang-dump-type none
+  # git gives up on a transfer that stays under this many bytes per second for this many seconds, and
+  # actions/checkout tries a failed fetch three times before it fails the job. Without a limit one slow
+  # connection runs to the job's limit. The shallow fetch is about 85 MB, so one that keeps above the
+  # limit ends within a minute; a full fetch may take as long as it needs while it keeps above it.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1500000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
 
 # A draft gets no tests: only `changes` runs, and `ready_for_review` starts the rest. video.yml and
 # codeql.yml do the same.
