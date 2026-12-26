@@ -692,6 +692,46 @@ describe("inspection dialogs' delivery", () => {
   });
 });
 
+describe("an extended bolus that two sources report", () => {
+  it("is named in the delivery dialog with the bolus that includes it", async () => {
+    const delivery = {
+      ...shared,
+      basalRate: 2.5,
+      scheduledBasalRate: 1,
+      basalOrigin: BasalDeliveryOrigin.ExtendedBolus,
+      isStaleBasal: false,
+      hasGlucoseContext: false,
+      hasTreatmentContext: false,
+    };
+    const { rerender } = await render(DeliveryInspectionDialog, {
+      ...delivery,
+      basalCountedByBolus: { insulin: 5, time: timestamp },
+    });
+    const said = page
+      .getByRole("dialog")
+      .getByText(/The bolus of 5\.00U at .+ includes this insulin/);
+    await expect.element(said).toBeVisible();
+
+    await rerender({ basalCountedByBolus: undefined });
+    await expect.element(said).not.toBeInTheDocument();
+  });
+
+  it("is named in the treatment dialog as shown in the basal area", async () => {
+    const { rerender } = await render(TreatmentInspectionDialog, {
+      ...shared,
+      bolusInsulin: 5,
+      extendedPartInBasal: true,
+      hasGlucoseContext: false,
+      hasDeliveryContext: false,
+    });
+    const said = page.getByRole("dialog").getByText(/It is the same insulin/);
+    await expect.element(said).toBeVisible();
+
+    await rerender({ extendedPartInBasal: false });
+    await expect.element(said).not.toBeInTheDocument();
+  });
+});
+
 describe("treatment inspection dialog's bolus calculation", () => {
   it("gives the recommended, the programmed and the split amounts each as its own", async () => {
     vi.mocked(getBolusCalculations).mockReturnValueOnce(

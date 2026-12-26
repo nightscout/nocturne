@@ -541,6 +541,42 @@ public class ClockFaceDataServiceTests
     }
 
     [Fact]
+    public async Task ABasalTrack_DrawsAnExtendedBolusWithoutTheRecordOfTheBolus()
+    {
+        _charts.Setup(c => c.GetDashboardChartDataAsync(
+                It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DashboardChartData
+            {
+                BasalSeries =
+                [
+                    new BasalPoint
+                    {
+                        Timestamp = 1, Rate = 1, ScheduledRate = 1, PumpRate = 2.5, ExtendedBolusRate = 1.5, IsMomentary = true,
+                        Origin = BasalDeliveryOrigin.Scheduled,
+                        FillColor = ChartColor.InsulinExtendedBolus, StrokeColor = ChartColor.InsulinExtendedBolus,
+                        CountedByBolus = new BasalPointBolusDto { TreatmentId = "b", Time = 1, Insulin = 5 },
+                    },
+                    new BasalPoint { Timestamp = 2, Origin = BasalDeliveryOrigin.Unknown },
+                ],
+            });
+
+        var chart = (await Service().ReadChartAsync(
+            Face(new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowBasal = true, ShowBolus = false } }),
+            AllScopes, CancellationToken.None)).Chart!;
+
+        chart.BasalSeries.Should().BeEquivalentTo(
+        [
+            new BasalPoint
+            {
+                Timestamp = 1, Rate = 2.5, ScheduledRate = 1, ExtendedBolusRate = 1.5, IsMomentary = true,
+                Origin = BasalDeliveryOrigin.ExtendedBolus,
+                FillColor = ChartColor.InsulinExtendedBolus, StrokeColor = ChartColor.InsulinExtendedBolus,
+            },
+            new BasalPoint { Timestamp = 2, Origin = BasalDeliveryOrigin.Unknown },
+        ]);
+    }
+
+    [Fact]
     public async Task AFaceWithNoChart_ReadsNoChart()
     {
         var chart = await Service().ReadChartAsync(

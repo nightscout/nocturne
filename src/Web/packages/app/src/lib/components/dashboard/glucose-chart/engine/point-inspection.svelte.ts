@@ -27,6 +27,8 @@ export interface InspectionContext {
   basalRate?: number;
   scheduledBasalRate?: number;
   basalOrigin?: BasalDeliveryOrigin;
+  /** The bolus that is the same insulin as the extended bolus in the basal. */
+  basalCountedByBolus?: ChartBasalPoint["countedByBolus"];
   pumpMode?: string;
   overrideState?: string;
   profileName?: string;
@@ -37,6 +39,7 @@ export interface InspectionContext {
     bolusType?: string;
     treatmentId?: string;
     dataSource?: string;
+    extendedPartInBasal?: boolean;
   };
   nearbyCarbs?: {
     carbs?: number;
@@ -196,6 +199,7 @@ export function createPointInspection(
       basalRate: basal ? basal.rate : basalDelivery?.rate,
       scheduledBasalRate: basal?.scheduledRate,
       basalOrigin: basal?.origin ?? basalDelivery?.origin,
+      basalCountedByBolus: basal?.countedByBolus,
       pumpMode: pumpMode?.state,
       overrideState: override?.state,
       profileName: profile?.state,
@@ -207,6 +211,7 @@ export function createPointInspection(
             bolusType: nearbyBol.bolusType,
             treatmentId: nearbyBol.treatmentId,
             dataSource: nearbyBol.dataSource,
+            extendedPartInBasal: nearbyBol.extendedPartInBasal,
           }
         : undefined,
       nearbyCarbs: nearbyCarb

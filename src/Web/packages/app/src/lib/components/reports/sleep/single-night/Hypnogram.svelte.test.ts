@@ -81,16 +81,26 @@ describe("Hypnogram basal lane", () => {
     expect(gapX + gapWidth).toBeCloseTo(after[0]);
   });
 
-  it("stacks an extended bolus on the scheduled basal under it", async () => {
+  it.each([
+    ["alone", { rate: 3, origin: "ExtendedBolus" }],
+    [
+      "that a bolus counts",
+      {
+        rate: 1,
+        pumpRate: 3,
+        origin: "Scheduled",
+        countedByBolus: { treatmentId: "b", time: start.getTime(), insulin: 5 },
+      },
+    ],
+  ])("stacks an extended bolus %s on the scheduled basal under it", async (_, delivery) => {
     basal = {
       maxBasalRate: 3,
       points: [
         {
           timestamp: start.getTime(),
-          rate: 3,
+          ...delivery,
           scheduledRate: 1,
           extendedBolusRate: 2,
-          origin: "ExtendedBolus",
           fillColor: "insulin-extended-bolus",
         },
       ],
@@ -109,6 +119,12 @@ describe("Hypnogram basal lane", () => {
     }));
     expect(bolus.y + bolus.height).toBeCloseTo(below.y);
     expect(bolus.height).toBeCloseTo(2 * below.height);
+
+    await userEvent.hover(rects[1], { force: true });
+    await expect.element(page.getByText("Extended bolus")).toBeVisible();
+    const said = page.getByText(/The bolus of 5\.00U at .+ includes this insulin/);
+    if ("countedByBolus" in delivery) await expect.element(said).toBeVisible();
+    else await expect.element(said).not.toBeInTheDocument();
   });
 
   it("cuts a rate above the axis at the top of the lane", async () => {

@@ -311,6 +311,66 @@ describe("the chart over an extended bolus delivered as a temp basal", () => {
     expect(filled(container, "insulin-basal")).toBe(1);
   });
 
+  const linked = {
+    ...point,
+    rate: 1,
+    pumpRate: 2.5,
+    origin: BasalDeliveryOrigin.Scheduled,
+    countedByBolus: { treatmentId: "b", time: start + 5 * MINUTE, insulin: 5 },
+  };
+  const includes = /The bolus of 5\.00U at .+ includes this insulin/;
+
+  it("draws one that a bolus counts as it draws any other", async () => {
+    const paths = (container: Element) =>
+      [...container.querySelectorAll('path[fill^="var(--insulin-"]')].map((p) => [
+        p.getAttribute("fill"),
+        p.getAttribute("d"),
+        p.getAttribute("style"),
+      ]);
+    const { container, unmount } = await draw([point]);
+    await expect.poll(() => filled(container, "insulin-extended-bolus")).toBe(1);
+    const alone = paths(container);
+    await unmount();
+
+    const second = await draw([linked]);
+    await expect.poll(() => paths(second.container)).toEqual(alone);
+  });
+
+  it("says in the details which bolus counts it, and only then", async () => {
+    const { unmount } = await draw([linked]);
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toMatch(/Extended bolus:?\s*1\.5/);
+    expect(text).toMatch(includes);
+    await unmount();
+
+    await draw([point]);
+    expect((await tooltipAtMiddle()).textContent).not.toMatch(includes);
+  });
+
+  it.each([
+    [true, true, true],
+    [false, true, false],
+    [true, false, false],
+  ])(
+    "says at the marker that the basal area shows it (linked %s, basal shown %s)",
+    async (extendedPartInBasal, basalShown, said) => {
+      const legend = createLegendState();
+      if (!basalShown) legend.toggle("basal");
+      await render(GlucoseChart, {
+        ...shared(),
+        legend,
+        xDomain: range,
+        data: chartData({
+          bolusMarkers: [{ time: middle, insulin: 5, treatmentId: "b", extendedPartInBasal }],
+        }),
+      });
+
+      const text = (await tooltipAtMiddle()).textContent!;
+      expect(text).toContain("5.00U");
+      expect(text.includes("It is the same insulin.")).toBe(said);
+    }
+  );
+
   it("has no legend entry for a temp basal, nor for one no schedule splits", async () => {
     const { extendedBolusRate: _, scheduledRate: __, ...unsplit } = point;
     const { container } = await draw([

@@ -38,11 +38,21 @@ export interface BasalPointDto {
   /** Absent where no basal rate is known, which the chart draws as a gap. */
   rate?: number | undefined;
   scheduledRate?: number | undefined;
-  /** The part of `rate` above `scheduledRate` that is an extended bolus, drawn in `fillColor`. */
+  /** The rate above `scheduledRate` that is an extended bolus, drawn in `fillColor`. */
   extendedBolusRate?: number | undefined;
+  /** The rate to draw where it is not `rate`, because `countedByBolus` counts the rest. */
+  pumpRate?: number | undefined;
+  /** The bolus another source reported for the insulin of `extendedBolusRate`. */
+  countedByBolus?: BasalPointBolusDto | undefined;
   origin?: BasalDeliveryOrigin;
   fillColor?: ChartColor;
   strokeColor?: ChartColor;
+}
+
+export interface BasalPointBolusDto {
+  treatmentId?: string;
+  time?: number;
+  insulin?: number;
 }
 
 export interface GlucosePointDto {
@@ -61,6 +71,8 @@ export interface BolusMarkerDto {
   bolusType?: BolusType2;
   isOverride?: boolean;
   dataSource?: string | undefined;
+  /** The basal area shows when the extended part of this bolus was given. */
+  extendedPartInBasal?: boolean;
 }
 
 export interface CarbMarkerDto {

@@ -14,6 +14,7 @@
     formatLocale,
     time,
   } from "#lib/utils/formatting.js";
+  import { extendedPartInBasalText } from "#lib/utils/extended-bolus-text.svelte.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { entrySummary } from "#lib/utils/entry-summary.svelte.js";
   import type { BolusCalculation } from "#lib/api/index.js";
@@ -37,6 +38,8 @@
     bolusInsulin?: number;
     bolusType?: string;
     bolusDataSource?: string;
+    /** The basal area shows when the extended part of the bolus was given. */
+    extendedPartInBasal?: boolean;
     carbGrams?: number;
     carbLabel?: string;
     carbMealPeriod?: MealPeriod;
@@ -73,6 +76,7 @@
     bolusInsulin,
     bolusType,
     bolusDataSource,
+    extendedPartInBasal = false,
     carbGrams,
     carbLabel,
     carbMealPeriod,
@@ -196,6 +200,9 @@
         })}
         {#if treatmentSummary}
           <span class="block text-xs mt-1">{treatmentSummary}</span>
+        {/if}
+        {#if extendedPartInBasal}
+          <span class="block text-xs mt-1">{extendedPartInBasalText()}</span>
         {/if}
       </Dialog.Description>
     </Dialog.Header>

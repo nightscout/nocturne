@@ -88,7 +88,11 @@ public class ExtendedBolusOfTwoSourcesIntegrationTests(ApiIntegrationTestFixture
             },
             WriteOrigin.Backfill));
 
-    /// <summary>Every number and flag of an answer by its path, with an instant as its time since <paramref name="day"/>.
+    /// <summary>What only draws the bolus in the basal area too, on the day two sources report it.</summary>
+    private static readonly HashSet<string> Drawing =
+        ["pumpRate", "extendedBolusRate", "countedByBolus", "extendedPartInBasal", "maxBasalRate"];
+
+    /// <summary>Every number and flag of an answer by its path, without <see cref="Drawing"/>, with an instant as its time since <paramref name="day"/>.
     /// The end of the hourly IOB is the present, whatever day it starts on.</summary>
     private static Dictionary<string, string> Figures(JsonElement answer, DateTime day)
     {
@@ -98,7 +102,7 @@ public class ExtendedBolusOfTwoSourcesIntegrationTests(ApiIntegrationTestFixture
             switch (element.ValueKind)
             {
                 case JsonValueKind.Object:
-                    foreach (var property in element.EnumerateObject().Where(p => p.Name != "endTime"))
+                    foreach (var property in element.EnumerateObject().Where(p => p.Name != "endTime" && !Drawing.Contains(p.Name)))
                         Add($"{path}.{property.Name}", property.Value);
                     break;
                 case JsonValueKind.Array:
@@ -162,6 +166,37 @@ public class ExtendedBolusOfTwoSourcesIntegrationTests(ApiIntegrationTestFixture
         var body = await response.Content.ReadAsStringAsync();
         response.IsSuccessStatusCode.Should().BeTrue(body);
         return Figures(JsonSerializer.Deserialize<JsonElement>(body), day);
+    }
+
+    /// <summary>The marker says how much, and the basal area says when.</summary>
+    [Theory]
+    [InlineData(2.0)]
+    [InlineData(null)]
+    public async Task TheChartLinksTheBolusAndTheTempBasal(double? atOnce)
+    {
+        await SeedAsync(atOnce);
+
+        var chart = await AuthenticatedClient.GetFromJsonAsync<JsonElement>(Paths["dashboard"](TwoSources));
+
+        var marker = chart.GetProperty("bolusMarkers").EnumerateArray().Single();
+        marker.GetProperty("insulin").GetDouble().Should().Be(5);
+        marker.GetProperty("extendedPartInBasal").GetBoolean().Should().BeTrue();
+        chart.GetProperty("maxBasalRate").GetDouble().Should().Be(2.5);
+        foreach (var points in new[]
+                 {
+                     chart.GetProperty("basalSeries"),
+                     (await AuthenticatedClient.GetFromJsonAsync<JsonElement>(Paths["basal series"](TwoSources))).GetProperty("points"),
+                 })
+        {
+            var linked = points.EnumerateArray().Single(p => p.TryGetProperty("countedByBolus", out var b) && b.ValueKind == JsonValueKind.Object);
+            linked.GetProperty("timestamp").GetInt64().Should().Be(Mills(TwoSources.AddHours(10)));
+            (linked.GetProperty("rate").GetDouble(), linked.GetProperty("pumpRate").GetDouble()).Should().Be((1.0, 2.5));
+            linked.GetProperty("countedByBolus").GetProperty("treatmentId").GetString()
+                .Should().Be(marker.GetProperty("treatmentId").GetString());
+        }
+
+        var oneSource = await AuthenticatedClient.GetFromJsonAsync<JsonElement>(Paths["dashboard"](OneSource));
+        oneSource.GetProperty("bolusMarkers").EnumerateArray().Single().GetProperty("extendedPartInBasal").GetBoolean().Should().BeFalse();
     }
 
     /// <summary>The temp basal gives the split, so the insulin acts as it does when the pump reports the split.</summary>
