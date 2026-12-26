@@ -104,6 +104,7 @@ public sealed class ProfileActivationWriter
                 ? new[] { w.Activation.StartTimestamp, stored.StartTimestamp }
                 : [w.Activation.StartTimestamp]),
             ct);
+        var sentEnds = writes.Select(w => w.Activation.EndTimestamp).ToList();
         Plan(family, writes);
 
         var inserted = writes.Where(w => w.Stored is null).Select(w => w.Activation.Id).ToHashSet();
@@ -124,6 +125,8 @@ public sealed class ProfileActivationWriter
         if (accepted.Count < writes.Count)
         {
             family.Reset();
+            foreach (var (write, sentEnd) in writes.Zip(sentEnds))
+                write.Activation.EndTimestamp = sentEnd;
             Plan(family, accepted);
         }
 
@@ -281,7 +284,8 @@ public sealed class ProfileActivationWriter
         /// <summary>
         /// What one activation's settlement reads, from the members: the newest <see cref="Neighbourhood"/>
         /// running at its start, the oldest starting after it, and for an effective one the newest requested
-        /// at or before it.
+        /// at or before it. For a requested one, those starting with it that settle after it count as later:
+        /// the effective ones, which can confirm it, and the newer requested ones, which they confirm instead.
         /// </summary>
         public ProfileActivationSettlement Plan(ProfileActivation activation)
         {
@@ -292,7 +296,10 @@ public sealed class ProfileActivationWriter
                 .Take(Neighbourhood)
                 .Reverse();
             var later = _members.Values
-                .Where(a => a.StartTimestamp > start)
+                .Where(a => a.StartTimestamp > start
+                    || (a.StartTimestamp == start
+                        && activation.Phase == ProfileActivationPhase.Requested
+                        && (a.Phase == ProfileActivationPhase.Effective || a.Id.CompareTo(activation.Id) > 0)))
                 .OrderBy(a => a.StartTimestamp).ThenBy(a => a.Id)
                 .Take(Neighbourhood);
             var requested = activation.Phase == ProfileActivationPhase.Effective
@@ -361,7 +368,7 @@ public sealed class ProfileActivationWriter
 
     /// <param name="written">The activation being settled, carrying only the end it brings with it.</param>
     /// <param name="running">Activations started at or before the written one and running at its start.</param>
-    /// <param name="later">Activations started after the written one, oldest first.</param>
+    /// <param name="later">Activations started after the written one, and for a requested one those of its moment that settle after it, oldest first.</param>
     /// <param name="requested">Requested activations started at or before the written one, newest first.</param>
     internal static ProfileActivationSettlement Settle(
         ProfileActivation written,
@@ -391,7 +398,7 @@ public sealed class ProfileActivationWriter
         }
 
         var nextOfPhase = after
-            .Where(a => a.Phase == written.Phase)
+            .Where(a => a.Phase == written.Phase && a.StartTimestamp > start)
             .FirstOrDefault(a => written.IsBounded || !a.IsBounded);
         var end = TimeBounds.Earlier(NaturalEnd(written), nextOfPhase?.StartTimestamp);
 
