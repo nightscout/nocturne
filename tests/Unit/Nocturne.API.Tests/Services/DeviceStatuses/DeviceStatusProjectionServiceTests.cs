@@ -304,8 +304,40 @@ public class DeviceStatusProjectionServiceTests
         result.Uploader.Temperature.Should().Be(32.5);
         result.Uploader.Name.Should().Be("Pixel 7");
         result.Uploader.Type.Should().Be("phone");
-        result.IsCharging.Should().BeTrue();
+        (result.IsCharging, result.Uploader.IsCharging).Should().Be((true, true), "the row does not say where the value was sent");
         result.UploaderBattery.Should().BeNull();
+    }
+
+    [Fact]
+    public void ProjectFromSnapshots_AStringUploaderStoredWithoutTheChargingMarkers_KeepsTheTopLevelValue()
+    {
+        var uploader = CreateUploaderSnapshot();
+        uploader.Name = "GG-Host";
+        uploader.IsCharging = true;
+        uploader.AdditionalProperties = UploadedExtras.OfUploader(
+            new DeviceStatus { Uploader = new UploaderStatus { Name = "GG-Host", SentAsName = true } });
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, null);
+
+        result.IsCharging.Should().BeTrue();
+        result.Uploader!.SentAsName.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(true, null)]
+    [InlineData(true, false)]
+    public void ProjectFromSnapshots_TheChargingMarkers_AreNotServedAsKeysOfTheUploader(bool? topLevel, bool? ofUploader)
+    {
+        var uploader = CreateUploaderSnapshot();
+        uploader.IsCharging = true;
+        uploader.AdditionalProperties = UploadedExtras.OfUploader(
+            new DeviceStatus { IsCharging = topLevel, Uploader = new UploaderStatus { IsCharging = ofUploader } });
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, null);
+
+        (result.IsCharging, result.Uploader!.IsCharging).Should().Be((topLevel, ofUploader));
+        result.Uploader.ExtensionData.Should().BeNull();
     }
 
     #endregion
