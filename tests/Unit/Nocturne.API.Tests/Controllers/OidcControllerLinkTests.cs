@@ -209,7 +209,7 @@ public class OidcControllerLinkTests
             .Setup(s => s.HandleLinkCallbackAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), subjectId,
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
-            .ReturnsAsync(OidcLinkResult.Failed("identity_already_linked", "already linked"));
+            .ReturnsAsync(OidcLinkResult.Failed(AuthErrorCode.IdentityAlreadyLinked, "already linked"));
 
         var result = await _controller.LinkCallback("code", "state", null, null);
 
@@ -287,17 +287,28 @@ public class OidcControllerLinkTests
         SetAuthenticated(subjectId);
         var google = new SubjectOidcIdentity
         {
-            Id = Guid.NewGuid(), SubjectId = subjectId, ProviderName = "Google", IsWorking = true,
+            Id = Guid.NewGuid(),
+            SubjectId = subjectId,
+            ProviderName = "Google",
+            IsWorking = true,
         };
         var relay = new SubjectOidcIdentity
         {
-            Id = Guid.NewGuid(), SubjectId = subjectId, ProviderName = "Nocturne Relay", IsWorking = true,
-            IsNocturneRelay = true, UpstreamProvider = "github",
+            Id = Guid.NewGuid(),
+            SubjectId = subjectId,
+            ProviderName = "Nocturne Relay",
+            IsWorking = true,
+            IsNocturneRelay = true,
+            UpstreamProvider = "github",
         };
         var stale = new SubjectOidcIdentity
         {
-            Id = Guid.NewGuid(), SubjectId = subjectId, ProviderName = "Nocturne Relay", IsWorking = false,
-            IsNocturneRelay = true, NeedsRelink = true,
+            Id = Guid.NewGuid(),
+            SubjectId = subjectId,
+            ProviderName = "Nocturne Relay",
+            IsWorking = false,
+            IsNocturneRelay = true,
+            NeedsRelink = true,
         };
         _subjectService.Setup(s => s.GetLinkedOidcIdentitiesAsync(subjectId)).ReturnsAsync([google, relay, stale]);
         _subjectService.Setup(s => s.GetRelayPasskeyStandingAsync(subjectId))

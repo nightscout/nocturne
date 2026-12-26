@@ -80,8 +80,8 @@ public class V4ErrorBodyGuardTests
     private static readonly (string Path, string Line, int Count, string Reason)[] ExceptionTextSites =
     [
         ($"{Folder}/DevOnly/DevAdminController.cs", "message = ex.Message,", 1, "dev-only, not served in production"),
-        ("src/API/Nocturne.API/Services/Auth/OidcAuthService.cs", ": CallbackParseResult.Fail(\"token_exchange_failed\", ex.Message);", 1, "the failed sign-in audit row; the redirect carries only the code"),
-        ("src/API/Nocturne.API/Services/Auth/OidcAuthService.cs", "return CallbackParseResult.Fail(\"invalid_id_token\", ex.Message);", 1, "the failed sign-in audit row; the redirect carries only the code"),
+        ("src/API/Nocturne.API/Services/Auth/OidcAuthService.cs", ": CallbackParseResult.Fail(AuthErrorCode.TokenExchangeFailed, ex.Message);", 1, "the failed sign-in audit row; the redirect carries only the code"),
+        ("src/API/Nocturne.API/Services/Auth/OidcAuthService.cs", "return CallbackParseResult.Fail(AuthErrorCode.InvalidIdToken, ex.Message);", 1, "the failed sign-in audit row; the redirect carries only the code"),
         ("src/API/Nocturne.API/Controllers/Authentication/PasskeyController.cs", "return await RefuseLoginAsync(ex.Message, ip, ua);", 3, "the failed sign-in audit row, which answers the caller a fixed detail"),
     ];
 

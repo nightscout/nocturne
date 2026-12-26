@@ -394,12 +394,16 @@ public partial class SetupController : ControllerBase
         var result = await _oidcAuthService.HandleSetupCallbackAsync(
             code, state, expectedState, tenant!.Id, providerUser);
 
+        if (result.SetupAlreadyComplete)
+        {
+            _logger.LogWarning("Setup OIDC callback failed: another completion has claimed the setup");
+            return RedirectToSetup(SetupSignInFailure.SetupAlreadyComplete);
+        }
+
         if (!result.Success || result.SubjectId is not { } ownerSubjectId)
         {
-            _logger.LogWarning("Setup OIDC callback failed: {Error}", result.Error);
-            return RedirectToSetup(result.Error == SetupSignInFailure.SetupAlreadyComplete.ToWireString()
-                ? SetupSignInFailure.SetupAlreadyComplete
-                : SetupSignInFailure.SignInFailed);
+            _logger.LogWarning("Setup OIDC callback failed: {Error}", result.Error?.ToWireString());
+            return RedirectToSetup(SetupSignInFailure.SignInFailed);
         }
 
         await GrantFirstOwnerPlatformAdminAsync(ownerSubjectId);
@@ -551,7 +555,8 @@ public partial class SetupController : ControllerBase
         // False means the subject is already a member, which a retry wants; any other failed add throws.
         _ = await _members.AddMemberAsync(
             new NewTenantMember(
-                tenant.Id, subjectId, [roleId], MadeBy: MembershipMadeBy.Member) { How = MembershipJoinHow.Setup, By = null },
+                tenant.Id, subjectId, [roleId], MadeBy: MembershipMadeBy.Member)
+            { How = MembershipJoinHow.Setup, By = null },
             ct);
 
         // Set per-tenant username on the membership

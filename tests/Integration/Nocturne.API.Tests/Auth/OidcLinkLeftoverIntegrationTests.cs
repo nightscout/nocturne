@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Authorization;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Auth;
@@ -133,7 +134,7 @@ public class OidcLinkLeftoverIntegrationTests : ApiIntegrationTestBase
         var result = await LinkAsync(Fixture.OwnerSubjectId, Fixture.OwnerSubjectId, "held-sub");
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
         (await LinkedSubjectAsync("held-sub")).Should().Be(holder);
         (await CountAsync("SELECT count(*) FROM subjects WHERE id = @subject", holder)).Should().Be(1);
     }
@@ -146,7 +147,7 @@ public class OidcLinkLeftoverIntegrationTests : ApiIntegrationTestBase
         var result = await LinkAsync(Fixture.OwnerSubjectId, Fixture.OwnerSubjectId, "clamped-sub", clamped: true);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
         (await LinkedSubjectAsync("clamped-sub")).Should().Be(leftover);
     }
 
@@ -158,7 +159,7 @@ public class OidcLinkLeftoverIntegrationTests : ApiIntegrationTestBase
         var result = await LinkAsync(Fixture.OwnerSubjectId, stateSubjectId: Guid.CreateVersion7(), "someone-sub");
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_state");
+        result.Error.Should().Be(AuthErrorCode.InvalidState);
         (await LinkedSubjectAsync("someone-sub")).Should().Be(leftover);
     }
 
