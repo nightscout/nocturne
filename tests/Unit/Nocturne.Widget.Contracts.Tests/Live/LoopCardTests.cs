@@ -66,6 +66,63 @@ public class LoopCardTests
         (card.Word, card.Tone).Should().Be((word, tone));
     }
 
+    private const string Reported = """{"failureReason":"Missing glucose"}""";
+    private const string NotReceived = """{"enacted":{"rate":1.2,"received":false}}""";
+    private const string Confirmed = """{"enacted":{"rate":1.2,"received":true}}""";
+
+    [Theory]
+    [InlineData(Reported, true, 1)]
+    [InlineData(NotReceived, true, 1)]
+    [InlineData(Reported, false, 1)]
+    [InlineData(NotReceived, null, 1)]
+    [InlineData(Reported, true, 45)]
+    public void A_failed_cycle_is_an_error_whatever_its_mode_and_age(string loopJson, bool? closedLoop, int ageMinutes)
+    {
+        var page = Page(TimeSpan.FromMinutes(ageMinutes), closedLoop);
+        page.Cycle!.LoopJson = loopJson;
+
+        var card = Card(page);
+
+        (card.Word, card.Tone).Should().Be(("Error", LoopCardTone.Urgent));
+    }
+
+    [Fact]
+    public void A_confirmed_command_is_no_error()
+    {
+        var page = Page(TimeSpan.FromMinutes(1));
+        page.Cycle!.LoopJson = Confirmed;
+
+        Card(page).Word.Should().Be("Looping");
+    }
+
+    [Theory]
+    [InlineData("Reported", 0, null, "Error")]
+    [InlineData("CommandNotReceived", 0, null, "Error")]
+    [InlineData("AddedAfterThisClient", 0, null, "Error")]
+    [InlineData(null, 0, null, "Looping")]
+    [InlineData("Reported", 5, null, "Looping")]
+    [InlineData("AddedAfterThisClient", 5, null, "Looping")]
+    [InlineData(null, 5, Reported, "Error")]
+    [InlineData(null, 5, NotReceived, "Error")]
+    public async Task The_summarys_failure_counts_for_the_cycle_it_holds(
+        string? served, int summaryOlderByMinutes, string? loopJson, string word)
+    {
+        await using var h = new LiveSummaryHarness();
+        var now = h.Clock.GetUtcNow();
+        h.Source.Loop = new V4LoopStatus
+        {
+            CycleMills = now.AddMinutes(-summaryOlderByMinutes).ToUnixTimeMilliseconds(),
+            Failure = served is null ? null : LoopFailureKind.Reported,
+        };
+        h.Source.Answer = () => Task.FromResult(h.Source.Body().Replace("\"Reported\"", $"\"{served}\""));
+        var latest = await ReadAsync(h);
+        latest.Summary.Loop!.Failure.HasValue.Should().Be(served is not null);
+
+        var cycle = new ApsSnapshot { Timestamp = now.UtcDateTime, ClosedLoop = true, LoopJson = loopJson };
+
+        LoopCard.Of(new LoopPage(cycle), latest, now)!.Word.Should().Be(word);
+    }
+
     [Fact]
     public void A_page_without_a_cycle_has_no_card()
     {

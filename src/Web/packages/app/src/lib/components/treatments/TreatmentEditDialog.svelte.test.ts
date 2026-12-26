@@ -23,6 +23,7 @@ vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
 }));
 
 import RecordZone from "#lib/test-stubs/RecordZone.test-stub.svelte";
+import { formatDateTimeCompact } from "#lib/utils/formatting.js";
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
 import { BolusType, GlucoseUnit } from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -38,6 +39,13 @@ async function openWith(record: EntryRecord | null, onSave = vi.fn()) {
   });
   return onSave;
 }
+
+const renderInZone = (zone: string, given: Record<string, unknown>) =>
+  renderDialog(RecordZone, {
+    component: TreatmentEditDialog as unknown as Component<Record<string, unknown>>,
+    given,
+    zone,
+  });
 
 const mills = new Date("2026-03-01T08:30:00Z").getTime();
 
@@ -60,6 +68,54 @@ describe("TreatmentEditDialog", () => {
     await expect.element(page.getByLabelText("Absorption time (min)")).toHaveValue(180);
     await expect.element(page.getByLabelText("Carb time (min)")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Save changes" })).toBeVisible();
+  });
+
+  it.each([
+    ["Asia/Kathmandu", "2026-03-01T14:15", "2026-03-02T00:10", Date.UTC(2026, 2, 1, 18, 25)],
+    ["Pacific/Niue", "2026-02-28T21:30", "2026-02-28T23:50", Date.UTC(2026, 2, 1, 10, 50)],
+  ])("shows and stores the time on the clock of %s", async (timeZone, shown, typed, stored) => {
+    const onSave = vi.fn();
+    await renderInZone(timeZone, {
+      open: true,
+      record: { kind: "carbs", data: { id: "c1", mills, carbs: 45 } },
+      onClose: vi.fn(),
+      onSave,
+    });
+
+    const input = page.getByLabelText("Date & time");
+    await expect.element(input).toHaveValue(shown);
+    await expect.element(page.getByText(`Dates and times are in the ${timeZone}`)).toBeVisible();
+    await input.fill(typed);
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    expect((onSave.mock.calls[0][0] as EntryRecord).data.mills).toBe(stored);
+  });
+
+  it("shows the linked records on the clock that the input uses", async () => {
+    const timeZone = "Asia/Kathmandu";
+    const bolus: EntryRecord = { kind: "bolus", data: { id: "b1", mills, insulin: 2 } };
+    const carbs: EntryRecord = { kind: "carbs", data: { id: "c1", mills, carbs: 45 } };
+    await renderInZone(timeZone, {
+      open: true,
+      record: bolus,
+      correlatedRecords: [carbs],
+      onClose: vi.fn(),
+      onSave: vi.fn(),
+    });
+
+    // The time of the record itself, and of each of the two in the panel.
+    const shown = page.getByText(formatDateTimeCompact(mills, timeZone), { exact: true });
+    await expect.element(shown.nth(2)).toBeInTheDocument();
+    expect(formatDateTimeCompact(mills, timeZone)).not.toBe(formatDateTimeCompact(mills));
+  });
+
+  it("stores the time as it was when only another field changed", async () => {
+    const onSave = await openWith({ kind: "carbs", data: { id: "c1", mills, carbs: 45 } });
+
+    await page.getByLabelText("Absorption time (min)").fill("120");
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    expect((onSave.mock.calls[0][0] as EntryRecord).data.mills).toBe(mills);
   });
 
   it("titles a record without an id as an add", async () => {
@@ -146,6 +202,55 @@ describe("TreatmentEditDialog", () => {
 
     const saved = onSave.mock.calls[0][0] as EntryRecord;
     expect(toUpdateEntryInput(saved).data).toMatchObject({ patientInsulinId: "ins-humalog" });
+  });
+
+  describe("a linked insulin that is no longer in use", () => {
+    const linkedBolus: EntryRecord = {
+      kind: "bolus",
+      data: {
+        id: "b1",
+        mills,
+        insulin: 2,
+        insulinType: "Fiasp",
+        insulinContext: { patientInsulinId: "ins-fiasp", insulinName: "Fiasp at the time" },
+      },
+    };
+
+    it("shows its name, and can be chosen again after another one", async () => {
+      insulinsCurrent = [{ ...fiasp, isCurrent: false }, humalog];
+      const onSave = await openWith(linkedBolus);
+
+      await page.getByText("Fiasp (Faster Aspart)").click();
+      await page.getByRole("option", { name: "Humalog" }).click();
+      await expect.element(page.getByText("Fiasp (Faster Aspart)")).not.toBeInTheDocument();
+      await page.getByText("Humalog").click();
+      await page.getByRole("option", { name: "Fiasp (Faster Aspart)" }).click();
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      const saved = onSave.mock.calls[0][0] as EntryRecord;
+      expect(toUpdateEntryInput(saved).data).toMatchObject({ patientInsulinId: "ins-fiasp" });
+    });
+
+    it("shows the name on the record when the insulin is deleted, until another is chosen", async () => {
+      insulinsCurrent = [humalog];
+      await openWith(linkedBolus);
+
+      await page.getByText("Fiasp at the time").click();
+      await page.getByRole("option", { name: "Humalog" }).click();
+
+      await expect.element(page.getByText("Humalog")).toBeVisible();
+      await expect.element(page.getByText("Fiasp at the time")).not.toBeInTheDocument();
+    });
+
+    it("is not offered for a bolus that is not linked to it", async () => {
+      insulinsCurrent = [{ ...fiasp, isCurrent: false }, humalog];
+      await openWith({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
+
+      await page.getByText("Select insulin...").click();
+
+      await expect.element(page.getByRole("option", { name: "Humalog" })).toBeVisible();
+      expect(page.getByRole("option", { name: /Fiasp/ }).elements()).toHaveLength(0);
+    });
   });
 
   it("shows the type of a stored bolus, and lets only a new one take another", async () => {
@@ -677,28 +782,7 @@ describe("TreatmentEditDialog", () => {
   });
 });
 
-describe("the time of a record on a page that names its zone", () => {
-  it("is shown and saved on the clock of that zone", async () => {
-    const onSave = vi.fn();
-    await renderDialog(RecordZone, {
-      component: TreatmentEditDialog as unknown as Component<Record<string, unknown>>,
-      given: {
-        open: true,
-        record: { kind: "carbs", data: { id: "c1", mills, carbs: 45 } },
-        onClose: vi.fn(),
-        onSave,
-      },
-      zone: "Asia/Kathmandu",
-    });
-
-    const time = page.getByLabelText("Date & time");
-    await expect.element(time).toHaveValue("2026-03-01T14:15");
-    await time.fill("2026-03-01T15:15");
-    await page.getByRole("button", { name: "Save changes" }).click();
-
-    expect(onSave.mock.calls[0][0].data.mills).toBe(mills + 3_600_000);
-  });
-
+describe("the time typed for a record", () => {
   it("keeps the time when the date typed is not one", async () => {
     const onSave = await openWith({ kind: "carbs", data: { id: "c1", mills, carbs: 45 } });
 

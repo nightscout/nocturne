@@ -18,7 +18,21 @@ vi.mock("./data.remote", () => ({
   updateEntry: remoteCommand((input) => remote.update(input)),
   createEntry: remoteCommand((input) => remote.create(input)),
 }));
-vi.mock("#lib/api/generated/treatmentLogs.generated.remote.js", () => ({ getStats: vi.fn() }));
+vi.mock("#lib/api/generated/treatmentLogs.generated.remote.js", () => ({
+  getStats: vi.fn(),
+  getDeleted: () =>
+    remoteQuery(() => ({
+      records: [
+        {
+          kind: "Note",
+          id: "note-2",
+          deletedAt: new Date(at + 3_600_000).toISOString(),
+          note: { id: "note-2", text: "Walk", mills: at },
+        },
+      ],
+      hasMore: false,
+    })),
+}));
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getInsulins: () => remoteQuery(() => []),
   createInsulin: remoteForm(),
@@ -54,6 +68,7 @@ const dialog = () => page.getByRole("dialog");
 
 beforeEach(() => {
   timeFormat.current = "24";
+  pageState.url = new URL("http://localhost/reports/treatments") as typeof pageState.url;
   remote.update.mockReset().mockResolvedValue(undefined);
   remote.create.mockReset().mockResolvedValue(undefined);
   pageState.data = {
@@ -91,6 +106,20 @@ it("names the same time where it asks to delete the record", async () => {
   await row().getByRole("button", { name: "Delete" }).click();
 
   await expect.element(dialog()).toMatchTextContent(/Time: Mar 15, 02:00/);
+});
+
+it("shows a deleted record and its delete on the patient's clock", async () => {
+  pageState.url = new URL(
+    "http://localhost/reports/treatments?view=deleted"
+  ) as typeof pageState.url;
+  await render(TreatmentsPage);
+
+  await expect
+    .element(page.getByRole("listitem"))
+    .toMatchTextContent(/Mar 15, 2026, 0?2:00.*Deleted Mar 15, 2026, 0?3:00/);
+  await expect
+    .element(page.getByText("Dates and times are in the Asia/Kathmandu time zone."))
+    .toBeVisible();
 });
 
 it("stores a new record at the time typed, with the patient's offset", async () => {

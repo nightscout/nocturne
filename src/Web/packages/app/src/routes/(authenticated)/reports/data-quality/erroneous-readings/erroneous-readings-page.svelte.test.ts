@@ -120,11 +120,13 @@ const day = (
 const show = (
   days: ErroneousReadingsDay[],
   readingsIncluded = true,
-  openExclusions: OpenDataExclusion[] = []
+  openExclusions: OpenDataExclusion[] = [],
+  notesIncluded = true
 ) => {
   const invalid = days.reduce((n, d) => n + (d.invalidReadings ?? 0), 0);
   resource.answer = {
     readingsIncluded,
+    notesIncluded,
     days,
     openExclusions,
     summary: {
@@ -173,6 +175,28 @@ describe("erroneous readings page", () => {
     await expect
       .element(page.getByText("Time not counted", { exact: true }))
       .not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["with no day to show", []],
+    ["with days to show", [day("2026-10-22", [episode(thursday, 8, 200, 260)])]],
+  ])("says that the notes are left out when the access has no treatments, %s", async (_, days) => {
+    show(days, true, [], false);
+
+    await render(ErroneousReadingsPage);
+
+    await expect
+      .element(page.getByText(/does not include these notes,\s+because your access/))
+      .toBeVisible();
+  });
+
+  it("does not say that notes are left out when they were read", async () => {
+    show([]);
+
+    await render(ErroneousReadingsPage);
+
+    await expect.element(page.getByText(/did not mark a reading as not reliable/)).toBeVisible();
+    await expect.element(page.getByText(/does not include these notes/)).not.toBeInTheDocument();
   });
 
   it("shows a day with only single invalid readings, which make no episode", async () => {

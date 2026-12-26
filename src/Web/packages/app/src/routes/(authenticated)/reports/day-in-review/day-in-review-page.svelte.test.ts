@@ -4,16 +4,22 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-const asked = vi.hoisted(() => ({ days: [] as string[], excluded: [] as object[] }));
+const asked = vi.hoisted(() => ({
+  days: [] as string[],
+  excluded: [] as object[],
+  boluses: [] as object[],
+  snapshots: [] as object[],
+}));
 vi.mock("./data.remote", () => ({
   getDayInReviewData: (date: string) => {
     asked.days.push(date);
     return remoteQuery(() => ({
       date,
+      timeZone: "Pacific/Kiritimati",
       entries: [],
-      boluses: [{ id: "b1", mills: Date.UTC(2026, 2, 15, 10, 15), insulin: 4 }],
+      boluses: asked.boluses,
       carbIntakes: [],
-      apsSnapshots: [],
+      apsSnapshots: asked.snapshots,
     }));
   },
 }));
@@ -48,6 +54,7 @@ vi.mock("svelte-sonner", () => ({ toast: toasts }));
 import DayInReview from "./+page.svelte";
 
 beforeEach(() => {
+  asked.boluses = [{ id: "b1", mills: Date.UTC(2026, 2, 15, 10, 15), insulin: 4 }];
   vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 2, 15, 10, 30) });
   pageState.url = new URL("http://localhost/reports/day-in-review") as typeof pageState.url;
   pageState.data = {
@@ -57,6 +64,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  asked.snapshots = [];
   pageState.data = {};
 });
 
@@ -68,6 +76,16 @@ it("opens on the patient's day and says what its figures leave out", async () =>
   expect(asked.excluded).toEqual([
     { startDate: "2026-03-15T10:00:00.000Z", endDate: "2026-03-16T10:00:00.000Z" },
   ]);
+});
+
+it("shows the times of the treatments and of the loop's decision on the patient's clock", async () => {
+  asked.boluses = [{ id: "b1", mills: Date.UTC(2026, 2, 15, 10, 30), insulin: 2 }];
+  asked.snapshots = [{ mills: Date.UTC(2026, 2, 15, 10, 45) }];
+  await render(DayInReview, {});
+
+  const row = page.getByRole("row").filter({ hasText: "2.00U" });
+  await expect.element(row.getByRole("cell").first()).toMatchTextContent(/^\s*(0?0|12):30/);
+  await expect.element(page.getByText(/decision at (0?0|12):45/)).toBeVisible();
 });
 
 it("stores a change made in the dialog, and keeps the dialog open when that fails", async () => {
