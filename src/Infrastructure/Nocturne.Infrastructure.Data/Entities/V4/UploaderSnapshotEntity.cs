@@ -9,8 +9,13 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.UploaderSnapshot
 /// </summary>
 [Table("uploader_snapshots")]
-public class UploaderSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IWriteBackTracked, IUpstreamFingerprinted
+public class UploaderSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IWriteBackTracked, IUpstreamFingerprinted, IWriteBackSentId
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_id")]
+    public string? WriteBackSentId { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("upstream_fingerprint")]

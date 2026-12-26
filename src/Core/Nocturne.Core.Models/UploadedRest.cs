@@ -26,6 +26,12 @@ public static class UploadedRest
     /// <summary>The key the fields are kept under.</summary>
     public const string Key = "uploadedRest";
 
+    /// <summary>
+    /// The member Nocturne's answer to an upload carries when it did not store all of it. Never kept: a client that sends
+    /// the answer back corrected would have it served for good.
+    /// </summary>
+    public const string RefusalMember = "nocturneError";
+
     private const string FieldsKey = "fields";
     private const string DoseKey = "dose";
     private const string IsSmb = "isSMB";
@@ -48,7 +54,7 @@ public static class UploadedRest
         TreatmentClientId.Field, TreatmentClientId.NsClientIdField, TreatmentClientId.UuidField,
         UploadedAppFields.AppKey, UploadedAppFields.DeviceKey,
         TempBasalOriginProvenance.OriginField, TempBasalOriginProvenance.EvidenceField, "scheduledRate",
-        "_id", "identifier", "sysTime", "icfg",
+        "_id", "identifier", "sysTime", "icfg", RefusalMember,
     };
 
     private static readonly HashSet<string> DoseInAnotherForm = new(StringComparer.Ordinal)
