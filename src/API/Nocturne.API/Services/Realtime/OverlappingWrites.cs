@@ -61,10 +61,6 @@ internal sealed class OverlappingWrites(
         return moved;
     }
 
-    /// <summary>Whether another write noted one of <paramref name="rows"/> in the last minutes (<see cref="RecentWrites.Kept"/>).</summary>
-    public bool WasNotedLately(IReadOnlyCollection<Guid> rows) =>
-        recent.NotedByOthers(tenant.TenantId, _start, rows, since: 0).Count > 0;
-
     /// <summary>
     /// Runs <paramref name="correct"/>, which reads and sends again, for those of <paramref name="rows"/> another write
     /// noted, until no new note is found. It reads nothing when no write overlapped.

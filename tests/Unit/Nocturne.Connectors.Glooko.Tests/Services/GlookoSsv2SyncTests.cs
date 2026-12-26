@@ -348,6 +348,39 @@ public class GlookoSsv2SyncTests
     }
 
     [Theory]
+    [InlineData("injection_basals", "injectionBasals", "\"timestamp\":\"2026-06-03T00:00:00.000Z\"", "softDeleted")]
+    [InlineData("injection_boluses", "injectionBoluses", "\"timestamp\":\"2026-06-03T00:00:00.000Z\"", "softDeleted")]
+    [InlineData("insulin_events", "insulinEvents", "\"insulin_type\":\"fast_acting\"", "soft_deleted")]
+    [InlineData("extended_boluses", "extendedBoluses", "\"timestamp\":\"2026-06-03T00:00:00.000Z\"", "softDeleted")]
+    public async Task Ssv2_ADoseWithNoAmount_StandsUntilGlookoDeletesIt(
+        string path, string property, string dose, string deletedField)
+    {
+        var store = new StoringConnectorPublisher();
+
+        (await SyncAsync(deleted: false)).Should().Be(1);
+        store.Unread.Standing.Should().ContainSingle();
+
+        (await SyncAsync(deleted: true)).Should().Be(0);
+        store.Unread.Standing.Should().BeEmpty();
+
+        async Task<int> SyncAsync(bool deleted)
+        {
+            var config = Config();
+            config.SyncBasalInjections = true;
+            var record = $"{{\"guid\":\"dose-1\",{dose},\"{deletedField}\":{(deleted ? "true" : "false")}}}";
+            var handler = new RoutingHandler(requested => Json(requested.Contains($"/{path}")
+                ? $"{{\"{property}\":[{record}],\"lastPage\":true}}"
+                : "{\"lastPage\":true}"));
+
+            var result = await BuildService(handler, store).SyncDataAsync(
+                new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.BasalInjections] }, config, CancellationToken.None);
+
+            result.Success.Should().BeTrue();
+            return result.DosesUnreadable;
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Ssv2_WhenPublishDoesNotLand_KeepsTheCursorAndRefetchesTheSameRecords(bool publishThrows)

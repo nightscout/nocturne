@@ -474,7 +474,7 @@ public class RecordDatasetTests
 
         layer.Rows.Select(r => r["delivered"]).Should().Equal(0.8, null, 1.5);
         layer.Summary.Should().Contain("Delivered rate from 0.8 to 1.5 U/h.")
-            .And.Contain("Unknown marks time with no basal schedule and no pump record.");
+            .And.Contain("Unknown marks time in which neither a pump record nor the basal schedule tells the delivered rate.");
         layer.Summary.Should().Contain("Rate changes: 2.");
         layer.Facts.Single(f => f.Label == "Lowest delivered").Value.Should().Be("0.8");
     }
@@ -1534,7 +1534,7 @@ public class RecordDatasetTests
     public async Task Current_status_reads_the_hours_since_the_latest_reading_and_the_soonest_sensor_and_site_trackers()
     {
         var harness = new Harness();
-        harness.Canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
+        harness.Canonical.Setup(c => c.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SensorGlucose { Timestamp = Now.UtcDateTime.AddMinutes(-95), Mgdl = 120 });
         harness.Trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
         [

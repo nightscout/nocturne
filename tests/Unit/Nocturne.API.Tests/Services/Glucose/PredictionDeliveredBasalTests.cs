@@ -122,7 +122,7 @@ public class PredictionDeliveredBasalTests
             Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
             Mock.Of<IPrimaryCgm>(),
             Mock.Of<ITreatmentService>(t =>
-                t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
+                t.GetDosesByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<IReadOnlyList<Treatment>>(Array.Empty<Treatment>())),
             _reader,
             _iob,

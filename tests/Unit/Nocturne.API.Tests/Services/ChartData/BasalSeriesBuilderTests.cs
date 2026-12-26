@@ -40,7 +40,7 @@ public class BasalSeriesBuilderTests
         var builder = new BasalSeriesBuilder(
             FlatSchedule(1.7).Object, NullLogger<BasalSeriesBuilder>.Instance);
 
-        var result = await builder.BuildAsync(tempBasals: [], startTime, endTime, [], CancellationToken.None);
+        var result = await builder.BuildAsync(tempBasals: [], startTime, endTime, [], null, CancellationToken.None);
 
         result.Should().NotBeEmpty();
         result.Should().AllSatisfy(p => p.Rate.Should().BeApproximately(1.7, 0.001));
@@ -62,7 +62,7 @@ public class BasalSeriesBuilderTests
         var builder = new BasalSeriesBuilder(FlatSchedule(1.0).Object, NullLogger<BasalSeriesBuilder>.Instance);
         var clipped = StatisticsService.ClipOverlappingTempBasals([temp], PumpSuspensions.None, TestMills + 80_000);
 
-        var result = await builder.BuildAsync(clipped, TestMills, TestMills + 600_000, [], CancellationToken.None);
+        var result = await builder.BuildAsync(clipped, TestMills, TestMills + 600_000, [], null, CancellationToken.None);
 
         result.Single(p => p.Rate == 1080).IsMomentary.Should().Be(momentary);
         result.Where(p => p.Rate != 1080).Should().OnlyContain(p => !p.IsMomentary);
@@ -76,7 +76,7 @@ public class BasalSeriesBuilderTests
             ScheduleOf((TestMills, TestMills + hour, 0.8), (TestMills + hour, TestMills + 2 * hour, 0.81)).Object,
             NullLogger<BasalSeriesBuilder>.Instance);
 
-        var result = await builder.BuildAsync(tempBasals: [], TestMills, TestMills + 2 * hour, [], CancellationToken.None);
+        var result = await builder.BuildAsync(tempBasals: [], TestMills, TestMills + 2 * hour, [], null, CancellationToken.None);
 
         result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((TestMills, 0.8), (TestMills + hour, 0.81));
     }
@@ -87,11 +87,13 @@ public class BasalSeriesBuilderTests
         const long hour = 60 * 60 * 1000;
         var unknown = new TempBasal
         {
-            StartTimestamp = (TestMills + hour).ToUtcDateTime(), EndTimestamp = (TestMills + 3 * hour).ToUtcDateTime(), Rate = null,
+            StartTimestamp = (TestMills + hour).ToUtcDateTime(),
+            EndTimestamp = (TestMills + 3 * hour).ToUtcDateTime(),
+            Rate = null,
         };
 
         var result = await new BasalSeriesBuilder(FlatSchedule(1.0).Object, NullLogger<BasalSeriesBuilder>.Instance)
-            .BuildAsync([unknown], TestMills, TestMills + 2 * hour, [], CancellationToken.None);
+            .BuildAsync([unknown], TestMills, TestMills + 2 * hour, [], null, CancellationToken.None);
 
         result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((TestMills, 1.0), (TestMills + hour, 1.0));
     }
@@ -110,7 +112,7 @@ public class BasalSeriesBuilderTests
         };
         var builder = new BasalSeriesBuilder(FlatSchedule(1.2).Object, NullLogger<BasalSeriesBuilder>.Instance);
 
-        var result = await builder.BuildAsync([tempBasal], startTime, endTime, [], CancellationToken.None);
+        var result = await builder.BuildAsync([tempBasal], startTime, endTime, [], null, CancellationToken.None);
 
         result[0].Timestamp.Should().Be(startTime);
         result[0].Rate.Should().BeApproximately(0.4, 0.001);
@@ -134,7 +136,7 @@ public class BasalSeriesBuilderTests
         var builder = new BasalSeriesBuilder(FlatSchedule(1.2).Object, NullLogger<BasalSeriesBuilder>.Instance);
 
         var result = await builder.BuildAsync(
-            [Temp(0, 30, 0.4, null), Temp(10, 40, null, -50)], startTime, endTime, [], CancellationToken.None);
+            [Temp(0, 30, 0.4, null), Temp(10, 40, null, -50)], startTime, endTime, [], null, CancellationToken.None);
 
         result[0].Timestamp.Should().Be(startTime);
         result[0].Rate.Should().BeApproximately(0.4, 0.001);
@@ -157,7 +159,7 @@ public class BasalSeriesBuilderTests
 
         var builder = new BasalSeriesBuilder(ScheduleOf().Object, NullLogger<BasalSeriesBuilder>.Instance);
 
-        var result = await builder.BuildAsync(tempBasals: [], startTime, endTime, [], CancellationToken.None);
+        var result = await builder.BuildAsync(tempBasals: [], startTime, endTime, [], null, CancellationToken.None);
 
         result.Select(Drawn).Should().Equal(Gap(startTime));
     }
@@ -222,6 +224,65 @@ public class BasalSeriesBuilderTests
         result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((start, 1.0), (start + 10 * Minute, null));
     }
 
+    private const long Edge = TestMills;
+    private const long Hour = 60 * 60 * 1000;
+
+    private static Task<List<BasalPoint>> BuildForAsync(long? visibleFrom, long start, long end, params TempBasal[] temps) =>
+        new BasalSeriesBuilder(
+            ScheduleOf((Edge - 48 * Hour, Edge + 6 * Hour, 1.5), (Edge + 6 * Hour, Edge + 14 * Hour, 1.0), (Edge + 14 * Hour, long.MaxValue, 2.0)).Object,
+            NullLogger<BasalSeriesBuilder>.Instance)
+        .BuildAsync([.. temps], start, end, [], visibleFrom, CancellationToken.None);
+
+    /// <summary>The rate a step series gives at <paramref name="mills"/>.</summary>
+    private static double? RateAt(List<BasalPoint> series, long mills) => series.Last(p => p.Timestamp <= mills).Rate;
+
+    [Fact]
+    public async Task BuildAsync_ForAClampedReader_GivesOnlyTheScheduledRateUntilTwelveHoursAfterTheEdge()
+    {
+        var result = await BuildForAsync(Edge, Edge - 72 * Hour, Edge + 24 * Hour);
+
+        result.Select(Drawn).Should().Equal(
+            Gap(Edge - 72 * Hour),
+            (Edge - 48 * Hour, null, 1.5, BasalDeliveryOrigin.Unknown),
+            (Edge + 6 * Hour, null, 1.0, BasalDeliveryOrigin.Unknown),
+            (Edge + 12 * Hour, 1.0, 1.0, BasalDeliveryOrigin.Inferred),
+            (Edge + 14 * Hour, 2.0, 2.0, BasalDeliveryOrigin.Inferred));
+    }
+
+    [Fact]
+    public async Task BuildAsync_ForAClampedReader_WithAWindowThatEndsWithTheWait_HasNoDeliveredRate() =>
+        (await BuildForAsync(Edge, Edge + 7 * Hour, Edge + 12 * Hour)).Select(Drawn).Should().Equal(
+            (Edge + 7 * Hour, null, 1.0, BasalDeliveryOrigin.Unknown));
+
+    [Fact]
+    public async Task BuildAsync_ForAClampedReader_KeepsTheVisibleTempsAndNoDeliveredRateBetweenThem()
+    {
+        var result = await BuildForAsync(Edge, Edge, Edge + 13 * Hour,
+            Temp(Edge + Hour, Edge + 2 * Hour, 0.4), Temp(Edge + 3 * Hour, Edge + 4 * Hour, rate: null), Temp(Edge + 11 * Hour, Edge + 12 * Hour + 1, 0.6));
+
+        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal(
+            (Edge, null), (Edge + Hour, 0.4), (Edge + 2 * Hour, null), (Edge + 3 * Hour, null),
+            (Edge + 4 * Hour, null), (Edge + 6 * Hour, null), (Edge + 11 * Hour, 0.6), (Edge + 12 * Hour + 1, 1.0));
+        result.Select(p => p.ScheduledRate).Should().Equal(1.5, 1.5, 1.5, 1.5, 1.5, 1.0, 1.0, 1.0);
+    }
+
+    [Fact]
+    public async Task BuildAsync_ForAClampedReader_GivesTheOwnersRateOrNone()
+    {
+        var hidden = Temp(Edge - Minute, Edge + 12 * Hour - Minute, 3.0);
+        var shown = Temp(Edge + 13 * Hour, Edge + 14 * Hour, 0.5);
+
+        var owner = await BuildForAsync(null, Edge, Edge + 24 * Hour, hidden, shown);
+        var clamped = await BuildForAsync(Edge, Edge, Edge + 24 * Hour, shown);
+
+        for (var at = Edge; at < Edge + 24 * Hour; at += 5 * Minute)
+        {
+            if (RateAt(clamped, at) is { } rate)
+                rate.Should().Be(RateAt(owner, at), $"{(at - Edge) / Minute} minutes after the edge");
+        }
+        RateAt(clamped, Edge + 12 * Hour).Should().Be(1.0);
+    }
+
     [Fact]
     public async Task BuildAsync_AScheduleEndingAsATempEnds_IsNotDrawnPastIt()
     {
@@ -230,7 +291,7 @@ public class BasalSeriesBuilderTests
             ScheduleOf((startTime, startTime + 30 * Minute, 1.0)).Object, NullLogger<BasalSeriesBuilder>.Instance);
 
         var result = await builder.BuildAsync(
-            [Temp(startTime + 20 * Minute, startTime + 30 * Minute, 2.0)], startTime, startTime + 60 * Minute, [], CancellationToken.None);
+            [Temp(startTime + 20 * Minute, startTime + 30 * Minute, 2.0)], startTime, startTime + 60 * Minute, [], null, CancellationToken.None);
 
         result.Select(p => (p.Timestamp, p.Rate)).Should().Equal(
             (startTime, 1.0), (startTime + 20 * Minute, 2.0), (startTime + 30 * Minute, null));
@@ -245,7 +306,7 @@ public class BasalSeriesBuilderTests
             NullLogger<BasalSeriesBuilder>.Instance);
 
         var result = await builder.BuildAsync(
-            [Temp(startTime + 30 * Minute, startTime + 40 * Minute, 2.0)], startTime, startTime + 60 * Minute, [], CancellationToken.None);
+            [Temp(startTime + 30 * Minute, startTime + 40 * Minute, 2.0)], startTime, startTime + 60 * Minute, [], null, CancellationToken.None);
 
         result.Select(p => (p.Timestamp, p.Rate)).Should().Equal(
             (startTime, 1.0), (startTime + 30 * Minute, 2.0), (startTime + 40 * Minute, 3.0));
@@ -258,7 +319,7 @@ public class BasalSeriesBuilderTests
         var builder = new BasalSeriesBuilder(FlatSchedule(1.0).Object, NullLogger<BasalSeriesBuilder>.Instance);
 
         var result = await builder.BuildAsync(
-            [Temp(startTime + 30 * Minute, startTime + 30 * Minute, rate: null)], startTime, startTime + 60 * Minute, [],
+            [Temp(startTime + 30 * Minute, startTime + 30 * Minute, rate: null)], startTime, startTime + 60 * Minute, [], null,
             CancellationToken.None);
 
         result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((startTime, 1.0), (startTime + 30 * Minute, 1.0));
@@ -272,7 +333,7 @@ public class BasalSeriesBuilderTests
             ScheduleOf((startTime, startTime + 30 * Minute, 0.0), (startTime + 30 * Minute, startTime + 60 * Minute, 0.001)).Object,
             NullLogger<BasalSeriesBuilder>.Instance);
 
-        var result = await builder.BuildAsync([], startTime, startTime + 60 * Minute, [], CancellationToken.None);
+        var result = await builder.BuildAsync([], startTime, startTime + 60 * Minute, [], null, CancellationToken.None);
 
         result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((startTime, 0.0));
     }
@@ -310,7 +371,7 @@ public class BasalSeriesBuilderTests
             tempBasals: [tempBasal],
             startTime,
             endTime,
-            overrides: [],
+            overrides: [], null,
             CancellationToken.None);
 
         // No profile means no scheduled rate to compare against, not a placeholder one.
@@ -337,7 +398,7 @@ public class BasalSeriesBuilderTests
         var builder = new BasalSeriesBuilder(
             schedule.Object, NullLogger<BasalSeriesBuilder>.Instance);
         return builder.BuildAsync(
-            [.. temps], startTime, endTime, overrides, CancellationToken.None);
+            [.. temps], startTime, endTime, overrides, null, CancellationToken.None);
     }
 
     [Fact]

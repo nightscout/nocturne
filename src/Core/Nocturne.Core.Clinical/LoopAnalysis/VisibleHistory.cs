@@ -11,6 +11,9 @@ namespace Nocturne.Core.Clinical.LoopAnalysis;
 /// </summary>
 public static class VisibleHistory
 {
+    /// <summary>How long after the edge a dose that the clamp hides is waited for.</summary>
+    private static readonly long HiddenRunMs = (long)Bolus.MaxExtendedDuration.TotalMilliseconds;
+
     /// <summary>
     /// The first instant whose look back of <paramref name="lookbackMs"/> lies wholly after
     /// <paramref name="visibleFrom"/>; <see cref="long.MinValue"/> where all history is visible.
@@ -18,6 +21,16 @@ public static class VisibleHistory
     /// <param name="visibleFrom">See <see cref="Nocturne.Core.Models.LoopAnalysis.LoopAnalysisFilter.HistoryVisibleFrom"/>.</param>
     public static long ReadableFrom(long? visibleFrom, long lookbackMs) =>
         visibleFrom is { } edge ? edge + lookbackMs : long.MinValue;
+
+    /// <summary>
+    /// The first instant at which a reader who sees no temp basal is told that the schedule ran, or that no temp basal did;
+    /// before it, a temp basal the clamp hides by its start could still run, so the basal is unknown. It waits for as long
+    /// as <see cref="InsulinReadableFrom"/> waits for a hidden dose to end, with the same limit. A visible temp basal does
+    /// not end the wait, since another source's hidden one can run on beside it.
+    /// </summary>
+    /// <param name="visibleFrom">As for <see cref="ReadableFrom"/>.</param>
+    public static long BasalReadableFrom(long? visibleFrom) =>
+        ReadableFrom(visibleFrom, HiddenRunMs);
 
     /// <summary>
     /// The first instant at which a reader gets an insulin on board calculated from the visible doses; before it, the
@@ -34,7 +47,7 @@ public static class VisibleHistory
     /// <param name="visibleFrom">As for <see cref="ReadableFrom"/>.</param>
     /// <param name="longestDiaMs"><see cref="IobCobSeries.LongestDiaMs"/> from the edge on.</param>
     public static long InsulinReadableFrom(long? visibleFrom, long longestDiaMs) =>
-        ReadableFrom(visibleFrom, (long)Bolus.MaxExtendedDuration.TotalMilliseconds + longestDiaMs);
+        ReadableFrom(visibleFrom, HiddenRunMs + longestDiaMs);
 
     /// <summary>
     /// Whether a reader gets a carbs on board calculated at <paramref name="mills"/> from the visible meals. The insulin

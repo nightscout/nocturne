@@ -76,6 +76,7 @@ internal sealed class IobCobComputeStage(
             startTime,
             endTime,
             context.Overrides,
+            readContext.HistoryVisibleFrom(context.NowMills),
             cancellationToken
         );
 

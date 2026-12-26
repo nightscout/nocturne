@@ -22,6 +22,7 @@ public class IobCobComputeStageTests
     private readonly Mock<IIobCalculator> _mockIobCalculator = new();
     private readonly Mock<ICobCalculator> _mockCobCalculator = new();
     private readonly Mock<IBasalSeriesBuilder> _mockBasalSeriesBuilder = new();
+    private readonly CategoryReadContext _reads = new();
     private readonly Mock<ITherapyTimelineResolver> _mockTherapyTimelineResolver = new();
     private readonly Mock<IBasalSegmentService> _basalSegments = MockBasalSegments.None();
     private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());
@@ -37,9 +38,9 @@ public class IobCobComputeStageTests
                 It.IsAny<List<TempBasal>>(),
                 It.IsAny<long>(),
                 It.IsAny<long>(),
-                It.IsAny<IReadOnlyList<ScaleFactorInterval>>(),
+                It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync((List<TempBasal> _, long start, long _, IReadOnlyList<ScaleFactorInterval> _, CancellationToken _) =>
+            .ReturnsAsync((List<TempBasal> _, long start, long _, IReadOnlyList<ScaleFactorInterval> _, long? _, CancellationToken _) =>
                 new List<BasalPoint>
                 {
                     new()
@@ -73,7 +74,7 @@ public class IobCobComputeStageTests
         _mockBasalSeriesBuilder.Object,
         _mockTherapyTimelineResolver.Object,
         _basalSegments.Object,
-        cache, new CategoryReadContext(),
+        cache, _reads,
         NullLogger<IobCobComputeStage>.Instance
     );
 
@@ -300,7 +301,7 @@ public class IobCobComputeStageTests
                 new TherapyTimeline(new[] { new TherapySegment(from, to, snapshot) }));
         var basalSeriesBuilder = new Mock<IBasalSeriesBuilder>();
         basalSeriesBuilder
-            .Setup(b => b.BuildAsync(It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
+            .Setup(b => b.BuildAsync(It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<BasalPoint>());
 
         var stage = new IobCobComputeStage(
@@ -920,7 +921,7 @@ public class IobCobComputeStageTests
         result.IobSeries[0].Value.Should().BeApproximately(0.4, 1e-9);
         _mockBasalSeriesBuilder.Verify(b => b.BuildAsync(
             It.Is<List<TempBasal>>(l => l.Count == 0),
-            startTime, endTime, It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()),
+            startTime, endTime, It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -943,7 +944,24 @@ public class IobCobComputeStageTests
 
         _mockBasalSeriesBuilder.Verify(b => b.BuildAsync(
             It.IsAny<List<TempBasal>>(), startTime, endTime,
-            It.Is<IReadOnlyList<ScaleFactorInterval>>(o => o.SequenceEqual(overrides)), It.IsAny<CancellationToken>()),
+            It.Is<IReadOnlyList<ScaleFactorInterval>>(o => o.SequenceEqual(overrides)), It.IsAny<long?>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_BasalSeriesGetsTheEdgeOfTheReadersHistory(bool clamped)
+    {
+        if (clamped)
+            _reads.ClampMemberHistory();
+
+        await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = TestMills, EndTime = TestMills, IntervalMinutes = 5, NowMills = TestMills }, CancellationToken.None);
+
+        _mockBasalSeriesBuilder.Verify(b => b.BuildAsync(
+            It.IsAny<List<TempBasal>>(), TestMills, TestMills, It.IsAny<IReadOnlyList<ScaleFactorInterval>>(),
+            clamped ? TestMills - 24 * 60 * Minute : null, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -1082,7 +1100,7 @@ public class IobCobComputeStageTests
         _mockBasalSeriesBuilder
             .Setup(b => b.BuildAsync(
                 It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(),
-                It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(
             [
                 new BasalPoint { Timestamp = TestMills, Rate = 0.5, ScheduledRate = 0.5, Origin = BasalDeliveryOrigin.Algorithm },

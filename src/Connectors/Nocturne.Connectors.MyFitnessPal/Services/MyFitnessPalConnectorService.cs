@@ -532,6 +532,8 @@ public class MyFitnessPalConnectorService
         var imports = _mapper.Map(
             read.Entries.Where(e => rows.ContainsKey(e.Id)), clock, DateTimeOffset.MinValue, headroom, mealNames,
             rows.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal), moved);
+        foreach (var import in imports)
+            Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(import.ExternalEntryId));
         await PublishRecordTypeAsync(result, activeTypes, imports, config, cancellationToken, context: "moved to another day");
 
         // An inferred time can be hours off, so one is outside only when its whole day is.

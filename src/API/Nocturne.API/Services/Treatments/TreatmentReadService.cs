@@ -1,6 +1,7 @@
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -41,7 +42,6 @@ internal class TreatmentReadService : ITreatmentStore
             projection,
             decomposer,
             stateSpans,
-            sentRecords,
             logger);
         _logger = logger;
     }
@@ -165,6 +165,12 @@ internal class TreatmentReadService : ITreatmentStore
     /// <inheritdoc />
     public async Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default) =>
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadNamedAsync(ct) : null;
+
+    /// <inheritdoc />
+    public Task<SplitUpload?> GetSplitUploadAsync(string legacyId, CancellationToken ct = default) => _store.GetSplitUploadAsync(legacyId, ct);
+
+    /// <inheritdoc />
+    public Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default) => _store.GetWholeAsync(id, ct);
 
     /// <inheritdoc />
     public Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct = default) =>
@@ -455,9 +461,14 @@ internal class TreatmentReadService : ITreatmentStore
         _projection.GetReshapedAsync(write, besideStored, ct);
 
     /// <inheritdoc />
-    public Task<IReadOnlySet<string>> GetDeletedSentKeysAsync(
+    public async Task<IReadOnlyCollection<SentDocument>> GetDeletedDocumentsAsync(
+        IReadOnlyCollection<Guid> rows, bool asOneDocument, CancellationToken ct = default) =>
+        [.. (await _sentRecords.GetDeletedDocumentsAsync(rows, asOneDocument, ct)).Where(d => !d.HeldLive).Select(d => d.Document).Distinct()];
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(
         IReadOnlyCollection<Guid> rows, CancellationToken ct = default) =>
-        _sentRecords.GetDeletedSentKeysAsync(rows, ct);
+        _sentRecords.GetStayedDocumentsAsync(rows, ct);
 
     /// <summary>
     /// Whether a record was stored for <paramref name="treatment"/> before this write: one of its records, or the span
@@ -503,8 +514,8 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.UpdateAsync(treatment, mode, ct) : null;
 
     /// <inheritdoc />
-    public async Task<TreatmentDeletion?> DeleteAsync(string id, bool findUpstreamCopies, CancellationToken ct = default) =>
-        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.DeleteAsync(findUpstreamCopies, ct) : null;
+    public async Task<TreatmentDeletion?> DeleteAsync(string id, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.DeleteAsync(ct) : null;
 
     /// <inheritdoc />
     public async Task<TreatmentDeletion?> TakeBackAsync(string id, CancellationToken ct = default) =>
@@ -514,7 +525,8 @@ internal class TreatmentReadService : ITreatmentStore
     public async Task<Treatment?> EditAsync(
         string id, Func<Treatment, CancellationToken, Task<TreatmentEdit>> write,
         TreatmentWriteMode mode = TreatmentWriteMode.Edit, CancellationToken ct = default) =>
-        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.EditAsync(write, mode, ct) : null;
+        mode == TreatmentWriteMode.Patch ? await _store.PatchAsync(id, write, ct)
+            : await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.EditAsync(write, mode, ct) : null;
 
     /// <inheritdoc />
     public async Task<long> CountAsync(string? find = null, CancellationToken ct = default)

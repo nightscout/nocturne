@@ -17,23 +17,35 @@ public class TwiistInsulinMapper(ILogger logger)
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TwiistConnectorConfiguration>();
 
+    private static readonly TwiistUnnamedRecords<TwiistInsulinDose, Bolus> Unnamed = new(
+        (start, place) => place == 1 ? LegacyIds.Of("bolus", start.Ticks) : LegacyIds.Of("bolus", start.Ticks, place),
+        dose => (double)dose.Value!.Value,
+        row => row.Insulin,
+        row => ((IPersonEditable)row).HoldsEdit(nameof(Bolus.Insulin)));
+
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
     /// <summary>
     /// Maps Twiist insulin doses to Bolus records, filtering to bolus-type doses only.
     /// </summary>
-    public IEnumerable<Bolus> MapBoluses(List<TwiistInsulinDose>? doses)
-    {
-        if (doses == null || doses.Count == 0) return [];
-
-        return doses
-            .Where(d => IsBolusDose(d.DoseType))
-            .Select(d => ConvertBolus(d))
+    /// <param name="doses">The doses.</param>
+    /// <param name="stored">The rows held under <see cref="StoredIds"/>, by legacy id.</param>
+    public IEnumerable<Bolus> MapBoluses(
+        List<TwiistInsulinDose>? doses, IReadOnlyDictionary<string, Bolus>? stored = null) =>
+        (doses ?? [])
+            .Where(d => IsBolusDose(d.DoseType) && !string.IsNullOrEmpty(d.Identifier))
+            .Select(d => (Record: d, Id: LegacyIds.Of("bolus", d.Identifier)))
+            .Concat(UnnamedByStart(doses).SelectMany(sameStart =>
+                Unnamed.Named(sameStart.Key, sameStart.Value, stored ?? new Dictionary<string, Bolus>())))
+            .Select(d => ConvertBolus(d.Record, d.Id))
             .Where(b => b is { Insulin: > 0 })
             .Cast<Bolus>()
             .OrderBy(b => b.Mills)
             .ToList();
-    }
+
+    /// <summary>The ids the boluses without an identifier can be stored under.</summary>
+    public IReadOnlyList<string> StoredIds(List<TwiistInsulinDose>? doses) =>
+        [.. UnnamedByStart(doses).SelectMany(sameStart => Unnamed.StoredIdsAt(sameStart.Key, sameStart.Value.Count))];
 
     /// <summary>The legacy ids of the boluses with an identifier that now give no insulin.</summary>
     public IReadOnlyList<string> BolusesOfNothing(List<TwiistInsulinDose>? doses) =>
@@ -65,43 +77,59 @@ public class TwiistInsulinMapper(ILogger logger)
 
     /// <summary>
     /// What the history says of the stored boluses, or null when it says nothing: from its first bolus, since boluses can
-    /// reach back less far than its other doses, to its last dose.
+    /// reach back less far than its other doses, to its last dose. <paramref name="mapped"/> are its boluses as
+    /// <see cref="MapBoluses"/> names them. At a start time with a bolus that has no identifier and was not mapped, any
+    /// stored one can be that bolus, so all of them are named.
     /// </summary>
-    public SourceAnswer? AnswerOf(List<TwiistInsulinDose>? doses)
+    public SourceAnswer? AnswerOf(List<TwiistInsulinDose>? doses, IReadOnlyList<Bolus> mapped)
     {
         if (doses is null || doses.Exists(d => d.StartDate is null || string.IsNullOrEmpty(d.DoseType)))
             return null;
 
         var boluses = doses.Where(d => IsBolusDose(d.DoseType)).ToList();
-        return boluses.Count == 0
-            ? null
-            : new SourceAnswer(
-                boluses.Min(d => d.StartDate!.Value.ToUniversalTime()),
-                LastDose(doses)!.Value.AddMilliseconds(1),
-                boluses.Select(LegacyIdOf).ToHashSet(StringComparer.Ordinal));
+        if (boluses.Count == 0)
+            return null;
+
+        var ids = mapped.Select(b => b.LegacyId!).ToHashSet(StringComparer.Ordinal);
+        var byStart = UnnamedByStart(doses);
+        var unread = boluses.Where(d => string.IsNullOrEmpty(d.Identifier) && d.Value is not > 0).Select(d => StartOf(d)!.Value)
+            .Concat(byStart.Where(sameStart => Unnamed.StoredIdsAt(sameStart.Key, sameStart.Value.Count).Count(ids.Contains) < sameStart.Value.Count)
+                .Select(sameStart => sameStart.Key))
+            .Distinct();
+        ids.UnionWith(boluses.Where(d => !string.IsNullOrEmpty(d.Identifier)).Select(d => LegacyIds.Of("bolus", d.Identifier)));
+        ids.UnionWith(unread.SelectMany(start => Unnamed.StoredIdsAt(start, byStart.GetValueOrDefault(start)?.Count ?? 0)));
+        return new SourceAnswer(boluses.Min(d => StartOf(d)!.Value), LastDose(doses)!.Value.AddMilliseconds(1), ids);
     }
 
     /// <summary>The start of the newest dose of any type.</summary>
-    public static DateTime? LastDose(List<TwiistInsulinDose>? doses) => doses?.Max(d => d.StartDate?.ToUniversalTime());
+    public static DateTime? LastDose(List<TwiistInsulinDose>? doses) => doses?.Max(StartOf);
 
-    private static string LegacyIdOf(TwiistInsulinDose dose) =>
-        LegacyIds.Of("bolus", dose.Identifier ?? dose.StartDate!.Value.ToUniversalTime().Ticks.ToString());
+    private static DateTime? StartOf(TwiistInsulinDose dose) => dose.StartDate?.ToUniversalTime();
 
-    private Bolus? ConvertBolus(TwiistInsulinDose dose)
+    /// <summary>
+    /// The boluses without an identifier. The pump gives one bolus at a time, so those alike in everything are one entry
+    /// listed twice.
+    /// </summary>
+    private static Dictionary<DateTime, List<TwiistInsulinDose>> UnnamedByStart(List<TwiistInsulinDose>? doses) =>
+        (doses ?? [])
+            .Where(d => IsBolusDose(d.DoseType) && string.IsNullOrEmpty(d.Identifier) && d.Value is > 0 && StartOf(d) is not null)
+            .GroupBy(d => StartOf(d)!.Value)
+            .ToDictionary(
+                sameStart => sameStart.Key,
+                sameStart => sameStart.DistinctBy(d => (d.EndDate, d.Value)).OrderBy(d => d.EndDate).ToList());
+
+    private Bolus? ConvertBolus(TwiistInsulinDose dose, string legacyId)
     {
         try
         {
             if (dose.StartDate == null || dose.Value == null)
                 return null;
 
-            var timestamp = dose.StartDate.Value.ToUniversalTime();
-
             return new Bolus
             {
-                Timestamp = timestamp,
-                LegacyId = LegacyIdOf(dose),
-                // A time alone does not say that a dose of another amount is the same one.
-                SyncIdentifier = string.IsNullOrEmpty(dose.Identifier) ? null : LegacyIds.Of("bolus", dose.Identifier),
+                Timestamp = dose.StartDate.Value.ToUniversalTime(),
+                LegacyId = legacyId,
+                SyncIdentifier = legacyId,
                 Device = DataSources.TwiistConnector,
                 Insulin = (double)dose.Value,
                 Programmed = (double)dose.Value,

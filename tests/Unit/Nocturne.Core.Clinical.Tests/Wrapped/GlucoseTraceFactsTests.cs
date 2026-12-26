@@ -179,4 +179,40 @@ public class GlucoseTraceFactsTests
 
         Compute(readings, Window(Date(1, 1), Date(1, 3))).BestNight.Should().BeNull();
     }
+
+    [Fact]
+    public void BestDay_NamesTheSideOfAnExtremeThatIsAStandIn_AndPutsItBeforeAMeasuredOne()
+    {
+        var readings = Series(Date(1, 1), Date(1, 1), local => local switch
+        {
+            { Hour: 3 or 5, Minute: 0 } => 65,
+            { Hour: 9 or 11, Minute: 0 } => 190,
+            _ => 110,
+        });
+        foreach (var reading in readings.Where(r => r.Timestamp is { Hour: 5, Minute: 0 }))
+            reading.OutsideSensorRange = SensorRangeSide.Below;
+        foreach (var reading in readings.Where(r => r.Timestamp is { Hour: 11, Minute: 0 }))
+            reading.OutsideSensorRange = SensorRangeSide.Above;
+
+        var best = Compute(readings, Window(Date(1, 1), Date(1, 5))).BestDay!;
+
+        best.Low.Should().Be(new GlucosePoint(65, 5 * 60, SensorRangeSide.Below));
+        best.High.Should().Be(new GlucosePoint(190, 11 * 60, SensorRangeSide.Above));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReadingsOfOneInstant_AreTheLowest_AndAStandInOfItsValueFirst(bool standInFirst)
+    {
+        var at = Date(1, 1).ToDateTime(new TimeOnly(6, 0));
+        var standIn = At(at.AddSeconds(standInFirst ? 0 : 10), 39);
+        standIn.OutsideSensorRange = SensorRangeSide.Below;
+
+        var grid = Grid([At(at.AddSeconds(20), 150), At(at.AddSeconds(5), 39), standIn], Window(Date(1, 1), Date(1, 1)));
+
+        grid.Count.Should().Be(1);
+        grid.Mgdl[0].Should().Be(39);
+        grid.Side[0].Should().Be(SensorRangeSide.Below);
+    }
 }

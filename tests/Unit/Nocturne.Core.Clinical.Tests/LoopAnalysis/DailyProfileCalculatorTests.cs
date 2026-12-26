@@ -604,4 +604,20 @@ public class DailyProfileCalculatorTests
         Time(before: 5, after: 10).Should().Equal(
             new MillsInterval(20 * Hour, 28 * Hour), new MillsInterval(29 * Hour, 30 * Hour));
     }
+
+    [Fact]
+    public void Glucose_NamesTheSideOfAPercentileThatIsAStandIn()
+    {
+        double[] values = [100, 120, 401, 401, 401];
+        var from = Utc(2024, 6, 10, 0);
+        var result = Calculate(TimeZoneInfo.Utc, from, from + 5 * 24 * Hour, glucose: values.Select((mgdl, day) => new GlucoseSample(
+            from + day * 24 * Hour, mgdl, mgdl > 400 ? SensorRangeSide.Above : null)));
+
+        var slot = result.Slots[0].Glucose!;
+        slot.OutsideSensorRange!.P25.Should().BeNull();
+        slot.OutsideSensorRange.P50.Should().Be(SensorRangeSide.Above);
+        slot.OutsideSensorRange.P90.Should().Be(SensorRangeSide.Above);
+        slot.MeanIsEstimate.Should().BeTrue();
+        slot.PercentilesAreEstimates.Should().BeFalse();
+    }
 }

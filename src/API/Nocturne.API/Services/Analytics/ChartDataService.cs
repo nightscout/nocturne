@@ -3,6 +3,7 @@ using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -33,6 +34,7 @@ public class ChartDataService : IChartDataService
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly IBasalSegmentService _basalSegments;
     private readonly InsulinDeliveryReader _insulinDelivery;
+    private readonly ICategoryReadContext _readContext;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ChartDataService> _logger;
 
@@ -47,6 +49,7 @@ public class ChartDataService : IChartDataService
     /// <param name="stateSpanRepository">Repository for fetching the override spans that scale the scheduled basal.</param>
     /// <param name="basalSegments">The schedule an extended bolus that a source reports as a temp basal runs above.</param>
     /// <param name="insulinDelivery">Reads the pump suspensions, and tells whether a person with no known basal rate is on a pump.</param>
+    /// <param name="readContext">Tells where the history the reader may read starts.</param>
     /// <param name="timeProvider">The clock a temp basal still running stops at.</param>
     /// <param name="logger">The logger instance.</param>
     public ChartDataService(
@@ -58,6 +61,7 @@ public class ChartDataService : IChartDataService
         IStateSpanRepository stateSpanRepository,
         IBasalSegmentService basalSegments,
         InsulinDeliveryReader insulinDelivery,
+        ICategoryReadContext readContext,
         TimeProvider timeProvider,
         ILogger<ChartDataService> logger
     )
@@ -70,6 +74,7 @@ public class ChartDataService : IChartDataService
         _stateSpanRepository = stateSpanRepository;
         _basalSegments = basalSegments;
         _insulinDelivery = insulinDelivery;
+        _readContext = readContext;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -102,12 +107,12 @@ public class ChartDataService : IChartDataService
     }
 
     /// <summary>
-    /// The series a chart draws: <paramref name="series"/>, or no point when it holds no known rate and no sign of a
+    /// The series a chart draws: <paramref name="series"/>, or no point when it holds no known or scheduled rate and no sign of a
     /// pump, since the person may then have no basal rate to miss.
     /// </summary>
     private async Task<List<BasalPoint>> DrawnAsync(
         List<BasalPoint> series, long startTime, long endTime, CancellationToken cancellationToken) =>
-        series.Count == 0 || series.Any(p => p.Rate is not null)
+        series.Count == 0 || series.Any(p => p.Rate is not null || p.ScheduledRate is not null)
         || await _insulinDelivery.ShowsAPumpAsync(startTime.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken)
             ? series
             : [];
@@ -126,6 +131,7 @@ public class ChartDataService : IChartDataService
             endTime,
             await ScheduledBasal.OverridesAsync(
                 _stateSpanRepository, ScheduledBasal.ReadStart(tempBasals, startTime), endTime, cancellationToken),
+            _readContext.HistoryVisibleFrom(_timeProvider.GetUtcNow().ToUnixTimeMilliseconds()),
             cancellationToken
         );
     }

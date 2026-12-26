@@ -6,7 +6,6 @@ using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Validators.V4;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -64,20 +63,17 @@ public class NutritionController : ControllerBase, IWriteScopedController
     private readonly ICarbIntakeRepository _carbIntakeRepo;
     private readonly IBolusRepository _bolusRepo;
     private readonly ITreatmentFoodService _treatmentFoodService;
-    private readonly IFoodRepository _foodRepo;
     private readonly IMealReadService _mealReadService;
 
     public NutritionController(
         ICarbIntakeRepository carbIntakeRepo,
         IBolusRepository bolusRepo,
         ITreatmentFoodService treatmentFoodService,
-        IFoodRepository foodRepo,
         IMealReadService mealReadService)
     {
         _carbIntakeRepo = carbIntakeRepo;
         _bolusRepo = bolusRepo;
         _treatmentFoodService = treatmentFoodService;
-        _foodRepo = foodRepo;
         _mealReadService = mealReadService;
     }
 
@@ -115,7 +111,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
         if (await _carbIntakeRepo.GetByIdAsync(id, ct) is null)
             return NotFound();
 
-        var entry = await BuildFoodEntryAsync(request, id, null, ct);
+        var entry = await _treatmentFoodService.BuildEntryAsync(id, ValuesOf(request), existing: null, ct);
         if (entry == null)
             return BadRequest();
 
@@ -149,7 +145,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
         if (existing == null)
             return NotFound();
 
-        var entry = await BuildFoodEntryAsync(request, id, existing, ct);
+        var entry = await _treatmentFoodService.BuildEntryAsync(id, ValuesOf(request), existing, ct);
         if (entry == null)
             return BadRequest();
 
@@ -188,6 +184,9 @@ public class NutritionController : ControllerBase, IWriteScopedController
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
         return Ok(breakdown);
     }
+
+    private static CarbIntakeFoodValues ValuesOf(CarbIntakeFoodRequest request) => new(
+        request.FoodId, request.Portions, request.Carbs, request.TimeOffsetMinutes, request.Note, request.InputMode);
 
     #endregion
 
@@ -335,119 +334,6 @@ public class NutritionController : ControllerBase, IWriteScopedController
     }
 
     #endregion
-
-    #region Private Helpers
-
-    private async Task<TreatmentFood?> BuildFoodEntryAsync(
-        CarbIntakeFoodRequest request,
-        Guid carbIntakeId,
-        TreatmentFood? existing,
-        CancellationToken ct)
-    {
-        var timeOffset = request.TimeOffsetMinutes ?? existing?.TimeOffsetMinutes ?? 0;
-        var note = request.Note is null ? existing?.Note : request.Note.Trim() is { Length: > 0 } text ? text : null;
-
-        if (existing != null
-            && request.FoodId == null
-            && !request.Carbs.HasValue
-            && !request.Portions.HasValue
-            && !request.InputMode.HasValue)
-        {
-            return new TreatmentFood
-            {
-                Id = existing.Id,
-                CarbIntakeId = carbIntakeId,
-                FoodId = existing.FoodId,
-                Portions = existing.Portions,
-                Carbs = existing.Carbs,
-                CarbsUnknown = existing.CarbsUnknown,
-                TimeOffsetMinutes = timeOffset,
-                Note = note,
-            };
-        }
-
-        Guid? foodId = existing?.FoodId;
-        CatalogFoodPortion? catalogFood = null;
-
-        if (!string.IsNullOrWhiteSpace(request.FoodId))
-        {
-            catalogFood = await _foodRepo.GetCatalogFoodAsync(request.FoodId, ct);
-
-            if (catalogFood == null)
-                return null;
-            foodId = catalogFood.Id;
-        }
-        else if (foodId.HasValue)
-        {
-            catalogFood = await _foodRepo.GetCatalogFoodAsync(foodId.Value, ct);
-        }
-
-        // A line needs carbs above 0 to be worth adding, but unknown carbs can turn out to be 0.
-        if (existing is { CarbsUnknown: true } && request.Carbs == 0m && foodId == existing.FoodId)
-        {
-            return new TreatmentFood
-            {
-                CarbIntakeId = carbIntakeId,
-                FoodId = foodId,
-                Portions = existing.Portions,
-                Carbs = 0m,
-                TimeOffsetMinutes = timeOffset,
-                Note = note,
-            };
-        }
-
-        var portions = request.Portions ?? existing?.Portions ?? 0m;
-        var carbs = request.Carbs ?? existing?.Carbs ?? 0m;
-
-        var inputMode = request.InputMode ?? (
-            request.Carbs.HasValue && !request.Portions.HasValue
-                ? CarbIntakeFoodInputMode.Carbs
-                : CarbIntakeFoodInputMode.Portions);
-
-        if (!foodId.HasValue)
-        {
-            return carbs <= 0m
-                ? null
-                : new TreatmentFood
-                {
-                    CarbIntakeId = carbIntakeId,
-                    FoodId = null,
-                    Portions = 0m,
-                    Carbs = carbs,
-                    TimeOffsetMinutes = timeOffset,
-                    Note = note,
-                };
-        }
-
-        if (catalogFood == null)
-            return null;
-
-        var carbsPerPortion = catalogFood.CarbsPerPortion.ToDecimal();
-
-        if (inputMode == CarbIntakeFoodInputMode.Portions)
-        {
-            if (portions <= 0m) return null;
-            carbs = Math.Round(carbsPerPortion * portions, 1, MidpointRounding.AwayFromZero);
-        }
-        else
-        {
-            if (carbs < 0m || carbsPerPortion <= 0m) return null;
-            portions = Math.Round(carbs / carbsPerPortion, 2, MidpointRounding.AwayFromZero);
-            if (portions <= 0m) return null;
-        }
-
-        return new TreatmentFood
-        {
-            CarbIntakeId = carbIntakeId,
-            FoodId = foodId,
-            Portions = portions,
-            Carbs = carbs,
-            TimeOffsetMinutes = timeOffset,
-            Note = note,
-        };
-    }
-
-    #endregion
 }
 
 /// <summary>
@@ -477,12 +363,6 @@ public class CarbIntakeFoodRequest : IRepeatableCreateRequest
     public string? Note { get; set; }
 
     public CarbIntakeFoodInputMode? InputMode { get; set; }
-}
-
-public enum CarbIntakeFoodInputMode
-{
-    Portions,
-    Carbs,
 }
 
 /// <summary>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { page } from "$app/state";
   import { DEFAULT_PROFILE_NAME } from "#lib/constants/profile-names.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -7,12 +8,16 @@
   import Syringe from "@lucide/svelte/icons/syringe";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
-  import { bgLabel, formatLocale, time, bgText, typedPercent } from "#lib/utils/formatting.js";
+  import { bgLabel, formatShortDate, time, bgText, typedPercent } from "#lib/utils/formatting.js";
   import { estimated, loopGlucoseText } from "#lib/utils/shown-glucose.svelte.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
-  import { chartSpanStateLabel, noBasalScheduleLabel } from "../chart-labels.svelte";
+  import {
+    basalMayBeHidden,
+    chartSpanStateLabel,
+    noBasalScheduleLabel,
+  } from "../chart-labels.svelte";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -79,6 +84,8 @@
     glucoseUnits,
   }: Props = $props();
 
+  const zone = getRecordZone();
+
   const sourceDisplayName = $derived(getDataSourceDisplayName(dataSource));
 
   const aps = useApsPrediction(
@@ -103,7 +110,7 @@
       case BasalDeliveryOrigin.Inferred:
         return "Inferred";
       case BasalDeliveryOrigin.Unknown:
-        return noBasalScheduleLabel(!!page.data.isShareHost);
+        return noBasalScheduleLabel(basalMayBeHidden(page.data));
       default:
         return pumpMode ? chartSpanStateLabel(pumpMode) : "Unknown";
     }
@@ -160,12 +167,9 @@
         </Badge>
       </Dialog.Title>
       <Dialog.Description>
-        {time(timestamp, { seconds: true })}
+        {time(timestamp, { seconds: true, timeZone: zone.current })}
         &mdash;
-        {timestamp.toLocaleDateString(formatLocale(), {
-          month: "short",
-          day: "numeric",
-        })}
+        {formatShortDate(timestamp, false, zone.current)}
         {#if tempBasalRate != null}
           <span class="block text-xs mt-1">
             Temp: {tempBasalRate.toFixed(2)} U/hr{tempBasalPercent != null

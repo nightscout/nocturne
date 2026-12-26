@@ -618,7 +618,7 @@ public class IobCobReaderTests
         var stage = new IobCobComputeStage(
             iob, Mock.Of<ICobCalculator>(),
             Mock.Of<IBasalSeriesBuilder>(b => b.BuildAsync(
-                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(),
+                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(),
                 It.IsAny<CancellationToken>()) == Task.FromResult(new List<BasalPoint>())),
             _timelines.Object, MockBasalSegments.Flat(1.0).Object, TestTenantCache.Create(), _reads, NullLogger<IobCobComputeStage>.Instance);
         var fetched = await fetch.ExecuteAsync(

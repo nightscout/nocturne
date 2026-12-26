@@ -108,6 +108,12 @@ public interface ITrackerRepository
 
     Task<TrackerInstance?> GetInstanceByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// As <see cref="GetInstanceByIdAsync"/>, for a decision and never for an answer: it finds a run the caller's
+    /// history clamp hides.
+    /// </summary>
+    Task<TrackerInstance?> FindRunAsync(Guid id, CancellationToken cancellationToken = default);
+
     /// <summary>Starts a run of <paramref name="definitionId"/>, recorded now and started now unless <paramref name="startedAt"/> says otherwise.</summary>
     Task<TrackerInstance> StartInstanceAsync(
         Guid definitionId,

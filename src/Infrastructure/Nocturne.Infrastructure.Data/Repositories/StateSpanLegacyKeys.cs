@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -65,9 +66,17 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
             .WhereBlocksSpanRecreation()
             .Select(s => new LegacyWireIdLookups.WriteBackCandidate(s.LegacyId!, s.Id, s.Source, s.DeletedAt, s.WrittenLive, s.WriteBackSentFingerprint, s.StartTimestamp))
             .ToListAsync(ct);
-        return LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource)
-            .Select(r => r.Sendable)
-            .ToList();
+        var swept = await spans
+            .Where(s => s.DeletedAt != null && s.LegacyId != null && ids.Contains(s.LegacyId) && s.Source != skippedSource
+                && s.WriteBackSentFingerprint != null && !EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty))
+            .WhereCategoryIsCurrent()
+            .Select(s => new LegacyWireIdLookups.WriteBackCandidate(s.LegacyId!, s.Id, s.Source, s.DeletedAt, s.WrittenLive, s.WriteBackSentFingerprint, s.StartTimestamp))
+            .ToListAsync(ct);
+        return
+        [
+            .. LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource).Select(r => r.Sendable),
+            .. LegacyWireIdLookups.Swept(swept, rows),
+        ];
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolveUuidLegacyIdsAsync" />

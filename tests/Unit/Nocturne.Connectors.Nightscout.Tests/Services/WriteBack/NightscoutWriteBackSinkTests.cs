@@ -578,7 +578,7 @@ public class NightscoutWriteBackSinkTests
         CreateLoader(_config).Object,
         Breaker,
         Mock.Of<ITenantAccessor>(),
-        Mock.Of<IWriteBackSentRecords>(),
+        SentRecords.None,
         NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
     /// <summary>

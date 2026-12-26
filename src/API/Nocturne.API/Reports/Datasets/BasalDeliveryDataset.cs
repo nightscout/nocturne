@@ -71,7 +71,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
         var series = (await request.Services.GetRequiredService<IChartDataService>().GetBasalSeriesAsync(from, to, cancellationToken))
             .OrderBy(p => p.Timestamp)
             .ToList();
-        // A range with no known rate is one gap, which is no basal record.
+        // The rows are what was delivered, so a range with no known rate has none.
         if (series.All(p => p.Rate is null))
             series = [];
         if (series.Count > 0)
@@ -181,7 +181,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
             lines.Add("Changes by origin: " + string.Join(", ", series.GroupBy(p => p.Origin).OrderByDescending(g => g.Count())
                 .Select(g => $"{g.Key} {g.Count()}")) + ".");
             if (rates.Count < series.Count)
-                lines.Add("Unknown marks time with no basal schedule and no pump record. No rate is known there.");
+                lines.Add("Unknown marks time in which neither a pump record nor the basal schedule tells the delivered rate.");
         }
         if (omitted.Count > 0)
             lines.Add("The schedule on its own is omitted: it needs the therapy.read scope, which this token does not hold. "

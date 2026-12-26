@@ -419,10 +419,11 @@ internal sealed class CompressionLowsDataset : LaneDataset<CompressionLowsParame
             .OverlapsWindow(
                 s => s.StartMills, s => s.EndMills, from, to, OverlapEdges.BothExcluded)
             .OrderBy(s => s.StartMills).Take(limit)
-            .Select(s => new { s.StartMills, s.EndMills, s.Status, s.LowestGlucose })
+            .WithLowestSide(db)
             .ToListAsync(cancellationToken);
-        return new([.. rows.Select(s =>
+        return new([.. rows.Select(low =>
         {
+            var s = low.Suggestion;
             var lane = s.Status switch
             {
                 nameof(CompressionLowStatus.Accepted) => "Accepted",
@@ -430,7 +431,7 @@ internal sealed class CompressionLowsDataset : LaneDataset<CompressionLowsParame
                 _ => "Not reviewed",
             };
             var label = s.LowestGlucose is { } mgdl
-                ? $"Lowest {GlucoseSummary.Format(mgdl, request.UseMmol)} {ReportFacts.GlucoseUnit(request.UseMmol)}"
+                ? $"Lowest {GlucoseSummary.WithUnit(mgdl, low.LowestOutsideSensorRange, request.UseMmol)}"
                 : "Compression low";
             return new Span(lane, label, s.StartMills, s.EndMills, lane == "Dismissed" ? ChartColor.MutedForeground : ChartColor.GlucoseLow);
         })]);

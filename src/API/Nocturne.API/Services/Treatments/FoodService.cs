@@ -111,9 +111,10 @@ public class FoodService : IFoodService
 
         var (processed, refused) = await RefuseUnstorableAsync(ProcessFoodDocuments(foodList).ToList());
         if (!processed.Any(f => f.IsValid == false))
-            return new BulkWrite<Food>(
-                processed.Count == 0 ? [] : await PersistCreatedAsync(processed, cancellationToken), 0)
-            { Rejected = refused };
+        {
+            var stored = processed.Count == 0 ? [] : await PersistCreatedAsync(processed, cancellationToken);
+            return new BulkWrite<Food>(stored, LeftDeleted(stored)) { Rejected = refused };
+        }
 
         var written = await CreateWithInvalidAsync(processed, announce: true, cancellationToken);
         return new BulkWrite<Food>(written, written.SkippedDeleted) { Invalidated = written.Invalidated, Rejected = refused };
@@ -128,6 +129,7 @@ public class FoodService : IFoodService
                 if (mode == FoodWriteMode.Legacy)
                 {
                     _documentProcessingService.PurifyDocument(food);
+                    food.ExtensionData ??= [];
                     processed.Add(food);
                     continue;
                 }
@@ -234,6 +236,8 @@ public class FoodService : IFoodService
             return 0;
 
         _documentProcessingService.PurifyDocuments(foods);
+        foreach (var food in foods)
+            food.ExtensionData ??= [];
 
         var (storable, refused) = await RefuseUnstorableAsync(foods);
         if (storable.Count > 0)
@@ -298,21 +302,27 @@ public class FoodService : IFoodService
             }
         }
 
+        var leftDeleted = 0;
         var writing = sorted.Writing.Select(f => f.Food).ToList();
         if (writing.Count > 0)
         {
             var rows = announce
                 ? await PersistCreatedAsync(writing, cancellationToken)
-                : await _food.CreateFoodAsync(writing, WriteOrigin.Backfill, cancellationToken);
+                : (await _food.CreateFoodAsync(writing, WriteOrigin.Backfill, cancellationToken)).ToList();
+            leftDeleted = LeftDeleted(rows);
             foreach (var (food, row) in writing.Zip(rows))
                 served[food] = row;
         }
 
-        return new BulkWrite<Food>([.. processed.Select(f => served.GetValueOrDefault(f, f))], 0)
+        return new BulkWrite<Food>([.. processed.Select(f => served.GetValueOrDefault(f, f))], leftDeleted)
         {
             Invalidated = [.. processed.Where(invalidated.Contains)],
         };
     }
+
+    /// <summary>How many foods of <paramref name="rows"/> the create did not write because they stay deleted, one an id.</summary>
+    private static int LeftDeleted(IEnumerable<Food> rows) =>
+        rows.Where(f => f.IsValid == false).DistinctBy(f => f.Id, StringComparer.Ordinal).Count();
 
     private static string StoredKey(string id) => RecordIdKey.ParseIdToGuid(id).ToString();
 
@@ -321,7 +331,10 @@ public class FoodService : IFoodService
         var createdFoods = await _food.CreateFoodAsync(processedList, WriteOrigin.Live, cancellationToken);
         var resultList = createdFoods.ToList();
 
-        await _events.OnCreatedAsync([.. resultList.GroupBy(f => f.Id, StringComparer.Ordinal).Select(g => g.Last())], cancellationToken);
+        var announced = resultList.Where(f => f.IsValid != false)
+            .GroupBy(f => f.Id, StringComparer.Ordinal).Select(g => g.Last()).ToList();
+        if (announced.Count > 0)
+            await _events.OnCreatedAsync(announced, cancellationToken);
 
         // Stryker disable once Statement,String : a debug trace line, not behaviour
         _logger.LogDebug("Successfully created {Count} food records", resultList.Count);
@@ -375,6 +388,9 @@ public class FoodService : IFoodService
         {
             throw new FoodNameRequiredException();
         }
+
+        if (mode == FoodWriteMode.Legacy)
+            food.ExtensionData ??= [];
 
         // Stryker disable once Statement,String : a debug trace line, not behaviour
         _logger.LogDebug("Updating food record with ID: {Id}", id);
