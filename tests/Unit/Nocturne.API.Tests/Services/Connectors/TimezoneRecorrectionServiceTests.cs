@@ -257,28 +257,49 @@ public sealed class TimezoneRecorrectionServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task AChangeToTheHistoryAfterTheStart_IsSaid_WhileItRunsAndAfter_UntilTheNextStart()
+    public async Task AChangeToTheHistoryAfterAConnectorStarted_IsSaid_UntilTheNextReimport()
     {
         _history.Add(Entry(DateTime.MinValue, "Europe/Paris"));
-        (await StartAsync(Process())).HistoryChanged.Should().BeFalse();
-
-        _history.Add(Entry(new DateTime(2026, 11, 1), "Asia/Tokyo"));
-        (await LatestAsync()).HistoryChanged.Should().BeTrue();
-        (await StartAsync(Process())).HistoryChanged.Should().BeTrue("the live one started before the change");
+        await StartAsync(Process());
+        _history.Add(Entry(new DateTime(2026, 10, 1), "Asia/Tokyo"));
+        (await LatestAsync()).HistoryChanged.Should().BeFalse("no connector has read the old one");
 
         await Process().RunAsync(CancellationToken.None);
-        (await LatestAsync()).HistoryChanged.Should().BeTrue();
-        _clock.Advance(TimeSpan.FromMinutes(1));
-        (await StartAsync(Process())).HistoryChanged.Should().BeFalse();
-
+        (await LatestAsync()).HistoryChanged.Should().BeFalse();
         _history.RemoveAt(1);
-        (await LatestAsync()).HistoryChanged.Should().BeTrue("a deletion is a change");
+        (await LatestAsync()).HistoryChanged.Should().BeTrue();
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        (await RunToEndAsync()).HistoryChanged.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AChangeThatIsUndone_IsStillSaid_WhenAConnectorReadIt()
+    {
+        _history.Add(Entry(DateTime.MinValue, "Europe/Paris"));
+        var whileGlookoRan = false;
+        _answers["glooko"] = async _ =>
+        {
+            _history.Add(Entry(new DateTime(2026, 11, 1), "Asia/Tokyo"));
+            whileGlookoRan = (await LatestAsync()).HistoryChanged;
+            return new SyncResult { Success = true };
+        };
+        _answers["tandem"] = _ =>
+        {
+            _history.RemoveAt(1);
+            return Task.FromResult(new SyncResult { Success = true });
+        };
+
+        var ended = await RunToEndAsync();
+
+        whileGlookoRan.Should().BeTrue();
+        ended.HistoryChanged.Should().BeTrue("Tandem Source was read with the entry that is gone");
     }
 
     [Fact]
     public async Task TheOriginASyncAddsToAnEmptyHistory_IsNoChange_ButAnEntryOfThePersonIs()
     {
-        await StartAsync(Process());
+        await RunToEndAsync();
 
         _history.Add(Entry(DateTime.MinValue, "Europe/Paris"));
         (await LatestAsync()).HistoryChanged.Should().BeFalse();

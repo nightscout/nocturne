@@ -78,7 +78,7 @@ public sealed record ConnectorHealthUpdate(
 /// </param>
 /// <param name="Revision">How many times the record has been written since it was stored.</param>
 /// <param name="Interruptions">The runs in a row that were cut off part way through a connector and could not store it.</param>
-/// <param name="RecorrectionJson">What a re-import was started with, serialized; null on a reset.</param>
+/// <param name="RecorrectionJson">Where the re-import of each connector starts, serialized; null on a reset.</param>
 public sealed record ConnectorResetJobRecord(
     Guid Id,
     Guid TenantId,

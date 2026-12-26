@@ -71,6 +71,7 @@ internal sealed class ConnectorResetRun(
     /// <summary>Runs the job from its record.</summary>
     /// <param name="sync">Syncs the connector it names. A result that says it is already running is asked for again later.</param>
     /// <param name="ct">Stops the run.</param>
+    /// <param name="historyHash">Reads the <see cref="ConnectorResetConnectorProgress.HistoryHash"/> before each connector is synced.</param>
     /// <returns>When to run the job again, or null when it has ended.</returns>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="ct"/> stopped the run; the job is still live. The host's stop alone does not throw,
@@ -81,14 +82,15 @@ internal sealed class ConnectorResetRun(
     /// goes on from the record.
     /// </exception>
     public async Task<DateTimeOffset?> ExecuteAsync(
-        Func<string, CancellationToken, Task<SyncResult>> sync, CancellationToken ct)
+        Func<string, CancellationToken, Task<SyncResult>> sync, CancellationToken ct,
+        Func<CancellationToken, Task<string?>>? historyHash = null)
     {
         using var running = CancellationTokenSource.CreateLinkedTokenSource(ct, hostStopping, _ended.Token);
         using var watch = CancellationTokenSource.CreateLinkedTokenSource(running.Token);
         var watching = WatchAsync(watch.Token);
         try
         {
-            return await SyncConnectorsAsync(sync, running.Token);
+            return await SyncConnectorsAsync(sync, historyHash, running.Token);
         }
         catch (Exception ex) when (_ended.IsCancellationRequested)
         {
@@ -117,7 +119,8 @@ internal sealed class ConnectorResetRun(
     }
 
     private async Task<DateTimeOffset?> SyncConnectorsAsync(
-        Func<string, CancellationToken, Task<SyncResult>> sync, CancellationToken ct)
+        Func<string, CancellationToken, Task<SyncResult>> sync, Func<CancellationToken, Task<string?>>? historyHash,
+        CancellationToken ct)
     {
         _connectors = ConnectorsOf(_record);
         if (Requeue())
@@ -147,7 +150,8 @@ internal sealed class ConnectorResetRun(
 
             ct.ThrowIfCancellationRequested();
             var name = _connectors[i].ConnectorName;
-            _connectors[i] = _connectors[i] with { State = ConnectorResetConnectorState.Running };
+            var hash = historyHash is null ? null : await historyHash(ct);
+            _connectors[i] = _connectors[i] with { State = ConnectorResetConnectorState.Running, HistoryHash = hash };
             await StoreAsync();
 
             var result = await sync(name, ct);
@@ -168,6 +172,7 @@ internal sealed class ConnectorResetRun(
                     State = result.Success ? ConnectorResetConnectorState.Succeeded : ConnectorResetConnectorState.Failed,
                     Reason = result.Reason,
                     Result = result,
+                    HistoryHash = hash,
                 };
                 _record = _record with { Interruptions = 0 };
             }

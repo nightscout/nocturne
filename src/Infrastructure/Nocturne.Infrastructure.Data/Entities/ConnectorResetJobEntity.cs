@@ -81,7 +81,7 @@ public class ConnectorResetJobEntity
     public int Interruptions { get; set; }
 
     /// <summary>
-    /// What a re-import was started with, serialized. Null on a reset. It has a column of its own because
+    /// Where the re-import of each connector starts, serialized. Null on a reset. It has a column of its own because
     /// an older version runs every live row with a <see cref="RequestJson"/> as a reset.
     /// </summary>
     [Column("recorrection_json", TypeName = "jsonb")]

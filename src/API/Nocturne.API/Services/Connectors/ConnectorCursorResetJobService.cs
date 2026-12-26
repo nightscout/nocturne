@@ -290,6 +290,12 @@ public record ConnectorResetConnectorProgress
 
     /// <summary>The full sync result, once the connector has completed.</summary>
     public SyncResult? Result { get; init; }
+
+    /// <summary>
+    /// A hash of the time zone history as it was when a re-import of the connector started, or null when it was empty
+    /// and for a reset.
+    /// </summary>
+    public string? HistoryHash { get; init; }
 }
 
 /// <summary>Summary returned when a reset job is created (202 Accepted).</summary>

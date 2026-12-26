@@ -7,7 +7,8 @@ namespace Nocturne.API.Models;
 /// <param name="StartedAt">When a person started it, or null when none was ever started.</param>
 /// <param name="Outcomes">How far each connector is, in the order they are re-imported.</param>
 /// <param name="HistoryChanged">
-/// Whether the time zone history is another than when it started, so data it re-imported may have times of the old one.
+/// Whether the time zone history is another than when one of the connectors started, so the data of that one may have
+/// times of the old history.
 /// </param>
 public record Recorrection(
     bool IsRunning, DateTime? StartedAt, IReadOnlyList<RecorrectOutcome> Outcomes, bool HistoryChanged = false);
