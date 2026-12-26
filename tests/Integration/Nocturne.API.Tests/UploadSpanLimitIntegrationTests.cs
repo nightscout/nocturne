@@ -646,7 +646,10 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
         var id = await MadeSpanAsync(Made.Override);
         (await AuthenticatedClient.PutAsJsonAsync($"/api/v4/state-spans/{id}", new
         {
-            category = "Override", state = "Custom", startMills = _at.AddMinutes(20).ToUnixTimeMilliseconds(), metadata = new { name = "Other" },
+            category = "Override",
+            state = "Custom",
+            startMills = _at.AddMinutes(20).ToUnixTimeMilliseconds(),
+            metadata = new { name = "Other" },
         })).EnsureSuccessStatusCode();
         using var app = await UploaderAsync(Scope.DevicesReadWrite);
 

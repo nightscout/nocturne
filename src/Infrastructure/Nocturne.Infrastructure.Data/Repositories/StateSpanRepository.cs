@@ -43,6 +43,8 @@ public class StateSpanRepository : IStateSpanRepository
     private static readonly List<string> NonActivityCategories =
         StateSpanMapper.CategoryNames.Except(StateSpanOrigin.ActivityCategories).ToList();
 
+    private static readonly IReadOnlySet<StateSpanCategory> PumpModesOnly = new HashSet<StateSpanCategory> { StateSpanCategory.PumpMode };
+
     private static readonly IReadOnlySet<StateSpanCategory> ActivityCategories =
         ActivityStateSpanMapper.ActivityCategories.ToHashSet();
 
@@ -1936,7 +1938,7 @@ public class StateSpanRepository : IStateSpanRepository
             // Each write reads the rows as the one before it stored them, the ends its settle wrote in SQL included.
             db.ChangeTracker.Clear();
             var upsert = opened.Count == 0 ? null : await UpsertBatchAsync(
-                db, opened, keyed: false, activities: false, keepsMetadata: true, token);
+                db, opened, keyed: false, activities: false, keepsMetadata: true, token, PumpModesOnly, keeps: true);
             db.ChangeTracker.Clear();
             var added = upsert?.Inserted.Select(s => s.Id).ToHashSet() ?? [];
             var carried = await CarryAsync(db, arrivals, added, spans, token);

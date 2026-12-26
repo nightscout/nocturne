@@ -221,6 +221,30 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
     private static readonly IReadOnlySet<StateSpanCategory> Treatments =
         new HashSet<StateSpanCategory> { StateSpanCategory.Override, StateSpanCategory.Exercise };
 
+    [Fact]
+    public async Task A_rebuild_of_the_pump_modes_leaves_a_span_a_person_made_a_data_exclusion()
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        var key = PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid());
+        await using (var db = Context(tenant))
+            await db.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set
+                .SetProperty(s => s.Category, nameof(StateSpanCategory.DataExclusion)).SetProperty(s => s.LegacyId, key));
+        StateSpan Suspension(string originalId, int startMinutes) => new()
+        {
+            OriginalId = originalId,
+            Category = StateSpanCategory.PumpMode,
+            State = nameof(PumpModeState.Suspended),
+            StartTimestamp = Start.AddMinutes(startMinutes),
+        };
+        var other = PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid());
+
+        await Repository(tenant).WriteRefoldedPumpModeSpansAsync([], [Suspension(key, 0), Suspension(other, 60)], WriteOrigin.Backfill);
+
+        var row = await RowAsync(tenant, key);
+        (row.Category, row.State, row.EndTimestamp).Should().Be((nameof(StateSpanCategory.DataExclusion), "Custom", Start.AddSeconds(1)));
+        (await RowAsync(tenant, other)).Category.Should().Be(nameof(StateSpanCategory.PumpMode));
+    }
+
     /// <summary>A status makes an override, and a treatment a pump mode, without the scope of what they make.</summary>
     [Theory]
     [InlineData(false)]

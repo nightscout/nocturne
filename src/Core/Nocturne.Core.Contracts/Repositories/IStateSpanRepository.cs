@@ -428,6 +428,7 @@ public interface IStateSpanRepository
     /// does, each given what its replaced row held (<see cref="CarryPumpModeSpansAsync"/>) and dated
     /// <see cref="StateSpan.CreatedAt"/>, the arrival the fold gave it. A span opened under a key that has a live span
     /// keeps the metadata of that span, save the keys the fold sets: a fold run again opens an open suspension again.
+    /// One a person moved to another category is left as it is.
     /// </summary>
     /// <param name="changed">The stored spans the fold changed.</param>
     /// <param name="opened">The spans the fold opened.</param>
