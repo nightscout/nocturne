@@ -553,7 +553,7 @@ public sealed class TrackerService(
 
         await repository.AckInstanceAsync(id, snoozeMins, ct);
 
-        var excursions = await alerts.GetUnacknowledgedExcursionIdsAsync(
+        var excursions = await alerts.GetOpenExcursionIdsAsync(
             TrackerAlertRuleSyncService.ManagedByTag(existing.DefinitionId), ct);
         foreach (var excursionId in excursions)
             await acknowledgements.AcknowledgeExcursionAsync(
