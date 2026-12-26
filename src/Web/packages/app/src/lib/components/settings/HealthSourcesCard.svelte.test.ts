@@ -55,6 +55,32 @@ describe("HealthSourcesCard", () => {
     await expect.poll(() => refresh.mock.calls.length).toBe(1);
   });
 
+  it("tells a copy of a source from the source itself, and saves the name of the copy", async () => {
+    const copy = "nocturne-remote-connector/google-health-connector";
+    lists.steps = {
+      sources: [{ ...google, isPreferred: true }, { ...google, dataSource: copy }],
+    };
+    await render(HealthSourcesCard);
+    await page.getByRole("button", { name: /^Steps / }).click();
+    await page
+      .getByRole("option", { name: "Google Health Connector (from the followed Nocturne)" })
+      .click();
+
+    await expect.poll(() => patch.mock.calls).toEqual([[{ healthSources: { steps: copy } }]]);
+  });
+
+  it("names a chosen copy that has no data", async () => {
+    lists.steps = {
+      chosen: "Nocturne-Remote-Connector/oura-connector",
+      sources: [{ ...google, isPreferred: true }],
+    };
+    await render(HealthSourcesCard);
+
+    await expect
+      .element(page.getByRole("button", { name: /^Steps / }))
+      .toHaveTextContent("Oura Connector (from the followed Nocturne)");
+  });
+
   it("saves the chosen source of heart rate alone", async () => {
     lists.heartRate = { sources: [{ ...google, isPreferred: true }, glooko] };
     await render(HealthSourcesCard);

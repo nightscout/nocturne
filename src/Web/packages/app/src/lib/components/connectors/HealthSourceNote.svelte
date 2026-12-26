@@ -8,6 +8,7 @@
     healthSourceQuery,
     healthSourceScopes,
     healthSourceWriteScope,
+    isSourceOf,
     preferredSource,
     type HealthSourceMetric,
   } from "#lib/components/settings/health-sources.svelte.js";
@@ -27,7 +28,7 @@
       const list = healthSourceQuery(metric).current;
       const sources = list?.sources ?? [];
       const preferred = preferredSource(list);
-      return preferred && sources.length > 1 && sources.some((s) => s.dataSource === dataSource)
+      return preferred && sources.length > 1 && sources.some((s) => isSourceOf(s.dataSource, dataSource))
         ? [{ metric, preferred }]
         : [];
     })
