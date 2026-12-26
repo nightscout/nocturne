@@ -66,15 +66,19 @@ public sealed record ConnectorHealthUpdate(
     bool ClearLastErrorAt = false,
     bool? IsHealthy = null);
 
-/// <summary>The stored record of a platform-admin connector cursor reset job.</summary>
+/// <summary>
+/// The stored record of a job that runs a tenant's connectors one after another: a platform admin's cursor
+/// reset, or a re-import after a change to the time zone history, which has a <paramref name="RecorrectionJson"/>.
+/// </summary>
 /// <param name="State">The job state by name, as the startup sweep matches it.</param>
 /// <param name="ConnectorsJson">The per-connector progress snapshot, serialized.</param>
 /// <param name="RequestJson">
-/// The lower bound and data types asked for, serialized, and nothing else; null on a record an older
-/// version stored, which cannot be run again.
+/// The lower bound and data types a reset was asked for, serialized, and nothing else; null on a re-import, and
+/// on a reset an older version stored, which cannot be run again.
 /// </param>
 /// <param name="Revision">How many times the record has been written since it was stored.</param>
 /// <param name="Interruptions">The runs in a row that were cut off part way through a connector and could not store it.</param>
+/// <param name="RecorrectionJson">Where the re-import of each connector starts, serialized; null on a reset.</param>
 public sealed record ConnectorResetJobRecord(
     Guid Id,
     Guid TenantId,
@@ -89,4 +93,5 @@ public sealed record ConnectorResetJobRecord(
     string? ConnectorsJson,
     string? RequestJson = null,
     int Revision = 0,
-    int Interruptions = 0);
+    int Interruptions = 0,
+    string? RecorrectionJson = null);

@@ -1899,6 +1899,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("interruptions");
 
+                    b.Property<string>("RecorrectionJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("recorrection_json");
+
                     b.Property<string>("RequestJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("request_json");

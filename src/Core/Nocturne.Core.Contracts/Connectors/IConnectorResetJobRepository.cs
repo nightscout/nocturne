@@ -3,7 +3,7 @@ using Nocturne.Core.Models.Connectors;
 namespace Nocturne.Core.Contracts.Connectors;
 
 /// <summary>
-/// Stores platform-admin connector cursor reset jobs. A job is its record: what it was asked to do,
+/// Stores the platform admin's connector cursor resets and the time zone re-imports. A job is its record: what it was asked to do,
 /// how far it has come and how it ended, so any process can answer for it, end it or go on with it.
 /// </summary>
 /// <remarks>
@@ -23,8 +23,8 @@ public interface IConnectorResetJobRepository
     Task<ConnectorResetJobRecord?> FindAsync(Guid jobId, CancellationToken ct);
 
     /// <summary>
-    /// The tenant's oldest live job that <see cref="StartAsync"/> stored, or null when it has none. A
-    /// record without a request is an older version's, which only the process that made it can run.
+    /// The tenant's oldest live reset that <see cref="StartAsync"/> stored, or null when it has none. A reset
+    /// without a request is an older version's, which only the process that made it can run.
     /// </summary>
     Task<ConnectorResetJobRecord?> OldestLiveAsync(Guid tenantId, CancellationToken ct);
 
@@ -33,6 +33,18 @@ public interface IConnectorResetJobRepository
     /// transaction, so no job is left waiting for a run nothing asked for.
     /// </summary>
     Task StartAsync(ConnectorResetJobRecord job, string ledgerJob, CancellationToken ct);
+
+    /// <summary>
+    /// The tenant's live re-import, or else the one it started last, or null when it never started one.
+    /// </summary>
+    Task<ConnectorResetJobRecord?> LatestRecorrectionAsync(Guid tenantId, CancellationToken ct);
+
+    /// <summary>
+    /// As <see cref="StartAsync"/>, for a re-import, unless the tenant has a live one: then nothing is stored, also
+    /// when two are started at once.
+    /// </summary>
+    /// <returns><paramref name="job"/>, or the re-import that was live.</returns>
+    Task<ConnectorResetJobRecord> StartRecorrectionAsync(ConnectorResetJobRecord job, string ledgerJob, CancellationToken ct);
 
     /// <summary>
     /// Stores the state and progress of <paramref name="job"/> under the next revision, if it is still

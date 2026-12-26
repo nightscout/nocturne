@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -6,19 +7,19 @@ using Nocturne.Core.Models.Connectors;
 namespace Nocturne.API.Services.Connectors;
 
 /// <summary>
-/// One run of a stored cursor reset. It resets the connectors that have not finished, one after
-/// another, and stores the record before and after each.
+/// One run of a stored connector job, a cursor reset or a time zone re-import. It syncs the connectors that have
+/// not finished, one after another, and stores the record before and after each.
 /// </summary>
 /// <remarks>
 /// <para>
-/// A finished connector is not reset again. One a run stopped part way through is reset from its start,
-/// which clears and fetches the same again (<c>BaseConnectorService.ResetClears</c>); records match on
+/// A finished connector is not synced again. One a run stopped part way through is synced from its start,
+/// which for a reset clears and fetches the same again (<c>BaseConnectorService.ResetClears</c>); records match on
 /// their idempotency keys, so none is stored twice.
 /// </para>
 /// <para>
 /// A run that is stopped puts its connector back to pending. A connector found running at the start
 /// therefore belongs to a run that could not store how it ended: its process died, or the store failed.
-/// After <see cref="MaxInterruptions"/> of those in a row the reset ends, since a connector that brings
+/// After <see cref="MaxInterruptions"/> of those in a row the job ends, since a connector that brings
 /// the process down, or a result that cannot be stored, would do so for ever.
 /// </para>
 /// <para>
@@ -34,7 +35,7 @@ internal sealed class ConnectorResetRun(
     internal static readonly TimeSpan CancelPoll = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// How long a reset waits for its next run when this one left it live: until a connector another sync
+    /// How long a job waits for its next run when this one left it live: until a connector another sync
     /// held is free, or until this process, which would claim it again, is gone.
     /// </summary>
     internal static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(30);
@@ -67,33 +68,36 @@ internal sealed class ConnectorResetRun(
     /// <summary>Stops the run, whose record the caller has ended.</summary>
     public Task CancelAsync() => _ended.CancelAsync();
 
-    /// <summary>Runs the reset from its record.</summary>
-    /// <returns>When to run the reset again, or null when it has ended.</returns>
+    /// <summary>Runs the job from its record.</summary>
+    /// <param name="sync">Syncs the connector it names. A result that says it is already running is asked for again later.</param>
+    /// <param name="ct">Stops the run.</param>
+    /// <returns>When to run the job again, or null when it has ended.</returns>
     /// <exception cref="OperationCanceledException">
-    /// <paramref name="ct"/> stopped the run; the reset is still live. The host's stop alone does not throw,
+    /// <paramref name="ct"/> stopped the run; the job is still live. The host's stop alone does not throw,
     /// since the job scheduler would record a failed attempt.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The record was written by another holder. This run stored nothing after that, and the next one
     /// goes on from the record.
     /// </exception>
-    public async Task<DateTimeOffset?> ExecuteAsync(IConnectorCursorResetService engine, CancellationToken ct)
+    public async Task<DateTimeOffset?> ExecuteAsync(
+        Func<string, CancellationToken, Task<SyncResult>> sync, CancellationToken ct)
     {
         using var running = CancellationTokenSource.CreateLinkedTokenSource(ct, hostStopping, _ended.Token);
         using var watch = CancellationTokenSource.CreateLinkedTokenSource(running.Token);
         var watching = WatchAsync(watch.Token);
         try
         {
-            return await ResetConnectorsAsync(engine, running.Token);
+            return await SyncConnectorsAsync(sync, running.Token);
         }
         catch (Exception ex) when (_ended.IsCancellationRequested)
         {
-            logger.LogDebug(ex, "Connector cursor reset job {JobId} stopped because its record has ended", _record.Id);
+            logger.LogDebug(ex, "Connector job {JobId} stopped because its record has ended", _record.Id);
             return null;
         }
         catch (Exception ex) when (ct.IsCancellationRequested || (hostStopping.IsCancellationRequested && !_storing))
         {
-            logger.LogDebug(ex, "Connector cursor reset job {JobId} stopped before its end", _record.Id);
+            logger.LogDebug(ex, "Connector job {JobId} stopped before its end", _record.Id);
             var live = await PutBackAsync();
             if (ct.IsCancellationRequested)
                 throw;
@@ -101,7 +105,7 @@ internal sealed class ConnectorResetRun(
         }
         catch (Exception ex) when (!_storing)
         {
-            logger.LogError(ex, "Connector cursor reset job {JobId} failed", _record.Id);
+            logger.LogError(ex, "Connector job {JobId} failed", _record.Id);
             await EndAsync(ConnectorResetJobState.Failed, JobFailedCode);
             return null;
         }
@@ -112,7 +116,8 @@ internal sealed class ConnectorResetRun(
         }
     }
 
-    private async Task<DateTimeOffset?> ResetConnectorsAsync(IConnectorCursorResetService engine, CancellationToken ct)
+    private async Task<DateTimeOffset?> SyncConnectorsAsync(
+        Func<string, CancellationToken, Task<SyncResult>> sync, CancellationToken ct)
     {
         _connectors = ConnectorsOf(_record);
         if (Requeue())
@@ -121,7 +126,7 @@ internal sealed class ConnectorResetRun(
             if (_record.Interruptions >= MaxInterruptions)
             {
                 logger.LogError(
-                    "Connector cursor reset job {JobId} was cut off {Count} times in a row before it could store its connector; giving it up",
+                    "Connector job {JobId} was cut off {Count} times in a row before it could store its connector; giving it up",
                     _record.Id, _record.Interruptions);
                 await EndAsync(ConnectorResetJobState.Interrupted, ConnectorResetJobStates.InterruptedMessage);
                 return null;
@@ -135,9 +140,6 @@ internal sealed class ConnectorResetRun(
         };
         await StoreAsync();
 
-        var request = JsonSerializer.Deserialize<ConnectorResetRequest>(_record.RequestJson!, ConnectorResetRequest.Json)
-            ?? throw new JsonException("The stored reset request is empty.");
-
         for (var i = 0; i < _connectors.Count; i++)
         {
             if (_connectors[i].State != ConnectorResetConnectorState.Pending)
@@ -148,9 +150,9 @@ internal sealed class ConnectorResetRun(
             _connectors[i] = _connectors[i] with { State = ConnectorResetConnectorState.Running };
             await StoreAsync();
 
-            var result = await engine.ResetConnectorAsync(name, request.From, request.DataTypes, ct);
+            var result = await sync(name, ct);
 
-            // A stop can surface as a failure of the connector, which would then not be reset again.
+            // A stop can surface as a failure of the connector, which would then not be synced again.
             if (!result.Success)
                 ct.ThrowIfCancellationRequested();
 
@@ -196,7 +198,7 @@ internal sealed class ConnectorResetRun(
     }
 
     /// <summary>Stores the connector the run was stopped in as pending.</summary>
-    /// <returns>Whether the reset is still live.</returns>
+    /// <returns>Whether the job is still live.</returns>
     private async Task<bool> PutBackAsync()
     {
         try
@@ -238,7 +240,7 @@ internal sealed class ConnectorResetRun(
             if (await records.FindAsync(_record.Id, CancellationToken.None) is { } stored && IsLive(stored))
             {
                 throw new InvalidOperationException(
-                    $"Connector cursor reset job {_record.Id} was written to by another holder; it goes on from its record.");
+                    $"Connector job {_record.Id} was written to by another holder; it goes on from its record.");
             }
 
             await _ended.CancelAsync();
@@ -269,7 +271,7 @@ internal sealed class ConnectorResetRun(
                 catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
                     logger.LogWarning(
-                        ex, "Could not read whether connector cursor reset job {JobId} was cancelled; reading again", jobId);
+                        ex, "Could not read whether connector job {JobId} was cancelled; reading again", jobId);
                 }
             }
         }

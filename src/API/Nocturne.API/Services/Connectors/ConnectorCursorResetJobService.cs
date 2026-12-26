@@ -162,8 +162,9 @@ public class ConnectorCursorResetJobService : IConnectorCursorResetJobService
     }
 
     private async Task<ConnectorResetJobRecord> FindAsync(Guid jobId, CancellationToken ct) =>
-        await _records.FindAsync(jobId, ct)
-            ?? throw new KeyNotFoundException($"Connector cursor reset job {jobId} not found");
+        await _records.FindAsync(jobId, ct) is { RecorrectionJson: null } record
+            ? record
+            : throw new KeyNotFoundException($"Connector cursor reset job {jobId} not found");
 
     /// <summary>
     /// Ends a live record that no run will reach: an older version's orphan
@@ -216,7 +217,14 @@ public class ConnectorCursorResetJobService : IConnectorCursorResetJobService
         try
         {
             var engine = services.GetRequiredService<IConnectorCursorResetService>();
-            if (await run.ExecuteAsync(engine, ct) is { } retryAt)
+            // Read inside the run, which ends a reset whose request it cannot read.
+            var request = new Lazy<ConnectorResetRequest>(() =>
+                JsonSerializer.Deserialize<ConnectorResetRequest>(record.RequestJson!, ConnectorResetRequest.Json)
+                ?? throw new JsonException("The stored reset request is empty."));
+            if (await run.ExecuteAsync(
+                    (connector, token) => engine.ResetConnectorAsync(
+                        connector, request.Value.From, request.Value.DataTypes, token),
+                    ct) is { } retryAt)
                 return retryAt;
         }
         finally
