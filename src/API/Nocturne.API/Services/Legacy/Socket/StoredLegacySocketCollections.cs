@@ -81,6 +81,15 @@ public sealed class FoodSocketCollection(IFoodService foods, IDocumentProcessing
         return record;
     }
 
+    /// <remarks>The merge sets a removed number to 0, which would state it.</remarks>
+    protected override void Merge(
+        Food record, IReadOnlyCollection<string> named, IReadOnlyCollection<string> unset, Action merge)
+    {
+        base.Merge(record, named, unset, merge);
+        foreach (var amount in Food.Amounts.Where(amount => unset.Contains(amount.Name)))
+            amount.Set(record, null);
+    }
+
     protected override void PrepareChange(Food record, IReadOnlyCollection<string> named, bool retimed)
     {
         processing.SanitizeNamed(record, named);

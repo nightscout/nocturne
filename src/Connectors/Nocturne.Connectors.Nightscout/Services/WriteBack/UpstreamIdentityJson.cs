@@ -124,13 +124,14 @@ internal static class UpstreamIdentityJson
     /// read into <see cref="ProcessableDocumentBase.UpstreamIdentifier"/>, where the models would
     /// otherwise drop it as a read-only alias of their id, and one that is not text read as none, since it
     /// names no record. A treatment's insulin is read as
-    /// <see cref="TreatmentWriteBackJson.ReadInsulinAsSent"/> reads it.
+    /// <see cref="TreatmentWriteBackJson.ReadInsulinAsSent"/> reads it, and a food's amounts as
+    /// <see cref="FoodAmounts.ReadUnreadableAsUnstated"/> does.
     /// </summary>
     public static JsonSerializerOptions ReadOptions { get; } = new(JsonDefaults.CaseInsensitive)
     {
         TypeInfoResolver = new DefaultJsonTypeInfoResolver
         {
-            Modifiers = { IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties, ReadIdentifier, TreatmentWriteBackJson.ReadInsulinAsSent },
+            Modifiers = { IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties, ReadIdentifier, TreatmentWriteBackJson.ReadInsulinAsSent, FoodAmounts.ReadUnreadableAsUnstated },
         },
     };
 
