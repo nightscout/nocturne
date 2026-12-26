@@ -1,6 +1,6 @@
 /**
  * The cards are the bot's own (src/Web/packages/bot/src/cards); the /bg reading comes from
- * src/fixtures/features/clocks.json.
+ * src/fixtures/features/alert-simulator.json.
  */
 export default {
   intro: {

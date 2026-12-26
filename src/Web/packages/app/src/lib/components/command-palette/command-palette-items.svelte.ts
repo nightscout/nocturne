@@ -41,6 +41,7 @@ import HeartHandshake from "@lucide/svelte/icons/heart-handshake";
 import Languages from "@lucide/svelte/icons/languages";
 import Shield from "@lucide/svelte/icons/shield";
 import Stethoscope from "@lucide/svelte/icons/stethoscope";
+import StickyNote from "@lucide/svelte/icons/sticky-note";
 import Sun from "@lucide/svelte/icons/sun";
 import Target from "@lucide/svelte/icons/target";
 import Timer from "@lucide/svelte/icons/timer";
@@ -102,6 +103,7 @@ const ENGLISH_PALETTE_KEYWORDS = {
   pageDashboard: ["dashboard", "home", "main", "overview"],
   pageFood: ["food", "nutrition", "carbs"],
   pageMeals: ["meals", "eating", "dining"],
+  pageNotes: ["notes", "announcements", "journal", "comments"],
   pageCalendar: ["calendar", "schedule", "dates", "monthly"],
   pageTools: ["tools", "utilities"],
   pageNotifications: ["notifications", "alerts", "messages"],
@@ -186,6 +188,8 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
     pageFood: ["food", "nutrition", "carbs"],
     // @wc-include
     pageMeals: ["meals", "eating", "dining"],
+    // @wc-include
+    pageNotes: ["notes", "announcements", "journal", "comments"],
     // @wc-include
     pageCalendar: ["calendar", "schedule", "dates", "monthly"],
     // @wc-include
@@ -416,6 +420,15 @@ export function paletteItems(
       keywords: paletteKeywords("pageMeals", words),
       icon: UtensilsCrossed,
       href: "/meals",
+    },
+    {
+      id: "page-notes",
+      label: "Notes",
+      group: "pages",
+      keywords: paletteKeywords("pageNotes", words),
+      icon: StickyNote,
+      href: "/notes",
+      scope: "treatments.read",
     },
     {
       id: "page-calendar",

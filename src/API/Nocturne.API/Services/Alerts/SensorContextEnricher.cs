@@ -250,9 +250,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         var enriched = baseCtx;
 
-        // The target-range entry in effect places the glucose bucket and is the target_low and
-        // target_high a limit can name, so both read one resolution and cannot disagree. With no entry
-        // the bucket falls back to clinical defaults and the targets stay absent. A failed read is not
+        // The target-range entry in effect gives the glucose bucket (BucketOf) and the target_low and
+        // target_high a limit can name, so both read one resolution. A failed read is not
         // "no entry": it leaves the bucket absent too, so only the rules that read them wait.
         var bucketReading = needs.NeedsGlucoseBucket ? enriched.LatestValue : null;
         if (needs.NeedsTargetRange || bucketReading is not null)
@@ -406,25 +405,19 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     private sealed record SpanStart(DateTime? At);
 
     /// <summary>
-    /// The bucket of <paramref name="glucoseMgdl"/> by <paramref name="entry"/>'s boundaries, or with
-    /// no entry by the consensus in-range band and clinical bucket defaults.
+    /// The bucket of <paramref name="glucoseMgdl"/> by <paramref name="entry"/>'s boundaries. The
+    /// consensus in-range band stands in for a range there is none of: no entry, or a single target
+    /// (low and high equal), which is what a pump or loop aims at and not where glucose is low or high.
     /// </summary>
-    private static GlucoseBucket BucketOf(decimal glucoseMgdl, TargetRangeEntry? entry) =>
-        entry is null
-            ? GlucoseBucketResolver.Compute(
-                glucoseMgdl,
-                GlucoseConstants.TargetBottomMgdl.ToDecimal(),
-                GlucoseConstants.TargetTopMgdl.ToDecimal(),
-                null,
-                null,
-                null)
-            : GlucoseBucketResolver.Compute(
-                glucoseMgdl,
-                entry.Low.ToDecimal(),
-                entry.High.ToDecimal(),
-                entry.VeryLow,
-                entry.TightHigh,
-                entry.VeryHigh);
+    private static GlucoseBucket BucketOf(decimal glucoseMgdl, TargetRangeEntry? entry)
+    {
+        var low = GlucoseConstants.TargetBottomMgdl.ToDecimal();
+        var high = GlucoseConstants.TargetTopMgdl.ToDecimal();
+        if (entry is not null && entry.Low.ToDecimal() != entry.High.ToDecimal())
+            (low, high) = (entry.Low.ToDecimal(), entry.High.ToDecimal());
+        return GlucoseBucketResolver.Compute(
+            glucoseMgdl, low, high, entry?.VeryLow, entry?.TightHigh, entry?.VeryHigh);
+    }
 
     /// <summary>
     /// Populates the looping-related facts (APS cycle/enaction/sensitivity, pump status and

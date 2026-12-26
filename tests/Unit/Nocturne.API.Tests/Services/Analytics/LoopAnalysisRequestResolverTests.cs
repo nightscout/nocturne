@@ -44,6 +44,13 @@ public class LoopAnalysisRequestResolverTests
     };
 
     [Fact]
+    public void AProfileFilterThatNamesASwitch_IsTheFilterOfTheNameItIsShownBy()
+    {
+        new LoopAnalysisQuery { ProfileName = "Base@@@@@1700000000000" }.ToMasks().ProfileName.Should().Be("Base");
+        new LoopAnalysisQuery().ToMasks().ProfileName.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Clamped_ARangeInsideTheWindow_IsUnchanged_AndNoDateIsIgnored()
     {
         var resolved = await Resolver().ResolveAsync(Query(10, 10), Granted, true, DatesAndComparison, CancellationToken.None);
