@@ -45,7 +45,7 @@ public class UpsertMeterGlucoseRequest : IBulkUpsertRequest
     /// <summary>
     /// Glucose reading in mg/dL (validated 0-10,000).
     /// </summary>
-    public double Mgdl { get; set; }
+    public required double Mgdl { get; set; }
 
     // Meter readings carry no sync key.
     string? IBulkUpsertRequest.SyncIdentifier => null;

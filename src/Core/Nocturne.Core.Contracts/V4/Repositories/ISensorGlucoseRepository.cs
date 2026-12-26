@@ -83,6 +83,10 @@ public interface ISensorGlucoseRepository
     Task<SensorGlucose?> GetLatestUsableOfDeviceAsync(
         Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default);
 
+    /// <summary>Every reading <see cref="GetLatestUsableOfDeviceAsync"/> chooses among, newest first.</summary>
+    Task<IReadOnlyList<SensorGlucose>> GetUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default);
+
     /// <summary>
     /// Counts the readings <see cref="GetTrustedAsync"/> pages through with its default source and
     /// streams: every source, the canonical stream.

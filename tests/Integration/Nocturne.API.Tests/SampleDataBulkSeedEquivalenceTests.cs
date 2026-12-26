@@ -197,6 +197,9 @@ public sealed partial class SampleDataBulkSeedEquivalenceTests(
         switch (node)
         {
             case JsonObject obj:
+                if (Masked(obj["original_id"]) is not null
+                    && (string?)obj["legacy_id_hash"] == MongoObjectId.HashOf((string?)obj["original_id"]))
+                    obj.Remove("legacy_id_hash");
                 foreach (var key in obj.Select(p => p.Key).ToList())
                 {
                     if (WriteTimes.Contains(key) || IsId(obj[key]))

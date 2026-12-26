@@ -91,6 +91,10 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("aps_snapshots", "upstream_fingerprint", "text"),
         ("pump_snapshots", "upstream_fingerprint", "text"),
         ("uploader_snapshots", "upstream_fingerprint", "text"),
+        ("aps_snapshots", "write_back_sent_id", "text"),
+        ("pump_snapshots", "write_back_sent_id", "text"),
+        ("uploader_snapshots", "write_back_sent_id", "text"),
+        ("therapy_settings", "write_back_sent_id", "text"),
         ("sensor_glucose", "write_back_sent_fingerprint", "text"),
         ("meter_glucose", "write_back_sent_fingerprint", "text"),
         ("calibrations", "write_back_sent_fingerprint", "text"),
@@ -119,6 +123,16 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("pump_snapshots", "scheduled_basal_rate", "double precision"),
         ("pump_snapshots", "active_profile_name", "character varying(256)"),
         ("pump_snapshots", "last_pump_contact_at", "timestamp with time zone"),
+        ("boluses", "legacy_id_hash", "character varying(24)"),
+        ("temp_basals", "legacy_id_hash", "character varying(24)"),
+        ("carb_intakes", "legacy_id_hash", "character varying(24)"),
+        ("bg_checks", "legacy_id_hash", "character varying(24)"),
+        ("notes", "legacy_id_hash", "character varying(24)"),
+        ("device_events", "legacy_id_hash", "character varying(24)"),
+        ("bolus_calculations", "legacy_id_hash", "character varying(24)"),
+        ("profile_activations", "legacy_id_hash", "character varying(24)"),
+        ("state_spans", "legacy_id_hash", "character varying(24)"),
+        ("carb_intakes", "split_carbs_hash", "character varying(24)"),
     ];
 
     /// <summary>
