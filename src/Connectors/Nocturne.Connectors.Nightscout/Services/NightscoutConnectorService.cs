@@ -1765,7 +1765,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         }
 
         var foods = ReadPublished(documents, operation, new NightscoutDocumentReader<Food>());
-        // The upstream document is whole: a field it no longer has goes here too
+        // The upstream document is whole: a field it no longer has is removed here too
         foreach (var food in foods)
             food.ExtensionData ??= [];
 
