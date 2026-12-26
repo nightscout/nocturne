@@ -295,8 +295,11 @@ public class SourcePaceTests
         var people = Enumerable.Range(1, 12).ToArray();
         Answer(people);
         for (var sync = 0; sync < limitedSyncs; sync++)
+        {
             Refuse(1);
-        Answer([.. people.Skip(1)]);
+            Answer([.. people.Skip(1)]);
+        }
+
         if (answeredFirst)
             _pace.Answered(Person(1), Now);
         foreach (var id in new[] { 2, 3, 4 })
