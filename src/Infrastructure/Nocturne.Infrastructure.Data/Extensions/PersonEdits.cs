@@ -288,8 +288,8 @@ public static class PersonEdits
 
     /// <summary>
     /// The rows that hold a person's edit, or the others. A table that does not mark every edit
-    /// (<see cref="MarksEveryEdit"/>) is read from the audit log too,
-    /// and a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
+    /// (<see cref="MarksEveryEdit"/>) is read from the audit log too, and
+    /// a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
     /// holds all that was done to it.
     /// </summary>
     internal static IQueryable<T> WhereEdited<T>(

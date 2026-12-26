@@ -402,7 +402,7 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <param name="limit">The most records read.</param>
     /// <param name="auditedSince">
     /// The earliest time from which the mutation audit log is complete, or null when it is never purged. In a table that
-    /// marks no edited fields a record changed since it was stored, and stored before that, reads as edited: the log can
+    /// does not mark every edit (<see cref="IPartlyMarkedEdits"/>), or none, a record changed since it was stored, and stored before that, reads as edited: the log can
     /// no longer tell.
     /// </param>
     /// <param name="ct">Cancels the read.</param>
