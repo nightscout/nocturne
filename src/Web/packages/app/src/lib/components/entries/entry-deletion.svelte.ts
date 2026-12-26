@@ -299,9 +299,7 @@ export async function restore(
 
   if (unseen.length > 0) {
     const names = namesOf(unseen);
-    toast.info(
-      `Nocturne restored ${names}, but does not show it again. Another copy of the same data already shows.`
-    );
+    toast.info(`Nocturne restored ${names}, but already shows another copy of the same data.`);
   }
 
   const error = failureText(failed, (names) => `Nocturne did not restore ${names}. Try again.`);

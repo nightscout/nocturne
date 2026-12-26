@@ -126,18 +126,17 @@ describe("the Undo of a delete", () => {
   });
 
   it("says that a copy already shows in place of a restored record, and counts only the others", async () => {
-    restored.mockResolvedValueOnce({ conflicts: [], hidden: ["b-2"] });
+    restored.mockResolvedValueOnce({ conflicts: [], hidden: ["b-2", "b-3"] });
     const { undo } = offer([
       { kind: "bolus", id: "b-1", amount: 4 },
       { kind: "bolus", id: "b-2", amount: 5 },
+      { kind: "bolus", id: "b-3", amount: 6 },
     ]);
 
     await undo();
 
     expect(toasts.info.mock.calls).toEqual([
-      [
-        "Nocturne restored 5 U, but does not show it again. Another copy of the same data already shows.",
-      ],
+      ["Nocturne restored 5 U and 6 U, but already shows another copy of the same data."],
     ]);
     expect(toasts.success.mock.calls).toEqual([["Entry restored"]]);
     expect(refreshAll).toHaveBeenCalledOnce();
