@@ -154,6 +154,11 @@ internal sealed class GlookoAccount
     public List<(object Record, WriteOrigin? Origin)> Published { get; } = [];
     public List<object> Moved { get; } = [];
 
+    /// <summary>The basals whose rate and length a sync gave to their stored rows, where they differ.</summary>
+    public List<TempBasal> Corrected { get; } = [];
+
+    public bool RefusesCorrections { get; set; }
+
     /// <summary>The ids of the rows a sync removed by id.</summary>
     public List<string> Removed { get; } = [];
 
@@ -293,6 +298,31 @@ internal sealed class GlookoAccount
                         { Id = Guid.CreateVersion7(), ExternalEntryId = food.ExternalEntryId, Carbs = food.Carbs, Status = status })]
                     : []);
             }
+
+            if (method.Name == nameof(ITreatmentPublisher.CorrectTempBasalsAsync))
+            {
+                if (_account.RefusesCorrections)
+                    return Task.FromException<int>(new ConnectorStoreUnavailableException("down", new TimeoutException()));
+                _account.Corrected.AddRange(records!.Cast<TempBasal>());
+            }
+
+            if (method.Name == nameof(IMetadataPublisher.GetMealNamesAsStoredAsync))
+                return Task.FromResult<IReadOnlyDictionary<string, string>>(records!.Cast<string>().ToDictionary(name => name));
+
+            if (method.Name == nameof(IMetadataPublisher.GetTakenFoodEntryIdsAsync))
+            {
+                var asked = args!.OfType<IReadOnlyCollection<string>>().Single();
+                return Task.FromResult<IReadOnlyDictionary<string, string?>>(_account.Of<ConnectorFoodEntryImport>()
+                    .Where(food => asked.Contains(food.ExternalEntryId)).DistinctBy(food => food.ExternalEntryId)
+                    .ToDictionary(food => food.ExternalEntryId, food => food.MealName));
+            }
+
+            if (method.Name == nameof(ITreatmentPublisher.GetHeldCarbIntakeIdsAsync))
+                return Task.FromResult(new HeldLegacyIds(
+                    _account.Of<CarbIntake>().Select(carb => carb.LegacyId!).Where(records!.Contains).ToHashSet(), new HashSet<string>()));
+
+            if (returned == typeof(Task<IReadOnlyDictionary<string, string?>>))
+                return Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
 
             if (returned == typeof(Task<IReadOnlyDictionary<string, CarbIntake>>))
                 return _account.CarbLookupFails

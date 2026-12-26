@@ -521,7 +521,7 @@ public partial class TandemE2eSyncTests
     /// come from what the first run published.
     /// </summary>
     [Fact]
-    public async Task Scheduled_sync_twice_asks_the_second_time_only_from_the_first_runs_newest_record()
+    public async Task Scheduled_sync_twice_asks_the_second_time_only_from_where_the_first_run_ended()
     {
         var fixture = new Fixture(
             pumperJson: PumperJson.Replace("\"start\": \"2026-05-14T00:01:00\"", "\"start\": \"2026-05-10T00:00:00\""),
@@ -529,15 +529,14 @@ public partial class TandemE2eSyncTests
 
         (await fixture.RunScheduledAsync()).Success.Should().BeTrue();
         var firstRun = fixture.Requests.Count(r => r.Path.Contains("/pump-logs/"));
-        var newest = new[] { fixture.Publisher.SensorGlucoses.Max(r => r.Timestamp), fixture.Publisher.NewestTreatment!.Value }.Min();
         (await fixture.RunScheduledAsync()).Success.Should().BeTrue();
 
         firstRun.Should().BePositive();
         var pumpLogs = fixture.Requests.Where(r => r.Path.Contains("/pump-logs/")).ToList();
         pumpLogs[0].Path.Should().Contain("startDate=2026-05-12T00%3A00%3A00Z",
             "the first run resumes from the stored watermarks, which sit before the newest published record");
-        var expected = newest.AddMinutes(-5).Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        expected.Should().Be("2026-05-14");
+        var expected = PositionOf(fixture)!.At.AddMinutes(-5).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        expected.Should().Be("2026-05-18");
         pumpLogs[firstRun].Path.Should().Contain($"startDate={expected}T00%3A00%3A00Z");
     }
 
@@ -903,6 +902,7 @@ public partial class TandemE2eSyncTests
         var fixture = new Fixture(pumpLogsJson: PumpLogsJson.Replace("\"events\": [", "\"events\": [\n" + DailyBasalEvent));
 
         (await fixture.RunAsync()).Success.Should().BeTrue();
+        fixture.State.Vendor.Remove("read-through:e2e-device-assignment-id");
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
         fixture.Publisher.DeviceStatuses.Select(s => s.Id)
@@ -952,15 +952,15 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
-    public async Task A_run_whose_publish_failed_keeps_no_position()
+    public async Task A_run_whose_publish_failed_holds_its_start_and_no_event()
     {
         var fixture = new Fixture(PumperWithSettings(basalRate: 1000));
-        fixture.Publisher.FailProfiles = true;
+        fixture.Publisher.FailGlucoseBefore = DateTime.MaxValue;
 
         (await fixture.RunAsync()).Success.Should().BeFalse();
 
         fixture.Publisher.TempBasals.Should().NotBeEmpty();
-        fixture.State.Vendor.Should().NotContainKey(PositionKey);
+        PositionOf(fixture).Should().Be(new TandemPosition(0, 0, Utc(2026, 5, 14, 4, 1, 0)));
     }
 
     /// <summary>
@@ -1510,7 +1510,7 @@ public partial class TandemE2eSyncTests
         await fixture.RunAsync();
 
         fixture.State.Vendor.Should().NotContainKey(PositionKey);
-        VerifyLogged(logger, LogLevel.Warning, "Could not record the pump position");
+        VerifyLogged(logger, LogLevel.Warning, "Could not record the pump position", Times.AtLeastOnce());
     }
 
     [Fact]
@@ -2005,6 +2005,8 @@ public partial class TandemE2eSyncTests
         Action? beforeAnswer = null)
         : HttpMessageHandler
     {
+        public bool AnswersEveryWindow { get; set; }
+
         /// <summary>Answers a request in place of the bodies, or throws, or leaves it to them with <c>null</c>.</summary>
         public Func<string, HttpResponseMessage?>? Answers { get; set; }
 
@@ -2032,7 +2034,7 @@ public partial class TandemE2eSyncTests
             foreach (var (key, json) in responses)
                 if (path.Contains(key, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (leavesUnanswered is not null && key.Contains("pump-logs", StringComparison.Ordinal)
+                    if (leavesUnanswered is not null && !AnswersEveryWindow && key.Contains("pump-logs", StringComparison.Ordinal)
                         && pathAndQuery.Contains(leavesUnanswered, StringComparison.Ordinal))
                     {
                         if (beforeAnswer is null)
@@ -2240,8 +2242,12 @@ public partial class TandemE2eSyncTests
 
         public Task<bool> PublishTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
-            Record(Boluses, records);
+        public Action? BeforeBoluses { get; set; }
+        public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken ct = default)
+        {
+            BeforeBoluses?.Invoke();
+            return Record(Boluses, records);
+        }
         public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Record(CarbIntakes, records);
         public Task<bool> PublishBGChecksAsync(IEnumerable<BGCheck> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
@@ -2350,6 +2356,14 @@ public partial class TandemE2eSyncTests
 
         public Task<int> DeleteUnchangedBolusesAsync(IReadOnlyList<Bolus> rows, string source, CancellationToken ct = default) =>
             Task.FromResult(0);
+        public Task<int> DeleteUnchangedCarbIntakesAsync(IReadOnlyList<CarbIntake> rows, string source, CancellationToken ct = default) =>
+            Task.FromResult(0);
+
+        public Task<int> CorrectTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            Task.FromResult(0);
+
+        public Task<int> WithdrawDosesAsync(SyncDataType type, string source, IReadOnlySet<string> keys, CancellationToken ct = default) =>
+            Task.FromResult(0);
 
         public Task<int> DeleteBolusesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult(0);
@@ -2382,10 +2396,15 @@ public partial class TandemE2eSyncTests
             throw new NotSupportedException();
         public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(string source, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, StoredFoodEntry>>(new Dictionary<string, StoredFoodEntry>());
+        public Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(IReadOnlyCollection<string> externalEntryIds, string source, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
         public Task<IReadOnlyList<ConnectorFoodEntry>> GetFoodEntriesByIdAsync(IReadOnlyCollection<string> externalEntryIds, string source, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
         public Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<string>?>([]);
+        public Task<int> WithdrawConnectorFoodEntriesAsync(string source, IReadOnlySet<string> externalEntryIds, CancellationToken ct = default) =>
+            Task.FromResult(0);
+
         public Task<int?> ReconcileConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult<int?>(0);
         public Task<bool> PublishActivityAsync(IEnumerable<Activity> activities, string source, WriteOrigin origin, CancellationToken ct = default) =>
@@ -2482,6 +2501,7 @@ public partial class TandemE2eSyncTests
         private readonly TandemConnectorConfiguration _config;
         private readonly Dictionary<string, string> _responses;
         private readonly CancellationTokenSource? _cancellation;
+        private readonly CapturingHandler _handler;
 
         /// <summary>The connector's state when the fixture's own publisher is used.</summary>
         public InMemoryConnectorStateStore State { get; }
@@ -2518,13 +2538,17 @@ public partial class TandemE2eSyncTests
             bool ignoreZeroUnitBasal = false,
             SyncDataType[]? only = null,
             HttpStatusCode? unansweredWith = null,
-            Action? beforeAnswer = null)
+            Action? beforeAnswer = null,
+            bool nothingStored = false)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
             // the sync window is deterministic (no dependence on "now" via the initial-sync floor).
-            latestEntry ??= Utc(2026, 5, 13, 0, 0, 0);
-            latestTreatment ??= Utc(2026, 5, 13, 0, 0, 0);
+            if (!nothingStored)
+            {
+                latestEntry ??= Utc(2026, 5, 13, 0, 0, 0);
+                latestTreatment ??= Utc(2026, 5, 13, 0, 0, 0);
+            }
 
             _config = new TandemConnectorConfiguration
             {
@@ -2561,12 +2585,12 @@ public partial class TandemE2eSyncTests
                 ["/api/reports/bff/pumper/"] = pumperJson ?? PumperJson,
                 ["/api/reports/bff/pump-logs/"] = pumpLogsJson,
             };
-            var handler = new CapturingHandler(
+            _handler = new CapturingHandler(
                 _responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes, leavesUnanswered,
                 unansweredWith, beforeAnswer);
 
             _service = new TandemConnectorService(
-                new HttpClient(handler),
+                new HttpClient(_handler),
                 new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
                 logger ?? NullLogger<TandemConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
@@ -2575,16 +2599,20 @@ public partial class TandemE2eSyncTests
                 publisher ?? Publisher,
                 therapySettings,
                 timezoneTimeline);
-            _handler = handler;
         }
 
-        private readonly CapturingHandler _handler;
 
         /// <inheritdoc cref="CapturingHandler.Answers"/>
         public Func<string, HttpResponseMessage?> Answers
         {
             init => _handler.Answers = value;
         }
+
+        public void ServePumpLogs(string pumpLogsJson) => _responses["/api/reports/bff/pump-logs/"] = pumpLogsJson;
+
+        public void AnswerEveryWindow() => _handler.AnswersEveryWindow = true;
+
+        public void SwitchOn(params SyncDataType[] types) => _config.Only(types);
 
         public void ServePumper(string pumperJson) => _responses["/api/reports/bff/pumper/"] = pumperJson;
 

@@ -70,13 +70,22 @@ public class MyLifeConnectorService(
     ///     The run starts at the earlier of the points of the families it reads, a range too
     ///     (<see cref="BaseConnectorService{TConfig}.GaplessWindowStart"/>).
     /// </summary>
-    protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, MyLifeConnectorConfiguration config)
+    protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, MyLifeConnectorConfiguration config) =>
+        Families(ResolveActiveTypes(request, config), config).Keys.Select(family => (ResumeKey)family);
+
+    /// <summary>
+    ///     The families a run asked for <paramref name="activeTypes"/> reads, each with all of its types that are
+    ///     switched on.
+    /// </summary>
+    private Dictionary<ResumeFamily, HashSet<SyncDataType>> Families(
+        HashSet<SyncDataType> activeTypes, MyLifeConnectorConfiguration config)
     {
-        var activeTypes = ResolveActiveTypes(request, config);
+        var families = new Dictionary<ResumeFamily, HashSet<SyncDataType>>();
         if (activeTypes.Contains(SyncDataType.Glucose))
-            yield return ResumeFamily.Glucose;
+            families[ResumeFamily.Glucose] = [SyncDataType.Glucose];
         if (activeTypes.Overlaps(TreatmentTypes))
-            yield return ResumeFamily.Treatments;
+            families[ResumeFamily.Treatments] = [.. EnabledTypes(config).Intersect(TreatmentTypes)];
+        return families;
     }
 
     /// <summary>The treatment types stored as records of their own; the temp basals come under state spans.</summary>
@@ -143,6 +152,10 @@ public class MyLifeConnectorService(
                 return result;
             }
 
+            var families = Families(activeTypes, config);
+            var readThrough = await ReadThroughAsync(session.PatientId, cancellationToken);
+            ResumeFromReadThrough(request, families, readThrough, orNewestRecord: true);
+
             // Determine which categories are needed
             var needGlucose = activeTypes.Contains(SyncDataType.Glucose);
 
@@ -178,8 +191,13 @@ public class MyLifeConnectorService(
                     cancellationToken)
                 : AsyncEnumerable.Empty<MyLifeMonthBatch>();
             var unreadDualFields = new SortedSet<string>(StringComparer.Ordinal);
-            await foreach (var (batch, earlier, later, laterFailed) in WithNeighboursAsync(months, cancellationToken))
+            var nowTicks = Ticks(Clock.GetUtcNow().UtcDateTime);
+            var newestTicks = 0L;
+            await foreach (var (batch, earlier, later, earlierUnread, laterUnread) in WithNeighboursAsync(
+                months, request.From, result, cancellationToken))
             {
+                newestTicks = batch.Events.Select(ev => ev.EventDateTime).Where(at => at <= nowTicks).Append(newestTicks).Max();
+
                 // SensorGlucose — filter by glucose since, publish inline (needs stamping)
                 if (needGlucose)
                 {
@@ -197,8 +215,14 @@ public class MyLifeConnectorService(
                 }
 
                 foreach (var (types, since) in treatmentReads)
-                    await PublishTreatmentsAsync(types, since, batch, earlier, later, laterFailed);
+                    await PublishTreatmentsAsync(types, since, batch, earlier, later, earlierUnread, laterUnread);
             }
+
+            // One family can reach mylife days after another, so what was read counts only to a week before the newest event.
+            var through = MyLifeMapperHelpers.FromInstantTicks(newestTicks).UtcDateTime.AddDays(-7);
+            if (request.To is null && result.Success && newestTicks > 0)
+                await RememberReadThroughAsync(
+                    session.PatientId, families, through, readThrough, cancellationToken);
 
             if (unreadDualFields.Count > 0)
                 _logger.LogInformation(
@@ -232,7 +256,7 @@ public class MyLifeConnectorService(
 
             async Task PublishTreatmentsAsync(
                 HashSet<SyncDataType> types, DateTime since, MyLifeMonthBatch batch,
-                IReadOnlyList<MyLifeEvent> earlier, IReadOnlyList<MyLifeEvent> later, bool laterFailed)
+                IReadOnlyList<MyLifeEvent> earlier, IReadOnlyList<MyLifeEvent> later, bool earlierUnread, bool laterUnread)
             {
                 var sinceTicks = Ticks(since);
                 var treatmentEvents = batch.Events
@@ -267,8 +291,8 @@ public class MyLifeConnectorService(
                         ? MealEvents.ToDecide(
                             batch.Events, earlier, later,
                             ev => InRange(ev, sinceTicks) || Deletes(ev, sinceTicks),
-                            Ticks(MonthOf(overallSince!.Value)),
-                            Ticks((laterFailed ? MonthOf(batch) : MonthOf(until)).AddMonths(1)))
+                            Ticks(earlierUnread ? MonthOf(batch) : MonthOf(overallSince!.Value)),
+                            Ticks((laterUnread ? MonthOf(batch) : MonthOf(until)).AddMonths(1)))
                         : [];
                     var meals = eventProcessor.MapRecords(
                         [.. mealEvents.Where(ev => ev.EventDateTime <= endTicks)], treatmentContext);
@@ -459,32 +483,52 @@ public class MyLifeConnectorService(
 
     /// <summary>
     ///     Each month with the months read before and after it. A month is handed on before the failure of the next one
-    ///     is thrown, so what was read of it is stored.
+    ///     is thrown, so what was read of it is stored. A month that cannot be read is such a failure, so that the next
+    ///     sync asks for it again. But one that ends before the <paramref name="from"/> a person gave is recorded on
+    ///     <paramref name="result"/> and passed over: that start is the way past a month that stays broken.
     /// </summary>
-    private static async IAsyncEnumerable<(MyLifeMonthBatch Month, IReadOnlyList<MyLifeEvent> Earlier, IReadOnlyList<MyLifeEvent> Later, bool LaterFailed)>
+    private async IAsyncEnumerable<(MyLifeMonthBatch Month, IReadOnlyList<MyLifeEvent> Earlier, IReadOnlyList<MyLifeEvent> Later, bool EarlierUnread, bool LaterUnread)>
         WithNeighboursAsync(
-            IAsyncEnumerable<MyLifeMonthBatch> months, [EnumeratorCancellation] CancellationToken cancellationToken)
+            IAsyncEnumerable<MyLifeMonthBatch> months, DateTime? from, SyncResult result,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await using var read = months.GetAsyncEnumerator(cancellationToken);
-        IReadOnlyList<MyLifeEvent> earlier = [];
-        var month = await read.MoveNextAsync() ? read.Current : null;
+        MyLifeMonthBatch? earlier = null;
+        var month = await NextAsync();
         while (month is not null)
         {
             MyLifeMonthBatch? next = null;
             ExceptionDispatchInfo? failure = null;
             try
             {
-                next = await read.MoveNextAsync() ? read.Current : null;
+                next = await NextAsync();
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 failure = ExceptionDispatchInfo.Capture(ex);
             }
 
-            yield return (month, earlier, next?.Events ?? [], failure is not null);
+            if (month.Unreadable is null)
+                yield return (month, earlier?.Events ?? [], next?.Events ?? [],
+                    earlier?.Unreadable is not null, failure is not null || next?.Unreadable is not null);
             failure?.Throw();
-            earlier = month.Events;
+            earlier = month;
             month = next;
+        }
+
+        async Task<MyLifeMonthBatch?> NextAsync()
+        {
+            if (!await read.MoveNextAsync())
+                return null;
+
+            if (read.Current is { Unreadable: { } fault } unread)
+            {
+                if (from is not { } start || Ticks(MonthOf(unread).AddMonths(1)) > Ticks(start))
+                    throw fault;
+                RecordSyncError(result, fault);
+            }
+
+            return read.Current;
         }
     }
 

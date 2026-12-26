@@ -112,6 +112,7 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs: DevAdminController.SyncAll",
         "src/API/Nocturne.API/Middleware/Handlers/ApiKeyHandler.cs: ApiKeyHandler.SendRotationNudgeAsync",
         "src/API/Nocturne.API/Services/Alerts/AlertFactEvaluationScheduler.cs: AlertFactEvaluationScheduler.RunAsync",
+        "src/API/Nocturne.API/Services/Alerts/WebhookFollowUps.cs: WebhookFollowUps.TellAsync",
         "src/API/Nocturne.API/Services/Auth/AccountLinkService.cs: RecoveryLinkRequests.RequestAsync",
         "src/API/Nocturne.API/Services/Auth/ShareLinkRotatedNotifier.cs: ShareLinkRotatedNotifier.NotifyAsync",
         "src/API/Nocturne.API/Services/Connectors/ConnectorSyncService.cs: ConnectorSyncService.RunAsync",
@@ -127,9 +128,9 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.TransformProfileAsync",
         "src/API/Nocturne.API/Services/Profiles/ProfileMoveStamper.cs: ProfileMoveStamper.RunAsync",
         "src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs: SampleDataSeeder.SeedInTenantScopeAsync",
-        "src/API/Nocturne.API/Services/Treatments/V4TreatmentChanges.cs: V4TreatmentChanges.SendAsync",
         "src/API/Nocturne.API/Services/V4/LoopClosedLoopStamper.cs: LoopClosedLoopStamper.RunAsync",
         "src/API/Nocturne.API/Services/V4/TempBasalRateReresolver.cs: TempBasalRateReresolver.RunAsync",
+        "src/API/Nocturne.API/Services/WriteBack/DetachedUpstreamSend.cs: DetachedUpstreamSend.RunAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.ReportInTenantAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.KeepHeldInTenantAsync",
 

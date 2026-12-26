@@ -35,9 +35,7 @@ public class DailyProfileCalculatorTests
         LoopAnalysisMasks? filter = null,
         LoopAnalysisMaskSources? sources = null,
         IntervalSet? calculatedIobCobTime = null,
-        Func<long, (double Low, double High)?>? targetAt = null,
-        long? historyVisibleFrom = null,
-        double longestDiaHours = 0)
+        Func<long, (double Low, double High)?>? targetAt = null)
     {
         var inputs = new DailyProfileInputs
         {
@@ -48,8 +46,6 @@ public class DailyProfileCalculatorTests
             IobCob = [.. iobCob ?? []],
             CalculatedIobCobTime = calculatedIobCobTime ?? IntervalSet.Empty,
             TargetAt = targetAt,
-            HistoryVisibleFrom = historyVisibleFrom,
-            LongestDiaMs = (long)(longestDiaHours * Hour),
         };
         var mask = LoopAnalysisMask.Build(filter ?? new LoopAnalysisMasks(), from, to, tz, sources ?? new LoopAnalysisMaskSources());
         return DailyProfileCalculator.Calculate(inputs, mask, from, to);
@@ -386,30 +382,6 @@ public class DailyProfileCalculatorTests
         result.Slots[SlotAt(9, 0)].Iob.Should().BeNull("the device's COB does not make a calculated zero IOB a value");
         result.Slots[SlotAt(9, 0)].Cob.Should().BeNull();
         result.Slots[SlotAt(18, 0)].Iob!.P50.Should().Be(0.5);
-    }
-
-    [Theory]
-    [InlineData(5, 8)]
-    [InlineData(10, 10)]
-    public void ForAHistoryClampedCaller_CalculatedIobCob_IsAbsentWhileHiddenDosesCanStillAct(double longestDiaHours, int standsAfterHours)
-    {
-        var from = Local(Darwin, 2024, 6, 3, 0);
-        var to = Local(Darwin, 2024, 6, 4, 0);
-        var ticks = new List<IobCobTick>();
-        for (var t = from; t < to; t += 5 * Minute)
-            ticks.Add(t < from + 2 * Hour
-                ? new IobCobTick(t, 2, IobCobSource.Device, 10, IobCobSource.Device)
-                : new IobCobTick(t, 1, IobCobSource.Calculated, 5, IobCobSource.Calculated));
-
-        var result = Calculate(Darwin, from, to, iobCob: ticks, calculatedIobCobTime: IntervalSet.Of(from, to),
-            historyVisibleFrom: from, longestDiaHours: longestDiaHours);
-
-        result.Slots[SlotAt(1, 0)].Iob!.P50.Should().Be(2, "the device's own IOB counts the hidden doses");
-        var stands = SlotAt(standsAfterHours, 0);
-        result.Slots[stands - 1].Iob.Should().BeNull("a dose hidden before the edge can still act until then");
-        result.Slots[stands - 1].Cob.Should().BeNull();
-        result.Slots[stands].Iob!.P50.Should().Be(1);
-        result.Slots[stands].Cob!.P50.Should().Be(5);
     }
 
     [Fact]

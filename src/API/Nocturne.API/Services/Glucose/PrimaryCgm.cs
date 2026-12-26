@@ -9,8 +9,8 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Services.Glucose;
 
 /// <summary>
-/// The CGM a person named the primary, as long as it is in use: alerts and the current glucose on Nocturne's own
-/// screens stay on it while it sends (<see cref="ICanonicalGlucoseService.GetPrimaryAsync"/>). It is ranked before
+/// The CGM a person named the primary, as long as it is in use: alerts, the forecast Nocturne computes and the
+/// current glucose on its own screens stay on it while it sends (<see cref="ICanonicalGlucoseService.GetPrimaryAsync(DateTime, CancellationToken)"/>). It is ranked before
 /// every other CGM, so charts and statistics read it too wherever it sent.
 /// </summary>
 public interface IPrimaryCgm

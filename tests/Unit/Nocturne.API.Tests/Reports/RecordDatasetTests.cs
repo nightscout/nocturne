@@ -243,6 +243,28 @@ public class RecordDatasetTests
     }
 
     [Fact]
+    public async Task Treatments_give_the_highest_rate_the_axis_reaches_to_beside_a_momentary_one()
+    {
+        var harness = new Harness();
+        var from = Now.AddHours(-3).UtcDateTime;
+        harness.Temps.Setup(t => t.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new TempBasal { StartTimestamp = from, EndTimestamp = from.AddMinutes(30), Rate = 1.5 },
+                new TempBasal { StartTimestamp = from.AddMinutes(30), EndTimestamp = from.AddMinutes(30).AddSeconds(1), Rate = 1080 },
+            ]);
+        var (runner, context, _) = harness.Arrange(Scope.TreatmentsRead);
+
+        var layer = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 6 }, "panels": [ { "kind": "chart", "tracks": [ { "layers": [
+              { "dataset": { "name": "treatments" }, "mark": "points", "bindings": { "x": "time", "y": ["rate"] } } ] } ] } ] }
+            """), context, CancellationToken.None)).Panels.Single().Tracks[0].Layers[0];
+
+        layer.Rows.Select(r => r["rate"]).Should().Equal(1.5, 1080d);
+        layer.Fields.Single(f => f.Name == "rate").AxisMax.Should().Be(1.5);
+    }
+
+    [Fact]
     public void The_treatments_summary_counts_and_totals_each_kind_and_never_lists_the_records()
     {
         var at = Now.AddHours(-4).ToUnixTimeMilliseconds();
@@ -507,6 +529,24 @@ public class RecordDatasetTests
             .Should().Contain(("Highest delivered", "1.5"));
         BasalDeliveryDataset.Summarise(series, Now.AddHours(-1), Now, therapy: true, []).Should()
             .Contain("Delivered rate from 0.8 to 1.5 U/h.");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(", \"grid\": 60")]
+    public async Task Basal_delivery_gives_the_highest_rate_the_axis_reaches_to_beside_a_momentary_one(string? grid)
+    {
+        var from = Now.AddHours(-6).ToUnixTimeMilliseconds();
+        var series = Basal(from);
+        var steady = await BasalLayer(new Harness(), series, grid);
+        steady.Fields.Should().OnlyContain(f => f.AxisMax == null);
+
+        series.Insert(2, new() { Timestamp = from + 3_000_000, Rate = 1080, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Algorithm, IsMomentary = true });
+        var layer = await BasalLayer(new Harness(), series, grid);
+
+        layer.Rows.Select(r => r["delivered"]).Should().Contain(1080d);
+        layer.Fields.Single(f => f.Name == "delivered").AxisMax.Should().Be(1.5);
+        layer.Fields.Where(f => f.Name != "delivered").Should().OnlyContain(f => f.AxisMax == null);
     }
 
     [Theory]

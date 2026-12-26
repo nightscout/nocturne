@@ -1,6 +1,7 @@
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -155,6 +156,13 @@ internal sealed record ReportField(
     /// and its mark (<see cref="ReportSpecRunner.Texture"/>); null to draw it plain.
     /// </summary>
     public string? Texture { get; init; }
+
+    /// <summary>
+    /// On a result: the highest of the field's values that a chart's axis reaches to, where a higher one would flatten
+    /// the chart and is cut at the edge (<see cref="ReportDatasetOutput.AxisMaxima"/>). Null when every value sets the
+    /// axis.
+    /// </summary>
+    public double? AxisMax { get; init; }
 
     /// <summary>
     /// Whether a flag rule may judge the field, and how; null for a field that is not one number per person in the
@@ -568,6 +576,18 @@ internal sealed record ReportDatasetOutput
 
     /// <summary>Labels that replace a field's catalogue label for this run: a comparison's period names, say.</summary>
     public IReadOnlyDictionary<string, string>? FieldLabels { get; init; }
+
+    /// <summary>
+    /// Each field's <see cref="ReportField.AxisMax"/> for this run: a basal rate held for a moment
+    /// (<see cref="Core.Models.V4.TempBasal.IsMomentary"/>) does not scale a chart.
+    /// </summary>
+    public IReadOnlyDictionary<string, double> AxisMaxima { get; init; } = new Dictionary<string, double>();
+
+    /// <summary><see cref="AxisMaxima"/> of one basal rate field, whose rows round a rate to three decimals.</summary>
+    public static IReadOnlyDictionary<string, double> BasalAxisMaxima(string field, IEnumerable<(double? Rate, bool IsMomentary)> rates) =>
+        BasalAxis.CutAbove(rates) is { } max
+            ? new Dictionary<string, double> { [field] = ScaledRounding.Round(max, 3) }
+            : new Dictionary<string, double>();
 
     /// <summary>The hue a chart layer of these rows is drawn in, where the data names one: an event group's own hue.</summary>
     public ChartColor? Color { get; init; }

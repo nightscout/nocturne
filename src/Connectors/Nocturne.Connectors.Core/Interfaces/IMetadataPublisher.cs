@@ -60,6 +60,15 @@ public interface IMetadataPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The food entries of <paramref name="source"/> among <paramref name="externalEntryIds"/> that are linked to
+    /// a live carb intake, with the legacy id of that intake, null when it has none. A read that fails throws.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        IReadOnlyCollection<string> externalEntryIds,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The food entries of <paramref name="source"/> stored under <paramref name="externalEntryIds"/>, a deleted one
     /// included. A read that fails throws, as for <see cref="GetStoredFoodEntriesAsync"/>.
     /// </summary>
@@ -92,6 +101,16 @@ public interface IMetadataPublisher
         DateTimeOffset to,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Withdraws the food entries of <paramref name="source"/> under <paramref name="externalEntryIds"/>, which
+    /// the source says that it deleted, with their match suggestions.
+    /// </summary>
+    /// <returns>The number of entries withdrawn. A failure of the store is thrown.</returns>
+    Task<int> WithdrawConnectorFoodEntriesAsync(
+        string source,
+        IReadOnlySet<string> externalEntryIds,
+        CancellationToken cancellationToken = default);
 
     Task<bool> PublishActivityAsync(
         IEnumerable<Activity> activities,
