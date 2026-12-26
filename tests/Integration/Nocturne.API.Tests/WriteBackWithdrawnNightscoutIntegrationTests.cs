@@ -228,10 +228,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
             _upstream.Refuses = null;
         }
 
-        var again = RecordOf("Correction Bolus");
-        again["_id"] = again["identifier"] = MongoObjectId.NewObjectId();
-        again["insulin"] = units;
-        await UploadAsync("v1 POST", again);
+        await UploadAsync("v1 POST", DoseUnderANewId(units));
 
         (await StoredAsync(Treatments)).Select(DoseOf).Should().Equal((units, 0d));
         (await HeldAsync()).Should().Equal((units, 0d));
@@ -248,10 +245,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     {
         await UploadAsync("v1 POST", RecordOf("Correction Bolus"));
         await ReportFromPumpAsync("Correction Bolus");
-        var other = RecordOf("Correction Bolus");
-        other["_id"] = other["identifier"] = MongoObjectId.NewObjectId();
-        other["insulin"] = 3;
-        await UploadAsync("v1 POST", other);
+        await UploadAsync("v1 POST", DoseUnderANewId(3));
         await TakeBackAsync("v1 POST", RecordOf("Correction Bolus", isValid: false));
         _upstream.Refuses = _ => true;
         (await CorrectByPumpAsync("bolus", 2, 3)).Should().Be(1);
@@ -281,6 +275,12 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
         (await HeldAsync()).Should().BeEmpty();
     }
+
+    private JsonObject DoseUnderANewId(double units) => And(RecordOf("Correction Bolus"), d =>
+    {
+        var id = MongoObjectId.NewObjectId();
+        (d["_id"], d["identifier"], d["insulin"]) = (id, id, units);
+    });
 
     private async Task<Guid> BolusIdAsync(string legacyId)
     {
