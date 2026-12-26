@@ -38,7 +38,8 @@ public sealed class DecomposedActivityKeys(
             .. (await db.GetBlockingOriginalIdsAsync<HeartRateEntity>(wanted, ct)).Rows(),
             .. (await db.GetBlockingOriginalIdsAsync<StepCountEntity>(wanted, ct)).Rows(),
             .. (await db.GetBlockingOriginalIdsAsync<SleepSessionEntity>(
-                wanted, s => s.Source == ActivityStateSpanMapper.StoredSleepSessionSource, ct)).Rows(),
+                wanted, s => s.Source == ActivityStateSpanMapper.StoredSleepSessionSource,
+                blocksFrom: ActivityStateSpanMapper.StoredSleepSessionSource, ct)).Rows(),
         ]);
         return blocks.ToHeldLegacyIds();
     }

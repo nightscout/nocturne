@@ -77,6 +77,10 @@ public class IobResult
     [JsonIgnore]
     public long? DeviceHoldsUntil { get; set; }
 
+    /// <summary>Shared by every record of the device status a device's own total came from; null for a calculation.</summary>
+    [JsonIgnore]
+    public Guid? DeviceCorrelationId { get; set; }
+
     /// <summary>Timestamp of the IOB calculation (Unix milliseconds).</summary>
     public long? Mills { get; set; }
 

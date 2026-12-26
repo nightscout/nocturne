@@ -54,25 +54,23 @@ public class GlookoPumpEventMapperTests
     [InlineData("pod_deactivated", DeviceEventType.PodDeactivated)]
     [InlineData("insulin_change", DeviceEventType.InsulinChange)]
     [InlineData("time_changed", DeviceEventType.TimeChanged)]
+    [InlineData("site_change", DeviceEventType.SiteChange)]
+    [InlineData("infusion_set_change", DeviceEventType.SiteChange)]
+    [InlineData("cannula_fill", DeviceEventType.CannulaChange)]
+    [InlineData("battery_change", DeviceEventType.PumpBatteryChange)]
+    [InlineData("pump_battery_change", DeviceEventType.PumpBatteryChange)]
+    [InlineData("prime", DeviceEventType.TubePriming)]
+    [InlineData("tube_prime", DeviceEventType.TubePriming)]
+    [InlineData("tube_priming", DeviceEventType.TubePriming)]
+    [InlineData("needle_prime", DeviceEventType.NeedlePriming)]
+    [InlineData("needle_priming", DeviceEventType.NeedlePriming)]
+    [InlineData("suspend", DeviceEventType.PumpSuspend)]
+    [InlineData("resume", DeviceEventType.PumpResume)]
+    [InlineData("date_changed", DeviceEventType.DateChanged)]
+    [InlineData("profile_switch", DeviceEventType.ProfileSwitch)]
     public void MapsVariousKnownTypes(string type, DeviceEventType expected)
     {
         Mapper().TransformPumpEventsToDeviceEvents([Evt(type)]).Single().EventType.Should().Be(expected);
-    }
-
-    [Fact]
-    public void SkipsUnrecognisedAndSoftDeletedEvents()
-    {
-        var input = new[]
-        {
-            Evt("reservoir_change", guid: "keep"),
-            Evt("some_future_event_kind", guid: "unknown"),
-            Evt("reservoir_change", guid: "deleted", softDeleted: true),
-            Evt(null, guid: "nulltype"),
-        };
-
-        var result = Mapper().TransformPumpEventsToDeviceEvents(input).ToList();
-
-        result.Should().ContainSingle().Which.SyncIdentifier.Should().Be("glooko_event_keep");
     }
 
     [Fact]

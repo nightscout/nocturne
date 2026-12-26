@@ -58,7 +58,8 @@ This card has these settings:
 
 - **Also alert during Do Not Disturb** lets a Warning or Info rule reach you even
   while Do not disturb is on. Critical rules always get through, so the editor
-  does not show the box for them.
+  does not show the box for them. The sound in the browser has its own setting.
+  See [Sound in the app](/docs/alerts/when-an-alert-fires#sound-in-the-app).
 
 ## Condition
 
@@ -156,7 +157,7 @@ you what the message is:
 
 | `Kind` | Meaning |
 |--------|---------|
-| `excursion` | The rule's condition became true. `GlucoseValue`, `Trend` and `TrendRate` hold the reading. `MetBy` gives what made the condition true. It is there for a forecast, eventual glucose or carbs needed condition, and for a glucose condition that compares with a target. Each item has `Kind`, `Curve`, `OffsetMinutes` (minutes ahead) and `Value` (see [Forecast curves](#forecast-curves)). A condition that compares with a target or the latest glucose also gives `Limit`, the limit it compared with. It gives `LimitFact` (`target_low`, `target_high` or `latest_glucose`) and `LimitOffset`, the amount added in mg/dL. `LimitOffset` is left out when it is 0 (see [Compare with a target or the latest glucose](#compare-with-a-target-or-the-latest-glucose)). |
+| `excursion` | The rule's condition became true. `GlucoseValue`, `Trend` and `TrendRate` hold the reading. `MetBy` gives what made the condition true. It is there for a forecast, eventual glucose or carbs needed condition, and for a glucose condition that compares with a target. Each item has `Kind`, `Curve`, `OffsetMinutes` (minutes ahead, where 0 is now) and `Value` (see [Forecast curves](#forecast-curves)). A condition that compares with a target or the latest glucose also gives `Limit`, the limit it compared with. It gives `LimitFact` (`target_low`, `target_high` or `latest_glucose`) and `LimitOffset`, the amount added in mg/dL. `LimitOffset` is left out when it is 0 (see [Compare with a target or the latest glucose](#compare-with-a-target-or-the-latest-glucose)). |
 | `unevaluable` | The rule cannot run until it is edited. `GlucoseValue`, `Trend` and `TrendRate` are null, and `ReadingTimestamp` is the time of the notice. |
 | `partly_unevaluable` | The rule runs, but its auto-resolve or smart snooze conditions cannot run until it is edited. As for `unevaluable`. |
 | `repeat_unevaluable` | The rule runs, but its repeat settings cannot run until it is edited, so it sends each alert one time. As for `unevaluable`. |
@@ -165,11 +166,19 @@ you what the message is:
 | `open_state` | The rule uses an exercise or a pump connection problem that has no recorded end and started more than 24 hours ago (see [State active](/docs/alerts/conditions#state-active)). `OpenState` gives the `Category` of the state, and `RuleCannotAlert` is true when the rule cannot send alerts until the state is known. As for `unevaluable`. |
 | `held` | The rule has waited 24 hours for missing data. As for `unevaluable`, and `HeldFacts` lists each missing data source as `Fact` and `Reason`. |
 | `held_closed` | As `held`, for a rule with an open alert, which Nocturne closes because its data stayed missing for 24 hours. |
+| `resolved` | An alert ended. Only for a channel with [this switch on](#when-an-alert-ends-or-is-acknowledged). `GlucoseValue`, `Trend` and `TrendRate` are null. `ResolvedAt` and `ReadingTimestamp` are the time of the end. `Reason` is there when it is known: `hysteresis`, `auto`, `manual`, `rule-disabled` or `hold-bound`. |
+| `acknowledged` | Someone acknowledged an alert for everyone. Only for a channel with [this switch on](#when-an-alert-ends-or-is-acknowledged). As for `resolved`, with `AcknowledgedAt` in place of `ResolvedAt`, and `AcknowledgedBy` in place of `Reason`. `AcknowledgedBy` is usually a name, but it can be an ID or the name of a clock. Do not use it as a key. |
 
 The other fields are the same for every kind: `RuleName`, `Severity`,
 `AlertType`, `ExcursionId`, `InstanceId`, `TenantId`, `SubjectName` and
 `ActiveExcursionCount`. A receiver that does not know a value of `Kind` must
 not show the message as a glucose alert.
+
+`GlucoseValue` is always in mg/dL. `GlucoseText` gives the same value as text with its unit, for
+example `3.4 mmol/L` or `61 mg/dL`. It uses the units of the member who added the
+webhook. If that member chose no units, or is not known, it uses the units of the
+site. If Nocturne cannot read the units, it uses mg/dL. It is `LOW` or `HIGH` when `OutsideSensorRange` is there, and it is absent
+when there is no value.
 
 `OutsideSensorRange` is there when glucose was past what the sensor can measure:
 `Below` for LOW and `Above` for HIGH. `GlucoseValue` is then a stand-in, not a
@@ -191,6 +200,42 @@ which tells why:
 - `release`: an alert that replaced it stopped, or no channel of that alert works.
 - `gap`: someone acknowledged the alert, then there was no data for more than 30
   minutes, and the condition is still true.
+
+#### When an alert ends or is acknowledged
+
+To get these messages, turn on **Also send a message when the alert ends or is
+acknowledged** in the **Webhook** channel. It is off for each new channel. Keep it off if the
+receiver treats each message as a new alert, for example because it calls a person.
+If you change the address, the switch turns off.
+
+- A channel gets these messages only for an alert that Nocturne recorded as
+  delivered. If the receiver answered the alert with an error or after more than 10 seconds, it gets
+  no message that the alert ended. `ExcursionId` is the same as in the alert.
+- A channel gets one `resolved` message for each alert, also when the alert was sent
+  many times.
+- A snooze, a mute, a test and an **Info** alert that Nocturne acknowledges by itself
+  send no `acknowledged` message.
+- A test and the end of a notice about a rule send no `resolved` message.
+- Do not disturb does not stop these messages.
+- Nocturne sends each of these messages one time. If the receiver does not answer, the message is
+  lost. Messages can arrive in a different order.
+
+#### Webhook signature
+
+If the channel has a signing secret, each message has these headers:
+
+| Header | Value |
+|--------|-------|
+| `X-Nocturne-Timestamp` | The time of the message, in Unix seconds. |
+| `X-Nocturne-Signature` | The signature, in lowercase hexadecimal. |
+| `X-Nocturne-Signature-Version` | `v1` |
+
+The signature is the HMAC-SHA256 of the timestamp, a period and the body, with the
+signing secret as the key: `{timestamp}.{body}`. Use the text of the body as it
+arrived. JSON that was read and written again can be different. Refuse a message with a wrong
+signature, or with a timestamp that is more than 5 minutes old.
+
+For a worked example, see [n8n and other automation tools](/docs/connecting-apps/n8n).
 
 ## Repeat
 
@@ -456,7 +501,8 @@ forecast: missing". It does not count the condition as false.
 
 When a predicted glucose condition starts an alert, the alert tells you what made
 the condition true. It gives the curve, the time ahead and the value, for example
-"COB forecast: 65 mg/dL in 20 minutes". **Eventual glucose** and **Carbs needed** give
+"COB forecast: 65 mg/dL in 20 minutes". If the forecast for the current minute made the condition true, the alert
+shows "COB forecast: 65 mg/dL now". **Eventual glucose** and **Carbs needed** give
 their value. Chat bot messages, in-app notifications, the **Alerts** page and
 **Alerts > History** show it, and a webhook message has it in `MetBy`. In-app
 notifications do not show the carbs needed or the limit that a target gives. When Nocturne

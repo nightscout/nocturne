@@ -9,7 +9,9 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.MyLife.Configurations;
+using Nocturne.Connectors.MyLife.Mappers;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
+using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Connectors.MyLife.Services;
 using Nocturne.Core.Constants;
@@ -45,7 +47,7 @@ public class MyLifeConnectorServiceSyncWindowTests
     public async Task SyncDataAsync_WhenTreatmentsFellBehindGlucose_ResumesFromTheTreatmentWatermark()
     {
         var strandedBolus = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
-        var fixture = new Fixture(BolusAt(strandedBolus));
+        var fixture = new Fixture(BolusAt(strandedBolus)) { SwitchedOn = [SyncDataType.Glucose, SyncDataType.Boluses] };
 
         var result = await fixture.RunAsync(new SyncRequest
         {
@@ -86,26 +88,94 @@ public class MyLifeConnectorServiceSyncWindowTests
     }
 
     /// <summary>
-    /// An explicit range is answered as asked, resume points and all: it is the shape a manual
-    /// re-import of one window sends, and a bound widened back to a watermark below it re-streams
-    /// every month in between.
+    /// What a range stores moves the resume point, so one that starts above it reads the days between as well:
+    /// no later run would ask for them.
     /// </summary>
-    [Fact]
-    public async Task SyncDataAsync_WhenGivenAnExplicitRange_AsksForItAsGiven()
+    [Theory]
+    [InlineData("2026-06-20")]
+    [InlineData(null)]
+    public async Task SyncDataAsync_WhenARangeStartsAboveTheResumePoint_StoresTheDaysBetweenToo(string? to)
     {
-        var askedFrom = new DateTime(2026, 6, 10, 0, 0, 0, DateTimeKind.Utc);
-        var askedTo = new DateTime(2026, 6, 20, 0, 0, 0, DateTimeKind.Utc);
-        var fixture = new Fixture();
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        DateTime? until = to is null ? null : DateTime.SpecifyKind(DateTime.Parse(to, CultureInfo.InvariantCulture), DateTimeKind.Utc);
+        var fixture = new Fixture(BolusAt(TreatmentWatermark.AddDays(-1)), BolusAt(at));
 
-        await fixture.RunAsync(new SyncRequest
+        var result = await fixture.RunAsync(new SyncRequest
         {
-            From = askedFrom,
-            To = askedTo,
+            From = new DateTime(2026, 6, 10, 0, 0, 0, DateTimeKind.Utc),
+            To = until,
             DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses],
         });
 
-        fixture.Sync.Since.Should().Be(askedFrom);
-        fixture.Sync.Until.Should().Be(askedTo, "the caller bounded the range at both ends");
+        fixture.Sync.Since.Should().BeBefore(TreatmentWatermark).And.BeOnOrAfter(TreatmentWatermark.AddDays(-2));
+        fixture.Boluses.Select(b => b.Timestamp).Should().Equal(at);
+        result.HistoryToCome.Should().BeNull("this run read it");
+    }
+
+    /// <summary>A range of one family leaves the point of the other where it is, so it reads nothing for it.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenARangeNamesGlucoseAlone_ReadsFromTheGlucosePoint()
+    {
+        var fixture = new Fixture(BolusAt(GlucoseWatermark.AddDays(5)));
+
+        await fixture.RunAsync(new SyncRequest
+        {
+            From = new DateTime(2026, 6, 10, 0, 0, 0, DateTimeKind.Utc),
+            To = new DateTime(2026, 6, 20, 0, 0, 0, DateTimeKind.Utc),
+            DataTypes = [SyncDataType.Glucose],
+        });
+
+        fixture.Sync.Since.Should().Be(GlucoseWatermark - CatchUpOverlap);
+        fixture.Boluses.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The treatment types share one resume point, so a run of some of them stores the others from that point on,
+    /// and from nowhere before it.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenARunNamesSomeTreatmentTypes_StoresTheOthersFromTheResumePointOn()
+    {
+        var before = TreatmentWatermark.AddDays(-10);
+        var after = TreatmentWatermark.AddDays(10);
+        var fixture = new Fixture(
+            BolusAt(before), TempBasalAt(before.AddHours(3)), BolusAt(after), TempBasalAt(after.AddHours(3)));
+
+        await fixture.RunAsync(new SyncRequest { From = before.AddDays(-1), DataTypes = [SyncDataType.Boluses] });
+
+        fixture.Boluses.Select(b => b.Timestamp).Should().Equal(before, after);
+        fixture.TempBasals.Select(b => b.StartTimestamp).Should().Equal(after.AddHours(3));
+    }
+
+    /// <summary>A range that ends below the resume point moves nothing, so it stores what was asked for alone.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenARangeOfOneTypeEndsBelowTheResumePoint_StoresThatTypeAlone()
+    {
+        var before = TreatmentWatermark.AddDays(-10);
+        var fixture = new Fixture(BolusAt(before), TempBasalAt(before.AddHours(3)));
+
+        var result = await fixture.RunAsync(new SyncRequest
+        {
+            From = before.AddDays(-1),
+            To = before.AddDays(1),
+            DataTypes = [SyncDataType.Boluses],
+        });
+
+        result.ItemsSynced.Keys.Should().Equal(SyncDataType.Boluses);
+        fixture.TempBasals.Should().BeEmpty();
+    }
+
+    /// <summary>A type that is switched off stays off.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenARunNamesSomeTreatmentTypes_StoresNoTypeThatIsSwitchedOff()
+    {
+        var at = TreatmentWatermark.AddDays(10);
+        var fixture = new Fixture(BolusAt(at), TempBasalAt(at.AddHours(3))) { SwitchedOn = [SyncDataType.Boluses, SyncDataType.Notes] };
+
+        var result = await fixture.RunAsync(new SyncRequest { From = at.AddDays(-1), DataTypes = [SyncDataType.Boluses] });
+
+        result.ItemsSynced.Keys.Should().BeEquivalentTo([SyncDataType.Boluses, SyncDataType.Notes]);
+        fixture.TempBasals.Should().BeEmpty();
     }
 
     /// <summary>
@@ -115,7 +185,7 @@ public class MyLifeConnectorServiceSyncWindowTests
     [Fact]
     public async Task SyncDataAsync_WhenTheCallerSuppliesNoLowerBound_ResumesFromTheEarliestWatermark()
     {
-        var fixture = new Fixture();
+        var fixture = new Fixture { SwitchedOn = [SyncDataType.Glucose, SyncDataType.Boluses] };
 
         await fixture.RunAsync(new SyncRequest
         {
@@ -161,7 +231,8 @@ public class MyLifeConnectorServiceSyncWindowTests
         var fixture = new Fixture(
             GlucoseWatermark,
             TreatmentWatermark,
-            clock);
+            clock)
+        { SwitchedOn = [SyncDataType.Glucose, SyncDataType.Boluses] };
 
         await fixture.RunAsync(new SyncRequest
         {
@@ -196,7 +267,7 @@ public class MyLifeConnectorServiceSyncWindowTests
     [Fact]
     public async Task SyncDataAsync_CountsTempBasalsUnderStateSpans()
     {
-        var fixture = new Fixture(TempBasalAt(new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc)));
+        var fixture = new Fixture(TempBasalAt(new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc))) { SwitchedOn = [SyncDataType.StateSpans] };
 
         var result = await fixture.RunAsync(new SyncRequest
         {
@@ -280,6 +351,7 @@ public class MyLifeConnectorServiceSyncWindowTests
     {
         var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
         var fixture = new Fixture(
+            GlucoseWatermark, at, null, null,
             EventAt(MyLifeEventType.BasalRate, at.AddHours(-3), info: "{\"BasalRate\":0.8}"),
             EventAt(MyLifeEventType.TempBasal, at.AddHours(-1), info: "{\"Percentage\":50,\"Minutes\":120}"),
             EventAt(MyLifeEventType.BasalRate, at, info: "{\"BasalRate\":0.6}"));
@@ -327,12 +399,13 @@ public class MyLifeConnectorServiceSyncWindowTests
     public async Task SyncDataAsync_CountsABolusWithNoReadableAmount_WhenItStoresBoluses(bool boluses, int expected)
     {
         var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
-        var fixture = new Fixture(EventAt(MyLifeEventType.BolusNormal, at, info: "{\"AmountOfBolus\":\"1.234,5\"}"), BolusAt(at.AddHours(1)));
+        SyncDataType[] types = boluses ? [.. MealTypes] : [SyncDataType.CarbIntake];
+        var fixture = new Fixture(EventAt(MyLifeEventType.BolusNormal, at, info: "{\"AmountOfBolus\":\"1.234,5\"}"), BolusAt(at.AddHours(1))) { SwitchedOn = types };
 
         var result = await fixture.RunAsync(new SyncRequest
         {
             From = TreatmentWatermark,
-            DataTypes = boluses ? [.. MealTypes] : [SyncDataType.CarbIntake],
+            DataTypes = [.. types],
         });
 
         result.DosesUnreadable.Should().Be(expected);
@@ -397,15 +470,66 @@ public class MyLifeConnectorServiceSyncWindowTests
     {
         var from = new DateTime(2026, 3, 15, 0, 0, 0, DateTimeKind.Utc);
         var fixture = new Fixture(
+            from + CatchUpOverlap, from + CatchUpOverlap, null, null,
             EventAt(MyLifeEventType.Glucose, from.AddMilliseconds(-1), "110"),
             EventAt(MyLifeEventType.Glucose, from, "120"),
             BolusAt(from.AddMilliseconds(-1)),
-            BolusAt(from));
+            BolusAt(from),
+            TempBasalAt(from.AddMilliseconds(-1)),
+            TempBasalAt(from));
 
-        await fixture.RunAsync(new SyncRequest { From = from, DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses], To = from.AddDays(20) });
+        await fixture.RunAsync(new SyncRequest
+        {
+            From = from,
+            To = from.AddDays(20),
+            DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.StateSpans],
+        });
 
         fixture.Readings.Select(r => (r.Timestamp, r.Mgdl)).Should().Equal((from, 120d));
         fixture.Boluses.Select(b => b.Timestamp).Should().Equal(from);
+        fixture.TempBasals.Select(b => b.StartTimestamp).Should().Equal(from);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task SyncDataAsync_DeletesTheCarbsOfADeletedBolus_OnlyOnceThoseOfItsEntryAreStored(bool stored, int deletes)
+    {
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        var bolus = EventAt(MyLifeEventType.BolusNormal, at, info: "{\"AmountOfBolus\":2.5,\"CalcCarbs\":30}");
+        bolus.Deleted = true;
+        var fixture = new Fixture(bolus, EventAt(MyLifeEventType.CarbCorrection, at.AddMinutes(1), "30")) { StoresCarbs = stored };
+
+        var result = await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] });
+
+        result.Success.Should().Be(stored);
+        var ofBolus = MyLifeFactory.TreatmentId(MyLifeMapperHelpers.BuildEventKey(bolus));
+        var ofEntry = fixture.CarbIntakes.Should().ContainSingle().Which.LegacyId!;
+        fixture.Treatments.Verify(t => t.DeleteTreatmentsAsync(
+            It.IsAny<string>(), It.Is<IReadOnlySet<string>>(ids => ids.Contains(ofBolus) && !ids.Contains(ofEntry)),
+            It.IsAny<CancellationToken>()), Times.Exactly(deletes));
+        fixture.Treatments.Verify(t => t.DeleteTreatmentsAsync(
+            It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()), Times.Exactly(deletes));
+    }
+
+    /// <summary>Nothing is left to write then, so only the settling of the meal can fail or be announced.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_WhenAnEntryIsDeleted_AnnouncesTheSettledMealAndReportsAFailure(bool stored)
+    {
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        var entry = EventAt(MyLifeEventType.CarbCorrection, at.AddMinutes(1), "30");
+        entry.Deleted = true;
+        var fixture = new Fixture(BolusAt(at), entry) { StoresCarbs = stored };
+
+        var result = await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] });
+
+        result.Success.Should().Be(stored);
+        result.Errors.Should().Equal(stored ? [] : ["CarbIntake publish failed"]);
+        fixture.Treatments.Verify(t => t.PublishMealCarbsAsync(
+            It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<IReadOnlyList<MealEntry>>(), It.IsAny<string>(),
+            WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -498,7 +622,7 @@ public class MyLifeConnectorServiceSyncWindowTests
     public async Task SyncDataAsync_ReadsADayMoreForTheBasalContext(SyncDataType type, int days)
     {
         var from = new DateTime(2026, 4, 1, 1, 0, 0, DateTimeKind.Utc);
-        var fixture = new Fixture(TempBasalAt(from.AddHours(-3)));
+        var fixture = new Fixture(GlucoseWatermark, from + CatchUpOverlap, null, null, TempBasalAt(from.AddHours(-3))) { SwitchedOn = [type] };
 
         await fixture.RunAsync(new SyncRequest { From = from, To = from.AddHours(1), DataTypes = [type] });
 
@@ -800,6 +924,11 @@ public class MyLifeConnectorServiceSyncWindowTests
 
         public Mock<IMetadataPublisher> Metadata { get; } = new();
 
+        public Mock<ITreatmentPublisher> Treatments { get; } = new();
+
+        /// <summary>Whether the store takes the carbs it is given.</summary>
+        public bool StoresCarbs { get; init; } = true;
+
         public Fixture(params MyLifeEvent[] events)
             : this(GlucoseWatermark, TreatmentWatermark, null, null, events)
         {
@@ -812,26 +941,25 @@ public class MyLifeConnectorServiceSyncWindowTests
             IConnectorPublisher? store = null,
             params MyLifeEvent[] events)
         {
-            var treatments = new Mock<ITreatmentPublisher>();
-            treatments
+            Treatments
                 .Setup(p => p.GetLatestTreatmentTimestampAsync(
                     It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Boluses.Count > 0 ? Boluses.Max(b => b.Timestamp) : treatmentWatermark);
-            treatments
+            Treatments
                 .Setup(p => p.PublishBolusesAsync(
                     It.IsAny<IEnumerable<Bolus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
                     It.IsAny<CancellationToken>()))
                 .Callback<IEnumerable<Bolus>, string, WriteOrigin, CancellationToken>(
                     (records, _, _, _) => Boluses.AddRange(records))
                 .ReturnsAsync(true);
-            treatments
+            Treatments
                 .Setup(p => p.PublishMealCarbsAsync(
                     It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<IReadOnlyList<MealEntry>>(),
                     It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Callback<IEnumerable<CarbIntake>, IReadOnlyList<MealEntry>, string, WriteOrigin, CancellationToken>(
                     (records, _, _, _, _) => CarbIntakes.AddRange(records))
-                .ReturnsAsync(true);
-            treatments
+                .ReturnsAsync(() => StoresCarbs);
+            Treatments
                 .Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
                     It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(),
@@ -860,7 +988,7 @@ public class MyLifeConnectorServiceSyncWindowTests
             var publisher = new Mock<IConnectorPublisher>();
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(glucose.Object);
-            publisher.Setup(p => p.Treatments).Returns(treatments.Object);
+            publisher.Setup(p => p.Treatments).Returns(Treatments.Object);
             publisher.Setup(p => p.Device).Returns(Mock.Of<IDevicePublisher>());
             publisher.Setup(p => p.Metadata).Returns(Metadata.Object);
 
@@ -882,8 +1010,12 @@ public class MyLifeConnectorServiceSyncWindowTests
             PatientId = "patient-1",
         };
 
+        /// <summary>The types switched on, or null for all.</summary>
+        public SyncDataType[]? SwitchedOn { get; init; }
+
         public Task<SyncResult> RunAsync(SyncRequest request, bool joinCarbs = true) =>
-            _service.SyncDataAsync(request, Config(joinCarbs), CancellationToken.None);
+            _service.SyncDataAsync(
+                request, SwitchedOn is { } types ? Config(joinCarbs).Only(types) : Config(joinCarbs), CancellationToken.None);
 
         public Task<SyncResult> RunScheduledAsync() => _service.SyncDataAsync(Config(), CancellationToken.None);
     }

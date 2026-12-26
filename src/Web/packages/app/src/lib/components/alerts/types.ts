@@ -1146,9 +1146,15 @@ export function renotifyIssue(
   return null;
 }
 
-/** Brings the repeat fields in line with what a save stored. */
-export function markRenotifySaved(state: RuleEditorState): void {
-  state.hasStoredRenotify = state.renotify !== null;
+/**
+ * Brings the fields that say what is stored in line with a save of `sent`: the state as it was when
+ * the save started, which `state` can have moved on from.
+ */
+export function markSaved(state: RuleEditorState, sent: RuleEditorState): void {
+  state.hasStoredRenotify = sent.renotify !== null;
+  state.hasStoredFreshnessBound = sent.glucoseFreshnessMinutes !== undefined;
+  state.clearGlucoseFreshness =
+    state.hasStoredFreshnessBound && state.glucoseFreshnessMinutes === undefined;
 }
 
 /**
@@ -1176,12 +1182,6 @@ export function toReplayRule(
       ? defaultGlucoseFreshnessMinutes
       : body.glucoseFreshnessMinutes,
   };
-}
-
-/** Brings the freshness fields in line with what a save stored. */
-export function markFreshnessSaved(state: RuleEditorState): void {
-  state.hasStoredFreshnessBound = state.glucoseFreshnessMinutes !== undefined;
-  state.clearGlucoseFreshness = false;
 }
 
 /** Why the rule's glucose freshness bound cannot be saved, or `null` when it can. */
@@ -1216,6 +1216,7 @@ export function toChannelRequest(c: ChannelDef): CreateAlertRuleChannelRequest {
     // Omitted keeps the stored secret, empty clears it — the editor only ever
     // knows whether one exists, never what it is.
     secret: c.secret ? c.secret : c.hasSecret ? undefined : "",
+    sendsFollowUps: c.channelType === ChannelType.Webhook ? (c.sendsFollowUps ?? false) : undefined,
   };
 }
 
@@ -1245,6 +1246,7 @@ export function toChannelDef(c: AlertRuleChannelResponse): ChannelDef {
     hasSecret: c.hasSecret ?? false,
     recipient: c.recipient ?? null,
     fromLevel: c.fromLevel ?? 0,
+    sendsFollowUps: c.sendsFollowUps ?? false,
   };
 }
 
@@ -1272,11 +1274,19 @@ export function currentChannelState(channel: ChannelDef): ChannelState {
 /**
  * Applies a destination edit to a channel row. A stored secret is held against the channel's type
  * and destination, so retyping the destination leaves it behind — the row must stop reporting a
- * saved secret unless the editor is carrying a replacement the user typed.
+ * saved secret unless the editor is carrying a replacement the user typed. Another address is also
+ * another receiver, so end and acknowledge messages chosen for the stored one turn off.
  */
 export function applyChannelDestination(channel: ChannelDef, destination: string): void {
   if (channel.hasSecret && !channel.secret && destination !== channel.destination) {
     channel.hasSecret = false;
+  }
+  if (
+    channel.storedDestination &&
+    isStoredChannel(channel) &&
+    destination !== channel.destination
+  ) {
+    channel.sendsFollowUps = false;
   }
   channel.destination = destination;
 }
@@ -1303,24 +1313,6 @@ export function validateChannels(channels: ChannelDef[]): string | null {
 // Existing client-config / schedule shapes (unchanged)
 // ---------------------------------------------------------------------------
 
-export interface AudioConfig {
-  enabled: boolean;
-  sound: string;
-  customSoundId: string | null;
-  ascending: boolean;
-  startVolume: number;
-  maxVolume: number;
-  ascendDurationSeconds: number;
-  repeatCount: number;
-}
-
-export interface VisualConfig {
-  flashEnabled: boolean;
-  flashColor: string;
-  persistentBanner: boolean;
-  wakeScreen: boolean;
-}
-
 export interface SnoozeConfig {
   defaultMinutes: number;
   options: number[];
@@ -1335,8 +1327,6 @@ export interface SnoozeConfig {
 }
 
 export interface ClientConfiguration {
-  audio: AudioConfig;
-  visual: VisualConfig;
   snooze: SnoozeConfig;
 }
 
@@ -1395,6 +1385,8 @@ export interface ChannelDef extends ChannelState {
   hasSecret?: boolean;
   /** The lowest escalation level a send goes to this channel at; 0 or unset for every send. */
   fromLevel?: number;
+  /** Whether a webhook also gets a message when an alert it got ends or is acknowledged. */
+  sendsFollowUps?: boolean;
 }
 
 /** Metadata shape for a <c>device_action</c> channel. */
@@ -1440,22 +1432,6 @@ export interface RuleEditorState {
 
 export function defaultClientConfig(): ClientConfiguration {
   return {
-    audio: {
-      enabled: true,
-      sound: "alarm-default",
-      customSoundId: null,
-      ascending: false,
-      startVolume: 50,
-      maxVolume: 80,
-      ascendDurationSeconds: 30,
-      repeatCount: 2,
-    },
-    visual: {
-      flashEnabled: false,
-      flashColor: "#ff0000",
-      persistentBanner: true,
-      wakeScreen: false,
-    },
     snooze: {
       defaultMinutes: 15,
       options: [5, 15, 30, 60],
@@ -1566,22 +1542,6 @@ export function parseRule(r: AlertRuleResponse | null): RuleEditorState {
   const cc = r.clientConfiguration;
   const clientConfig: ClientConfiguration = cc
     ? {
-        audio: {
-          enabled: cc.audio?.enabled ?? true,
-          sound: cc.audio?.sound ?? "alarm-default",
-          customSoundId: cc.audio?.customSoundId ?? null,
-          ascending: cc.audio?.ascending ?? false,
-          startVolume: cc.audio?.startVolume ?? 50,
-          maxVolume: cc.audio?.maxVolume ?? 80,
-          ascendDurationSeconds: cc.audio?.ascendDurationSeconds ?? 30,
-          repeatCount: cc.audio?.repeatCount ?? 2,
-        },
-        visual: {
-          flashEnabled: cc.visual?.flashEnabled ?? false,
-          flashColor: cc.visual?.flashColor ?? "#ff0000",
-          persistentBanner: cc.visual?.persistentBanner ?? true,
-          wakeScreen: cc.visual?.wakeScreen ?? false,
-        },
         snooze: {
           defaultMinutes: cc.snooze?.defaultMinutes ?? 15,
           options: cc.snooze?.options ?? [5, 15, 30, 60],

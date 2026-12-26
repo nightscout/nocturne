@@ -30,6 +30,18 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="ITreatmentService.GetTreatmentToEditAsync"/>
     Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetUploadBesideDoseAsync"/>
+    Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct = default);
+
+    /// <summary>
+    /// The upload stored under <paramref name="id"/>, as its own records hold it, or none. Reads may serve the id with
+    /// the values of another source's copy of the dose.
+    /// </summary>
+    Task<StoredUpload?> GetUploadAsync(string id, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.GetUploadsAtAsync"/>
+    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default);
+
     /// <summary>
     /// The deleted treatment records <paramref name="id"/> names, under any key
     /// <see cref="GetByIdAsync"/> resolves.
@@ -53,10 +65,12 @@ internal interface ITreatmentStore
     /// </summary>
     /// <param name="id">The identifier as received from the client.</param>
     /// <param name="write">Writes the edit to the re-keyed treatment.</param>
+    /// <param name="mode">Which treatment the id reaches.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>What <paramref name="write"/> served, or <c>null</c> when nothing is stored under the id.</returns>
     Task<Treatment?> EditAsync(
-        string id, Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct = default);
+        string id, Func<Treatment, CancellationToken, Task<TreatmentEdit>> write,
+        TreatmentWriteMode mode = TreatmentWriteMode.Edit, CancellationToken ct = default);
 
     /// <summary>
     /// Returns treatments whose <see cref="Treatment.Mills"/> falls within
@@ -67,6 +81,9 @@ internal interface ITreatmentStore
     /// <param name="toMills">Inclusive upper bound of the time window (Unix ms).</param>
     /// <param name="ct">The cancellation token.</param>
     Task<IReadOnlyList<Treatment>> GetByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.GetDosesByRangeAsync"/>
+    Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
 
     /// <summary>
     /// Returns treatments modified after the given timestamp, for incremental sync (v3 API).
@@ -110,8 +127,9 @@ internal interface ITreatmentStore
     /// What <see cref="GetByIdAsync"/> serves for each of <paramref name="stored"/> once the batch is
     /// written, in order. Every <see cref="StoredTreatment.Served"/> is found in one read of their
     /// records, and every <see cref="StoredTreatment.Named"/> in one read of the instants they start
-    /// at, however many there are. A <see cref="StoredTreatment.Unnamed"/>, and a named one that read
-    /// does not serve under its id, is resolved by its id alone, as <see cref="GetByIdAsync"/> resolves it.
+    /// at, however many there are. The meals among them that may have carbs of another time are found in
+    /// one more. A <see cref="StoredTreatment.Unnamed"/>, and a named one these reads do not serve
+    /// under its id, is resolved by its id alone, as <see cref="GetByIdAsync"/> resolves it.
     /// </summary>
     Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default);
@@ -159,6 +177,13 @@ internal interface ITreatmentStore
     /// <returns>What was deleted, or <c>null</c> when nothing is stored under the id.</returns>
     Task<TreatmentDeletion?> DeleteAsync(string id, bool findUpstreamCopies, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IWriteBackSentRecords.GetDeletedSentKeysAsync"/>
+    Task<IReadOnlySet<string>> GetDeletedSentKeysAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.TakeBackTreatmentAsync"/>
+    /// <returns>What was deleted, or <c>null</c> when nothing is stored under the id.</returns>
+    Task<TreatmentDeletion?> TakeBackAsync(string id, CancellationToken ct = default);
+
     /// <summary>
     /// Counts treatments matching the optional find filter, summing across all V4 treatment repositories.
     /// </summary>
@@ -175,8 +200,8 @@ internal interface ITreatmentStore
 internal abstract record StoredTreatment(Treatment Created)
 {
     /// <summary>
-    /// Whether the create updated a record already stored for the treatment rather than inserting
-    /// one: a client's resend, a connector republish, a span sent again.
+    /// Whether a record was stored for the treatment before the create, whatever the create changed of it: a
+    /// client's resend, a connector republish, a span sent again.
     /// </summary>
     public bool Updated { get; init; }
 
@@ -185,6 +210,9 @@ internal abstract record StoredTreatment(Treatment Created)
 
     /// <summary>The row of the record that names the treatment, or <c>null</c> when none does.</summary>
     public StoredTreatmentRow? NamedBy { get; init; }
+
+    /// <summary>The legacy id of the record that names the treatment.</summary>
+    public string? LegacyId { get; init; }
 
     /// <summary>The records the create left stored for the treatment, but for its state span.</summary>
     public IReadOnlyList<IV4Record> Records { get; init; } = [];
@@ -220,9 +248,10 @@ internal abstract record StoredTreatment(Treatment Created)
 
     /// <summary>
     /// A live treatment the create deleted, being sent under its id with <c>isValid: false</c>;
-    /// <paramref name="Created"/> is it as reads served it before.
+    /// <paramref name="Created"/> is it as reads served it before, and <paramref name="Key"/> the legacy id its records
+    /// were deleted by.
     /// </summary>
-    internal sealed record Deleted(Treatment Created) : StoredTreatment(Created);
+    internal sealed record Deleted(Treatment Created, string? Key) : StoredTreatment(Created);
 }
 
 /// <param name="Served">
@@ -242,6 +271,17 @@ internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string
     /// <summary>The id of the treatment left of a meal whose carbs alone were deleted, or <c>null</c>.</summary>
     public string? LeftId { get; init; }
 }
+
+/// <param name="Row">The stored row.</param>
+/// <param name="Source">The data source that reported it.</param>
+internal sealed record GroupCopy(StoredTreatmentRow Row, string? Source)
+{
+    public bool IsOf(string? source) => string.Equals(Source, source, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <param name="Treatment">The treatment one upload stored, under its own id.</param>
+/// <param name="IsCopy">Whether reads show another source's copy in place of a record of it.</param>
+internal sealed record StoredUpload(Treatment Treatment, bool IsCopy);
 
 /// <summary>The document to send upstream, or none (<see cref="ITreatmentStore.GetUpstreamDocumentAsync"/>).</summary>
 internal sealed record UpstreamDocument(Treatment? Treatment);

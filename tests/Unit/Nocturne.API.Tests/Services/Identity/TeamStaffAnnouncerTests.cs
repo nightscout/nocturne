@@ -267,17 +267,19 @@ public class TeamStaffAnnouncerTests
     [InlineData(InAppNotificationType.TeamStaffJoined, NotificationLabel.TeamStaffJoined)]
     public void A_notice_never_reaches_a_device(InAppNotificationType notificationType, NotificationLabel label)
     {
-        var type = notificationType.ToWireString();
-        var title = label.ToWireString();
-        DeviceNotificationMirror.Qualifies(new InAppNotificationDto
+        var template = new NotificationTemplateRegistry().AddBuiltInTemplates().GetTemplate(notificationType)!;
+        InAppNotificationDto InWords(NotificationCategory category) => new()
         {
-            Type = type,
-            Title = title,
-            Category = NotificationCategory.Informational,
-            Urgency = NotificationUrgency.Info,
-        }, typeMirrored: true).Should().BeFalse("a label key reads as nothing on a device, which has no translations");
-        DeviceNotificationMirror.IsLabelKey(title).Should().BeTrue();
-        new NotificationTemplateRegistry().AddBuiltInTemplates().GetTemplate(notificationType)!.Category.Should().Be(NotificationCategory.Informational);
+            Type = notificationType.ToWireString(),
+            Title = $"The words of {label}",
+            Category = category,
+            Urgency = template.DefaultUrgency,
+        };
+
+        DeviceNotificationMirror.Qualifies(InWords(template.Category), template.MirroredToDevices)
+            .Should().BeFalse("a notice about staff is informational");
+        DeviceNotificationMirror.Qualifies(InWords(NotificationCategory.ActionRequired), template.MirroredToDevices)
+            .Should().BeTrue("nothing but its category keeps it off");
     }
 
     [Theory]

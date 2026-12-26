@@ -12,7 +12,8 @@ public interface IAlertAcknowledgementService
     /// <summary>
     /// Acknowledges all active alert instances for the specified tenant, halting
     /// escalation delivery for those instances. An alert that opened after the acknowledgement was given
-    /// (<see cref="AcknowledgementOrigin.GivenBefore"/>) is left as it is, because nobody has answered it.
+    /// (<see cref="AcknowledgementOrigin.GivenBefore"/>) is left as it is, because nobody has answered it. So is
+    /// one whose earlier acknowledgement or mute a long gap in the data ended after that time.
     /// </summary>
     /// <param name="tenantId">The tenant whose alerts should be acknowledged.</param>
     /// <param name="acknowledgedBy">Identifier of the user or system performing the acknowledgement.</param>
@@ -55,7 +56,8 @@ public interface IAlertAcknowledgementService
     /// </param>
     /// <returns>
     /// Which outcome applied. An excursion someone already acknowledged reads as
-    /// <see cref="AlertAcknowledgementOutcome.Acknowledged"/> whoever asks.
+    /// <see cref="AlertAcknowledgementOutcome.Acknowledged"/> whoever asks, and one the caller already muted as
+    /// <see cref="AlertAcknowledgementOutcome.Muted"/>, however old the answer is.
     /// </returns>
     Task<AlertAcknowledgementOutcome> AcknowledgeExcursionAsync(
         Guid tenantId,

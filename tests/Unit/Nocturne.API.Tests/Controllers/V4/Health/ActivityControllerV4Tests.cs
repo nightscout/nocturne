@@ -41,7 +41,7 @@ public class ActivityControllerV4Tests
         _decomposer.Setup(d => d.RequiredWriteScope(It.IsAny<Activity>()))
             .Returns(Scope.TreatmentsReadWrite);
         _service.Setup(s => s.CountActivitiesByCategoryAsync(
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, long>());
         _service.Setup(s => s.GetStoredActivitiesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -101,7 +101,7 @@ public class ActivityControllerV4Tests
     }
 
     private void VerifyFetched(int count, int skip) =>
-        _service.Verify(x => x.GetActivitiesAsync(null, count, skip, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _service.Verify(x => x.GetShownActivitiesAsync(count, skip, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
 
     [Fact]
     public async Task GetActivities_Window_ReachesTheReadAndTheCount()
@@ -111,9 +111,9 @@ public class ActivityControllerV4Tests
 
         await _controller.GetActivities(100, 0, from, to, CancellationToken.None);
 
-        _service.Verify(x => x.GetActivitiesAsync(null, 100, 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
+        _service.Verify(x => x.GetShownActivitiesAsync(100, 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
         _service.Verify(x => x.CountActivitiesByCategoryAsync(
-            It.IsAny<IReadOnlySet<string>>(), null, from, to, It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<IReadOnlySet<string>>(), from, to, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
