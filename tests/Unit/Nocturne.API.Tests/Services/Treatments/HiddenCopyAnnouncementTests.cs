@@ -1328,7 +1328,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             var socket = new TreatmentSocketCollection(
                 Service, new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
                 NullLogger<TreatmentSocketCollection>.Instance);
-            await (await socket.FindAsync(id, default))!.ChangeAsync(new JsonObject { ["isValid"] = false }, [], default);
+            await (await socket.FindAsync(id, default))!.RemoveAsync(default);
         }
         else if (write == "edit")
             await Service.UpdateTreatmentAsync(id, Invalid(Meal(OtherPump), id));
