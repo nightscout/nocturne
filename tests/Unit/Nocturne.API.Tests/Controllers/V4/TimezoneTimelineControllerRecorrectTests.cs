@@ -39,7 +39,7 @@ public class TimezoneTimelineControllerRecorrectTests
     [Fact]
     public async Task Recorrect_StartsFromTheBoundOfTheRequest_AndAnswersWhatIsRunning()
     {
-        var running = new Recorrection(true, From, [new RecorrectOutcome("glooko", RecorrectOutcomeKind.Waiting)]);
+        var running = new Recorrection(true, From, [new RecorrectOutcome("glooko", "Glooko", RecorrectOutcomeKind.Waiting)]);
         _recorrections.Setup(r => r.StartAsync(From, It.IsAny<CancellationToken>())).ReturnsAsync(running);
 
         var result = await Controller.Recorrect(new RecorrectRequest(From), CancellationToken.None);
@@ -50,7 +50,7 @@ public class TimezoneTimelineControllerRecorrectTests
     [Fact]
     public async Task GetRecorrection_AnswersTheLatest()
     {
-        var latest = new Recorrection(false, From, [new RecorrectOutcome("glooko", RecorrectOutcomeKind.Resynced)]);
+        var latest = new Recorrection(false, From, [new RecorrectOutcome("glooko", "Glooko", RecorrectOutcomeKind.Resynced)]);
         _recorrections.Setup(r => r.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(latest);
 
         var result = await Controller.GetRecorrection(CancellationToken.None);

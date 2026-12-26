@@ -13,7 +13,7 @@ namespace Nocturne.Core.Contracts.Connectors;
 /// </para>
 /// <para>
 /// No method here writes a job that has ended. An older version beside this one writes without that
-/// check, and only to jobs it started itself. <see cref="AdvanceAsync"/> writes only over the revision its
+/// check to the jobs it started itself, and its startup can end a live re-import, which a person then starts again. <see cref="AdvanceAsync"/> writes only over the revision its
 /// caller last saw, so a holder whose lease was lost cannot overwrite the next one.
 /// </para>
 /// </remarks>

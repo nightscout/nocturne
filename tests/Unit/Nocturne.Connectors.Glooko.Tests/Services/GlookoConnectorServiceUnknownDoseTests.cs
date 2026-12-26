@@ -77,6 +77,23 @@ public class GlookoConnectorServiceUnknownDoseTests
         (result.DosesUnreadable, result.DosesRedated).Should().Be((1, redated));
     }
 
+    [Fact]
+    public async Task A_recorrection_that_cannot_read_which_boluses_it_moved_goes_on_and_counts_them_as_not_moved()
+    {
+        _store.FailReplacements = true;
+
+        var result = await GlookoSyncHarness.Service(
+                new GlookoEndpointHandler(
+                    withHistoryMeals: true, withBolusAndGlucose: true, v3BolusAmounts: "\"programmedUnits\":6.0"),
+                publisher: _store, logger: _log)
+            .SyncDataAsync(
+                SyncRequest.Recorrection(DateTime.UtcNow.AddDays(-20), DateTime.UtcNow),
+                GlookoSyncHarness.Config(useV3Api: true), CancellationToken.None);
+
+        (result.DosesUnreadable, result.DosesRedated).Should().Be((2, 0), "both chunks are read");
+        _log.Warnings.Should().Contain(message => message.Contains("which left out boluses were moved"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

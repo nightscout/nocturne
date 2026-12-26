@@ -7,8 +7,10 @@ using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
+using Nocturne.Core.Models.Timezones;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -33,6 +35,7 @@ public sealed class TimezoneRecorrectionServiceTests : IDisposable
     private readonly ApplicationLifetime _host = new(NullLogger<ApplicationLifetime>.Instance);
     private readonly List<(string Connector, SyncRequest Request)> _synced = [];
     private readonly Dictionary<string, Func<CancellationToken, Task<SyncResult>>> _answers = [];
+    private readonly List<TimezoneTimelineEntry> _history = [];
     private Func<string, bool> _canSync = _ => true;
 
     private IReadOnlyList<ConnectorTimelineReader> _readers =
@@ -62,10 +65,12 @@ public sealed class TimezoneRecorrectionServiceTests : IDisposable
         var configuration = new Mock<IConnectorConfigurationService>();
         configuration.Setup(c => c.GetTimelineReadersAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _readers);
+        var timeline = new Mock<ITimezoneTimelineService>();
+        timeline.Setup(t => t.GetTimelineAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => [.. _history]);
         var accessor = new Mock<ITenantAccessor>();
         accessor.Setup(a => a.Context).Returns(new TenantContext(tenant ?? _tenantId, "home", "Home", true, false));
         return new TimezoneRecorrectionService(
-            configuration.Object, sync.Object, _records, accessor.Object, _host, _clock,
+            configuration.Object, sync.Object, _records, timeline.Object, accessor.Object, _host, _clock,
             NullLogger<TimezoneRecorrectionService>.Instance);
     }
 
@@ -92,8 +97,8 @@ public sealed class TimezoneRecorrectionServiceTests : IDisposable
         started.IsRunning.Should().BeTrue();
         started.StartedAt.Should().Be(Now.UtcDateTime);
         started.Outcomes.Should().Equal(
-            new RecorrectOutcome("glooko", RecorrectOutcomeKind.Waiting),
-            new RecorrectOutcome("tandem", RecorrectOutcomeKind.Waiting));
+            new RecorrectOutcome("glooko", "Glooko", RecorrectOutcomeKind.Waiting),
+            new RecorrectOutcome("tandem", "Tandem Source", RecorrectOutcomeKind.Waiting));
         (await LatestAsync()).Should().BeEquivalentTo(started);
     }
 
@@ -220,8 +225,8 @@ public sealed class TimezoneRecorrectionServiceTests : IDisposable
         On("tandem", new SyncResult { Reason = ConnectorSyncReason.ReimportCutShort });
 
         (await RunToEndAsync()).Outcomes.Should().Equal(
-            new RecorrectOutcome("glooko", RecorrectOutcomeKind.CutShort, reached),
-            new RecorrectOutcome("tandem", RecorrectOutcomeKind.CutShort));
+            new RecorrectOutcome("glooko", "Glooko", RecorrectOutcomeKind.CutShort, reached),
+            new RecorrectOutcome("tandem", "Tandem Source", RecorrectOutcomeKind.CutShort));
     }
 
     [Theory]
@@ -231,7 +236,7 @@ public sealed class TimezoneRecorrectionServiceTests : IDisposable
     {
         On("glooko", new SyncResult { Reason = reason, UnreadBefore = new DateTimeOffset(2025, 3, 4, 5, 6, 0, TimeSpan.Zero) });
 
-        (await RunToEndAsync()).Outcomes[0].Should().Be(new RecorrectOutcome("glooko", RecorrectOutcomeKind.Failed));
+        (await RunToEndAsync()).Outcomes[0].Should().Be(new RecorrectOutcome("glooko", "Glooko", RecorrectOutcomeKind.Failed));
     }
 
     [Fact]
@@ -250,6 +255,40 @@ public sealed class TimezoneRecorrectionServiceTests : IDisposable
 
         (await RunToEndAsync()).Outcomes.Select(o => (o.Unreadable, o.UnreadableDoses)).Should().Equal((1, 3), (0, 0));
     }
+
+    [Fact]
+    public async Task AChangeToTheHistoryAfterTheStart_IsSaid_WhileItRunsAndAfter_UntilTheNextStart()
+    {
+        _history.Add(Entry(DateTime.MinValue, "Europe/Paris"));
+        (await StartAsync(Process())).HistoryChanged.Should().BeFalse();
+
+        _history.Add(Entry(new DateTime(2026, 11, 1), "Asia/Tokyo"));
+        (await LatestAsync()).HistoryChanged.Should().BeTrue();
+        (await StartAsync(Process())).HistoryChanged.Should().BeTrue("the live one started before the change");
+
+        await Process().RunAsync(CancellationToken.None);
+        (await LatestAsync()).HistoryChanged.Should().BeTrue();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        (await StartAsync(Process())).HistoryChanged.Should().BeFalse();
+
+        _history.RemoveAt(1);
+        (await LatestAsync()).HistoryChanged.Should().BeTrue("a deletion is a change");
+    }
+
+    [Fact]
+    public async Task TheOriginASyncAddsToAnEmptyHistory_IsNoChange_ButAnEntryOfThePersonIs()
+    {
+        await StartAsync(Process());
+
+        _history.Add(Entry(DateTime.MinValue, "Europe/Paris"));
+        (await LatestAsync()).HistoryChanged.Should().BeFalse();
+
+        _history.Add(Entry(new DateTime(2026, 11, 1), "Asia/Tokyo"));
+        (await LatestAsync()).HistoryChanged.Should().BeTrue();
+    }
+
+    private static TimezoneTimelineEntry Entry(DateTime from, string zone) =>
+        new() { Id = Guid.CreateVersion7(), EffectiveFrom = from, Timezone = zone };
 
     [Fact]
     public async Task ADefectInTheRun_EndsTheReimport_AndNoConnectorIsLeftWaiting()
@@ -321,7 +360,7 @@ public sealed class TimezoneRecorrectionServiceTests : IDisposable
     [Fact]
     public void TheOutcomeIsAStringOnTheWire()
     {
-        System.Text.Json.JsonSerializer.Serialize(new RecorrectOutcome("glooko", RecorrectOutcomeKind.Waiting))
+        System.Text.Json.JsonSerializer.Serialize(new RecorrectOutcome("glooko", "Glooko", RecorrectOutcomeKind.Waiting))
             .Should().Contain("\"Outcome\":\"Waiting\"");
     }
 }

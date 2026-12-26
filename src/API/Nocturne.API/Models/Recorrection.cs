@@ -6,10 +6,15 @@ namespace Nocturne.API.Models;
 /// <param name="IsRunning">Whether it still runs or waits to run. No other can start until it ends.</param>
 /// <param name="StartedAt">When a person started it, or null when none was ever started.</param>
 /// <param name="Outcomes">How far each connector is, in the order they are re-imported.</param>
-public record Recorrection(bool IsRunning, DateTime? StartedAt, IReadOnlyList<RecorrectOutcome> Outcomes);
+/// <param name="HistoryChanged">
+/// Whether the time zone history is another than when it started, so data it re-imported may have times of the old one.
+/// </param>
+public record Recorrection(
+    bool IsRunning, DateTime? StartedAt, IReadOnlyList<RecorrectOutcome> Outcomes, bool HistoryChanged = false);
 
 /// <summary>What a re-correction did for one connector.</summary>
 /// <param name="ConnectorId">The connector's id.</param>
+/// <param name="DisplayName">The connector's brand name.</param>
 /// <param name="Outcome">How far its re-sync is, or how it ended.</param>
 /// <param name="UnreadBefore">
 /// With <see cref="RecorrectOutcomeKind.CutShort"/>, the time before which the stored records it did not reach
@@ -21,7 +26,7 @@ public record Recorrection(bool IsRunning, DateTime? StartedAt, IReadOnlyList<Re
 /// copy, if there is one, was not found and keeps its time.
 /// </param>
 public record RecorrectOutcome(
-    string ConnectorId, RecorrectOutcomeKind Outcome, DateTimeOffset? UnreadBefore = null, int Unreadable = 0,
+    string ConnectorId, string DisplayName, RecorrectOutcomeKind Outcome, DateTimeOffset? UnreadBefore = null, int Unreadable = 0,
     int UnreadableDoses = 0);
 
 /// <summary>How far one connector's re-correction re-sync is, or how it ended.</summary>

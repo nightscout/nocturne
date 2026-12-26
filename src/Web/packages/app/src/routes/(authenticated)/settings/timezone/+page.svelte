@@ -14,7 +14,7 @@
   import { EmptyState, CannotChangeNote } from "#lib/components/shared/index.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import * as tz from "#lib/api/generated/timezoneTimelines.generated.remote.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, isRefusal } from "#lib/forms/submit-error.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { plural } from "#lib/utils/plural.js";
   import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
@@ -33,26 +33,25 @@
   const connectorNames = $derived(
     formatList(connectors.map((c) => c.displayName ?? c.connectorId ?? ""))
   );
-  const namesByConnector = $derived(
-    new Map(connectors.map((c) => [c.connectorId, c.displayName ?? c.connectorId ?? ""]))
+  const canWrite = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "therapy.readwrite")
   );
 
   const RECORRECTION_POLL_MS = 5_000;
-  const recorrectionQuery = tz.getRecorrection();
-  const recorrection = $derived(recorrectionQuery.current);
+  const recorrectionQuery = $derived(canWrite ? tz.getRecorrection() : undefined);
+  const recorrection = $derived(recorrectionQuery?.current);
   refreshOnVisible(
-    () => void recorrectionQuery.refresh().catch(() => {}),
+    () => void recorrectionQuery?.refresh().catch(() => {}),
     RECORRECTION_POLL_MS,
-    () => Boolean(recorrection?.isRunning || recorrectionQuery.error)
+    () =>
+      !isRefusal(recorrectionQuery?.error) &&
+      Boolean(recorrection?.isRunning || recorrectionQuery?.error)
   );
 
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   let newZone = $state(browserZone);
   let newDate = $state(""); // datetime-local "YYYY-MM-DDTHH:mm"
-  const canWrite = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "therapy.readwrite")
-  );
 
   let saving = $state(false);
   let errorMessage = $state<string | null>(null);
@@ -265,7 +264,7 @@
         {#if recorrectError}
           <p class="text-destructive text-sm">{recorrectError}</p>
         {/if}
-        {#if recorrectionQuery.error}
+        {#if recorrectionQuery?.error}
           <p class="text-destructive text-sm">
             {remoteErrorMessage(
               recorrectionQuery.error,
@@ -281,10 +280,20 @@
               Last re-import: {formatDateTime(recorrection.startedAt)}
             {/if}
           </p>
+          {#if recorrection.historyChanged}
+            <p class="text-sm">
+              Your timezone history changed after this re-import started.
+              {#if recorrection.isRunning}
+                When it ends, re-import the data again.
+              {:else}
+                Re-import the data again to correct it.
+              {/if}
+            </p>
+          {/if}
           <ul class="space-y-1 text-sm">
             {#each recorrection.outcomes ?? [] as o (o.connectorId)}
               <li>
-                {outcomeText(namesByConnector.get(o.connectorId) ?? o.connectorId ?? "", o)}
+                {outcomeText(o.displayName ?? o.connectorId ?? "", o)}
                 {#if corrected(o) && o.unreadable}
                   {plural(o.unreadable, [
                     "Nocturne could not read # record. If Nocturne already has a copy of it, the time of that copy did not change.",

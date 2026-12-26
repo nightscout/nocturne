@@ -69,7 +69,7 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPut]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetTimeline"])]
+    [RemoteCommand(Invalidates = ["GetTimeline", "GetRecorrection"])]
     public async Task<ActionResult<TimezoneTimelineEntry>> Upsert(
         [FromBody] UpsertTimezoneEntryRequest request,
         CancellationToken cancellationToken)
@@ -89,7 +89,7 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     /// <summary>Delete a timeline entry.</summary>
     [HttpDelete("{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetTimeline"])]
+    [RemoteCommand(Invalidates = ["GetTimeline", "GetRecorrection"])]
     public async Task<ActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
         var deleted = await _timeline.DeleteAsync(id, cancellationToken);

@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   }[],
   startedAt: undefined as string | undefined,
   isRunning: false,
+  historyChanged: false,
   progressError: undefined as unknown,
   reads: 0,
   recorrect: vi.fn(),
@@ -26,7 +27,15 @@ const state = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/timezoneTimelines.generated.remote.js", async () => {
   const { remoteQuery, remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
   const progress = remoteQuery(
-    () => ({ isRunning: state.isRunning, startedAt: state.startedAt, outcomes: state.outcomes }),
+    () => ({
+      isRunning: state.isRunning,
+      historyChanged: state.historyChanged,
+      startedAt: state.startedAt,
+      outcomes: state.outcomes.map((o) => ({
+        ...o,
+        displayName: state.connectors.find((c) => c.connectorId === o.connectorId)?.displayName,
+      })),
+    }),
     { error: () => state.progressError, refresh: () => void state.reads++ }
   );
   return {
@@ -58,6 +67,7 @@ describe("timezone history page", () => {
     state.query = undefined;
     state.startedAt = undefined;
     state.isRunning = false;
+    state.historyChanged = false;
     state.progressError = undefined;
     state.reads = 0;
     state.recorrect.mockReset();
@@ -181,6 +191,36 @@ describe("timezone history page", () => {
     const reads = state.reads;
     vi.advanceTimersByTime(20_000);
     expect(state.reads).toBe(reads);
+  });
+
+  it.each([
+    { isRunning: true, rest: "When it ends, re-import the data again." },
+    { isRunning: false, rest: "Re-import the data again to correct it." },
+  ])(
+    "says that the history changed after the re-import started (running: $isRunning)",
+    async ({ isRunning, rest }) => {
+      state.connectors = [{ connectorId: "glooko", displayName: "Glooko" }];
+      Object.assign(state, { startedAt: STARTED, isRunning, historyChanged: true });
+      await render(Page);
+      await expect
+        .element(page.getByText(/Your timezone history changed after this re-import started\./))
+        .toHaveTextContent(`Your timezone history changed after this re-import started. ${rest}`);
+    }
+  );
+
+  it.each([
+    { why: "a reader who cannot write", permissions: ["therapy.read"], error: undefined },
+    { why: "a refusal", permissions: ["therapy.readwrite"], error: { status: 403 } },
+  ])("does not read the progress again for $why", async ({ permissions, error }) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    pageState.data = { effectivePermissions: permissions };
+    Object.assign(state, { startedAt: STARTED, isRunning: true, progressError: error });
+    await render(Page);
+    await expect
+      .element(page.getByRole("heading", { name: "Timezone history" }))
+      .toBeInTheDocument();
+    vi.advanceTimersByTime(20_000);
+    expect(state.reads).toBe(0);
   });
 
   it("reads again after the progress could not be read", async () => {

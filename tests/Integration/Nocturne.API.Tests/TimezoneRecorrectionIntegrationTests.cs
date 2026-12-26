@@ -38,7 +38,7 @@ public class TimezoneRecorrectionIntegrationTests : ApiIntegrationTestBase
         Guid.CreateVersion7(), _tenantId, "recorrect", nameof(ConnectorResetJobState.Pending), DateTime.UtcNow, null, null, null,
         1, 0,
         JsonSerializer.Serialize(new[] { new ConnectorResetConnectorProgress { ConnectorName = "not-a-connector" } }),
-        RecorrectionJson: """{"not-a-connector":"2026-01-01T00:00:00Z"}""");
+        RecorrectionJson: """{"Starts":{"not-a-connector":"2026-01-01T00:00:00Z"},"HistoryHash":null}""");
 
     private Task<ConnectorResetJobRecord> StartAsync() =>
         Records.StartRecorrectionAsync(Pending(), TimezoneRecorrectionService.RunJobName, default);

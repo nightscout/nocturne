@@ -1053,9 +1053,17 @@ public class GlookoConnectorService
             || Publisher is not { IsAvailable: true } publisher)
             return;
 
-        var stored = await publisher.Treatments.GetStoredBolusesAsync(
-            ConnectorSource, [.. leftOut.Select(bolus => bolus.LegacyId!)], cancellationToken);
-        result.DosesRedated += leftOut.Count(bolus => stored.ContainsKey(bolus.LegacyId!));
+        try
+        {
+            var stored = await publisher.Treatments.GetStoredBolusesAsync(
+                ConnectorSource, [.. leftOut.Select(bolus => bolus.LegacyId!)], cancellationToken);
+            result.DosesRedated += leftOut.Count(bolus => stored.ContainsKey(bolus.LegacyId!));
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogWarning(
+                ex, "[{ConnectorSource}] Could not read which left out boluses were moved; counting them as not moved", ConnectorSource);
+        }
     }
 
     /// <summary>
