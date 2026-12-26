@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
@@ -131,6 +133,144 @@ internal sealed class LegacyTreatmentStore(
     /// <summary>The tables of <see cref="LegacyTreatmentTables.ByServedPrecedence"/> whose record a dose is read in place of.</summary>
     private static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> TablesBesideDose =
         [.. LegacyTreatmentTables.ByServedPrecedence.SkipWhile(t => t.Model != typeof(CarbIntake)).Skip(1)];
+
+    /// <summary>
+    /// Runs <paramref name="write"/> on the whole upload <paramref name="id"/> is of (<see cref="WholeUploadAsync"/>), by the
+    /// record of it that <see cref="ResolveWholeAsync"/> finds.
+    /// </summary>
+    internal async Task<Treatment?> PatchAsync(
+        string id, Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct) =>
+        await ResolveWholeAsync(id, ct) is { } resolved
+            ? await resolved.EditAsync(
+                async (stored, token) => await write(await WholeUploadAsync(stored, stored.Id, token), token), TreatmentWriteMode.Patch, ct)
+            : null;
+
+    /// <inheritdoc cref="ITreatmentStore.GetServedBesideAsync"/>
+    internal async Task<Treatment?> GetServedBesideAsync(Treatment dose, CancellationToken ct)
+    {
+        if (dose.LegacyId is not { Length: > 0 } legacyId || !HoldsDose(dose))
+            return null;
+        if (await _projection.GetProjectedStateSpanTreatmentAsync(legacyId, ct) is { } span)
+            return span;
+
+        var key = new LegacyRecordKey.LegacyId(legacyId);
+        foreach (var table in TablesBesideDose.Where(t => t.Model != typeof(BolusCalculation) && t.Model != typeof(Note)))
+        {
+            if (await table.Records.FindAsync(_repositories, key, ct) is { } record)
+                return await FindProjectedAsync(record.Mills, record.Id, ct);
+        }
+
+        return null;
+    }
+
+    /// <summary>A temp basal has an insulin too, which is no dose of its own.</summary>
+    private static bool HoldsDose(Treatment treatment) =>
+        !TreatmentTypes.IsTempBasal(treatment.EventType) && (treatment.Insulin is > 0 || TreatmentFallbackKey.HoldsFood(treatment));
+
+    /// <inheritdoc cref="ITreatmentService.GetWholeTreatmentToEditAsync"/>
+    internal async Task<Treatment?> GetWholeAsync(string id, CancellationToken ct) =>
+        await ResolveWholeAsync(id, ct) is { } resolved && await resolved.ReadNamedAsync(ct) is { } stored
+            ? await WholeUploadAsync(stored, stored.LegacyId, ct)
+            : null;
+
+    /// <summary>
+    /// <see cref="ResolveAsync"/>, but the id of an exercise, a fingerstick or another record stored beside a dose under
+    /// one key reaches the dose, whose write takes the carbs that reads hide into account.
+    /// </summary>
+    private async Task<LegacyResolvedTreatment?> ResolveWholeAsync(string id, CancellationToken ct)
+    {
+        if (await ResolveAsync(id, ct) is not { } resolved)
+            return null;
+
+        var key = resolved switch
+        {
+            StoredRecord { Record: TempBasal or Bolus or CarbIntake or BolusCalculation } => null,
+            StoredRecord other => other.Record.LegacyId,
+            _ => await _projection.GetStateSpanTreatmentIdAsync(id, ct),
+        };
+        if (key is { Length: > 0 }
+            && await FindInAsync(DoseTables, new LegacyRecordKey.LegacyId(key), key, ct) is { } dose)
+            return dose;
+
+        return resolved;
+    }
+
+    private static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> DoseTables =
+        [.. LegacyTreatmentTables.ByServedPrecedence.Where(t => t.Model == typeof(Bolus) || t.Model == typeof(CarbIntake))];
+
+    /// <summary>
+    /// <paramref name="stored"/>, whose records hold the legacy id <paramref name="legacyId"/>, with what the other records of its upload hold. A dose
+    /// sent as an exercise or a fingerstick is stored as more than one record under the one key, and the write of a
+    /// document without one of them drops that record.
+    /// </summary>
+    private async Task<Treatment> WholeUploadAsync(Treatment stored, string? legacyId, CancellationToken ct)
+    {
+        if (legacyId is not { Length: > 0 } id)
+            return stored;
+
+        var key = new LegacyRecordKey.LegacyId(id);
+        if (TreatmentTypes.IsTempBasal(stored.EventType))
+        {
+            var doses = new List<IV4Record>();
+            foreach (var table in DoseTables)
+            {
+                if (await table.Records.FindAsync(_repositories, key, ct) is { } record)
+                    doses.Add(record);
+            }
+
+            foreach (var dose in doses.Count == 0 ? [] : await _projection.GetProjectedTogetherAsync(doses, ct))
+                TakeFields(stored, dose, DoseFields.Contains);
+            return stored;
+        }
+
+        if (!HoldsDose(stored))
+            return stored;
+
+        var beside = await _projection.GetUploadedStateSpanTreatmentAsync(id, ct);
+        foreach (var table in beside is null ? TablesBesideDose.Where(t => t.Model != typeof(BolusCalculation)) : [])
+        {
+            if (await table.Records.FindAsync(_repositories, key, ct) is not { } record)
+                continue;
+
+            // The text of a dose is a note as well, of the dose's own event type.
+            var part = table.Project(record, CarbFoodIndex.Empty);
+            if (record is Note && part.EventType is not (TreatmentTypes.Note or TreatmentTypes.Announcement))
+                continue;
+
+            beside = part;
+            break;
+        }
+
+        if (beside is null)
+            return stored;
+
+        TakeFields(stored, beside, field => !DoseFields.Contains(field) && !RowFields.Contains(field)
+            && (field is not ("duration" or "durationInMilliseconds") || beside is { HasSetDuration: true, Duration: > 0 }));
+        stored.EventType = beside.EventType;
+        return stored;
+    }
+
+    private static readonly IReadOnlySet<string> DoseFields = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "insulin", "carbs", "fat", "protein", "absorptionTime", "foodType", "carbTime", "insulinType",
+    };
+
+    /// <summary>The fields that name a record or say when it was stored, which are those of the record written under the key.</summary>
+    private static readonly IReadOnlySet<string> RowFields = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "_id", "identifier", "srvModified", "srvCreated", "syncIdentifier", "date", "mills", "created_at", "timestamp",
+    };
+
+    private static void TakeFields(Treatment treatment, Treatment from, Func<string, bool> takes)
+    {
+        var fields = JsonSerializer.SerializeToNode(from, SetFields)!.AsObject();
+        foreach (var name in fields.Select(field => field.Key).Where(name => !takes(name)).ToList())
+            fields.Remove(name);
+        JsonMergePatch.ApplyInPlace(treatment, JsonSerializer.SerializeToElement(fields));
+    }
+
+    private static readonly JsonSerializerOptions SetFields =
+        new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     /// <summary>The deleted records and state spans a client-sent treatment id names.</summary>
     internal async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct)

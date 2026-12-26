@@ -280,6 +280,123 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         (insulin, carbs).Should().Be((0, 30));
     }
 
+    /// <summary>
+    /// v3 serves no reading the sensor marked as not glucose. A repeat of one is written, and stays marked unless it says
+    /// otherwise.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_repeat_of_a_reading_marked_invalid_is_written(bool identified)
+    {
+        var document = Document("entries");
+        (document["quality"], document["sensorStatus"]) = ("Invalid", "Errors");
+        var id = await CreateAsync("entries", document);
+
+        var again = Document("entries", amount: 5);
+        if (identified)
+            again["identifier"] = id;
+        ShouldHaveReplaced(await SendAsync(HttpMethod.Post, "entries", again), "entries", id);
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.SensorGlucose.ToListAsync()).Select(g => (g.Mgdl, g.Quality, g.SensorStatus)).Should().Equal((105, "Invalid", "Errors"));
+        (await OfThisDeviceAsync("entries")).Should().BeEmpty();
+
+        again["quality"] = "Valid";
+        ShouldHaveReplaced(await SendAsync(HttpMethod.Post, "entries", again), "entries", id);
+
+        AmountOf("entries", (await OfThisDeviceAsync("entries")).Should().ContainSingle().Subject!).Should().Be(5);
+    }
+
+    /// <summary>What a treatment is stored as: a dose, and the records of its event type beside it.</summary>
+    private sealed record Stored(double[] Insulin, double[] Carbs, string[] Spans, int Fingersticks, int Devices, int Calculations, double?[] TempBasals, int Switches, string?[] Announcements);
+
+    private async Task<Stored> StoredAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return new Stored(
+            [.. (await db.Boluses.ToListAsync()).Select(b => b.Insulin)],
+            [.. (await db.CarbIntakes.ToListAsync()).Select(c => c.Carbs)],
+            [.. (await db.StateSpans.ToListAsync()).Select(s => $"{s.Category} {s.State} {(s.EndTimestamp - s.StartTimestamp)?.TotalMinutes}")],
+            await db.BGChecks.CountAsync(b => b.Glucose == 120),
+            await db.DeviceEvents.CountAsync(),
+            await db.BolusCalculations.CountAsync(),
+            [.. (await db.TempBasals.ToListAsync()).Select(t => t.Rate)],
+            await db.ProfileActivations.CountAsync(),
+            [.. (await db.Notes.ToListAsync()).Where(n => n.IsAnnouncement).Select(n => n.Text)]);
+    }
+
+    /// <summary>
+    /// The dose and the other record of an upload are read as treatments of their own, under two ids. A patch by either
+    /// changes what it names and drops neither.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(TreatmentsWithADose))]
+    public async Task A_patch_of_a_treatment_with_a_dose_keeps_all_of_it(string eventType, string fields, bool identified)
+    {
+        var id = await CreateAsync("treatments", WithADose(eventType, fields, identified));
+        var stored = await StoredAsync();
+        stored.Insulin.Should().Equal(2.5);
+        stored.Carbs.Should().Equal(30);
+        var ids = (await ReadAsync($"treatments?date$eq={_at}")).AsArray().Select(t => t!["identifier"]!.GetValue<string>())
+            .Append(id).Concat(identified ? [_device[3..27]] : []).Distinct().ToList();
+
+        foreach (var path in ids)
+        {
+            var type = (await ReadAsync($"treatments/{path}"))["eventType"]!.GetValue<string>();
+            foreach (var patch in new JsonObject[]
+                     {
+                         new() { ["bolusNote"] = "x" },
+                         new() { ["eventType"] = type, ["bolusNote"] = "y" },
+                     })
+            {
+                var answer = await SendAsync(HttpMethod.Patch, $"treatments/{path}", patch);
+                answer.Status.Should().Be(HttpStatusCode.OK, answer.Body.ToJsonString());
+                (await StoredAsync()).Should().BeEquivalentTo(stored, $"{patch.ToJsonString()} names none of it, by {path}");
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(TreatmentsWithADose))]
+    public async Task A_patch_that_restates_the_event_type_of_a_treatment_with_a_dose_is_written(string eventType, string fields, bool identified)
+    {
+        var id = await CreateAsync("treatments", WithADose(eventType, fields, identified));
+        var stored = await StoredAsync();
+        var changed = eventType == "Temp Basal" ? new JsonObject { ["eventType"] = eventType, ["notes"] = "Walk" }
+            : new JsonObject { ["eventType"] = eventType, ["notes"] = "Walk", ["insulin"] = 3 };
+
+        foreach (var path in identified ? new[] { id, _device[3..27] } : [id])
+        {
+            changed["insulin"] = eventType == "Temp Basal" ? null : path == id ? 3 : 4;
+            if (eventType == "Temp Basal")
+                changed.Remove("insulin");
+            var answer = await SendAsync(HttpMethod.Patch, $"treatments/{path}", (JsonObject)changed.DeepClone());
+
+            answer.Status.Should().Be(HttpStatusCode.OK, answer.Body.ToJsonString());
+            (await StoredAsync()).Should().BeEquivalentTo(
+                stored with
+                {
+                    Insulin = [eventType == "Temp Basal" ? 2.5 : path == id ? 3 : 4],
+                    Announcements = eventType == "Announcement" ? ["Walk"] : [],
+                });
+        }
+    }
+
+    [Fact]
+    public async Task A_patch_by_the_id_of_a_dose_changes_the_length_of_its_exercise()
+    {
+        await CreateAsync("treatments", WithADose("Exercise", "{}", identified: true));
+
+        var answer = await SendAsync(
+            HttpMethod.Patch, $"treatments/{_device[3..27]}", new JsonObject { ["eventType"] = "Exercise", ["duration"] = 60 });
+
+        answer.Status.Should().Be(HttpStatusCode.OK, answer.Body.ToJsonString());
+        var after = await StoredAsync();
+        after.Spans.Should().Equal("Exercise exercise 60");
+        (after.Insulin.Single(), after.Carbs.Single()).Should().Be((2.5, 30));
+    }
+
     [Theory]
     [InlineData("Exercise", "Temporary Override")]
     [InlineData("BG Check", "Site Change")]
@@ -295,6 +412,7 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
                  {
                      await SendAsync(HttpMethod.Post, "treatments", document),
                      await SendAsync(HttpMethod.Put, $"treatments/{id}", document),
+                     await SendAsync(HttpMethod.Patch, $"treatments/{id}", new JsonObject { ["eventType"] = another, ["insulin"] = 3 }),
                  })
         {
             answer.Status.Should().Be(HttpStatusCode.BadRequest);

@@ -167,6 +167,12 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadNamedAsync(ct) : null;
 
     /// <inheritdoc />
+    public Task<Treatment?> GetServedBesideAsync(Treatment dose, CancellationToken ct = default) => _store.GetServedBesideAsync(dose, ct);
+
+    /// <inheritdoc />
+    public Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default) => _store.GetWholeAsync(id, ct);
+
+    /// <inheritdoc />
     public Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct = default) =>
         _store.GetUploadBesideDoseAsync(dose, eventType, ct);
 
@@ -505,7 +511,8 @@ internal class TreatmentReadService : ITreatmentStore
     public async Task<Treatment?> EditAsync(
         string id, Func<Treatment, CancellationToken, Task<TreatmentEdit>> write,
         TreatmentWriteMode mode = TreatmentWriteMode.Edit, CancellationToken ct = default) =>
-        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.EditAsync(write, mode, ct) : null;
+        mode == TreatmentWriteMode.Patch ? await _store.PatchAsync(id, write, ct)
+            : await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.EditAsync(write, mode, ct) : null;
 
     /// <inheritdoc />
     public async Task<long> CountAsync(string? find = null, CancellationToken ct = default)

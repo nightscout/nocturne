@@ -34,7 +34,8 @@ public interface IEntryService
 
     /// <summary>
     /// The entry an upload stored under <paramref name="id"/>, as its own reading holds it, or null. When two sources
-    /// report one reading, <see cref="GetEntryByIdAsync"/> can serve the id with the other source's values.
+    /// report one reading, <see cref="GetEntryByIdAsync"/> can serve the id with the other source's values. It serves no
+    /// reading the sensor marked as not glucose, and this reads one too.
     /// </summary>
     Task<Entry?> GetUploadedEntryAsync(string id, CancellationToken cancellationToken = default);
 

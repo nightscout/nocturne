@@ -135,6 +135,10 @@ internal class TreatmentService : ITreatmentService
         _store.GetToEditAsync(id, cancellationToken);
 
     /// <inheritdoc />
+    public Task<Treatment?> GetWholeTreatmentToEditAsync(string id, CancellationToken cancellationToken = default) =>
+        _store.GetWholeToEditAsync(id, cancellationToken);
+
+    /// <inheritdoc />
     public Task<Treatment?> GetUploadBesideDoseAsync(
         Treatment dose, string eventType, CancellationToken cancellationToken = default) =>
         _store.GetUploadBesideDoseAsync(dose, eventType, cancellationToken);
@@ -1051,11 +1055,14 @@ internal class TreatmentService : ITreatmentService
         var began = BeginAnnouncedWrite();
         var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
         {
+            // A client restates the type it reads, which is that of the dose alone when the upload is an exercise too.
+            var eventType = stored.EventType;
             ApplyJsonPatch(stored, patchData, _processing);
+            stored.EventType = eventType ?? stored.EventType;
             merged = stored;
             (await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct)).ThrowIfRejected(0);
             return new TreatmentEdit(stored);
-        }, TreatmentWriteMode.Edit, cancellationToken));
+        }, TreatmentWriteMode.Patch, cancellationToken));
         if (existing is null) return null;
 
         // The merged record carries the upsert key, which the wire would coerce to a different
@@ -1070,7 +1077,7 @@ internal class TreatmentService : ITreatmentService
             served = existing;
         }
 
-        await AnnounceWrittenAsync(served, began);
+        await AnnounceWrittenAsync(served, began, await ReadBesideAsync(served));
 
         return served;
     }
@@ -1080,11 +1087,28 @@ internal class TreatmentService : ITreatmentService
         IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted) =>
         _meals?.SendChangedByConnectorAsync(changed, deleted) ?? Task.CompletedTask;
 
+    /// <summary><see cref="ITreatmentStore.GetServedBesideAsync"/>, or null when the read fails.</summary>
+    private async Task<Treatment?> ReadBesideAsync(Treatment written)
+    {
+        try
+        {
+            return await _store.GetServedBesideAsync(written, CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "What is served beside the patched treatment {Id} could not be read", written.Id);
+            return null;
+        }
+    }
+
     /// <summary>
     /// Announces an edited treatment, or its delete when the edit carried <c>isValid: false</c>, which
     /// stores it deleted. Uncancellable, since the write has committed.
     /// </summary>
-    private async Task AnnounceWrittenAsync(Treatment written, long began)
+    /// <param name="written">The treatment as reads serve it.</param>
+    /// <param name="began"><see cref="BeginAnnouncedWrite"/> of the edit.</param>
+    /// <param name="beside">Another treatment the edit wrote, which upstream holds in the document of the first.</param>
+    private async Task AnnounceWrittenAsync(Treatment written, long began, Treatment? beside = null)
     {
         var copies = WrittenCopies();
         if (written.IsValid == false)
@@ -1097,6 +1121,8 @@ internal class TreatmentService : ITreatmentService
 
         var inserted = copies?.Inserted.SelectMany(ids => ids).ToHashSet();
         var told = await ServedAfterEditAsync(written, copies);
+        if (beside is not null)
+            told = told with { Changes = [.. told.Changes, new ServedChange(beside, Created: false)] };
         var reshaped = await AnnounceServedAsync(told, [], copies, began, inserted, inserted);
         var leadInserted = written.RecordId is { } lead && inserted?.Contains(lead) == true;
         await SendUpdatedUpstreamAsync(

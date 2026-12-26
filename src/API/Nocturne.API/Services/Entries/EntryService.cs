@@ -411,8 +411,21 @@ internal class EntryService : IEntryService
     }
 
     /// <inheritdoc />
-    public async Task<Entry?> ReplaceEntryAsync(string id, Entry entry, CancellationToken cancellationToken = default) =>
-        await WriteOntoAsync(id, entry, await _store.GetUploadAsync(id, cancellationToken), cancellationToken);
+    /// <remarks>
+    /// A reading the sensor marked as not glucose stays one when the upload has no verdict of its own: v1 and v3 serve no
+    /// such reading, and most apps do not know the field.
+    /// </remarks>
+    public async Task<Entry?> ReplaceEntryAsync(string id, Entry entry, CancellationToken cancellationToken = default)
+    {
+        var stored = await _store.GetUploadAsync(id, cancellationToken);
+        if (stored?.Named is SensorGlucose reading && !reading.IsTrusted() && entry.Quality is null)
+        {
+            entry.Quality = stored.Entry.Quality;
+            entry.SensorStatus ??= stored.Entry.SensorStatus;
+        }
+
+        return await WriteOntoAsync(id, entry, stored, cancellationToken);
+    }
 
     private async Task<Entry?> WriteOntoAsync(
         string id, Entry entry, EditedEntry? existing, CancellationToken cancellationToken)

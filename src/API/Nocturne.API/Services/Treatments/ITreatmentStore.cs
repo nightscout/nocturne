@@ -30,6 +30,15 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="ITreatmentService.GetTreatmentToEditAsync"/>
     Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default);
 
+    /// <summary>
+    /// The treatment reads serve beside <paramref name="dose"/> for the exercise, the fingerstick or the other event it was
+    /// sent as, or null.
+    /// </summary>
+    Task<Treatment?> GetServedBesideAsync(Treatment dose, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.GetWholeTreatmentToEditAsync"/>
+    Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.GetUploadBesideDoseAsync"/>
     Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct = default);
 

@@ -2538,6 +2538,31 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(2.35, 24);
     }
 
+    /// <summary>A dose sent as a fingerstick or a site change is served as two treatments, and a patch by the id of either writes both.</summary>
+    [Theory]
+    [InlineData("BG Check", true)]
+    [InlineData("BG Check", false)]
+    [InlineData("Site Change", true)]
+    [InlineData("Site Change", false)]
+    public async Task A_patch_of_a_dose_sent_as_another_event_reaches_clients_whole(string eventType, bool byTheDose)
+    {
+        var sent = Meal(Pump);
+        (sent.EventType, sent.Notes) = (eventType, "before");
+        if (eventType == "BG Check")
+            (sent.Glucose, sent.GlucoseType, sent.Units) = (120, "Finger", "mg/dl");
+        await UploadAsync(sent);
+        await ReloadAsync();
+        var served = await ServedAsync();
+        served.Should().HaveCount(2);
+
+        await Service.PatchTreatmentAsync(
+            served.Single(t => t.Insulin is not null == byTheDose).Id!, JsonSerializer.SerializeToElement(new { notes = "after", insulin = 3 }));
+
+        (await ServedAsync()).Single(t => t.EventType == eventType).Notes.Should().Be("after");
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(3, 24);
+    }
+
     /// <summary>The other source's write is stored, linked and sent in full at the step.</summary>
     [Theory]
     [InlineData("Correction Bolus", nameof(WriteStep.BeforeTheEvent), Relay, Pump)]
