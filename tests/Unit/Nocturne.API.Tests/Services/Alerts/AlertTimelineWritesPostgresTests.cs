@@ -53,6 +53,7 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         Mock.Of<ISignalRBroadcastService>(),
         Mock.Of<ITenantMemberService>(),
         Mock.Of<IEngineAlarmRelay>(),
+        AlertReceipts.Over(new SuppliedContextFactory(() => Context(tenant, actor)), _time),
         Lifecycles.Engine(_time),
         NullLogger<AlertAcknowledgementService>.Instance,
         _time);
@@ -213,6 +214,8 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         var stored = await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion);
         stored.AcknowledgedBy.Should().Be("alex");
         stored.AcknowledgedAt.Should().Be(Now);
+        (await db.AlertExcursionReceipts.Select(r => r.ActorId).ToListAsync())
+            .Should().BeEquivalentTo([alex, sam], "both saw the alert, whoever was first");
     }
 
     [Fact]
