@@ -277,6 +277,7 @@ describe("EntryEditDialog saves", () => {
     await vi.waitFor(() => expect(handlers["basalInjection.create"]).toHaveBeenCalledOnce());
     const sent = {
       timestamp: "2026-10-27T07:30:00.000Z",
+      utcOffset: expect.any(Number),
       recordId: expect.any(String),
       isRepeat: false,
       // The key of the form, which the framework posts with a keyed form that has no id field.
@@ -384,6 +385,89 @@ describe("EntryEditDialog saves", () => {
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Insulin is too high"));
     await expect.element(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  describe.each([
+    ["America/Los_Angeles", Date.UTC(2025, 11, 11, 4), -480],
+    ["America/Los_Angeles", Date.UTC(2025, 6, 11, 4), -420],
+    ["Australia/Adelaide", Date.UTC(2025, 11, 11, 4), 630],
+    ["Australia/Adelaide", Date.UTC(2025, 6, 11, 4), 570],
+  ])("in %s at %i", (timezoneId, initialMills, utcOffset) => {
+    beforeEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId });
+    });
+    afterEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    });
+
+    it("sends the UTC offset at the time of each new record", async () => {
+      await render(EntryEditDialog, {
+        open: true,
+        entry: null,
+        initialMills,
+        onClose: () => {},
+      });
+      for (const name of ["BG checks", "Notes", "Device events", "Long-acting injection"]) {
+        await page.getByRole("button", { name: "Add section" }).click();
+        await page.getByRole("menuitem", { name }).click();
+      }
+      await enterMeal();
+      await page.getByLabelText("Glucose").fill("120");
+      await page.getByLabelText("Units (U)").fill("10");
+      await saveButton().click();
+
+      for (const kind of ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"]) {
+        await vi.waitFor(() => expect(handlers[`${kind}.create`], kind).toHaveBeenCalledOnce());
+        expect(handlers[`${kind}.create`].mock.calls[0][0], kind).toMatchObject({
+          timestamp: new Date(initialMills).toISOString(),
+          utcOffset,
+        });
+      }
+    });
+  });
+
+  it.each([330, undefined])("keeps the offset of a stored record, %s", async (utcOffset) => {
+    await render(EntryEditDialog, {
+      open: true,
+      entry: {
+        kind: "note",
+        data: { id: "0192f0e4-0000-7000-8000-000000000001", mills: at, text: "walk", utcOffset },
+      },
+      onClose: () => {},
+    });
+
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    await vi.waitFor(() => expect(handlers["note.update"]).toHaveBeenCalledOnce());
+    const { request } = handlers["note.update"].mock.calls[0][0] as {
+      request: { utcOffset?: number };
+    };
+    expect(request.utcOffset).toBe(utcOffset);
+  });
+
+  it("offers a new injection the insulins of the day its offset gives", async () => {
+    await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" });
+    pageState.data.reportTimeZone = "Asia/Tokyo";
+    insulins.current = [
+      { id: "d", name: "Lantus", role: "Basal", isCurrent: false, endDate: "2026-03-10" },
+    ];
+    try {
+      const mills = Date.parse("2026-03-11T03:00:00Z");
+      await render(EntryEditDialog, {
+        open: true,
+        entry: null,
+        initialMills: mills,
+        onClose: () => {},
+      });
+      await page.getByRole("button", { name: "Add section" }).click();
+      await page.getByRole("menuitem", { name: "Long-acting injection" }).click();
+      await page.getByText("Select insulin...").click();
+      await expect.element(page.getByRole("option", { name: /Lantus/ })).toBeVisible();
+    } finally {
+      delete pageState.data.reportTimeZone;
+      insulins.current = [];
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    }
   });
 
   describe("a save whose answer was lost", () => {
