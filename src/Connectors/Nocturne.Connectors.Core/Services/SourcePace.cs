@@ -64,12 +64,15 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
     /// <summary>
     ///     How many slots before its own a connection limited again and again has free at a limited address, so
     ///     that a sync of several requests, as one that signs in first is, finds room for them. Only a
-    ///     connection that got an answer before its 429 has them, and only for <see cref="MaxRoomySyncs"/>
-    ///     limited syncs in a row, since an account that stays limited would take them from the others.
+    ///     connection that got an answer before its 429 has them. After <see cref="MaxRoomySyncs"/> limited
+    ///     syncs in a row it has them for one sync in <see cref="RoomyEvery"/>, since an account that stays
+    ///     limited would take them from the others, and one that has yet to sign in would never without them.
     /// </summary>
     internal const int MaxRoom = 2;
 
     internal const int MaxRoomySyncs = 8;
+
+    internal const int RoomyEvery = 4;
 
     internal static readonly TimeSpan FirstHold = TimeSpan.FromSeconds(15);
 
@@ -416,7 +419,9 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
         }
 
         private int RoomOf(Connection connection, DateTimeOffset now) =>
-            SpreadAt(now) > 0 && connection.WasAnswered && connection.LimitedSyncs <= MaxRoomySyncs
+            SpreadAt(now) > 0
+            && connection.WasAnswered
+            && (connection.LimitedSyncs <= MaxRoomySyncs || connection.LimitedSyncs % RoomyEvery == 0)
                 ? Math.Clamp(connection.LimitedSyncs - 1, 0, MaxRoom)
                 : 0;
 

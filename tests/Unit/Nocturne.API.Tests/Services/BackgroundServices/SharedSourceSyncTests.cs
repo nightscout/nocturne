@@ -74,6 +74,7 @@ public class SharedSourceSyncTests
     [InlineData("window", false, 1)]
     [InlineData("window", true, 1)]
     [InlineData("bucket", true, 1)]
+    [InlineData("bucket", true, 17)]
     [InlineData("bucket", false, 1)]
     [InlineData("bucket", false, 2)]
     [InlineData("bucket", false, 4)]

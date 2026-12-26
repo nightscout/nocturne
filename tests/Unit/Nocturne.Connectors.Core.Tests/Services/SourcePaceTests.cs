@@ -283,11 +283,12 @@ public class SourcePaceTests
 
     /// <summary>
     /// A sync that signs in first sends several requests, which a full line would never leave room for. An
-    /// account that is refused at once, or for long, takes no more than its slot.
+    /// account that is refused at once takes no more than its slot, and one refused for long seldom does.
     /// </summary>
     [Theory]
     [InlineData(true, 3, true)]
     [InlineData(true, SourcePace.MaxRoomySyncs + 1, false)]
+    [InlineData(true, SourcePace.MaxRoomySyncs + SourcePace.RoomyEvery, true)]
     [InlineData(false, 3, false)]
     public void OnlyAConnectionAnsweredBeforeItsLimits_HasFreeSlotsBeforeItsTurn(bool answeredFirst, int limitedSyncs, bool hasRoom)
     {
