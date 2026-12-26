@@ -1605,10 +1605,6 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.DeleteUneditedFromSourceAsync" />
-    /// <remarks>
-    /// The rows are locked before the edited ones are left out: an edit that committed first is then seen, and one that
-    /// did not waits and finds the row deleted. An update to its own value is the lock, as it needs no SQL of its own.
-    /// </remarks>
     public async Task<int> DeleteUneditedFromSourceAsync(
         string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, WriteOrigin origin,
         CancellationToken ct = default)
@@ -1617,19 +1613,36 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             return 0;
 
         string[] keys = [.. legacyIds.Distinct(StringComparer.Ordinal)];
+        return (await DeleteUneditedAsync(
+            ctx => ctx.Set<TEntity>().FromSource(source, keys), $"data_source={source};legacy_id={string.Join(",", keys)}",
+            auditedSince, origin, ct)).Count;
+    }
+
+    /// <summary>
+    /// Deletes the rows of <paramref name="which"/> that no person edited (<see cref="PersonEdits.WhereEdited"/>), and broadcasts it.
+    /// </summary>
+    /// <remarks>
+    /// The rows are locked before the edited ones are left out: an edit that committed first is then seen, and one that
+    /// did not waits and finds the row deleted. An update to its own value is the lock, as it needs no SQL of its own.
+    /// </remarks>
+    private protected async Task<AuditedSoftDeleteResult<TEntity>> DeleteUneditedAsync(
+        Func<NocturneDbContext, IQueryable<TEntity>> which, string scope, DateTime? auditedSince, WriteOrigin origin,
+        CancellationToken ct)
+    {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var result = await ctx.ExecuteInTransactionAsync(
+        var result = await ctx.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
-                var rows = ctx.Set<TEntity>().FromSource(source, keys);
+                var rows = which(ctx);
                 await rows.ExecuteUpdateAsync(s => s.SetProperty(e => e.DeletedAt, e => e.DeletedAt), token);
                 return await ctx.AuditedSoftDeleteWithEntitiesAsync(
-                    rows.WhereEdited(ctx, edited: false, auditedSince), AuditContext,
-                    $"data_source={source};legacy_id={string.Join(",", keys)}", DuplicateDelete.PromoteSurvivor, ct: token);
+                    rows.WhereEdited(ctx, edited: false, auditedSince), AuditContext, scope,
+                    DuplicateDelete.PromoteSurvivor, ct: token);
             },
+            standsWithoutCheck: deleted => deleted.Count == 0,
             ct: ct);
         await BroadcastDeleteAsync(ctx, result, origin, ct);
-        return result.Count;
+        return result;
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetNewestCopiedAsync" />
@@ -1765,7 +1778,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             .MinAsync(e => (DateTime?)(e.Timestamp < e.SysCreatedAt ? e.Timestamp : e.SysCreatedAt), ct);
     }
 
-    private static readonly bool IsPersonEdited = typeof(IPersonEditedEntity).IsAssignableFrom(typeof(TEntity));
+    private protected static readonly bool IsPersonEdited = typeof(IPersonEditedEntity).IsAssignableFrom(typeof(TEntity));
 
     /// <summary>Oldest stored record timestamp, optionally scoped to a data source.</summary>
     public async Task<DateTime?> GetOldestTimestampAsync(string? source = null, CancellationToken ct = default)

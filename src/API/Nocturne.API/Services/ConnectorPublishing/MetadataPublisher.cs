@@ -301,6 +301,15 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         }
     }
 
+    /// <inheritdoc />
+    public async Task<int> WithdrawConnectorFoodEntriesAsync(
+        string source, IReadOnlySet<string> externalEntryIds, CancellationToken cancellationToken = default)
+    {
+        var subject = await ResolveNotificationSubjectAsync(source, cancellationToken);
+        using (PushSystemAudit())
+            return await _connectorFoodEntryService.MarkDeletedAsync(subject, source, externalEntryIds, cancellationToken);
+    }
+
     public async Task<bool> PublishActivityAsync(
         IEnumerable<Activity> activities,
         string source,
