@@ -47,7 +47,11 @@ public class SensorGlucoseStreamPredecessorPlanTests() : MigratedDatabase("strea
         var at = DateTime.UtcNow.AddHours(-2);
         var reading = new SensorGlucose
         {
-            Id = Guid.NewGuid(), Timestamp = at, Mgdl = 100, DataSource = "xdrip", Device = "g7",
+            Id = Guid.NewGuid(),
+            Timestamp = at,
+            Mgdl = 100,
+            DataSource = "xdrip",
+            Device = "g7",
         };
         (await repository.GetStreamPredecessorAsync(reading, at.AddMinutes(-15))).Should().NotBeNull();
 
@@ -162,7 +166,11 @@ public class SensorGlucoseStreamPredecessorPlanTests() : MigratedDatabase("strea
         var at = DateTime.UtcNow.AddHours(-4);
         var newest = new SensorGlucose
         {
-            Id = Guid.NewGuid(), Timestamp = at, Mgdl = 100, DataSource = "xdrip", Device = "g7",
+            Id = Guid.NewGuid(),
+            Timestamp = at,
+            Mgdl = 100,
+            DataSource = "xdrip",
+            Device = "g7",
         };
         (await repository.GetStreamSeriesAsync(newest, at.AddMinutes(-180))).Should().NotBeEmpty();
 
