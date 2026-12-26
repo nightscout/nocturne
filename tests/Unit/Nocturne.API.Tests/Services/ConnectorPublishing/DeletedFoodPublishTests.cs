@@ -162,7 +162,11 @@ public class DeletedFoodPublishTests : IDisposable
     {
         _context.RecreationBlocks.Add(new RecreationBlockEntity
         {
-            TenantId = TenantId, RecordTable = "foods", KeyKind = RecreationBlockKind.OriginalId, Key = Apple, DeletedAt = DateTime.UtcNow,
+            TenantId = TenantId,
+            RecordTable = "foods",
+            KeyKind = RecreationBlockKind.OriginalId,
+            Key = Apple,
+            DeletedAt = DateTime.UtcNow,
         });
         await _context.SaveChangesAsync();
         Forget();

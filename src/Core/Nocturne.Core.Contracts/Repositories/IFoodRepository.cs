@@ -77,7 +77,7 @@ public interface IFoodRepository
 
     /// <summary>
     /// Stores <paramref name="foods"/> as rows already deleted, so only v3 history serves them, with
-    /// <c>isValid: false</c>. <see cref="CreateFoodAsync"/> of the same id restores the row, unless a person deleted it and a connector writes.
+    /// <c>isValid: false</c>. <see cref="CreateFoodAsync"/> of the same id restores the row.
     /// </summary>
     /// <returns>The foods as stored, in order.</returns>
     Task<IReadOnlyList<Food>> StoreDeletedAsync(
