@@ -75,6 +75,7 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.RevertStartAsync",
         // The stamp of what write-back is sending and sent reaches rows the clamp hides, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSentStamp.RunAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentIds.cs: WriteBackSentIds.StampAsync",
         // The pump fold judges each status against the ones around it and the spans already folded, hidden or not,
         // so a clamped upload folds as an unclamped one does, but changes no hidden span. They decide what it writes and are never answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/PumpSnapshotRepository.cs: PumpSnapshotRepository.GetTimelineAsync",
@@ -144,6 +145,8 @@ public class HistoryClampLiftAllowlistTests
         // The meal endpoint's recreation check agrees with the lifted sync-key match it guards; it returns a
         // bool the write's own refusal already gives.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.IsRecreationBlockedAsync",
+        // The insulin of a hidden dose sent again decides only whether the write keeps the insulin settings of the row; no answer or refusal depends on it.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.FindHiddenInsulinsAsync",
         // A save of sleep asks which deleted night its id names, as the upsert after it matches; it returns only a bool.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/ActivityRecordRepository.cs: ActivityRecordRepository.IsSleepDeletedByUserAsync",
         // The stored times a sync-key upsert moves only key cache clears and never reach the caller.

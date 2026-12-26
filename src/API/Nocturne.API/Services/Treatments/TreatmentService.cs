@@ -1365,7 +1365,8 @@ internal class TreatmentService : ITreatmentService
         }
 
         // Upstream holds a meal as one document, which has the deleted carbs until it is sent again.
-        if (deletion.LeftId is { } leftId && await _store.GetByIdAsync(leftId, CancellationToken.None) is { } left)
+        if (deletion.LeftId is { } leftId
+            && (deletion.LeftHidden ?? await _store.GetByIdAsync(leftId, CancellationToken.None)) is { } left)
             await SendUpdatedUpstreamAsync(
                 left, copies, TakenOutOf(left, copies), NoGroups, began, byRow: V4TreatmentChanges.IsOfAConnector(left.DataSource));
 

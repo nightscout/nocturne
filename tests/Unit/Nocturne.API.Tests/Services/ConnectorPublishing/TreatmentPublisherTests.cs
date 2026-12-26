@@ -1909,6 +1909,27 @@ public class TreatmentPublisherTests
             It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == rows[0])), Times.Exactly(stillHeld ? 1 : 0));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteUnchangedCarbIntakesAsync_DeletesAsTheSystem_AndTakesOnlyWhatWasDeletedOutOfNightscout(bool stillHeld)
+    {
+        var actor = new AuditContext();
+        var asSystem = false;
+        CarbIntake[] rows = [new CarbIntake { Id = Guid.CreateVersion7(), Carbs = 40 }];
+        _mockCarbIntakeRepository
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows[0], WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback(() => asSystem = actor.IsSystem)
+            .ReturnsAsync(stillHeld);
+
+        (await CreatePublisher(actor).DeleteUnchangedCarbIntakesAsync(rows, "glooko-connector")).Should().Be(stillHeld ? 1 : 0);
+
+        asSystem.Should().BeTrue();
+        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0),
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == rows[0])), Times.Exactly(stillHeld ? 1 : 0));
+    }
+
     /// <summary>The next sync does not find the first row again, so its document has to go now.</summary>
     [Fact]
     public async Task DeleteUnchangedBolusesAsync_WhenTheStoreFailsPartWay_HasTakenTheDeletedOnesOutOfNightscout()

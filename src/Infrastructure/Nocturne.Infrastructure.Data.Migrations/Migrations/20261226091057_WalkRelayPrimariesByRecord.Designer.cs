@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261226084331_WithholdLoopRecords")]
-    partial class WithholdLoopRecords
+    [Migration("20261226091057_WalkRelayPrimariesByRecord")]
+    partial class WalkRelayPrimariesByRecord
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -6440,12 +6440,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("original_id");
 
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
-
                     b.Property<string>("MetadataJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("metadata");
@@ -9462,12 +9456,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
-
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -9927,12 +9915,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
-
                     b.Property<double?>("PreBolus")
                         .HasColumnType("double precision")
                         .HasColumnName("pre_bolus");
@@ -10133,12 +10115,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
@@ -10482,12 +10458,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<double?>("ProteinGrams")
                         .HasColumnType("double precision")
@@ -10847,12 +10817,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("Notes")
                         .HasColumnType("text")
@@ -11239,12 +11203,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
@@ -11729,12 +11687,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("Origin")
                         .IsRequired()
@@ -13098,12 +13050,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
-
-                    b.Property<short>("LoopWithholding")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
-                        .HasColumnName("loop_withholding");
 
                     b.Property<string>("Origin")
                         .IsRequired()

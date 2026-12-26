@@ -13,7 +13,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 public class EndOpenUploadedExercisesFixture : IAsyncLifetime
 {
     private const string Previous = "20261224080000_StopMappingDiscrepancyTables";
-    private const string Tested = "20261224212031_EndOpenUploadedExercises";
+    private const string Migration = "20261224212031_EndOpenUploadedExercises";
 
     private static readonly Guid TenantA = Guid.Parse("a1111111-1111-7111-8111-111111116740");
     private static readonly Guid TenantB = Guid.Parse("b2222222-2222-7222-8222-222222226740");
@@ -84,10 +84,10 @@ public class EndOpenUploadedExercisesFixture : IAsyncLifetime
 
         await SeedAsync();
         await ReadAsync(Before);
-        await MigrateToAsync(Tested);
+        await MigrateToAsync(Migration);
         await ReadAsync(AfterUp);
         await MigrateToAsync(Previous);
-        await MigrateToAsync(Tested);
+        await MigrateToAsync(Migration);
         await ReadAsync(AfterSecondUp);
     }
 

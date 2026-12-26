@@ -112,7 +112,7 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
-    public async Task A_run_whose_first_window_is_unanswered_keeps_a_stored_position_after_it_and_counts_the_window()
+    public async Task A_run_whose_first_window_is_unanswered_moves_a_stored_position_after_it_back_and_counts_the_window()
     {
         var fixture = ThreeWindowFixture("startDate=2026-03-01", Utc(2026, 3, 1, 0, 0, 0));
         var stored = new TandemPosition(0, 500, Utc(2026, 3, 10, 12, 0, 0));
@@ -121,7 +121,7 @@ public partial class TandemE2eSyncTests
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
         fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>()
-            .Should().Be(stored with { Unanswered = new TandemFailedSyncs("2026-03-01", 1, SyncedAt) });
+            .Should().Be(stored with { At = Utc(2026, 3, 1, 0, 0, 0), Unanswered = new TandemFailedSyncs("2026-03-01", 1, SyncedAt) });
     }
 
     [Fact]
@@ -150,12 +150,12 @@ public partial class TandemE2eSyncTests
         StartDates(fixture).Should().StartWith("2026-03-01");
         fixture.State.Vendor.Should().NotContainKey(PositionKey);
         VerifyLogged(logger, LogLevel.Warning, "window starting 2026-03-01 of device");
-        VerifyLogged(logger, LogLevel.Warning, "run the range again to read it");
+        VerifyLogged(logger, LogLevel.Warning, "the next scheduled syncs read it");
         VerifyLogged(logger, LogLevel.Warning, "the next sync reads it again", Times.Never());
     }
 
     [Fact]
-    public async Task A_run_with_no_position_and_a_failed_publish_still_holds_the_start_at_the_unanswered_window()
+    public async Task A_run_with_no_position_and_a_failed_publish_holds_the_start_at_its_own()
     {
         string[] exercise = [StartExercise(1250, "2026-05-10T09:00:00"), StopExercise(1260, "2026-05-10T09:30:00")];
         var first = new Fixture(
@@ -171,14 +171,14 @@ public partial class TandemE2eSyncTests
 
         var held = first.State.Vendor[PositionKey].Deserialize<TandemPosition>()!;
         (held.SequenceGroup, held.SequenceNumber).Should().Be((0, 0u));
-        held.At.Date.Should().Be(new DateTime(2026, 3, 29));
+        held.At.Date.Should().Be(new DateTime(2026, 3, 1));
 
         var second = ThreeWindowFixture(null, Utc(2026, 5, 10, 12, 0, 0));
         second.State.Vendor[PositionKey] = first.State.Vendor[PositionKey];
 
         await second.RunAsync();
 
-        StartDates(second).Should().StartWith("2026-03-29");
+        StartDates(second).Should().StartWith("2026-03-01");
     }
 
     [Theory]
@@ -387,11 +387,11 @@ public partial class TandemE2eSyncTests
     public async Task The_held_read_pairs_a_start_with_its_stop_against_a_server_that_honours_the_event_filter()
     {
         var store = new StoringConnectorPublisher();
-        string[] before = [StartExercise(1100, "2026-05-15T10:00:00"), Logs.Basal(1150, "2026-05-15T22:30:00")];
+        string[] before = [StartExercise(1100, "2026-05-15T10:00:00"), Logs.Basal(1150, "2026-05-16T00:30:00")];
         string[] after = [StopExercise(1300, "2026-05-16T09:30:00"), Logs.Basal(1350, "2026-05-16T09:40:00")];
 
-        await new Fixture(PumperUpTo("2026-05-15T22:30:00"), PumpLogsOf(before), clock: At(5, 16, 3), publisher: store).RunAsync();
-        store.Watermark = Utc(2026, 5, 16, 2, 30, 0);
+        await new Fixture(PumperUpTo("2026-05-16T00:30:00"), PumpLogsOf(before), clock: At(5, 16, 5), publisher: store).RunAsync();
+        store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         var during = new Fixture(
             PumperUpTo("2026-05-16T09:40:00"), PumpLogsOf([.. before, .. after]), clock: At(5, 16, 13, 45), publisher: store,
             honoursEventCodes: true);
@@ -414,12 +414,12 @@ public partial class TandemE2eSyncTests
     {
         var logger = LoggerAtEveryLevel();
         var store = new StoringConnectorPublisher();
-        string[] before = [StartExercise(1100, "2026-05-15T10:00:00"), Logs.Basal(1150, "2026-05-15T22:30:00")];
+        string[] before = [StartExercise(1100, "2026-05-15T10:00:00"), Logs.Basal(1150, "2026-05-16T00:30:00")];
         var log = PumpLogsOf([.. before, StopExercise(1300, "2026-05-16T09:30:00"), Logs.Basal(1350, "2026-05-16T09:40:00")])
             .Replace("\"events\": [", "\"events\": [\n" + BadBasal);
 
-        await new Fixture(PumperUpTo("2026-05-15T22:30:00"), PumpLogsOf(before), clock: At(5, 16, 3), publisher: store).RunAsync();
-        store.Watermark = Utc(2026, 5, 16, 2, 30, 0);
+        await new Fixture(PumperUpTo("2026-05-16T00:30:00"), PumpLogsOf(before), clock: At(5, 16, 5), publisher: store).RunAsync();
+        store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
 
         (await new Fixture(
             PumperUpTo("2026-05-16T09:40:00"), log, clock: At(5, 16, 13, 45), publisher: store, logger: logger.Object)
@@ -543,7 +543,7 @@ public partial class TandemE2eSyncTests
         (await next.RunAsync()).Success.Should().BeTrue();
 
         StartDates(next).Should().Equal("2026-04-26");
-        PositionOf(next).Should().Be(past);
+        PositionOf(next).Should().Be(past with { NotBefore = null }, "every type was read past the window by then");
         VerifyLogged(logger, LogLevel.Warning, GaveUpWindow);
         VerifyLogged(logger, LogLevel.Warning, "the next sync reads it again", Times.Exactly(TandemFailedSyncs.Limit));
 
@@ -670,7 +670,11 @@ public partial class TandemE2eSyncTests
 
         (await failing.RunAsync()).Success.Should().BeFalse();
 
-        PositionOf(failing).Should().Be(stored with { Unanswered = new TandemFailedSyncs("2026-03-29", TandemFailedSyncs.Limit, DayBefore) });
+        PositionOf(failing).Should().Be(stored with
+        {
+            At = Utc(2026, 3, 1, 4, 0, 0),
+            Unanswered = new TandemFailedSyncs("2026-03-29", TandemFailedSyncs.Limit, DayBefore),
+        });
         VerifyLogged(logger, LogLevel.Warning, GaveUpWindow, Times.Never());
 
         var next = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 1, 0, 0, 0), logger.Object);
@@ -752,7 +756,12 @@ public partial class TandemE2eSyncTests
 
         StartDates(later).Should().Equal("2026-05-20");
         later.Publisher.SensorGlucoses.Select(r => r.Timestamp).Should().Equal(Utc(2026, 5, 20, 16, 0, 0));
-        PositionOf(later).Should().Be(new TandemPosition(0, 1400, Utc(2026, 5, 20, 16, 0, 0), NotBefore: Utc(2026, 5, 20, 14, 0, 0)));
+        PositionOf(later).Should().Be(new TandemPosition(0, 1400, Utc(2026, 5, 20, 16, 0, 0)), "every type was read past the window by then");
+
+        later.Requests.Clear();
+        (await later.RunAsync()).Success.Should().BeTrue();
+
+        StartDates(later).Should().Equal("2026-05-20");
     }
 
     [Fact]

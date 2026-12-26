@@ -321,7 +321,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     /// <inheritdoc />
     /// <remarks>
     /// A status goes whole, with its extras and the override it opened, as a delete by id takes it
-    /// (<see cref="IDeviceStatusService.DeleteDeviceStatusAsync"/>).
+    /// (<see cref="IDeviceStatusService.DeleteDeviceStatusHereAsync"/>).
     /// </remarks>
     public async Task<int> DeleteDeviceStatusesAsync(
         string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
@@ -332,7 +332,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         {
             foreach (var id in stored)
             {
-                if (await _deviceStatuses.DeleteDeviceStatusAsync(id, cancellationToken))
+                if (await _deviceStatuses.DeleteDeviceStatusHereAsync(id, cancellationToken))
                     deleted++;
             }
         }
