@@ -146,6 +146,31 @@ back to `<registry>/<repository>:<tag>`.
 {{- printf "http://%s.%s.svc.cluster.local:%d" (include "nocturne.web.fullname" .) .Release.Namespace (int .Values.web.service.port) -}}
 {{- end -}}
 
+{{/*
+The hosts of the Ingress, one per line: the ones the values name, or else the three that Nocturne
+answers on. A wildcard matches one label, so share links need one of their own.
+*/}}
+{{- define "nocturne.ingress.hosts" -}}
+{{- $base := .Values.baseDomain -}}
+{{- $named := .Values.ingress.hosts | default (list .Values.ingress.host) | compact -}}
+{{- join "\n" ($named | default (list $base (printf "*.%s" $base) (printf "*.share.%s" $base))) -}}
+{{- end -}}
+
+{{/*
+The paths that the API serves itself, one per line. The web app serves the rest, and forwards the
+other /api paths. The gateway of the Compose bundle has the same list (HelmIngressPathsTests).
+*/}}
+{{- define "nocturne.ingress.apiPaths" -}}
+/api/auth/oidc
+/api/auth/platform-access
+/api/oauth
+/.well-known
+/hubs
+/openapi
+/pebble
+/scalar
+{{- end -}}
+
 {{/* ============================================================
      Database helpers
      ============================================================ */}}

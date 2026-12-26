@@ -505,6 +505,15 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The chart starts the images of its own version, so it comes after them.
+  helm-chart:
+    needs: [dotnet-images, web-image]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/helm-publish.yml
+
   create-release:
     needs: [dotnet-images, web-image]
     runs-on: ubuntu-latest

@@ -3,12 +3,11 @@ name: Publish Helm chart
 # Publishes deploy/helm/nocturne to oci://ghcr.io/nightscout/charts on:
 #   - any branch push touching chart files or this workflow, except the merge queue's temporary
 #     branches, whose commits may never reach main
-#   - tags `v*` (note: tag pushes are also filtered by `paths:` — if a tag's
-#     commit didn't touch chart files, use `workflow_dispatch` to publish)
+#   - a release tag, called by docker-publish.yml once the images of that release exist
 #   - manual dispatch
 #
 # Version selection:
-#   - tag `v*`              → strip `v` prefix          (no `latest`)
+#   - tag `v*`              → strip `v` prefix, for the chart and for the images it starts
 #   - main / master push    → Chart.yaml `version:`
 #   - any other branch push → `<Chart.yaml version>-<short-sha>` (immutable)
 #
@@ -18,10 +17,10 @@ name: Publish Helm chart
 on:
   push:
     branches: ['**', '!gh-readonly-queue/**']
-    tags: ['v*']
     paths:
       - 'deploy/helm/**'
       - '.github/workflows/helm-publish.yml'
+  workflow_call:
   workflow_dispatch:
 
 env:
@@ -50,8 +49,10 @@ jobs:
         run: |
           set -euo pipefail
           CHART_VERSION=$(yq '.version' "$CHART_PATH/Chart.yaml")
+          APP_VERSION=$(yq '.appVersion' "$CHART_PATH/Chart.yaml")
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF#refs/tags/v}"
+            APP_VERSION="${VERSION}"
           elif [[ "${GITHUB_REF}" == refs/heads/main || "${GITHUB_REF}" == refs/heads/master ]]; then
             VERSION="${CHART_VERSION}"
           else
@@ -59,6 +60,7 @@ jobs:
             VERSION="${CHART_VERSION}-${SHORT_SHA}"
           fi
           echo "version=$VERSION" | tee -a "$GITHUB_OUTPUT"
+          echo "app_version=$APP_VERSION" | tee -a "$GITHUB_OUTPUT"
 
       - name: Resolve chart dependencies
         run: |
@@ -76,7 +78,8 @@ jobs:
       - name: Package and push primary version
         run: |
           set -euo pipefail
-          helm package "$CHART_PATH" --version "${{ steps.version.outputs.version }}" --destination .
+          helm package "$CHART_PATH" --version "${{ steps.version.outputs.version }}" \
+            --app-version "${{ steps.version.outputs.app_version }}" --destination .
           helm push "${CHART_NAME}-${{ steps.version.outputs.version }}.tgz" "oci://${REGISTRY}/${REGISTRY_NAMESPACE}"
 
       - name: Summary
