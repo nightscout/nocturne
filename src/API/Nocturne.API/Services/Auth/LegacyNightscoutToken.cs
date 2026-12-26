@@ -33,7 +33,8 @@ public static class LegacyNightscoutToken
     private const int MaxNameLength = 10;
 
     /// <summary>
-    /// The digest of the subject <paramref name="id"/>: <c>sha1(hashedSecret + id)</c>.
+    /// The digest of the subject <paramref name="id"/>: <c>sha1(hashedSecret + id)</c>. A client that holds
+    /// the secret and is given the id works out the same one.
     /// </summary>
     /// <param name="hashedSecret">The SHA-1 of the API secret, in lower-case hex.</param>
     /// <param name="id">The subject's <c>_id</c>, spelt as the client is given it.</param>

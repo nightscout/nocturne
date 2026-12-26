@@ -110,9 +110,10 @@ This needs a key with **All permissions**.
 The token is separate from the key:
 
 - **The token continues to work after you revoke the key.** LoopFollow does not stop when you replace the key.
-- **To stop the token, delete its entry.** If somebody else got the key, also delete each entry that was made with it.
+- **To stop the token, delete its entry.**
+- **If somebody else got the key, delete all entries.** A key with **All permissions** can read the token of each entry, also of an entry that another key made. Then do the setup of each app again.
 
-The Nocturne app does not show these entries. To read the list, use a key that you made in Nocturne with **All permissions**:
+The Nocturne app does not show an entry that only reads data. To read the list, use a key that you made in Nocturne with **All permissions**:
 
 ```bash
 curl -H "api-secret: YOUR_KEY" https://nocturne.example.com/api/v2/authorization/subjects

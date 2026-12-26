@@ -55,8 +55,7 @@ public interface IAuthorizationService
     /// <param name="subject">The name, roles and notes of the subject.</param>
     /// <param name="maker">The member who creates it; null for a system write.</param>
     /// <param name="hashedSecret">
-    /// The SHA-1 of the API secret the caller signed in with, in lower-case hex, so the token is the one
-    /// a client works out from that secret and the subject's id; null for any other credential.
+    /// The SHA-1 of the API secret the caller signed in with, in lower-case hex; null for any other credential.
     /// </param>
     /// <exception cref="Auth.MemberAccessChangedException">The maker was removed before the token was stored.</exception>
     Task<Subject> CreateSubjectAsync(Subject subject, CredentialMaker? maker, string? hashedSecret);
