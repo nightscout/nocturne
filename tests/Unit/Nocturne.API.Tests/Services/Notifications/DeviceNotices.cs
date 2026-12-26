@@ -143,6 +143,9 @@ public static class DeviceNotices
         new(InAppNotificationType.ApiKeyRotation, NotificationLabel.RotateApiKey.ToWireString(), NotificationLabel.RotateApiKeySubtitle.ToWireString(),
             "Rotate your API key",
             "Your API key has full access, so a separate key for each device is safer. Open Nocturne."),
+        new(InAppNotificationType.ApiKeyRefused, NotificationLabel.KeyRefused.ToWireString(), NotificationLabel.KeyRefusedSubtitle.ToWireString(),
+            "Nocturne refused a key",
+            "An app or a device sends a key that is wrong, revoked or expired, so its data does not arrive. Open Nocturne."),
     ];
 
     public static TheoryData<DeviceNotice> All => [.. Rows];

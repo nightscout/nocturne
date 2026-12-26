@@ -78,6 +78,7 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                     NotificationLabel.CompressionLowDetected => "Compression low detected",
                     NotificationLabel.MyLifeCloudEnding => "mylife Cloud ends",
                     NotificationLabel.RotateApiKey => "Rotate your API key",
+                    NotificationLabel.KeyRefused => "Nocturne refused a key",
                     _ => null,
                 };
         }
@@ -158,6 +159,8 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "mylife Cloud ends on December 31, 2026 in Australia and Canada, and soon in other countries.",
             NotificationLabel.RotateApiKeySubtitle =>
                 "Your API key has full access, so a separate key for each device is safer.",
+            NotificationLabel.KeyRefusedSubtitle =>
+                "An app or a device sends a key that is wrong, revoked or expired, so its data does not arrive.",
             _ => null,
         };
         return happened is null ? null : $"{happened} {Open}";
