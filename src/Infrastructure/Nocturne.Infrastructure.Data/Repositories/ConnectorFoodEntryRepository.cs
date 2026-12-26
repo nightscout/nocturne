@@ -246,13 +246,15 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             // import of one key would insert a second row. The first import's values stand, as a
             // caller that keys its own records by entry id keeps the first it sees.
             if (!batchEntryKeys.Add((connectorSource, externalEntryId))
-                || stored.HeldEntries.Contains(ExternalKey(connectorSource, externalEntryId)))
+                || import.UnmeasuredEntryIds.Append(externalEntryId)
+                    .Any(id => stored.HeldEntries.Contains(ExternalKey(connectorSource, id))))
             {
                 continue;
             }
 
             var entryEntity = stored.Entries.GetValueOrDefault((connectorSource, externalEntryId))
-                ?? formerRows.GetValueOrDefault(import);
+                ?? formerRows.GetValueOrDefault(import)
+                ?? TakeUnmeasured(stored, import, connectorSource, externalEntryId);
             if (entryEntity is null && IsKeptOutByFormerId(import, stored))
                 continue;
 
@@ -396,22 +398,23 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     entryEntity.MealName = import.MealName ?? entryEntity.MealName;
                 }
 
-                if (entryEntity.Carbs.HasValue != import.Carbs.HasValue
+                var carbs = Reported(entryEntity.Carbs, import.Carbs);
+                if (entryEntity.Carbs.HasValue != carbs.HasValue
                     && entryEntity.Status == ConnectorFoodEntryStatus.Pending)
                 {
                     (import.IsRecorrection || import.BringsItsCarbs ? recorrected : idsForMatching).Add(entryEntity.Id);
                 }
 
-                if (entryEntity.Carbs is null && import.Carbs is not null
+                if (entryEntity.Carbs is null && carbs is not null
                     && entryEntity.Status == ConnectorFoodEntryStatus.Matched)
                 {
                     measured[entryEntity.Id] = entryEntity;
                 }
 
-                entryEntity.Carbs = import.Carbs;
-                entryEntity.Protein = import.Protein;
-                entryEntity.Fat = import.Fat;
-                entryEntity.Energy = import.Energy;
+                entryEntity.Carbs = carbs;
+                entryEntity.Protein = Reported(entryEntity.Protein, import.Protein);
+                entryEntity.Fat = Reported(entryEntity.Fat, import.Fat);
+                entryEntity.Energy = Reported(entryEntity.Energy, import.Energy);
                 entryEntity.Fiber = import.Fiber;
                 entryEntity.Nutrients = SerializeNutrients(import.Nutrients);
                 entryEntity.Servings = import.Servings;
@@ -618,7 +621,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             .GroupBy(i => i.ConnectorSource.Trim(), StringComparer.Ordinal)
             .SelectMany(bySource => bySource.Chunk(LookupChunk).Select(chunk => (
                 Source: bySource.Key,
-                EntryIds: chunk.Select(i => i.ExternalEntryId.Trim()).Distinct(StringComparer.Ordinal).ToList(),
+                EntryIds: chunk.SelectMany(i => i.UnmeasuredEntryIds.Append(i.ExternalEntryId.Trim())).Distinct(StringComparer.Ordinal).ToList(),
                 FormerIds: chunk.Select(FormerIdOf).OfType<string>().Distinct(StringComparer.Ordinal).ToList(),
                 FoodIds: chunk.Select(FoodIdOf).OfType<string>().Distinct(StringComparer.Ordinal).ToList())))
             .ToList();
@@ -747,6 +750,27 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             },
             standsWithoutCheck: withdrawn => withdrawn.Count == 0,
             ct: ct);
+    }
+
+    /// <summary>
+    /// The amount to store for a nutrient. A stored 0 stays when the source sends none: an entry stored before
+    /// unknown amounts could be held has a 0 that can stand for either.
+    /// </summary>
+    private static decimal? Reported(decimal? stored, decimal? sent) => sent ?? (stored == 0 ? stored : null);
+
+    /// <summary>The entry stored under one of <see cref="ConnectorFoodEntryImport.UnmeasuredEntryIds"/>, now under <paramref name="externalEntryId"/>.</summary>
+    private static ConnectorFoodEntryEntity? TakeUnmeasured(
+        StoredBatch stored, ConnectorFoodEntryImport import, string connectorSource, string externalEntryId)
+    {
+        foreach (var id in import.UnmeasuredEntryIds)
+        {
+            if (!stored.Entries.Remove((connectorSource, id), out var entry))
+                continue;
+            entry.ExternalEntryId = externalEntryId;
+            return entry;
+        }
+
+        return null;
     }
 
     private static string? SentFoodName(ConnectorFoodEntryImport import) =>
@@ -902,6 +926,21 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             .Where(e => e.ConnectorSource == connectorSource && e.Status != ConnectorFoodEntryStatus.Deleted)
             .Select(e => new { e.ExternalEntryId, e.MealName, e.ConsumedAt })
             .ToDictionaryAsync(e => e.ExternalEntryId, e => new StoredFoodEntry(e.MealName, e.ConsumedAt), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default)
+    {
+        if (externalEntryIds.Count == 0) return new Dictionary<string, string?>();
+        await using var db = await _contexts.CreateAsync(ct);
+        return await db.ReadPlannedForAsync(externalEntryIds.Count, token => db.ConnectorFoodEntries
+            .AsNoTracking()
+            .Where(e => e.ConnectorSource == connectorSource
+                        && externalEntryIds.Contains(e.ExternalEntryId))
+            .Join(db.TreatmentFoods, e => e.Id, line => line.Id, (e, line) => new { e.ExternalEntryId, line.CarbIntakeId })
+            .Join(db.CarbIntakes, x => x.CarbIntakeId, c => c.Id, (x, c) => new { x.ExternalEntryId, c.LegacyId })
+            .ToDictionaryAsync(x => x.ExternalEntryId, x => x.LegacyId, token), ct);
     }
 
     /// <inheritdoc />

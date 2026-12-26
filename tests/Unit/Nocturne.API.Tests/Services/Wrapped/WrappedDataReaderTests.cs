@@ -21,6 +21,7 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.API.Tests.Services.Wrapped;
 
@@ -274,6 +275,29 @@ public class WrappedDataReaderTests
         var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead));
 
         sources.ScheduledFill.Should().BeNull("neither the injections nor the pump's schedule covers the whole window");
+    }
+
+    [Fact]
+    public async Task ABolusStillExtendingAtTheStartOfTheWindowIsRead()
+    {
+        var harness = new Harness();
+        var stillRunning = new Bolus
+        {
+            Timestamp = From - Bolus.MaxExtendedDuration + TimeSpan.FromHours(1),
+            Insulin = 6,
+            Kind = BolusKind.Manual,
+            BolusType = BolusType.Square,
+            Duration = Bolus.MaxExtendedDuration.TotalMinutes,
+        };
+        harness.Boluses.Setup(r => r.GetAsync(
+                It.Is<DateTime?>(from => from <= stillRunning.Timestamp), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), BolusKind.Manual,
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([stillRunning]);
+
+        var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.TreatmentsRead));
+
+        sources.Insulin!.Insulin.ManualBoluses.Should().Equal(stillRunning);
     }
 
     [Fact]

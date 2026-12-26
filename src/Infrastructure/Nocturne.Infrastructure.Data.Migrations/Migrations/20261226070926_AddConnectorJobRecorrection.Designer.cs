@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261226041123_AddConnectorJobRecorrection")]
+    [Migration("20261226070926_AddConnectorJobRecorrection")]
     partial class AddConnectorJobRecorrection
     {
         /// <inheritdoc />
@@ -222,6 +222,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool?>("ReceiptConfirmed")
                         .HasColumnType("boolean")
                         .HasColumnName("receipt_confirmed");
+
+                    b.Property<DateTime?>("ResolvedToldAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_told_at");
 
                     b.Property<int>("RetryCount")
                         .ValueGeneratedOnAdd()
@@ -751,6 +755,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(1536)")
                         .HasColumnName("secret");
 
+                    b.Property<bool>("SendsFollowUps")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sends_follow_ups");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
                         .HasColumnName("sort_order");
@@ -1235,12 +1243,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
                         .HasColumnName("display_name");
-
-                    b.Property<string>("DisplayUnit")
-                        .IsRequired()
-                        .HasMaxLength(8)
-                        .HasColumnType("character varying(8)")
-                        .HasColumnName("display_unit");
 
                     b.Property<bool>("IsDefault")
                         .HasColumnType("boolean")

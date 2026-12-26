@@ -1,7 +1,8 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
+import { pendingQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { RecorrectOutcomeKind } from "#lib/api/index.js";
 import { formatDateTime, formatMediumDate } from "#lib/utils/formatting.js";
 
@@ -21,6 +22,7 @@ const state = vi.hoisted(() => ({
   reads: 0,
   recorrect: vi.fn(),
   query: undefined as unknown,
+  unread: undefined as unknown,
   timeline: [] as { id: string; timezone: string; effectiveFrom: string }[],
 }));
 
@@ -39,7 +41,7 @@ vi.mock("#lib/api/generated/timezoneTimelines.generated.remote.js", async () => 
     { error: () => state.progressError, refresh: () => void state.reads++ }
   );
   return {
-    getTimeline: () => remoteQuery(() => state.timeline),
+    getTimeline: () => state.unread ?? remoteQuery(() => state.timeline),
     getConnectors: () =>
       (state.query as (() => unknown) | undefined)?.() ?? remoteQuery(() => state.connectors),
     upsert: remoteCommand(() => ({})),
@@ -385,7 +387,6 @@ describe("timezone history page", () => {
   });
 
   it("shows neither the no-source text nor the button while the sources load", async () => {
-    const { pendingQuery } = await import("#lib/test-stubs/remote-resource.js");
     state.query = () => pendingQuery();
     await render(Page);
     await expect.element(page.getByText("Loading the connected sources.")).toBeInTheDocument();
@@ -394,11 +395,32 @@ describe("timezone history page", () => {
   });
 
   it("shows the failure and a retry when the sources fail to load", async () => {
-    const { remoteQueryError } = await import("#lib/test-stubs/remote-resource.js");
     state.query = () => remoteQueryError(new Error("boom"));
     await render(Page);
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(page.getByText(/No connected source can re-import/).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Re-import data" }).elements()).toHaveLength(0);
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    state.unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    state.unread = pendingQuery();
+    await render(Page);
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No entries yet").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    state.unread = remoteQueryError(new Error("no answer"));
+    await render(Page);
+
+    await expect.element(page.getByText(/Could not load the timezone history/)).toBeVisible();
+    expect(page.getByText("No entries yet").elements()).toHaveLength(0);
   });
 });

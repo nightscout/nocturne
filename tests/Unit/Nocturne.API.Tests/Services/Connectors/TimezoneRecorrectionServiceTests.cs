@@ -155,7 +155,8 @@ public sealed class TimezoneRecorrectionServiceTests : IDisposable
         var first = await StartAsync(Process());
         var run = Process().RunAsync(CancellationToken.None);
         await entered.Task;
-        _clock.Advance(TimeSpan.FromMinutes(1));
+        // Less than ConnectorResetRun.CancelPoll, whose read would share the one connection with the start below.
+        _clock.Advance(TimeSpan.FromSeconds(1));
 
         var second = await StartAsync(Process());
 
