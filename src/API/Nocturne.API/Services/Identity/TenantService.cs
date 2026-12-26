@@ -639,8 +639,7 @@ public partial class TenantService : ITenantService
             await members.AddMemberAsync(
                 new NewTenantMember(
                     tenantId, publicSubject.Id, [], Label: "Public Access", LimitTo24Hours: true,
-                    MadeBy: MembershipMadeBy.System)
-                { How = MembershipJoinHow.System, By = null },
+                    MadeBy: MembershipMadeBy.System) { How = MembershipJoinHow.System, By = null },
                 ct);
         }
         else

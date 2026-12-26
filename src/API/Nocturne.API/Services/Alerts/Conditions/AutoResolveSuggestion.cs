@@ -58,22 +58,22 @@ internal static class AutoResolveSuggestion
         switch (type)
         {
             case "composite":
+            {
+                if (payload?["conditions"] is not JsonArray conditions)
+                    return null;
+                var all = TextOf(payload["operator"]) == "and";
+                var opposites = conditions.Select(For).OfType<JsonObject>().ToList();
+                if (!all && opposites.Count < conditions.Count)
+                    return null;
+                if (opposites.Count <= 1)
+                    return opposites.FirstOrDefault();
+                var joined = all ? "or" : "and";
+                return Node("composite", new JsonObject
                 {
-                    if (payload?["conditions"] is not JsonArray conditions)
-                        return null;
-                    var all = TextOf(payload["operator"]) == "and";
-                    var opposites = conditions.Select(For).OfType<JsonObject>().ToList();
-                    if (!all && opposites.Count < conditions.Count)
-                        return null;
-                    if (opposites.Count <= 1)
-                        return opposites.FirstOrDefault();
-                    var joined = all ? "or" : "and";
-                    return Node("composite", new JsonObject
-                    {
-                        ["operator"] = joined,
-                        ["conditions"] = new JsonArray([.. opposites]),
-                    });
-                }
+                    ["operator"] = joined,
+                    ["conditions"] = new JsonArray([.. opposites]),
+                });
+            }
 
             case "not":
                 return payload?["child"] is JsonObject negated ? (JsonObject)negated.DeepClone() : null;
@@ -82,13 +82,13 @@ internal static class AutoResolveSuggestion
                 return For(payload?["child"]);
 
             case "threshold":
-                {
-                    if (payload is null || OppositeThresholdOperator(TextOf(payload["operator"])) is not { } turned)
-                        return null;
-                    var opposite = (JsonObject)payload.DeepClone();
-                    opposite["operator"] = turned;
-                    return Node(type, opposite);
-                }
+            {
+                if (payload is null || OppositeThresholdOperator(TextOf(payload["operator"])) is not { } turned)
+                    return null;
+                var opposite = (JsonObject)payload.DeepClone();
+                opposite["operator"] = turned;
+                return Node(type, opposite);
+            }
 
             // The trend is in one bucket at a time, so another bucket is never true with this one.
             case "trend":
@@ -115,47 +115,47 @@ internal static class AutoResolveSuggestion
             case "tracker_age":
             case "glucose_change":
             case "glucose_extreme":
-                {
-                    if (payload is null || OppositeOperator(TextOf(payload["operator"])) is not { } turned)
-                        return null;
-                    var opposite = (JsonObject)payload.DeepClone();
-                    opposite["operator"] = turned;
-                    return Node(type, opposite);
-                }
+            {
+                if (payload is null || OppositeOperator(TextOf(payload["operator"])) is not { } turned)
+                    return null;
+                var opposite = (JsonObject)payload.DeepClone();
+                opposite["operator"] = turned;
+                return Node(type, opposite);
+            }
 
             // The tally is turned round, not the comparison each reading meets.
             case "glucose_count":
-                {
-                    var tally = payload?["count"] is JsonObject ? "count" : "percent";
-                    if (payload?[tally] is not JsonObject comparison
-                        || OppositeOperator(TextOf(comparison["operator"])) is not { } turned)
-                        return null;
-                    var opposite = (JsonObject)payload.DeepClone();
-                    opposite[tally]!["operator"] = turned;
-                    return Node(type, opposite);
-                }
+            {
+                var tally = payload?["count"] is JsonObject ? "count" : "percent";
+                if (payload?[tally] is not JsonObject comparison
+                    || OppositeOperator(TextOf(comparison["operator"])) is not { } turned)
+                    return null;
+                var opposite = (JsonObject)payload.DeepClone();
+                opposite[tally]!["operator"] = turned;
+                return Node(type, opposite);
+            }
 
             case "pump_suspended":
             case "override_active":
             case "do_not_disturb":
-                {
-                    if (payload?["is_active"] is not JsonValue active || !active.TryGetValue<bool>(out var isActive))
-                        return null;
-                    return Node(type, new JsonObject { ["is_active"] = !isActive });
-                }
+            {
+                if (payload?["is_active"] is not JsonValue active || !active.TryGetValue<bool>(out var isActive))
+                    return null;
+                return Node(type, new JsonObject { ["is_active"] = !isActive });
+            }
 
             // An acknowledged alert is still one that started, so those two states are true
             // together. Only "not acknowledged" has another state as its opposite.
             case "alert_state":
-                {
-                    if (payload is null)
-                        return null;
-                    if (TextOf(payload["state"]) != "unacknowledged")
-                        return Negated(node);
-                    var opposite = (JsonObject)payload.DeepClone();
-                    opposite["state"] = "acknowledged";
-                    return Node(type, opposite);
-                }
+            {
+                if (payload is null)
+                    return null;
+                if (TextOf(payload["state"]) != "unacknowledged")
+                    return Negated(node);
+                var opposite = (JsonObject)payload.DeepClone();
+                opposite["state"] = "acknowledged";
+                return Node(type, opposite);
+            }
 
             // The loop conditions take only "longer than", a time window needs a negation to turn
             // round, and a temp basal or a lost signal has more than one reading of "opposite".

@@ -139,8 +139,7 @@ public class TimeQueryService : ITimeQueryService
         string storage = "entries",
         string fieldName = "dateString",
         string? queryString = null
-    )
-    {
+    ) {
         _logger.LogDebug(
             "Generating time query echo - prefix: {Prefix}, regex: {Regex}, storage: {Storage}, field: {Field}",
             prefix,
@@ -163,22 +162,17 @@ public class TimeQueryService : ITimeQueryService
         var echoQuery = parsedQuery.ToQueryObject();
 
         var requestQuery = new Dictionary<string, object>();
-        foreach (var parameter in queryParameters)
-        {
+        foreach (var parameter in queryParameters) {
             if (parameter.Key != "storage" && parameter.Key != "field"
-                && !parameter.Key.StartsWith("find[", StringComparison.OrdinalIgnoreCase))
-            {
+                && !parameter.Key.StartsWith("find[", StringComparison.OrdinalIgnoreCase)) {
                 requestQuery[parameter.Key] = parameter.Value.ToString();
             }
         }
         requestQuery["find"] = BuildRequestFind(findParameters, fieldName, timePatterns);
 
-        return new TimeQueryEcho
-        {
-            Req = new TimeQueryRequest
-            {
-                Params = new Dictionary<string, string?>
-                {
+        return new TimeQueryEcho {
+            Req = new TimeQueryRequest {
+                Params = new Dictionary<string, string?> {
                     ["prefix"] = prefix,
                     ["regex"] = regex,
                     ["storage"] = storage,

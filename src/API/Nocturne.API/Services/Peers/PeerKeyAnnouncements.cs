@@ -18,10 +18,7 @@ public static class PeerKeyAnnouncements
         ReadOnlySpan<byte> signerPkcs8PrivateKey, string signerKeyId, string address, PeerJwk announced, DateTimeOffset at) =>
         PeerJws.Sign(signerPkcs8PrivateKey, signerKeyId, PeerProtocol.KeyAnnouncementType, new Claims
         {
-            Iss = address,
-            Sub = announced.Kid,
-            Jwk = announced,
-            Iat = at.ToUnixTimeSeconds(),
+            Iss = address, Sub = announced.Kid, Jwk = announced, Iat = at.ToUnixTimeSeconds(),
         });
 
     /// <summary>

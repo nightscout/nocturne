@@ -79,8 +79,7 @@ public class AccessRequestService(
                         subjectId, SubjectEdit.AccessApproved with { Username = username }, token);
                     return new NewTenantMember(
                         tenant, subjectId, roleIds, directPermissions, Username: username, LimitTo24Hours: limitTo24Hours,
-                        AccessEndsAt: accessEndsAt)
-                    { How = MembershipJoinHow.Request, By = decidedBySubjectId };
+                        AccessEndsAt: accessEndsAt) { How = MembershipJoinHow.Request, By = decidedBySubjectId };
                 },
                 async (writers, token) =>
                 {

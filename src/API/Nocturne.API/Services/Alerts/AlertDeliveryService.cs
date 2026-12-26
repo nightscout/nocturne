@@ -96,12 +96,7 @@ internal sealed class AlertDeliveryService(
             .Where(i => i.Id == alertInstanceId)
             .Select(i => new
             {
-                i.SnoozedUntil,
-                i.ResolvedAt,
-                i.RenotifiedAt,
-                i.RenotifyLevel,
-                i.RenotifyCause,
-                i.MetBy,
+                i.SnoozedUntil, i.ResolvedAt, i.RenotifiedAt, i.RenotifyLevel, i.RenotifyCause, i.MetBy,
                 Silenced = i.AlertExcursion!.SilencedAt != null,
             })
             .FirstOrDefaultAsync(ct);
@@ -621,19 +616,19 @@ internal sealed class AlertDeliveryService(
     /// </summary>
     private static AlertDeliveryEntity NoChannelAnchor(
         Guid tenantId, Guid alertInstanceId, string payloadJson, DateTime now, bool isTest) => new()
-        {
-            Id = Guid.CreateVersion7(),
-            TenantId = tenantId,
-            AlertInstanceId = alertInstanceId,
-            AlertRuleChannelId = null,
-            ChannelType = ChannelType.InApp,
-            Destination = string.Empty,
-            Payload = payloadJson,
-            Status = "failed",
-            LastError = "The rule has no delivery channels",
-            CreatedAt = now,
-            IsTest = isTest,
-        };
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenantId,
+        AlertInstanceId = alertInstanceId,
+        AlertRuleChannelId = null,
+        ChannelType = ChannelType.InApp,
+        Destination = string.Empty,
+        Payload = payloadJson,
+        Status = "failed",
+        LastError = "The rule has no delivery channels",
+        CreatedAt = now,
+        IsTest = isTest,
+    };
 
     public async Task MarkDeliveredAsync(Guid deliveryId, string? platformMessageId, string? platformThreadId, CancellationToken ct)
     {
@@ -872,9 +867,7 @@ internal sealed class AlertDeliveryService(
             .Where(i => i.Id == alertInstanceId)
             .Select(i => new
             {
-                i.ResolvedAt,
-                i.RenotifiedAt,
-                i.SnoozedUntil,
+                i.ResolvedAt, i.RenotifiedAt, i.SnoozedUntil,
                 Acknowledged = i.AlertExcursion!.AcknowledgedAt != null,
                 Silenced = i.AlertExcursion!.SilencedAt != null,
             })
