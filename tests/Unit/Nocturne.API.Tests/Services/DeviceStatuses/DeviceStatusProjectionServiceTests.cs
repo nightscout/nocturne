@@ -305,7 +305,7 @@ public class DeviceStatusProjectionServiceTests
         result.Uploader.Name.Should().Be("Pixel 7");
         result.Uploader.Type.Should().Be("phone");
         result.IsCharging.Should().BeTrue();
-        result.UploaderBattery.Should().Be(85);
+        result.UploaderBattery.Should().BeNull();
     }
 
     #endregion

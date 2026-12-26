@@ -32,7 +32,7 @@ public static class StorableText
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex UnpairedLowEscape = new(
-        @"(?<!\\ud[89ab][0-9a-f]{2})(?<!\\)((?:\\\\)*)\\u(d[c-f][0-9a-f]{2})",
+        @"(?<!(?<!\\)(?:\\\\)*\\ud[89ab][0-9a-f]{2})(?<!\\)((?:\\\\)*)\\u(d[c-f][0-9a-f]{2})",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex NulEscape = new(@"(?<!\\)((?:\\\\)*)\\u0000", RegexOptions.Compiled);
