@@ -1,7 +1,8 @@
-import type { FactSnapshotPoint } from "@nocturne/api-client";
+import { SensorRangeSide, type FactSnapshotPoint } from "@nocturne/api-client";
 import type { ConditionNode } from "./types";
 import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
-import { bgLabel, bgText, wholePercent } from "#lib/utils/formatting.js";
+import { wholePercent } from "#lib/utils/formatting.js";
+import { shownGlucoseWithUnit } from "#lib/utils/shown-glucose.svelte.js";
 import { ratePerMinuteText } from "./summarizeCondition.svelte";
 import {
   boundedReservoirText,
@@ -58,8 +59,8 @@ export class FactSnapshotLog {
 export type LeafFactBinding = {
   factKey: string;
   format: (value: number) => string;
-  boundFactKey?: string;
-  formatBound?: (value: number) => string;
+  /** How the value reads while a 0 or 1 fact beside it is 1; the first that is wins. */
+  when?: { factKey: string; format: (value: number) => string }[];
 };
 
 /**
@@ -75,7 +76,17 @@ export function leafFactBinding(node: ConditionNode): LeafFactBinding | null {
     case "threshold":
       return {
         factKey: "latest_glucose",
-        format: (v) => `${bgText(v)} ${bgLabel()}`,
+        format: (v) => shownGlucoseWithUnit(v, undefined),
+        when: [
+          {
+            factKey: "latest_glucose_is_below_sensor_range",
+            format: (v) => shownGlucoseWithUnit(v, SensorRangeSide.Below),
+          },
+          {
+            factKey: "latest_glucose_is_above_sensor_range",
+            format: (v) => shownGlucoseWithUnit(v, SensorRangeSide.Above),
+          },
+        ],
       };
     case "rate_of_change":
       return {
@@ -92,8 +103,7 @@ export function leafFactBinding(node: ConditionNode): LeafFactBinding | null {
       return {
         factKey: "reservoir",
         format: (v) => unitsText(v, 1),
-        boundFactKey: "reservoir_is_upper_bound",
-        formatBound: boundedReservoirText,
+        when: [{ factKey: "reservoir_is_upper_bound", format: boundedReservoirText }],
       };
     case "site_age":
       return { factKey: "site_age_hours", format: hoursText };
@@ -157,6 +167,7 @@ export function leafFactText(
   if (!binding) return null;
   const v = log.valueAt(binding.factKey, atMs);
   if (v === undefined) return null;
-  const bounded = binding.boundFactKey && log.valueAt(binding.boundFactKey, atMs) === 1;
-  return bounded && binding.formatBound ? binding.formatBound(v) : binding.format(v);
+  const format =
+    binding.when?.find((w) => log.valueAt(w.factKey, atMs) === 1)?.format ?? binding.format;
+  return format(v);
 }

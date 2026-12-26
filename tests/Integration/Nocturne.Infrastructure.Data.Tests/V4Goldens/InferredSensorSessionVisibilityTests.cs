@@ -244,7 +244,7 @@ public class InferredSensorSessionVisibilityTests
             .Select(e => e.Id).Should().Equal(recorded.Id);
         (await repo.GetOfTypesAsync(T0.AddDays(-1), T0.AddDays(1), types, 10, CancellationToken.None))
             .Select(e => e.Id).Should().Equal(recorded.Id);
-        (await repo.GetLatestByEventTypesAsync([DeviceEventType.SensorStart], null, CancellationToken.None)).Should().BeNull();
+        (await repo.GetLatestByEventTypesAsync([DeviceEventType.SensorStart], null, null, CancellationToken.None)).Should().BeNull();
         (await repo.CountAsync(T0.AddDays(-1), T0.AddDays(1), null, null, null, types, CancellationToken.None)).Should().Be(1);
         (await repo.CountByEventTypesSinceAsync([DeviceEventType.SensorStart], T0.AddDays(-1), CancellationToken.None)).Should().Be(0);
         inferred.Id.Should().NotBe(Guid.Empty);

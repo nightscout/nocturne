@@ -329,18 +329,20 @@ export function chartFormat(): ChartFormat {
  * @param date - Date object or Unix milliseconds
  * @param opts.compact - If true, use numeric minutes in 12h mode
  * @param opts.seconds - If true, append 2-digit seconds
+ * @param opts.timeZone - The zone to read the time in; the viewer's when absent, here and in every
+ *   function of this module that takes one
  * @returns Formatted time string (e.g. "2:30 pm" or "14:30")
  */
 export function time(
   date: Date | string | number | null | undefined,
-  opts: { compact?: boolean; seconds?: boolean } = {}
+  { timeZone, ...opts }: { compact?: boolean; seconds?: boolean; timeZone?: string } = {}
 ): string {
-  return formatClockTime(date, chartFormat(), opts);
+  return formatClockTime(date, { ...chartFormat(), timeZone }, opts);
 }
 
 /** A time axis's hour label under the viewer's preferences; see {@link formatHourLabel}. */
-export function hourLabel(date: Date | number): string {
-  return formatHourLabel(date, chartFormat());
+export function hourLabel(date: Date | number, timeZone?: string): string {
+  return formatHourLabel(date, { ...chartFormat(), timeZone });
 }
 
 /**
@@ -451,12 +453,17 @@ export function formatWeekdayDate(date: Date | string | number): string {
 }
 
 /** Short date with no time, e.g. "28 Jul" or "28 Jul 2026" with `withYear`. */
-export function formatShortDate(date: Date | string | number, withYear = false): string {
+export function formatShortDate(
+  date: Date | string | number,
+  withYear = false,
+  timeZone?: string
+): string {
   const d = date instanceof Date ? date : new Date(date);
   return d.toLocaleDateString(formatLocale(), {
     month: "short",
     day: "numeric",
     ...(withYear ? { year: "numeric" as const } : {}),
+    timeZone,
   });
 }
 
@@ -503,11 +510,12 @@ export function formatMediumDay(day: string): string {
  * Built by ICU rather than by joining two formatted dates with a hyphen, so the parts the two share
  * are collapsed and the separator is the one the region writes.
  */
-export function formatMediumDateRange(start: Date, end: Date): string {
+export function formatMediumDateRange(start: Date, end: Date, timeZone?: string): string {
   return new Intl.DateTimeFormat(formatLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone,
   }).formatRange(start, end);
 }
 
@@ -515,7 +523,10 @@ export function formatMediumDateRange(start: Date, end: Date): string {
  * {@link formatMediumDate} with the time of day, e.g. "29 Aug 2026, 02:30". Follows the locale's
  * hour cycle — see {@link formatDayTime}.
  */
-export function formatMediumDateTime(date: Date | string | number | null | undefined): string {
+export function formatMediumDateTime(
+  date: Date | string | number | null | undefined,
+  timeZone?: string
+): string {
   if (date == null) return "—";
   const d = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(d.getTime())) return "—";
@@ -524,6 +535,7 @@ export function formatMediumDateTime(date: Date | string | number | null | undef
     month: "short",
     day: "numeric",
     ...localeHourFields(),
+    timeZone,
   });
 }
 
@@ -565,13 +577,14 @@ const localeHourFields = (() => {
  */
 export function formatClock(
   date: Date | string | number | null | undefined,
-  opts: { seconds?: boolean } = {}
+  opts: { seconds?: boolean; timeZone?: string } = {}
 ): string {
   if (date == null) return "—";
   const d = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleTimeString(formatLocale(), {
     timeStyle: opts.seconds ? "medium" : "short",
+    timeZone: opts.timeZone,
   });
 }
 
@@ -653,7 +666,10 @@ export function formatDateForInput(dateStr: string | undefined): string {
  * @param dateStr - ISO date string or undefined
  * @returns Compact formatted date and time, or "—"
  */
-export function formatDateTimeCompact(date: Date | string | number | undefined): string {
+export function formatDateTimeCompact(
+  date: Date | string | number | undefined,
+  timeZone?: string
+): string {
   if (date == null) return "—";
   const d = date instanceof Date ? date : new Date(date);
   return d.toLocaleDateString(formatLocale(), {
@@ -662,6 +678,7 @@ export function formatDateTimeCompact(date: Date | string | number | undefined):
     hour: "2-digit",
     minute: "2-digit",
     hour12: prefersHour12(),
+    timeZone,
   });
 }
 

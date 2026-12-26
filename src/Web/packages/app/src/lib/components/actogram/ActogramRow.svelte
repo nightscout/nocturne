@@ -13,7 +13,8 @@
     withRunBreaks,
     type ChartThresholds,
   } from "@nocturne/charts/core";
-  import { bgLabel, time, bgText } from "#lib/utils/formatting.js";
+  import { time } from "#lib/utils/formatting.js";
+  import { shownGlucoseWithUnit } from "#lib/utils/shown-glucose.svelte.js";
   import { dashClass } from "@nocturne/charts/core";
   import {
     MS_PER_HOUR,
@@ -225,8 +226,7 @@
                   ></div>
                   <span class="text-muted-foreground">Glucose</span>
                   <span class="ml-auto font-mono font-medium tabular-nums">
-                    {bgText(d.bgPoint.point.sgv)}
-                    {bgLabel()}
+                    {shownGlucoseWithUnit(d.bgPoint.point.sgv, d.bgPoint.point.outsideSensorRange)}
                   </span>
                 </div>
               {/if}

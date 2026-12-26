@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -145,6 +146,43 @@ public class NightscoutProfileHistoryTests
     }
 
     [Fact]
+    public async Task A_site_that_refuses_the_profiles_route_is_read_whole_through_profile_with_a_count()
+    {
+        var site = new LegacyNightscoutProfiles(LegacyNightscoutProfiles.History(40, HistoryStart));
+        var publisher = new StoringConnectorPublisher();
+        var refusesPages = new RecordingHttpMessageHandler
+        {
+            Respond = uri => uri.AbsolutePath == "/api/v1/profiles.json"
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest)
+                : site.Answer(uri),
+        };
+
+        var result = await NewService(refusesPages, publisher).SyncDataAsync(CatchUp, Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue(result.Message);
+        publisher.Offered["Profile"].Should().Be(40);
+    }
+
+    /// <summary>Its pages all start at the same date, so the next page is the one just read.</summary>
+    [Fact]
+    public async Task The_read_of_a_history_with_more_documents_of_one_date_than_a_page_ends()
+    {
+        var date = LegacyNightscoutProfiles.Iso(HistoryStart);
+        var site = new LegacyNightscoutProfiles([.. Enumerable.Range(0, NightscoutProfileHistory.PageSize + 1).Select(i => ($"{i:x24}", date))]);
+        const int limit = 20;
+        var endsAnEndlessRead = new RecordingHttpMessageHandler
+        {
+            Respond = uri => site.Requests.Count < limit
+                ? site.Answer(uri)
+                : new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden),
+        };
+
+        await NewService(endsAnEndlessRead, new StoringConnectorPublisher()).SyncDataAsync(CatchUp, Config, CancellationToken.None);
+
+        site.Requests.Should().HaveCountLessThan(limit);
+    }
+
+    [Fact]
     public async Task A_scheduled_sync_after_the_history_was_read_reads_only_the_newest_documents()
     {
         var site = new LegacyNightscoutProfiles(LegacyNightscoutProfiles.History(40, HistoryStart));
@@ -198,6 +236,53 @@ public class NightscoutProfileHistoryTests
         publisher.Offered["Profile"].Should().Be(40, "a read that served nothing does not count as the history read");
     }
 
+    /// <summary>A site can answer 404 for a while, as when it is deployed again.</summary>
+    [Fact]
+    public async Task A_history_the_site_had_no_route_for_is_read_whole_once_it_has_one()
+    {
+        var site = new LegacyNightscoutProfiles(LegacyNightscoutProfiles.History(40, HistoryStart));
+        var publisher = new StoringConnectorPublisher();
+        var hasNoRoute = new RecordingHttpMessageHandler
+        {
+            Respond = uri => uri.AbsolutePath.Contains("/api/v1/profile", StringComparison.Ordinal)
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)
+                : site.Answer(uri),
+        };
+        await NewService(hasNoRoute, publisher).SyncDataAsync(CatchUp, Config, CancellationToken.None);
+
+        await SyncAsync(site, publisher, CatchUp);
+
+        publisher.Offered["Profile"].Should().Be(40);
+    }
+
+    /// <summary>A reset forgets that the history was read, so a refusal in it leaves the whole history to read as well.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_history_the_store_refused_is_read_whole_by_the_next_sync(bool inAReset)
+    {
+        var site = new LegacyNightscoutProfiles(LegacyNightscoutProfiles.History(40, HistoryStart));
+        var offered = new List<int>();
+        var refuses = false;
+        var publisher = PublisherOf(profiles =>
+        {
+            offered.Add(profiles.Count);
+            return !refuses;
+        });
+        if (inAReset)
+            await SyncAsync(site, publisher, CatchUp);
+
+        refuses = true;
+        var refused = await SyncAsync(site, publisher,
+            inAReset ? SyncRequest.Reset(HistoryStart, HistoryStart.AddYears(2), [SyncDataType.Profiles]) : CatchUp);
+        refused.Success.Should().BeFalse();
+        offered.Clear();
+        refuses = false;
+        await SyncAsync(site, publisher, CatchUp);
+
+        offered.Should().Equal(40);
+    }
+
     /// <summary>
     /// A site can lack a route. It then answers 404, which is no failure. Every other failed read of a
     /// collection fails the run, after the history of a site was read as well as before.
@@ -235,7 +320,7 @@ public class NightscoutProfileHistoryTests
     }
 
     [Fact]
-    public async Task A_profile_document_is_published_whole_with_every_store_the_site_holds()
+    public async Task A_profile_document_is_published_whole_with_every_store_and_one_that_cannot_be_read_is_counted()
     {
         var handler = new RecordingHttpMessageHandler
         {
@@ -248,7 +333,8 @@ public class NightscoutProfileHistoryTests
                           "mills":1767225600000,"units":"mg/dl",
                           "store":{"Weekday":{"dia":4,"basal":[{"time":"00:00","value":1.0,"timeAsSeconds":0}]},
                                    "Weekend":{"dia":5,"basal":[{"time":"00:00","value":0.8,"timeAsSeconds":0}]},
-                                   "Sick":{"dia":6,"basal":[{"time":"00:00","value":1.2,"timeAsSeconds":0}]}}}]
+                                   "Sick":{"dia":6,"basal":[{"time":"00:00","value":1.2,"timeAsSeconds":0}]}}},
+                         {"_id":"5f8d0c1e8a7b4c3d9e5f0002","startDate":"2025-12-01T00:00:00.000Z","store":"synthetic text"}]
                         """,
                         System.Text.Encoding.UTF8,
                         "application/json"),
@@ -256,24 +342,35 @@ public class NightscoutProfileHistoryTests
                 : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("[]") },
         };
         var published = new List<Profile>();
-        var metadata = new Mock<IMetadataPublisher>();
-        metadata
-            .Setup(m => m.PublishProfilesAsync(
-                It.IsAny<IEnumerable<Profile>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<Profile>, string, WriteOrigin, CancellationToken>((batch, _, _, _) => published.AddRange(batch))
-            .ReturnsAsync(true);
-        var publisher = new Mock<IConnectorPublisher>();
-        publisher.Setup(p => p.IsAvailable).Returns(true);
-        publisher.Setup(p => p.Metadata).Returns(metadata.Object);
-        publisher.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
+        var publisher = PublisherOf(profiles =>
+        {
+            published.AddRange(profiles);
+            return true;
+        });
 
-        var result = await NewService(handler, publisher.Object).SyncDataAsync(CatchUp, Config, CancellationToken.None);
+        var result = await NewService(handler, publisher).SyncDataAsync(CatchUp, Config, CancellationToken.None);
 
         result.Success.Should().BeTrue(result.Message);
+        result.ItemsUnreadable.Should().Be(1);
         var profile = published.Should().ContainSingle().Subject;
         profile.Id.Should().Be("5f8d0c1e8a7b4c3d9e5f0001");
         profile.Store.Keys.Should().BeEquivalentTo("Weekday", "Weekend", "Sick");
         profile.Store.Values.Should().AllSatisfy(store => store.Basal.Should().ContainSingle());
+    }
+
+    /// <summary>A publisher that answers each batch of profiles with whether <paramref name="takes"/> it.</summary>
+    private static IConnectorPublisher PublisherOf(Func<IReadOnlyList<Profile>, bool> takes)
+    {
+        var metadata = new Mock<IMetadataPublisher>();
+        metadata
+            .Setup(m => m.PublishProfilesAsync(
+                It.IsAny<IEnumerable<Profile>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Profile> batch, string _, WriteOrigin _, CancellationToken _) => takes([.. batch]));
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.Metadata).Returns(metadata.Object);
+        publisher.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
+        return publisher.Object;
     }
 
     /// <summary>The site fails to serve its whole history at once. Asking for it at every sync would not help it.</summary>
@@ -284,7 +381,7 @@ public class NightscoutProfileHistoryTests
         var site = new LegacyNightscoutProfiles([.. history.Select(d => (d.Id, history[0].StartDate))]);
         var publisher = new StoringConnectorPublisher();
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
-        var lookups = new NightscoutLookups();
+        var lookups = new RecordLookups();
         var fails = true;
         async Task<int> OfferedAsync()
         {
@@ -315,7 +412,7 @@ public class NightscoutProfileHistoryTests
             .SyncDataAsync(request, Config, CancellationToken.None);
 
     private static NightscoutConnectorService NewService(
-        HttpMessageHandler handler, IConnectorPublisher publisher, NightscoutLookups? lookups = null, TimeProvider? clock = null)
+        HttpMessageHandler handler, IConnectorPublisher publisher, RecordLookups? lookups = null, TimeProvider? clock = null)
     {
         var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
         registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());
@@ -326,7 +423,7 @@ public class NightscoutProfileHistoryTests
             NullLogger<NightscoutConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             registration.Object,
-            lookups ?? new NightscoutLookups(),
+            lookups ?? new RecordLookups(),
             SettableTenantAccessor.Resolved(),
             clock ?? TimeProvider.System,
             publisher);

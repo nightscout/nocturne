@@ -1,13 +1,15 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
+import { tick } from "svelte";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 let favoriteFoods: unknown[] = [];
 let recentFoods: unknown[] = [];
 let allFoods: unknown[] = [];
 
-const { addFavorite, toastError } = vi.hoisted(() => ({
+const { addFavorite, createFood, toastError } = vi.hoisted(() => ({
+  createFood: vi.fn(),
   addFavorite: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -17,7 +19,7 @@ vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
   getFoods: () => remoteQuery(() => allFoods),
   getFavorites: () => remoteQuery(() => favoriteFoods),
   getRecentFoods: () => remoteQuery(() => recentFoods),
-  createFood: vi.fn(),
+  createFood,
   updateFood: vi.fn(),
   addFavorite,
   removeFavorite: vi.fn(),
@@ -63,7 +65,58 @@ describe("TreatmentFoodSelectorDialog", () => {
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ foodId: "f1", portions: 1 });
-    expect(onSubmit.mock.calls[0][1]).toBe("Toast");
+    expect(onSubmit.mock.calls[0].slice(1)).toEqual(["Toast", 15]);
+  });
+
+  it("adds no food while the amount is empty, and does not take it for 0", async () => {
+    recentFoods = [toast];
+    allFoods = [toast];
+    const onSubmit = await renderDialog();
+    await page.getByRole("option", { name: /Toast/ }).click();
+    const add = page.getByRole("button", { name: "Add food" });
+    const portions = page.getByLabelText("Portions");
+    const carbs = page.getByLabelText("Carbs (g)");
+    const reason = page.getByText("Enter how much you ate.");
+
+    await portions.fill("");
+    await expect.element(carbs).toHaveValue(null);
+    await expect.element(add).toBeDisabled();
+    await portions.fill("2");
+    await expect.element(add).toBeEnabled();
+    await carbs.fill("");
+    await expect.element(portions).toHaveValue(null);
+    await expect.element(add).toBeDisabled();
+    await page.getByLabelText("Note (optional)").click();
+    await expect.element(reason).toBeVisible();
+
+    await page.getByRole("button", { name: "Scale to fill remaining 30g" }).click();
+    await expect.element(portions).toHaveValue(2);
+    await expect.element(reason).not.toBeInTheDocument();
+    await add.click();
+    expect(onSubmit.mock.calls[0]).toEqual([expect.objectContaining({ carbs: 30 }), "Toast", 30]);
+  });
+
+  it("takes a number that Scale puts in a field the browser could not read", async () => {
+    recentFoods = [toast];
+    allFoods = [toast];
+    await renderDialog();
+    await page.getByRole("option", { name: /Toast/ }).click();
+    const carbs = page.getByLabelText("Carbs (g)");
+    const reason = page.getByText("Nocturne cannot read the number in Carbs (g). Enter it again.");
+    await carbs.fill("");
+    await carbs.click();
+    // Key by key: a value bound between two keys sent at once would replace the text.
+    for (const key of "2e") {
+      await userEvent.keyboard(key);
+      await tick();
+    }
+    await userEvent.tab();
+    await expect.element(reason).toBeVisible();
+
+    await page.getByRole("button", { name: "Scale to fill remaining 30g" }).click();
+    await expect.element(carbs).toHaveValue(30);
+    await expect.element(reason).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Add food" })).toBeEnabled();
   });
 
   it("adds under one id until it opens again, so that an add sent twice is one entry", async () => {
@@ -112,7 +165,28 @@ describe("TreatmentFoodSelectorDialog", () => {
       carbs: 40,
       note: "Birthday cake",
     });
-    expect(onSubmit.mock.calls[0][1]).toBe("Birthday cake");
+    expect(onSubmit.mock.calls[0].slice(1)).toEqual(["Birthday cake", 40]);
+  });
+
+  it("counts a food created here by its portions and the carbs typed for it", async () => {
+    createFood.mockResolvedValueOnce({ ...toast, _id: "f2", name: "Soup" });
+    const onSubmit = await renderDialog();
+    await page.getByPlaceholder("Search foods...").fill("Soup");
+    await page.getByRole("option", { name: 'Create "Soup"' }).click();
+
+    // A food whose carbs nobody typed is not one of 0 g.
+    await page.getByRole("button", { name: "Save & add" }).click();
+    expect(createFood).not.toHaveBeenCalled();
+    await page.getByLabelText("Portions").fill("2");
+    await page.getByLabelText(/^Carbs(?! \(g\))/).fill("12.55");
+    await page.getByRole("button", { name: "Save & add" }).click();
+
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0]).toEqual([
+      expect.objectContaining({ foodId: "f2", portions: 2 }),
+      "Soup",
+      25.1,
+    ]);
   });
 
   describe("the favourite star", () => {

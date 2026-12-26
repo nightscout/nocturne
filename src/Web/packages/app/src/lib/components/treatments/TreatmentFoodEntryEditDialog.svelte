@@ -14,7 +14,13 @@
     getFoods as getAllFoods,
   } from "#lib/api/generated/foods.generated.remote.js";
   import { toast } from "svelte-sonner";
-  import { toastSaved, useToastSubmission } from "#lib/forms/index.js";
+  import { FormError, toastSaved, useToastSubmission } from "#lib/forms/index.js";
+  import { missingFoodAmount, holdReasons } from "#lib/components/entries/held-save.svelte.js";
+  import {
+    numberFields,
+    typedNumber,
+    type NumberFields,
+  } from "#lib/components/entries/number-fields.js";
   import {
     AddFoodDialog,
     foodCategoryMap,
@@ -49,13 +55,14 @@
   }: Props = $props();
 
   // Edit form state
-  let editPortions = $state(1);
-  let editCarbs = $state<number>(0);
-  let editOffset = $state<number | undefined>(0);
+  let editPortions = $state<number | null>(1);
+  /** Null while the carbs of the entry are unknown and nobody has given any, or the field is empty. */
+  let editCarbs = $state<number | null>(0);
+  let editOffset = $state<number | null>(0);
   let editNote = $state("");
 
-  // Track which field was last edited to determine calculation direction
-  let lastEditedField = $state<"portions" | "carbs">("portions");
+  /** The field that gives the amount of the food, or null while the amount is as stored. */
+  let lastEditedField = $state<"portions" | "carbs" | null>(null);
 
   // Edit food dialog state
   let showEditFoodDialog = $state(false);
@@ -69,10 +76,10 @@
   $effect(() => {
     if (entry && open) {
       editPortions = entry.portions ?? 1;
-      editCarbs = entry.carbs ?? 0;
+      editCarbs = entry.carbsUnknown ? null : (entry.carbs ?? 0);
       editOffset = entry.timeOffsetMinutes ?? 0;
       editNote = entry.note ?? "";
-      lastEditedField = "portions";
+      lastEditedField = null;
     }
   });
 
@@ -88,36 +95,63 @@
     Math.max(0, Math.round((remainingCarbs - (entry?.carbs ?? 0)) * 10) / 10)
   );
 
+  /** The server keeps the food, portions and carbs of the entry when it is sent none of them. */
+  const keepsAmount = $derived(lastEditedField === null);
+
   // Derived input mode value
   const inputMode = $derived(
-    isOtherEntry
-      ? CarbIntakeFoodInputMode.Carbs
-      : lastEditedField === "portions"
-        ? CarbIntakeFoodInputMode.Portions
-        : CarbIntakeFoodInputMode.Carbs
+    keepsAmount
+      ? undefined
+      : isOtherEntry
+        ? CarbIntakeFoodInputMode.Carbs
+        : lastEditedField === "portions"
+          ? CarbIntakeFoodInputMode.Portions
+          : CarbIntakeFoodInputMode.Carbs
   );
 
   // Derived: which value to submit for portions/carbs based on input mode and entry type
   const submitPortions = $derived(
-    !isOtherEntry && lastEditedField === "portions" ? editPortions : undefined
+    !keepsAmount && !isOtherEntry && lastEditedField === "portions"
+      ? (editPortions ?? undefined)
+      : undefined
   );
-  const submitCarbs = $derived(isOtherEntry || lastEditedField === "carbs" ? editCarbs : undefined);
+  const submitCarbs = $derived(
+    !keepsAmount && (isOtherEntry || lastEditedField === "carbs")
+      ? (editCarbs ?? undefined)
+      : undefined
+  );
+
+  let fieldState = $state<NumberFields>();
+  const heldReasons = $derived(
+    holdReasons(
+      fieldState,
+      keepsAmount
+        ? undefined
+        : missingFoodAmount(
+            inputMode === CarbIntakeFoodInputMode.Portions ? editPortions : editCarbs
+          )
+    )
+  );
+
+  /** Whether an entry with these carbs keeps its unknown ones, so that empty fields hold no save. */
+  const staysUnknown = (carbs: number | null) => carbs === null && entry?.carbsUnknown === true;
 
   // Handle portions input change - recalculate carbs
-  function handlePortionsChange(value: number) {
+  function handlePortionsChange(value: number | null) {
     editPortions = value;
-    lastEditedField = "portions";
     if (carbsPerPortion > 0) {
-      editCarbs = Math.round(value * carbsPerPortion * 10) / 10;
+      editCarbs = value === null ? null : Math.round(value * carbsPerPortion * 10) / 10;
     }
+    lastEditedField = staysUnknown(editCarbs) ? null : "portions";
   }
 
   // Handle carbs input change - recalculate portions
-  function handleCarbsChange(value: number) {
+  function handleCarbsChange(value: number | null) {
     editCarbs = value;
-    lastEditedField = "carbs";
+    lastEditedField = staysUnknown(value) ? null : "carbs";
+    if (staysUnknown(value)) return;
     if (carbsPerPortion > 0) {
-      editPortions = Math.round((value / carbsPerPortion) * 100) / 100;
+      editPortions = value === null ? null : Math.round((value / carbsPerPortion) * 100) / 100;
     }
   }
 
@@ -156,10 +190,16 @@
   // Handle food saved - update the carbs per portion if changed
   function handleFoodSaved(updatedFood: Food) {
     // Update the local carbsPerPortion calculation based on new food data
-    if (updatedFood.carbs !== undefined) {
+    if (
+      updatedFood.carbs !== undefined &&
+      !staysUnknown(editCarbs) &&
+      (!keepsAmount || updatedFood.carbs !== carbsPerPortion)
+    ) {
+      lastEditedField = "portions";
       // Recalculate carbs based on current portions
       const newCarbsPerPortion = updatedFood.carbs;
-      editCarbs = Math.round(editPortions * newCarbsPerPortion * 10) / 10;
+      editCarbs =
+        editPortions === null ? null : Math.round(editPortions * newCarbsPerPortion * 10) / 10;
     }
     // Trigger a refresh of the parent data
     onSave?.();
@@ -170,7 +210,7 @@
     editCarbs = 0;
     editOffset = 0;
     editNote = "";
-    lastEditedField = "portions";
+    lastEditedField = null;
     open = false;
     onOpenChange(false);
   }
@@ -178,14 +218,14 @@
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
     const foodEntryId = entry?.id;
-    if (!carbIntakeId || !foodEntryId) return;
+    if (!carbIntakeId || !foodEntryId || heldReasons.length > 0) return;
 
     await submission.run(async () => {
       await updateCarbIntakeFood({
         id: carbIntakeId,
         foodEntryId,
         request: {
-          foodId: entry?.foodId ?? null,
+          foodId: keepsAmount ? null : (entry?.foodId ?? null),
           portions: submitPortions,
           carbs: submitCarbs,
           timeOffsetMinutes: editOffset ?? 0,
@@ -207,7 +247,12 @@
       <Dialog.Title>Edit food entry</Dialog.Title>
     </Dialog.Header>
 
-    <form class="@container space-y-4" onsubmit={handleSubmit}>
+    <form
+      class="@container space-y-4"
+      onsubmit={handleSubmit}
+      novalidate
+      {@attach numberFields((fields) => (fieldState = fields))}
+    >
       {#if entry}
         <!-- Show carbs context -->
         {#if totalCarbs > 0}
@@ -229,7 +274,7 @@
 
         <div class="flex items-center justify-between rounded-md border p-3 text-sm">
           <div>
-            <div class="font-medium">{entry.foodName ?? "Other"}</div>
+            <div class="font-medium">{entry.foodName ?? entry.note ?? "Other"}</div>
             {#if entry.foodId && carbsPerPortion > 0}
               <div class="text-xs text-muted-foreground">{carbsPerPortion}g carbs per portion</div>
             {/if}
@@ -259,7 +304,7 @@
                 min="0"
                 value={editPortions}
                 oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  handlePortionsChange(parseFloat(e.currentTarget.value) || 0)
+                  handlePortionsChange(typedNumber(e.currentTarget))
                 }
               />
             </div>
@@ -273,9 +318,14 @@
               min="0"
               value={editCarbs}
               oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-                handleCarbsChange(parseFloat(e.currentTarget.value) || 0)
+                handleCarbsChange(typedNumber(e.currentTarget))
               }
             />
+            {#if entry.carbsUnknown}
+              <p class="text-xs text-muted-foreground">
+                The carbs of this food are unknown. Leave the field empty to keep them unknown.
+              </p>
+            {/if}
           </div>
         </div>
 
@@ -283,7 +333,7 @@
         {#if !isOtherEntry && remainingCarbs > 0 && carbsPerPortion > 0}
           <Button type="button" variant="outline" size="sm" class="w-full" onclick={scaleToFit}>
             <Scale class="mr-2 h-4 w-4" />
-            {editCarbs > remainingCarbs ? "Scale down" : "Scale"} to fill remaining
+            {(editCarbs ?? 0) > remainingCarbs ? "Scale down" : "Scale"} to fill remaining
             {remainingCarbs}g
           </Button>
         {/if}
@@ -291,7 +341,7 @@
         <div class="grid gap-4 @lg:grid-cols-2">
           <div class="space-y-2">
             <Label for="edit-offset">Time offset (min)</Label>
-            <Input id="edit-offset" type="number" step="1" bind:value={editOffset} />
+            <Input id="edit-offset" type="number" data-whole step="1" bind:value={editOffset} />
           </div>
           <div class="space-y-2">
             <Label for="edit-note">Note</Label>
@@ -300,9 +350,11 @@
         </div>
       {/if}
 
+      <FormError issues={fieldState?.typing ? undefined : heldReasons} />
+
       <Dialog.Footer class="gap-2">
         <Button type="button" variant="outline" onclick={resetAndClose}>Cancel</Button>
-        <Button type="submit" disabled={submission.busy}>
+        <Button type="submit" disabled={submission.busy || heldReasons.length > 0}>
           {#if submission.busy}
             <Loader2 class="mr-2 h-4 w-4 animate-spin" />
             Saving...

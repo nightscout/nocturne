@@ -18,6 +18,7 @@
     fluidTooltipRow,
     glucoseTooltipRow,
     invalidReadingTooltipRow,
+    noteTooltipRows,
   } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
@@ -346,6 +347,17 @@
           class="font-medium"
         />
       {/if}
+      {#each noteTooltipRows(ctx, data.time) as note (note.id)}
+        <Tooltip.Item
+          label={note.label}
+          value={note.value}
+          color={note.color}
+          classes={{
+            label: "max-w-32 whitespace-normal wrap-anywhere",
+            value: "max-w-56 whitespace-normal wrap-anywhere line-clamp-6",
+          }}
+        />
+      {/each}
       {@render tooltipExtras?.({ time: data.time })}
     </Tooltip.List>
   {/snippet}

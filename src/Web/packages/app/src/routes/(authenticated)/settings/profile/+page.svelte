@@ -19,7 +19,7 @@
   import Lock from "@lucide/svelte/icons/lock";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, CannotChangeNote } from "#lib/components/shared/index.js";
   import { syringeArtwork } from "#lib/watercolour-icons.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { goto } from "$app/navigation";
@@ -165,6 +165,10 @@
   function getOrigin(data: Summary, profileName: string | null): ProfileOrigin | undefined {
     return (data?.origins ?? []).find((origin) => origin.profileName === profileName);
   }
+
+  function shownName(data: Summary | undefined, profileName: string): string {
+    return (data && getOrigin(data, profileName)?.displayName) ?? profileName;
+  }
 </script>
 
 {#snippet carbsHr(value: number | null | undefined)}
@@ -244,6 +248,10 @@
       </Badge>
     </div>
 
+    {#if !canWrite}
+      <CannotChangeNote of="page" />
+    {/if}
+
     <RawMmolSchedulesAlert />
 
     {#if profileNames.length === 0}
@@ -310,7 +318,7 @@
                   <div class="flex-1 min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
                       <span class="font-medium truncate">
-                        {profileName}
+                        {shownName(data, profileName)}
                       </span>
                       {#if isDefault}
                         <Badge variant="success">Default</Badge>
@@ -435,7 +443,7 @@
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
                 <CardTitle class="flex flex-wrap items-center gap-2">
-                  {selectedProfileName}
+                  {shownName(data, selectedProfileName)}
                   {#if isDefault}
                     <Badge variant="success">Default</Badge>
                   {/if}
@@ -527,7 +535,7 @@
         <ConfirmDialog
           open={confirmingDelete}
           onOpenChange={(open) => (confirmingDelete = open)}
-          title="Delete the profile “{selectedProfileName}”?"
+          title="Delete the profile “{shownName(data, selectedProfileName)}”?"
           confirmLabel="Delete profile"
           destructive
           busy={deleting}
@@ -581,6 +589,7 @@
         <CopyProfileDialog
           bind:open={copyDialogOpen}
           profileName={selectedProfileName}
+          displayName={shownName(data, selectedProfileName)}
           {profileNames}
           blockedBy={[origin, defaultOrigin].find((o) => o?.updatedRecently)}
           oncopied={(name) =>
@@ -615,11 +624,15 @@
         <EmptyState
           art={syringeArtwork}
           variant="dashed"
-          title={`No therapy settings found for profile "${selectedProfileName}"`}
+          title="No therapy settings found for this profile"
         />
       {/if}
     {/if}
   </div>
 {/if}
 
-<ProfileSwitchDialog bind:open={switchDialogOpen} profileName={switchProfileName} />
+<ProfileSwitchDialog
+  bind:open={switchDialogOpen}
+  profileName={switchProfileName}
+  displayName={shownName(data, switchProfileName)}
+/>

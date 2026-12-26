@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Events;
@@ -209,6 +210,84 @@ public sealed class DuplicateReconciler(
         {
             await TrackerRepicks.TellAsync(contexts, reactor, outranked, logger, CancellationToken.None);
         }
+    }
+
+    private static readonly RecordType[] StoredDoseTypes = [RecordType.Bolus, RecordType.TempBasal];
+
+    /// <summary>How long one slice of <see cref="MergeStoredDosesAsync"/> lasts before it hands back to the scheduler.</summary>
+    internal TimeSpan MergeSliceLength { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The records and not the links are walked, since a dose that never gained a copy has no link once
+    /// <see cref="PruneSingletonLinksAsync"/> has passed it. <see cref="JobCursor.Page"/> is the type in
+    /// <see cref="StoredDoseTypes"/> and <see cref="JobCursor.At"/> the event time walked through.
+    /// </remarks>
+    public async Task<JobCursor?> MergeStoredDosesAsync(
+        JobCursor? from, bool skipFailingSteps, CancellationToken cancellationToken = default)
+    {
+        await using var db = await contexts.CreateAsync(cancellationToken);
+        var slice = Stopwatch.StartNew();
+        var after = from?.At?.UtcDateTime;
+        for (var index = from?.Page ?? 0; index < StoredDoseTypes.Length; index++, after = null)
+        {
+            var recordType = StoredDoseTypes[index];
+            var phase = TypePhases.Single(p => p.RecordType == recordType);
+            await foreach (var page in phase.Pages(db, after, cancellationToken))
+            {
+                var merged = 0;
+                try
+                {
+                    merged = await MergeStoredPageAsync(db, recordType, page, cancellationToken);
+                }
+                catch (Exception ex) when (skipFailingSteps && CallerCancellation.IsNot(ex, cancellationToken))
+                {
+                    logger.LogError(ex,
+                        "Skipped {Count} stored {RecordType} records through {Through:o} for tenant {TenantId}; a full deduplication run merges them",
+                        page.Inputs.Count, recordType, page.End, db.TenantId);
+                }
+
+                if (merged > 0)
+                {
+                    logger.LogInformation(
+                        "Merged {Merged} stored {RecordType} groups through {Through:o}", merged, recordType, page.End);
+                    await RepickAnnouncement.PublishAsync(changes, [recordType]);
+                }
+
+                if (slice.Elapsed >= MergeSliceLength)
+                    return new JobCursor(At: new DateTimeOffset(DateTime.SpecifyKind(page.End, DateTimeKind.Utc)), Page: index);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Merges each group with a primary in the time of <paramref name="page"/>, stored or not, with its neighbours, as a
+    /// candidate-bounded pass over them does. The write lock is held from the first read, since a link pruned between the
+    /// read and the merge would leave its dose out, and no later pass comes back to it.
+    /// </summary>
+    private Task<int> MergeStoredPageAsync(
+        NocturneDbContext db, RecordType recordType, InputPage page, CancellationToken ct) =>
+        db.ExecuteInTransactionAsync(async token =>
+        {
+            await LockTenantMergesAsync(db, token);
+            await db.PlanForEachArrayAsync(page.Inputs.Count, token);
+            return await UnderWriteLockAsync(db, locked => MergeStoredBetweenAsync(
+                db, recordType, page.Inputs.Min(i => i.Mills), page.Inputs.Max(i => i.Mills), locked), token);
+        }, ct: ct);
+
+    private async Task<int> MergeStoredBetweenAsync(
+        NocturneDbContext db, RecordType recordType, long fromMills, long toMills, CancellationToken ct)
+    {
+        var (minTs, maxTs) = (fromMills - 2 * WideMatchingWindowMillis, toMills + 2 * WideMatchingWindowMillis);
+        var loaded = await LoadNeighbourPrimariesAsync(db, recordType, minTs, maxTs, ct);
+        await db.PlanForEachArrayAsync(loaded.Primaries.Count, ct);
+        var candidates = loaded.Primaries
+            .Where(p => p.SourceTimestamp >= fromMills && p.SourceTimestamp <= toMills)
+            .Select(p => p.CanonicalId)
+            .ToHashSet();
+        return await MergePrimariesAsync(db, recordType, loaded.Primaries, loaded.Unlinked, candidates, minTs, maxTs, [], ct);
     }
 
     /// <inheritdoc />

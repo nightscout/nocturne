@@ -11,6 +11,7 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
@@ -339,12 +340,110 @@ public class MealMatchingServiceTests
     }
 
     /// <summary>A suggestion as the store returns it, with its metadata read back from JSON.</summary>
-    private static InAppNotification SuggestionRaisedFor(Guid id, DateTimeOffset consumedAt) => new()
+    private static InAppNotification SuggestionRaisedFor(Guid id, DateTimeOffset consumedAt, decimal? carbs = 30) => new()
     {
         SourceId = id.ToString(),
         Metadata = JsonSerializer.Deserialize<Dictionary<string, object>>(
-            $$"""{"consumedAtMills":{{consumedAt.ToUnixTimeMilliseconds()}}}"""),
+            $$"""{"consumedAtMills":{{consumedAt.ToUnixTimeMilliseconds()}}{{(carbs is null ? "" : $",\"foodEntryCarbs\":{carbs}")}}}"""),
     };
+
+    private static ConnectorFoodEntry Unmeasured(Guid id, DateTimeOffset? consumedAt = null)
+    {
+        var entry = Entry(id);
+        (entry.Carbs, entry.FoodName, entry.ConsumedAt) = (null, "soup", consumedAt ?? ConsumedAt);
+        return entry;
+    }
+
+    private static CarbIntake Intake(double carbs, DateTimeOffset at) =>
+        new() { Id = Guid.CreateVersion7(), Carbs = carbs, Timestamp = at.UtcDateTime };
+
+    [Fact]
+    public async Task GetSuggestionsAsync_MatchesUnknownCarbsByTimeOnly()
+    {
+        var settings = new MyFitnessPalMatchingSettings();
+        var window = TimeSpan.FromMinutes(settings.MatchTimeWindowMinutes);
+        var far = Intake(48, ConsumedAt + window / 2);
+        var near = Intake(200, ConsumedAt);
+        ReturnsCarbIntakes(far, near, Intake(48, ConsumedAt + window + TimeSpan.FromMinutes(1)));
+        _foodEntryRepository
+            .Setup(r => r.GetPendingInTimeRangeAsync(
+                It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Unmeasured(Guid.NewGuid())]);
+
+        var suggestions = await NewService().GetSuggestionsAsync(settings, ConsumedAt, ConsumedAt);
+
+        suggestions.Select(s => s.CarbIntakeId).Should().Equal(near.Id, far.Id);
+        suggestions.Should().OnlyContain(s => s.Carbs == null && s.FoodName == "soup");
+        suggestions[0].MatchScore.Should().BeApproximately(0.6, 1e-9, "carbs nobody knows add nothing to the score");
+        suggestions[1].MatchScore.Should().BeApproximately(0.3, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(0, true)]
+    public async Task GetSuggestionsAsync_OffersNoIntakeOfAFoodLogAndOffersA0gIntakeOnlyByItsGrams(int? carbs, bool zeroOffered)
+    {
+        var zero = Intake(0, ConsumedAt);
+        var foodLog = Intake(carbs ?? 30, ConsumedAt);
+        foodLog.SyncIdentifier = FoodLogCarbs.Live(Guid.NewGuid());
+        ReturnsCarbIntakes(zero, foodLog);
+        var entry = Entry(Guid.NewGuid());
+        entry.Carbs = carbs;
+        _foodEntryRepository
+            .Setup(r => r.GetPendingInTimeRangeAsync(
+                It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([entry]);
+
+        var suggestions = await NewService().GetSuggestionsAsync(new MyFitnessPalMatchingSettings(), ConsumedAt, ConsumedAt);
+
+        suggestions.Select(s => s.CarbIntakeId).Should().Equal(zeroOffered ? [zero.Id] : []);
+    }
+
+    private Dictionary<string, object>? RaisedMetadata()
+    {
+        var call = _notificationService.Invocations
+            .SingleOrDefault(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationAsync));
+        return call?.Arguments.OfType<Dictionary<string, object>>().Single();
+    }
+
+    [Fact]
+    public async Task ProcessNewFoodEntriesAsync_SuggestsAFoodWithUnknownCarbsAndSendsNoAmount()
+    {
+        var id = Guid.NewGuid();
+        var edge = Intake(200, ConsumedAt.AddMinutes(new MyFitnessPalMatchingSettings().MatchTimeWindowMinutes));
+        ReturnsCarbIntakes(edge);
+        _foodEntryRepository
+            .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Unmeasured(id)]);
+
+        await NewService().ProcessNewFoodEntriesAsync(UserId, [id]);
+
+        var metadata = RaisedMetadata();
+        metadata.Should().NotBeNull();
+        metadata!["carbIntakeId"].Should().Be(edge.Id);
+        metadata[NotificationParameters.FoodName].Should().Be("soup");
+        metadata.Should().NotContainKey(NotificationParameters.FoodEntryCarbs);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProcessNewFoodEntriesAsync_ReplacesASuggestionRaisedWhileTheCarbsWereUnknown(bool stillUnknown)
+    {
+        var id = Guid.NewGuid();
+        _foodEntryRepository
+            .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([stillUnknown ? Unmeasured(id) : Entry(id)]);
+        _notificationRepository
+            .Setup(r => r.FindBySourceAsync(
+                UserId, "meal_matching.suggested_match", id.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SuggestionRaisedFor(id, ConsumedAt, carbs: null));
+
+        await NewService().ProcessNewFoodEntriesAsync(UserId, [id]);
+
+        VerifyWithdrawn(id, stillUnknown ? Times.Never() : Times.Once());
+        (RaisedMetadata() is null).Should().Be(stillUnknown);
+    }
 
     private void VerifyWithdrawn(Guid id, Times times) =>
         _notificationService.Verify(
@@ -379,7 +478,7 @@ public class MealMatchingServiceTests
     {
         var id = Guid.NewGuid();
         var entry = Entry(id);
-        entry.Food = new Food { Name = "Toast" };
+        entry.FoodName = "Toast";
         _foodEntryRepository
             .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([entry]);
@@ -584,5 +683,23 @@ public class MealMatchingServiceTests
         var outcome = await NewService().DismissMatchAsync(foodEntryId);
 
         outcome.Should().Be(decided);
+    }
+
+    [Fact]
+    public async Task WithdrawSuggestions_archives_the_suggestions_of_the_entries_and_no_other_notification()
+    {
+        var withdrawn = Guid.NewGuid();
+        InAppNotification Active(string type, Guid entry) =>
+            new() { Id = Guid.NewGuid(), UserId = UserId, Type = type, SourceId = entry.ToString() };
+        var suggestion = InAppNotificationType.MealMatchingSuggestedMatch.ToWireString();
+        _notificationRepository.Setup(r => r.GetActiveAsync(UserId, It.IsAny<CancellationToken>())).ReturnsAsync(
+            [Active(suggestion, withdrawn), Active(suggestion, Guid.NewGuid()), Active("other", withdrawn)]);
+
+        await NewService().WithdrawSuggestionsAsync(UserId, [withdrawn, Guid.NewGuid()]);
+
+        _notificationService.Verify(n => n.ArchiveBySourceAsync(
+            UserId, InAppNotificationType.MealMatchingSuggestedMatch, withdrawn.ToString(),
+            It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()), Times.Once);
+        _notificationService.VerifyNoOtherCalls();
     }
 }
