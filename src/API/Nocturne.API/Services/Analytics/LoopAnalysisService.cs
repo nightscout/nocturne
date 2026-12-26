@@ -189,10 +189,12 @@ internal sealed partial class LoopAnalysisService(
         spans[StateSpanCategory.Override] = overrides;
         var profiles = await activeProfileResolver.GetProfileSpansForRangeAsync(from, to, ct);
         var clock = await deviceDates.ResolveAsync(ct);
+        var copies = await ExtendedBolusCopies.ReadAsync(
+            await tempBasalTask, bolusRepository, basalSegmentService, stateSpanRepository, null, toUtc, ct);
         return new Common(
             [.. await glucoseTask],
-            [.. await bolusTask],
-            [.. await tempBasalTask],
+            copies.Split(await bolusTask),
+            copies.TempBasals,
             await suspensionTask,
             spans,
             [.. await deviceTask],
@@ -262,7 +264,7 @@ internal sealed partial class LoopAnalysisService(
     }
 
     private static List<ProfileInterval> ProfileIntervals(IEnumerable<ProfileSpan> profiles, long to) =>
-        [.. profiles.Select(p => new ProfileInterval(p.ProfileName, p.StartMills, p.EndMills ?? to))];
+        [.. profiles.Select(p => new ProfileInterval(ProfileDisplayName.Of(p.ProfileName), p.StartMills, p.EndMills ?? to))];
 
     private async Task<List<BasalSegment>> ScheduleAsync(long from, long to, CancellationToken ct)
     {

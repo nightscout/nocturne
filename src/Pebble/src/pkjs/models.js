@@ -54,9 +54,13 @@ function bandOf(status) {
   return lookup(GlucoseStatusBand, status, wire.Band.Unknown);
 }
 
-// The `units` setting of /api/v1/status ("mmol", "mg/dl", ...) as a GlucoseUnit.
+// The `units` setting of /api/v1/status ("mmol", "mg/dl", ...) as a GlucoseUnit; null for no unit.
 function parseGlucoseUnit(value) {
-  return /mmol/i.test(String(value || '')) ? GlucoseUnit.Mmol : GlucoseUnit.MgDl;
+  var text = String(value || '');
+  if (/mmol/i.test(text)) {
+    return GlucoseUnit.Mmol;
+  }
+  return /mg/i.test(text) ? GlucoseUnit.MgDl : null;
 }
 
 module.exports = {

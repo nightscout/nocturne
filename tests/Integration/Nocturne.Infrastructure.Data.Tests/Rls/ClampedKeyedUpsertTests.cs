@@ -375,6 +375,76 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         rows.Should().ContainSingle().Which.Bpm.Should().Be(90);
     }
 
+    /// <summary>
+    /// The sync key names a row before the window and the id one inside it: the hidden row is written, as an unclamped
+    /// writer's would be, and the answer has nothing of what it held but its id.
+    /// </summary>
+    [Fact]
+    public async Task HeartRate_WhoseKeysNameAHiddenAndAShownRow_WritesTheHiddenOneAndAnswersAsSent()
+    {
+        const string shownId = "a0000000000000000000000a";
+        var hiddenId = Guid.CreateVersion7();
+        await SeedAsync(db => db.HeartRates.AddRange(
+            new HeartRateEntity { Id = hiddenId, Timestamp = DateTime.UtcNow.AddDays(-3), Bpm = 60, DataSource = "watch", SyncIdentifier = "beat" },
+            new HeartRateEntity { Id = Guid.CreateVersion7(), Timestamp = DateTime.UtcNow.AddHours(-1), Bpm = 61, OriginalId = shownId }));
+        await using var scope = ClampedScope();
+
+        var written = await new ActivityRecordRepository(Factory(scope), TimeProvider.System).WriteHealthSeriesAsync(
+            [(0, new HeartRate { Id = shownId, Timestamp = DateTime.UtcNow.AddHours(-1), Bpm = 90, DataSource = "watch", SyncIdentifier = "beat" })], []);
+
+        written.HeartRateWrites.Updated.Should().ContainSingle().Which.Record.Id.Should().Be(hiddenId.ToString());
+        await using var owner = await OwnerAsync();
+        (await owner.HeartRates.AsNoTracking().OrderBy(h => h.Bpm).Select(h => h.Bpm).ToListAsync()).Should().Equal(61, 90);
+    }
+
+    [Fact]
+    public async Task HeartRate_ResentByAnIdStoredBeforeTheWindow_IsNotToldWhichSourceStoredIt()
+    {
+        const string id = "a0000000000000000000000a";
+        await SeedAsync(db => db.HeartRates.Add(new HeartRateEntity
+        {
+            Id = Guid.CreateVersion7(), OriginalId = id, Timestamp = DateTime.UtcNow.AddDays(-3), Bpm = 60,
+            DataSource = "stored-source", SyncIdentifier = "stored-key",
+        }));
+        await using var scope = ClampedScope();
+        HeartRate Reading() => new() { Id = id, Timestamp = DateTime.UtcNow.AddDays(-3), Bpm = 90 };
+
+        var answered = await new HeartRateRepository(Factory(scope), TimeProvider.System).UpsertAsync([Reading()]);
+        var written = await new ActivityRecordRepository(Factory(scope), TimeProvider.System).WriteHealthSeriesAsync([(0, Reading())], []);
+
+        foreach (var record in answered.Concat(written.HeartRateWrites.Updated.Select(u => u.Record)))
+            (record.Id, record.Bpm, record.DataSource, record.SyncIdentifier).Should().Be((id, 90, null, null));
+        await using var owner = await OwnerAsync();
+        var row = await owner.HeartRates.AsNoTracking().SingleAsync();
+        (row.Bpm, row.DataSource, row.SyncIdentifier).Should().Be((90, "stored-source", "stored-key"));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task ASleepSaveOverANightDeletedBeforeTheWindow_IsRefusedUnlessAnActivitysNightIsLiveThere(bool live, bool refused)
+    {
+        const string id = "a0000000000000000000000a";
+        var start = DateTime.UtcNow.AddDays(-7);
+        SleepSessionEntity Night(string source) => new()
+        {
+            Id = Guid.CreateVersion7(), TenantId = _tenant, OriginalId = id, Source = source, StartTime = start, EndTime = start.AddHours(8),
+            Type = "Overnight", DetectionMethod = "Auto",
+        };
+        await SeedAsync(db =>
+        {
+            var deleted = Night("Oura");
+            deleted.DeletedAt = start.AddDays(1);
+            db.SleepSessions.Add(deleted);
+            db.Entry(deleted).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+            if (live)
+                db.SleepSessions.Add(Night(ActivityStateSpanMapper.StoredSleepSessionSource));
+        });
+        await using var scope = ClampedScope();
+
+        (await new ActivityRecordRepository(Factory(scope), TimeProvider.System).IsSleepDeletedByUserAsync(id)).Should().Be(refused);
+    }
+
     private static DateTime Truncated(DateTime value) =>
         new(value.Ticks - value.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
 

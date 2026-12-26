@@ -281,6 +281,14 @@ internal sealed class LegacyTreatmentStore(
         (_, _, var served) => served?.DataSource,
     };
 
+    /// <summary>The legacy id of the record that names a treatment decomposed as <paramref name="result"/>, or none.</summary>
+    internal static string? LegacyIdOf(DecompositionResult result) => NamedBy(result) switch
+    {
+        ({ } tempBasal, _, _) => tempBasal.LegacyId,
+        (_, { } span, _) => span.OriginalId,
+        (_, _, var served) => served?.LegacyId,
+    };
+
     /// <summary>The row of the record that names a treatment decomposed as <paramref name="result"/>, or none.</summary>
     internal static StoredTreatmentRow? NamingRowOf(DecompositionResult result) => NamedBy(result) switch
     {
@@ -409,21 +417,32 @@ internal sealed class LegacyTreatmentStore(
     {
         foreach (var table in tables)
         {
-            if (await table.Records.FindAsync(_repositories, key, ct) is { } record)
-                return new StoredRecord(this, table, await ReachedAsync(table, record, ct), id) { Named = record };
+            if (await table.Records.FindAsync(_repositories, key, ct) is not { } named)
+                continue;
+
+            var (record, group) = await ReachedAsync(table, named, ct);
+            return new StoredRecord(this, table, record, id) { Named = named, Group = group };
         }
 
         return null;
     }
 
     /// <summary>
-    /// The record a client-sent id naming <paramref name="named"/> reaches: the primary of the duplicate group served
-    /// under its identity (<see cref="IV4ToLegacyProjectionService.GetServedPrimaryIdsAsync"/>), else the record itself.
+    /// The record a client-sent id naming <paramref name="named"/> reaches, with its duplicate group
+    /// (<see cref="IV4ToLegacyProjectionService.GetServedGroupsAsync"/>) or none: the primary of the group served under its
+    /// identity (<see cref="ServedGroup.ReachedFrom"/>), else the record itself.
     /// </summary>
-    private async Task<IV4Record> ReachedAsync(ILegacyKeyedTreatmentTable table, IV4Record named, CancellationToken ct) =>
-        (await _projection.GetServedPrimaryIdsAsync([named], ct)).TryGetValue(named.Id, out var primary)
-            ? await table.Records.FindAsync(_repositories, new LegacyRecordKey.RecordId(primary), ct) ?? named
-            : named;
+    private async Task<(IV4Record Record, ServedGroup? Group)> ReachedAsync(
+        ILegacyKeyedTreatmentTable table, IV4Record named, CancellationToken ct)
+    {
+        if (!(await _projection.GetServedGroupsAsync([named], ct)).TryGetValue(named.Id, out var group))
+            return (named, null);
+
+        var reached = group.ReachedFrom(named.Id) is { } primary
+            ? await table.Records.FindAsync(_repositories, new LegacyRecordKey.RecordId(primary), ct)
+            : null;
+        return (reached ?? named, group);
+    }
 
     private async Task<bool> SpanHoldsAsync(string treatmentId, CancellationToken ct) =>
         await _projection.HoldsStateSpanTreatmentIdAsync(treatmentId, ct);
@@ -525,7 +544,7 @@ internal sealed class LegacyTreatmentStore(
         if (stored.AsUploaded)
             return (await _projection.GetUploadAsync(document, ct))?.Treatment;
         return served
-            ? await ProjectAsync(stored.Record, ct)
+            ? await ProjectAsync(stored.Record, ct, stored.Group)
             : (await _projection.GetProjectedTogetherAsync(document, ct)).FirstOrDefault();
     }
 
@@ -821,10 +840,23 @@ internal sealed class LegacyTreatmentStore(
         return treatment;
     }
 
-    private async Task<Treatment?> ProjectAsync(IV4Record record, CancellationToken ct)
+    /// <remarks>
+    /// A temp basal is read from its own row, so an edit writes over what that row holds. The one lists show is named by
+    /// the id they serve its duplicate <paramref name="group"/> under. A hidden one keeps its own: under the group's, a
+    /// client that sends it back would write its dose over the one shown.
+    /// NIGHTSCOUT-COMPAT: a read by the shown record's own id answers a document with the id of the group, which can be
+    /// another. Nightscout stores each copy as its own document.
+    /// </remarks>
+    private async Task<Treatment?> ProjectAsync(IV4Record record, CancellationToken ct, ServedGroup? group = null)
     {
         if (record is TempBasal tempBasal)
-            return Served(tempBasal, await NotesBesideAsync([tempBasal], ct));
+        {
+            var treatment = Served(tempBasal, await NotesBesideAsync([tempBasal], ct));
+            if (group?.PrimaryId == tempBasal.Id)
+                treatment.Id = group.Copies.ServedId;
+            treatment.Copies = group?.Copies;
+            return treatment;
+        }
 
         var parts = PartsOf(record, await CorrelatedAsync([record is Bolus ? record.CorrelationId : PartKey(record)], ct));
         if (parts is [Bolus bolus, CarbIntake carbs, ..] && bolus.Mills != carbs.Mills)
@@ -898,7 +930,8 @@ internal sealed class LegacyTreatmentStore(
     /// when an edit upstream refused left it holding the copy it was to replace.
     /// Neither does a tombstone or another table's row under the same legacy id, which may be an earlier
     /// record's, nor a row the Nightscout connector pulled. Each legacy id is judged on its own, so of a
-    /// meal whose halves hold different ones only the halves sent qualify. Asked before the delete.
+    /// meal whose halves hold different ones only the halves sent qualify. Asked before the delete; a send that
+    /// overlaps it is found afterwards (<see cref="IWriteBackSentRecords.GetDeletedSentKeysAsync"/>).
     /// </summary>
     private async Task<IReadOnlySet<string>> UpstreamCopiesMayBeDeletedAsync(
         IReadOnlyList<StoredRecord> records, CancellationToken ct)
@@ -974,6 +1007,9 @@ internal sealed class LegacyTreatmentStore(
         /// <summary>The record the id names, which <see cref="Record"/> is, or is the copy shown for.</summary>
         internal IV4Record Named { get; init; } = Record;
 
+        /// <summary>The duplicate group <see cref="Record"/> is in, or none.</summary>
+        internal ServedGroup? Group { get; init; }
+
         /// <summary>Whether it is read as it was uploaded (<see cref="IV4ToLegacyProjectionService.GetUploadAsync"/>), and not as it is served.</summary>
         internal bool AsUploaded { get; private init; }
 
@@ -983,7 +1019,7 @@ internal sealed class LegacyTreatmentStore(
         private StoredRecord Invalidated() => ReferenceEquals(Named, Record) ? this : Uploaded();
 
         internal override async Task<Treatment?> ReadAsync(CancellationToken ct) =>
-            await Store.ProjectAsync(Record, ct)
+            await Store.ProjectAsync(Record, ct, Group)
                 ?? await Store._projection.GetProjectedStateSpanTreatmentAsync(Id, ct);
 
         internal override async Task<Treatment?> ReadNamedAsync(CancellationToken ct) =>
