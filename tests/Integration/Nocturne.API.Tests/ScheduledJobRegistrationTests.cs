@@ -74,6 +74,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("spent-passkey-challenge-cleanup", JobEnrolment.Platform),
         ("temp-basal-origin-corroboration", JobEnrolment.PerTenant),
         ("tracker-alert-rule-backfill", JobEnrolment.PerTenant),
+        ("trio-target-backfill", JobEnrolment.PerTenant),
         ("trusted-device-cleanup", JobEnrolment.Platform),
         ("wrapped-link-purge", JobEnrolment.PerTenant),
     ];
