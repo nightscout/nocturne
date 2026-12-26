@@ -74,7 +74,10 @@ public static class NightscoutUploadBody
         var options = OptionsFor(type) ?? throw new NotSupportedException(type.Name);
         var read = document.Deserialize(type, options.JsonSerializerOptions);
         if (read is Treatment treatment)
+        {
             MarkUnreadDoses(document, treatment);
+            UnreadDoseFields.KeepSent(treatment, document);
+        }
         return read;
     }
 

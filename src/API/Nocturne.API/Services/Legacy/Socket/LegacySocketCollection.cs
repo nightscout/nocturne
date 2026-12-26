@@ -124,9 +124,19 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         document["_id"] is JsonValue sentId && sentId.ToString() is { Length: > 0 } id ? id : null;
 
     /// <summary>A document read as the collection's v1 endpoints read it, prepared as they prepare it.</summary>
-    protected T Read(JsonObject document) =>
-        Prepare(NightscoutJsonBody.ReadObject<T>(JsonSerializer.SerializeToElement(document))
-            ?? throw new JsonException($"A {Name} document read as null."));
+    protected T Read(JsonObject document)
+    {
+        var sent = JsonSerializer.SerializeToElement(document);
+        var record = NightscoutJsonBody.ReadObject<T>(sent)
+            ?? throw new JsonException($"A {Name} document read as null.");
+        KeepSent(record, sent);
+        return Prepare(record);
+    }
+
+    /// <summary>Keeps what <paramref name="sent"/> holds and <paramref name="record"/> cannot. Nothing by default.</summary>
+    protected virtual void KeepSent(T record, JsonElement sent)
+    {
+    }
 
     /// <summary>The preparation the collection's v1 endpoints give a record they write.</summary>
     protected virtual T Prepare(T record) => record;
@@ -204,7 +214,7 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         string id, T record, JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken)
     {
         Merge(record, [.. set.Select(field => field.Key)], unset, () => JsonMergePatch.ApplyInPlace(
-            record, PatchOf(set), unset: unset, options: NightscoutJsonBody.Options));
+            record, PatchOf(set), KeepSent, unset, options: NightscoutJsonBody.Options));
         SetId(record, id);
         return await UpdateAsync(id, record, cancellationToken);
     }
