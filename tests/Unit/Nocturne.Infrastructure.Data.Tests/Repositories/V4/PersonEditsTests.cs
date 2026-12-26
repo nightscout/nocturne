@@ -46,6 +46,7 @@ public class PersonEditsTests : IDisposable
     private readonly NoteRepository _notes;
     private readonly TempBasalRepository _tempBasals;
     private readonly BasalInjectionRepository _injections;
+    private readonly SensorGlucoseRepository _readings;
 
     public PersonEditsTests()
     {
@@ -63,6 +64,7 @@ public class PersonEditsTests : IDisposable
         _notes = new NoteRepository(contexts, linker, _actor, NullLogger<NoteRepository>.Instance, changes.Object);
         _tempBasals = new TempBasalRepository(contexts, linker, _actor, NullLogger<TempBasalRepository>.Instance, changes.Object);
         _injections = new BasalInjectionRepository(contexts, _actor, NullLogger<BasalInjectionRepository>.Instance, changes.Object);
+        _readings = new SensorGlucoseRepository(contexts, linker, _actor, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System, changes.Object);
         _bgChecks = new BGCheckRepository(contexts, linker, _actor, NullLogger<BGCheckRepository>.Instance, changes.Object);
         _deviceEvents = new DeviceEventRepository(contexts, linker, _actor, NullLogger<DeviceEventRepository>.Instance, changes.Object);
     }
@@ -221,6 +223,26 @@ public class PersonEditsTests : IDisposable
         PatientDeviceId = PumpA,
     };
 
+    private static SensorGlucose Reading() => new()
+    {
+        Timestamp = Noon,
+        UtcOffset = 60,
+        DataSource = Source,
+        SyncIdentifier = SyncId,
+        LegacyId = LegacyId,
+        Device = "sensor",
+        Mgdl = 39,
+        OutsideSensorRange = SensorRangeSide.Below,
+        Direction = GlucoseDirection.Flat,
+        TrendRate = 0,
+        Noise = 1,
+        Filtered = 100,
+        Unfiltered = 101,
+        Delta = 1,
+        Quality = SensorGlucoseQuality.Uncertain,
+        PatientDeviceId = PumpA,
+    };
+
     private static TreatmentInsulinContext Insulin(Guid id, double dia) =>
         new() { PatientInsulinId = id, InsulinName = "x", Dia = dia, Peak = 75 };
 
@@ -298,6 +320,20 @@ public class PersonEditsTests : IDisposable
         new("Units", r => r.Units = 24, r => r.Units = 22, r => r.Units),
         new("InsulinContext", r => r.InsulinContext = Insulin(Fiasp, 3), r => r.InsulinContext = Insulin(Humalog, 5), r => r.InsulinContext),
         new("Notes", r => r.Notes = "right", r => r.Notes = "abdomen", r => r.Notes),
+    ];
+
+    private static readonly Case<SensorGlucose>[] ReadingCases =
+    [
+        new("Timestamp", r => r.Timestamp = Noon.AddMinutes(7), r => r.Timestamp = Noon.AddHours(-5), r => r.Timestamp),
+        new("Mgdl", r => (r.Mgdl, r.OutsideSensorRange) = (85, null), r => r.Mgdl = 40, r => (r.Mgdl, r.OutsideSensorRange)),
+        new("Mgdl", r => r.SmoothedMgdl = 41, r => r.SmoothedMgdl = 42, r => (r.Mgdl, r.SmoothedMgdl)),
+        new("Direction", r => r.Direction = GlucoseDirection.SingleUp, r => r.Direction = GlucoseDirection.SingleDown, r => r.Direction),
+        new("TrendRate", r => r.TrendRate = 2, r => r.TrendRate = -2, r => r.TrendRate),
+        new("Noise", r => r.Noise = 2, r => r.Noise = 3, r => r.Noise),
+        new("Filtered", r => r.Filtered = 200, r => r.Filtered = 300, r => r.Filtered),
+        new("Unfiltered", r => r.Unfiltered = 201, r => r.Unfiltered = 301, r => r.Unfiltered),
+        new("Delta", r => r.Delta = 5, r => r.Delta = -5, r => r.Delta),
+        new("Quality", r => r.Quality = SensorGlucoseQuality.Valid, r => r.Quality = SensorGlucoseQuality.Invalid, r => r.Quality),
     ];
 
     /// <summary>The start and the length are two fields, and the end follows from both.</summary>
@@ -386,6 +422,7 @@ public class PersonEditsTests : IDisposable
                          ("bolus", BolusCases.Length), ("carbs", CarbCases.Length),
                          ("check", CheckCases.Length), ("device event", ChangeCases.Length),
                          ("note", RemarkCases.Length), ("temp basal", BasalCases.Length), ("injection", InjectionCases.Length),
+                         ("reading", ReadingCases.Length),
                      })
                 for (var i = 0; i < count; i++)
                     data.Add(type, i, path);
@@ -405,6 +442,7 @@ public class PersonEditsTests : IDisposable
             "note" => KeepsOnlyTheEditAsync(_notes, Remark, RemarkCases, index, path),
             "temp basal" => KeepsOnlyTheEditAsync(_tempBasals, Basal, BasalCases, index, path),
             "injection" => KeepsOnlyTheEditAsync(_injections, Injection, InjectionCases, index, path),
+            "reading" => KeepsOnlyTheEditAsync(_readings, Reading, ReadingCases, index, path),
             _ => KeepsOnlyTheEditAsync(_deviceEvents, Change, ChangeCases, index, path),
         };
 
@@ -923,6 +961,7 @@ public class PersonEditsTests : IDisposable
             new Bolus { EditedFields = ["Insulin"] }, new CarbIntake { EditedFields = ["Carbs"] },
             new BGCheck { EditedFields = ["Glucose"] }, new DeviceEvent { EditedFields = ["Notes"] },
             new Note { EditedFields = ["Text"] }, new BasalInjection { EditedFields = ["Units"] }, new TempBasal { EditedFields = ["Rate"] },
+            new SensorGlucose { EditedFields = ["Mgdl"] },
         ];
 
         foreach (var record in records)
@@ -939,7 +978,8 @@ public class PersonEditsTests : IDisposable
         "UtcOffset", "PatientDeviceId", "SysCreatedAt", "SysUpdatedAt", "DeletedAt", "AdditionalPropertiesJson", "EditedFields", "IsDuplicate",
         "WrittenLive", "WriteBackSentFingerprint", "UpstreamFingerprint", "DeviceId", "PumpRecordId",
         "BolusCalculationId", "ApsSnapshotId", "IsInferred", "InferenceHidden", "LatestPossibleMills",
-        "LegacyIdHash", "SplitCarbsHash", "CreatedBySubjectId",
+        "LegacyIdHash", "SplitCarbsHash", "CreatedBySubjectId", "Moved", "IsSecondaryStream", "Rssi", "Source", "SupersededById",
+        "ReopenedIntoWindow", "CreatedAt", "UpdatedAt",
     ];
 
     [Theory]
@@ -950,6 +990,8 @@ public class PersonEditsTests : IDisposable
     [InlineData(typeof(NoteEntity), "Timestamp,Text,EventType,IsAnnouncement")]
     [InlineData(typeof(TempBasalEntity), "Timestamp,EndTimestamp,Rate,Percent,RateFromSchedule,Origin,OriginEvidence", "ScheduledRate,ReportedPercent,InsulinContextJson")]
     [InlineData(typeof(BasalInjectionEntity), "Timestamp,Units,InsulinContextJson,Notes")]
+    [InlineData(typeof(SensorGlucoseEntity), "Timestamp,Mgdl,GlucoseProcessing,SmoothedMgdl,UnsmoothedMgdl,OutsideSensorRange,Direction,TrendRate,Noise,Filtered,Unfiltered,Delta,Quality,SensorStatus")]
+    [InlineData(typeof(StateSpanEntity), "StartTimestamp,EndTimestamp,State,Category,MetadataJson")]
     public void Every_column_is_a_persons_to_change_or_follows_the_source(Type entity, string editable, string followsToo = "")
     {
         var columns = _context.Model.FindEntityType(entity)!.GetProperties().Where(p => !p.IsShadowProperty()).Select(p => p.Name);

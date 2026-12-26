@@ -327,6 +327,67 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
                     ("mine", _t0), ($"note {beside}", _t0.AddMinutes(105))));
     }
 
+    /// <summary>An edit from before temp basals marked them, still in the audit log or out of it: its rate and its time both stay.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_correction_and_a_delete_leave_a_temp_basal_a_person_edited_before_it_was_marked(bool logged)
+    {
+        var tenant = await NewTenantAsync();
+        string edited = Guid.CreateVersion7().ToString(), beside = Guid.CreateVersion7().ToString();
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Treatments
+            .PublishTempBasalsAsync([Record<TempBasal>(edited, 0), Record<TempBasal>(beside, 100)], Source, WriteOrigin.Live));
+        await AsPersonAsync(tenant, async services =>
+        {
+            var repository = services.GetRequiredService<ITempBasalRepository>();
+            var stored = (await repository.GetByLegacyIdAsync(edited))!;
+            stored.Rate = 0.5;
+            await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+        });
+        await using (var db = Fixture.CreateDbContext(tenant.TenantId))
+        {
+            await db.TempBasals.ExecuteUpdateAsync(t => t.SetProperty(e => e.EditedFields, (string[]?)null));
+            if (!logged)
+            {
+                await db.MutationAuditLog.ExecuteDeleteAsync();
+                await db.TempBasals.ExecuteUpdateAsync(t => t.SetProperty(e => e.SysCreatedAt, e => e.SysCreatedAt.AddDays(-100)));
+                await db.TempBasals.Where(t => t.LegacyId == beside).ExecuteUpdateAsync(t => t.SetProperty(e => e.SysUpdatedAt, e => e.SysCreatedAt));
+            }
+        }
+
+        await InScopeAsync(tenant, async services =>
+        {
+            var copied = services.GetRequiredService<IConnectorPublisher>().Copied;
+            (await copied.GetLeftWholeAsync<TempBasal>([edited, beside, "unknown"], Source)).Should().Equal(edited);
+            (await copied.CorrectAsync([Record<TempBasal>(edited, 5), Record<TempBasal>(beside, 105)], Source)).Should().BeTrue();
+            (await copied.DeleteAsync<TempBasal>(Source, [edited])).Should().Be(0);
+        });
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<ITempBasalRepository>().GetByLegacyIdsAsync([edited, beside]))
+                .OrderBy(t => t.StartTimestamp).Select(t => (t.Rate, t.StartTimestamp)).Should().Equal(
+                    (0.5, _t0), (1.105, _t0.AddMinutes(105))));
+    }
+
+    [Fact]
+    public async Task A_bolus_says_itself_what_a_person_edited_so_none_is_left_whole()
+    {
+        var tenant = await NewTenantAsync();
+        var id = Guid.CreateVersion7().ToString();
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Treatments
+            .PublishBolusesAsync([Record<Bolus>(id, 0)], Source, WriteOrigin.Live));
+        await AsPersonAsync(tenant, async services =>
+        {
+            var repository = services.GetRequiredService<IBolusRepository>();
+            var stored = (await repository.GetByLegacyIdAsync(id))!;
+            stored.Insulin = 2;
+            await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+        });
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<IConnectorPublisher>().Copied.GetLeftWholeAsync<Bolus>([id], Source)).Should().BeEmpty());
+    }
+
     /// <summary>A mark outlives the log that recorded the edit.</summary>
     [Fact]
     public async Task A_note_with_a_mark_counts_as_edited_when_the_audit_log_no_longer_holds_the_edit()

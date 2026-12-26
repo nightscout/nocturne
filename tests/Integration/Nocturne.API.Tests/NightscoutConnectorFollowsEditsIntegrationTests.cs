@@ -1299,18 +1299,27 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
 
     /// <summary>
     /// A person corrects one or both times of an interval on the old row or on the copy, after the source moved it. A
-    /// corrected end alone is a corrected length, which counts from the start the document has.
+    /// corrected end alone is a corrected length, which counts from the start the document has. A correction from before the
+    /// table marked them is in the audit log alone.
     /// </summary>
     [Theory]
-    [InlineData("Temp Basal", false, false)]
-    [InlineData("Temp Basal", false, true)]
-    [InlineData("Temp Basal", true, false)]
-    [InlineData("Temp Basal", true, true)]
-    [InlineData("Temporary Override", false, false)]
-    [InlineData("Temporary Override", false, true)]
-    [InlineData("Temporary Override", true, false)]
-    [InlineData("Temporary Override", true, true)]
-    public async Task An_interval_a_person_corrected_keeps_a_length_a_person_gave_it(string eventType, bool onCopy, bool startToo)
+    [InlineData("Temp Basal", false, false, true)]
+    [InlineData("Temp Basal", false, false, false)]
+    [InlineData("Temp Basal", false, true, true)]
+    [InlineData("Temp Basal", false, true, false)]
+    [InlineData("Temp Basal", true, false, true)]
+    [InlineData("Temp Basal", true, false, false)]
+    [InlineData("Temp Basal", true, true, true)]
+    [InlineData("Temp Basal", true, true, false)]
+    [InlineData("Temporary Override", false, false, true)]
+    [InlineData("Temporary Override", false, false, false)]
+    [InlineData("Temporary Override", false, true, true)]
+    [InlineData("Temporary Override", false, true, false)]
+    [InlineData("Temporary Override", true, false, true)]
+    [InlineData("Temporary Override", true, false, false)]
+    [InlineData("Temporary Override", true, true, true)]
+    [InlineData("Temporary Override", true, true, false)]
+    public async Task An_interval_a_person_corrected_keeps_a_length_a_person_gave_it(string eventType, bool onCopy, bool startToo, bool marked)
     {
         var id = MongoObjectId.NewObjectId();
         var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
@@ -1334,13 +1343,55 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         await PublishAsync(IntervalOf(id, at));
         var before = (await IntervalsAsync()).Single(i => i.LegacyId == (onCopy ? id : HashedKey));
         var (start, end) = (startToo ? before.Start.AddMinutes(5) : before.Start, before.Start.AddMinutes(10));
-        await CorrectAsPersonAsync(eventType == "Temp Basal" ? "TempBasal" : "StateSpan", before.Id, startToo ? start : null, end);
+        await CorrectAsPersonAsync(eventType == "Temp Basal" ? "TempBasal" : "StateSpan", before.Id, startToo ? start : null, end, marked);
 
         await ReadLastHoursAsync();
 
         var kept = (await IntervalsAsync()).Should().ContainSingle().Subject;
         kept.LegacyId.Should().Be(HashedKey);
         (kept.Start, kept.End).Should().Be(startToo ? (start, end) : (at.UtcDateTime, at.UtcDateTime.AddMinutes(10)));
+    }
+
+    /// <summary>A temp basal moved whole follows the length its source gives it later.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_temp_basal_of_which_a_person_set_the_start_alone_takes_the_length_of_the_document(bool onCopy)
+    {
+        var id = MongoObjectId.NewObjectId();
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Temp Basal";
+            t["duration"] = 45;
+            t["absolute"] = 1.5;
+            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+        });
+        Treatment BasalOf(string key, DateTimeOffset when) => new()
+        {
+            Id = key,
+            EventType = "Temp Basal",
+            Duration = 30,
+            Absolute = 1.5,
+            CreatedAt = when.ToString("O"),
+            DataSource = NightscoutSource,
+        };
+        await PublishAsync(BasalOf(HashedKey, _started));
+        await PublishAsync(BasalOf(id, at));
+        var stored = (await IntervalsAsync()).Single(i => i.LegacyId == (onCopy ? id : HashedKey));
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await PutAsync($"/api/v4/insulin/temp-basals/{stored.Id}", new
+            {
+                timestamp = stored.Start.AddMinutes(5),
+                durationMinutes = 30,
+                rate = 1.5,
+                origin = (await db.TempBasals.AsNoTracking().SingleAsync(t => t.Id == stored.Id)).Origin,
+            });
+
+        await ReadLastHoursAsync();
+
+        var kept = (await IntervalsAsync()).Should().ContainSingle().Subject;
+        (kept.Start, kept.End).Should().Be((stored.Start.AddMinutes(5), stored.Start.AddMinutes(50)));
     }
 
     /// <summary>
@@ -1445,8 +1496,8 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     }
 
     /// <summary>
-    /// Writes the times and the audit row that a person's edit through the API leaves, and on a temp basal its marks, which
-    /// one made before the table had them is without.
+    /// Writes the times, the audit row and the marks that a person's edit through the API leaves. One made before the table
+    /// had marks is without them.
     /// </summary>
     private async Task CorrectAsPersonAsync(string type, Guid row, DateTime? start, DateTime end, bool marked = true)
     {
@@ -1468,6 +1519,8 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             stored.EndTimestamp = end;
             if (start is { } from)
                 (stored.StartTimestamp, changes["StartTimestamp"]) = (from, new { @new = from });
+            if (marked)
+                stored.EditedFields = start is null ? ["EndTimestamp"] : ["EndTimestamp", "Timestamp"];
         }
         db.MutationAuditLog.Add(new MutationAuditLogEntity
         {
