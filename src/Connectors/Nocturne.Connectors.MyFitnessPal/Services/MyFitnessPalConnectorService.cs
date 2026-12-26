@@ -142,14 +142,11 @@ public class MyFitnessPalConnectorService
                 .Select(e => e.Id)
                 .ToHashSet(StringComparer.Ordinal);
         var foodEntryImports = _mapper.Map(entries, clock, from, to, mealNames, storedMealNames, moved);
-        foreach (var id in foodEntryImports.Select(import => import.ExternalEntryId).Concat(read.Deleted))
-            Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(id));
+        // Only an entry with no usable date is left out, so any date ends its note, also one outside the window.
         foreach (var id in read.Entries.Select(entry => entry.Id).Concat(read.Deleted))
-            Unread.AddRead(MyFitnessPalFoodEntryMapper.UndatedKeyOf(id));
+            Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(id));
         if (read is { CoversDiary: true, Unreadable: 0 })
-            Unread.AddReadAll(
-                UnreadRecordKind.Record,
-                read.Present.SelectMany(id => new[] { MyFitnessPalFoodEntryMapper.KeyOf(id), MyFitnessPalFoodEntryMapper.UndatedKeyOf(id) }).ToHashSet());
+            Unread.AddReadAll(UnreadRecordKind.Record, read.Present.Select(MyFitnessPalFoodEntryMapper.KeyOf).ToHashSet());
 
         if (stored is not null)
             foodEntryImports.ForEach(import => import.IsRecorrection = true);
@@ -157,7 +154,7 @@ public class MyFitnessPalConnectorService
         // No date tells whether one is in the window, so a sync reports each it reads.
         var undated = (stored is null ? read.Undated : StoredInWindow().Where(read.Undated.Contains))
             .Except(read.Entries.Select(entry => entry.Id))
-            .Select(id => new FeedRecord(MyFitnessPalFoodEntryMapper.UndatedKeyOf(id), At: null, IsUnread: true)).ToList();
+            .Select(id => new FeedRecord(MyFitnessPalFoodEntryMapper.KeyOf(id), At: null, IsUnread: true)).ToList();
         if (Unread.Take(UnreadRecordKind.Record, undated) > 0)
             _logger.LogWarning(
                 "[{ConnectorSource}] Left out {Count} food entries with no usable date. One that is stored keeps its old time",
@@ -535,8 +532,6 @@ public class MyFitnessPalConnectorService
         var imports = _mapper.Map(
             read.Entries.Where(e => rows.ContainsKey(e.Id)), clock, DateTimeOffset.MinValue, headroom, mealNames,
             rows.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal), moved);
-        foreach (var import in imports)
-            Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(import.ExternalEntryId));
         await PublishRecordTypeAsync(result, activeTypes, imports, config, cancellationToken, context: "moved to another day");
 
         // An inferred time can be hours off, so one is outside only when its whole day is.

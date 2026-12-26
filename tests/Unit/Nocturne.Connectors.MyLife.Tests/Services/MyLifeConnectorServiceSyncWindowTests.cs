@@ -393,7 +393,7 @@ public class MyLifeConnectorServiceSyncWindowTests
 
         var later = EventAt(MyLifeEventType.BasalRate, at, info: info);
         later.Deleted = deleted;
-        await SyncAsync(later, TreatmentWatermark, SyncDataType.Boluses);
+        await SyncAsync(later, TreatmentWatermark, SyncDataType.Glucose);
         store.Unread.Standing.Should().ContainSingle("a sync without the basal reads none");
         await SyncAsync(unreadable, at.AddDays(5));
         store.Unread.Standing.Should().ContainSingle("a sync of later days does not judge it");

@@ -22,6 +22,11 @@ concurrency:
 
 permissions: {}
 
+# tests.yml explains these.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1500000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+
 jobs:
   # A pull request is analysed once it is ready, not while it is a draft, and only for the languages
   # whose files it touches. A merge group is not analysed: a pull request enters the merge queue only

@@ -188,6 +188,29 @@ public class GlookoTempBasalUnknownRateTests
         Map(At(feed, 0, "\"0,8\"", null), At(feed, 0, "0.8", 3600))
             .Records.Should().NotBeEmpty().And.OnlyContain(record => !record.IsUnread);
 
+    [Theory]
+    [InlineData("\"timestamp\":\"2026-12-03T10:00:00Z\"")]
+    [InlineData("\"timestamp\":\"someday\",\"softDeleted\":true")]
+    public void A_record_with_no_time_counts_as_read_once_its_guid_has_one_or_is_deleted(string later)
+    {
+        static GlookoTempBasals Sent(string fields) =>
+            Map(("temporaryBasals", $"{{\"guid\":\"a\",{fields},\"rate\":1,\"duration\":3600}}"));
+
+        var untimed = Sent("\"timestamp\":\"someday\"").Records.Should().ContainSingle().Subject;
+
+        untimed.IsUnread.Should().BeTrue();
+        Sent(later).Records.Should().Contain(untimed with { IsUnread = false }).And.OnlyContain(record => !record.IsUnread);
+    }
+
+    [Fact]
+    public void A_deleted_record_with_a_rate_that_could_not_be_read_counts_as_read()
+    {
+        var unread = Map(At("temporaryBasals", 0, "\"0,8\"", 3600)).Records.Should().ContainSingle().Subject;
+
+        Map(("temporaryBasals", $"{{\"timestamp\":\"{Start:s}Z\",\"rate\":\"0,8\",\"softDeleted\":true}}"))
+            .Records.Should().ContainSingle().Which.Should().Be(unread with { At = null, IsUnread = false });
+    }
+
     [Fact]
     public void A_temp_basal_sent_as_a_percentage_alone_is_not_unread() =>
         Map(("temporaryBasals", $"{{\"timestamp\":\"{Start:s}Z\",\"duration\":1800,\"percent\":50,\"tempBasalType\":\"percent\"}}"))
