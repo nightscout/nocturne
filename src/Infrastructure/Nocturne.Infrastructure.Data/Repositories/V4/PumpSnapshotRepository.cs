@@ -180,9 +180,20 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     public async Task<DateTime?> GetFirstAapsModeAsync(CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await ctx.PumpSnapshots.AsNoTracking()
-            .Where(e => Suspended.Contains(e.PumpStatus) || Delivering.Contains(e.PumpStatus))
-            .MinAsync(e => (DateTime?)e.Timestamp, ct);
+        TimedKey? after = TimedKey.Start;
+        while (after is var (at, id))
+        {
+            var page = await ctx.PumpSnapshots.AsNoTracking()
+                .Where(e => e.Timestamp >= at && (e.Timestamp > at || e.Id > id))
+                .OrderBy(e => e.Timestamp).ThenBy(e => e.Id)
+                .ReadPageAsync(StatesPage, e => new RowRead<TimedKey>(
+                    new TimedKey(e.Timestamp, e.Id), Suspended.Contains(e.PumpStatus) || Delivering.Contains(e.PumpStatus)), ct);
+            if (page.Found.Count > 0)
+                return page.Found[0].At;
+            after = page.Next;
+        }
+
+        return null;
     }
 
     /// <inheritdoc />

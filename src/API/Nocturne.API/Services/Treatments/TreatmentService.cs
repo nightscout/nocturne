@@ -135,6 +135,11 @@ internal class TreatmentService : ITreatmentService
         _store.GetToEditAsync(id, cancellationToken);
 
     /// <inheritdoc />
+    public Task<Treatment?> GetUploadBesideDoseAsync(
+        Treatment dose, string eventType, CancellationToken cancellationToken = default) =>
+        _store.GetUploadBesideDoseAsync(dose, eventType, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<Treatment?> GetUploadedTreatmentAsync(string id, CancellationToken cancellationToken = default) =>
         (await _store.GetUploadAsync(id, cancellationToken))?.Treatment;
 
@@ -492,6 +497,7 @@ internal class TreatmentService : ITreatmentService
         var readBack = await ReadBackAsync(stored);
         var unread = new List<StoredTreatment>();
         var served = new List<Treatment>(stored.Count);
+        var upstream = new List<Treatment>(stored.Count);
         var updated = new HashSet<Treatment>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < stored.Count; i++)
         {
@@ -506,8 +512,11 @@ internal class TreatmentService : ITreatmentService
             // A state span reads back with no data source, and a treatment not read back has the upload's.
             announced.DataSource = read?.DataSource ?? stored[i].Source;
             served.Add(announced);
+            var sent = readBack?.WithoutCarbsApart.GetValueOrDefault(i) ?? announced;
+            sent.DataSource ??= announced.DataSource;
+            upstream.Add(sent);
             if (stored[i].Updated)
-                updated.Add(announced);
+                updated.Add(sent);
         }
 
         var unshown = linked is null
@@ -518,10 +527,10 @@ internal class TreatmentService : ITreatmentService
         var besideStored = stored
             .Where(s => s.InsertedRows.Count > 0 && s.Records.Any(record => !s.InsertedRows.Contains(record.Id)))
             .SelectMany(s => s.InsertedRows).ToHashSet();
-        var distinct = served.DistinctBy(t => t.Id).ToList();
+        var distinct = upstream.DistinctBy(t => t.Id).ToList();
         List<Treatment> inserted = [.. distinct.Where(t => !updated.Contains(t))];
         List<Treatment> reuploads = [.. distinct.Where(updated.Contains)];
-        IReadOnlyList<ServedChange> written = [.. served.Select(t => new ServedChange(t, !updated.Contains(t)))];
+        IReadOnlyList<ServedChange> written = [.. served.Select((t, i) => new ServedChange(t, !stored[i].Updated))];
         var told = linked is null || (linked.Hidden.Count == 0 && linked.Joined.Count == 0 && unshown.Count == 0)
             ? new ToldChanges([.. written.DistinctBy(change => change.Served.Id)])
             : await ServedChangesAsync(stored, written, linked, unshown);
@@ -723,7 +732,8 @@ internal class TreatmentService : ITreatmentService
         var served = changes.Select(change => change.Served.Id).Concat(reshaped.Served).ToHashSet();
         List<Treatment> removed =
         [
-            .. deleted.SelectMany(treatment => DocumentsOf(treatment, copies, readFailed)).Concat(reshaped.Removed)
+            .. deleted.SelectMany(treatment => DocumentsOf(treatment, copies, readFailed))
+                .Concat(written.Removed).Concat(reshaped.Removed)
                 .Where(treatment => !served.Contains(treatment.Id))
                 .DistinctBy(treatment => treatment.Id),
         ];
@@ -824,6 +834,7 @@ internal class TreatmentService : ITreatmentService
         {
             Groups = copies.Groups,
             Untold = copies.Untold,
+            Removed = copies.Removed,
         };
 
         IEnumerable<ServedChange> Told(StoredTreatment treatment, ServedChange change)
@@ -1280,7 +1291,7 @@ internal class TreatmentService : ITreatmentService
         {
             var inserted = written.RecordId is { } lead && copies?.Inserted.Any(ids => ids.Contains(lead)) == true
                 && !copies.Joined.Any(ids => ids.Contains(lead));
-            return new ToldChanges([new ServedChange(written, inserted)]);
+            return await WithCarbsTakenAsync(new ToldChanges([new ServedChange(written, inserted)]), written, copies);
         }
 
         var row = new StoredTreatmentRow(typeof(TempBasal), id);
@@ -1293,6 +1304,42 @@ internal class TreatmentService : ITreatmentService
         };
         return await ServedChangesAsync(
             [stored], [new ServedChange(written, Created: false)], LinkedCopies.None, new HashSet<StoredTreatmentRow> { row });
+    }
+
+    /// <summary>
+    /// <paramref name="told"/> with what the carbs an edit gave <paramref name="written"/> changed of the treatments that
+    /// held a copy of them: the delete of carbs served on their own, or the meal of another bolus, which has none now.
+    /// </summary>
+    private async Task<ToldChanges> WithCarbsTakenAsync(ToldChanges told, Treatment written, LinkedCopies? copies)
+    {
+        if (copies is null || written.CarbsRecordId is null || copies.Hidden.Count + copies.Joined.Count == 0)
+            return told;
+
+        // Only a row the edit inserted is linked, so an edit of a stored copy takes nothing over.
+        var inserted = copies.Inserted.SelectMany(ids => ids).ToHashSet();
+        if (!inserted.Overlaps(new[] { written.RecordId, written.CarbsRecordId }.OfType<Guid>()))
+            return told;
+
+        try
+        {
+            var served = await _store.ReadServedCopiesAsync(
+                new CopyWrite(
+                    copies, inserted, new HashSet<Guid>(),
+                    Array.Empty<StoredTreatmentRow>().ToLookup(row => row.Model, row => row.Id)),
+                CancellationToken.None);
+            return told with
+            {
+                Changes = [.. told.Changes, .. served.Changes.Where(change => change.Served.Id != written.Id)],
+                Groups = served.Groups,
+                Untold = served.Untold,
+                Removed = served.Removed,
+            };
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "The duplicate groups of the edited treatment {Id} could not be read", written.Id);
+            return told;
+        }
     }
 
     /// <summary>
@@ -1359,7 +1406,8 @@ internal class TreatmentService : ITreatmentService
         }
 
         // Upstream holds a meal as one document, which has the deleted carbs until it is sent again.
-        if (deletion.LeftId is { } leftId && await _store.GetByIdAsync(leftId, CancellationToken.None) is { } left)
+        if (deletion.LeftId is { } leftId
+            && (deletion.LeftHidden ?? await _store.GetByIdAsync(leftId, CancellationToken.None)) is { } left)
             await SendUpdatedUpstreamAsync(
                 left, copies, TakenOutOf(left, copies), NoGroups, began, byRow: V4TreatmentChanges.IsOfAConnector(left.DataSource));
 
