@@ -166,7 +166,11 @@ class Program
                 // max_connections: API pool 100 (PostgreSqlConfiguration.MaxPoolSize) + web pool 10 (@chat-adapter/state-pg's pg.Pool default)
                 // + migrator 5 + superuser_reserved_connections 3 + 12 for operators and sibling tools = 130.
                 // The stock 100 lets the API pool alone take every slot.
-                .WithArgs("-c", "max_connections=130")
+                // random_page_cost: the stock 4 prices a spinning disk. On an SSD, 1.1 took 11% off the median database time of
+                // the AID metrics over a year. configuration.svx in the portal docs says how to set 4 back.
+                .WithArgs(
+                    "-c", "max_connections=130",
+                    "-c", "random_page_cost=1.1")
                 .WithUserName(postgresUsername)
                 .WithPassword(postgresPassword)
                 .WithBindMount(pgInitPath, "/docker-entrypoint-initdb.d", isReadOnly: true)
