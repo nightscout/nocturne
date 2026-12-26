@@ -39,7 +39,7 @@ public class TempBasalRateReresolverTests
         _tempBasals
             .Setup(r => r.GetScheduleDerivedAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<(DateTime, Guid)?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(([], null));
+            .ReturnsAsync([]);
         _tempBasals.Setup(r => r.HasScheduleDerivedAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
     }
 
@@ -97,7 +97,7 @@ public class TempBasalRateReresolverTests
         var temps = Enumerable.Range(1, 4).Select(i => Derived(VersionStart.AddDays(i), 1.0)).ToList();
         _tempBasals
             .Setup(r => r.GetScheduleDerivedAsync(null, null, null, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((temps, null));
+            .ReturnsAsync(temps);
         var active = new Mock<IActiveProfileResolver>();
         active
             .Setup(r => r.GetActiveAtAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
@@ -126,7 +126,7 @@ public class TempBasalRateReresolverTests
         var current = Derived(VersionStart.AddDays(3), 0.5);
         _tempBasals
             .Setup(r => r.GetScheduleDerivedAsync(VersionStart, NextVersionStart, null, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(([stale, unknown, current], null));
+            .ReturnsAsync([stale, unknown, current]);
         _basalRates.AnswersBasalRates(_ => 1.0);
         _tempBasals
             .Setup(r => r.SetScheduleDerivedRateAsync(It.IsAny<Guid>(), -50, It.IsAny<double?>(), 0.5, 1.0, It.IsAny<CancellationToken>()))
@@ -204,7 +204,7 @@ public class TempBasalRateReresolverTests
         zero.ScheduledRate = 1.0;
         _tempBasals
             .Setup(r => r.GetScheduleDerivedAsync(VersionStart, NextVersionStart, null, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(([zero], null));
+            .ReturnsAsync([zero]);
         _basalRates.AnswersBasalRates(_ => 1.2);
 
         await Reresolver().AfterSchedulesWrittenAsync([("Day", VersionStart)], CancellationToken.None);
@@ -221,11 +221,8 @@ public class TempBasalRateReresolverTests
         _tempBasals
             .Setup(r => r.GetScheduleDerivedAsync(VersionStart, NextVersionStart, It.IsAny<(DateTime, Guid)?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Callback(() => pages++)
-            .ReturnsAsync((DateTime? _, DateTime? _, (DateTime Start, Guid)? after, int _, CancellationToken _) =>
-            {
-                var page = temps.Where(t => after is null || t.StartTimestamp > after.Value.Start).Take(400).ToList();
-                return (page, page.Count < 400 ? null : (page[^1].StartTimestamp, page[^1].Id));
-            });
+            .ReturnsAsync((DateTime? _, DateTime? _, (DateTime Start, Guid)? after, int limit, CancellationToken _) =>
+                temps.Where(t => after is null || t.StartTimestamp > after.Value.Start).Take(limit).ToList());
         _tempBasals
             .Setup(r => r.SetScheduleDerivedRateAsync(It.IsAny<Guid>(), -50, 0.4, 0.5, 1.0, It.IsAny<CancellationToken>()))
             .Callback((Guid id, double _, double? _, double? _, double? _, CancellationToken _) => written.Add(id))
@@ -274,7 +271,7 @@ public class TempBasalRateReresolverTests
         var tempAfter = Derived(afterTemporary, 0.4);
         _tempBasals
             .Setup(r => r.GetScheduleDerivedAsync(permanentStart, null, null, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(([tempAfter], null));
+            .ReturnsAsync([tempAfter]);
         _basalRates.AnswersBasalRates(_ => 1.5);
         _tempBasals
             .Setup(r => r.SetScheduleDerivedRateAsync(tempAfter.Id, -50, 0.4, 0.75, 1.5, It.IsAny<CancellationToken>()))

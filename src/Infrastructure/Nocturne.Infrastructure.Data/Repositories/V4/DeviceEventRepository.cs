@@ -242,7 +242,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await StoredArrivals.ReadAsync(
-            ctx, Keyed(ctx, eventTypes),
+            ctx.DeviceEvents.AsNoTracking(), ReadByTheFold(eventTypes),
             e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId),
             from, storedAfter, count, ct);
     }
@@ -329,8 +329,13 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     /// <summary>The live events of <paramref name="eventTypes"/> the suspension fold may read, hidden copies included.</summary>
     private static IQueryable<DeviceEventEntity> Keyed(NocturneDbContext ctx, IReadOnlyCollection<DeviceEventType> eventTypes)
     {
+        return ctx.DeviceEvents.AsNoTracking().Where(ReadByTheFold(eventTypes));
+    }
+
+    private static Expression<Func<DeviceEventEntity, bool>> ReadByTheFold(IReadOnlyCollection<DeviceEventType> eventTypes)
+    {
         var typeNames = eventTypes.Select(t => t.ToString()).ToList();
-        return ctx.DeviceEvents.AsNoTracking().Where(e => typeNames.Contains(e.EventType)).Where(ReadByTheSuspensionFold);
+        return ObservationWindow.Combine(Expression.AndAlso, e => typeNames.Contains(e.EventType), ReadByTheSuspensionFold)!;
     }
 
     /// <inheritdoc />

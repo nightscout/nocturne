@@ -82,7 +82,7 @@ public class TempBasalRepositoryTests : IDisposable
         await _context.SaveChangesAsync();
 
         (await _repository.HasScheduleDerivedAsync()).Should().Be(derived);
-        (await _repository.GetScheduleDerivedAsync(null, null, null, 10)).Found.Should().HaveCount(derived ? 1 : 0);
+        (await _repository.GetScheduleDerivedAsync(null, null, null, 10)).Should().HaveCount(derived ? 1 : 0);
     }
 
     /// <summary>
@@ -99,13 +99,14 @@ public class TempBasalRepositoryTests : IDisposable
         await _context.TempBasals.ExecuteUpdateAsync(s => s.SetProperty(t => t.Percent, -50).SetProperty(t => t.RateFromSchedule, true));
 
         var read = new List<TempBasal>();
-        (DateTime Start, Guid Id)? next = null;
+        IReadOnlyList<TempBasal> page;
         do
         {
-            (var page, next) = await _repository.GetScheduleDerivedAsync(from, to, next, 2);
+            page = await _repository.GetScheduleDerivedAsync(
+                from, to, read.Count == 0 ? null : (read[^1].StartTimestamp, read[^1].Id), 2);
             read.AddRange(page);
         }
-        while (next is not null);
+        while (page.Count == 2);
 
         read.Select(t => t.Id).Should().BeEquivalentTo(ids.Take(4));
     }

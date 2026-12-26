@@ -309,7 +309,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await StoredArrivals.ReadAsync(
-            ctx, ctx.PumpSnapshots.AsNoTracking(),
+            ctx.PumpSnapshots.AsNoTracking(), wanted: null,
             e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId)
             {
                 Delivering = e.Suspended == false || (e.Suspended == null && Delivering.Contains(e.PumpStatus)),
@@ -375,7 +375,11 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             await foreach (var later in RowsReadPaging.SearchAsync(
                 new ArrivalKey(last, Guid.Empty, default), key => all.After(new TimedKey(key.At, key.Id)), StatesPage,
                 e => new ArrivalKey(e.Timestamp, e.Id, e.SysCreatedAt), e => e.Timestamp > last, ct))
+            {
                 TakeStoredAfter(later.ArrivedAt);
+                if (newestStored.Count == 0)
+                    break;
+            }
         }
 
         return changes;

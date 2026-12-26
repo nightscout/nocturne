@@ -47,7 +47,7 @@ public interface ITempBasalRateReresolver
 /// as they were. It is a system-derived recompute in a job scope of its own that reads as no one, so
 /// a history-clamped writer still moves older rates, and no resolver memo of the writing scope
 /// answers for the change. It reads profile versions uncached (<see cref="ProfileVersionCache.ReadUncached"/>),
-/// since it persists what it computes. A tenant with no schedule-derived percent temps costs one read of its temp basals, a page a statement.
+/// since it persists what it computes. A tenant with no schedule-derived percent temps costs one indexed probe.
 /// <para>
 /// A version's window runs to the next version of its profile; the newest also covers the time
 /// before the first, which can read the newest (<see cref="ProfileVersionCache.ActiveAt{TRecord}"/>),
@@ -67,7 +67,7 @@ internal sealed class TempBasalRateReresolver(
 {
     public const string AuditEndpoint = "temp-basal-rates";
 
-    private const int RowsPerPage = 5_000;
+    private const int PageSize = 500;
 
     private sealed record Window(DateTime? From, DateTime? To);
 
@@ -125,10 +125,10 @@ internal sealed class TempBasalRateReresolver(
         Window window, RelativeTempBasalRates rates, ITempBasalRepository tempBasals, CancellationToken ct)
     {
         var changed = 0;
-        (DateTime Start, Guid Id)? after = null;
-        do
+        (DateTime, Guid)? after = null;
+        while (true)
         {
-            (var page, after) = await tempBasals.GetScheduleDerivedAsync(window.From, window.To, after, RowsPerPage, ct);
+            var page = await tempBasals.GetScheduleDerivedAsync(window.From, window.To, after, PageSize, ct);
             foreach (var (tempBasal, (rate, scheduled)) in page.Zip(await rates.RatesAtAsync(page, ct)))
             {
                 var percent = tempBasal.Percent!.Value;
@@ -138,10 +138,11 @@ internal sealed class TempBasalRateReresolver(
                 if (await tempBasals.SetScheduleDerivedRateAsync(tempBasal.Id, percent, tempBasal.Rate, rate, scheduled, ct))
                     changed++;
             }
-        }
-        while (after is not null);
 
-        return changed;
+            if (page.Count < PageSize)
+                return changed;
+            after = (page[^1].StartTimestamp, page[^1].Id);
+        }
     }
 
     private static async Task<List<Window>> VersionWindowsAsync(

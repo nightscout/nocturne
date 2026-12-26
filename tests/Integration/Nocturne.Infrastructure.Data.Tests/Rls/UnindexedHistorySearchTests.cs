@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -112,23 +113,93 @@ public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx
     }
 
     /// <summary>
-    /// The first half of the history stored in order, and asked for by the date it is stored after or by all of it. No
-    /// snapshot says whether the pump is suspended.
+    /// The one report is the first snapshot, which says suspended, so its expiry and what is stored after the last
+    /// snapshot are searched too.
     /// </summary>
     [Fact]
-    public async Task The_state_changes_and_the_arrivals_of_the_pump_are_read_a_page_at_a_time()
+    public async Task The_state_changes_of_the_pump_are_read_a_page_at_a_time()
+    {
+        var tenant = await SeedPumpHistoryAsync($"CASE WHEN g IN (1, {Rows / 2}) THEN 'Pump suspended' END");
+        await using var conn = await PinnedAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+
+        (await Repository(conn, tenant, capture).GetStateChangesAsync(
+            DateTime.UnixEpoch, Start.AddMinutes(Rows / 2 - 1), Start.AddMinutes(Rows / 2), TimeSpan.FromDays(300)))
+            .Should().ContainSingle("the snapshot before it does not say");
+
+        (await RowsReadAsync(conn, capture, "pump_snapshots")).Should().OnlyContain(rows => rows <= Page + PastPage);
+    }
+
+    [Fact]
+    public async Task The_first_arrivals_are_kept_over_pages_and_those_of_one_instant_stay_together()
     {
         var tenant = await SeedPumpHistoryAsync("NULL");
         await using var conn = await PinnedAsync(tenant);
+        await conn.ExecuteAsync($"UPDATE pump_snapshots SET sys_created_at = '{Start:O}' WHERE \"timestamp\" IN ('{Start.AddMinutes(1):O}', '{Start.AddMinutes(Page + 5):O}', '{Start.AddMinutes(Rows):O}')");
         var capture = new QueryPlans.LastReaderCapture();
         var repository = Repository(conn, tenant, capture);
 
-        (await repository.GetStateChangesAsync(DateTime.UnixEpoch, Start.AddMinutes(Rows - 10), DateTime.UtcNow, TimeSpan.FromHours(24)))
-            .Should().BeEmpty();
-        (await repository.GetArrivalsAsync(DateTime.UnixEpoch, null, 3)).Select(a => a.At)
-            .Should().Equal(Start.AddMinutes(1), Start.AddMinutes(2), Start.AddMinutes(3));
+        (await repository.GetArrivalsAsync(DateTime.UnixEpoch, null, 2)).Select(a => a.At)
+            .Should().Equal(Start.AddMinutes(1), Start.AddMinutes(Page + 5), Start.AddMinutes(Rows));
+        (await repository.GetArrivalsAsync(DateTime.UnixEpoch, Start, Page + 4)).Select(a => a.At)
+            .Should().Equal(Enumerable.Range(2, Page + 5).Where(g => g != Page + 5).Select(g => Start.AddMinutes(g)));
 
         (await RowsReadAsync(conn, capture, "pump_snapshots")).Should().OnlyContain(rows => rows <= Page + PastPage);
+    }
+
+    [Fact]
+    public async Task The_events_of_the_suspension_fold_are_read_a_page_at_a_time()
+    {
+        var tenant = Guid.NewGuid();
+        await PlanTestSupport.SeedAsync(
+            fx, tenant, "device_events", "(id, tenant_id, timestamp, event_type, legacy_id, sys_created_at, sys_updated_at)",
+            $"gen_random_uuid(), @tid, '{Start:O}'::timestamptz + make_interval(mins => g), 'SensorChange', g::text, '{Start:O}'::timestamptz + make_interval(mins => g), now()",
+            Rows);
+        await using var conn = await PinnedAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+        var repository = new DeviceEventRepository(
+            new TestNocturneDbContextFactory(TestContexts.ContextOver(conn, tenant, capture)), Moq.Mock.Of<IDuplicateLinker>(),
+            new SystemAuditContext(), NullLogger<DeviceEventRepository>.Instance);
+
+        (await repository.GetKeyedArrivalsAsync(DateTime.UnixEpoch, null, [DeviceEventType.PumpSuspend], 1)).Should().BeEmpty();
+
+        (await RowsReadAsync(conn, capture, "device_events")).Should().HaveCount(3).And.OnlyContain(rows => rows <= Page + PastPage);
+    }
+
+    /// <summary>A record stamped again while the arrivals are walked is met twice and counts once.</summary>
+    [Fact]
+    public async Task An_arrival_stamped_again_during_the_walk_does_not_make_the_page_short()
+    {
+        var tenant = await SeedPumpHistoryAsync("NULL");
+        await using var conn = await PinnedAsync(tenant);
+        await using var writer = await PinnedAsync(tenant);
+        var restamp = new AfterFirstReader(() => writer.ExecuteAsync(
+            $"UPDATE pump_snapshots SET sys_updated_at = now() + interval '1 day' WHERE \"timestamp\" = '{Start.AddMinutes(3):O}'"));
+        var repository = new PumpSnapshotRepository(
+            new TestNocturneDbContextFactory(TestContexts.ContextOver(conn, tenant, restamp)),
+            new SystemAuditContext(), NullLogger<PumpSnapshotRepository>.Instance);
+
+        var arrivals = await repository.GetArrivalsAsync(DateTime.UnixEpoch, Start.AddSeconds(1), 5);
+
+        arrivals.Select(a => a.At).Should().Equal(Enumerable.Range(1, 5).Select(g => Start.AddMinutes(g)));
+    }
+
+    private sealed class AfterFirstReader(Func<Task> act) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        private bool _acted;
+
+        public override async ValueTask<System.Data.Common.DbDataReader> ReaderExecutedAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData,
+            System.Data.Common.DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (!_acted)
+            {
+                _acted = true;
+                await act();
+            }
+
+            return result;
+        }
     }
 
     [Fact]
@@ -147,8 +218,9 @@ public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx
         (await RowsReadAsync(conn, capture, "pump_snapshots")).Should().OnlyContain(rows => rows <= Page + PastPage);
     }
 
+    /// <summary>The index is in the baseline only, not in the model, so nothing else names it.</summary>
     [Fact]
-    public async Task The_schedule_derived_temp_basals_are_searched_a_page_at_a_time()
+    public async Task The_schedule_derived_temp_basals_are_found_by_an_index_of_their_own()
     {
         var tenant = await SeedTempBasalsAsync(Rows);
         await using var conn = await PinnedAsync(tenant);
@@ -158,10 +230,10 @@ public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx
             new SystemAuditContext(), NullLogger<TempBasalRepository>.Instance);
 
         (await repository.HasScheduleDerivedAsync()).Should().BeFalse();
-        var (found, next) = await repository.GetScheduleDerivedAsync(null, null, null, 5_000);
+        (await repository.GetScheduleDerivedAsync(null, null, null, 500)).Should().BeEmpty();
 
-        (found.Count, next!.Value.Start).Should().Be((0, Start.AddMinutes(5_000)));
-        (await RowsReadAsync(conn, capture, "temp_basals")).Should().HaveCount(4).And.OnlyContain(rows => rows <= Page + PastPage);
+        foreach (var command in capture.Commands)
+            (await QueryPlans.ExplainGenericAsync(conn, command)).Descendants("Index Name").Should().Equal("ix_temp_basals_relative");
     }
 
     [Fact]

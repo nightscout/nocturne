@@ -65,12 +65,11 @@ public interface ITempBasalRepository
     /// <summary>
     /// Temp basals set by <see cref="TempBasal.Percent"/> whose rate follows the schedule (resolved
     /// from it, or still unknown), starting in [<paramref name="from"/>, <paramref name="to"/>) with a
-    /// null bound open, oldest first, among the next <paramref name="rows"/> temp basals of any kind after
-    /// <paramref name="after"/>.
+    /// null bound open, oldest
+    /// first and after <paramref name="after"/> (start, id) when given. Uploaded rates are not read.
     /// </summary>
-    /// <returns>Those found, which can be none before the end, and the last temp basal read, to go on after; null at the end.</returns>
-    Task<(IReadOnlyList<TempBasal> Found, (DateTime Start, Guid Id)? Next)> GetScheduleDerivedAsync(
-        DateTime? from, DateTime? to, (DateTime Start, Guid Id)? after, int rows, CancellationToken ct = default);
+    Task<IReadOnlyList<TempBasal>> GetScheduleDerivedAsync(
+        DateTime? from, DateTime? to, (DateTime Start, Guid Id)? after, int limit, CancellationToken ct = default);
 
     /// <summary>Whether any live temp basal has a schedule-derived or unknown rate.</summary>
     Task<bool> HasScheduleDerivedAsync(CancellationToken ct = default);

@@ -280,7 +280,7 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
     }
 
     [Theory]
-    [InlineData("boluses", 0, "\"timestamp\", insulin", "1")]
+    [InlineData("boluses", 0, "\"timestamp\", insulin, automatic", "1, false")]
     [InlineData("temp_basals", 2, "start_timestamp, origin", "'Algorithm'")]
     public async Task A_page_over_records_that_are_not_the_jobs_ends_after_the_rows_it_read(string table, int phase, string columns, string value)
     {
