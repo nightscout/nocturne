@@ -32,6 +32,9 @@ public static class DirectionService
     private const long BucketHalfWidthMills = BucketWidthMills / 2;
     private const double ErrorCodeCeiling = 39;
 
+    /// <summary>What <c>direction.js</c> shows for a reading without a direction, or with one it does not know.</summary>
+    private const string UnknownDirectionChar = "-";
+
     /// <summary>
     /// Direction to character mapping - exact legacy mapping from direction.js
     /// </summary>
@@ -61,9 +64,9 @@ public static class DirectionService
         if (entry == null)
             return result;
 
-        var direction = DirectionExtensions.Parse(entry.Direction);
+        var known = DirectionExtensions.TryParse(entry.Direction, out var direction);
         result.Value = direction;
-        result.Label = DirectionToChar(direction);
+        result.Label = known ? DirectionToChar(direction) : UnknownDirectionChar;
         result.Entity = CharToEntity(result.Label);
 
         return result;
@@ -80,6 +83,12 @@ public static class DirectionService
     /// bucket 0 at 2.5 minutes either side of it, and each older bucket sits 5 minutes earlier. With
     /// no readings the buckets are empty and have no window.
     /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: a reading dated ahead of now, which callers bound with
+    /// <see cref="DeviceClockSkew.LatestCredible"/>, is the newest one here. Nightscout leaves it out until its time
+    /// comes, so its change ends at the reading before. The change belongs to the reading shown beside it, so that a
+    /// low and the fall into it show at once, and the same on v2, <c>/pebble</c> and v4.
+    /// </remarks>
     public static IReadOnlyList<BgNowBucket> BuildBuckets(IEnumerable<Entry> entries)
     {
         var sorted = entries.OrderBy(e => e.Mills).ToList();
@@ -205,7 +214,7 @@ public static class DirectionService
     /// </summary>
     public static string DirectionToChar(Direction direction)
     {
-        return DirectionCharMap.TryGetValue(direction, out var character) ? character : "-";
+        return DirectionCharMap.TryGetValue(direction, out var character) ? character : UnknownDirectionChar;
     }
 
     /// <summary>

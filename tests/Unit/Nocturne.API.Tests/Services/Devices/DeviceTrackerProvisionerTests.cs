@@ -345,10 +345,12 @@ public class DeviceTrackerProvisionerTests
     {
         var latest = new DeviceEvent
         {
-            Id = Guid.NewGuid(), EventType = DeviceEventType.SensorStart, Timestamp = DateTime.UtcNow.AddDays(-2),
+            Id = Guid.NewGuid(),
+            EventType = DeviceEventType.SensorStart,
+            Timestamp = DateTime.UtcNow.AddDays(-2),
         };
         _deviceEvents.Setup(r => r.GetLatestByEventTypesAsync(
-                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(latest);
 
         await _provisioner.ProvisionAsync(Device("dexcom-g7", DeviceCategory.CGM), UserId);
@@ -362,10 +364,12 @@ public class DeviceTrackerProvisionerTests
     public async Task AStaleRestartingEvent_StartsNoRun()
     {
         _deviceEvents.Setup(r => r.GetLatestByEventTypesAsync(
-                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceEvent
             {
-                Id = Guid.NewGuid(), EventType = DeviceEventType.SensorStart, Timestamp = DateTime.UtcNow.AddDays(-60),
+                Id = Guid.NewGuid(),
+                EventType = DeviceEventType.SensorStart,
+                Timestamp = DateTime.UtcNow.AddDays(-60),
             });
 
         await _provisioner.ProvisionAsync(Device("dexcom-g7", DeviceCategory.CGM), UserId);

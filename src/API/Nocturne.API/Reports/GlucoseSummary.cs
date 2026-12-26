@@ -79,7 +79,7 @@ internal static class GlucoseSummary
             text.Append(CultureInfo.InvariantCulture,
                 $"Lows (episodes below range): {tir.Episodes.BelowRange}. Highs (episodes above range): {tir.Episodes.AboveRange}.")
                 .Append('\n');
-            if (EstimateNote(tir) is { } note)
+            if (SensorRangeShareFields.Note(tir.OutsideSensorRange) is { } note)
                 text.Append(note).Append('\n');
         }
 
@@ -111,15 +111,16 @@ internal static class GlucoseSummary
             Reports.ReportFacts.Percent("Below range", Math.Round(tir.Percentages.VeryLow + tir.Percentages.Low)),
             Reports.ReportFacts.Percent("Above range", Math.Round(tir.Percentages.High + tir.Percentages.VeryHigh)),
             Reports.ReportFacts.Glucose("Mean", basic.Mean, useMmol),
-            Extreme("Lowest", basic.Min, basic.MinOutsideSensorRange),
-            Extreme("Highest", basic.Max, basic.MaxOutsideSensorRange),
+            Fact("Lowest", basic.Min, basic.MinOutsideSensorRange, useMmol),
+            Fact("Highest", basic.Max, basic.MaxOutsideSensorRange, useMmol),
         ];
         var sentence = $"{Reports.ReportFacts.Plural(tir.Episodes.BelowRange, "episode")} below range and {tir.Episodes.AboveRange} above it.";
-        return (facts, EstimateNote(tir) is { } note ? $"{sentence} {note}" : sentence, context);
-
-        Reports.ReportFact Extreme(string label, double mgdl, SensorRangeSide? side) =>
-            side is { } past ? new(label, ReportText.Words(past.ToShownText())) : Reports.ReportFacts.Glucose(label, mgdl, useMmol);
+        return (facts, SensorRangeShareFields.Note(tir.OutsideSensorRange) is { } note ? $"{sentence} {note}" : sentence, context);
     }
+
+    /// <summary>A glucose figure as a fact, which reads LOW or HIGH when it is a stand-in.</summary>
+    internal static ReportFact Fact(string label, double mgdl, SensorRangeSide? side, bool useMmol, ReportText? note = null) =>
+        side is { } past ? new(label, ReportText.Words(past.ToShownText()), null, note) : ReportFacts.Glucose(label, mgdl, useMmol, note);
 
     /// <summary>A reading's value, or LOW or HIGH for one past the sensor's range.</summary>
     private static string Shown(double mgdl, SensorRangeSide? side, bool useMmol) =>
@@ -128,15 +129,6 @@ internal static class GlucoseSummary
     /// <summary><see cref="Shown"/> with the unit, which LOW and HIGH take none of.</summary>
     internal static string WithUnit(double mgdl, SensorRangeSide? side, bool useMmol) =>
         side?.ToShownText() ?? $"{Format(mgdl, useMmol)} {ReportFacts.GlucoseUnit(useMmol)}";
-
-    /// <summary>How much of the time the sensor showed LOW or HIGH, which makes the mean an estimate; null when none.</summary>
-    private static string? EstimateNote(TimeInRangeMetrics tir) => tir.OutsideSensorRange is { } outside
-        ? $"The mean is an estimate: the sensor showed LOW for {Share(outside.BelowPercent)} and HIGH for {Share(outside.AbovePercent)} of the time."
-        : null;
-
-    /// <summary>A share that is not zero is never written as zero.</summary>
-    private static string Share(double percent) =>
-        percent is > 0 and < 1 ? "less than 1%" : $"{Percent(percent)}%";
 
     internal static string Format(double mgdl, bool useMmol) =>
         ReportFacts.Number(ReportGlucose.Scale(mgdl, useMmol), ReportFacts.GlucoseFormat(useMmol));

@@ -225,4 +225,18 @@ public class NightscoutCircuitBreakerTests
 
         sut.IsWriteBackOpen(Tenant).Should().BeFalse();
     }
+
+    [Fact]
+    public void HasWrittenLately_HoldsForFiveMinutesAfterAnAnsweredWriteBackWrite_OfThatTenantOnly()
+    {
+        var sut = CreateBreaker();
+        sut.HasWrittenLately(Tenant).Should().BeFalse();
+
+        sut.RecordSuccess(Tenant);
+        sut.HasWrittenLately(Tenant).Should().BeTrue();
+        sut.HasWrittenLately(OtherTenant).Should().BeFalse();
+
+        _time.Advance(TimeSpan.FromMinutes(5));
+        sut.HasWrittenLately(Tenant).Should().BeFalse();
+    }
 }

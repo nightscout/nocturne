@@ -631,6 +631,32 @@ public class ConnectionServiceTests
         zone.Source.Should().Be(ConnectorTimeZoneSource.TenantZone);
     }
 
+    [Theory]
+    [InlineData("""{"uploadedAt":1767258000000,"seenAt":1767258100000,"pumpTime":"x"}""", 1767258000000)]
+    [InlineData("""{"uploadedAt":0}""", null)]
+    [InlineData("""{"uploadedAt":-5}""", null)]
+    [InlineData("""{"uploadedAt":9223372036854775807}""", null)]
+    [InlineData("""{"uploadedAt":"soon"}""", null)]
+    [InlineData("1767258000000", null)]
+    [InlineData(null, null)]
+    public async Task AConnectorShowsWhenThePumpLastUploaded(string? stored, long? expected)
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "carelink", Name = "carelink", Status = ConnectionStatus.Active, IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+        });
+        _connectorState
+            .Setup(c => c.VendorAsync(
+                DataSources.CareLinkConnector, ConnectorLastUpload.VendorStateKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored is null ? null : JsonNode.Parse(stored));
+
+        var overview = await ListAsync();
+
+        var shown = overview.Connections.Should().ContainSingle().Which.LastPumpUploadAt;
+        (shown?.ToUnixTimeMilliseconds()).Should().Be(expected);
+    }
+
     [Fact]
     public async Task AConnectorThatRecordedNoZoneShowsNone()
     {
