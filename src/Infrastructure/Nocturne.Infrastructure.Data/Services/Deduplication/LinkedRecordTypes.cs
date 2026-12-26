@@ -6,6 +6,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
 using static Nocturne.Infrastructure.Data.Services.Deduplication.DuplicateMatching;
 
 namespace Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -151,6 +152,38 @@ public static class LinkedRecordTypes
         return V4RecordTables.Of(recordType) is { } table
             ? await db.WriteWithHistoryClampLiftedAsync(token => table.RecordInfoAsync(db, ids, token), ct)
             : new Dictionary<Guid, RecordInfo>();
+    }
+
+    /// <summary>
+    /// Marks in <paramref name="info"/> each of <paramref name="ids"/> that a person restored
+    /// (<see cref="RecordInfo.HeldByPerson"/>). Only a record its source holds twice is looked up, as nothing reads the
+    /// mark of another. No restore by the system is audited.
+    /// </summary>
+    internal static async Task MarkRestoredAsync(
+        NocturneDbContext db, RecordType recordType, Dictionary<Guid, RecordInfo> info, IReadOnlyCollection<Guid> ids,
+        CancellationToken ct)
+    {
+        var repeated = info.Values.Where(ri => ri.Criteria.RepeatableAt is not null)
+            .CountBy(ri => ri.Criteria.RepeatableAt!.Value)
+            .Where(at => at.Value > 1)
+            .Select(at => at.Key)
+            .ToHashSet();
+        Guid[] asked =
+        [
+            .. ids.Where(id => info.TryGetValue(id, out var ri) && !ri.HeldByPerson
+                && ri.Criteria.RepeatableAt is { } at && repeated.Contains(at)),
+        ];
+        if (asked.Length == 0 || V4RecordTables.Of(recordType) is not { } table)
+            return;
+
+        var type = MutationAuditInterceptor.EntityName(table.Entity);
+        var restored = await db.MutationAuditLog.AsNoTracking()
+            .Where(a => a.EntityType == type && a.Action == "restore" && a.EntityId != null && asked.Contains(a.EntityId.Value))
+            .Select(a => a.EntityId!.Value)
+            .Distinct()
+            .ToListAsync(ct);
+        foreach (var id in restored)
+            info[id] = info[id] with { HeldByPerson = true };
     }
 
     /// <summary>

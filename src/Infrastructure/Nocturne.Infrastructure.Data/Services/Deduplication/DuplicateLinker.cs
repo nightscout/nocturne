@@ -274,6 +274,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             && !candidate.IsDeleted
             && CriteriaMatch(recordType, candidate.Criteria, criteria);
 
+        foreach (var record in records)
+            info.TryAdd(record.RecordId, new RecordInfo(record.Criteria, IsDeleted: false));
+        await LinkedRecordTypes.MarkRestoredAsync(db, recordType, info, [.. records.Select(r => r.RecordId)], ct);
+
         // 3b. The members behind each candidate group, read by the tight source guard and the
         //     wide pass. Mutated as this chunk assigns records, so a second record of the same
         //     source sees the group its predecessor just joined.
@@ -367,12 +371,23 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             var windowStart = record.Mills - MatchingWindowMillis;
             var windowEnd = record.Mills + MatchingWindowMillis;
 
-            Guid? canonicalId = null;
-
             // Match against existing canonical groups: scan only the timestamp slice.
             int lo = LowerBoundTimestamp(sortedTimestamps, windowStart);
             int hi = UpperBoundTimestamp(sortedTimestamps, windowEnd);
-            for (int i = lo; i < hi; i++)
+
+            // The group that holds this dose already comes first: another source's copy beside it can be of its
+            // neighbour, and the group's other copies can lie outside the tight window.
+            Guid? canonicalId = allPotentialMatches[lo..hi]
+                .Where(m => info.TryGetValue(m.RecordId, out var other) && !other.IsDeleted && IsRepeat(other.Criteria, record.Criteria))
+                .Select(m => m.CanonicalId)
+                .Concat(chunkAssignments.Where(a => IsRepeat(a.criteria, record.Criteria)).Select(a => a.canonicalId))
+                .Where(canonical => !Refused(canonical, record))
+                .Select(canonical => (Guid?)canonical)
+                .FirstOrDefault();
+            if (canonicalId is not null)
+                duplicateGroups++;
+
+            for (int i = lo; canonicalId is null && i < hi; i++)
             {
                 var m = allPotentialMatches[i];
                 if (Matches(m.RecordId, record.Criteria) && !Refused(m.CanonicalId, record))
@@ -381,7 +396,6 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                     duplicateGroups++;
                     LogCrossSourceMatch(
                         logger, recordType, record.DataSource, m.DataSource, m.SourceTimestamp - record.Mills, wide: false);
-                    break;
                 }
             }
 

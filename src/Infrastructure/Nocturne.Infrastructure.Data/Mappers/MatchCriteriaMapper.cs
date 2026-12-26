@@ -1,3 +1,4 @@
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
@@ -34,7 +35,22 @@ public static class MatchCriteriaMapper
 
     /// <summary>Criteria for a bolus.</summary>
     public static MatchCriteria From(BolusEntity entity) =>
-        new() { Insulin = entity.Insulin, InsulinTolerance = PumpStep.Size };
+        new()
+        {
+            Insulin = entity.Insulin,
+            InsulinTolerance = PumpStep.Size,
+            RepeatableAt = RepeatsDoses(entity.DataSource)
+                && entity.EditedFields?.Any(field => field is nameof(Bolus.Timestamp) or nameof(Bolus.Insulin)) != true
+                    ? entity.Timestamp.ToMills()
+                    : null,
+        };
+
+    /// <summary>
+    /// Whether <paramref name="dataSource"/> can hold one dose several times: Tidepool keeps a record for each app that
+    /// uploads the dose, with the same time and amount. It gives a time to the millisecond, as it is stored.
+    /// </summary>
+    private static bool RepeatsDoses(string? dataSource) =>
+        string.Equals(dataSource, DataSources.TidepoolConnector, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Criteria for a carb intake.</summary>
     public static MatchCriteria From(CarbIntakeEntity entity) =>

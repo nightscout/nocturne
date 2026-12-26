@@ -978,6 +978,9 @@ internal abstract class DeduplicatedTable(RecordType recordType)
 {
     public RecordType RecordType { get; } = recordType;
 
+    /// <summary>The entity type of the table's rows.</summary>
+    public abstract Type Entity { get; }
+
     /// <summary>Stamps promoted copies with the given instant.</summary>
     public abstract Func<NocturneDbContext, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> Touch { get; }
 
@@ -1033,6 +1036,8 @@ internal sealed class DeduplicatedTable<T>(
 {
     private V4RecordTable<T> Table => timed.Table;
 
+    public override Type Entity => typeof(T);
+
     public override Func<NocturneDbContext, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> Touch { get; } =
         (ctx, ids, touchAt, ct) => touch(timed.Table.Set(ctx), ids, touchAt, ct);
 
@@ -1047,7 +1052,10 @@ internal sealed class DeduplicatedTable<T>(
             e => new RecordInfo(
                 criteria(e), e.DeletedAt != null, spanEnd?.Invoke(e) ?? default, e.LegacyId,
                 (e as ISyncDedupable)?.SyncIdentifier, (e as IUpstreamFingerprinted)?.UpstreamFingerprint,
-                NeverServed?.Invoke(e) == true),
+                NeverServed?.Invoke(e) == true)
+            {
+                HeldByPerson = e is IPersonEditedEntity { EditedFields.Length: > 0 },
+            },
             ids, ct);
 
     public override Task<int> DeriveFlagsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>
