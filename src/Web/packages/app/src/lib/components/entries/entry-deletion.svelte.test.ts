@@ -125,7 +125,7 @@ describe("the Undo of a delete", () => {
     expect(refreshAll).toHaveBeenCalledOnce();
   });
 
-  it("says that a record another source already shows brings no change, in place of a success", async () => {
+  it("says that a copy already shows in place of a restored record, and counts only the others", async () => {
     restored.mockResolvedValueOnce({ conflicts: [], hidden: ["b-2"] });
     const { undo } = offer([
       { kind: "bolus", id: "b-1", amount: 4 },
@@ -136,11 +136,21 @@ describe("the Undo of a delete", () => {
 
     expect(toasts.info.mock.calls).toEqual([
       [
-        "Nocturne restored 5 U. You see no change, because Nocturne already shows the same data from a different source.",
+        "Nocturne restored 5 U, but does not show it again. Another copy of the same data already shows.",
       ],
     ]);
-    expect(toasts.success).not.toHaveBeenCalled();
+    expect(toasts.success.mock.calls).toEqual([["Entry restored"]]);
     expect(refreshAll).toHaveBeenCalledOnce();
+  });
+
+  it("claims no success when another copy already shows in place of the only record", async () => {
+    restored.mockResolvedValueOnce({ hidden: ["b-1"] });
+    const { undo } = offer([{ kind: "bolus", id: "b-1", amount: 4 }]);
+
+    await undo();
+
+    expect(toasts.info).toHaveBeenCalledOnce();
+    expect(toasts.success).not.toHaveBeenCalled();
   });
 
   it("refreshes nothing when a newer record replaced the only one", async () => {

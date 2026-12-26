@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -109,34 +110,74 @@ public sealed class RestoredHiddenCopyTests : IDisposable
     }
 
     [Fact]
-    public async Task A_span_restored_behind_the_live_span_is_named()
+    public async Task Two_requested_copies_of_one_live_record_are_both_named()
+    {
+        var shown = await StoreAsync(Pump);
+        var second = await StoreAsync(OtherPump);
+        var third = await StoreAsync(ThirdPump);
+        await DeleteAloneAsync(OtherPump);
+        await DeleteAloneAsync(ThirdPump);
+
+        var restore = await _boluses.BulkRestoreAsync([second, third], WriteOrigin.Live);
+
+        restore.Hidden.Should().BeEquivalentTo([second, third]);
+        (await ShownAsync()).Should().Equal(shown);
+    }
+
+    /// <summary>An open span that a restored copy starts in ends there, which a person sees.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_span_restored_behind_the_live_span_is_named_unless_it_ended_it(bool running)
     {
         var contexts = _db.CreateContext(TenantId).AsFactory();
         var spans = new StateSpanRepository(
             contexts, DeduplicationModules.Linker(contexts), new TestAuditActor(), NullLogger<StateSpanRepository>.Instance);
-        var shown = await spans.UpsertStateSpanAsync(Span(Pump), WriteOrigin.Live);
-        var copy = await spans.UpsertStateSpanAsync(Span(OtherPump), WriteOrigin.Live);
-        await using (var db = _db.CreateContext(TenantId))
-            await db.StateSpans.Where(s => s.LegacyId == copy.OriginalId)
-                .ExecuteUpdateAsync(set => set.SetProperty(s => s.DeletedAt, At));
-        Guid id;
-        await using (var db = _db.CreateContext(TenantId))
-            id = await db.StateSpans.IgnoreQueryFilters().Where(s => s.LegacyId == copy.OriginalId).Select(s => s.Id).SingleAsync();
+        await spans.UpsertStateSpanAsync(Span(OtherPump, running ? 8 : 0), WriteOrigin.Live);
+        await using var db = _db.CreateContext(TenantId);
+        await db.StateSpans.ExecuteUpdateAsync(set => set.SetProperty(s => s.DeletedAt, At));
+        var copy = await db.StateSpans.IgnoreQueryFilters().Select(s => s.Id).SingleAsync();
+        await spans.UpsertStateSpanAsync(Span(Pump, 0), WriteOrigin.Live);
+        var shown = await db.StateSpans.Select(s => s.Id).SingleAsync();
+        await LinkAsync(db, shown, copy);
 
-        var restore = await spans.BulkRestoreAsync([id], WriteOrigin.Live);
+        var restore = await spans.BulkRestoreAsync([copy], WriteOrigin.Live);
 
         restore.Restored.Should().ContainSingle();
-        restore.Hidden.Should().Equal(id);
-        shown.Should().NotBeNull();
+        restore.Hidden.Should().Equal(running ? [] : [copy]);
+        var stored = await db.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.Id);
+        stored[copy].IsDuplicate.Should().BeTrue();
+        stored[shown].EndTimestamp.Should().Be(running ? At.AddSeconds(8) : At.AddHours(1));
 
-        static StateSpan Span(string source) => new()
+        StateSpan Span(string source, int seconds) => new()
         {
             Category = StateSpanCategory.Override,
             State = "Custom",
-            StartTimestamp = At,
-            EndTimestamp = At.AddHours(1),
+            StartTimestamp = At.AddSeconds(seconds),
+            EndTimestamp = running ? null : At.AddHours(1),
             Source = source,
             OriginalId = $"{source}-span",
         };
+    }
+
+    /// <summary>Links the two as one group led by <paramref name="shown"/>.</summary>
+    private static async Task LinkAsync(NocturneDbContext db, Guid shown, Guid copy)
+    {
+        var key = RecordTypeKeys.Key(RecordType.StateSpan);
+        await db.LinkedRecords.Where(l => l.RecordType == key).ExecuteDeleteAsync();
+        db.AddRange(new[] { shown, copy }.Select(id => new LinkedRecordEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            CanonicalId = shown,
+            RecordId = id,
+            RecordType = key,
+            SourceTimestamp = At.ToMills(),
+            DataSource = "test",
+            IsPrimary = id == shown,
+        }));
+        await db.SaveChangesAsync();
+        await db.StateSpans.IgnoreQueryFilters().Where(s => s.Id == copy)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.IsDuplicate, true));
     }
 }

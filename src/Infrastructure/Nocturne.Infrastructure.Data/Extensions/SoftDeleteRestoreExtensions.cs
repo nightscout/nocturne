@@ -33,7 +33,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// The state spans whose end the restore wrote (<see cref="StateSpanSupersessionExtensions.SupersedeByArrivedAsync"/>),
 /// the restored ones included, read back as <paramref name="Promoted"/> are; empty for any other type.
 /// </param>
-/// <param name="Hidden">See <see cref="BulkRestoreResult{T}.Hidden"/>.</param>
+/// <param name="Hidden">See <see cref="BulkRestoreResult{T}.Hidden"/>; empty for a restore of one row, which has no place to answer it.</param>
 public sealed record GroupRestore<TEntity>(
     IReadOnlyList<TEntity> Restored,
     IReadOnlyList<Guid> Conflicts,
@@ -99,7 +99,7 @@ public static class SoftDeleteRestoreExtensions
                 throw RecreationBlockedException.ForRestore(recordType, held);
 
             return ([entity], []);
-        }, recordType, ct);
+        }, recordType, nameHidden: false, ct);
 
     /// <summary>
     /// Clears <see cref="ISoftDeletable.DeletedAt"/> on every soft-deleted row of this tenant whose key
@@ -152,7 +152,7 @@ public static class SoftDeleteRestoreExtensions
             }
 
             return (restoring, conflicts);
-        }, recordType, ct);
+        }, recordType, nameHidden: true, ct);
     }
 
     /// <summary>
@@ -180,11 +180,13 @@ public static class SoftDeleteRestoreExtensions
     /// <param name="ctx">The context the restore writes through.</param>
     /// <param name="pick">Loads the rows to restore, tracked, and the ids refused for a key clash.</param>
     /// <param name="recordType">The domain type named in a conflict's message.</param>
+    /// <param name="nameHidden">Whether to read <see cref="GroupRestore{TEntity}.Hidden"/>.</param>
     /// <param name="ct">The cancellation token.</param>
     private static Task<GroupRestore<TEntity>> RestoreInGroupsAsync<TEntity>(
         this NocturneDbContext ctx,
         Func<CancellationToken, Task<(List<TEntity> Restoring, List<Guid> Conflicts)>> pick,
         string recordType,
+        bool nameHidden,
         CancellationToken ct)
         where TEntity : class, ITenantScoped, ISoftDeletable
         => ctx.ExecuteInTransactionAsync(async token =>
@@ -221,11 +223,13 @@ public static class SoftDeleteRestoreExtensions
                 ],
                 token);
             List<Guid> settled = [];
+            HashSet<Guid> ending = [];
             if (typeof(TEntity) == typeof(StateSpanEntity))
             {
                 var ends = await ctx.SupersedeByArrivedAsync(restoredIds, asGiven: false, token);
                 ctx.AcceptWrittenEnds(ends, restoring.Concat(copies).OfType<StateSpanEntity>());
                 settled = [.. ends.Keys];
+                ending = [.. ends.Where(e => !restoredIds.Contains(e.Key)).Select(e => e.Value.SupersededById).OfType<Guid>()];
             }
 
             var repoint = dedup is { } restoredType && restoring.Count > 0
@@ -240,30 +244,30 @@ public static class SoftDeleteRestoreExtensions
             return new GroupRestore<TEntity>(
                 restoring, conflicts, copies, repoint.Promoted, repoint.Reidentified, [.. repoint.StreamPromoted.Union(streamPromoted)],
                 repoint.Demoted, settled,
-                dedup is { } linked
-                    ? await ctx.HiddenCopiesAsync(linked, [.. restoring.Select(ctx.IdOf)], [.. restoredIds.Union(repoint.Promoted)], token)
+                nameHidden && dedup is { } linked
+                    ? await ctx.HiddenCopiesAsync(
+                        linked, [.. restoring.Select(ctx.IdOf)], restoredIds.Union(repoint.Promoted).ToHashSet(), ending, token)
                     : []);
         }, ct: ct);
 
     /// <summary>
-    /// The rows of <paramref name="requested"/> that are a copy of a primary outside <paramref name="broughtBack"/>:
-    /// one that reads showed before the restore.
+    /// The rows of <paramref name="requested"/> in a group whose primary is not in <paramref name="broughtBack"/>, so
+    /// reads showed it before the restore. A group with a member in <paramref name="ending"/>, the restored spans that
+    /// ended a live one, is left out: the restore changed what is shown.
     /// </summary>
     private static async Task<IReadOnlyList<Guid>> HiddenCopiesAsync(
-        this NocturneDbContext ctx, RecordType recordType, Guid[] requested, Guid[] broughtBack, CancellationToken ct)
+        this NocturneDbContext ctx, RecordType recordType, Guid[] requested, IReadOnlySet<Guid> broughtBack,
+        IReadOnlySet<Guid> ending, CancellationToken ct)
     {
-        if (requested.Length == 0)
-            return [];
-
-        await ctx.PlanForEachArrayAsync(broughtBack.Length, ct);
-        var key = RecordTypeKeys.Key(recordType);
-        var links = ctx.LinkedRecords.AsNoTracking().Where(l => l.RecordType == key);
-        return await links
-            .Where(own => requested.Contains(own.RecordId)
-                && links.Any(primary => primary.CanonicalId == own.CanonicalId && primary.IsPrimary
-                    && !broughtBack.Contains(primary.RecordId)))
-            .Select(own => own.RecordId)
-            .ToListAsync(ct);
+        var asked = requested.ToHashSet();
+        return
+        [
+            .. (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, recordType, requested, ct))
+                .GroupBy(l => l.CanonicalId)
+                .Where(group => group.Any(l => l.IsPrimary && !broughtBack.Contains(l.RecordId))
+                    && !group.Any(l => ending.Contains(l.RecordId)))
+                .SelectMany(group => group.Select(l => l.RecordId).Where(asked.Contains)),
+        ];
     }
 
     /// <summary>

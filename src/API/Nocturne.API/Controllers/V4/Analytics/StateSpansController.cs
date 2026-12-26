@@ -613,14 +613,14 @@ public class StateSpansController : ControllerBase
     /// Restore soft-deleted state spans by the IDs reads return for them. IDs that match no
     /// soft-deleted span are ignored. A span left deleted because a live span holds its original id
     /// is listed in <c>conflicts</c> by the ID sent; the rest of the batch is still restored. A restored
-    /// span that reads do not show, because another source's copy of it is already shown, is listed in
+    /// span that lists do not show, because they already show another copy of it, is listed in
     /// <c>hidden</c> by the ID sent. Needs write access to the category of every span restored.
     /// </summary>
     /// <remarks>
     /// IDs that match no soft-deleted span are ignored. A span left deleted because a live span holds
     /// its original id is listed in <c>conflicts</c> by the ID sent; the rest of the batch is still
-    /// restored. A restored span that reads do not show, because another source's copy of it is already
-    /// shown, is listed in <c>hidden</c> by the ID sent. The caller needs write access to the category of
+    /// restored. A restored span that lists do not show, because they already show another copy of
+    /// it, is listed in <c>hidden</c> by the ID sent. The caller needs write access to the category of
     /// every span restored.
     /// </remarks>
     [HttpPost("restore")]

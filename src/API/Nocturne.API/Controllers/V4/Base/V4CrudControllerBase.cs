@@ -321,7 +321,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// <summary>
     /// Restores a soft-deleted record by ID. Returns `404 Not Found` if no soft-deleted record has
     /// the ID. A record whose legacy id or `(dataSource, syncIdentifier)` is now held by a live
-    /// record is refused with `409 Conflict` and stays deleted. The answer does not say whether reads
+    /// record is refused with `409 Conflict` and stays deleted. The answer does not say whether lists
     /// show the record; `hidden` of the bulk restore does.
     /// </summary>
     /// <param name="id">The unique identifier of the soft-deleted record.</param>
@@ -359,8 +359,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// <summary>
     /// Restores multiple soft-deleted records by their IDs. IDs that match no soft-deleted record
     /// are ignored. A record left deleted because a live record holds its key is listed in
-    /// `conflicts`; the rest of the batch is still restored. A restored record that reads do not show,
-    /// because another source's copy of it is already shown, is listed in `hidden`. If a live record
+    /// `conflicts`; the rest of the batch is still restored. A restored record that lists do not show,
+    /// because they already show another copy of it, is listed in `hidden`. If a live record
     /// takes one of those keys while the batch is saving, nothing is restored and the request is
     /// refused with `409 Conflict`.
     /// </summary>
@@ -369,7 +369,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// <remarks>
     /// Returns `200 OK` with the restored records in `restored`. IDs that don't match a soft-deleted
     /// record are silently ignored. IDs left deleted per <see cref="BulkRestoreResult{T}.Conflicts"/>
-    /// are listed in `conflicts`; the rest of the batch is still restored. Restored records that reads
+    /// are listed in `conflicts`; the rest of the batch is still restored. Restored records that lists
     /// do not show, per <see cref="BulkRestoreResult{T}.Hidden"/>, are listed in `hidden`. If a live
     /// record takes one of those keys while the batch is being saved, the whole batch stays deleted and
     /// the request is refused with `409 Conflict`.

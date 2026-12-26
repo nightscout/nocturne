@@ -16,8 +16,8 @@ public class BulkRestoreResult<T>
     public IReadOnlyList<Guid> Conflicts { get; init; } = [];
 
     /// <summary>
-    /// Ids of <see cref="Restored"/> records that reads do not show, because another source's copy of the
-    /// same record stands for them and was already shown: the restore changes nothing a person sees.
+    /// Ids of <see cref="Restored"/> records that v4 lists do not show, because they already showed another
+    /// copy of the same record in their place. A restored span that ended the one shown is not named.
     /// </summary>
     public IReadOnlyList<Guid> Hidden { get; init; } = [];
 

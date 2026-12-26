@@ -22,7 +22,7 @@ export type RestorableKind = LogCategoryId | "tempBasal";
 interface RestoreAnswer {
   /** The records left deleted, because a newer record holds their place. */
   conflicts?: string[];
-  /** The records restored behind another source's copy, which was already shown. */
+  /** The records restored behind another copy, which the lists already showed. */
   hidden?: string[];
 }
 
@@ -300,7 +300,7 @@ export async function restore(
   if (unseen.length > 0) {
     const names = namesOf(unseen);
     toast.info(
-      `Nocturne restored ${names}. You see no change, because Nocturne already shows the same data from a different source.`
+      `Nocturne restored ${names}, but does not show it again. Another copy of the same data already shows.`
     );
   }
 
@@ -318,7 +318,8 @@ export async function restore(
       },
     });
   }
-  if (restored === records.length && unseen.length === 0) {
-    toast.success(plural(restored, ["Entry restored", "# entries restored"]));
+  const shown = restored - unseen.length;
+  if (restored === records.length && shown > 0) {
+    toast.success(plural(shown, ["Entry restored", "# entries restored"]));
   }
 }
