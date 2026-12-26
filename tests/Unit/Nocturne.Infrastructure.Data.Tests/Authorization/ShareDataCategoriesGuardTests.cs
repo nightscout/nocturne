@@ -36,6 +36,10 @@ public class ShareDataCategoriesGuardTests
         // document serves whole, no readings.
         "remote_control_registrations",
 
+        // Which fallback channels were told that Nocturne Relay stopped: no readings, and a clamped reader that
+        // missed an old outage would tell nobody that it is over.
+        "relay_notice_deliveries",
+
         // When those registrations last changed: a timestamp, no readings.
         "remote_control_changes",
 

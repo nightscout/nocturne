@@ -599,7 +599,8 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
     }
 
     /// <summary>
-    /// The seed marks every instance as muted, and adds a pending delivery to each.
+    /// The seed marks every instance as muted, and adds a pending delivery to each. A delivery beside the mark is
+    /// of an alert whose later send Do Not Disturb holds back: somebody was told of it.
     /// </summary>
     [Theory]
     [InlineData(ChannelType.TelegramDm, "delivered", false, false, true)]
@@ -609,9 +610,9 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
     [InlineData(ChannelType.TelegramDm, "pending", false, false, false)]
     [InlineData(ChannelType.TelegramDm, "failed", false, false, false)]
     [InlineData(ChannelType.TelegramDm, "expired", false, false, false)]
-    [InlineData(ChannelType.TelegramDm, "delivered", true, false, false)]
+    [InlineData(ChannelType.TelegramDm, "delivered", true, false, true)]
     [InlineData(ChannelType.TelegramDm, "delivered", false, true, false)]
-    public async Task An_active_alert_is_delivered_once_a_service_outside_the_app_took_it_and_it_is_not_muted(
+    public async Task An_active_alert_is_delivered_once_a_service_outside_the_app_took_it_whether_or_not_a_later_send_is_held_back(
         ChannelType channel, string status, bool muted, bool test, bool delivered)
     {
         var seeded = await SeedAsync(Before.Sounding);

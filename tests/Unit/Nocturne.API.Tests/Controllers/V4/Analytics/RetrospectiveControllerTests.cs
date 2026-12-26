@@ -605,7 +605,7 @@ public partial class RetrospectiveControllerTests
 
         var response = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
         response.Iob!.Total.Should().BeNull();
-        response.NoInsulinActionTime.Should().BeTrue();
+        response.IobMissingSettings.Should().Equal(MissingTherapySetting.InsulinActionTime);
         response.Cob.Should().BeNull();
         response.CobMissingSettings.Should().Equal([MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]);
     }
@@ -653,7 +653,7 @@ public partial class RetrospectiveControllerTests
 
         var response = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
         response.Iob!.Total.Should().Be(1.2);
-        response.NoInsulinActionTime.Should().BeFalse();
+        response.IobMissingSettings.Should().BeNull();
         response.Iob.ExtendedBolusCountedWhole.Should().BeTrue();
     }
 

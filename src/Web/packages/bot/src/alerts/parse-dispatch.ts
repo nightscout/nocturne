@@ -1,6 +1,12 @@
-import type { HeldFact } from "@nocturne/api-client";
-import type { AlertPayload, AlertRecipient, ChatAlertDispatch, MetPoint } from "../types.js";
-import { readerDisplay, type ReaderDisplay } from "../lib/reader-display.js";
+import { RelayNoticeKind, type HeldFact } from "@nocturne/api-client";
+import type {
+  AlertPayload,
+  AlertRecipient,
+  ChatAlertDispatch,
+  ChatRelayNoticeDispatch,
+  MetPoint,
+} from "../types.js";
+import { readerClock, readerDisplay, type ReaderDisplay } from "../lib/reader-display.js";
 
 const field = (source: object, name: string): unknown =>
   name in source ? Reflect.get(source, name) : undefined;
@@ -106,4 +112,33 @@ export function parseChatAlertDispatch(body: unknown): ChatAlertDispatch | undef
   }
   const recipient = asRecipient(field(body, "recipient"));
   return { deliveryId, channelType, destination, tenantSlug, payload, recipient };
+}
+
+/** Undefined when the body is not a relay notice this bot can word. */
+export function parseChatRelayNotice(body: unknown): ChatRelayNoticeDispatch | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const deliveryId = field(body, "deliveryId");
+  const channelType = field(body, "channelType");
+  const destination = field(body, "destination");
+  const tenantSlug = field(body, "tenantSlug");
+  const site = field(body, "site");
+  const since = field(body, "since");
+  const kind = Object.values(RelayNoticeKind).find((k) => k === field(body, "kind"));
+  if (
+    typeof deliveryId !== "string" ||
+    typeof channelType !== "string" ||
+    typeof destination !== "string" ||
+    typeof tenantSlug !== "string" ||
+    typeof site !== "string" ||
+    typeof since !== "string" ||
+    Number.isNaN(Date.parse(since)) ||
+    kind === undefined
+  ) {
+    return undefined;
+  }
+  const clock = readerClock({
+    timeZone: asString(field(body, "timeZone")),
+    timeFormat: asString(field(body, "timeFormat")),
+  });
+  return { deliveryId, channelType, destination, tenantSlug, site, since, kind, clock };
 }

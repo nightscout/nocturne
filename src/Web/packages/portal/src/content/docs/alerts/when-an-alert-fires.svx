@@ -46,7 +46,8 @@ people who sign in to the site. If you set **Sound** or **In-app alarm** to off,
 alerts are silent in each browser. A critical alert still fills the screen.
 
 A critical alert also sounds during Do not disturb. A warning alert sounds then
-only if **Sound and vibration during Do not disturb** is on in its profile.
+only if **Sound and vibration during Do not disturb** is on in its profile. An
+alert that Do not disturb holds makes no sound until Nocturne sends it.
 
 You can add your own sounds. They stay in the browser that you add them in. In
 other browsers, the alert plays the default sound.
@@ -143,7 +144,8 @@ When an alert card appears in the app, it offers:
 
 A snooze silences an alert on every channel for the time you choose. The alert
 stays open. When the snooze runs out, if the alert is still there, it has not
-been acknowledged, and Do not disturb does not cover it, it is sent again.
+been acknowledged, and Do not disturb does not cover it, it is sent again. If Do
+not disturb covers it, the alert is sent when Do not disturb ends.
 
 - An alert can be snoozed **3 times** by default. After that, snoozing it is
   refused until the alert ends.
@@ -191,7 +193,9 @@ While Do not disturb is on:
 
 When Do not disturb ends, Nocturne sends an alert that it held back if the alert
 is still active, its condition is still true and nobody acknowledged it. The alert
-is sent one time, and history then does not show it as silenced. If the rule uses glucose, Nocturne waits for a recent reading that
+is sent one time, and history then does not show it as silenced. This is also so
+for an alert whose snooze ended while Do not disturb was on. Until then, the alert
+list says that Do not disturb holds the alert. If the rule uses glucose, Nocturne waits for a recent reading that
 shows that the condition is true.
 
 Do not disturb also holds back a notice that a rule has a problem. If the rule still

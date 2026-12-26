@@ -72,6 +72,7 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                     NotificationLabel.RelayEnding => "Nocturne Relay stops",
                     NotificationLabel.RelayDown => "Nocturne Relay does not send alerts",
                     NotificationLabel.RelayRestored => "Nocturne Relay sends alerts again",
+                    NotificationLabel.FallbackFailed => "A fallback channel does not work",
                     NotificationLabel.RelayDiscordNotLinked => "Your Discord alerts do not arrive",
                     NotificationLabel.ShareLinkRotated => "Your sharing link was replaced",
                     NotificationLabel.RawMmolProfileValues => "Some profile values look like mmol/L",
@@ -146,6 +147,8 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "Alerts through Nocturne Relay are not sent now.",
             NotificationLabel.RelayRestored =>
                 "Alerts go through Nocturne Relay again.",
+            NotificationLabel.FallbackFailed =>
+                "A fallback channel did not take a message about Nocturne Relay.",
             NotificationLabel.RelayDiscordNotLinked =>
                 "Nocturne Relay has no link for your Discord account.",
             NotificationLabel.ShareLinkRotatedSubtitle =>

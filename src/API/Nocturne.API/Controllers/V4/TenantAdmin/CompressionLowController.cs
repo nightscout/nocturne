@@ -180,13 +180,7 @@ public class CompressionLowController : ControllerBase
             if (!DateOnly.TryParse(request.NightOf, CultureInfo.InvariantCulture, DateTimeStyles.None, out var nightOf))
                 return this.BadRequestProblem("Invalid date format. Use yyyy-MM-dd");
 
-            var count = await _detectionService.DetectForNightAsync(nightOf, cancellationToken);
-            return Ok(new DetectionResult
-            {
-                TotalSuggestionsCreated = count,
-                NightsProcessed = 1,
-                Results = [new NightDetectionResult { NightOf = nightOf.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), SuggestionsCreated = count }]
-            });
+            return Ok(DetectionResult.Of([await _detectionService.DetectForNightAsync(nightOf, cancellationToken)]));
         }
 
         // Date range mode
@@ -202,22 +196,10 @@ public class CompressionLowController : ControllerBase
         if (endDate < startDate)
             return this.BadRequestProblem("endDate must be >= startDate");
 
-        var dayCount = endDate.DayNumber - startDate.DayNumber + 1;
         var results = new List<NightDetectionResult>();
-        var totalCount = 0;
-
         for (var date = startDate; date <= endDate; date = date.AddDays(1))
-        {
-            var count = await _detectionService.DetectForNightAsync(date, cancellationToken);
-            results.Add(new NightDetectionResult { NightOf = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), SuggestionsCreated = count });
-            totalCount += count;
-        }
+            results.Add(await _detectionService.DetectForNightAsync(date, cancellationToken));
 
-        return Ok(new DetectionResult
-        {
-            TotalSuggestionsCreated = totalCount,
-            NightsProcessed = dayCount,
-            Results = results
-        });
+        return Ok(DetectionResult.Of(results));
     }
 }

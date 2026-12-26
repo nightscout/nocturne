@@ -66,7 +66,7 @@ internal sealed class IobCobComputeStage(
         var schedule = await basalSegments.GetSegmentsAsync(window.TherapyStart, window.ScheduleEnd, cancellationToken)
             .ToListAsync(cancellationToken);
 
-        var (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings, noInsulinActionTime) = BuildIobCobSeries(
+        var (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings, iobMissingSettings) = BuildIobCobSeries(
             bolusList, carbIntakeList, startTime, endTime, context.NowMills, intervalMinutes,
             tempBasalList, context.Suspensions, timeline, schedule, context.Overrides, context.ApsSnapshotList, context.PumpIobPointList, cancellationToken
         );
@@ -87,7 +87,7 @@ internal sealed class IobCobComputeStage(
             MaxIob = maxIob,
             MaxCob = maxCob,
             CobMissingSettings = cobMissingSettings,
-            NoInsulinActionTime = noInsulinActionTime,
+            IobMissingSettings = iobMissingSettings,
             BasalSeries = basalSeries,
             MaxBasalRate = BasalAxis.MaxRate(basalSeries),
         };
@@ -100,7 +100,7 @@ internal sealed class IobCobComputeStage(
         double maxIob,
         double maxCob,
         IReadOnlyList<MissingTherapySetting>? cobMissingSettings,
-        bool noInsulinActionTime
+        IReadOnlyList<MissingTherapySetting>? iobMissingSettings
     ) BuildIobCobSeries(
         List<Bolus> boluses,
         List<CarbIntake> carbIntakes,
@@ -131,7 +131,7 @@ internal sealed class IobCobComputeStage(
                     double maxIob,
                     double maxCob,
                     IReadOnlyList<MissingTherapySetting>? cobMissingSettings,
-                    bool noInsulinActionTime
+                    IReadOnlyList<MissingTherapySetting>? iobMissingSettings
                 ) cached
             )
         )
@@ -178,8 +178,9 @@ internal sealed class IobCobComputeStage(
         }
 
         IReadOnlyList<MissingTherapySetting>? cobMissingSettings = missing.Count > 0 ? [.. missing] : null;
-        var noInsulinActionTime = ticks.Any(tick => tick is { Iob: null, IobNeedsHiddenHistory: false });
-        var result = (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings, noInsulinActionTime);
+        IReadOnlyList<MissingTherapySetting>? iobMissingSettings =
+            ticks.Any(tick => tick is { Iob: null, IobNeedsHiddenHistory: false }) ? [MissingTherapySetting.InsulinActionTime] : null;
+        var result = (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings, iobMissingSettings);
         cache.SetLocal(cacheKey, result, IobCobCacheExpiration);
 
         return result;

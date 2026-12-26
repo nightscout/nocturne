@@ -25,9 +25,9 @@ namespace Nocturne.API.Services.Alerts;
 /// the alert was sent has its close owed again before the opening is settled, so the sweep finishes
 /// a run that dies between; the caller runs that close
 /// (<see cref="IExcursionResolutionHandler.CloseAgainIfEndedAsync"/>). A quiet that ends under Do Not
-/// Disturb marks an instance no channel has had, such as one that opened silent, as suppressed in the same write, or every
-/// alarm that sounds would take it up and its rule would silence others (docs/alerts/engine-semantics.md
-/// §6.5.6). A <c>recorded</c> send has cleared the mark already and has no quiet left to end, so it is
+/// Disturb marks the instance as held back in the same write: no alarm that sounds takes it up, its rule
+/// silences no other (docs/alerts/engine-semantics.md §6.5.6), and <see cref="IMutedAlertCheck"/> sends it
+/// once Do Not Disturb no longer covers the rule. A <c>recorded</c> send has cleared the mark already and has no quiet left to end, so it is
 /// marked before its opening is settled.
 /// </remarks>
 internal sealed class AlertRenotifier(
