@@ -11198,6 +11198,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("correlation_id");
 
+                    b.Property<Guid?>("CreatedBySubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_subject_id");
+
                     b.Property<string>("DataSource")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -11865,6 +11869,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("ActiveProfileName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("active_profile_name");
+
                     b.Property<string>("AdditionalPropertiesJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("additional_properties");
@@ -11927,6 +11936,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("iob");
 
+                    b.Property<DateTime?>("LastPumpContactAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_pump_contact_at");
+
                     b.Property<string>("LegacyId")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
@@ -11964,6 +11977,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("reservoir_display");
+
+                    b.Property<double?>("ScheduledBasalRate")
+                        .HasColumnType("double precision")
+                        .HasColumnName("scheduled_basal_rate");
 
                     b.Property<bool?>("Suspended")
                         .HasColumnType("boolean")

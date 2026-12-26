@@ -293,8 +293,9 @@ public class RetrospectiveController : ControllerBase
         var startMills = dayStart.ToUnixTimeMilliseconds();
         var endMills = dayEnd.ToUnixTimeMilliseconds();
         var fetchTo = dayEnd.UtcDateTime;
-        var tempBasals = (await InsulinDeliveryReader.ReadTempBasalsAsync(
-            _tempBasalRepository, dayStart.UtcDateTime, fetchTo, cancellationToken)).ToList();
+        var tempBasals = await InsulinDeliveryReader.ReadTempBasalsAsync(
+            _tempBasalRepository, _bolusRepository, _basalSegments, _stateSpanRepository,
+            dayStart.UtcDateTime, fetchTo, cancellationToken);
         var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
             _stateSpanRepository, _tempBasalRepository, _bolusRepository, dayStart.UtcDateTime, fetchTo, cancellationToken);
         var delivered = StatisticsService.ClipOverlappingTempBasals(

@@ -176,7 +176,17 @@ public sealed class TimezoneTimeline
     public DateTime? SecondShowing(DateTime fakeUtc)
     {
         var wall = DateTime.SpecifyKind(fakeUtc, DateTimeKind.Unspecified);
-        if (ResolveEntry(wall) is not { } entry || DerivedSegmentForWall(wall, entry) is not null)
+        return ResolveEntry(wall) is { } entry && DerivedSegmentForWall(wall, entry) is null ? SecondShowingInZone(fakeUtc) : null;
+    }
+
+    /// <summary>
+    /// <see cref="SecondShowing"/> by the zone alone, for a time that is not the device's: the clocks of the zone
+    /// repeat an hour whatever a device clock did.
+    /// </summary>
+    public DateTime? SecondShowingInZone(DateTime fakeUtc)
+    {
+        var wall = DateTime.SpecifyKind(fakeUtc, DateTimeKind.Unspecified);
+        if (ResolveEntry(wall) is not { } entry)
             return null;
 
         var tz = TimeZoneHelper.GetTimeZoneInfoFromId(entry.Timezone);

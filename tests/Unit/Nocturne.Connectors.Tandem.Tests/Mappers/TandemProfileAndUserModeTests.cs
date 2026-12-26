@@ -83,6 +83,17 @@ public class TandemProfileAndUserModeTests
         profile.DefaultProfile.Should().Be("Weekend");
     }
 
+    [Fact]
+    public void ProfileMapper_names_a_profile_of_the_pump_when_the_active_one_is_not_among_them()
+    {
+        var settings = new TandemPumpSettings
+        {
+            Profiles = new TandemPumpProfiles { ActiveIdp = 9, Profile = [new TandemPumpProfile { Name = "Weekday", Idp = 1 }] },
+        };
+
+        new TandemProfileMapper(NullLogger.Instance).Map(settings, TandemTestClock.Now)!.DefaultProfile.Should().Be("Weekday");
+    }
+
     private static ProfileData MapOne(int insulinDuration, params TandemPumpProfileSegment[] segments) =>
         new TandemProfileMapper(NullLogger.Instance).Map(new TandemPumpSettings
         {
@@ -157,7 +168,6 @@ public class TandemProfileAndUserModeTests
         Segments(daily.Basal).Should().Equal(("00:00", 0, 0), ("06:30", 23_400, 0.675), ("12:00", 43_200, 0));
         Segments(daily.Sens).Should().Equal(("00:00", 0, 50), ("06:30", 23_400, 45), ("12:00", 43_200, 40));
         Segments(daily.CarbRatio).Should().Equal(("00:00", 0, 12), ("06:30", 23_400, 9.5), ("12:00", 43_200, 8));
-
         Segments(daily.TargetLow).Should().Equal(("00:00", 0, 110), ("06:30", 23_400, 110), ("12:00", 43_200, 120));
         Segments(daily.TargetHigh).Should().Equal(Segments(daily.TargetLow));
 
@@ -182,6 +192,11 @@ public class TandemProfileAndUserModeTests
         ended.OriginalId.Should().Be(running.OriginalId);
         ended.EndTimestamp.Should().Be(Time.ToUtc(Raw + 3600));
     }
+
+    [Fact]
+    public void Stopping_every_mode_ends_a_running_exercise() =>
+        MapExercises(Exercise(0, 1, 3), Exercise(3600, 2, 5)).Should().ContainSingle()
+            .Which.EndTimestamp.Should().Be(Time.ToUtc(Raw + 3600));
 
     [Fact]
     public void A_second_start_with_no_stop_before_it_ends_the_first_exercise()

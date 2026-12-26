@@ -24,7 +24,7 @@ public class NotificationLabelWireFormatTests
         "device_clock_ahead", "device_clock_ahead_subtitle", "declared_zone_changed",
         "declared_zone_changed_subtitle", "rejected_uploads", "rejected_uploads_subtitle",
         "raw_mmol_profile_values", "raw_mmol_profile_values_subtitle", "dismiss", "acknowledge",
-        "mute_for_me", "accept", "manage_keys", "membership_approved", "membership_denied",
+        "mute_for_me", "accept", "manage_keys", "rotate_api_key", "rotate_api_key_subtitle", "membership_approved", "membership_denied",
         "membership_requested", "meal_match_suggested", "meal_match_suggested_subtitle",
         "alert_resolved_after_subtitle", "edit_alert", "open_team",
     ];

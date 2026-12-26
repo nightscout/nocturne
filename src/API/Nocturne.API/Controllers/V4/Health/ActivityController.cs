@@ -183,6 +183,7 @@ public class ActivityController : ControllerBase
     [ProducesResponseType(typeof(Activity), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<Activity>> UpdateActivity(
         string id,
         [FromBody] UpsertActivityRequest request,

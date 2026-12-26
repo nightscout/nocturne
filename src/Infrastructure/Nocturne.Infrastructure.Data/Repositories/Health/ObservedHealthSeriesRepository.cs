@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
@@ -15,7 +16,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 /// <typeparam name="TEntity">The entity backing <typeparamref name="TModel"/>.</typeparam>
 public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     : HealthSeriesRepository<TModel, TEntity>, IObservedHealthSeriesRepository<TModel>
-    where TModel : class
+    where TModel : class, IProcessableDocument
     where TEntity : class, IOriginalIdentified, ITenantScoped, ISoftDeletable, ISyncDedupable, IObservationTimestamped
 {
     protected ObservedHealthSeriesRepository(
