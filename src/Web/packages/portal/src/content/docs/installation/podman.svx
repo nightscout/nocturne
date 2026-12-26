@@ -221,3 +221,9 @@ containers use that directory before the first start:
 ```bash
 sudo chcon -Rt container_file_t /srv/nocturne/postgres-data
 ```
+
+If you also set `POSTGRES_DISK_PROBE_PATH`, do the same for that directory:
+
+```bash
+sudo chcon -Rt container_file_t /srv/nocturne/disk-probe
+```
