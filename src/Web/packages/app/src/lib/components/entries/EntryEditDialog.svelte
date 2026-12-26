@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
+  import { clockInputMills, clockInputValue } from "#lib/utils/clock-input.js";
   import { tick } from "svelte";
   import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
   import { FormError, useSubmission, type Submission } from "#lib/forms/index.js";
@@ -133,6 +136,8 @@
     initialMills,
     onClose,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   // On mobile, present the editor as a bottom sheet instead of a centered dialog.
   const isMobile = new IsMobile();
@@ -575,20 +580,6 @@
     if (!canRemoveSection(key)) return;
     sections[key] = null;
     if (openedRecord(key)?.data.id || possibleRecords[key]) removals = [...removals, key];
-  }
-
-  function millsToInputValue(ms: number): string {
-    const date = new Date(ms);
-    const year = date.getFullYear();
-    const month = (date.getMonth() + 1).toString().padStart(2, "0");
-    const day = date.getDate().toString().padStart(2, "0");
-    const hours = date.getHours().toString().padStart(2, "0");
-    const minutes = date.getMinutes().toString().padStart(2, "0");
-    return `${year}-${month}-${day}T${hours}:${minutes}`;
-  }
-
-  function inputValueToMills(value: string): number {
-    return new Date(value).getTime();
   }
 
   /** The kinds whose requests take a correlation id. */
@@ -1215,12 +1206,15 @@
         <Input
           id="entry-timestamp"
           type="datetime-local"
-          value={millsToInputValue(mills)}
+          value={clockInputValue(mills, zone.current)}
           onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
-            const val = e.currentTarget.value;
-            if (val) mills = inputValueToMills(val);
+            const at = clockInputMills(e.currentTarget.value, zone.current);
+            if (!Number.isNaN(at)) mills = at;
           }}
         />
+        {#if zone.current}
+          <TimeZoneLine />
+        {/if}
       </div>
 
       {#if isEditing && sourceDisplayName}

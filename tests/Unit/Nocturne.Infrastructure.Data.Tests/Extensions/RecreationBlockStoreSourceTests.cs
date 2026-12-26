@@ -74,7 +74,7 @@ public class RecreationBlockStoreSourceTests : IDisposable
         source.Columns.Should().Contain(["external_source", "external_id"]);
         Insert(source).Should()
             .Contain($"('{RecreationBlockKind.ExternalKey}', NULLIF(d.external_source, '') || '|' || NULLIF(d.external_id, ''))").And
-            .Contain("'foods', k.kind, k.key, NULL::text, NULL::text, NULL::uuid");
+            .Contain("'foods', k.kind, k.key, d.external_source, NULL::text, NULL::uuid");
     }
 
     [Fact]

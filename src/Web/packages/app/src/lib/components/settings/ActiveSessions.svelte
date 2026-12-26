@@ -11,7 +11,7 @@
   import Clock from "@lucide/svelte/icons/clock";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import LogOut from "@lucide/svelte/icons/log-out";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { formatMediumDateTime } from "#lib/utils/formatting.js";
   import { list, revoke, revokeOthers } from "#lib/api/generated/sessions.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -125,7 +125,11 @@
 
   <MessageBanner message={message.current} />
 
-  {#if sessions.length === 0}
+  {#if sessionsQuery.current === undefined && sessionsQuery.error}
+    <ReadFailed message="Could not load the sessions. Reload the page to try again." />
+  {:else if sessionsQuery.current === undefined}
+    <ReadPending />
+  {:else if sessions.length === 0}
     <EmptyState art="phone" variant="card" title="No active sessions found" />
   {:else}
     {#each sessions as session (session.sessionId)}
