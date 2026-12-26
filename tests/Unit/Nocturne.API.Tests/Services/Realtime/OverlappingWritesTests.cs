@@ -276,29 +276,6 @@ public sealed class OverlappingWritesTests
     }
 
     [Fact]
-    public void A_write_finds_the_documents_told_since_it_began_and_still_held()
-    {
-        var earlier = Writer();
-        earlier.Note([Row]);
-        earlier.Tell([Row], "a", Documents("a"), creates: true);
-        var writer = Writer();
-        var began = writer.Begin();
-        writer.ToldIn([Row, OtherRow], began).Should().BeEmpty("clients held it before the write");
-
-        var other = Writer();
-        other.Note([OtherRow]);
-        other.Tell([OtherRow], "b", Documents("b"), creates: true);
-        other.Sent();
-
-        writer.ToldIn([Row, OtherRow], began).Should().Equal((OtherRow, "b"));
-        writer.ToldIn([Row], began).Should().BeEmpty();
-        Writer(Guid.NewGuid()).ToldIn([OtherRow], began).Should().BeEmpty("it is another tenant's");
-
-        other.Forget(Documents("b"), other.Begin());
-        writer.ToldIn([OtherRow], began).Should().BeEmpty("its delete was sent");
-    }
-
-    [Fact]
     public void A_look_takes_only_what_another_write_noted_since_the_last_one()
     {
         var writer = Writer();

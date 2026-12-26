@@ -852,12 +852,12 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             .ToLookup(pair => pair.Dose, pair => pair.Calculation);
         return new ServedByRows(treatments, RowsOf(groups), gone, inPlaceOf, folded, withDose)
         {
-            Apart = (await ServeAsync(db, [.. shown.Where(row => folded.Contains(row.Id))], ct))
-                .ToDictionary(RecordId, ServedApart),
+            CarbsApart = (await ServeAsync(db, [.. shown.Where(row => row.Record is CarbIntake && folded.Contains(row.Id))], ct))
+                .ToDictionary(RecordId, Apart),
         };
 
         // Clients hold a duplicate group under the id of the copy that names it.
-        static Treatment ServedApart(FetchedRecord row)
+        static Treatment Apart(FetchedRecord row)
         {
             var treatment = row.Table.Project(row.Record, CarbFoodIndex.Empty);
             treatment.Id = row.ServedAs ?? treatment.Id;

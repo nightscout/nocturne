@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using Nocturne.API.Services.Treatments;
+
 namespace Nocturne.API.Services.Realtime;
 
 /// <summary>How clients were told of a record since a write began.</summary>
@@ -40,6 +43,7 @@ internal sealed class RecentWrites(TimeProvider clock)
 
     internal const int NotesPerTenant = 10_000;
 
+    private readonly ConcurrentDictionary<Guid, HeldTreatments> _held = [];
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, TenantRows> _tenants = [];
     private DateTimeOffset _nextSweep;
@@ -54,6 +58,9 @@ internal sealed class RecentWrites(TimeProvider clock)
                 return _tenants.Values.Sum(tenant => tenant.Rows.Count);
         }
     }
+
+    /// <summary>What clients of <paramref name="tenant"/> hold around the rows being written.</summary>
+    public HeldTreatments HeldBy(Guid tenant) => _held.GetOrAdd(tenant, _ => new HeldTreatments());
 
     /// <summary>A number later than every note so far. It also names the writer that takes it as its start.</summary>
     public long Next()
@@ -148,18 +155,6 @@ internal sealed class RecentWrites(TimeProvider clock)
             }
 
             return telling;
-        }
-    }
-
-    /// <summary>The documents clients were told of <paramref name="rows"/> in after <paramref name="since"/>, and still hold.</summary>
-    public IReadOnlyList<(Guid Row, string Document)> ToldIn(Guid tenant, long since, IReadOnlyCollection<Guid> rows)
-    {
-        lock (_gate)
-        {
-            return _tenants.TryGetValue(tenant, out var held)
-                ? [.. rows.Select(held.Rows.GetValueOrDefault).OfType<RowNote>()
-                    .Where(note => note.Document is not null && note.ToldAt > since).Select(note => (note.Row, note.Document!))]
-                : [];
         }
     }
 

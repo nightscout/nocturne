@@ -52,7 +52,7 @@ internal sealed class ServedRowChanges(
 
     /// <summary>
     /// How long a write waits for the one before it, which can be waiting for an upstream. It then goes on: a delete is
-    /// worth more than the order of its events, which <see cref="ServedTreatmentEvents"/> corrects.
+    /// worth more than the order of its events.
     /// </summary>
     private static readonly TimeSpan TurnWithin = TimeSpan.FromSeconds(10);
 
@@ -88,45 +88,78 @@ internal sealed class ServedRowChanges(
     private async Task<T> AnnounceInTurnAsync<T>(
         Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct)
     {
-        var began = overlapping?.Begin();
-        var before = await TryReadAsync(
-            async projection =>
-            {
-                List<ServedRows> served = [];
-                foreach (var chunk in (await rows()).Distinct().Chunk(RowsPerRead))
-                    served.Add(await projection.GetServedAroundAsync(chunk, ct));
-                return served;
-            },
-            []);
+        var held = overlapping?.Held ?? new HeldTreatments();
+        held.Enter();
         try
         {
-            return await write();
+            var began = overlapping?.Begin();
+            var before = await TryReadAsync(
+                async projection =>
+                {
+                    List<ServedRows> served = [];
+                    foreach (var chunk in (await rows()).Distinct().Chunk(RowsPerRead))
+                    {
+                        served.Add(await projection.GetServedAroundAsync(chunk, ct));
+                        held.Read(served[^1]);
+                    }
+
+                    return served;
+                },
+                []);
+            try
+            {
+                return await write();
+            }
+            finally
+            {
+                if (before.Count > 0)
+                    await SendChangesAsync(held, before, began);
+            }
         }
         finally
         {
-            if (before.Count > 0)
-                await SendChangesAsync(before, began);
+            held.Leave();
         }
     }
 
-    private async Task SendChangesAsync(IReadOnlyList<ServedRows> before, long? began)
+    private async Task SendChangesAsync(HeldTreatments held, IReadOnlyList<ServedRows> before, long? began)
+    {
+        var entered = await held.Telling.WaitAsync(TurnWithin);
+        try
+        {
+            await SendChangesInTurnAsync(held, before, began);
+        }
+        finally
+        {
+            if (entered)
+                held.Telling.Release();
+        }
+    }
+
+    private async Task SendChangesInTurnAsync(HeldTreatments clients, IReadOnlyList<ServedRows> before, long? began)
     {
         var now = await TryReadAsync<List<ServedRows>?>(
             async projection =>
             {
                 List<ServedRows> served = [];
-                foreach (var around in before)
-                    served.Add(await projection.GetServedNowAsync(around, CancellationToken.None));
+                foreach (var read in before)
+                {
+                    var first = await projection.GetServedNowAsync(read, CancellationToken.None);
+                    // A treatment another write sent can hold a row of this one beside rows of its own.
+                    var others = clients.RowsOf(clients.Of([first]).Values).Except(first.Around).ToList();
+                    served.Add(others.Count == 0
+                        ? first
+                        : await projection.GetServedNowAsync(first with { Around = [.. first.Around, .. others] }, CancellationToken.None));
+                }
+
                 return served;
             },
             null);
         if (now is null)
             return;
 
-        var held = ById(before.SelectMany(b => b.Treatments));
+        var held = clients.Of([.. before, .. now]);
         var after = ById(now.SelectMany(n => n.Treatments));
-        // What another write put beside the written rows meanwhile, which that write can have told of apart.
-        var joined = now.SelectMany(n => n.Around).Except(before.SelectMany(b => b.Around));
         List<Treatment> created = [.. after.Values.Where(t => !held.ContainsKey(t.Id!))];
         List<Treatment> updated = [.. after.Values.Where(t => held.TryGetValue(t.Id!, out var was) && Json(was) != Json(t))];
         List<Treatment> removed = [.. held.Values.Where(t => !after.ContainsKey(t.Id!))];
@@ -142,7 +175,7 @@ internal sealed class ServedRowChanges(
         await new ServedTreatmentEvents(
                 events, overlapping,
                 rows => ReadAsync(projection => projection.GetServedRowsAsync(rows, CancellationToken.None)))
-            .TellAsync(told, [.. before.SelectMany(b => b.Written).Concat(joined).Select(row => row.Id).Distinct()], began);
+            .TellAsync(told, [.. before.SelectMany(b => b.Written).Select(row => row.Id)], began);
     }
 
     private static Dictionary<string, Treatment> ById(IEnumerable<Treatment> served) =>

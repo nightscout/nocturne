@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 
@@ -19,6 +20,9 @@ internal sealed class OverlappingWrites(
     // A repository or service holds this object before it loads a row, so no change to one it loads is older.
     private readonly long _start = recent.Next();
 
+    /// <inheritdoc cref="RecentWrites.HeldBy"/>
+    public HeldTreatments Held => recent.HeldBy(tenant.TenantId);
+
     /// <summary>Tells overlapping writes that this one changed <paramref name="rows"/>.</summary>
     public void Note(IReadOnlyCollection<Guid> rows) => recent.Note(tenant.TenantId, _start, rows);
 
@@ -39,12 +43,6 @@ internal sealed class OverlappingWrites(
         IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates, long? began = null,
         bool recreates = false) =>
         recent.Tell(tenant.TenantId, _start, began ?? _start, rows, document, sent, creates, recreates);
-
-    /// <summary><see cref="RecentWrites.ToldIn"/> for a write of this scope.</summary>
-    /// <param name="rows">The rows.</param>
-    /// <param name="began">The write's <see cref="Begin"/>; the start of the scope when it has none.</param>
-    public IReadOnlyList<(Guid Row, string Document)> ToldIn(IReadOnlyCollection<Guid> rows, long? began = null) =>
-        recent.ToldIn(tenant.TenantId, began ?? _start, rows);
 
     /// <summary><see cref="RecentWrites.Sent"/> for this scope.</summary>
     public IReadOnlyCollection<CrossedRow> Sent() => recent.Sent(tenant.TenantId, _start);
