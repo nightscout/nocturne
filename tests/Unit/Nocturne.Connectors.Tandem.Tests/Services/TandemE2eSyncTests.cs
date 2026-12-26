@@ -2359,6 +2359,12 @@ public partial class TandemE2eSyncTests
         public Task<int> DeleteUnchangedCarbIntakesAsync(IReadOnlyList<CarbIntake> rows, string source, CancellationToken ct = default) =>
             Task.FromResult(0);
 
+        public Task<int> CorrectTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            Task.FromResult(0);
+
+        public Task<int> WithdrawDosesAsync(SyncDataType type, string source, IReadOnlySet<string> keys, CancellationToken ct = default) =>
+            Task.FromResult(0);
+
         public Task<int> DeleteBolusesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult(0);
 
@@ -2396,6 +2402,9 @@ public partial class TandemE2eSyncTests
             Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
         public Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<string>?>([]);
+        public Task<int> WithdrawConnectorFoodEntriesAsync(string source, IReadOnlySet<string> externalEntryIds, CancellationToken ct = default) =>
+            Task.FromResult(0);
+
         public Task<int?> ReconcileConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult<int?>(0);
         public Task<bool> PublishActivityAsync(IEnumerable<Activity> activities, string source, WriteOrigin origin, CancellationToken ct = default) =>

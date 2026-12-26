@@ -488,7 +488,7 @@ public static class SharedPostgres
                 Username = user,
                 Password = password,
                 IncludeErrorDetail = true,
-                // Nothing drops a finished fixture's database, so its pools' idle connections hold
+                // Only a MigratedDatabase is dropped when its fixture is done. The idle connections to any other hold
                 // server slots until pruned. Three pruning samples, so one idle between leases is kept.
                 ConnectionIdleLifetime = 30,
             }.ConnectionString;
