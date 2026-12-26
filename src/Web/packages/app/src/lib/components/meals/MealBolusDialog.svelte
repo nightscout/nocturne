@@ -418,7 +418,7 @@
         <BolusFormFields
           bind:form={editForm}
           {patientInsulins}
-          storedInsulinId={editingBolus?.insulinContext?.patientInsulinId}
+          storedInsulin={editingBolus?.insulinContext}
           typeLocked={editingBolus != null}
         />
         <!-- An alert is announced each time it appears, so it waits until the field is left. -->

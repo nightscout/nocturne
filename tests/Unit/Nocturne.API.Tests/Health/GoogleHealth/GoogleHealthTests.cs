@@ -2488,10 +2488,10 @@ public class GoogleHealthTests : IDisposable
                 .Returns(Task.CompletedTask);
             configurations.Setup(value => value.UpdateHealthStateAsync(
                     "GoogleHealth", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                    It.IsAny<string?>(), It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
+                    It.IsAny<string?>(), It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
                     It.IsAny<CancellationToken>()))
-                .Callback<string, DateTime?, DateTime?, string?, ConnectorSyncReason?, DateTime?, bool?, CancellationToken>(
-                    (_, attempt, success, error, reason, errorAt, healthy, _) =>
+                .Callback<string, DateTime?, DateTime?, string?, ConnectorSyncReason?, ConnectorFailedRead?, DateTime?, bool?, CancellationToken>(
+                    (_, attempt, success, error, reason, _, errorAt, healthy, _) =>
                     {
                         if (FailActivationWrite && healthy == true) throw new NpgsqlException("health store unavailable");
                         if (response is null) return;
