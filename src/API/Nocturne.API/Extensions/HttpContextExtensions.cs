@@ -4,9 +4,11 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.API.Authorization;
 using Nocturne.API.Middleware;
+using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -160,6 +162,15 @@ public static class HttpContextExtensions
             ? authContext.TokenId
             : null;
     }
+
+    /// <summary>
+    /// The SHA-1, in lower-case hex, of the API secret the request authenticated with, or null when
+    /// another credential authenticated it.
+    /// </summary>
+    public static string? GetApiSecretHash(this HttpContext context) =>
+        context.GetAuthContext() is { AuthType: AuthType.ApiKey, TokenId: not null }
+            ? ApiKeyHandler.ReadSecretHash(context.Request)
+            : null;
 
     /// <summary>
     /// Check if the current request holds superuser permissions
@@ -464,6 +475,29 @@ public static class HttpContextExtensions
         return presented is { } live && live.IsLiveAt(context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime)
             ? new CredentialMaker(maker, TimeBounds.Earlier(accessEndsAt, live.ExpiresAt), readAsMember)
             : throw new MemberAccessChangedException();
+    }
+
+    /// <summary>
+    /// Which Nightscout API tokens a list may show this caller, or null when it may show none: the
+    /// tokens the caller could create, so reading one gives them nothing they could not make. A caller
+    /// the create refuses (<see cref="DenyDemoSubjectAttribute"/>, <see cref="IsCallerInactiveAsync"/>,
+    /// <see cref="CredentialMakerAsync"/>) is shown none.
+    /// </summary>
+    public static async Task<SubjectTokenCeiling?> SubjectTokenCeilingAsync(this HttpContext context, CancellationToken ct)
+    {
+        if (await DenyDemoSubjectAttribute.RefusesAsync(context) || await context.IsCallerInactiveAsync(ct))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new SubjectTokenCeiling((await context.CredentialMakerAsync(ct))?.AccessEndsAt, context.IsCallerHistoryClamped());
+        }
+        catch (MemberAccessChangedException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

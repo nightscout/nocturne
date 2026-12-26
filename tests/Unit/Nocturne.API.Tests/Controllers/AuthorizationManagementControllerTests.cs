@@ -53,7 +53,7 @@ public class AuthorizationManagementControllerTests
                 AccessToken = "token2",
             },
         };
-        _mockAuthorizationService.Setup(s => s.GetAllSubjectsAsync()).ReturnsAsync(subjects);
+        _mockAuthorizationService.Setup(s => s.GetAllSubjectsAsync(It.IsAny<SubjectTokenCeiling?>())).ReturnsAsync(subjects);
 
         // Act
         var result = await _controller.GetAllSubjects();
@@ -84,7 +84,7 @@ public class AuthorizationManagementControllerTests
             Modified = DateTime.UtcNow,
         };
         _mockAuthorizationService
-            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>()))
+            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>(), It.IsAny<string?>()))
             .ReturnsAsync(createdSubject);
 
         // Act
@@ -102,7 +102,7 @@ public class AuthorizationManagementControllerTests
     public async Task CreateSubject_ByAMakerRemovedBeforeTheTokenIsStored_Returns403()
     {
         _mockAuthorizationService
-            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>()))
+            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>(), It.IsAny<string?>()))
             .ThrowsAsync(new MemberAccessChangedException());
 
         var result = await _controller.CreateSubject(new Subject { Name = "Removed" });
@@ -139,7 +139,7 @@ public class AuthorizationManagementControllerTests
             Roles = new List<string> { "user" },
         };
         _mockAuthorizationService
-            .Setup(s => s.UpdateSubjectAsync(It.IsAny<Subject>()))
+            .Setup(s => s.UpdateSubjectAsync(It.IsAny<Subject>(), It.IsAny<SubjectTokenCeiling?>()))
             .ReturnsAsync(subjectToUpdate);
 
         // Act
@@ -172,7 +172,7 @@ public class AuthorizationManagementControllerTests
         // Arrange
         var subjectToUpdate = new Subject { Id = "nonexistent", Name = "Test Subject" };
         _mockAuthorizationService
-            .Setup(s => s.UpdateSubjectAsync(It.IsAny<Subject>()))
+            .Setup(s => s.UpdateSubjectAsync(It.IsAny<Subject>(), It.IsAny<SubjectTokenCeiling?>()))
             .ReturnsAsync((Subject?)null);
 
         // Act

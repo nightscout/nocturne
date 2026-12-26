@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V2;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Glucose;
 using Nocturne.API.Controllers.V4.Profiles;
@@ -60,6 +61,19 @@ public class ResponseCachePolicyTests
         cache.NoStore.Should().BeTrue();
         cache.Location.Should().Be(ResponseCacheLocation.None);
         cache.Duration.Should().Be(0);
+    }
+
+    /// <summary>These bodies carry working access tokens.</summary>
+    [Theory]
+    [InlineData(typeof(AuthorizationController), nameof(AuthorizationController.GetAllSubjects))]
+    [InlineData(typeof(AuthorizationController), nameof(AuthorizationController.CreateSubject))]
+    [InlineData(typeof(AuthorizationController), nameof(AuthorizationController.UpdateSubject))]
+    public void AnswersWithATokenAreNeverStored(Type controller, string action)
+    {
+        var cache = CacheOn(controller, action);
+
+        cache.NoStore.Should().BeTrue();
+        cache.Location.Should().Be(ResponseCacheLocation.None);
     }
 
     /// <summary>

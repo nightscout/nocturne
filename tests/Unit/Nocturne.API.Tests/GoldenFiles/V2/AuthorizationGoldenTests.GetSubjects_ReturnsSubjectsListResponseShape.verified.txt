@@ -8,7 +8,6 @@
       roles: [
         api:entries:read
       ],
-      accessToken: ,
       created: {Scrubbed},
       modified: {Scrubbed}
     }

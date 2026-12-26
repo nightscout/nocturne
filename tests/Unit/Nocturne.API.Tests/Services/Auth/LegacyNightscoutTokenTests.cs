@@ -56,6 +56,34 @@ public class LegacyNightscoutTokenTests
             .Should().Be("318030bcdc470b9d");
     }
 
+    [Theory]
+    [InlineData("phone", CanonicalToken)]
+    [InlineData("LoopFollow", "loopfollow-318030bcdc470b9d")]
+    [InlineData("Dad's old_Phone 2", "dadsold_ph-318030bcdc470b9d")]
+    [InlineData("\u00c9mile-7", "mile7-318030bcdc470b9d")]
+    [InlineData("\u7236\u306e", "-318030bcdc470b9d")]
+    public void Of_gives_the_token_nightscout_gives(string name, string expected)
+    {
+        var token = LegacyNightscoutToken.Of(name, Digest);
+
+        token.Should().Be(expected);
+        LegacyNightscoutToken.Matches(Digest, token).Should().BeTrue();
+    }
+
+    [Fact]
+    public void DigestOf_is_the_nightscout_digest()
+    {
+        LegacyNightscoutToken.DigestOf(HashedSecret, MongoId).Should().Be(Digest);
+    }
+
+    [Fact]
+    public void RandomDigest_has_the_form_of_a_digest_and_repeats_none()
+    {
+        var digest = LegacyNightscoutToken.RandomDigest();
+
+        digest.Should().MatchRegex("^[0-9a-f]{40}$").And.NotBe(LegacyNightscoutToken.RandomDigest());
+    }
+
     [Fact]
     public void DeriveDigest_reconstructs_the_nightscout_digest()
     {

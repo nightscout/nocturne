@@ -1,10 +1,11 @@
 using System.Security.Cryptography;
-using System.Text;
+using Nocturne.Connectors.Core.Utilities;
 
 namespace Nocturne.API.Services.Auth;
 
 /// <summary>
-/// Reproduces legacy Nightscout's access-token matching so migrated tokens keep working 1:1.
+/// Reproduces legacy Nightscout's access tokens: their matching, so migrated tokens keep working 1:1, and
+/// their derivation, so a client that works a token out by itself (LoopFollow) arrives at the one stored.
 /// </summary>
 /// <remarks>
 /// Legacy Nightscout (<c>cgm-remote-monitor</c>, <c>lib/authorization/storage.js</c>) derives a
@@ -16,7 +17,8 @@ namespace Nocturne.API.Services.Auth;
 /// <para>
 /// This helper implements that suffix-prefix rule (Nightscout's dominant path). It deliberately does
 /// not implement the secondary <c>sha1(accessToken)</c> path — no known client emits it and matching
-/// it would require persisting a second bearer-equivalent hash at rest.
+/// it would require persisting a second bearer-equivalent hash at rest. A token made here carries that
+/// hash all the same, as every direct grant does (<see cref="DirectGrantService"/>).
 /// </para>
 /// </remarks>
 public static class LegacyNightscoutToken
@@ -26,6 +28,33 @@ public static class LegacyNightscoutToken
 
     /// <summary>Length of the full SHA-1 digest in hex characters.</summary>
     private const int DigestLength = 40;
+
+    /// <summary>Most characters of the subject's name Nightscout puts before the dash.</summary>
+    private const int MaxNameLength = 10;
+
+    /// <summary>
+    /// The digest of the subject <paramref name="id"/>: <c>sha1(hashedSecret + id)</c>.
+    /// </summary>
+    /// <param name="hashedSecret">The SHA-1 of the API secret, in lower-case hex.</param>
+    /// <param name="id">The subject's <c>_id</c>, spelt as the client is given it.</param>
+    public static string DigestOf(string hashedSecret, string id) => HashUtils.Sha1Hex(hashedSecret + id);
+
+    /// <summary>A digest no client can work out, for a subject made without an API secret.</summary>
+    public static string RandomDigest() =>
+        Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(DigestLength / 2));
+
+    /// <summary>
+    /// The access token Nightscout gives the subject <paramref name="name"/>: the name in lower case
+    /// without the characters outside <c>a-z</c>, <c>0-9</c> and <c>_</c>, a dash, and the start of the digest.
+    /// </summary>
+    public static string Of(string name, string digest)
+    {
+        var abbreviation = name.ToLowerInvariant()
+            .Where(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_')
+            .Take(MaxNameLength);
+
+        return $"{string.Concat(abbreviation)}-{digest[..MinPrefixLength]}";
+    }
 
     /// <summary>
     /// Extracts the normalized digest-prefix (the part after the last dash) from an incoming legacy
@@ -93,7 +122,7 @@ public static class LegacyNightscoutToken
             return null;
         }
 
-        var digest = Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(hashedSecret + mongoId)));
+        var digest = DigestOf(hashedSecret, mongoId);
 
         var prefix = ExtractDigestPrefix(issuedAccessToken);
         if (prefix == null || !digest.StartsWith(prefix, StringComparison.Ordinal))

@@ -50,6 +50,7 @@ public class CredentialWriterGuardTests
     private static readonly string[] Writers =
     [
         "IDirectGrantService.CreateAsync",
+        "IDirectGrantService.CreateNightscoutTokenAsync",
         "IOAuthGrantService.CreateOrUpdateGrantAsync",
         "IOAuthGrantRepository.CreateAsync",
         "IOAuthGrantRepository.AdoptLegacyCredentialAsync",
