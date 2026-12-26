@@ -78,7 +78,11 @@ public class ConnectorUnstorableRecordIntegrationTests(ApiIntegrationTestFixture
             (p, ids) => p.Metadata.PublishStateSpansAsync(
                 Of(ids, (id, at) => new StateSpan
                 {
-                    OriginalId = id, Category = StateSpanCategory.Exercise, State = "Active", StartTimestamp = at, EndTimestamp = at.AddMinutes(5),
+                    OriginalId = id,
+                    Category = StateSpanCategory.Exercise,
+                    State = "Active",
+                    StartTimestamp = at,
+                    EndTimestamp = at.AddMinutes(5),
                 }), Source, WriteOrigin.Live),
             db => db.Set<StateSpanEntity>().CountAsync()),
         ["heart rate"] = new("heart rate",
@@ -119,7 +123,12 @@ public class ConnectorUnstorableRecordIntegrationTests(ApiIntegrationTestFixture
     {
         TempBasal Basal(string id, int minutes) => new()
         {
-            LegacyId = id, StartTimestamp = At(minutes), EndTimestamp = At(minutes + 10), Rate = 1, Origin = TempBasalOrigin.Algorithm, DataSource = Source,
+            LegacyId = id,
+            StartTimestamp = At(minutes),
+            EndTimestamp = At(minutes + 10),
+            Rate = 1,
+            Origin = TempBasalOrigin.Algorithm,
+            DataSource = Source,
         };
         Task<bool> PublishAsync(params TempBasal[] records) => WithTenantScopeAsync(services =>
             services.GetRequiredService<IConnectorPublisher>().Treatments.PublishTempBasalsAsync(records, Source, WriteOrigin.Live));
@@ -139,7 +148,12 @@ public class ConnectorUnstorableRecordIntegrationTests(ApiIntegrationTestFixture
     {
         TempBasal Basal(string id, int minutes) => new()
         {
-            LegacyId = id, StartTimestamp = At(minutes), EndTimestamp = At(minutes + 10), Rate = 1, Origin = TempBasalOrigin.Algorithm, DataSource = Source,
+            LegacyId = id,
+            StartTimestamp = At(minutes),
+            EndTimestamp = At(minutes + 10),
+            Rate = 1,
+            Origin = TempBasalOrigin.Algorithm,
+            DataSource = Source,
         };
         Task<bool> PublishAsync(params TempBasal[] records) => WithTenantScopeAsync(services =>
             services.GetRequiredService<IConnectorPublisher>().Treatments.PublishTempBasalsAsync(records, Source, WriteOrigin.Live));

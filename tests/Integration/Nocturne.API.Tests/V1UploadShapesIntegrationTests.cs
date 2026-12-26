@@ -171,7 +171,11 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         var sent = new Dictionary<string, object>
         {
-            ["_id"] = Id, ["eventType"] = eventType, [unreadable] = "abc", [field] = value, ["created_at"] = RecentText,
+            ["_id"] = Id,
+            ["eventType"] = eventType,
+            [unreadable] = "abc",
+            [field] = value,
+            ["created_at"] = RecentText,
         };
 
         // The second is a resend over what the first stored.
