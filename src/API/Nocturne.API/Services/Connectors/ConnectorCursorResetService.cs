@@ -67,6 +67,7 @@ public record TenantConnectorNames(Guid TenantId, string TenantSlug, IReadOnlyLi
 /// <param name="LastSuccessfulSync">When the connector last completed a successful sync.</param>
 /// <param name="LastSyncAttempt">When the connector last attempted a sync.</param>
 /// <param name="LastErrorReason">Why the most recent sync failed, if it did.</param>
+/// <param name="LastErrorRead">The read that <paramref name="LastErrorReason"/> is about, when it is about one.</param>
 /// <param name="SourceEnd">The shutdown of the source that can be behind the failure, if any.</param>
 public record TenantConnectorSummary(
     string ConnectorName,
@@ -74,6 +75,7 @@ public record TenantConnectorSummary(
     DateTime? LastSuccessfulSync,
     DateTime? LastSyncAttempt,
     ConnectorSyncReason? LastErrorReason,
+    ConnectorFailedRead? LastErrorRead,
     ConnectorSourceEnd? SourceEnd);
 
 /// <summary>A tenant and the connectors it has configured.</summary>
@@ -177,6 +179,7 @@ public class ConnectorCursorResetService : IConnectorCursorResetService
                 c.LastSuccessfulSync,
                 c.LastSyncAttempt,
                 c.LastErrorReason,
+                c.LastErrorRead,
                 statuses.GetValueOrDefault(c.ConnectorName)?.SourceEnd))
             .ToList();
 

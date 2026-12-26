@@ -16,6 +16,16 @@ public class SyncResult
     public ConnectorSourceEnd? SourceEnd { get; set; }
 
     /// <summary>
+    /// The read that failed and gave the run its <see cref="Reason"/>, or null when the reason is not about a
+    /// read or the failure named no type of data.
+    /// </summary>
+    public ConnectorFailedRead? FailedRead
+    {
+        get => ConnectorFailedRead.Explains(Reason) ? field : null;
+        set;
+    }
+
+    /// <summary>
     /// When the source last changed the oldest record a re-import read: the stored records it did not reach
     /// were last changed no later. Null when the source did not say, and for a run that ends with any
     /// <see cref="Reason"/> but <see cref="ConnectorSyncReason.ReimportCutShort"/>.
@@ -75,6 +85,12 @@ public class SyncResult
     /// wrong time: it moved their stored rows, or looked for them by ids that hold no amount and found none.
     /// </summary>
     public int DosesRedated { get; set; }
+
+    /// <summary>
+    /// Foods left out because the source gave them no id, and they cannot be told apart from a stored food with the
+    /// same time and carbs.
+    /// </summary>
+    public int FoodsNotToldApart { get; set; }
 
     /// <summary>Carbs left out because the source holds them in exchanges, which are no fixed number of grams.</summary>
     public int CarbsInExchanges { get; set; }
