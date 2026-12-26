@@ -9,9 +9,10 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// <see cref="PagesPerRun"/> pages a run.
 /// </summary>
 /// <remarks>
-/// A snapshot has its target from the decomposer when it is stored, so the job is done for a tenant once a run walks
-/// off the end of its snapshots. Until then each run resumes from the last row the previous one walked. One tenant is
-/// filled at a time, so that its reads and writes stay small beside those of a serving site.
+/// The decomposer stores a snapshot with its target, so the job is done for a tenant once a run walks off the end of its
+/// snapshots; until then each run resumes from the last row the previous one walked. An older version still serving after
+/// that leaves the target empty on what it stores, and the job does not revisit those. One tenant is filled at a time per
+/// process, so that the reads and writes stay small beside those of a serving site.
 /// </remarks>
 [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets aps_snapshots.target_bg, where it was null, from the command the row stores. A served device status takes the target from that command, not from the column, so the upstream document is the same. sys_updated_at is left alone; no identity column.")]
 internal sealed class TrioTargetBackfillJob(

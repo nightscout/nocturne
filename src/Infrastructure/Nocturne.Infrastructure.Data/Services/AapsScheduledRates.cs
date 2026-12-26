@@ -74,8 +74,8 @@ public static class AapsScheduledRates
         "p");
 
     /// <summary>
-    /// Every temp basal of the page, with whether it takes a rate: no index covers <see cref="TakesRate"/>, so a page of
-    /// only those that do reads a whole history without AAPS in one statement.
+    /// Every temp basal of the page, with whether it takes a rate, for the reason
+    /// <see cref="Repositories.V4.PumpSnapshotRepository.GetFirstAapsModeAsync"/> gives.
     /// </summary>
     private static readonly string TempPageSql = LiveRows.Expand($"""
         SELECT b.id, b.start_timestamp, b.device, b.sys_updated_at,
