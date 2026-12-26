@@ -7,6 +7,7 @@ using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.TestDoubles;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
@@ -15,7 +16,6 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -60,7 +60,7 @@ public class TrackersControllerStartTests
         var controller = new TrackersController(
             new TrackerService(
                 _repository.Object,
-                Mock.Of<ITrackerConsumableLock>(),
+                new UnlockedTrackers(_repository.Object),
                 _broadcast.Object,
                 Mock.Of<ITrackerAlertRuleSyncService>(),
                 Mock.Of<IAlertRepository>(),

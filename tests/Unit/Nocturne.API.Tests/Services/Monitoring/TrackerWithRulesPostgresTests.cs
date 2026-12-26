@@ -521,7 +521,7 @@ public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Databas
         _failure.Statement = null;
         (await Trackers().GetAllDefinitionsAsync()).Should().BeEmpty();
 
-        (await ConditionsAsync(await CreateAsync(ReservoirDraft(20, 48)))).Should().Equal(Age(48), Below(20));
+        (await ConditionsAsync(await CreateAsync(ReservoirDraft(20, 48)))).Should().Equal(Below(20), Age(48));
     }
 
     [Fact]
@@ -545,7 +545,7 @@ public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Databas
         var definition = await CreateAsync(ReservoirDraft(20, 48));
         _fault.Fired.Should().BeTrue();
         (await Trackers().GetAllDefinitionsAsync()).Should().ContainSingle().Which.Id.Should().Be(definition);
-        (await ConditionsAsync(definition)).Should().Equal(Age(48), Below(20));
+        (await ConditionsAsync(definition)).Should().Equal(Below(20), Age(48));
 
         _fault = new FirstTransactionFault(fault);
         var updated = await Service().UpdateDefinitionAsync(

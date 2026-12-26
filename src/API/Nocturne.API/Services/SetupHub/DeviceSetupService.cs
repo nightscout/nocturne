@@ -359,7 +359,10 @@ public partial class DeviceSetupService(
         await using var db = await contexts.CreateAsync(ct);
         db.SetupHubAdditions.Add(new SetupHubAdditionEntity
         {
-            Id = Guid.CreateVersion7(), ItemKey = SetupHubItemKey.Devices, RecordKind = kind, RecordId = recordId,
+            Id = Guid.CreateVersion7(),
+            ItemKey = SetupHubItemKey.Devices,
+            RecordKind = kind,
+            RecordId = recordId,
         });
         await db.SaveChangesAsync(ct);
     }
@@ -419,7 +422,8 @@ public partial class DeviceSetupService(
             else
             {
                 offers.Add((TrackerOfferKind.InfusionSet, name, true, ConsumableTrackerSpecs.Generic(LegacyConsumableKind.Site)
-                    with { Triggers = [TreatmentTypes.SiteChange, TreatmentTypes.CannulaChange], Ends = null }));
+                    with
+                { Triggers = [TreatmentTypes.SiteChange, TreatmentTypes.CannulaChange], Ends = null }));
                 offers.Add((TrackerOfferKind.Reservoir, name, true, ConsumableTrackerSpecs.Generic(LegacyConsumableKind.Reservoir)));
             }
         }
