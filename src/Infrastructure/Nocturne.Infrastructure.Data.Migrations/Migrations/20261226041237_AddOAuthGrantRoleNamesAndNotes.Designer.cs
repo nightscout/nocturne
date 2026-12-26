@@ -223,6 +223,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("receipt_confirmed");
 
+                    b.Property<DateTime?>("ResolvedToldAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_told_at");
+
                     b.Property<int>("RetryCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -750,6 +754,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(1536)
                         .HasColumnType("character varying(1536)")
                         .HasColumnName("secret");
+
+                    b.Property<bool>("SendsFollowUps")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sends_follow_ups");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
