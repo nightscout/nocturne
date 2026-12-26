@@ -232,6 +232,15 @@ public record AlertReplayResult(
         = ImmutableDictionary<Guid, IReadOnlyList<LeafTransitionLog>>.Empty;
 
     /// <summary>
+    /// When each rule was evaluated, in unix milliseconds, ascending. A condition that must hold for a time
+    /// becomes true at an evaluation, never between two (docs/alerts/engine-semantics.md §8), and
+    /// <see cref="LeafTransitionsByRule"/> names only the evaluations at which a leaf changed. A rule that
+    /// was never evaluated has no entry.
+    /// </summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<long>> EvaluationsByRule { get; init; }
+        = ImmutableDictionary<Guid, IReadOnlyList<long>>.Empty;
+
+    /// <summary>
     /// Per-tick numeric fact snapshots captured from <see cref="Nocturne.Core.Models.SensorContext"/> alongside
     /// rule evaluation. Keyed by snake_case fact name;
     /// values are in the fact's natural unit so the FE can render them directly next to the

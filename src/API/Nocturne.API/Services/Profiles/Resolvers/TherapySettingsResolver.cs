@@ -24,6 +24,7 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
     private readonly ILogger<TherapySettingsResolver> _logger;
 
     private bool? _hasData;
+    private bool? _takesNoInsulin;
 
     public TherapySettingsResolver(
         ITherapySettingsRepository repo,
@@ -121,6 +122,9 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
             ? carbsHr
             : await _patientRecordRepo.GetCarbAbsorptionRateAsync(ct) is > 0 and var ownRate ? ownRate : null;
     }
+
+    public async Task<bool> TakesNoInsulinAsync(CancellationToken ct = default) =>
+        _takesNoInsulin ??= await _patientRecordRepo.GetFactsAsync(withTherapy: true, ct) is { Therapy: TherapyType.NoInsulin };
 
     /// <remarks>The order is <see cref="ScheduleTimeHelper.TimezoneOf"/>'s.</remarks>
     public async Task<string?> GetTimezoneAsync(string? specProfile = null, CancellationToken ct = default)

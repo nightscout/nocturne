@@ -68,8 +68,15 @@ function makeRule(id: string, condition: ConditionNode): AlertRuleResponse {
   };
 }
 
+/** Every rule evaluated once a minute for two hours, for a test that is not about when. */
+const everyMinute: Record<string, number[]> = new Proxy(
+  {},
+  { get: () => Array.from({ length: 121 }, (_, i) => i * 60_000) }
+);
+
 function logFrom(
-  entries: Array<{ ruleId: string; leafId: number; points: Array<[number, boolean | undefined]> }>
+  entries: Array<{ ruleId: string; leafId: number; points: Array<[number, boolean | undefined]> }>,
+  evaluations = everyMinute
 ): LeafTransitionLog {
   const byRule: Record<string, ApiLeafTransitionLog[]> = {};
   for (const e of entries) {
@@ -80,7 +87,7 @@ function logFrom(
       ),
     });
   }
-  return new LeafTransitionLog(byRule);
+  return new LeafTransitionLog(byRule, evaluations);
 }
 
 describe("assignLeafIds", () => {
@@ -198,18 +205,21 @@ describe("LeafTransitionLog.valueAt", () => {
   });
 
   it("sorts unsorted point input on construction", () => {
-    const log = new LeafTransitionLog({
-      r: [
-        {
-          leafId: 0,
-          points: [
-            { atMs: 1000, value: false },
-            { atMs: 0, value: true },
-            { atMs: 500, value: false },
-          ],
-        },
-      ],
-    });
+    const log = new LeafTransitionLog(
+      {
+        r: [
+          {
+            leafId: 0,
+            points: [
+              { atMs: 1000, value: false },
+              { atMs: 0, value: true },
+              { atMs: 500, value: false },
+            ],
+          },
+        ],
+      },
+      {}
+    );
     expect(log.valueAt("r", 0, 0)).toBe(true);
     expect(log.valueAt("r", 0, 500)).toBe(false);
     expect(log.valueAt("r", 0, 1000)).toBe(false);
@@ -537,6 +547,70 @@ describe("RuleTruths", () => {
       expect(compose(r, log, 30 * minute, { rules: [x] })).toBe(false);
     });
 
+    describe("in a gap between readings", () => {
+      const lowUntil40 = {
+        ruleId: "R",
+        leafId: 0,
+        points: [
+          [0, true],
+          [40 * minute, false],
+        ] as Array<[number, boolean]>,
+      };
+
+      it("stays false when the condition ended by the next evaluation", () => {
+        const log = logFrom([lowUntil40], { R: [0, 5 * minute, 40 * minute] });
+        const r = rule("R", and(sustained(15, leaf())));
+        for (const at of [15, 30, 39, 40]) expect(compose(r, log, at * minute)).toBe(false);
+      });
+
+      it("is true from the first evaluation after its time, not from the end of it", () => {
+        const log = logFrom([lowUntil40], { R: [0, 5 * minute, 22 * minute, 40 * minute] });
+        const r = rule("R", and(sustained(15, leaf())));
+        expect(compose(r, log, 22 * minute - 1)).toBe(false);
+        expect(compose(r, log, 22 * minute)).toBe(true);
+        expect(compose(r, log, 40 * minute)).toBe(false);
+      });
+
+      it("reads the evaluations of the rule it is in, not of the alert it reads", () => {
+        const x = rule("X", and(leaf()));
+        const off = rule("Z", and(leaf()));
+        const r = rule("R", and(or(alertState("X", "firing", 15), alertState("Z"))));
+        const log = logFrom([{ ruleId: "X", leafId: 0, points: [[0, true]] }], {
+          X: [0, 5 * minute, 15 * minute, 30 * minute],
+          R: [0, 30 * minute],
+        });
+        const only = { rules: [x, off], disabled: new Set(["Z"]) };
+        expect(compose(r, log, 29 * minute, only)).toBe(false);
+        expect(compose(r, log, 30 * minute, only)).toBe(true);
+      });
+    });
+
+    it("waits for an evaluation of its own rule when another part of the alert it reads changes", () => {
+      // X reads an alert that is switched off, so its state is worked out here.
+      const x = rule("X", and(or(leaf(), leaf()), not(alertState("Z"))));
+      const off = rule("Z", and(leaf()));
+      const r = rule("R", and(alertState("X", "firing", 15)));
+      const log = logFrom(
+        [
+          { ruleId: "X", leafId: 0, points: [[0, true]] },
+          {
+            ruleId: "X",
+            leafId: 1,
+            points: [
+              [0, false],
+              [20 * minute, true],
+              [40 * minute, false],
+            ],
+          },
+        ],
+        { X: [0, 20 * minute, 40 * minute], R: [0, 30 * minute] }
+      );
+      const only = { rules: [x, off], disabled: new Set(["Z"]) };
+      expect(compose(r, log, 29 * minute, only)).toBe(false);
+      expect(compose(r, log, 30 * minute, only)).toBe(true);
+      expect(compose(r, log, 41 * minute, only)).toBe(true);
+    });
+
     it("carries on while one part of a group takes over from the other", () => {
       const r = rule("R", and(sustained(15, or(leaf(), leaf("iob")))));
       const log = logFrom([
@@ -608,6 +682,20 @@ describe("RuleTruths", () => {
       ]);
       expect(compose(r, log, 12 * minute)).toBe(false);
       expect(compose(r, log, 13 * minute)).toBe(true);
+
+      const twice = rule("R", and(sustained(3, sustained(3, leaf()))));
+      const gap = logFrom([
+        {
+          ruleId: "R",
+          leafId: 0,
+          points: [
+            [0, true],
+            [5 * minute, undefined],
+            [7 * minute, true],
+          ],
+        },
+      ]);
+      expect(compose(twice, gap, 7 * minute)).toBe(true);
     });
   });
 

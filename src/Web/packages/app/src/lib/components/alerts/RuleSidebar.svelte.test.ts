@@ -49,18 +49,21 @@ describe("RuleSidebar", () => {
     const rule = makeRule("R1", "Rule One", tree);
     const ids = assignLeafIds(tree); // a→0, b→1
     const T = 1_000_000;
-    const log = new LeafTransitionLog({
-      R1: [
-        {
-          leafId: 0,
-          points: [
-            { atMs: 0, value: false },
-            { atMs: 500, value: true },
-          ],
-        },
-        { leafId: 1, points: [{ atMs: 0, value: false }] },
-      ],
-    });
+    const log = new LeafTransitionLog(
+      {
+        R1: [
+          {
+            leafId: 0,
+            points: [
+              { atMs: 0, value: false },
+              { atMs: 500, value: true },
+            ],
+          },
+          { leafId: 1, points: [{ atMs: 0, value: false }] },
+        ],
+      },
+      {}
+    );
 
     await render(RuleSidebar, {
       rules: [rule],
@@ -88,12 +91,15 @@ describe("RuleSidebar", () => {
     const tree = and("g", leaf("a"), leaf("b"));
     const rule = makeRule("R1", "Rule One", tree);
     const ids = assignLeafIds(tree);
-    const log = new LeafTransitionLog({
-      R1: [
-        { leafId: 0, points: [{ atMs: 0, value: true }] },
-        { leafId: 1, points: [{ atMs: 0, value: false }] },
-      ],
-    });
+    const log = new LeafTransitionLog(
+      {
+        R1: [
+          { leafId: 0, points: [{ atMs: 0, value: true }] },
+          { leafId: 1, points: [{ atMs: 0, value: false }] },
+        ],
+      },
+      {}
+    );
     await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
@@ -112,12 +118,15 @@ describe("RuleSidebar", () => {
     const tree = and("g", leaf("a"), leaf("b"));
     const rule = makeRule("R1", "Rule One", tree);
     const ids = assignLeafIds(tree);
-    const log = new LeafTransitionLog({
-      R1: [
-        { leafId: 0, points: [{ atMs: 0, value: true }] },
-        { leafId: 1, points: [{ atMs: 0, value: true }] },
-      ],
-    });
+    const log = new LeafTransitionLog(
+      {
+        R1: [
+          { leafId: 0, points: [{ atMs: 0, value: true }] },
+          { leafId: 1, points: [{ atMs: 0, value: true }] },
+        ],
+      },
+      {}
+    );
     await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
@@ -136,9 +145,12 @@ describe("RuleSidebar", () => {
     const tree = and("g", leaf("a"));
     const rule = makeRule("R1", "Rule One", tree);
     const ids = assignLeafIds(tree);
-    const log = new LeafTransitionLog({
-      R1: [{ leafId: 0, points: [{ atMs: 0, value: true }] }],
-    });
+    const log = new LeafTransitionLog(
+      {
+        R1: [{ leafId: 0, points: [{ atMs: 0, value: true }] }],
+      },
+      {}
+    );
     await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
@@ -174,9 +186,12 @@ describe("RuleSidebar", () => {
       editingRuleId: "R1",
       treeByRule: new Map([["R1", tree]]),
       leafIdsByRule: new Map([["R1", assignLeafIds(tree)]]),
-      leafLog: new LeafTransitionLog({
-        R1: leaves.map((points, leafId) => ({ leafId, points })),
-      }),
+      leafLog: new LeafTransitionLog(
+        {
+          R1: leaves.map((points, leafId) => ({ leafId, points })),
+        },
+        { R1: Array.from({ length: minutes + 1 }, (_, minute) => minute * MINUTE) }
+      ),
       currentTimeMs: minutes * MINUTE,
       disabledRuleIds: new Set<string>(),
       availableRules: [],
@@ -244,9 +259,10 @@ describe("RuleSidebar", () => {
       editingRuleId: "R1",
       treeByRule: new Map([["R1", tree]]),
       leafIdsByRule: new Map([["R1", assignLeafIds(tree)]]),
-      leafLog: new LeafTransitionLog({
-        R1: [{ leafId: 0, points: [{ atMs: 0, value: true }] }],
-      }),
+      leafLog: new LeafTransitionLog(
+        { R1: [{ leafId: 0, points: [{ atMs: 0, value: true }] }] },
+        {}
+      ),
       currentTimeMs: 100,
       disabledRuleIds: new Set<string>(),
       availableRules: [],
@@ -281,7 +297,7 @@ describe("RuleSidebar", () => {
         ["R1", assignLeafIds(otherTree)],
         ["R2", assignLeafIds(editingTree)],
       ]),
-      leafLog: new LeafTransitionLog({}),
+      leafLog: new LeafTransitionLog({}, {}),
       currentTimeMs: 100,
       disabledRuleIds: new Set<string>(),
       availableRules: [],
@@ -306,7 +322,7 @@ describe("RuleSidebar", () => {
       rules: [makeRule("R1", "Saved one", tree)],
       treeByRule: new Map([["R1", tree]]),
       leafIdsByRule: new Map([["R1", assignLeafIds(tree)]]),
-      leafLog: new LeafTransitionLog({}),
+      leafLog: new LeafTransitionLog({}, {}),
       currentTimeMs: 100,
       disabledRuleIds: new Set<string>(),
       availableRules: [],

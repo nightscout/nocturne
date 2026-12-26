@@ -53,14 +53,12 @@ describe("transformChartData", () => {
     ]);
   });
 
-  it("says why an IOB is unknown only when the server does", () => {
-    expect(transformChartData({ ...noLimits, noInsulinActionTime: true }).noInsulinActionTime).toBe(
-      true
+  it("carries every setting the server says an unknown IOB lacked, and none when it gives none", () => {
+    const iobMissingSettings = [MissingTherapySetting.InsulinActionTime];
+    expect(transformChartData({ ...noLimits, iobMissingSettings }).iobMissingSettings).toEqual(
+      iobMissingSettings
     );
-    expect(
-      transformChartData({ ...noLimits, noInsulinActionTime: false }).noInsulinActionTime
-    ).toBe(false);
-    expect(transformChartData(noLimits).noInsulinActionTime).toBe(false);
+    expect(transformChartData(noLimits).iobMissingSettings).toEqual([]);
   });
 
   it("carries every setting the server says an unknown COB lacked, and none when it gives none", () => {

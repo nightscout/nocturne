@@ -85,6 +85,38 @@ describe("ReplayView events", () => {
 });
 
 describe("ReplayView rules", () => {
+  it.each([
+    { evaluated: "at the start of the window", at: 0, truth: "true" },
+    { evaluated: "last before its time was over", at: -HOUR / 2, truth: "false" },
+  ])("shows a rule with “for at least” that was evaluated $evaluated", async ({ at, truth }) => {
+    getChartData.mockReturnValue(remoteQueryError(new Error("offline")));
+    consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const child = { type: "threshold", threshold: { operator: "<", value: 70 } };
+
+    await render(Harness, {
+      props: {
+        rules: [
+          {
+            id: "R1",
+            name: "Low for 45 minutes",
+            isEnabled: true,
+            conditionType: AlertConditionType.Sustained,
+            conditionParams: { minutes: 45, child },
+          },
+        ],
+        result: {
+          ...window(0),
+          leafTransitionsByRule: {
+            R1: [{ leafId: 0, points: [{ atMs: start - HOUR, value: true }] }],
+          },
+          evaluationsByRule: { R1: [start - HOUR, start + at] },
+        },
+      },
+    });
+
+    await expect.element(page.getByTestId("rule-status-pip")).toHaveAttribute("data-truth", truth);
+  });
+
   it("shows the edited conditions on the edited rule only", async () => {
     getChartData.mockReturnValue(remoteQuery(() => transformed()));
     const saved = (id: string, name: string): AlertRuleResponse => ({

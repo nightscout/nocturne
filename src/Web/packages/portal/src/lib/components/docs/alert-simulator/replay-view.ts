@@ -96,6 +96,15 @@ function factTimelines(ticks: ReplayTick[]): Record<string, FactSnapshotPoint[]>
   return timelines;
 }
 
+function evaluationsByRule(replayed: ReplayResult): Record<string, number[]> {
+  const evaluations: Record<string, number[]> = {};
+  for (const { at, rules } of replayed.ticks) {
+    for (const rule of rules)
+      if (!("skipped" in rule)) (evaluations[rule.rule_id] ??= []).push(Date.parse(at));
+  }
+  return evaluations;
+}
+
 /**
  * When the alert the event at `index` opened ended, as the app's API states it; undefined on a
  * close.
@@ -150,6 +159,7 @@ export function replayResult(
         })),
       ])
     ),
+    evaluationsByRule: evaluationsByRule(replayed),
     factTimelines: factTimelines(ticks),
   };
 }

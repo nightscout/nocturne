@@ -14,10 +14,11 @@ public class DashboardChartDataAssemblerTests
         var context = new ChartDataContext
         {
             IobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = null }],
-            NoInsulinActionTime = missing,
+            IobMissingSettings = missing ? [MissingTherapySetting.InsulinActionTime] : null,
         };
 
-        new DashboardChartDataAssembler().Assemble(context).NoInsulinActionTime.Should().Be(missing);
+        new DashboardChartDataAssembler().Assemble(context).IobMissingSettings.Should()
+            .BeEquivalentTo(missing ? new[] { MissingTherapySetting.InsulinActionTime } : null);
     }
 
     [Fact]

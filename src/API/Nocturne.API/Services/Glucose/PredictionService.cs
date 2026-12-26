@@ -391,10 +391,10 @@ public class PredictionService : IPredictionService
         var bolusInsulin = await ResolveBolusInsulinAsync();
         var peak = bolusInsulin is { Peak: > 0 } ? bolusInsulin.Peak : (int?)null;
         var curve = bolusInsulin?.Curve;
-        var carbRatio = await _carbRatio.GetCarbRatioAsync(nowMills, profileId, cancellationToken);
 
         try
         {
+            var carbRatio = await _carbRatio.GetCarbRatioAsync(nowMills, profileId, cancellationToken);
             var settings = await ReadForecastSettingsAsync(profileId, nowMills, cancellationToken);
             if (settings.Missing is { } missing)
             {

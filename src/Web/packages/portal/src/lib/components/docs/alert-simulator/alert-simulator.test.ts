@@ -182,6 +182,26 @@ describe("replay in the shape the app reads", () => {
     expect(result.windowStart).toBe(new Date(trace.start).toISOString());
   });
 
+  it("says when each rule was evaluated, and leaves out a rule that was skipped", () => {
+    const [low, high] = rules;
+    const result = replayResult(SCENARIOS["overnight-low"], rules, [], {
+      order: [],
+      events: [],
+      leaf_transitions: [],
+      ticks: [
+        {
+          at: "1970-01-01T00:00:01Z",
+          rules: [
+            { rule_id: low.id, met: true, firing: false },
+            { rule_id: high.id, skipped: true },
+          ],
+        },
+        { at: "1970-01-01T00:00:02Z", rules: [{ rule_id: low.id, met: true, firing: true }] },
+      ],
+    });
+    expect(result.evaluationsByRule).toEqual({ [low.id]: [1000, 2000] });
+  });
+
   it("stores every leaf kind with its own payload as the params", () => {
     const leaves = LEAF_KINDS.map(({ kind }, i) => ({
       id: `r${i}`,

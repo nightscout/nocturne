@@ -4,18 +4,19 @@ import type {
   AlertPayload as GeneratedAlertPayload,
   ChatAlertDispatch as GeneratedChatAlertDispatch,
   ChatAlertRecipient,
+  ChatRelayNoticeDispatch as GeneratedChatRelayNoticeDispatch,
+  RelayNoticeKind,
   ChatDisplay,
   ChatAcknowledgeRequest,
   DirectoryCandidate as GeneratedDirectoryCandidate,
   HeartbeatRequest,
   MarkDeliveredRequest,
   MarkFailedRequest,
-  PendingDeliveryResponse,
   PendingLinkResponse,
   ActiveExcursionResponse,
   V4SummaryResponse,
 } from "@nocturne/api-client";
-import type { ReaderDisplay } from "./lib/reader-display.js";
+import type { ReaderClock, ReaderDisplay } from "./lib/reader-display.js";
 
 /**
  * Minimal interface matching the NSwag-generated ApiClient shape, whose date-times are ISO 8601
@@ -50,10 +51,6 @@ export interface BotApiClient {
       signal?: AbortSignal
     ): Promise<void>;
     markFailed(deliveryId: string, request: MarkFailedRequest, signal?: AbortSignal): Promise<void>;
-    getPendingDeliveries(
-      channelType?: string[],
-      signal?: AbortSignal
-    ): Promise<PendingDeliveryResponse[]>;
     /** The payload a delivery was dispatched with, read again to send it in another form. */
     getDeliveryPayload(deliveryId: string, signal?: AbortSignal): Promise<GeneratedAlertPayload>;
   };
@@ -172,6 +169,15 @@ export type AlertRecipient = Required<
   profileApp?: string;
   /** Undefined when the server did not send it. */
   display?: ReaderDisplay;
+};
+
+/** A message about Nocturne Relay for a fallback channel, as the API posts it. */
+export type ChatRelayNoticeDispatch = Required<
+  Omit<GeneratedChatRelayNoticeDispatch, "channelType" | "kind" | "timeZone" | "timeFormat">
+> & {
+  channelType: string;
+  kind: RelayNoticeKind;
+  clock: ReaderClock;
 };
 
 /**

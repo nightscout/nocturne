@@ -143,7 +143,7 @@ public class AlertReplayServiceTests
         public Task<AlertReplayRun> ReplayAsync(AlertReplayInput input, CancellationToken ct)
         {
             Input = input;
-            return Task.FromResult(new AlertReplayRun([], [], [], null));
+            return Task.FromResult(new AlertReplayRun([], [], [], []));
         }
     }
 

@@ -242,7 +242,8 @@ public static class RelayProtocol
 
         /// <summary>
         /// Not on the wire: this process holds no open socket, or lost it and found none again
-        /// within <see cref="ReconnectWait"/>, so the frame was never answered.
+        /// within <see cref="ReconnectWait"/>, so the frame was never answered. A <c>send</c> that a
+        /// socket took before it was lost is a <see cref="Timeout"/> instead.
         /// </summary>
         public const string NotConnected = "not_connected";
 

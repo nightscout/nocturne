@@ -15,7 +15,7 @@ internal sealed class DashboardChartDataAssembler : IChartDataAssembler
         {
             IobSeries = context.IobSeries,
             CobSeries = context.CobSeries,
-            NoInsulinActionTime = context.NoInsulinActionTime,
+            IobMissingSettings = context.IobMissingSettings,
             BasalSeries = context.BasalSeries,
             DefaultBasalRate = context.DefaultBasalRate,
             MaxBasalRate = context.MaxBasalRate,

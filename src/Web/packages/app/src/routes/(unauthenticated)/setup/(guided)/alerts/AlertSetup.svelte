@@ -32,6 +32,7 @@
     StarterAlertKind,
     type AlertSetupStatus,
     type AlertSetupTest,
+    type StarterAlertRule,
   } from "#lib/api/index.js";
   import ChannelsSection from "#lib/components/alerts/ChannelsSection.svelte";
   import { findChannelMeta } from "#lib/components/alerts/channelMeta.js";
@@ -55,6 +56,8 @@
   let rules = $state(copyRules(loaded));
   let elsewhere = $state(!loaded.toThisDevice);
   let channels = $state<ChannelDef[]>((loaded.channels ?? []).map(toChannelDef));
+  /** The owner asked for the channels shown here on every alert, though they did not edit them. */
+  let sameForEvery = $state(false);
 
   let test = $state<AlertSetupTest | null>(null);
   let answer = $state<"asking" | "no" | "yes" | null>(null);
@@ -147,6 +150,22 @@
     }
   }
 
+  const chosenChannels = () => (elsewhere ? channels.map(toChannelRequest) : undefined);
+
+  let uneditedChannels = $state(JSON.stringify(chosenChannels()));
+  const channelsEdited = $derived(JSON.stringify(chosenChannels()) !== uneditedChannels);
+  const keepsChannels = $derived(status.saved === true && !sameForEvery && !channelsEdited);
+  const withOwnChannels = $derived(
+    (status.rules ?? []).filter((r) => r.hasOwnChannels && !r.onlyToMembers)
+  );
+  const withoutChannel = $derived(
+    (status.rules ?? []).filter((r) => r.hasNoChannel && r.isEnabled)
+  );
+  const canShare = $derived(!elsewhere || channels.length > 0);
+  const onlyToMembers = $derived(
+    (status.rules ?? []).filter((r) => r.onlyToMembers && r.isEnabled && r.ruleId)
+  );
+
   function edits() {
     return {
       rules: rules.map((r) => ({
@@ -154,7 +173,8 @@
         isEnabled: r.isEnabled,
         threshold: r.threshold ?? undefined,
       })),
-      channels: elsewhere ? channels.map(toChannelRequest) : undefined,
+      channels: chosenChannels(),
+      keepChannels: keepsChannels,
     };
   }
 
@@ -173,6 +193,8 @@
     channels = (status.channels ?? []).map(toChannelDef);
     // The rule page can leave a rule an in-app channel to the owner alone, which reads as this device.
     elsewhere = !status.toThisDevice;
+    sameForEvery = false;
+    uneditedChannels = JSON.stringify(chosenChannels());
     unedited = JSON.stringify(edits());
   }
 
@@ -194,8 +216,6 @@
     run(async () => {
       if (!elsewhere && permission === "default")
         permission = await requestNotificationPermission();
-      // A save sends every rule to the channels shown here, so one that changes nothing here must not
-      // undo the channels that the rule page gave to one rule.
       if (!status.saved || JSON.stringify(edits()) !== unedited) await save();
       test = await sendSetupTestAlert();
       ticked = [];
@@ -236,6 +256,15 @@
       status = await setUrgentLowRecipient({ subjectId, request: { alerted } });
     }, "We could not change that.");
 </script>
+
+{#snippet alertLink(rule: StarterAlertRule)}
+  <a
+    class="text-primary underline underline-offset-4"
+    href={resolve("/(authenticated)/alerts/[id]", { id: rule.ruleId! })}
+  >
+    {label(rule.kind!)}
+  </a>
+{/snippet}
 
 {#if status.routing === AlertRouting.LeftForRecipient}
   <Alert.Root data-testid="alerts-left-for-recipient">
@@ -334,6 +363,74 @@
           Telegram, WhatsApp or email.
         </p>
       {/if}
+      {#if withOwnChannels.length > 0}
+        <Alert.Root
+          variant={keepsChannels ? "default" : "warning"}
+          data-testid="alerts-own-channels"
+        >
+          <Info />
+          <Alert.Description>
+            <p>
+              {#if keepsChannels}
+                These alerts have their own channels, which are not shown here:
+              {:else}
+                When you save, these alerts lose their own channels and use the channels shown here:
+              {/if}
+            </p>
+            <ul class="flex flex-wrap gap-x-4">
+              {#each withOwnChannels as rule (rule.kind)}
+                <li>{@render alertLink(rule)}</li>
+              {/each}
+            </ul>
+          </Alert.Description>
+        </Alert.Root>
+      {/if}
+      {#each withoutChannel as rule (rule.kind)}
+        <Alert.Root variant="warning" data-testid="alerts-no-channel-{rule.kind}">
+          <TriangleAlert />
+          <Alert.Description>
+            <p>
+              {#if keepsChannels}
+                This alert has no channel, so it alerts nobody:
+              {:else}
+                This alert has no channel. When you save, it gets the channels shown here:
+              {/if}
+            </p>
+            {@render alertLink(rule)}
+          </Alert.Description>
+        </Alert.Root>
+      {/each}
+      {#if sameForEvery && !channelsEdited}
+        <Button
+          variant="link-underlined"
+          size="inline"
+          class="self-start"
+          onclick={() => (sameForEvery = false)}
+        >
+          Do not change the channels of the other alerts
+        </Button>
+      {:else if keepsChannels && canShare && withOwnChannels.length + withoutChannel.length > 0}
+        <Button
+          variant="link-underlined"
+          size="inline"
+          class="self-start"
+          onclick={() => (sameForEvery = true)}
+        >
+          Use these channels for every alert
+        </Button>
+      {/if}
+      {#each onlyToMembers as rule (rule.kind)}
+        <Alert.Root variant="warning" data-testid="alerts-only-to-members-{rule.kind}">
+          <TriangleAlert />
+          <Alert.Description>
+            <p>
+              {label(rule.kind!)} goes only to other members in Nocturne, and a test alert does not
+              go to them. To finish the setup, add a channel that sends to you.
+            </p>
+            {@render alertLink(rule)}
+          </Alert.Description>
+        </Alert.Root>
+      {/each}
       {#if elsewhere}
         <ChannelsSection
           bind:channels

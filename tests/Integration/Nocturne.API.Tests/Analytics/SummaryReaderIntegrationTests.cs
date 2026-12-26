@@ -353,7 +353,7 @@ public class SummaryReaderIntegrationTests(ApiIntegrationTestFixture fixture, IT
         body.GetProperty("cobKnown").GetBoolean().Should().BeFalse();
         Absent(body, "iobDetail").Should().BeTrue();
         Absent(body, "cobDetail").Should().BeTrue();
-        body.GetProperty("noInsulinActionTime").GetBoolean().Should().BeFalse();
+        Absent(body, "iobMissingSettings").Should().BeTrue();
         Absent(body, "cobMissingSettings").Should().BeTrue();
         body.GetProperty("basal").GetProperty("rate").GetDouble().Should().Be(2.5);
     }
@@ -590,7 +590,7 @@ public class SummaryReaderIntegrationTests(ApiIntegrationTestFixture fixture, IT
         Absent(loop.GetProperty("enacted"), "bolusVolume").Should().BeTrue("the automatic bolus is a treatment");
         foreach (var other in new[]
                  {
-                     "current", "thresholds", "iobDetail", "cobDetail", "cobMissingSettings", "basal", "basalInjection",
+                     "current", "thresholds", "iobDetail", "cobDetail", "iobMissingSettings", "cobMissingSettings", "basal", "basalInjection",
                      "alarm", "predictions",
                  })
         {

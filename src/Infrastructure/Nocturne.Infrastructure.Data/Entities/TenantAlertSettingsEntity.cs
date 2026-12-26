@@ -37,10 +37,10 @@ public class TenantAlertSettingsEntity : ITenantScoped
     [Column("dnd_schedule_end")]
     public TimeOnly? DndScheduleEnd { get; set; }
 
-    // ---- Nocturne Relay ----
+    // ---- Fallback ----
 
     /// <summary>
-    /// The channels an alert goes to when a channel on Nocturne Relay cannot deliver it, as a JSON
+    /// The channels an alert goes to when a chat channel cannot deliver it, as a JSON
     /// array of <c>{ "channelType", "destination" }</c>. Empty means the owners' in-app notifications.
     /// </summary>
     [Column("fallback_channels", TypeName = "jsonb")]
