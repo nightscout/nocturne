@@ -92,9 +92,15 @@ public static class PersonEdits
     [
         Time<DeviceEventEntity>(),
         Of<DeviceEventEntity, string>(nameof(DeviceEvent.EventType), e => e.EventType, (e, v) => e.EventType = v),
-        Of<DeviceEventEntity, string?>(
-            nameof(DeviceEvent.Notes), e => e.Notes, (e, v) => e.Notes = v,
-            (before, after) => (before ?? "") != (after ?? "")),
+        Of<DeviceEventEntity, string?>(nameof(DeviceEvent.Notes), e => e.Notes, (e, v) => e.Notes = v, IsAnotherText),
+    ];
+
+    private static readonly Field<NoteEntity>[] NoteFields =
+    [
+        Time<NoteEntity>(),
+        Of<NoteEntity, string>(nameof(Note.Text), e => e.Text, (e, v) => e.Text = v),
+        Of<NoteEntity, string?>(nameof(Note.EventType), e => e.EventType, (e, v) => e.EventType = v, IsAnotherText),
+        Of<NoteEntity, bool>(nameof(Note.IsAnnouncement), e => e.IsAnnouncement, (e, v) => e.IsAnnouncement = v),
     ];
 
     /// <remarks>
@@ -160,8 +166,7 @@ public static class PersonEdits
             Properties = [nameof(BasalInjectionEntity.InsulinContextJson)],
         },
         Of<BasalInjectionEntity, string?>(
-            nameof(BasalInjection.Notes), e => e.Notes, (e, v) => e.Notes = v,
-            (before, after) => (before ?? "") != (after ?? "")),
+            nameof(BasalInjection.Notes), e => e.Notes, (e, v) => e.Notes = v, IsAnotherText),
     ];
 
     /// <summary>
@@ -176,6 +181,7 @@ public static class PersonEdits
             case CarbIntakeEntity carbIntake: Write(carbIntake, CarbIntakeFields, writer, write); break;
             case BGCheckEntity check: Write(check, BGCheckFields, writer, write); break;
             case DeviceEventEntity deviceEvent: Write(deviceEvent, DeviceEventFields, writer, write); break;
+            case NoteEntity note: Write(note, NoteFields, writer, write); break;
             case TempBasalEntity tempBasal: Write(tempBasal, TempBasalFields, writer, write); break;
             case BasalInjectionEntity injection: Write(injection, BasalInjectionFields, writer, write); break;
             default: write(); break;
@@ -209,6 +215,7 @@ public static class PersonEdits
             case (CarbIntakeEntity row, CarbIntakeEntity from): Take(row, from, CarbIntakeFields, keptIsLater); break;
             case (BGCheckEntity row, BGCheckEntity from): Take(row, from, BGCheckFields, keptIsLater); break;
             case (DeviceEventEntity row, DeviceEventEntity from): Take(row, from, DeviceEventFields, keptIsLater); break;
+            case (NoteEntity row, NoteEntity from): Take(row, from, NoteFields, keptIsLater); break;
             case (TempBasalEntity row, TempBasalEntity from): Take(row, from, TempBasalFields, keptIsLater); break;
             case (BasalInjectionEntity row, BasalInjectionEntity from): Take(row, from, BasalInjectionFields, keptIsLater); break;
             default: throw new ArgumentException($"{kept.GetType().Name} and {copy.GetType().Name} keep no edits of one record.", nameof(kept));
@@ -275,25 +282,35 @@ public static class PersonEdits
     internal static readonly string[] PersonAuthTypes =
         [.. Enum.GetValues<AuthType>().Where(AuditContextExtensions.IsPersonCredential).Select(type => type.ToString())];
 
+    /// <summary>Whether the marks of a row name every edit of a person it holds.</summary>
+    internal static bool MarksEveryEdit(Type entity) =>
+        typeof(IPersonEditedEntity).IsAssignableFrom(entity) && !typeof(IPartlyMarkedEdits).IsAssignableFrom(entity);
+
     /// <summary>
-    /// The rows that hold a person's edit, or the others. A table that marks no edited fields is read from the audit log,
-    /// and a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
+    /// The rows that hold a person's edit, or the others. A table that does not mark every edit
+    /// (<see cref="MarksEveryEdit"/>) is read from the audit log too, and
+    /// a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
     /// holds all that was done to it.
     /// </summary>
     internal static IQueryable<T> WhereEdited<T>(
         this IQueryable<T> rows, NocturneDbContext context, bool edited, DateTime? auditedSince)
         where T : class, IIdentified, ISystemTimestamped
     {
-        if (typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T)))
+        if (MarksEveryEdit(typeof(T)))
             return rows.Where(row => ((string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) != null) == edited);
 
         var type = MutationAuditInterceptor.EntityName(typeof(T));
         var since = auditedSince ?? DateTime.MinValue.ToUniversalTime();
-        return rows.Where(row =>
-            ((row.SysCreatedAt < since && row.SysUpdatedAt > row.SysCreatedAt)
-                || context.MutationAuditLog.Any(a =>
-                    a.EntityType == type && a.EntityId == row.Id && a.Action == "update"
-                    && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!))) == edited);
+        var edits = context.MutationAuditLog.Where(a =>
+            a.EntityType == type && a.Action == "update" && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!));
+        return typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T))
+            ? rows.Where(row =>
+                ((string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) != null
+                    || (row.SysCreatedAt < since && row.SysUpdatedAt > row.SysCreatedAt)
+                    || edits.Any(a => a.EntityId == row.Id)) == edited)
+            : rows.Where(row =>
+                ((row.SysCreatedAt < since && row.SysUpdatedAt > row.SysCreatedAt)
+                    || edits.Any(a => a.EntityId == row.Id)) == edited);
     }
 
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
@@ -309,6 +326,8 @@ public static class PersonEdits
     /// </summary>
     private static bool UnlessLeftOut<TValue>(TValue before, TValue after) =>
         after is not null && !EqualityComparer<TValue>.Default.Equals(before, after);
+
+    private static bool IsAnotherText(string? before, string? after) => (before ?? "") != (after ?? "");
 
     private static bool IsAlgorithm((bool Automatic, string Kind) bolus) =>
         bolus.Automatic || bolus.Kind == nameof(BolusKind.Algorithm);

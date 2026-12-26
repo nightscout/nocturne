@@ -599,7 +599,7 @@ public class DeviceSetupServiceTests : IDisposable
 
         _db.TrackerDefinitions.Should().BeEmpty();
         (await Setup()).Trackers.Single().State.Should().Be(TrackerOfferState.Off);
-        _ruleSync.Verify(r => r.DeleteRulesForDefinitionAsync(definition.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _ruleSync.Verify(r => r.DeleteRulesAsync(It.IsAny<DbUnitOfWork>(), definition.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
