@@ -205,7 +205,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
     {
         await using var db = await _contexts.CreateAsync(ct);
         var results = new List<(ConnectorFoodEntryEntity Entry, FoodEntity? Food)>(imports.Count);
-        var history = new HashSet<Guid>();
+        var unannounced = new HashSet<Guid>();
         var purgedMatches = new List<(ConnectorFoodEntryEntity Entry, decimal? Carbs)>();
         var otherSizes = new List<(ConnectorFoodEntryEntity Entry, FoodEntity Food, ConnectorFoodEntryImport Import)>();
 
@@ -222,6 +222,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         var batchEntryKeys = new HashSet<(string ConnectorSource, string ExternalEntryId)>();
 
         var stored = await ReadStoredAsync(db, imports, ct);
+        var formerRows = await FormerRowsAsync(db, imports, stored, ct);
 
         foreach (var import in imports)
         {
@@ -250,6 +251,12 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             {
                 continue;
             }
+
+            var entryEntity = stored.Entries.GetValueOrDefault((connectorSource, externalEntryId))
+                ?? formerRows.GetValueOrDefault(import)
+                ?? TakeUnmeasured(stored, import, connectorSource, externalEntryId);
+            if (entryEntity is null && IsKeptOutByFormerId(import, stored))
+                continue;
 
             if (string.IsNullOrWhiteSpace(externalFoodId))
             {
@@ -308,9 +315,6 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 }
             }
 
-            var entryEntity = stored.Entries.GetValueOrDefault((connectorSource, externalEntryId))
-                ?? TakeUnmeasured(stored, import, connectorSource, externalEntryId);
-
             if (entryEntity == null)
             {
                 entryEntity = new ConnectorFoodEntryEntity
@@ -336,11 +340,12 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 };
 
                 db.ConnectorFoodEntries.Add(entryEntity);
-                if (!import.IsHistory)
+                if (!import.IsHistory && !import.BringsItsCarbs)
                     idsForMatching.Add(entryEntity.Id);
             }
             else
             {
+                entryEntity.ExternalEntryId = externalEntryId;
                 entryEntity.ExternalFoodId = externalFoodId;
                 entryEntity.FoodId = foodEntity?.Id ?? entryEntity.FoodId;
                 entryEntity.FoodName = SentFoodName(import) ?? entryEntity.FoodName;
@@ -349,8 +354,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 // record to Pending, so a withdrawal that proves wrong is otherwise permanent.
                 if (entryEntity is { Status: ConnectorFoodEntryStatus.Deleted, MatchedCarbIntakeId: not null })
                 {
-                    if (import.IsHistory)
-                        history.Add(entryEntity.Id);
+                    if (import.IsHistory || import.BringsItsCarbs)
+                        unannounced.Add(entryEntity.Id);
                     purgedMatches.Add((entryEntity, entryEntity.Carbs));
                 }
                 else if (entryEntity.Status == ConnectorFoodEntryStatus.Deleted)
@@ -358,7 +363,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     entryEntity.Status = ConnectorFoodEntryStatus.Pending;
                     entryEntity.MatchedCarbIntakeId = null;
                     entryEntity.ResolvedAt = null;
-                    idsForMatching.Add(entryEntity.Id);
+                    if (!import.BringsItsCarbs)
+                        idsForMatching.Add(entryEntity.Id);
 
                     _logger.LogInformation(
                         "Restored withdrawn food entry {FoodEntryId} after {ConnectorSource} reported it again",
@@ -384,7 +390,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     if (entryEntity.ConsumedAt != import.ConsumedAt
                         && entryEntity.Status == ConnectorFoodEntryStatus.Pending)
                     {
-                        (import.IsRecorrection ? recorrected : idsForMatching).Add(entryEntity.Id);
+                        (import.IsRecorrection || import.BringsItsCarbs ? recorrected : idsForMatching).Add(entryEntity.Id);
                     }
 
                     entryEntity.ConsumedAt = import.ConsumedAt;
@@ -396,7 +402,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 if (entryEntity.Carbs.HasValue != carbs.HasValue
                     && entryEntity.Status == ConnectorFoodEntryStatus.Pending)
                 {
-                    (import.IsRecorrection ? recorrected : idsForMatching).Add(entryEntity.Id);
+                    (import.IsRecorrection || import.BringsItsCarbs ? recorrected : idsForMatching).Add(entryEntity.Id);
                 }
 
                 if (entryEntity.Carbs is null && carbs is not null
@@ -430,7 +436,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         foreach (var (entry, food, import) in otherSizes)
             entry.Servings = PortionsOfStoredSize(food, import);
 
-        idsForMatching.UnionWith((await MatchAgainAsync(db, purgedMatches, ct)).Where(id => !history.Contains(id)));
+        idsForMatching.UnionWith((await MatchAgainAsync(db, purgedMatches, ct)).Where(id => !unannounced.Contains(id)));
 
         var foods = db.ChangeTracker.Entries<FoodEntity>().ToList();
         foreach (var food in foods)
@@ -448,6 +454,62 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 
         return new ConnectorFoodEntryUpsert(
             [.. results.Select(r => MapToDomain(r.Entry, r.Food))], idsForMatching, recorrected);
+    }
+
+    private static string? FormerIdOf(ConnectorFoodEntryImport import) =>
+        string.IsNullOrWhiteSpace(import.FormerExternalEntryId) ? null : import.FormerExternalEntryId.Trim();
+
+    private static bool IsKeptOutByFormerId(ConnectorFoodEntryImport import, StoredBatch stored) =>
+        FormerIdOf(import) is { } id
+        && stored.HeldFormerIds.TryGetValue(ExternalKey(import.ConnectorSource.Trim(), id), out var purgedAt)
+        && import.ConsumedAt.UtcDateTime < purgedAt;
+
+    /// <summary>
+    /// The row each import takes over from its former id, as <see cref="IConnectorFoodEntryRepository.UpsertAsync"/>
+    /// describes.
+    /// </summary>
+    private static async Task<Dictionary<ConnectorFoodEntryImport, ConnectorFoodEntryEntity>> FormerRowsAsync(
+        NocturneDbContext db, IReadOnlyList<ConnectorFoodEntryImport> imports, StoredBatch stored, CancellationToken ct)
+    {
+        var claims = imports
+            .Where(import => FormerIdOf(import) is not null
+                && !string.IsNullOrWhiteSpace(import.ConnectorSource) && !string.IsNullOrWhiteSpace(import.ExternalEntryId))
+            .Select(import => (Import: import, Source: import.ConnectorSource.Trim(), Id: import.ExternalEntryId.Trim()))
+            .DistinctBy(claim => (claim.Source, claim.Id))
+            .Where(claim => !stored.Entries.ContainsKey((claim.Source, claim.Id))
+                && !stored.HeldEntries.Contains(ExternalKey(claim.Source, claim.Id))
+                && !IsKeptOutByFormerId(claim.Import, stored))
+            .GroupBy(claim => (claim.Source, Id: FormerIdOf(claim.Import)!))
+            .Where(former => stored.Entries.ContainsKey(former.Key))
+            .ToDictionary(former => stored.Entries[former.Key], former => former.Select(claim => claim.Import).ToList());
+
+        var intakeIds = claims.Keys.Where(row => row.Status == ConnectorFoodEntryStatus.Matched)
+            .Select(row => row.MatchedCarbIntakeId).OfType<Guid>().ToList();
+        var intakes = intakeIds.Count == 0
+            ? []
+            : await db.ReadPlannedForAsync(intakeIds.Count, token => db.CarbIntakes.IncludingDeleted().AsNoTracking()
+                .Where(intake => intakeIds.Contains(intake.Id))
+                .Select(intake => new { intake.Id, intake.DataSource, intake.LegacyId, intake.Timestamp })
+                .ToDictionaryAsync(intake => intake.Id, token), ct);
+
+        var rows = new Dictionary<ConnectorFoodEntryImport, ConnectorFoodEntryEntity>(ReferenceEqualityComparer.Instance);
+        foreach (var (row, candidates) in claims)
+        {
+            var intake = row is { Status: ConnectorFoodEntryStatus.Matched, MatchedCarbIntakeId: { } intakeId }
+                ? intakes.GetValueOrDefault(intakeId)
+                : null;
+            var at = intake is not null && intake.DataSource == row.ConnectorSource
+                ? new DateTimeOffset(DateTime.SpecifyKind(intake.Timestamp, DateTimeKind.Utc))
+                : row.ConsumedAt;
+            var fitting = candidates
+                .Where(import => intake?.LegacyId is { } id && id == import.CarbIntakeLegacyId).ToList();
+            if (fitting.Count == 0)
+                fitting = [.. candidates.Where(import => import.ConsumedAt.ToUnixTimeMilliseconds() == at.ToUnixTimeMilliseconds())];
+            if ((fitting.Find(import => import.Carbs == row.Carbs) ?? fitting.FirstOrDefault()) is { } import)
+                rows[import] = row;
+        }
+
+        return rows;
     }
 
     /// <summary>
@@ -543,11 +605,13 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
     /// resync must not undo.
     /// </param>
     /// <param name="HeldFoods">The food keys (<see cref="ExternalKey"/>) a block holds.</param>
+    /// <param name="HeldFormerIds">As <paramref name="HeldEntries"/> for the former ids, each with the time of its purge.</param>
     private sealed record StoredBatch(
         Dictionary<(string Source, string Id), ConnectorFoodEntryEntity> Entries,
         Dictionary<(string Source, string Id), FoodEntity> Foods,
         HashSet<string> HeldEntries,
-        HashSet<string> HeldFoods);
+        HashSet<string> HeldFoods,
+        Dictionary<string, DateTime> HeldFormerIds);
 
     private static Task<StoredBatch> ReadStoredAsync(
         NocturneDbContext db, IReadOnlyList<ConnectorFoodEntryImport> imports, CancellationToken ct)
@@ -558,20 +622,26 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             .SelectMany(bySource => bySource.Chunk(LookupChunk).Select(chunk => (
                 Source: bySource.Key,
                 EntryIds: chunk.SelectMany(i => i.UnmeasuredEntryIds.Append(i.ExternalEntryId.Trim())).Distinct(StringComparer.Ordinal).ToList(),
+                FormerIds: chunk.Select(FormerIdOf).OfType<string>().Distinct(StringComparer.Ordinal).ToList(),
                 FoodIds: chunk.Select(FoodIdOf).OfType<string>().Distinct(StringComparer.Ordinal).ToList())))
             .ToList();
-        var longestList = chunks.Select(c => Math.Max(c.EntryIds.Count, c.FoodIds.Count)).DefaultIfEmpty().Max();
+        var longestList = chunks.Select(c => Math.Max(c.EntryIds.Count + c.FormerIds.Count, c.FoodIds.Count)).DefaultIfEmpty().Max();
 
         return db.ReadPlannedForAsync(longestList, async token =>
         {
-            var stored = new StoredBatch([], [], new(StringComparer.Ordinal), new(StringComparer.Ordinal));
-            foreach (var (source, entryIds, foodIds) in chunks)
+            var stored = new StoredBatch([], [], new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+            foreach (var (source, entryIds, formerIds, foodIds) in chunks)
             {
                 stored.HeldEntries.UnionWith(await db.HeldKeysFromAsync<ConnectorFoodEntryEntity>(
                     RecreationBlockKind.ExternalKey, entryIds.Select(id => ExternalKey(source, id)), source, token));
 
+                foreach (var (key, purgedAt) in await db.HeldKeysSinceFromAsync<ConnectorFoodEntryEntity>(
+                             RecreationBlockKind.ExternalKey, formerIds.Select(id => ExternalKey(source, id)), source, token))
+                    stored.HeldFormerIds[key] = purgedAt;
+
+                List<string> storedIds = [.. entryIds, .. formerIds];
                 foreach (var entry in await db.ConnectorFoodEntries
-                             .Where(e => e.ConnectorSource == source && entryIds.Contains(e.ExternalEntryId))
+                             .Where(e => e.ConnectorSource == source && storedIds.Contains(e.ExternalEntryId))
                              .ToListAsync(token))
                     stored.Entries[(source, entry.ExternalEntryId)] = entry;
 
@@ -871,6 +941,32 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             .Join(db.TreatmentFoods, e => e.Id, line => line.Id, (e, line) => new { e.ExternalEntryId, line.CarbIntakeId })
             .Join(db.CarbIntakes, x => x.CarbIntakeId, c => c.Id, (x, c) => new { x.ExternalEntryId, c.LegacyId })
             .ToDictionaryAsync(x => x.ExternalEntryId, x => x.LegacyId, token), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, string?>> GetTakenIdsAsync(
+        string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default)
+    {
+        var taken = new Dictionary<string, string?>(StringComparer.Ordinal);
+        await using var db = await _contexts.CreateAsync(ct);
+        foreach (var ids in externalEntryIds.Distinct(StringComparer.Ordinal).Chunk(LookupChunk))
+        {
+            var keyOf = ids.ToDictionary(id => ExternalKey(connectorSource, id), StringComparer.Ordinal);
+            foreach (var key in await db.HeldKeysFromAsync<ConnectorFoodEntryEntity>(
+                         RecreationBlockKind.ExternalKey, keyOf.Keys, connectorSource, ct))
+                taken[keyOf[key]] = null;
+
+            var rows = await db.ReadPlannedForAsync(ids.Length, token => db.ConnectorFoodEntries
+                .AsNoTracking()
+                .Where(e => e.ConnectorSource == connectorSource && ids.Contains(e.ExternalEntryId)
+                            && !(e.Status == ConnectorFoodEntryStatus.Deleted && e.MealName == ""))
+                .Select(e => new { e.ExternalEntryId, e.MealName })
+                .ToListAsync(token), ct);
+            foreach (var row in rows)
+                taken[row.ExternalEntryId] = row.MealName;
+        }
+
+        return taken;
     }
 
     /// <inheritdoc />

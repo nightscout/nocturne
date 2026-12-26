@@ -13,7 +13,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 /// <c>!ConnectorFaults.IsFinalRefusal(...)</c> in its filter, follows a catch in the same
 /// <c>try</c> that takes every final refusal (one of <c>OutboundRefusedException</c> with no filter or
 /// with <c>when (ex.IsFinal)</c>), or records it in its body: <c>TrackIfRefused</c>,
-/// <c>TrackRefusedRequest</c>, <c>RecordSyncError</c> or <c>RecordTypeSyncError</c>.
+/// <c>TrackRefusedRequest</c>, <c>RecordSyncError</c>, <c>RecordStepSyncError</c> or <c>RecordTypeSyncError</c>.
 /// </summary>
 /// <remarks>
 /// A source scan: the offence is the text of a catch clause, which reflection cannot see. It reads a
@@ -70,7 +70,7 @@ public partial class FinalRefusalCatchRuleTests
     [GeneratedRegex(@"ConnectorFaults\.IsSourceFailure\(|CallerCancellation\.IsNot\(")]
     private static partial Regex FilterTakesEveryFailure();
 
-    [GeneratedRegex(@"\b(?:TrackIfRefused|TrackRefusedRequest|RecordSyncError|RecordTypeSyncError)\(")]
+    [GeneratedRegex(@"\b(?:TrackIfRefused|TrackRefusedRequest|RecordSyncError|RecordStepSyncError|RecordTypeSyncError)\(")]
     private static partial Regex BodyRecordsTheRefusal();
 
     [GeneratedRegex(@"\bis\s+(?!not\b)[^&|;]*\bHttpRequestException\b")]

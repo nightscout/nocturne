@@ -47,7 +47,11 @@ A tracker can send the same heart rate to Nocturne on more than one path, for ex
 through Glooko. Nocturne keeps the data of each source, but each day shows the data of one source only.
 A day never adds two sources together.
 
-When more than one source has data for a day, Nocturne uses the first of these:
+To choose the source, open **Site settings > Data quality** and select a source under **Steps and heart
+rate**. Steps and heart rate have separate settings. The reports of past days change too, and you can
+change the source again at any time.
+
+While the setting is **Automatic**, Nocturne uses the first of these that has data for the day:
 
 1. Google Health
 2. Oura
@@ -56,7 +60,7 @@ When more than one source has data for a day, Nocturne uses the first of these:
 5. A service that copies data from other apps, such as Glooko or a Nightscout site
 6. Records that do not name their source
 
-A day without data from the first source shows the next one. If the first source has only a part of the
+A day without data from the chosen source shows the next one. If the chosen source has only a part of the
 day, the day shows only that part.
 
 ## How to use it
