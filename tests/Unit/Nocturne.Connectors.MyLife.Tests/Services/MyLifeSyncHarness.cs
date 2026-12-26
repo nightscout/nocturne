@@ -69,7 +69,7 @@ internal static class MyLifeSyncHarness
 /// <summary>
 /// Stubs the MyLife SOAP endpoints, routing by SOAPAction. Returns a valid location, login, and
 /// single-patient list; events and pump-settings return no result element so the sync completes
-/// with no data (and never reaches the archive-decryption path).
+/// with no data (and never reaches the archive-decryption path), unless <see cref="Answers"/> holds another body.
 /// </summary>
 internal sealed class SoapStubHandler(
     bool loginSucceeds, HttpStatusCode syncStatus = HttpStatusCode.OK) : HttpMessageHandler
@@ -81,6 +81,18 @@ internal sealed class SoapStubHandler(
 
     /// <summary>The patient and the token that each request for the data of a patient named.</summary>
     public List<(string Operation, string PatientId, string AuthToken)> Asked { get; } = [];
+
+    /// <summary>The key of the pump settings in <see cref="Answers"/>.</summary>
+    public const string PumpSettings = "pump-settings";
+
+    /// <summary>The body to answer a month (yyyyMM) or the <see cref="PumpSettings"/> with.</summary>
+    public Dictionary<string, string> Answers { get; } = [];
+
+    /// <summary>The charset that <see cref="Answers"/> under these keys are said to be in.</summary>
+    public Dictionary<string, string> Charsets { get; } = [];
+
+    /// <summary>The months asked for, in order.</summary>
+    public List<string> AskedMonths { get; } = [];
 
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
@@ -94,10 +106,23 @@ internal sealed class SoapStubHandler(
             Asked.Add((patient.Parent!.Name.LocalName, patient.Value, patient.Parent.Element(Service + "authToken")!.Value));
 
         var (status, body) = Respond(action);
-        return new HttpResponseMessage(status)
+        var key = PumpSettings;
+        if (action.EndsWith("/SyncEvents", StringComparison.Ordinal))
+        {
+            key = sent.Descendants(Service + "month").Single().Value;
+            AskedMonths.Add(key);
+        }
+
+        if (action.Contains("SyncEvents") || action.Contains("SyncPumpSettings"))
+            body = Answers.GetValueOrDefault(key, body);
+
+        var response = new HttpResponseMessage(status)
         {
             Content = new StringContent(body, Encoding.UTF8, "text/xml")
         };
+        if (action.Contains("SyncEvents") || action.Contains("SyncPumpSettings"))
+            response.Content.Headers.ContentType!.CharSet = Charsets.GetValueOrDefault(key, "utf-8");
+        return response;
     }
 
     private (HttpStatusCode Status, string Body) Respond(string action)
@@ -119,7 +144,7 @@ internal sealed class SoapStubHandler(
             "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body/></s:Envelope>");
     }
 
-    private static string Envelope(string element, string innerJson) =>
+    public static string Envelope(string element, string innerJson) =>
         "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body>"
         + $"<{element}>{innerJson}</{element}></s:Body></s:Envelope>";
 }

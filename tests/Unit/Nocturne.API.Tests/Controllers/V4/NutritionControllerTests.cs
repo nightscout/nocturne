@@ -172,6 +172,33 @@ public class NutritionControllerTests
     }
 
     [Theory]
+    [InlineData(null, "Stored")]
+    [InlineData("", null)]
+    [InlineData("  ", null)]
+    [InlineData(" New ", "New")]
+    public async Task UpdateCarbIntakeFood_ANoteLeftOutStays_AndAnEmptyOneIsRemoved(string? sent, string? expected)
+    {
+        var carbId = Guid.NewGuid();
+        var existing = new TreatmentFood { Id = Guid.NewGuid(), CarbIntakeId = carbId, Carbs = 10m, Note = "Stored" };
+        _foodServiceMock
+            .Setup(f => f.GetByCarbIntakeIdAsync(carbId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentFoodBreakdown { CarbIntakeId = carbId, Foods = [existing] });
+        var updated = new List<TreatmentFood>();
+        _foodServiceMock
+            .Setup(f => f.UpdateAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()))
+            .Callback<TreatmentFood, CancellationToken>((e, _) => updated.Add(e))
+            .ReturnsAsync((TreatmentFood e, CancellationToken _) => e);
+
+        await CreateController().UpdateCarbIntakeFood(
+            carbId, existing.Id, new CarbIntakeFoodRequest { Note = sent });
+        await CreateController().UpdateCarbIntakeFood(
+            carbId, existing.Id, new CarbIntakeFoodRequest { Note = sent, Carbs = 12m });
+
+        updated.Should().HaveCount(2);
+        updated.Should().OnlyContain(e => e.Note == expected);
+    }
+
+    [Theory]
     [InlineData(null, 0, true)]
     [InlineData(12, 12, false)]
     [InlineData(0, 0, false)]

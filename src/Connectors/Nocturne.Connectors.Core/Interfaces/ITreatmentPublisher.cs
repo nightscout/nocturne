@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -236,6 +237,16 @@ public interface ITreatmentPublisher
         string source,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// As <see cref="DeleteUnchangedBolusesAsync"/>, for carb intakes and their carbs. One with a food line stays: a
+    /// person put the food there.
+    /// </summary>
+    /// <returns>How many rows were deleted. A failure of the store is thrown.</returns>
+    Task<int> DeleteUnchangedCarbIntakesAsync(
+        IReadOnlyList<CarbIntake> rows,
+        string source,
+        CancellationToken cancellationToken = default);
+
     /// <param name="source">The connector data source the records were written under.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     /// <param name="cancellationToken">Cancels the read.</param>
@@ -310,6 +321,11 @@ public interface ITreatmentPublisher
     /// The live carb intakes held under one of <paramref name="legacyIds"/>, by legacy id.
     /// </summary>
     Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(
+        IReadOnlyCollection<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="IFingerprintedLegacyKeys.GetHeldLegacyIdsAsync"/>
+    Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(
         IReadOnlyCollection<string> legacyIds,
         CancellationToken cancellationToken = default);
 

@@ -182,7 +182,7 @@ public class EntriesController : BaseV3Controller<Entry>
 
         // A create with isValid: false is not a duplicate of the entry its id names: it deletes
         // it, when the write names it (InvalidUploads in Services/V4).
-        var existingEntry = string.IsNullOrEmpty(entry.Id) ? null : await _entryService.GetEntryByIdAsync(entry.Id, cancellationToken);
+        var existingEntry = string.IsNullOrEmpty(entry.Id) ? null : await _entryService.GetUploadedEntryAsync(entry.Id, cancellationToken);
         var named = existingEntry is not null;
         if (!named && await IsErasedAsync(V3Collection.Entries, entry.Id, cancellationToken))
             return V3Deduplicated(entry.Id, srvModified: null);
@@ -212,7 +212,7 @@ public class EntriesController : BaseV3Controller<Entry>
 
                 // The served id of a reading matched by its time may name another reading, its row id does not.
                 var matched = named ? existingId : existingEntry.RecordId?.ToString() ?? existingId;
-                await _entryService.UpdateEntryAsync(matched, ProcessEntry(entry), cancellationToken);
+                await _entryService.ReplaceEntryAsync(matched, ProcessEntry(entry), cancellationToken);
                 return V3Deduplicated(existingId, srvModified: null);
             }
         }

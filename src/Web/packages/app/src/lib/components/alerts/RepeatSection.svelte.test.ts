@@ -75,6 +75,18 @@ describe("RepeatSection", () => {
     await expect.element(page.getByLabelText("In-app")).toMatchTextContent("Level 0 (every alert)");
   });
 
+  it("puts a channel back at level 0 when the step with its level is removed", async () => {
+    await show({ renotify: withSteps, channels: [webhook] });
+    await expect.element(page.getByLabelText("Webhook: Pager")).toMatchTextContent("Level 2");
+
+    await page.getByRole("button", { name: "Remove step 2" }).click();
+
+    await expect
+      .element(page.getByLabelText("Webhook: Pager"))
+      .toMatchTextContent("Level 0 (every alert)");
+    expect(page.getByTestId("alert-repeat-no-first-alert").elements()).toHaveLength(0);
+  });
+
   it("adds a step after the last one, at the next level", async () => {
     await show({ renotify: withSteps, channels: [inApp] });
 

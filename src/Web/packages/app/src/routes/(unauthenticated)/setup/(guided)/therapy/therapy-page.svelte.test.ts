@@ -195,6 +195,22 @@ describe("therapy settings, nothing yet", () => {
     await expect.element(page.getByText(/This looks like a value in/).nth(1)).toBeVisible();
   });
 
+  it("checks each field against its own limit, in mg/dL", async () => {
+    glucoseUnits.current = "mg/dl";
+    await render(TherapyPage);
+
+    await userEvent.fill(
+      page.getByRole("spinbutton", { name: "Insulin sensitivity from 00:00" }),
+      "20"
+    );
+    await userEvent.fill(page.getByRole("spinbutton", { name: "Low from 00:00" }), "8.3");
+    await userEvent.tab();
+
+    const looksWrong = /This looks like a value in mmol\/L/;
+    await vi.waitFor(() => expect(section("Target range").textContent).toMatch(looksWrong));
+    expect(section("Insulin sensitivity").textContent).not.toMatch(looksWrong);
+  });
+
   it("sends the carbs absorbed per hour that was typed", async () => {
     await render(TherapyPage);
 
@@ -296,6 +312,25 @@ describe("therapy settings, nothing yet", () => {
     });
     await expect.poll(() => hubRefresh.mock.calls.length).toBe(1);
     expect(actionTime.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("sends the low as low and the high as high, and a basal rate left blank as unset", async () => {
+    await render(TherapyPage);
+
+    await userEvent.fill(page.getByRole("spinbutton", { name: "Low from 00:00" }), "5");
+    await userEvent.fill(page.getByRole("spinbutton", { name: "High from 00:00" }), "7");
+    await userEvent.tab();
+    await page.getByRole("button", { name: "Save these settings" }).click();
+
+    await expect.poll(() => therapy.enter.mock.calls.length).toBe(1);
+    expect(therapy.enter).toHaveBeenCalledWith({
+      glucoseUnits: "mmol",
+      basal: [{ time: "00:00", value: undefined }],
+      carbRatio: [{ time: "00:00", value: undefined }],
+      sensitivity: [{ time: "00:00", value: undefined }],
+      targetRange: [{ time: "00:00", low: 5, high: 7 }],
+      carbsHr: undefined,
+    });
   });
 });
 
