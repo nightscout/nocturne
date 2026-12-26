@@ -122,7 +122,7 @@ internal static class RelayPrimaryRepick
             links = links.Where(lr => lr.RecordId.CompareTo(last) > 0);
         return links.OrderBy(lr => lr.RecordId).ReadPageAsync(
             LinksPerPage,
-            lr => new RowRead<Guid>(lr.RecordId, lr.IsPrimary && relays.Contains(lr.DataSource.ToLower())), ct);
+            lr => lr.RecordId, lr => lr.IsPrimary && relays.Contains(lr.DataSource.ToLower()), ct);
     }
 
     /// <summary>The groups <paramref name="primaries"/> lead that hold a link from another source than a relay.</summary>

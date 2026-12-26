@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -23,6 +24,9 @@ public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx
     public sealed class Database() : MigratedDatabase("unindexed_history");
 
     private const int Page = 10_000;
+    /// <summary>The row a page starts after, and the one at which an index without the row id shows that a time is over.</summary>
+    private const int PastPage = 2;
+
     private const int Rows = 2 * Page + 5_000;
 
     private static readonly DateTime Start = DateTime.UnixEpoch.AddMinutes((long)(DateTime.UtcNow - DateTime.UnixEpoch).TotalMinutes - Rows);
@@ -37,7 +41,7 @@ public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx
         (await Repository(conn, tenant, capture).GetFirstAapsModeAsync()).Should().BeNull();
 
         (await RowsReadAsync(conn, capture, "pump_snapshots"))
-            .Should().HaveCount(3).And.OnlyContain(rows => rows <= Page + 1, "a page reads its rows and the one it starts after");
+            .Should().HaveCount(3).And.OnlyContain(rows => rows <= Page + PastPage);
     }
 
     [Fact]
@@ -61,18 +65,14 @@ public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx
             .GetArrivalsAsync(DateTime.UnixEpoch, Start.AddMinutes(Rows - 3), 5_000);
 
         arrivals.Select(a => a.ArrivedAt).Should().Equal(Enumerable.Range(Rows - 2, 3).Select(g => Start.AddMinutes(g)));
-        var plan = await QueryPlans.ExplainAnalyzeAsync(conn, capture.Command!);
+        var plan = await QueryPlans.ExplainAnalyzeAsync(conn, capture.Commands[0]);
         plan.Descendants("Index Name").Should().Equal(["ix_pump_snapshots_tenant_history"], plan.ToString());
     }
 
     [Fact]
     public async Task A_page_of_temp_basals_that_take_no_rate_ends_after_the_rows_it_read()
     {
-        var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(
-            fx, tenant, "temp_basals", "(id, tenant_id, start_timestamp, end_timestamp, rate, origin, app, device)",
-            $"gen_random_uuid(), @tid, '{Start:O}'::timestamptz + make_interval(mins => g), '{Start:O}'::timestamptz + make_interval(mins => g + 5), 1, 'Algorithm', 'Trio', 'Trio'",
-            rows: 5);
+        var tenant = await SeedTempBasalsAsync(5);
         await using var conn = await PinnedAsync(tenant);
         await using var ctx = TestContexts.ContextOver(conn, tenant);
         var ends = new List<DateTime?>();
@@ -111,6 +111,99 @@ public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx
         (await RowsReadAsync(conn, capture, "linked_records")).Should().OnlyContain(rows => rows <= RelayPrimaryRepick.LinksPerPage);
     }
 
+    /// <summary>
+    /// The first half of the history stored in order, and asked for by the date it is stored after or by all of it. No
+    /// snapshot says whether the pump is suspended.
+    /// </summary>
+    [Fact]
+    public async Task The_state_changes_and_the_arrivals_of_the_pump_are_read_a_page_at_a_time()
+    {
+        var tenant = await SeedPumpHistoryAsync("NULL");
+        await using var conn = await PinnedAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+        var repository = Repository(conn, tenant, capture);
+
+        (await repository.GetStateChangesAsync(DateTime.UnixEpoch, Start.AddMinutes(Rows - 10), DateTime.UtcNow, TimeSpan.FromHours(24)))
+            .Should().BeEmpty();
+        (await repository.GetArrivalsAsync(DateTime.UnixEpoch, null, 3)).Select(a => a.At)
+            .Should().Equal(Start.AddMinutes(1), Start.AddMinutes(2), Start.AddMinutes(3));
+
+        (await RowsReadAsync(conn, capture, "pump_snapshots")).Should().OnlyContain(rows => rows <= Page + PastPage);
+    }
+
+    [Fact]
+    public async Task The_clocks_of_a_source_are_searched_and_corrected_a_page_at_a_time()
+    {
+        var tenant = await SeedPumpHistoryAsync("NULL");
+        await using var conn = await PinnedAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+        var repository = Repository(conn, tenant, capture);
+
+        (await repository.FindFirstByClockAsync("none", (_, _) => true)).Should().BeNull();
+        (await repository.FindFirstByClockAsync("source", (_, _) => true)).Should().BeNull("no snapshot has a clock");
+        var (last, written) = await repository.CorrectClocksAsync("source", null, 2_000, snapshot => snapshot);
+
+        (last!.Value.At, written).Should().Be((Start.AddMinutes(2_000), 0));
+        (await RowsReadAsync(conn, capture, "pump_snapshots")).Should().OnlyContain(rows => rows <= Page + PastPage);
+    }
+
+    [Fact]
+    public async Task The_schedule_derived_temp_basals_are_searched_a_page_at_a_time()
+    {
+        var tenant = await SeedTempBasalsAsync(Rows);
+        await using var conn = await PinnedAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+        var repository = new TempBasalRepository(
+            new TestNocturneDbContextFactory(TestContexts.ContextOver(conn, tenant, capture)), Moq.Mock.Of<IDuplicateLinker>(),
+            new SystemAuditContext(), NullLogger<TempBasalRepository>.Instance);
+
+        (await repository.HasScheduleDerivedAsync()).Should().BeFalse();
+        var (found, next) = await repository.GetScheduleDerivedAsync(null, null, null, 5_000);
+
+        (found.Count, next!.Value.Start).Should().Be((0, Start.AddMinutes(5_000)));
+        (await RowsReadAsync(conn, capture, "temp_basals")).Should().HaveCount(4).And.OnlyContain(rows => rows <= Page + PastPage);
+    }
+
+    [Fact]
+    public async Task The_treatments_marked_invalid_are_searched_a_page_at_a_time()
+    {
+        var tenant = await SeedTempBasalsAsync(Rows);
+        await using var conn = await PinnedAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+
+        (await new DecomposedTreatmentKeys(TestContexts.ContextOver(conn, tenant, capture).AsFactory(), TimeProvider.System)
+            .GetLiveInvalidLegacyIdsAsync()).Should().BeEmpty();
+
+        var temps = new QueryPlans.LastReaderCapture();
+        temps.Commands.AddRange(capture.Commands.Where(c => c.CommandText.Contains("temp_basals")));
+        (await RowsReadAsync(conn, temps, "temp_basals")).Should().HaveCount(6).And.OnlyContain(rows => rows <= 5_000 + PastPage);
+    }
+
+    [Fact]
+    public async Task The_repair_of_shared_correlation_ids_reads_rows_without_a_legacy_id_a_page_at_a_time()
+    {
+        var tenant = await SeedPumpHistoryAsync("NULL");
+        await using var conn = await PinnedAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+
+        await new CorrelationIdRepair(TestContexts.ContextOver(conn, tenant, capture).AsFactory(), rowsPerRead: Page, rowsPerRepair: 5_000)
+            .RepairAsync();
+
+        var pump = new QueryPlans.LastReaderCapture();
+        pump.Commands.AddRange(capture.Commands.Where(c => c.CommandText.Contains("pump_snapshots")));
+        (await RowsReadAsync(conn, pump, "pump_snapshots")).Should().HaveCount(3).And.OnlyContain(rows => rows <= Page + PastPage);
+    }
+
+    private async Task<Guid> SeedTempBasalsAsync(int rows)
+    {
+        var tenant = Guid.NewGuid();
+        await PlanTestSupport.SeedAsync(
+            fx, tenant, "temp_basals", "(id, tenant_id, start_timestamp, end_timestamp, rate, origin, app, device)",
+            $"gen_random_uuid(), @tid, '{Start:O}'::timestamptz + make_interval(mins => g), '{Start:O}'::timestamptz + make_interval(mins => g + 5), 1, 'Algorithm', 'Trio', 'Trio'",
+            rows);
+        return tenant;
+    }
+
     /// <summary>One snapshot a minute, or at the minute <paramref name="minute"/> gives, stored at its own time.</summary>
     private async Task<Guid> SeedPumpHistoryAsync(string status, string minute = "g")
     {
@@ -118,8 +211,8 @@ public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx
         var at = $"'{Start:O}'::timestamptz + make_interval(mins => {minute})";
         await PlanTestSupport.SeedAsync(
             fx, tenant, "pump_snapshots",
-            "(id, tenant_id, timestamp, device, pump_status, sys_created_at, sys_updated_at)",
-            $"(left(@tid::text, 23) || '-' || lpad(to_hex(g), 12, '0'))::uuid, @tid, {at}, 'Trio', {status}, {at}, {at}",
+            "(id, tenant_id, timestamp, device, data_source, pump_status, sys_created_at, sys_updated_at)",
+            $"(left(@tid::text, 23) || '-' || lpad(to_hex(g), 12, '0'))::uuid, @tid, {at}, 'Trio', 'source', {status}, {at}, {at}",
             Rows);
         return tenant;
     }
@@ -146,13 +239,13 @@ public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx
         return read;
     }
 
-    /// <summary>The rows the scan of <paramref name="table"/> in <paramref name="plan"/> read, those its filter removed included.</summary>
+    /// <summary>The rows the scans of <paramref name="table"/> in <paramref name="plan"/> read, those its filter removed included.</summary>
     private static double ScannedRows(JsonElement plan, string table)
     {
-        var scan = Nodes(plan[0].GetProperty("Plan")).Single(
-            node => node.TryGetProperty("Relation Name", out var relation) && relation.GetString() == table);
-        return scan.GetProperty("Actual Rows").GetDouble()
-            + (scan.TryGetProperty("Rows Removed by Filter", out var removed) ? removed.GetDouble() : 0);
+        return Nodes(plan[0].GetProperty("Plan"))
+            .Where(node => node.TryGetProperty("Relation Name", out var relation) && relation.GetString() == table)
+            .Sum(scan => scan.GetProperty("Actual Rows").GetDouble()
+                + (scan.TryGetProperty("Rows Removed by Filter", out var removed) ? removed.GetDouble() : 0));
     }
 
     private static IEnumerable<JsonElement> Nodes(JsonElement node) =>

@@ -242,9 +242,9 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await StoredArrivals.ReadAsync(
-            Keyed(ctx, eventTypes).Where(e => e.Timestamp >= from),
+            ctx, Keyed(ctx, eventTypes),
             e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId),
-            storedAfter, count, ct);
+            from, storedAfter, count, ct);
     }
 
     /// <inheritdoc />

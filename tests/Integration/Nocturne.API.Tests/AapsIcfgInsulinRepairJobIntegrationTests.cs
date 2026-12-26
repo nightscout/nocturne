@@ -264,14 +264,39 @@ public class AapsIcfgInsulinRepairJobIntegrationTests : ApiIntegrationTestBase
         var fiasp = await AddInsulinAsync(Main, name);
         await InventCurveAsync(first, second);
         var ordered = await QueryAsync(
-            "SELECT id, legacy_id FROM boluses WHERE legacy_id = ANY (@ids) ORDER BY id",
-            r => (r.GetGuid(0), r.GetString(1)), ("ids", new[] { first, second }));
+            """SELECT id, legacy_id, "timestamp" FROM boluses WHERE legacy_id = ANY (@ids) ORDER BY "timestamp", id""",
+            r => (r.GetGuid(0), r.GetString(1), r.GetDateTime(2)), ("ids", new[] { first, second }));
 
-        await RunJobAsync(Main, new JobCursor(Id: ordered[0].Item1, Page: 0));
+        await RunJobAsync(Main, new JobCursor(At: new DateTimeOffset(ordered[0].Item3), Id: ordered[0].Item1, Page: 0));
 
         var after = await BolusesAsync(ordered[0].Item2, ordered[1].Item2);
         after[ordered[0].Item2].InsulinId.Should().Be(Guid.Empty.ToString(), "the cursor had passed it");
         after[ordered[1].Item2].InsulinId.Should().Be(fiasp.Id.ToString());
+
+        await RunJobAsync(Main, new JobCursor(Id: ordered[1].Item1, Page: 0));
+
+        (await BolusesAsync(ordered[0].Item2))[ordered[0].Item2].InsulinId
+            .Should().Be(fiasp.Id.ToString(), "a cursor with no date is an older version's place in another order");
+    }
+
+    [Theory]
+    [InlineData("boluses", 0, "\"timestamp\", insulin", "1")]
+    [InlineData("temp_basals", 2, "start_timestamp, origin", "'Algorithm'")]
+    public async Task A_page_over_records_that_are_not_the_jobs_ends_after_the_rows_it_read(string table, int phase, string columns, string value)
+    {
+        var other = await OtherTenantAsync();
+        await ExecuteAsync($"""
+            INSERT INTO {table} (id, tenant_id, {columns})
+            SELECT gen_random_uuid(), '{other.TenantId}', timestamptz '{_at:O}' + n * interval '1 second', {value}
+            FROM generate_series(1, {TenantSweepPaging.PageSize + 1}) n
+            """);
+        var job = new AapsIcfgInsulinRepairJob(NullLogger<AapsIcfgInsulinRepairJob>.Instance, pagesPerRun: 1);
+
+        await using var scope = TenantJobScope.Open(Fixture.Services, other, JobScheduler.AuditEndpointOf(JobName));
+        var outcome = await job.RunAsync(new JobRun(other, new JobCursor(Page: phase), 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
+
+        var cursor = outcome.Should().BeOfType<JobOutcome.Resumed>().Subject.Cursor!;
+        (cursor.Page, cursor.At).Should().Be((phase, _at.AddSeconds(TenantSweepPaging.PageSize)));
     }
 
     [Fact]

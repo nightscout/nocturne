@@ -1270,8 +1270,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     }
 
     /// <inheritdoc />
-    public Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(Guid afterId, int count, CancellationToken ct = default) =>
-        _pumpRepo.CorrectClocksAsync(DataSources.CareLinkConnector, afterId, count, CareLinkPumpClocks.Corrected, ct);
+    public Task<((DateTime At, Guid Id)? Last, int Written)> CorrectCareLinkClocksAsync((DateTime At, Guid Id)? after, int count, CancellationToken ct = default) =>
+        _pumpRepo.CorrectClocksAsync(DataSources.CareLinkConnector, after, count, CareLinkPumpClocks.Corrected, ct);
 
     /// <summary>
     /// The pump and uploader device of each status, resolved with its CGM in one call, so each device's
@@ -1388,7 +1388,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 var replacement = extrasList.SingleOrDefault()
                     ?? new V4Models.DeviceStatusExtras
                     {
-                        CorrelationId = alone.CorrelationId, Timestamp = alone.Timestamp, Device = alone.Device, UtcOffset = alone.UtcOffset,
+                        CorrelationId = alone.CorrelationId,
+                        Timestamp = alone.Timestamp,
+                        Device = alone.Device,
+                        UtcOffset = alone.UtcOffset,
                     };
                 replacement.Id = alone.Id;
                 if (await _extrasRepo.UpdateAsync(replacement, ct) is { } updated)
