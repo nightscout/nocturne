@@ -87,11 +87,16 @@ public static class DuplicateGroupServing
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
         where TModel : class, IV4Record
     {
-        ServedRecord<TModel>?[] result = [.. records.Select(r => new ServedRecord<TModel>(r, r.Id, r.Id, r.LegacyId))];
-        if (records.Count == 0 || TableOf<TEntity>() is not { } table)
-            return result;
+        return Serve(records, await LiveGroupsAsync<TEntity>(ctx, [.. records.Select(r => r.Id).Distinct()], ct), toModel, fresh);
+    }
 
-        var groups = await LiveGroupsAsync(ctx, table, [.. records.Select(r => r.Id).Distinct()], ct);
+    /// <summary><see cref="ServeAsync{TEntity, TModel}"/> of records whose <paramref name="groups"/> are read.</summary>
+    public static IReadOnlyList<ServedRecord<TModel>?> Serve<TEntity, TModel>(
+        IReadOnlyList<TModel> records, IReadOnlyDictionary<Guid, LiveGroup<TEntity>> groups, Func<TEntity, TModel> toModel, bool fresh = false)
+        where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
+        where TModel : class, IV4Record
+    {
+        ServedRecord<TModel>?[] result = [.. records.Select(r => new ServedRecord<TModel>(r, r.Id, r.Id, r.LegacyId))];
         Dictionary<Guid, TModel> given = fresh ? [] : records.DistinctBy(r => r.Id).ToDictionary(r => r.Id);
         var served = new HashSet<Guid>();
         for (var i = 0; i < records.Count; i++)
@@ -354,10 +359,7 @@ public static class DuplicateGroupServing
         NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
     {
-        if (recordIds.Count == 0 || TableOf<TEntity>() is not { } table)
-            return new Dictionary<Guid, Guid>();
-
-        var groups = await LiveGroupsAsync(ctx, table, [.. recordIds.Distinct()], ct);
+        var groups = await LiveGroupsAsync<TEntity>(ctx, [.. recordIds.Distinct()], ct);
         return recordIds
             .Distinct()
             .Where(id => groups.TryGetValue(id, out var group) && group.Identity.Id == id && group.Primary.Id != id)
@@ -536,7 +538,8 @@ public static class DuplicateGroupServing
             ? V4RecordTables.Of(recordType) as DeduplicatedTable<TEntity>
             : null;
 
-    private sealed record LiveGroup<TEntity>(TEntity Primary, TEntity Identity, IReadOnlyList<TEntity> Copies);
+    /// <summary>A duplicate group as it is served: its live primary, the member whose id it is served under, and the other live members.</summary>
+    public sealed record LiveGroup<TEntity>(TEntity Primary, TEntity Identity, IReadOnlyList<TEntity> Copies);
 
     private sealed record LiveMembers<TEntity>(IReadOnlyList<TEntity> Members, TEntity Identity, TEntity? Primary);
 
@@ -544,11 +547,14 @@ public static class DuplicateGroupServing
     /// The live duplicate group of each of <paramref name="ids"/> that is the primary or the identity of
     /// one with another live member and a live primary, keyed by that id.
     /// </summary>
-    private static async Task<Dictionary<Guid, LiveGroup<TEntity>>> LiveGroupsAsync<TEntity>(
-        NocturneDbContext ctx, DeduplicatedTable<TEntity> table, Guid[] ids, CancellationToken ct)
+    public static async Task<Dictionary<Guid, LiveGroup<TEntity>>> LiveGroupsAsync<TEntity>(
+        NocturneDbContext ctx, Guid[] ids, CancellationToken ct)
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
     {
         var byId = new Dictionary<Guid, LiveGroup<TEntity>>();
+        if (ids.Length == 0 || TableOf<TEntity>() is not { } table)
+            return byId;
+
         foreach (var group in (await LiveMembersAsync(ctx, table, ids, ct)).Values.Distinct())
         {
             if (group.Primary is not { } primary)

@@ -101,9 +101,9 @@ public interface ITreatmentService
     Task<IEnumerable<Treatment>> QueryTreatmentsAsync(TreatmentQuery query, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The treatments of <see cref="GetTreatmentsByRangeAsync"/> that insulin or carbs were recorded for, with their time,
-    /// insulin and carbs alone sure to be as it gives them: their notes and foods are not read. In no order. A caller that
-    /// asks as of many instants shares the answers, so it may not change one.
+    /// The treatments of <see cref="GetTreatmentsByRangeAsync"/> that insulin or carbs were recorded for, as it gives
+    /// them but for what a dose does not say: their notes, foods, id and stamps are not read. A temp basal is not one of
+    /// them. In no order. A caller that asks as of many instants shares the answers, so it may not change one.
     /// </summary>
     Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken cancellationToken = default);
 

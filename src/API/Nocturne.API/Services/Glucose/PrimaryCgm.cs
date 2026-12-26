@@ -55,18 +55,19 @@ internal sealed class PrimaryCgm(
 {
     private const string ShareActor = "share:primary-cgm";
 
-    public async Task<Guid?> InUseAsync(CancellationToken ct)
-    {
-        if (reader.IsShare)
+    public Task<Guid?> InUseAsync(CancellationToken ct) =>
+        HistoryReadWindow.HeldAsync(this, nameof(InUseAsync), async () =>
         {
-            await using var scope = TenantJobScope.Open(services, tenants.Context, ShareActor);
-            return await scope.ServiceProvider.GetRequiredService<IPrimaryCgm>().InUseAsync(ct);
-        }
+            if (reader.IsShare)
+            {
+                await using var scope = TenantJobScope.Open(services, tenants.Context, ShareActor);
+                return await scope.ServiceProvider.GetRequiredService<IPrimaryCgm>().InUseAsync(ct);
+            }
 
-        return await devices.GetNamedPrimaryAsync(ct) is { IsDeleted: false, Device: var device } && await IsInUseAsync(device, ct)
-            ? device.Id
-            : null;
-    }
+            return await devices.GetNamedPrimaryAsync(ct) is { IsDeleted: false, Device: var device } && await IsInUseAsync(device, ct)
+                ? device.Id
+                : (Guid?)null;
+        });
 
     public async Task<PrimaryCgmStatus> GetStatusAsync(CancellationToken ct)
     {

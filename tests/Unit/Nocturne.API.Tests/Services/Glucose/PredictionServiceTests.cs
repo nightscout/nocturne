@@ -185,7 +185,7 @@ public class PredictionServiceTests
         var service = Build(
             "test",
             Mock.Of<ITreatmentService>(t =>
-                t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
+                t.GetDosesByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
                 == Task.FromResult(treatments)),
             Mock.Of<IBasalRateResolver>(b =>
                 b.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
@@ -239,7 +239,7 @@ public class PredictionServiceTests
         var service = Build(
             "test",
             Mock.Of<ITreatmentService>(t =>
-                t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
+                t.GetDosesByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
                 == Task.FromResult(treatments)),
             therapySettings: SettingsWithDia().Object,
             iobCob: Mock.Of<IIobCobReader>(r =>
@@ -597,7 +597,7 @@ public class PredictionServiceTests
         var service = Build(
             "test",
             Mock.Of<ITreatmentService>(t =>
-                t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
+                t.GetDosesByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
                 == Task.FromResult(treatments)),
             therapySettings: SettingsWithDia().Object);
 
@@ -872,7 +872,7 @@ public class PredictionServiceTests
             .Select(m => new Treatment { EventType = TreatmentTypes.MealBolus, Carbs = m.Carbs, Insulin = 1, Mills = Now.AddMinutes(-m.MinutesAgo).ToUnixTimeMilliseconds() })
             .ToList();
         return Mock.Of<ITreatmentService>(t =>
-            t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()) == Task.FromResult(treatments));
+            t.GetDosesByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()) == Task.FromResult(treatments));
     }
 
     private static ITreatmentService Treatments(bool carbsOnBoard, double carbs = 40)
@@ -884,7 +884,7 @@ public class PredictionServiceTests
         if (carbsOnBoard)
             treatments.Add(new Treatment { EventType = TreatmentTypes.CarbCorrection, Carbs = carbs, Mills = Now.AddMinutes(-20).ToUnixTimeMilliseconds() });
         return Mock.Of<ITreatmentService>(t =>
-            t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
+            t.GetDosesByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
             == Task.FromResult<IReadOnlyList<Treatment>>(treatments));
     }
 
@@ -972,7 +972,7 @@ public class PredictionServiceTests
             Mock.Of<ICanonicalGlucoseService>(),
             Mock.Of<IPrimaryCgm>(),
             treatments ?? Mock.Of<ITreatmentService>(t =>
-                t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
+                t.GetDosesByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<IReadOnlyList<Treatment>>(Array.Empty<Treatment>())),
             iobCob ?? Delivered(),
             Calculator(scheduled),

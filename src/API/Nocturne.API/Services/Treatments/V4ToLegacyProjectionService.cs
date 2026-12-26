@@ -223,25 +223,42 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// <summary>The look-back of the last carbs and the last bolus, with the millisecond a bound is cut by.</summary>
     private static readonly TimeSpan HeldDosesBefore = TimeSpan.FromHours(24) + TimeSpan.FromMilliseconds(1);
 
-    /// <param name="Rows">The boluses, carb intakes and bolus calculations as they are served.</param>
+    /// <param name="Rows">
+    /// The boluses, carb intakes and bolus calculations as they are stored: which of them a range serves a duplicate group
+    /// at depends on the range, and the record served there can lie outside it.
+    /// </param>
+    /// <param name="Serving">How each table serves any part of its rows.</param>
     /// <param name="Calculations">What the calculations beside them are served with, which no range changes.</param>
-    private sealed record DoseRecords(IReadOnlyList<FetchedRecord> Rows, PageCalculations Calculations);
+    private sealed record DoseRecords(
+        IReadOnlyList<FetchedRecord> Rows,
+        IReadOnlyDictionary<ILegacyTreatmentTable, Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>> Serving,
+        PageCalculations Calculations);
+
+    private static IReadOnlyList<FetchedRecord> Served(
+        IEnumerable<FetchedRecord> rows,
+        IReadOnlyDictionary<ILegacyTreatmentTable, Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>> serving) =>
+        [.. rows.GroupBy(r => r.Table).SelectMany(part => serving[part.Key]([.. part])).OfType<FetchedRecord>()];
 
     private async Task<DoseRecords> ReadDosesAsync(DateTime from, DateTime to, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
         var range = LegacyTreatmentRange.FromMills(from.ToMills(), to.ToMills(), int.MaxValue, descending: true);
         var rows = new List<FetchedRecord>();
+        var serving = new Dictionary<ILegacyTreatmentTable, Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>>();
         foreach (var table in LegacyTreatmentTables.CorrelatedTables)
-            rows.AddRange(await table.InRangeAsync(_repositories, db, range, ct));
-        var served = await ServeAsync(db, rows, ct);
-        return new DoseRecords(served, await CalculationsBesideAsync(db, served, ct));
+        {
+            var read = await table.InRangeAsync(_repositories, db, range, ct);
+            serving[table] = await table.ServingOfAsync(db, read, ct);
+            rows.AddRange(read);
+        }
+
+        return new DoseRecords(rows, serving, await CalculationsBesideAsync(db, Served(rows, serving), ct));
     }
 
     /// <summary>The doses a read of the range gives: a meal is one only where its bolus and its carbs are both in it.</summary>
     private static IReadOnlyList<Treatment> DosesWithin(DoseRecords doses, DateTime from, DateTime to) =>
         LegacyTreatmentTables.Assemble(
-            [.. doses.Rows.Where(r => StartOf(r) >= from && StartOf(r) <= to && !doses.Calculations.Holds(r))],
+            [.. Served(doses.Rows.Where(r => StartOf(r) >= from && StartOf(r) <= to), doses.Serving).Where(r => !doses.Calculations.Holds(r))],
             CarbFoodIndex.Empty,
             calculations: doses.Calculations.Stored,
             carbsTakenAway: doses.Calculations.CarbsTakenAway);
