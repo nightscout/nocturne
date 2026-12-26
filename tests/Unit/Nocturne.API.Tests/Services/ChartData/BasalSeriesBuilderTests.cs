@@ -87,7 +87,9 @@ public class BasalSeriesBuilderTests
         const long hour = 60 * 60 * 1000;
         var unknown = new TempBasal
         {
-            StartTimestamp = (TestMills + hour).ToUtcDateTime(), EndTimestamp = (TestMills + 3 * hour).ToUtcDateTime(), Rate = null,
+            StartTimestamp = (TestMills + hour).ToUtcDateTime(),
+            EndTimestamp = (TestMills + 3 * hour).ToUtcDateTime(),
+            Rate = null,
         };
 
         var result = await new BasalSeriesBuilder(FlatSchedule(1.0).Object, NullLogger<BasalSeriesBuilder>.Instance)

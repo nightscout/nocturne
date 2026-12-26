@@ -430,8 +430,10 @@ public partial class RetrospectiveControllerTests
         var dayStart = new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
         var temp = new TempBasal
         {
-            StartTimestamp = dayStart.UtcDateTime.AddHours(10), EndTimestamp = dayStart.UtcDateTime.AddHours(11),
-            Rate = 0.1, Origin = TempBasalOrigin.Algorithm,
+            StartTimestamp = dayStart.UtcDateTime.AddHours(10),
+            EndTimestamp = dayStart.UtcDateTime.AddHours(11),
+            Rate = 0.1,
+            Origin = TempBasalOrigin.Algorithm,
         };
         _tempBasalRepoMock
             .Setup(s => s.GetAsync(
@@ -442,7 +444,8 @@ public partial class RetrospectiveControllerTests
         points
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long at, bool _, CancellationToken _) => new IobCobReading(
-                new IobResult { Iob = 0 }, null, new IobCobInputs([], [temp], [], PumpSuspensions.None)) { At = at });
+                new IobResult { Iob = 0 }, null, new IobCobInputs([], [temp], [], PumpSuspensions.None))
+            { At = at });
         var time = new FakeTimeProvider(dayStart.AddHours(30));
         var controller = CreateController(time);
 
