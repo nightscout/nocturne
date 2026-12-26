@@ -608,11 +608,17 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     {
         IPersonEditedRepository[] repositories = type switch
         {
-            null => [_repositories.Boluses, _repositories.CarbIntakes, _repositories.BGChecks, _repositories.DeviceEvents],
+            null =>
+            [
+                _repositories.Boluses, _repositories.CarbIntakes, _repositories.BGChecks, _repositories.DeviceEvents,
+                _repositories.Notes, _basalInjectionRepository,
+            ],
             SyncDataType.Boluses => [_repositories.Boluses],
             SyncDataType.CarbIntake => [_repositories.CarbIntakes],
             SyncDataType.ManualBG or SyncDataType.BGChecks => [_repositories.BGChecks],
             SyncDataType.DeviceEvents => [_repositories.DeviceEvents],
+            SyncDataType.Notes => [_repositories.Notes],
+            SyncDataType.BasalInjections => [_basalInjectionRepository],
             _ => [],
         };
 

@@ -43,6 +43,8 @@ public class PersonEditsTests : IDisposable
     private readonly CarbIntakeRepository _carbIntakes;
     private readonly BGCheckRepository _bgChecks;
     private readonly DeviceEventRepository _deviceEvents;
+    private readonly NoteRepository _notes;
+    private readonly BasalInjectionRepository _basalInjections;
 
     public PersonEditsTests()
     {
@@ -59,6 +61,8 @@ public class PersonEditsTests : IDisposable
         _carbIntakes = new CarbIntakeRepository(contexts, linker, _actor, NullLogger<CarbIntakeRepository>.Instance, changes.Object);
         _bgChecks = new BGCheckRepository(contexts, linker, _actor, NullLogger<BGCheckRepository>.Instance, changes.Object);
         _deviceEvents = new DeviceEventRepository(contexts, linker, _actor, NullLogger<DeviceEventRepository>.Instance, changes.Object);
+        _notes = new NoteRepository(contexts, linker, _actor, NullLogger<NoteRepository>.Instance, changes.Object);
+        _basalInjections = new BasalInjectionRepository(contexts, _actor, NullLogger<BasalInjectionRepository>.Instance, changes.Object);
     }
 
     public void Dispose()
@@ -174,6 +178,32 @@ public class PersonEditsTests : IDisposable
         PatientDeviceId = PumpA,
     };
 
+    private static Note Remark() => new()
+    {
+        Timestamp = Noon,
+        UtcOffset = 60,
+        DataSource = Source,
+        SyncIdentifier = SyncId,
+        LegacyId = LegacyId,
+        Device = "pump",
+        Text = "ran",
+        EventType = "Note",
+    };
+
+    private static BasalInjection Injection() => new()
+    {
+        Timestamp = Noon,
+        UtcOffset = 60,
+        DataSource = Source,
+        SyncIdentifier = SyncId,
+        LegacyId = LegacyId,
+        Device = "pen",
+        Units = 20,
+        Notes = "left",
+        InsulinContext = Insulin(Humalog, 4),
+        PatientDeviceId = PumpA,
+    };
+
     private static TreatmentInsulinContext Insulin(Guid id, double dia) =>
         new() { PatientInsulinId = id, InsulinName = "x", Dia = dia, Peak = 75 };
 
@@ -228,6 +258,24 @@ public class PersonEditsTests : IDisposable
         new("Notes", r => r.Notes = null, r => r.Notes = "abdomen", r => r.Notes),
     ];
 
+    private static readonly Case<Note>[] RemarkCases =
+    [
+        new("Timestamp", r => r.Timestamp = Noon.AddMinutes(7), r => r.Timestamp = Noon.AddHours(-5), r => r.Timestamp),
+        new("Text", r => r.Text = "swam", r => r.Text = "ran 5 km", r => r.Text),
+        new("EventType", r => r.EventType = "Question", r => r.EventType = "Announcement", r => r.EventType),
+        new("EventType", r => r.EventType = null, r => r.EventType = "Announcement", r => r.EventType),
+        new("IsAnnouncement", r => r.IsAnnouncement = true, _ => { }, r => r.IsAnnouncement),
+    ];
+
+    private static readonly Case<BasalInjection>[] InjectionCases =
+    [
+        new("Timestamp", r => r.Timestamp = Noon.AddMinutes(7), r => r.Timestamp = Noon.AddHours(-5), r => r.Timestamp),
+        new("Units", r => r.Units = 18, r => r.Units = 22, r => r.Units),
+        new("Notes", r => r.Notes = "right", r => r.Notes = "abdomen", r => r.Notes),
+        new("Notes", r => r.Notes = null, r => r.Notes = "abdomen", r => r.Notes),
+        new("InsulinContext", r => r.InsulinContext = Insulin(Fiasp, 3), r => r.InsulinContext = Insulin(Humalog, 5), r => r.InsulinContext),
+    ];
+
     public static TheoryData<string, int, Path> Edits()
     {
         var data = new TheoryData<string, int, Path>();
@@ -237,6 +285,7 @@ public class PersonEditsTests : IDisposable
                      {
                          ("bolus", BolusCases.Length), ("carbs", CarbCases.Length),
                          ("check", CheckCases.Length), ("device event", ChangeCases.Length),
+                         ("note", RemarkCases.Length), ("basal injection", InjectionCases.Length),
                      })
                 for (var i = 0; i < count; i++)
                     data.Add(type, i, path);
@@ -253,6 +302,8 @@ public class PersonEditsTests : IDisposable
             "bolus" => KeepsOnlyTheEditAsync(_boluses, Bolus, BolusCases, index, path),
             "carbs" => KeepsOnlyTheEditAsync(_carbIntakes, Carbs, CarbCases, index, path),
             "check" => KeepsOnlyTheEditAsync(_bgChecks, Check, CheckCases, index, path),
+            "note" => KeepsOnlyTheEditAsync(_notes, Remark, RemarkCases, index, path),
+            "basal injection" => KeepsOnlyTheEditAsync(_basalInjections, Injection, InjectionCases, index, path),
             _ => KeepsOnlyTheEditAsync(_deviceEvents, Change, ChangeCases, index, path),
         };
 
@@ -324,6 +375,8 @@ public class PersonEditsTests : IDisposable
             "bolus" => ResumesAsync(_boluses, Bolus, r => r.Insulin = 9, moves),
             "carbs" => ResumesAsync(_carbIntakes, Carbs, r => r.CarbTime = 9, moves),
             "check" => ResumesAsync(_bgChecks, Check, r => r.Glucose = 9, moves),
+            "note" => ResumesAsync(_notes, Remark, r => r.Text = "other", moves),
+            "basal injection" => ResumesAsync(_basalInjections, Injection, r => r.Units = 9, moves),
             _ => ResumesAsync(_deviceEvents, Change, r => r.Notes = "other", moves),
         };
 
@@ -705,6 +758,27 @@ public class PersonEditsTests : IDisposable
         _published.SelectMany(b => b.Changes).Should().BeEmpty();
     }
 
+    /// <summary>An edit of something else can leave the insulin out, or send its newer settings.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_edit_of_an_injection_that_names_no_other_insulin_leaves_the_insulin_to_the_source(bool sendsIt)
+    {
+        ActAsTheConnector();
+        await WriteAsync(_basalInjections, Path.SyncBatch, Injection());
+        ActAsAPerson();
+        var edit = Injection();
+        (edit.Units, edit.InsulinContext) = (18, sendsIt ? Insulin(Humalog, 6) : null);
+        await WriteAsync(_basalInjections, Path.ById, edit);
+
+        ActAsTheConnector();
+        await WriteAsync(_basalInjections, Path.SyncBatch, Corrected(Injection, InjectionCases));
+
+        var stored = await StoredAsync(_basalInjections);
+        (stored.Units, stored.InsulinContext).Should().Be((18, Insulin(Humalog, 5)));
+        stored.EditedFields.Should().Equal("Units");
+    }
+
     [Fact]
     public async Task A_meal_half_the_history_clamp_hides_keeps_the_edit()
     {
@@ -747,6 +821,7 @@ public class PersonEditsTests : IDisposable
         [
             new Bolus { EditedFields = ["Insulin"] }, new CarbIntake { EditedFields = ["Carbs"] },
             new BGCheck { EditedFields = ["Glucose"] }, new DeviceEvent { EditedFields = ["Notes"] },
+            new Note { EditedFields = ["Text"] }, new BasalInjection { EditedFields = ["Units"] },
         ];
 
         foreach (var record in records)
@@ -763,7 +838,7 @@ public class PersonEditsTests : IDisposable
         "UtcOffset", "PatientDeviceId", "SysCreatedAt", "SysUpdatedAt", "DeletedAt", "AdditionalPropertiesJson", "EditedFields", "IsDuplicate",
         "WrittenLive", "WriteBackSentFingerprint", "UpstreamFingerprint", "DeviceId", "PumpRecordId",
         "BolusCalculationId", "ApsSnapshotId", "IsInferred", "InferenceHidden", "LatestPossibleMills",
-        "LegacyIdHash", "SplitCarbsHash",
+        "LegacyIdHash", "SplitCarbsHash", "CreatedBySubjectId",
     ];
 
     [Theory]
@@ -771,6 +846,8 @@ public class PersonEditsTests : IDisposable
     [InlineData(typeof(CarbIntakeEntity), "Timestamp,Carbs,CarbTime,AbsorptionTime,FatGrams,ProteinGrams")]
     [InlineData(typeof(BGCheckEntity), "Timestamp,Glucose,Units,GlucoseType")]
     [InlineData(typeof(DeviceEventEntity), "Timestamp,EventType,Notes")]
+    [InlineData(typeof(NoteEntity), "Timestamp,Text,EventType,IsAnnouncement")]
+    [InlineData(typeof(BasalInjectionEntity), "Timestamp,Units,Notes,InsulinContextJson")]
     public void Every_column_is_a_persons_to_change_or_follows_the_source(Type entity, string editable)
     {
         var columns = _context.Model.FindEntityType(entity)!.GetProperties().Where(p => !p.IsShadowProperty()).Select(p => p.Name);

@@ -91,9 +91,28 @@ public static class PersonEdits
     [
         Time<DeviceEventEntity>(),
         Of<DeviceEventEntity, string>(nameof(DeviceEvent.EventType), e => e.EventType, (e, v) => e.EventType = v),
-        Of<DeviceEventEntity, string?>(
-            nameof(DeviceEvent.Notes), e => e.Notes, (e, v) => e.Notes = v,
-            (before, after) => (before ?? "") != (after ?? "")),
+        Of<DeviceEventEntity, string?>(nameof(DeviceEvent.Notes), e => e.Notes, (e, v) => e.Notes = v, IsAnotherText),
+    ];
+
+    private static readonly Field<NoteEntity>[] NoteFields =
+    [
+        Time<NoteEntity>(),
+        Of<NoteEntity, string>(nameof(Note.Text), e => e.Text, (e, v) => e.Text = v),
+        Of<NoteEntity, string?>(nameof(Note.EventType), e => e.EventType, (e, v) => e.EventType = v, IsAnotherText),
+        Of<NoteEntity, bool>(nameof(Note.IsAnnouncement), e => e.IsAnnouncement, (e, v) => e.IsAnnouncement = v),
+    ];
+
+    private static readonly Field<BasalInjectionEntity>[] BasalInjectionFields =
+    [
+        Time<BasalInjectionEntity>(),
+        Of<BasalInjectionEntity, double>(nameof(BasalInjection.Units), e => e.Units, (e, v) => e.Units = v),
+        Of<BasalInjectionEntity, string?>(nameof(BasalInjection.Notes), e => e.Notes, (e, v) => e.Notes = v, IsAnotherText),
+        Of<BasalInjectionEntity, string?>(
+            nameof(BasalInjection.InsulinContext), e => e.InsulinContextJson, (e, v) => e.InsulinContextJson = v,
+            IsAnotherInsulin, IsAnotherInsulin) with
+        {
+            Properties = [nameof(BasalInjectionEntity.InsulinContextJson)],
+        },
     ];
 
     /// <summary>
@@ -108,6 +127,8 @@ public static class PersonEdits
             case CarbIntakeEntity carbIntake: Write(carbIntake, CarbIntakeFields, writer, write); break;
             case BGCheckEntity check: Write(check, BGCheckFields, writer, write); break;
             case DeviceEventEntity deviceEvent: Write(deviceEvent, DeviceEventFields, writer, write); break;
+            case NoteEntity note: Write(note, NoteFields, writer, write); break;
+            case BasalInjectionEntity injection: Write(injection, BasalInjectionFields, writer, write); break;
             default: write(); break;
         }
     }
@@ -139,6 +160,8 @@ public static class PersonEdits
             case (CarbIntakeEntity row, CarbIntakeEntity from): Take(row, from, CarbIntakeFields, keptIsLater); break;
             case (BGCheckEntity row, BGCheckEntity from): Take(row, from, BGCheckFields, keptIsLater); break;
             case (DeviceEventEntity row, DeviceEventEntity from): Take(row, from, DeviceEventFields, keptIsLater); break;
+            case (NoteEntity row, NoteEntity from): Take(row, from, NoteFields, keptIsLater); break;
+            case (BasalInjectionEntity row, BasalInjectionEntity from): Take(row, from, BasalInjectionFields, keptIsLater); break;
             default: throw new ArgumentException($"{kept.GetType().Name} and {copy.GetType().Name} keep no edits of one record.", nameof(kept));
         }
     }
@@ -236,6 +259,8 @@ public static class PersonEdits
     private static bool UnlessLeftOut<TValue>(TValue before, TValue after) =>
         after is not null && !EqualityComparer<TValue>.Default.Equals(before, after);
 
+    private static bool IsAnotherText(string? before, string? after) => (before ?? "") != (after ?? "");
+
     private static bool IsAlgorithm((bool Automatic, string Kind) bolus) =>
         bolus.Automatic || bolus.Kind == nameof(BolusKind.Algorithm);
 
@@ -258,6 +283,12 @@ public static class PersonEdits
 
         return (before.Type ?? "") != (after.Type ?? "");
     }
+
+    /// <summary>
+    /// The same for a record that has no type beside its insulin, so an edit without an insulin says nothing of it.
+    /// </summary>
+    private static bool IsAnotherInsulin(string? before, string? after) =>
+        ContextOf(after) is { } context && context.PatientInsulinId != ContextOf(before)?.PatientInsulinId;
 
     private static TreatmentInsulinContext? ContextOf(string? json) =>
         json is null ? null : JsonSerializer.Deserialize<TreatmentInsulinContext>(json);

@@ -12,13 +12,19 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.Note
 /// </summary>
 [Table("notes")]
-public class NoteEntity : V4TimeSeriesEntityBase, ISyncDedupable, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IWireHashedKey, IMemberStamped
+public class NoteEntity : V4TimeSeriesEntityBase, ISyncDedupable, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IPersonEditedEntity, IWireHashedKey, IMemberStamped
 {
     /// <inheritdoc />
     [AuditIgnored]
     [Column("legacy_id_hash")]
     [MaxLength(MongoObjectId.Length)]
     public string? LegacyIdHash { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [ConcurrencyCheck]
+    [Column("edited_fields")]
+    public string[]? EditedFields { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]
