@@ -11,7 +11,8 @@ internal static class FoodMoveExtensions
     /// Attaches <paramref name="lines"/> and those of <paramref name="entries"/> that are matched to the carb intake
     /// <paramref name="to"/>.
     /// </summary>
-    public static async Task MoveFoodsAsync(
+    /// <returns>How many entries were attached.</returns>
+    public static async Task<int> MoveFoodsAsync(
         this NocturneDbContext db, IQueryable<TreatmentFoodEntity> lines, IQueryable<ConnectorFoodEntryEntity> entries,
         Guid to, CancellationToken ct)
     {
@@ -20,7 +21,7 @@ internal static class FoodMoveExtensions
             s => s.SetProperty(line => line.CarbIntakeId, to)
                 .SetProperty(line => line.SysUpdatedAt, now.UtcDateTime),
             ct);
-        await entries.Where(entry => entry.Status == ConnectorFoodEntryStatus.Matched).ExecuteUpdateAsync(
+        return await entries.Where(entry => entry.Status == ConnectorFoodEntryStatus.Matched).ExecuteUpdateAsync(
             s => s.SetProperty(entry => entry.MatchedCarbIntakeId, to)
                 .SetProperty(entry => entry.ResolvedAt, now)
                 .SetProperty(entry => entry.SysUpdatedAt, now.UtcDateTime),

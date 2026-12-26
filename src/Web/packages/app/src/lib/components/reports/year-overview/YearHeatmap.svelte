@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { estimated } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import BasalScheduleNote from "../BasalScheduleNote.svelte";
   import { resolve } from "$app/paths";
   import { Chart, Layer, Path, Tooltip } from "layerchart";
@@ -353,10 +355,11 @@
                             class="text-sm font-bold tabular-nums text-(--avg-color)"
                             style:--avg-color={glucoseColorScale(d.averageGlucoseMgdl)}
                           >
-                            {bgText(d.averageGlucoseMgdl, units)}
+                            {estimated(bgText(d.averageGlucoseMgdl, units), !!d.outsideSensorRange)}
                           </span>
                           <span class="text-muted-foreground">avg {unitLabel}</span>
                         </div>
+                        <SensorRangeNote share={d.outsideSensorRange} class="mb-2 max-w-56" />
                       {/if}
 
                       <!-- Insulin & Carbs summary -->

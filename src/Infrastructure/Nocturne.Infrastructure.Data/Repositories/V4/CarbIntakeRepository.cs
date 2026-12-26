@@ -352,10 +352,9 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
                     var heldId = await ctx.CarbIntakes
                         .Where(e => e.DataSource == held.DataSource && e.SyncIdentifier == held.SyncIdentifier)
                         .Select(e => e.Id).SingleAsync(token);
-                    await ctx.MoveFoodsAsync(
+                    return await ctx.MoveFoodsAsync(
                         ctx.TreatmentFoods.Where(line => line.CarbIntakeId == servedId),
                         ctx.ConnectorFoodEntries.Where(entry => entry.MatchedCarbIntakeId == servedId), heldId, token);
-                    return heldId;
                 },
                 ct);
             return retiredAt;

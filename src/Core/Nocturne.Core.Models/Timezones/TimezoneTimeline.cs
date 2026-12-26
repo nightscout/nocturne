@@ -170,6 +170,22 @@ public sealed class TimezoneTimeline
     }
 
     /// <summary>
+    /// The instant the clocks showed <paramref name="fakeUtc"/> for the second time, or null when they showed it once.
+    /// <see cref="Resolve"/> gives the first time. A device clock or a fixed offset never repeats a time.
+    /// </summary>
+    public DateTime? SecondShowing(DateTime fakeUtc)
+    {
+        var wall = DateTime.SpecifyKind(fakeUtc, DateTimeKind.Unspecified);
+        if (ResolveEntry(wall) is not { } entry || DerivedSegmentForWall(wall, entry) is not null)
+            return null;
+
+        var tz = TimeZoneHelper.GetTimeZoneInfoFromId(entry.Timezone);
+        return tz.IsAmbiguousTime(wall)
+            ? DateTime.SpecifyKind(wall - tz.GetAmbiguousTimeOffsets(wall).Min(), DateTimeKind.Utc)
+            : null;
+    }
+
+    /// <summary>
     /// Derived evidence may only override where the user has asserted nothing specific: no entry at
     /// all, the machine-seeded origin entry (which covers all history from the minimum instant), or a
     /// fallback entry.
