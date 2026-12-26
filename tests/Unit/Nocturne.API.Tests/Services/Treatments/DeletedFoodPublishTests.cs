@@ -4,12 +4,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.Services.ConnectorPublishing;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -18,7 +20,7 @@ using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
-namespace Nocturne.API.Tests.Services.ConnectorPublishing;
+namespace Nocturne.API.Tests.Services.Treatments;
 
 /// <summary>
 /// A connector sends every food of its source on each sync. One a person deleted stays deleted, whoever
@@ -35,7 +37,7 @@ public class DeletedFoodPublishTests : IDisposable
     private readonly SqliteTestDatabase _db =
         TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new MutationAuditInterceptor());
     private readonly NocturneDbContext _context;
-    private readonly AuditContext _audit = new() { SubjectId = Guid.CreateVersion7(), AuthType = "SessionCookie" };
+    private readonly AuditContext _audit = new() { SubjectId = Guid.CreateVersion7(), AuthType = nameof(AuthType.SessionCookie) };
     private readonly PublishSkipTally _skips = new();
     private readonly Mock<IDataEventSink<Food>> _events = new();
     private readonly Mock<IRecordChangePublisher> _changes = new();
@@ -57,12 +59,16 @@ public class DeletedFoodPublishTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    [Fact]
-    public async Task AFoodAPersonDeleted_StaysDeletedAtTheNextSync()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFoodAPersonDeleted_StaysDeletedAtTheNextSync(bool scheduled)
     {
         await SyncAsync(Pulled(Apple, "Apple", 10), Pulled(Bread, "Bread", 20));
         (await _foods.DeleteFoodAsync(Apple)).Should().BeTrue();
         Forget();
+        if (scheduled)
+            _audit.AttributeToSystem("connector:test");
 
         await SyncAsync(Pulled(Apple, "Apple pie", 40), Pulled(Bread, "Bread", 25));
 
@@ -125,12 +131,19 @@ public class DeletedFoodPublishTests : IDisposable
         _skips.SkippedDeleted.Should().Be(0);
     }
 
-    [Fact]
-    public async Task AnAppsCreateOfADeletedFood_RestoresIt()
+    [Theory]
+    [InlineData(AuthType.SessionCookie, false)]
+    [InlineData(AuthType.ApiKey, false)]
+    [InlineData(AuthType.OAuthAccessToken, false)]
+    [InlineData(AuthType.ApiKey, true)]
+    public async Task ACreateOfADeletedFoodByAnyoneButTheSystem_RestoresIt(AuthType auth, bool inUploaderBatch)
     {
         await SyncAsync(Pulled(Apple, "Apple", 10));
         await _foods.DeleteFoodAsync(Apple);
         Forget();
+        _audit.AuthType = auth.ToString();
+        _audit.TokenId = Guid.CreateVersion7();
+        using var batch = inUploaderBatch ? SystemAuditScope.Push(_audit, keepWriter: true) : null;
 
         var written = await _foods.CreateFoodAsync([new Food { Id = Apple, Name = "Apple", Carbs = 12 }], FoodWriteMode.Legacy);
 
@@ -160,15 +173,7 @@ public class DeletedFoodPublishTests : IDisposable
     [Fact]
     public async Task AnErasedFood_IsNotAnnouncedAtTheNextSync()
     {
-        _context.RecreationBlocks.Add(new RecreationBlockEntity
-        {
-            TenantId = TenantId,
-            RecordTable = "foods",
-            KeyKind = RecreationBlockKind.OriginalId,
-            Key = Apple,
-            DeletedAt = DateTime.UtcNow,
-        });
-        await _context.SaveChangesAsync();
+        await BlockAsync(Apple);
         Forget();
 
         await SyncAsync(Pulled(Apple, "Apple", 10));
@@ -178,7 +183,37 @@ public class DeletedFoodPublishTests : IDisposable
         _skips.SkippedDeleted.Should().Be(1);
     }
 
+    [Fact]
+    public async Task ASweptFoodThatABlockHolds_StaysDeleted()
+    {
+        await SyncAsync(Pulled(Apple, "Apple", 10));
+        var gone = Pulled(Apple, "Apple", 10);
+        gone.IsValid = false;
+        await SyncAsync(gone);
+        await BlockAsync(Apple);
+        Forget();
+
+        await SyncAsync(Pulled(Apple, "Apple", 12));
+
+        (await StoredAsync(Apple)).DeletedAt.Should().NotBeNull();
+        AnnouncedFoods().Should().BeEmpty();
+        _skips.SkippedDeleted.Should().Be(1);
+    }
+
     private static Guid RecordIdKey(string id) => Nocturne.Infrastructure.Data.Mappers.RecordIdKey.ParseIdToGuid(id);
+
+    private async Task BlockAsync(string originalId)
+    {
+        _context.RecreationBlocks.Add(new RecreationBlockEntity
+        {
+            TenantId = TenantId,
+            RecordTable = "foods",
+            KeyKind = RecreationBlockKind.OriginalId,
+            Key = originalId,
+            DeletedAt = DateTime.UtcNow,
+        });
+        await _context.SaveChangesAsync();
+    }
 
     private static Food Pulled(string id, string name, double carbs) =>
         new() { Id = id, Name = name, Carbs = carbs, DataSource = DataSources.NightscoutConnector };

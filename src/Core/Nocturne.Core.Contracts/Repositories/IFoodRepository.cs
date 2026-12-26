@@ -58,7 +58,7 @@ public interface IFoodRepository
     /// <summary>
     /// Create multiple food entries. Foods of one batch that share an id are one food, the last posted;
     /// each is answered as that food. An import (<see cref="WriteOrigin.Backfill"/>) is not announced to clients.
-    /// A connector's write leaves a food a person deleted deleted, and answers it with <c>isValid: false</c>.
+    /// A food that a write of the system's own leaves deleted is answered with <c>isValid: false</c>.
     /// </summary>
     Task<IEnumerable<Food>> CreateFoodAsync(
         IEnumerable<Food> foods,

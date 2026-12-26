@@ -270,10 +270,10 @@ public class FoodRepository : IFoodRepository
     /// <remarks>
     /// A food that replaces a live one is published as updated; one that restores a deleted food, as created.
     /// A food an erased food's block holds (<see cref="RecreationBlockStore"/>) is not written and is
-    /// answered as given. A connector's write (<see cref="AuditContextExtensions.IsSystemWriter"/>) does not
-    /// restore a food a person deleted, and is answered with <c>isValid: false</c> for that food and for a held
-    /// one. An app's create does restore it, as in Nightscout. Foods of one batch that share an id are one food,
-    /// the last posted: each is answered as that food, and it is published once.
+    /// answered as given. A write of the system's own (<see cref="AuditContextExtensions.IsSystemWriter"/>), such
+    /// as a connector's sync, does not restore a food a person deleted, and is answered with <c>isValid: false</c>
+    /// for that food and for a held one. An app's create does restore it, as in Nightscout. Foods of one batch that
+    /// share an id are one food, the last posted: each is answered as that food, and it is published once.
     /// </remarks>
     public async Task<IEnumerable<Food>> CreateFoodAsync(
         IEnumerable<Food> foods,
@@ -307,14 +307,15 @@ public class FoodRepository : IFoodRepository
                 continue;
             }
 
-            // A deleted food keeps its row and key, so re-creating it restores that row, as a
+            // A deleted food keeps its row and key, so an app's create restores that row, as a
             // Nightscout v3 create replaces the deleted document it matches.
             var existingEntity = await db.Foods.IncludingDeleted()
                 .Where(f => f.Id == entityId || (originalId != null && f.OriginalId == originalId))
                 .OrderBy(f => f.DeletedAt != null)
                 .FirstOrDefaultAsync(cancellationToken);
 
-            if (existingEntity is { DeletedAt: not null } && ofSystem && db.BlocksRecreation(existingEntity))
+            var isHeld = held.Contains(entity.Id.ToString()) || (originalId != null && held.Contains(originalId));
+            if (existingEntity is { DeletedAt: not null } && ofSystem && (isHeld || db.BlocksRecreation(existingEntity)))
             {
                 blocked.Add(entity);
                 resultEntities.Add(entity);
@@ -329,7 +330,7 @@ public class FoodRepository : IFoodRepository
                 existingEntity.DeletedAt = null;
                 resultEntities.Add(existingEntity);
             }
-            else if (held.Contains(entity.Id.ToString()) || (originalId != null && held.Contains(originalId)))
+            else if (isHeld)
             {
                 blocked.Add(entity);
                 resultEntities.Add(entity);

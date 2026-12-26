@@ -207,7 +207,7 @@ public static class RecreationBlockStore
             // A sleep session has both, and its key is (Source, OriginalId): its data_source is only the connector.
             var dataSource = typeof(ISourcedEntity).IsAssignableFrom(type.ClrType)
                 ? Column(nameof(ISourcedEntity.DataSource))
-                : Column("Source") ?? Column(nameof(ISourcedEntity.DataSource));
+                : Column("Source") ?? Column(nameof(ISourcedEntity.DataSource)) ?? Column("ExternalSource");
             if (typeof(ISyncDedupable).IsAssignableFrom(type.ClrType)
                 && dataSource is not null
                 && Column(nameof(ISyncDedupable.SyncIdentifier)) is { } syncIdentifier)

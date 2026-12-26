@@ -56,8 +56,13 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         using var db = Context();
         db.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, LegacyId = legacyId,
-            DataSource = dataSource, Device = device, Timestamp = at, Insulin = 1,
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            LegacyId = legacyId,
+            DataSource = dataSource,
+            Device = device,
+            Timestamp = at,
+            Insulin = 1,
         });
         db.SaveChanges();
     }
@@ -67,17 +72,28 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         using var db = Context();
         var sensor = new SensorGlucoseEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now, Mgdl = 100,
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            DataSource = source,
+            Timestamp = Now,
+            Mgdl = 100,
             DeletedAt = Now,
         };
         var meter = new MeterGlucoseEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now, Mgdl = 100,
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            DataSource = source,
+            Timestamp = Now,
+            Mgdl = 100,
             DeletedAt = Now,
         };
         var calibration = new CalibrationEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now,
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            DataSource = source,
+            Timestamp = Now,
             DeletedAt = Now,
         };
         db.SensorGlucose.Add(sensor);
@@ -93,8 +109,12 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         using var db = Context();
         db.StateSpans.Add(new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, Source = source,
-            Category = "PumpMode", State = "Automatic", StartTimestamp = at,
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            Source = source,
+            Category = "PumpMode",
+            State = "Automatic",
+            StartTimestamp = at,
         });
         db.SaveChanges();
     }
@@ -104,12 +124,18 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         using var db = Context();
         db.TherapySettings.Add(new TherapySettingsEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now,
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            DataSource = source,
+            Timestamp = Now,
             ProfileName = profileName,
         });
         db.BasalSchedules.Add(new BasalScheduleEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now,
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            DataSource = source,
+            Timestamp = Now,
             ProfileName = profileName,
         });
         db.SaveChanges();
@@ -467,6 +493,41 @@ public class SourceOwnedDataRepositoryTests : IDisposable
 
         await using var db = Context();
         (await db.RecreationBlocks.Select(b => b.Key).ToListAsync()).Should().Equal("theirs");
+    }
+
+    [Fact]
+    public async Task TheReleaseLetsTheSourceSendItsDeletedFoodsAgain()
+    {
+        await using (var seed = Context())
+        {
+            foreach (var (name, source) in new[] { ("mine", Source), ("theirs", Other) })
+            {
+                var food = new FoodEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, Name = name, ExternalSource = source, DeletedAt = Now };
+                seed.Foods.Add(food);
+                seed.Entry(food).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+                seed.RecreationBlocks.Add(new RecreationBlockEntity
+                {
+                    TenantId = _tenant,
+                    RecordTable = "foods",
+                    KeyKind = RecreationBlockKind.OriginalId,
+                    Key = name,
+                    DataSource = source,
+                    DeletedAt = Now,
+                });
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        await Repository().AllowReimportAsync(RecordSelector.ForSource(Source), CancellationToken.None);
+
+        await using var db = Context();
+        var foods = await db.Foods.IgnoreQueryFilters()
+            .Select(f => new { f.Name, f.DeletedAt, ByUser = EF.Property<bool>(f, NocturneDbContext.DeletedByUserProperty) })
+            .ToListAsync();
+        foods.Should().HaveCount(2).And.OnlyContain(f => f.DeletedAt != null && f.ByUser == (f.Name == "theirs"));
+        (await db.RecreationBlocks.Select(b => b.Key).ToListAsync()).Should().Equal("theirs");
+        _reports.Should().ContainSingle().Which.Should().BeEquivalentTo([typeof(Food)]);
     }
 
     [Fact]
