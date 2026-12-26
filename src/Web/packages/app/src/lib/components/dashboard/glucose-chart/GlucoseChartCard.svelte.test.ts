@@ -482,7 +482,7 @@ describe("GlucoseChartCard details of the clicked point", () => {
         bolusMarkers: [{ time: ago(8), insulin: 5, extendedPartInBasal: true }],
         basalSeries: [
           {
-            timestamp: ago(9),
+            timestamp: ago(60),
             rate: 1,
             scheduledRate: 1,
             pumpRate: 2.5,
