@@ -100,6 +100,7 @@ public class HistoryClampLiftAllowlistTests
         // a V4 row the clamp hides keeps its correlation id (KeptCorrelationIds).
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/ActivityRecordRepository.cs: ActivityRecordRepository.WriteHealthSeriesAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesUpsertPlan.cs: HealthSeriesUpsertPlan.StoredKeys.ReadAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesUpsertPlan.cs: HealthSeriesUpsertPlan.StoredKeys.ReadRowsBesideRevivedAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpsertAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SleepSessionRepository.cs: SleepSessionRepository.SaveAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SleepSessionRepository.cs: SleepSessionRepository.UpsertSessionAsync",
