@@ -167,6 +167,27 @@ internal static class ModelConventions
                 .HasFilter($"{LegacyIdColumn(entity)} IS NOT NULL AND deleted_at IS NOT NULL");
         }
 
+        // The lists of deleted rows, newest delete first. Two families, because neither serves the other's
+        // read: an index of the user's deletes lacks the rows ListDeleted also shows, and off an index of
+        // every deleted row the user's list fetches each row the system swept before it. For 9 user deletes
+        // behind 100k swept rows of one tenant that took 136 ms and 56k buffers, against 0.03 ms and 10.
+        foreach (var entity in DeletedListedEntities.Select(t => modelBuilder.Entity(t)))
+        {
+            entity.HasIndex(nameof(ITenantScoped.TenantId), nameof(ISoftDeletable.DeletedAt), nameof(IIdentified.Id))
+                .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_tenant_deleted_at")
+                .IsDescending(false, true, true)
+                .HasFilter("deleted_at IS NOT NULL");
+        }
+
+        foreach (var entity in UserDeletedListedEntities.Select(t => modelBuilder.Entity(t)))
+        {
+            var name = $"ix_{entity.Metadata.GetTableName()}_tenant_user_deleted_at";
+            entity.HasIndex([nameof(ITenantScoped.TenantId), nameof(ISoftDeletable.DeletedAt), nameof(IIdentified.Id)], name)
+                .HasDatabaseName(name)
+                .IsDescending(false, true, true)
+                .HasFilter("deleted_by_user");
+        }
+
         // A pull asks for a hash of live and deleted rows alike, so these are not partial on deleted_at.
         foreach (var entity in WireHashedEntities.Select(t => modelBuilder.Entity(t)))
         {

@@ -6,9 +6,14 @@ const toasts = vi.hoisted(() => ({
   said: vi.fn((_message: string, _options: ToastOptions) => {}),
   error: vi.fn((_message: string, _options?: ToastOptions) => {}),
   success: vi.fn(),
+  info: vi.fn(),
 }));
 vi.mock("svelte-sonner", () => ({
-  toast: Object.assign(toasts.said, { success: toasts.success, error: toasts.error }),
+  toast: Object.assign(toasts.said, {
+    success: toasts.success,
+    error: toasts.error,
+    info: toasts.info,
+  }),
 }));
 
 const refreshAll = vi.hoisted(() => vi.fn(async () => {}));
@@ -18,7 +23,12 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 }));
 
 const restored = vi.hoisted(() =>
-  vi.fn(async (_module: string, _ids: string[]): Promise<{ conflicts?: string[] }> => ({}))
+  vi.fn(
+    async (
+      _module: string,
+      _ids: string[]
+    ): Promise<{ conflicts?: string[]; hidden?: string[] }> => ({})
+  )
 );
 const remote = vi.hoisted(() => (module: string) => ({
   remove: () => Promise.resolve(),
@@ -113,6 +123,33 @@ describe("the Undo of a delete", () => {
     ]);
     expect(toasts.success).not.toHaveBeenCalled();
     expect(refreshAll).toHaveBeenCalledOnce();
+  });
+
+  it("says that a copy already shows in place of a restored record, and counts only the others", async () => {
+    restored.mockResolvedValueOnce({ conflicts: [], hidden: ["b-2", "b-3"] });
+    const { undo } = offer([
+      { kind: "bolus", id: "b-1", amount: 4 },
+      { kind: "bolus", id: "b-2", amount: 5 },
+      { kind: "bolus", id: "b-3", amount: 6 },
+    ]);
+
+    await undo();
+
+    expect(toasts.info.mock.calls).toEqual([
+      ["Nocturne restored 5 U and 6 U, but already shows another copy of the same data."],
+    ]);
+    expect(toasts.success.mock.calls).toEqual([["Entry restored"]]);
+    expect(refreshAll).toHaveBeenCalledOnce();
+  });
+
+  it("claims no success when another copy already shows in place of the only record", async () => {
+    restored.mockResolvedValueOnce({ hidden: ["b-1"] });
+    const { undo } = offer([{ kind: "bolus", id: "b-1", amount: 4 }]);
+
+    await undo();
+
+    expect(toasts.info).toHaveBeenCalledOnce();
+    expect(toasts.success).not.toHaveBeenCalled();
   });
 
   it("refreshes nothing when a newer record replaced the only one", async () => {
