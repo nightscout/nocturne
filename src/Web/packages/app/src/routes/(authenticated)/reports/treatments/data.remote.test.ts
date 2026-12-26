@@ -18,18 +18,30 @@ const temporaryTargets: StateSpan[] = [{ id: "t-1", startMills: 8_000 }];
 const deletedFrom = vi.hoisted(() => vi.fn<(client: string, id: string) => Promise<void>>());
 const deletes = (client: string) => (id: string) => deletedFrom(client, id);
 
+const kinds = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"] as const;
+
+/** What the API was asked besides deletes, as the kind, the operation and its arguments. */
+const asked: unknown[][] = [];
+const client = <T>(kind: (typeof kinds)[number], data: T[]) => ({
+  getAll: async (...args: unknown[]) => {
+    asked.push([kind, "getAll", ...args]);
+    return { data };
+  },
+  create: async (...args: unknown[]) => void asked.push([kind, "create", ...args]),
+  update: async (...args: unknown[]) => void asked.push([kind, "update", ...args]),
+});
 const page = <T>(data: T[]) => Promise.resolve({ data });
 
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
     locals: {
       apiClient: {
-        bolus: { getAll: () => page(boluses), delete: deletes("bolus") },
-        carbIntake: { getAll: () => page(carbIntakes), delete: deletes("carbIntake") },
-        bGCheck: { getAll: () => page(bgChecks), delete: deletes("bGCheck") },
-        note: { getAll: () => page(notes), delete: deletes("note") },
-        deviceEvent: { getAll: () => page([]), delete: deletes("deviceEvent") },
-        basalInjection: { getAll: () => page([]), delete: deletes("basalInjection") },
+        bolus: { ...client("bolus", boluses), delete: deletes("bolus") },
+        carbIntake: { ...client("carbs", carbIntakes), delete: deletes("carbIntake") },
+        bGCheck: { ...client("bgCheck", bgChecks), delete: deletes("bGCheck") },
+        note: { ...client("note", notes), delete: deletes("note") },
+        deviceEvent: { ...client("deviceEvent", []), delete: deletes("deviceEvent") },
+        basalInjection: { ...client("basalInjection", []), delete: deletes("basalInjection") },
         stateSpans: {
           getOverrides: () => page(overrides),
           getTemporaryTargetRuns: () => Promise.resolve(temporaryTargets),
@@ -54,9 +66,14 @@ vi.mock("#lib/api/report-range.js", async (importOriginal) => ({
     }),
 }));
 
-const { deleteLogRecords, getTreatmentsData } = await import("./data.remote");
+const { createEntry, deleteLogRecords, getTreatmentsData, updateEntry } =
+  await import("./data.remote");
 
 describe("Treatment Log data", () => {
+  beforeEach(() => {
+    asked.length = 0;
+  });
+
   it("returns every entry kind and the resolved range the stats endpoint is asked for", async () => {
     const data = await (
       getTreatmentsData as unknown as (input?: unknown) => Promise<{
@@ -86,6 +103,27 @@ describe("Treatment Log data", () => {
       dayCount: 3,
     });
   });
+
+  it("reads the whole range of every kind", async () => {
+    await getTreatmentsData();
+
+    const range = ["2026-01-01T00:00:00.000Z", "2026-01-03T23:59:59.999Z"];
+    expect(asked).toEqual(kinds.map((kind) => [kind, "getAll", ...range, 10_000]));
+  });
+
+  it.each(kinds)(
+    "changes the stored %s on an edit, and creates one for a new record",
+    async (kind) => {
+      const data = { timestamp: "2026-01-02T08:30:00.000Z" };
+      await updateEntry({ kind, id: "record-1", data } as never);
+      await createEntry({ kind, data } as never);
+
+      expect(asked).toEqual([
+        [kind, "update", "record-1", data],
+        [kind, "create", data],
+      ]);
+    }
+  );
 });
 
 describe("Treatment Log delete", () => {
