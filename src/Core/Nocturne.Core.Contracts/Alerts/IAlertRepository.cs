@@ -72,11 +72,11 @@ public interface IAlertRepository
     Task<int> CountRulesAsync(CancellationToken ct);
 
     /// <summary>
-    /// Returns the open, unacknowledged excursions of the rules whose <c>ManagedBy</c> tag is
+    /// Returns the open excursions, acknowledged or not, of the rules whose <c>ManagedBy</c> tag is
     /// <paramref name="managedBy"/>.
     /// </summary>
     /// <remarks>Callers are bound as for <see cref="GetRulesAsync"/>.</remarks>
-    Task<IReadOnlyList<Guid>> GetUnacknowledgedExcursionIdsAsync(string managedBy, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> GetOpenExcursionIdsAsync(string managedBy, CancellationToken ct);
 
     /// <summary>
     /// The instance <paramref name="excursionId"/>'s opening raised, created <c>triggered</c> at

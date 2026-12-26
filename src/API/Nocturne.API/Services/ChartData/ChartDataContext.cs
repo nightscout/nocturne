@@ -122,6 +122,7 @@ public sealed record ChartDataContext
     public List<TimeSeriesPoint> IobSeries { get; init; } = [];
     public List<TimeSeriesPoint> CobSeries { get; init; } = [];
     public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; init; }
+    public IReadOnlyList<MissingTherapySetting>? IobMissingSettings { get; init; }
     public double MinIob { get; init; }
     public double MaxIob { get; init; }
     public double MaxCob { get; init; }

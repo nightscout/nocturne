@@ -155,7 +155,8 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
 
         public AlertAcknowledgementService Acknowledgements(ITenantMemberService? members = null) => new(
             Contexts, Mock.Of<ISignalRBroadcastService>(), members ?? Mock.Of<ITenantMemberService>(),
-            Mock.Of<IEngineAlarmRelay>(), Lifecycles.Engine(Time), NullLogger<AlertAcknowledgementService>.Instance, Time);
+            Mock.Of<IEngineAlarmRelay>(), AlertReceipts.Over(Contexts, Time), Lifecycles.Engine(Time),
+            NullLogger<AlertAcknowledgementService>.Instance, Time);
 
         public async Task AcknowledgeAsync(double minutes, string by = "Sam")
         {

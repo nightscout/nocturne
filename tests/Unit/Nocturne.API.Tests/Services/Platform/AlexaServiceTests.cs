@@ -658,6 +658,28 @@ public class AlexaServiceTests
         Assert.Equal("AR2 Forecast", result.Response.Card?.Title);
     }
 
+    [Theory]
+    [InlineData("mmol", 110, 130.4, "ar2 forecast", "According to the AR2 forecast you are expected to be between 6.1 and 7.2 over the next in 10 minutes")]
+    [InlineData("mmol", 126, 126.4, "ar2 forecast", "According to the AR2 forecast you are expected to be around 7 over the next in 10 minutes")]
+    [InlineData("mmol", 110, 130.4, "loop forecast", "According to the loop forecast you are expected to be between 6.1 and 7.2 over the next in 10 minutes")]
+    [InlineData("mmol", 117, 119, "loop forecast", "According to the loop forecast you are expected to be between 6.5 and 6.6 over the next in 10 minutes")]
+    [InlineData("mmol", 126, 127, "loop forecast", "According to the loop forecast you are expected to be around 7 over the next in 10 minutes")]
+    [InlineData("mmol", 0, 111, "openaps forecast", "The OpenAPS Eventual BG is 6.2")]
+    [InlineData("mg/dl", 110, 130.4, "ar2 forecast", "According to the AR2 forecast you are expected to be between 110 and 130 over the next in 10 minutes")]
+    [InlineData("mg/dl", 110, 130.4, "loop forecast", "According to the loop forecast you are expected to be between 110 and 130 over the next in 10 minutes")]
+    [InlineData("mg/dl", 0, 111, "openaps forecast", "The OpenAPS Eventual BG is 111")]
+    public async Task MetricNow_AForecast_IsSpokenInTheSitesUnit(
+        string units, double low, double high, string metric, string speech)
+    {
+        Units(units);
+        Properties(
+            ("loop", LoopProperty(0, high, low)),
+            ("openaps", OpenApsProperty(0, high)),
+            ("ar2", Forecast((5, high), (10, low))));
+
+        Assert.Equal(speech, Speech(await MetricNow(ResolvedMetric(metric, metric))));
+    }
+
     private static JsonObject OpenApsProperty(int loopedMinutesAgo, double? eventual) =>
         new() { ["lastLoopMoment"] = Iso(loopedMinutesAgo), ["lastEventualBG"] = eventual };
 

@@ -156,6 +156,10 @@ public class PredictionService : IPredictionService
         var hasCarbRatio = profile.CarbRatio is not null;
 
         var insulin = await _iobCob.ReadInputsAsync(nowMills, cancellationToken);
+        // Carbs on board come from the insulin that acted since each meal. A forecast without them, but with the insulin
+        // given for them, would show a low that is not coming.
+        if (insulin.LacksHiddenInsulin || (hasCarbRatio && insulin.LacksHiddenCarbs))
+            throw new NoForecastToGiveException("Insulin older than the history this reader may see can still act");
         var extended = insulin.Boluses
             .Select(b => (b.Id, Delivery: BolusDelivery.Of(b)))
             .Where(b => b.Delivery.ExtendedMs > 0)

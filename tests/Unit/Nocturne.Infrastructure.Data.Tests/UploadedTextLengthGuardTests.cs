@@ -10,10 +10,9 @@ namespace Nocturne.Infrastructure.Data.Tests;
 /// </summary>
 /// <remarks>
 /// The tables are those of <see cref="V4RecordTables"/> and <see cref="OtherUploadTables"/>. A new upload table
-/// outside both is not seen, and neither is whether a reason is true. Three tables are left out because no legacy
-/// upload writes them: <c>patient_devices</c>, <c>device_clock_observations</c> and <c>timezone_timeline</c>. A
-/// connector can store a text of its service there unchecked, so a longer one fails that write. The V4 bodies are
-/// guarded by <c>ValidatorColumnCapTests</c>.
+/// outside both is not seen, and neither is whether a reason is true. <c>timezone_timeline</c> is left out: an upload
+/// and a connector write only the id of a known time zone there, and every known id fits. The V4 bodies are guarded by
+/// <c>ValidatorColumnCapTests</c>.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -23,14 +22,14 @@ public class UploadedTextLengthGuardTests
     [
         typeof(DeviceStatusExtrasEntity), typeof(DeviceEntity), typeof(FoodEntity), typeof(TreatmentFoodEntity),
         typeof(SettingsEntity), typeof(ConnectorFoodEntryEntity), typeof(SystemEventEntity), typeof(SleepSessionEntity),
-        typeof(AidConfigurationEntity),
+        typeof(AidConfigurationEntity), typeof(PatientDeviceEntity), typeof(DeviceClockObservationEntity),
     ];
 
     /// <summary>
     /// Identities and texts something reads whole, which are never cut. A legacy upload with a longer one is refused
     /// alone: <c>UnstorableText</c> in the API leaves the record out before the write, and a treatment's write tells
     /// which record the store refused. A v3 array of settings is refused whole. A V4 body is capped by its validator. A
-    /// V4 record a connector builds is not checked, so a longer identity still fails that write.
+    /// record a connector builds is refused alone by <c>ConnectorPublisherBase</c>.
     /// </summary>
     private static readonly string[] RefusedAlone =
     [
@@ -60,6 +59,7 @@ public class UploadedTextLengthGuardTests
         "connector_food_entries.external_entry_id", "connector_food_entries.external_food_id",
         "system_events.original_id",
         "settings.key", "settings.created_at",
+        "patient_devices.serial_number",
     ];
 
     private const string ParsedValue = "the name of a value the upload is parsed to";
@@ -130,6 +130,10 @@ public class UploadedTextLengthGuardTests
         ["aid_configurations.insulin_plugin"] = ConfigurationText,
         ["aid_configurations.smoothing_plugin"] = ConfigurationText,
         ["aid_configurations.pump"] = ConfigurationText,
+        ["patient_devices.device_category"] = ParsedValue,
+        ["patient_devices.aid_algorithm"] = ParsedValue,
+        ["patient_devices.catalog_id"] = "written by a V4 body, not by a connector",
+        ["device_clock_observations.connector"] = ConnectorConstant,
         ["sleep_sessions.timezone"] = SleepLabel,
         ["sleep_sessions.source_device"] = SleepLabel,
         ["sleep_sessions.source_app"] = SleepLabel,

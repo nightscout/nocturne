@@ -47,6 +47,7 @@ function asDisplay(value: unknown): ReaderDisplay | undefined {
   return readerDisplay({
     glucoseUnits: asString(field(value, "glucoseUnits")),
     timeZone: asString(field(value, "timeZone")),
+    timeFormat: asString(field(value, "timeFormat")),
   });
 }
 

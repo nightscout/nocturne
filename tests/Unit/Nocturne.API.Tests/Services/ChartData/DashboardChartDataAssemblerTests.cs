@@ -9,19 +9,16 @@ public class DashboardChartDataAssemblerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Assemble_SaysWhyAnIobIsUnknown_OnlyWhenAnIobPointIsNull(bool anIobIsUnknown)
+    public void Assemble_SaysWhyAnIobIsUnknown_FromTheStageAlone(bool missing)
     {
         var context = new ChartDataContext
         {
-            IobSeries =
-            [
-                new TimeSeriesPoint { Timestamp = 1, Value = 0 },
-                new TimeSeriesPoint { Timestamp = 2, Value = anIobIsUnknown ? null : 1.2 },
-            ],
+            IobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = null }],
+            IobMissingSettings = missing ? [MissingTherapySetting.InsulinActionTime] : null,
         };
 
         new DashboardChartDataAssembler().Assemble(context).IobMissingSettings.Should()
-            .BeEquivalentTo(anIobIsUnknown ? new[] { MissingTherapySetting.InsulinActionTime } : null);
+            .BeEquivalentTo(missing ? new[] { MissingTherapySetting.InsulinActionTime } : null);
     }
 
     [Fact]
