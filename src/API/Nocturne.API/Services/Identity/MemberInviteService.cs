@@ -247,7 +247,8 @@ public class MemberInviteService : IMemberInviteService
                     LimitTo24Hours: invite.LimitTo24Hours,
                     CreatedFromInviteId: invite.Id,
                     MadeBy: MembershipMadeBy.Member,
-                    AccessEndsAt: invite.AccessEndsAt) { How = MembershipJoinHow.Invite, By = invite.CreatedBySubjectId }),
+                    AccessEndsAt: invite.AccessEndsAt)
+                { How = MembershipJoinHow.Invite, By = invite.CreatedBySubjectId }),
                 async (writers, token) =>
                 {
                     var claim = await new MemberInviteRepository(writers.Unit).TryClaimUseAsync(invite.Id, now, token);

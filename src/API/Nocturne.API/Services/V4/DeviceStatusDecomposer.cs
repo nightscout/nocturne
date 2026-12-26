@@ -290,6 +290,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             extras["insulinPen"] = ds.InsulinPen;
         if (ds.MmTune != null)
             extras["mmtune"] = ds.MmTune;
+        // Beside an uploader the snapshot holds it; one made for this value alone would read as an uploader.
+        if (ds.IsCharging is { } charging && !HasUploader(ds))
+            extras["isCharging"] = charging;
         // RileyLinks live on the Loop object, which is already fully serialized into
         // ApsSnapshot.LoopJson when ds.Loop is present — no need to duplicate here.
 
@@ -1388,7 +1391,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 var replacement = extrasList.SingleOrDefault()
                     ?? new V4Models.DeviceStatusExtras
                     {
-                        CorrelationId = alone.CorrelationId, Timestamp = alone.Timestamp, Device = alone.Device, UtcOffset = alone.UtcOffset,
+                        CorrelationId = alone.CorrelationId,
+                        Timestamp = alone.Timestamp,
+                        Device = alone.Device,
+                        UtcOffset = alone.UtcOffset,
                     };
                 replacement.Id = alone.Id;
                 if (await _extrasRepo.UpdateAsync(replacement, ct) is { } updated)

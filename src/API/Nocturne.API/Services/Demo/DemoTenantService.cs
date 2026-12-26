@@ -343,7 +343,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
             var ownerId = await subjects.CreateAsync(new NewSubject(person.DisplayName, IsDemoSubject: true), t);
             await members.AddMemberAsync(
                 new NewTenantMember(tenantId, ownerId, [ownerRoleId], Label: person.DisplayName, Username: PersonOwnerUsername)
-                    { How = MembershipJoinHow.System, By = null },
+                { How = MembershipJoinHow.System, By = null },
                 t);
             await unit.Context.SaveChangesAsync(t);
             return ownerId;
@@ -887,7 +887,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
             await members.AddMemberAsync(
                 new NewTenantMember(
                     tenantId, subjectId, [demoRoleId], Label: DemoMemberName, Username: DemoMemberUsername, LimitTo24Hours: false)
-                    { How = MembershipJoinHow.System, By = null },
+                { How = MembershipJoinHow.System, By = null },
                 ct);
             return;
         }

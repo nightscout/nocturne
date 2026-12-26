@@ -16,6 +16,7 @@ public class DeviceStatusChargingIntegrationTests(ApiIntegrationTestFixture fixt
 {
     private const string OnlyUploader = """{"uploader":{"battery":50,"isCharging":true}}""";
     private const string OnlyTopLevel = """{"uploader":{"battery":50},"isCharging":true}""";
+    private const string NoUploader = """{"pump":{"reservoir":50},"isCharging":true}""";
     private const string Both = """{"uploader":{"battery":50,"isCharging":true},"isCharging":true}""";
 
     private async Task<string> PostStatusAsync(string shape)
@@ -66,6 +67,8 @@ public class DeviceStatusChargingIntegrationTests(ApiIntegrationTestFixture fixt
     [InlineData("""{"uploader":{"battery":50,"isCharging":true},"uploaderBattery":50}""")]
     [InlineData("""{"uploader":null,"uploaderBattery":50,"isCharging":true}""")]
     [InlineData("""{"uploader":"phone","uploaderBattery":50,"isCharging":true}""")]
+    [InlineData("""{"pump":{"reservoir":50},"isCharging":true}""")]
+    [InlineData("""{"pump":{"reservoir":50},"isCharging":false}""")]
     public async Task AStatus_IsReadWithIsChargingWhereItWasSent_AlsoAfterItIsWrittenBack(string shape)
     {
         var id = await PostStatusAsync(shape);
@@ -85,6 +88,8 @@ public class DeviceStatusChargingIntegrationTests(ApiIntegrationTestFixture fixt
     [InlineData(Both, """{"uploader":{"battery":50,"isCharging":false}}""", """{"uploader":{"isCharging":false},"isCharging":true}""", true)]
     [InlineData(OnlyTopLevel, """{"isCharging":false}""", """{"isCharging":false}""", false)]
     [InlineData(Both, """{"isCharging":false}""", """{"uploader":{"isCharging":true},"isCharging":false}""", false)]
+    [InlineData(NoUploader, """{"isCharging":false,"uploaderBattery":50}""", """{"isCharging":false}""", false)]
+    [InlineData(NoUploader, """{"uploader":{"battery":50,"isCharging":true},"isCharging":null}""", OnlyUploader, true)]
     [InlineData(Both, """{"isCharging":null}""", """{"uploader":{"isCharging":true}}""", true)]
     [InlineData("""{"uploader":{"battery":40,"isCharging":true},"uploaderBattery":40}""", """{"uploader":{"battery":50,"isCharging":true},"uploaderBattery":50}""", OnlyUploader, true)]
     public async Task AnEditOfOneKey_TakesEffect(string shape, string edit, string expected, bool charging)
@@ -103,5 +108,24 @@ public class DeviceStatusChargingIntegrationTests(ApiIntegrationTestFixture fixt
 
         var upbat = (await GetAsync("/api/v2/properties/upbat"))["upbat"]!;
         upbat["display"]!.GetValue<string>().Should().Be(charging ? "50%⚡" : "50%");
+    }
+
+    [Fact]
+    public async Task ChargingWithoutAnUploader_MakesNoUploader()
+    {
+        var id = await PostStatusAsync(NoUploader);
+
+        (await ReadV3Async(id)).ContainsKey("uploader").Should().BeFalse();
+        (await GetAsync("/api/v4/device-status/uploader"))["data"]!.AsArray().Should().BeEmpty();
+        (await GetAsync("/api/v4/battery/readings")).AsArray().Should().NotContain(r => r!["isCharging"]!.GetValue<bool>());
+        (await GetAsync("/api/v2/properties/upbat")).ToJsonString().Should().NotContain("⚡");
+    }
+
+    [Fact]
+    public async Task ChargingAlone_IsRead()
+    {
+        await PostStatusAsync("""{"isCharging":true}""");
+
+        ShouldChargeAs((await GetAsync("/api/v1/devicestatus?count=1"))[0]!.AsObject(), """{"isCharging":true}""");
     }
 }

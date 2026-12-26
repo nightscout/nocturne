@@ -71,7 +71,13 @@ public static class PeerJws
         var y = Base64Url.EncodeToString(point.Y);
         return new PeerJwk
         {
-            Kty = KeyType, Crv = Curve, X = x, Y = y, Kid = Thumbprint(x, y), Alg = Algorithm, Use = SignatureUse,
+            Kty = KeyType,
+            Crv = Curve,
+            X = x,
+            Y = y,
+            Kid = Thumbprint(x, y),
+            Alg = Algorithm,
+            Use = SignatureUse,
         };
     }
 
