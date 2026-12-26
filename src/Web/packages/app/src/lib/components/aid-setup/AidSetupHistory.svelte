@@ -41,7 +41,7 @@
   );
 
   const hasGap = (row: Row) =>
-    (history.unknown ?? []).some((gap) => (gap.from ?? 0) > row.at && (gap.to ?? 0) < row.end);
+    (history.unknown ?? []).some((gap) => (gap.from ?? 0) > row.at && (gap.to ?? 0) <= row.end);
 
   const inSimpleMode = (setup: AidConfigurationDto) =>
     setup.settings?.simple_mode === true ||
