@@ -566,7 +566,7 @@ public enum BasalDeliveryOrigin
     Inferred,
 
     /// <summary>
-    /// Neither the pump nor a basal schedule gives a rate. A gap in a <see cref="BasalPoint"/> series, never
+    /// Neither the pump nor a basal schedule tells the delivered rate. A gap in a <see cref="BasalPoint"/> series, never
     /// the origin of a delivery.
     /// </summary>
     Unknown

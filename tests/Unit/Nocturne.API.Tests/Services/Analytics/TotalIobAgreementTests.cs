@@ -426,7 +426,7 @@ public class TotalIobAgreementTests
     {
         var basalSeries = new Mock<IBasalSeriesBuilder>();
         basalSeries
-            .Setup(b => b.BuildAsync(It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
+            .Setup(b => b.BuildAsync(It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var stage = new IobCobComputeStage(
             _calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, basalSeries.Object,
@@ -823,7 +823,7 @@ public class TotalIobAgreementTests
         var reader = Reader(ReadingMills);
         var controller = new RetrospectiveController(
             entries.Object, TempBasals(ReadingMills), Boluses(ReadingMills), Mock.Of<IPumpSnapshotRepository>(), _segments, MockStateSpans.Empty().Object, reader, reader,
-            TimeProvider.System, NullLogger<RetrospectiveController>.Instance);
+            new CategoryReadContext(), TimeProvider.System, NullLogger<RetrospectiveController>.Instance);
         var http = new DefaultHttpContext();
         http.Items["GrantedScopes"] = new HashSet<string> { Scope.GlucoseRead, Scope.TreatmentsRead };
         controller.ControllerContext = new ControllerContext { HttpContext = http };

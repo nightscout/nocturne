@@ -21,16 +21,16 @@
     "view" | "glucoseUnits" | "labels" | "format" | "printing"
   > & {
     /**
-     * The chart is on a public share. The server renders this outside the app, so it cannot read
+     * `basalMayBeHidden` of the viewer. The server renders this outside the app, so it cannot read
      * it.
      */
-    shared?: boolean;
+    basalHidden?: boolean;
     engine: ChartDataView;
     /** Units the chart's glucose values are written in. Unset means the viewer's preference. */
     glucoseUnits?: GlucoseUnits;
   };
 
-  let { engine, glucoseUnits, rangePalette, shared, ...rest }: Props = $props();
+  let { engine, glucoseUnits, rangePalette, basalHidden, ...rest }: Props = $props();
 
   const print = new PrintMode();
   const zone = getRecordZone();
@@ -42,7 +42,7 @@
   view={engine}
   glucoseUnits={units}
   rangePalette={rangePalette ?? glucoseRangePalette.current}
-  labels={glucoseChartLabels(shared)}
+  labels={glucoseChartLabels(basalHidden)}
   format={{ ...chartFormat(), timeZone: zone.current }}
   printing={print.active}
   {...rest}

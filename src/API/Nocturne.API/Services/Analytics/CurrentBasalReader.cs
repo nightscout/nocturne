@@ -16,7 +16,8 @@ namespace Nocturne.API.Services.Analytics;
 /// </param>
 /// <param name="IsUnknown">
 /// Whether what runs is not known: the piece has no known rate, or none runs and the last one ended only because
-/// <see cref="TempBasal.MaxDuration"/> passed, with no record of its end. False with no piece means no temp basal runs.
+/// <see cref="TempBasal.MaxDuration"/> passed, with no record of its end, or one that the reader may not see could run
+/// (<see cref="VisibleHistory.BasalReadableFrom"/>). False with no piece means no temp basal runs.
 /// </param>
 public readonly record struct RunningTempBasal(TempBasal? Piece, bool IsUnknown);
 
@@ -41,6 +42,7 @@ public sealed class CurrentBasalReader(
     InsulinDeliveryReader insulinDelivery,
     IApsSnapshotRepository apsSnapshots,
     ICategoryReadContext categoryReadContext,
+    TimeProvider timeProvider,
     ILogger<CurrentBasalReader> logger)
 {
     /// <summary>How far back a temp basal still marks the tenant as a pump user.</summary>
@@ -87,8 +89,11 @@ public sealed class CurrentBasalReader(
         var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken);
         if (PieceAt(tempBasals, suspensions, now) is not { } piece)
         {
+            var visibleFrom = categoryReadContext.HistoryVisibleFrom(timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
             return new RunningTempBasal(
-                null, await EndedOnlyByTheCapAsync(tempBasals, suspensions, now, cancellationToken));
+                null,
+                now < VisibleHistory.BasalReadableFrom(visibleFrom)
+                || await EndedOnlyByTheCapAsync(tempBasals, suspensions, now, cancellationToken));
         }
 
         piece.ScheduledRate ??= await ReadScheduledRateAsync(now, cancellationToken);
