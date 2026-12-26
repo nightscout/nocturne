@@ -76,10 +76,16 @@ describe("the AAPS setups of a range", () => {
   it("lists the setups newest first, with the time between them that is not known", async () => {
     await show(history());
 
-    const items = page.getByRole("listitem");
-    await expect.element(items.nth(0)).toHaveTextContent(/AAPS 4\.0\.1.*From Dec 3, 2026/s);
-    await expect.element(items.nth(1)).toHaveTextContent(/Setup not known.*Dec 2, 2026.*Dec 3/s);
-    await expect.element(items.nth(2)).toHaveTextContent(/AAPS 4\.0\.0.*Nov 30, 2026.*Dec 2/s);
+    await expect.element(page.getByText("Setup not known")).toBeVisible();
+    const items = page
+      .getByRole("listitem")
+      .elements()
+      .map((item) => item.textContent.replace(/\s+/g, " "));
+    expect(items).toEqual([
+      expect.stringMatching(/AAPS 4\.0\.1 · Dash From Dec 3, 2026, 12:00 PM/),
+      expect.stringMatching(/Setup not known Dec 2, 2026, 4:00 PM – Dec 3, 2026, 12:00 PM/),
+      expect.stringMatching(/AAPS 4\.0\.0 · Dash Nov 30, 2026, 4:00 AM – Dec 2, 2026, 4:00 PM/),
+    ]);
     expect(asked.history).toHaveBeenCalledWith({
       from: new Date(from).toISOString(),
       to: new Date(to).toISOString(),

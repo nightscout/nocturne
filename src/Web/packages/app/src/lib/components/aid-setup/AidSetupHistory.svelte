@@ -79,7 +79,9 @@
         {:else}
           <p class="text-sm font-medium text-muted-foreground">Setup not known</p>
           <p class="text-xs text-muted-foreground tabular-nums">{at(row.at)} – {at(row.end)}</p>
-          <p class="text-xs text-muted-foreground">AAPS did not send its setup in this time.</p>
+          <p class="text-xs text-muted-foreground">
+            Nocturne did not get the AAPS setup in this time.
+          </p>
         {/if}
       </li>
     {/each}

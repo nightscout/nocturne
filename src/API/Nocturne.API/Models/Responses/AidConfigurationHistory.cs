@@ -106,20 +106,20 @@ public sealed record AidConfigurationDto
 
     public static AidConfigurationDto From(
         AidConfigurationPeriod period, DateTime knownUntil, IReadOnlyList<AidConfigurationChange>? changes) => new()
-    {
-        Mills = period.Start.ToMills(),
-        LastSeenMills = period.LastSeen.ToMills(),
-        EndMills = period.End?.ToMills(),
-        KnownUntilMills = knownUntil.ToMills(),
-        Source = period.Source,
-        App = period.App,
-        Version = period.Configuration.Version,
-        Aps = period.Configuration.ApsPlugin,
-        Sensitivity = period.Configuration.SensitivityPlugin,
-        Insulin = period.Configuration.InsulinPlugin,
-        Smoothing = period.Configuration.SmoothingPlugin,
-        Pump = period.Configuration.Pump,
-        Settings = period.Configuration.Settings,
-        Changes = changes,
-    };
+        {
+            Mills = period.Start.ToMills(),
+            LastSeenMills = period.LastSeen.ToMills(),
+            EndMills = period.End?.ToMills(),
+            KnownUntilMills = knownUntil.ToMills(),
+            Source = period.Source,
+            App = period.App,
+            Version = period.Configuration.Version,
+            Aps = period.Configuration.ApsPlugin,
+            Sensitivity = period.Configuration.SensitivityPlugin,
+            Insulin = period.Configuration.InsulinPlugin,
+            Smoothing = period.Configuration.SmoothingPlugin,
+            Pump = period.Configuration.Pump,
+            Settings = period.Configuration.Settings,
+            Changes = changes,
+        };
 }
