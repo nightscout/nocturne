@@ -85,8 +85,7 @@ public class AlertRuleEntity : ITenantScoped, IAuditable
     public AlertRuleSeverity Severity { get; set; } = AlertRuleSeverity.Warning;
 
     /// <summary>
-    /// Client-side presentation config (visual, snooze). Stored as JSONB.
-    /// The server stores this but does not make decisions based on it.
+    /// The snooze settings of the rule. Stored as JSONB.
     /// </summary>
     [Column("client_configuration", TypeName = "jsonb")]
     public string ClientConfiguration { get; set; } = "{}";

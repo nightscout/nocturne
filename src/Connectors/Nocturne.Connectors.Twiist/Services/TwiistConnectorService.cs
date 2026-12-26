@@ -113,6 +113,10 @@ public class TwiistConnectorService
             }
 
             var status = package.Status;
+            var accountSince = await AccountSinceAsync(pwdId.ToLowerInvariant(), cancellationToken);
+            // A null can be any record that is stored.
+            var namesEveryDose = status.InsulinHistory?.Contains(null!) != true;
+            var namesEveryMeal = status.MealHistory?.Contains(null!) != true;
             status.InsulinHistory = [.. ConnectorFaults.NonNullRecords(
                 status.InsulinHistory, _logger, ConnectorSource, "Twiist insulin dose")];
             status.MealHistory = [.. ConnectorFaults.NonNullRecords(
@@ -121,8 +125,8 @@ public class TwiistConnectorService
             (SyncDataType Type, Func<Task> Sync)[] parts =
             [
                 (SyncDataType.Glucose, () => SyncGlucoseAsync(status, result, activeTypes, config, cancellationToken)),
-                (SyncDataType.Boluses, () => SyncBolusesAsync(status, result, activeTypes, config, cancellationToken)),
-                (SyncDataType.CarbIntake, () => SyncCarbIntakeAsync(status, result, activeTypes, config, cancellationToken)),
+                (SyncDataType.Boluses, () => SyncBolusesAsync(status, namesEveryDose, accountSince, result, activeTypes, config, cancellationToken)),
+                (SyncDataType.CarbIntake, () => SyncCarbIntakeAsync(status, namesEveryMeal, accountSince, result, activeTypes, config, cancellationToken)),
                 (SyncDataType.TempBasals, () => SyncTempBasalsAsync(status, result, activeTypes, config, cancellationToken)),
             ];
             foreach (var (type, sync) in parts.Where(part => activeTypes.Contains(part.Type)))
@@ -166,24 +170,30 @@ public class TwiistConnectorService
     }
 
     private async Task SyncBolusesAsync(
-        TwiistStatus status, SyncResult result, HashSet<SyncDataType> activeTypes,
+        TwiistStatus status, bool namesEveryDose, DateTime? accountSince, SyncResult result, HashSet<SyncDataType> activeTypes,
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        await PublishRecordTypeAsync(result, activeTypes,
-            _insulinMapper.MapBoluses(status.InsulinHistory).ToList(), config, cancellationToken);
+        var boluses = _insulinMapper.MapBoluses(status.InsulinHistory).ToList();
+        var landed = await PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken);
         await DeleteBolusesOfNothingAsync(_insulinMapper.BolusesOfNothing(status.InsulinHistory), cancellationToken);
+        if (namesEveryDose && (landed || boluses.Count == 0))
+            await DeleteRemovedBolusesAsync(_insulinMapper.AnswerOf(status.InsulinHistory), accountSince, cancellationToken);
     }
 
     private async Task SyncCarbIntakeAsync(
-        TwiistStatus status, SyncResult result, HashSet<SyncDataType> activeTypes,
+        TwiistStatus status, bool namesEveryMeal, DateTime? accountSince, SyncResult result, HashSet<SyncDataType> activeTypes,
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
         var ids = _mealMapper.StoredIds(status.MealHistory);
         var stored = ids.Count > 0 && Publisher is { IsAvailable: true } publisher
             ? await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)
             : null;
-        await PublishRecordTypeAsync(result, activeTypes,
-            _mealMapper.MapMeals(status.MealHistory, stored).ToList(), config, cancellationToken);
+        var meals = _mealMapper.MapMeals(status.MealHistory, stored).ToList();
+        var landed = await PublishRecordTypeAsync(result, activeTypes, meals, config, cancellationToken);
+        if (namesEveryMeal && (landed || meals.Count == 0))
+            await DeleteRemovedCarbIntakesAsync(
+                _mealMapper.AnswerOf(status.MealHistory, meals, TwiistInsulinMapper.LastDose(status.InsulinHistory)),
+                accountSince, cancellationToken);
     }
 
     private async Task SyncTempBasalsAsync(

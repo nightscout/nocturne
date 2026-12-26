@@ -933,6 +933,9 @@ importers:
       eslint:
         specifier: ^10.3.0
         version: 10.3.0(jiti@2.7.0)
+      happy-dom:
+        specifier: ^20.9.0
+        version: 20.9.0
       mdsvex:
         specifier: ^0.12.3
         version: 0.12.7(svelte@5.61.1(@typescript-eslint/types@8.59.3))

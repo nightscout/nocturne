@@ -41,6 +41,7 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
         "alert_excursion_mutes",
         "alert_deliveries",
         "wrapped_links",
+        "alert_hold_backs",
     ];
 
     [Theory]
@@ -241,6 +242,19 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
             StartedAt = now.AddHours(-30), EndedAt = now.AddHours(-1),
         };
         db.AlertExcursions.AddRange(openSinceThreeDays, endedTwoDaysAgo, endedAnHourAgo);
+        db.AlertHoldBacks.AddRange(
+            HoldBack(visible: true, startedAt: now.AddDays(-3), endedAt: null),
+            HoldBack(visible: true, startedAt: now.AddHours(-30), endedAt: now.AddHours(-1)),
+            HoldBack(visible: false, startedAt: now.AddDays(-4), endedAt: now.AddDays(-2)));
+        AlertHoldBackEntity HoldBack(bool visible, DateTime startedAt, DateTime? endedAt) => new()
+        {
+            Id = Track("alert_hold_backs", visible),
+            AlertRuleId = rule.Id,
+            HeldBackById = Guid.CreateVersion7(),
+            HeldBackByName = "other",
+            StartedAt = startedAt,
+            EndedAt = endedAt,
+        };
         var openInstance = new AlertInstanceEntity
         {
             Id = Track("alert_instances", true), AlertExcursionId = openSinceThreeDays.Id, TriggeredAt = now.AddDays(-3),

@@ -30,6 +30,9 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.KeyRingUnencrypted]: "Set DATA_PROTECTION_KEY on the server",
   [NotificationLabel.KeyRingUnencryptedSubtitle]:
     "The keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key are not encrypted in the database. A person with a copy of the database can read them. Set DATA_PROTECTION_KEY on the server. Then start Nocturne again.",
+  [NotificationLabel.DatabaseDiskLow]: "The disk of the database is almost full",
+  [NotificationLabel.DatabaseDiskLowSubtitle]:
+    "Less than 2 GB is free on the disk that holds the database. When the disk is full, Nocturne stops: it stores no readings and sends no alerts. Make space on this disk.",
   [NotificationLabel.OpenConnectors]: "Open connectors",
   [NotificationLabel.OpenConnector]: "Open the connector",
   [NotificationLabel.MyLifeCloudEnding]: "mylife Cloud ends",
@@ -89,7 +92,7 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.DeclaredZoneChanged]: "Timezone updated from your connected account",
   [NotificationLabel.RejectedUploads]: "Some uploads could not be stored",
   [NotificationLabel.RejectedUploadsSubtitle]:
-    "An uploader sent a record Nocturne could not store. Most uploaders show it as saved, but it is not in your data. Open Rejected uploads to see the cause.",
+    "An uploader or a connector sent a record that Nocturne could not store, or could store only in part. Most uploaders show it as saved. Open Rejected uploads to see what is not in your data.",
   [NotificationLabel.RawMmolProfileValues]: "Some profile values look like mmol/L",
   [NotificationLabel.RawMmolProfileValuesSubtitle]:
     "Some target or ISF values look like mmol/L values stored as mg/dL. These values change insulin and alert calculations. Go to your profile settings to check and correct them.",

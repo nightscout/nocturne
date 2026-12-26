@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -320,7 +321,10 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         {
             var body = new Dictionary<string, object>
             {
-                ["key"] = "long-text", ["date"] = MillsAt(10), ["value"] = value, [field] = name,
+                ["key"] = "long-text",
+                ["date"] = MillsAt(10),
+                ["value"] = value,
+                [field] = name,
             };
             return (await AuthenticatedClient.PutAsJsonAsync("/api/v3/settings/long-text", body)).StatusCode;
         }
@@ -528,5 +532,98 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.RejectedUploads.CountAsync()).Should().Be(0);
+    }
+
+    public static TheoryData<string, string> SecondVersions()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var path in new[] { "/api/v1/treatments", "/api/v3/treatments/bulk" })
+        {
+            foreach (var key in new[] { "_id", "syncIdentifier" })
+                data.Add(path, key);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(SecondVersions))]
+    public async Task A_refused_version_of_a_dose_leaves_the_last_one_before_it_that_can_be_stored(string path, string key)
+    {
+        JsonObject Version(double insulin, string source) => new()
+        {
+            [key] = key == "_id" ? "65f0000000000000000000e1" : "dose-1",
+            ["eventType"] = "Correction Bolus",
+            ["created_at"] = At(20),
+            ["app"] = "test",
+            ["insulin"] = insulin,
+            ["data_source"] = source,
+        };
+
+        var response = await AuthenticatedClient.PostAsJsonAsync(
+            path, new JsonArray(Version(1, "test"), Version(2, "test"), Version(3, Long('s', 400)), Version(4, Long('s', 400))));
+
+        var body = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue(body);
+        JsonNode.Parse(body)!.AsArray().Select(t => t!["nocturneError"] is null).Should().Equal(true, true, false, false);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<BolusEntity>().Select(b => b.Insulin).ToListAsync()).Should().Equal(2);
+        (await db.RejectedUploads.SumAsync(r => r.Occurrences)).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/treatments", false)]
+    [InlineData("/api/v1/treatments", true)]
+    [InlineData("/api/v3/treatments/bulk", false)]
+    [InlineData("/api/v3/treatments/bulk", true)]
+    public async Task A_dose_sent_as_deleted_before_a_refused_version_is_not_live(string path, bool stored)
+    {
+        JsonObject Version(double insulin, string source) => new()
+        {
+            ["_id"] = "65f0000000000000000000e3",
+            ["eventType"] = "Correction Bolus",
+            ["created_at"] = At(20),
+            ["app"] = "test",
+            ["insulin"] = insulin,
+            ["data_source"] = source,
+        };
+        if (stored)
+            (await AuthenticatedClient.PostAsJsonAsync(path, new JsonArray(Version(1, "test")))).IsSuccessStatusCode.Should().BeTrue();
+        var deleted = Version(2, "test");
+        deleted["isValid"] = false;
+
+        // A stored dose keeps its source, so there only a length past the end of time is refused.
+        var refused = Version(3, stored ? "test" : Long('s', 400));
+        if (stored)
+            (refused["eventType"], refused["absolute"], refused["duration"]) = ("Temp Basal", 1, 1e15);
+
+        var response = await AuthenticatedClient.PostAsJsonAsync(path, new JsonArray(deleted, refused));
+
+        JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsArray()[^1]!["nocturneError"].Should().NotBeNull();
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<BolusEntity>().CountAsync()).Should().Be(0);
+        (await db.Set<TempBasalEntity>().CountAsync()).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    public async Task A_dose_before_many_refused_versions_is_stored_or_answered_as_refused(int refused, bool stored)
+    {
+        var versions = Enumerable.Range(0, refused + 1).Select(i => (JsonNode)new JsonObject
+        {
+            ["_id"] = "65f0000000000000000000e4",
+            ["eventType"] = "Correction Bolus",
+            ["created_at"] = At(20),
+            ["insulin"] = i + 1,
+            ["data_source"] = i == 0 ? "test" : Long('s', 400),
+        }).ToArray();
+
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(versions));
+
+        JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsArray().Select(t => t!["nocturneError"] is null)
+            .Should().Equal([stored, .. Enumerable.Repeat(false, refused)]);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<BolusEntity>().Select(b => b.Insulin).ToListAsync()).Should().Equal(stored ? [1] : Array.Empty<double>());
     }
 }

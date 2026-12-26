@@ -51,15 +51,6 @@ import {
 import type { AlertRuleResponse } from "@nocturne/api-client";
 
 describe("defaultClientConfig", () => {
-  it("returns valid visual defaults", () => {
-    const config = defaultClientConfig();
-
-    expect(config.visual.flashEnabled).toBe(false);
-    expect(config.visual.flashColor).toBe("#ff0000");
-    expect(config.visual.persistentBanner).toBe(true);
-    expect(config.visual.wakeScreen).toBe(false);
-  });
-
   it("returns valid snooze defaults", () => {
     const config = defaultClientConfig();
 
@@ -87,6 +78,11 @@ describe("defaultPayload", () => {
       operator: ">=",
       minutes: 10 * 24 * 60,
     });
+  });
+
+  it("starts the levels that run out as at most their limit", () => {
+    expect(defaultPayload("reservoir").reservoir).toEqual({ operator: "<=", value: 10 });
+    expect(defaultPayload("pump_battery").pump_battery).toEqual({ operator: "<=", value: 20 });
   });
 
   it("composite default has a single threshold child", () => {
@@ -187,6 +183,19 @@ describe("a limit from a fact", () => {
     expect(p.value_from).toBeUndefined();
     expect(p.value).toBe(70);
     expect(limitSource(p)).toBe("value");
+  });
+});
+
+describe("a changed limit", () => {
+  it("keeps the offset entered when another fact takes the place of the first", () => {
+    const p: ThresholdCondition = {
+      operator: "<",
+      value_from: { fact: AlertLimitFact.TargetLow, offset: 10 },
+    };
+
+    setLimitSource(p, AlertLimitFact.TargetHigh, 70);
+
+    expect(p.value_from).toEqual({ fact: "target_high", offset: 10 });
   });
 });
 
@@ -514,16 +523,20 @@ describe("parseRule", () => {
     expect(state.clientConfig.snooze.smartSnoozeExtendMinutes).toBe(10);
   });
 
-  it("saves a rule without the sound settings an earlier release stored on it", () => {
+  it("saves a rule without the sound and visual settings an earlier release stored on it", () => {
     const state = parseRule({
       name: "Low Alert",
       conditionType: "threshold",
       conditionParams: { operator: "<", value: 70 },
-      clientConfiguration: { audio: { customSoundId: "custom-1" }, snooze: { maxCount: 5 } },
+      clientConfiguration: {
+        audio: { customSoundId: "custom-1" },
+        visual: { flashEnabled: true },
+        snooze: { maxCount: 5 },
+      },
     } as never);
 
     const { clientConfiguration } = buildBody(state);
-    expect(Object.keys(clientConfiguration).sort()).toEqual(["snooze", "visual"]);
+    expect(Object.keys(clientConfiguration).sort()).toEqual(["snooze"]);
     expect(clientConfiguration.snooze.maxCount).toBe(5);
   });
 
@@ -637,6 +650,23 @@ describe("parseRule", () => {
     expect(state.channels[1].destinationLabel).toBe("Family channel");
   });
 
+  it("opens a rule as it is stored: off, its closing conditions switched off, and no smart snooze", () => {
+    const state = parseRule({
+      name: "Test",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      isEnabled: false,
+      autoResolveEnabled: false,
+      autoResolveParams: { type: "threshold", threshold: { operator: ">", value: 80 } },
+      clientConfiguration: {},
+    });
+
+    expect(state.isEnabled).toBe(false);
+    expect(state.autoResolveEnabled).toBe(false);
+    expect(state.autoResolveCondition).not.toBeNull();
+    expect(state.clientConfig.snooze.smartSnooze).toBe(false);
+  });
+
   it("shows and saves no channel for a stored rule that has none", () => {
     const state = parseRule({
       name: "Test",
@@ -661,7 +691,6 @@ describe("parseRule", () => {
       clientConfiguration: undefined,
     });
 
-    expect(state.clientConfig.visual.flashEnabled).toBe(false);
     expect(state.clientConfig.snooze.defaultMinutes).toBe(15);
   });
 });
@@ -1348,6 +1377,12 @@ describe("the missing-data settings in a save", () => {
     expect(toReplayRule(state, "id", 11).glucoseFreshnessMinutes).toBe(11);
   });
 
+  it.each([true, false])("tells a replay whether the rule passes Do Not Disturb: %s", (passes) => {
+    const state = parseRule({ name: "Low", allowThroughDnd: passes });
+
+    expect(toReplayRule(state, "id", undefined).allowThroughDnd).toBe(passes);
+  });
+
   it("knows whether the rule loaded with a bound of its own", () => {
     expect(parseRule({ name: "Low", glucoseFreshnessMinutes: 20 }).hasStoredFreshnessBound).toBe(
       true
@@ -1365,6 +1400,8 @@ describe("the missing-data settings in a save", () => {
     expect(freshnessIssue(state, options)).toBeNull();
     state.glucoseFreshnessMinutes = max + 1;
     expect(freshnessIssue(state, options)).toBe(`Enter a whole number from ${min} to ${max}.`);
+    state.glucoseFreshnessMinutes = min;
+    expect(freshnessIssue(state, options)).toBeNull();
     state.glucoseFreshnessMinutes = min - 1;
     expect(freshnessIssue(state, options)).not.toBeNull();
     state.glucoseFreshnessMinutes = 2.5;
