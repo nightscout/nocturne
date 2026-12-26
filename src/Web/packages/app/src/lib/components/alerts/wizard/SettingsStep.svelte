@@ -288,7 +288,7 @@
     {/if}
 
     <div class="space-y-3">
-      <div class="flex min-h-11 items-center justify-between gap-4 @md:min-h-0">
+      <div class="flex pointer-coarse:min-h-11 items-center justify-between gap-4">
         <div class="space-y-0.5">
           <Label for="alert-hours">Only at certain hours</Label>
           <p class="text-sm text-muted-foreground">

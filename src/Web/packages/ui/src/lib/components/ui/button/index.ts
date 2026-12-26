@@ -47,25 +47,24 @@ export const buttonVariants = tv({
       brand:
         "bg-(--button-bg) text-(--button-fg) border border-(--button-bg) shadow-xs hover:opacity-90",
     },
+    // On a touch device every size is a 44px target, except the ones made for a dense row or a line of
+    // text: xs, icon-xs, icon-2xs, menu and inline. `pointer` is the main one, so a laptop with a
+    // touch screen and a touchpad keeps the smaller sizes.
     size: {
-      default: "h-9 px-4 py-2 has-[>svg]:px-3",
+      default: "h-9 px-4 py-2 has-[>svg]:px-3 pointer-coarse:h-11",
       xs: "h-7 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
-      sm: "h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5",
-      lg: "h-10 rounded-md px-6 has-[>svg]:px-4",
+      sm: "h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5 pointer-coarse:h-11",
+      lg: "h-10 rounded-md px-6 has-[>svg]:px-4 pointer-coarse:h-11",
       // A marketing call to action: lg, set in body-size type.
-      cta: "h-10 rounded-md px-6 text-base has-[>svg]:px-4",
+      cta: "h-10 rounded-md px-6 text-base has-[>svg]:px-4 pointer-coarse:h-11",
       // Full-screen alarm and emergency actions: a touch target read at a glance.
       xl: "h-14 rounded-md px-8 text-lg font-semibold shadow-lg has-[>svg]:px-6 [&_svg:not([class*='size-'])]:size-5",
-      // A 44px touch target until its container reaches @md, then default, sm or icon.
-      touch: "h-11 px-4 py-2 has-[>svg]:px-3 @md:h-9",
-      "touch-sm": "h-11 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5 @md:h-8",
-      "icon-touch": "size-11 @md:size-9",
       // A page's primary action floating over a phone's scrolling content. The page-coloured ring
       // cuts it out of whatever passes beneath, in place of a lifting shadow.
       fab: "size-14 rounded-full ring-4 ring-background [&_svg:not([class*='size-'])]:size-6",
-      icon: "size-9",
+      icon: "size-9 pointer-coarse:size-11",
       "icon-xs": "size-7 rounded-md [&_svg:not([class*='size-'])]:size-3",
-      "icon-sm": "size-8",
+      "icon-sm": "size-8 pointer-coarse:size-11",
       // A round remove pip pinned to the corner of a thumbnail or tile, or a remove in a dense row.
       "icon-2xs": "size-5 rounded-full [&_svg:not([class*='size-'])]:size-3",
       // Matches DropdownMenu.Item: a full-width, left-aligned row in a menu. A remove is variant="ghost-destructive".

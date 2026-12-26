@@ -8,6 +8,7 @@ import {
   remoteQuery,
   remoteQueryError,
 } from "#lib/test-stubs/remote-resource.js";
+import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 
 const { deleteInsulin, updateInsulin, createInsulin } = vi.hoisted(() => ({
@@ -754,5 +755,19 @@ describe.each(["inline", "dialog"] as const)("a list that is not read, %s", (var
 
     await expect.element(page.getByText(/Fiasp/).first()).toBeVisible();
     expect(page.getByText(/Could not load/).elements()).toHaveLength(0);
+  });
+});
+
+describe("on a phone", () => {
+  onPhone();
+
+  it("puts the buttons of an insulin below its name in the width that a card leaves", async () => {
+    await page.viewport(286, 800);
+    pageState.data = { effectivePermissions: ["therapy.readwrite"] };
+    insulinsCurrent = [{ id: "i1", name: "Fiasp", insulinCategory: "RapidActing" }];
+    await render(PatientInsulinManager, { variant: "dialog" });
+
+    const name = page.getByText("Fiasp", { exact: true }).element();
+    expect(isBelow(page.getByRole("button", { name: "Delete Fiasp" }).element(), name)).toBe(true);
   });
 });

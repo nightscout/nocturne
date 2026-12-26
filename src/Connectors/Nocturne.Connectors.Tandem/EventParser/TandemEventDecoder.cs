@@ -31,9 +31,10 @@ public static partial class TandemEventDecoder
         // the binary header's raw value (local wall-clock seconds since the Tandem epoch), so
         // TandemTimeResolver applies the configured offset identically on both paths.
         long rawTimestampSeconds = 0;
-        if (DateTimeOffset.TryParse(
-                logEvent.PumpDateTime, CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var wallClock))
+        var hasTime = DateTimeOffset.TryParse(
+            logEvent.PumpDateTime, CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var wallClock);
+        if (hasTime)
             rawTimestampSeconds = wallClock.ToUnixTimeSeconds() - TandemConstants.TandemEpochUnixSeconds;
         else
             logger?.LogDebug(
@@ -49,6 +50,7 @@ public static partial class TandemEventDecoder
                 SeqNum = logEvent.SequenceNumber,
                 SequenceGroup = logEvent.SequenceGroup,
                 RawTimestampSeconds = rawTimestampSeconds,
+                HasTime = hasTime,
                 IsKnown = false,
             };
 
@@ -70,6 +72,7 @@ public static partial class TandemEventDecoder
             SeqNum = logEvent.SequenceNumber,
             SequenceGroup = logEvent.SequenceGroup,
             RawTimestampSeconds = rawTimestampSeconds,
+            HasTime = hasTime,
             IsKnown = true,
             Fields = fields,
         };
@@ -283,15 +286,15 @@ public static partial class TandemEventDecoder
 
     private static (double Numeric, long RawInteger, bool IsFloat) ReadPrimitive(
         ReadOnlySpan<byte> slice, TandemFieldType type) => type switch
-    {
-        TandemFieldType.UInt8 => (slice[0], slice[0], false),
-        TandemFieldType.Int8 => ((sbyte)slice[0], (sbyte)slice[0], false),
-        TandemFieldType.UInt16 => Int(BinaryPrimitives.ReadUInt16BigEndian(slice)),
-        TandemFieldType.Int16 => Int(BinaryPrimitives.ReadInt16BigEndian(slice)),
-        TandemFieldType.UInt32 => Int(BinaryPrimitives.ReadUInt32BigEndian(slice)),
-        TandemFieldType.Float32 => (BinaryPrimitives.ReadSingleBigEndian(slice), 0L, true),
-        _ => (0d, 0L, false),
-    };
+        {
+            TandemFieldType.UInt8 => (slice[0], slice[0], false),
+            TandemFieldType.Int8 => ((sbyte)slice[0], (sbyte)slice[0], false),
+            TandemFieldType.UInt16 => Int(BinaryPrimitives.ReadUInt16BigEndian(slice)),
+            TandemFieldType.Int16 => Int(BinaryPrimitives.ReadInt16BigEndian(slice)),
+            TandemFieldType.UInt32 => Int(BinaryPrimitives.ReadUInt32BigEndian(slice)),
+            TandemFieldType.Float32 => (BinaryPrimitives.ReadSingleBigEndian(slice), 0L, true),
+            _ => (0d, 0L, false),
+        };
 
     private static (double, long, bool) Int(long value) => (value, value, false);
 
