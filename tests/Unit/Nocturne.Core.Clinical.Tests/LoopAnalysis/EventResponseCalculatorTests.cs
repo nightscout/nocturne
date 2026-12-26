@@ -937,6 +937,7 @@ public class EventResponseCalculatorTests
                     {
                         0 => Side(atStart),
                         90 => Side(atNadir),
+                        240 => Side(atStart),
                         300 => Side(atEnd),
                         _ => null,
                     },
@@ -948,6 +949,7 @@ public class EventResponseCalculatorTests
         var m = range.Events.Single().Metrics;
         m.DropIsEstimate.Should().Be(atStart || atEnd);
         m.NadirOutsideSensorRange.Should().Be(Side(atNadir));
+        m.At4HoursOutsideSensorRange.Should().Be(Side(atStart));
         m.MinutesToNadir.Should().Be(atNadir ? 90 : 60);
         var spread = range.Cohorts.Single().Metrics;
         spread.Drop!.PercentilesAreEstimates.Should().Be(atStart || atEnd);
