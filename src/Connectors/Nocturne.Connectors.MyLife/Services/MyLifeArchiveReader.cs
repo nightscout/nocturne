@@ -1,52 +1,46 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Nocturne.Connectors.MyLife.Models;
 
 namespace Nocturne.Connectors.MyLife.Services;
 
-public class MyLifeArchiveReader
+/// <summary>Reads what mylife sends: JSON lists in the files of an encrypted ZIP.</summary>
+public static class MyLifeArchiveReader
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
     };
 
-    public static IReadOnlyList<MyLifeEvent> ReadEvents(byte[] zipBytes)
+    /// <exception cref="InvalidDataException">The data cannot be decrypted, unpacked or parsed.</exception>
+    public static IReadOnlyList<T> Read<T>(string encrypted)
     {
-        using var memory = new MemoryStream(zipBytes);
-        using var archive = new ZipArchive(memory, ZipArchiveMode.Read);
-        var results = new List<MyLifeEvent>();
-
-        foreach (var entry in archive.Entries)
+        try
         {
-            using var entryStream = entry.Open();
-            using var reader = new StreamReader(entryStream, Encoding.UTF8);
-            var json = reader.ReadToEnd();
-            var events = JsonSerializer.Deserialize<List<MyLifeEvent>>(json, JsonOptions);
-            if (events == null) continue;
-            results.AddRange(events);
+            using var memory = new MemoryStream(MyLifeDecryptor.Decrypt(encrypted));
+            using var archive = new ZipArchive(memory, ZipArchiveMode.Read);
+            var results = new List<T>();
+
+            foreach (var entry in archive.Entries)
+            {
+                using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
+                results.AddRange(JsonSerializer.Deserialize<List<T>>(reader.ReadToEnd(), JsonOptions) ?? []);
+            }
+
+            return results;
         }
-
-        return results;
-    }
-
-    public static IReadOnlyList<MyLifePumpSettingsReadout> ReadPumpSettings(byte[] zipBytes)
-    {
-        using var memory = new MemoryStream(zipBytes);
-        using var archive = new ZipArchive(memory, ZipArchiveMode.Read);
-        var results = new List<MyLifePumpSettingsReadout>();
-
-        foreach (var entry in archive.Entries)
+        catch (CryptographicException ex)
         {
-            using var entryStream = entry.Open();
-            using var reader = new StreamReader(entryStream, Encoding.UTF8);
-            var json = reader.ReadToEnd();
-            var readouts = JsonSerializer.Deserialize<List<MyLifePumpSettingsReadout>>(json, JsonOptions);
-            if (readouts == null) continue;
-            results.AddRange(readouts);
+            throw new InvalidDataException("it does not decrypt", ex);
         }
-
-        return results;
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("its JSON does not parse", ex);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or NotSupportedException)
+        {
+            throw new InvalidDataException("it is not an undamaged ZIP file", ex);
+        }
     }
 }

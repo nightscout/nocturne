@@ -1672,7 +1672,7 @@ jobs:
         working-directory: sdk/rust/out
         run: cargo check
 
-  # The machine-wide slots scripts/test-gate.sh takes (scripts/lib/slots.sh). Agents run them in
+  # What scripts/test-gate.sh sources: its machine-wide slots and its test solution. Agents run them in
   # Git Bash on Windows, where every fork is far slower.
   slots:
     needs: changes
@@ -1689,6 +1689,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash scripts/lib/slots.test.sh
+      - run: bash scripts/lib/test-solution.test.sh
 
   # The setup of the devcontainer and of cloud sessions reads the versions these files declare.
   setup-script:

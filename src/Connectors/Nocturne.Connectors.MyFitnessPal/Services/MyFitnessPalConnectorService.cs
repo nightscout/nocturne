@@ -141,8 +141,7 @@ public class MyFitnessPalConnectorService
             : entries.Where(e => !IsOnDay(clock, ParseEntryDate(e.Date)!.Value, stored[e.Id].ConsumedAt))
                 .Select(e => e.Id)
                 .ToHashSet(StringComparer.Ordinal);
-        var withoutCarbs = new List<string>();
-        var foodEntryImports = _mapper.Map(entries, clock, from, to, mealNames, storedMealNames, moved, withoutCarbs);
+        var foodEntryImports = _mapper.Map(entries, clock, from, to, mealNames, storedMealNames, moved);
         if (stored is not null)
         {
             foodEntryImports.ForEach(import => import.IsRecorrection = true);
@@ -167,8 +166,6 @@ public class MyFitnessPalConnectorService
         if (owedFrom is not null && request.IsCatchUp)
             foreach (var import in foodEntryImports.Where(import => import.ConsumedAt < AsUtc(lookbackStart)))
                 import.IsHistory = true;
-
-        CountWithoutCarbs(result, withoutCarbs);
 
         await PublishRecordTypeAsync(result, activeTypes, foodEntryImports,
             config, cancellationToken,
@@ -477,16 +474,6 @@ public class MyFitnessPalConnectorService
         public bool CoversDiary => WalkedEntireDiary && Ids.Count > 0;
     }
 
-    private void CountWithoutCarbs(SyncResult result, List<string> withoutCarbs)
-    {
-        if (withoutCarbs.Count == 0)
-            return;
-
-        result.ItemsUnreadable += withoutCarbs.Count;
-        _logger.LogWarning(
-            "[{ConnectorSource}] Left out {Count} food entries with no carbs value", ConnectorSource, withoutCarbs.Count);
-    }
-
     /// <summary>
     /// Takes the entries stored in the window that the diary now has outside it off their old day: one the person
     /// moved is not imported, and <see cref="DiaryRead.Present"/> keeps it from being withdrawn.
@@ -537,11 +524,9 @@ public class MyFitnessPalConnectorService
             .ToDictionary(StringComparer.Ordinal);
         var mealNames = await ResolveMealNamesAsync(
             read.Entries, clock, DateTimeOffset.MinValue, headroom, rows, cancellationToken);
-        var withoutCarbs = new List<string>();
         var imports = _mapper.Map(
             read.Entries.Where(e => rows.ContainsKey(e.Id)), clock, DateTimeOffset.MinValue, headroom, mealNames,
-            rows.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal), moved, withoutCarbs);
-        CountWithoutCarbs(result, withoutCarbs);
+            rows.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal), moved);
         await PublishRecordTypeAsync(result, activeTypes, imports, config, cancellationToken, context: "moved to another day");
 
         // An inferred time can be hours off, so one is outside only when its whole day is.
