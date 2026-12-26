@@ -302,9 +302,17 @@ internal sealed record StoredUpload(Treatment Treatment, bool IsCopy);
 internal sealed record UpstreamDocument(Treatment? Treatment);
 
 /// <summary>An upload that reads serve as more than one treatment.</summary>
-/// <param name="Whole">All of it, as one document, which is what upstream holds.</param>
+/// <param name="Whole">Its own records as one document.</param>
 /// <param name="Served">The treatments reads serve its own records as, the dose first. A dose that is a hidden copy is not among them.</param>
-internal sealed record SplitUpload(Treatment Whole, IReadOnlyList<Treatment> Served);
+internal sealed record SplitUpload(Treatment Whole, IReadOnlyList<Treatment> Served)
+{
+    /// <summary>
+    /// The document upstream holds of it, or null when its dose is served with a half that is not its own, which goes
+    /// upstream by rows (<see cref="Treatment.JoinsRecords"/>).
+    /// </summary>
+    public Treatment? Upstream =>
+        Served.Any(t => t.JoinsRecords || (t.CarbsRecordId is { } carbs && carbs != Whole.CarbsRecordId)) ? null : Whole;
+}
 
 /// <summary>What the write of <see cref="ITreatmentStore.EditAsync"/> answers.</summary>
 /// <param name="Served">The treatment the edit serves, or <c>null</c> when it serves none.</param>

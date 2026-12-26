@@ -145,10 +145,16 @@ internal sealed class LegacyTreatmentStore(
             : null;
 
     /// <inheritdoc cref="ITreatmentService.GetWholeTreatmentToEditAsync"/>
-    internal async Task<Treatment?> GetWholeAsync(string id, CancellationToken ct) =>
-        await ResolveAsync(id, ct) is { } resolved && await resolved.ReadNamedAsync(ct) is { } stored
-            ? await WholeUploadAsync(stored, stored.LegacyId, ct)
-            : null;
+    internal async Task<Treatment?> GetWholeAsync(string id, CancellationToken ct)
+    {
+        if (await ResolveAsync(id, ct) is not { } resolved || await resolved.ReadNamedAsync(ct) is not { } stored)
+            return null;
+
+        // A write of carbs apart from their bolus is made by their row, and reaches nothing else under the key.
+        return resolved is StoredRecord record && await ApartAsync(record, await ServedTogetherAsync(record, ct), withInsulin: false, ct) is not null
+            ? stored
+            : await WholeUploadAsync(stored, stored.LegacyId, ct);
+    }
 
     /// <inheritdoc cref="ITreatmentStore.GetSplitUploadAsync"/>
     internal async Task<SplitUpload?> GetSplitUploadAsync(string legacyId, CancellationToken ct)
@@ -238,6 +244,7 @@ internal sealed class LegacyTreatmentStore(
             return stored;
 
         TakeFields(stored, ProjectAlone(doses), DoseFields.Contains);
+        stored.HasDoseBeside = !TreatmentTypes.IsTempBasal(stored.EventType);
         // Carbs that joined the bolus under a key of their own are not of this document, and stay.
         if (doses is [Bolus { CorrelationId: { } group }]
             && (await _repositories.CarbIntakes.GetGroupCarbsAsync([group], ct)).Any())
@@ -255,6 +262,7 @@ internal sealed class LegacyTreatmentStore(
         var parts = doses.Select(row => DoseTables.First(t => t.Model == row.GetType()).Project(row, CarbFoodIndex.Empty)).ToList();
         foreach (var part in parts.Skip(1))
             TakeFields(parts[0], part, DoseFields.Contains);
+        parts[0].CarbsRecordId = doses is [Bolus, CarbIntake carbs] ? carbs.Id : null;
         return parts[0];
     }
 
@@ -263,6 +271,7 @@ internal sealed class LegacyTreatmentStore(
         TakeFields(dose, beside, field => !DoseFields.Contains(field) && !RowFields.Contains(field)
             && (field is not ("duration" or "durationInMilliseconds") || beside is { HasSetDuration: true, Duration: > 0 }));
         dose.EventType = beside.EventType;
+        dose.HasDoseBeside = true;
     }
 
     private static readonly IReadOnlySet<string> DoseFields = new HashSet<string>(StringComparer.Ordinal)

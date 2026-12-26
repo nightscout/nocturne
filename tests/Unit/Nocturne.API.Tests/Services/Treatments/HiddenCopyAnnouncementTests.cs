@@ -2575,7 +2575,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("Site Change", false, true)]
     public async Task A_change_of_a_dose_sent_as_another_event_reaches_clients_whole(string eventType, bool byTheDose, bool socket)
     {
-        await UploadAsync(DoseAs(eventType, Pump));
+        await UploadAsync(DoseAs(eventType, OtherPump));
         await ReloadAsync();
         var served = await ServedAsync();
         served.Should().HaveCount(2);
@@ -2614,6 +2614,70 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(2.35, 24);
         await using var db = await _contexts.CreateAsync();
         (await db.Boluses.CountAsync(), await db.CarbIntakes.CountAsync(), await db.BGChecks.CountAsync()).Should().Be((2, 2, 1));
+    }
+
+    /// <summary>The carbs are deleted while clients are told of the change, before it goes upstream.</summary>
+    [Fact]
+    public async Task A_change_of_a_dose_sent_as_a_fingerstick_that_a_delete_overlaps_goes_upstream_as_it_is_left()
+    {
+        var sent = DoseAs("BG Check", OtherPump);
+        var key = sent.Id!;
+        await UploadAsync(sent);
+        await ReloadAsync();
+        await using var db = await _contexts.CreateAsync();
+        var carbs = (await db.CarbIntakes.AsNoTracking().SingleAsync()).Id;
+        var writer = Writer(new Between(WriteStep.OnceClientsHaveIt, async () =>
+        {
+            var scope = Scope();
+            await new CarbIntakeRepository(
+                _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<CarbIntakeRepository>.Instance, V4Publisher(scope))
+                .DeleteAsync(carbs, WriteOrigin.Live);
+        }));
+
+        await writer.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { insulin = 3 }));
+
+        var upstream = _documents.Last();
+        (upstream.EventType, upstream.Insulin, upstream.Carbs, upstream.Glucose).Should().Be(("BG Check", 3, null, 120));
+    }
+
+    /// <summary>Reads show another source's copy of one half, and the other is served alone. A change of the text takes neither.</summary>
+    [Theory]
+    [InlineData("Carb Correction", false)]
+    [InlineData("Carb Correction", true)]
+    [InlineData("Correction Bolus", false)]
+    [InlineData("Correction Bolus", true)]
+    public async Task A_change_of_half_a_dose_sent_as_a_fingerstick_leaves_the_half(string shown, bool socket)
+    {
+        await UploadAsync(DoseAs("BG Check", Relay));
+        await UploadAsync(Dose(shown, Pump));
+        await ReloadAsync();
+        var half = (await ServedAsync()).Single(t => shown == "Carb Correction" ? t.Insulin is not null : t.Carbs is not null);
+
+        await ChangeAsync(socket, half.Id!, new { notes = "after" });
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+        await using var db = await _contexts.CreateAsync();
+        (await db.Boluses.CountAsync() + await db.CarbIntakes.CountAsync(), await db.BGChecks.CountAsync()).Should().Be((3, 1));
+    }
+
+    /// <summary>The carbs of the meal hold a key of their own, so the fingerstick does not find them by its key.</summary>
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, 40)]
+    [InlineData(true, 40)]
+    public async Task A_change_of_a_fingerstick_beside_carbs_of_another_key_writes_only_what_it_names(bool socket, int? carbs)
+    {
+        await UploadAsync(DoseAs("BG Check", Pump));
+        await KeyCarbsAsync("carbs-of-their-own");
+        await ReloadAsync();
+        var id = (await ServedAsync()).Single(t => t.Glucose is not null).Id!;
+
+        await ChangeAsync(socket, id, carbs is { } grams ? new { notes = "after", carbs = grams } : new { notes = "after" });
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, carbs ?? 24);
     }
 
     /// <summary>The other source's write is stored, linked and sent in full at the step.</summary>

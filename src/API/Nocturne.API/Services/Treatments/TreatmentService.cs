@@ -997,6 +997,9 @@ internal class TreatmentService : ITreatmentService
     private async Task<Treatment?> UpdateAsync(
         string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken cancellationToken)
     {
+        if (treatment.HasDoseBeside && (treatment.Carbs is not null || treatment.Fat is not null || treatment.Protein is not null))
+            treatment.UnreadDoses &= ~UnreadDoses.Carbs;
+
         var began = BeginAnnouncedWrite();
         var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, mode, cancellationToken));
         if (updated is null) return null;
@@ -1059,6 +1062,8 @@ internal class TreatmentService : ITreatmentService
             var eventType = stored.EventType;
             ApplyJsonPatch(stored, patchData, _processing);
             stored.EventType = eventType ?? stored.EventType;
+            if (JsonMergePatch.NamesOf(patchData).Any(name => name is "carbs" or "fat" or "protein"))
+                stored.UnreadDoses &= ~UnreadDoses.Carbs;
             merged = stored;
             (await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct)).ThrowIfRejected(0);
             return new TreatmentEdit(stored);
@@ -1105,7 +1110,7 @@ internal class TreatmentService : ITreatmentService
         }
 
         if (split is { Served: [var first, ..] })
-            await AnnounceWrittenAsync(first, began, [.. split.Served.Skip(1)], split.Whole);
+            await AnnounceWrittenAsync(first, began, [.. split.Served.Skip(1)], split.Upstream);
         else
             await AnnounceWrittenAsync(written, began);
     }
@@ -1241,6 +1246,10 @@ internal class TreatmentService : ITreatmentService
 
         async Task<Treatment?> ReadAsync()
         {
+            if (written is { HasDoseBeside: true, LegacyId: { } upload }
+                && await _store.GetSplitUploadAsync(upload, CancellationToken.None) is { Upstream: { } whole })
+                return whole;
+
             var now = written is { Insulin: null, Carbs: not null, RecordId: { } carbs }
                 ? await _store.GetByIdAsync(carbs.ToString(), CancellationToken.None)
                 : null;

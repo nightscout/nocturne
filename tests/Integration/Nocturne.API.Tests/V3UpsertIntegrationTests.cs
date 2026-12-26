@@ -30,7 +30,7 @@ namespace Nocturne.API.Tests.Integration;
 public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
 {
-    private readonly long _at = DateTimeOffset.UtcNow.AddMinutes(-Random.Shared.Next(60, 50_000)).ToUnixTimeMilliseconds();
+    private long _at = DateTimeOffset.UtcNow.AddMinutes(-Random.Shared.Next(60, 50_000)).ToUnixTimeMilliseconds();
     private readonly string _device = $"it-{Guid.NewGuid():N}";
 
     private JsonObject Document(string collection, double amount = 1)
@@ -381,6 +381,32 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
                     Insulin = [eventType == "Temp Basal" ? 2.5 : path == id ? 3 : 4],
                     Announcements = eventType == "Announcement" ? ["Walk"] : [],
                 });
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(TreatmentsWithADose))]
+    public async Task A_patch_that_takes_one_half_of_a_dose_away_keeps_the_rest(string eventType, string fields, bool identified)
+    {
+        if (eventType == "Temp Basal")
+            return;
+
+        foreach (var field in new[] { "carbs", "insulin" })
+        {
+            _at -= 3_600_000;
+            var document = WithADose(eventType, fields, identified);
+            if (identified)
+                document["identifier"] = Guid.NewGuid().ToString("N")[..24];
+            var before = await StoredAsync();
+            await CreateAsync("treatments", document);
+            var created = await StoredAsync();
+            var dose = (await ReadAsync($"treatments?date$eq={_at}")).AsArray().Single(t => t!["insulin"]?.GetValue<double>() == 2.5)!["identifier"]!.GetValue<string>();
+
+            var answer = await SendAsync(HttpMethod.Patch, $"treatments/{dose}", new JsonObject { [field] = 0 });
+
+            answer.Status.Should().Be(HttpStatusCode.OK, answer.Body.ToJsonString());
+            (await StoredAsync()).Should().BeEquivalentTo(
+                field == "carbs" ? created with { Carbs = before.Carbs } : created with { Insulin = before.Insulin });
         }
     }
 
