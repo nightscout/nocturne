@@ -228,9 +228,10 @@ public class DirectGrantService : IDirectGrantService
             pinnedTenantId: null, subjectId, label, scopes, expiresAt: null, limitTo24Hours,
             ipAddress: null, userAgent: null, maker, actor: null, ct);
 
-    /// <param name="mint">
-    /// Makes the token, and the digest it is a prefix of when it has Nightscout's form, for the id the grant gets.
-    /// </param>
+    /// <remarks>
+    /// <paramref name="mint"/> makes the token for the id the grant gets, and the digest it is a prefix of when
+    /// it has Nightscout's form.
+    /// </remarks>
     private async Task<DirectGrantCreationResult> MintAsync(
         Func<Guid, (string Plaintext, string? LegacyDigest)> mint,
         Guid? pinnedTenantId,

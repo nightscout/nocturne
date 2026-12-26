@@ -102,9 +102,39 @@ When you end an override early in Trio, Trio asks Nocturne to delete the old rec
 This key does not allow that request, so the old override can stay active until its planned end.
 To remove it, open the [Treatment log](/docs/reports/treatments), select **Overrides**, and delete it.
 
+## Apps that make their own token
+
+LoopFollow uses your key one time, to make a token of its own. Then it reads with that token.
+This needs a key with **All permissions**.
+
+The token is separate from the key:
+
+- **The token continues to work after you revoke the key.** LoopFollow does not stop when you replace the key.
+- **To stop the token, delete its entry.** If somebody else got the key, also delete each entry that was made with it.
+
+The Nocturne app does not show these entries. To read the list, use a key that you made in Nocturne with **All permissions**:
+
+```bash
+curl -H "api-secret: YOUR_KEY" https://nocturne.example.com/api/v2/authorization/subjects
+```
+
+The answer gives the `name` and the `_id` of each entry. To delete an entry, send its `_id`:
+
+```bash
+curl -X DELETE -H "api-secret: YOUR_KEY" https://nocturne.example.com/api/v2/authorization/subjects/ENTRY_ID
+```
+
+<Callout type="warning" title="The list shows working tokens">
+
+  Any key with **All permissions** can read these tokens again. Do not share the answer.
+
+</Callout>
+
+If LoopFollow cannot read your data after its setup, delete its old entry and do the setup again.
+
 ## All permissions
 
-Do not set **All permissions** on a key for an app.
+Do not set **All permissions** on a key for an app that uploads.
 No upload needs it. It also lets the key delete all records of a data type at once.
 
 ## If the key has too few permissions
