@@ -80,8 +80,19 @@ internal static class UnstorableText
     /// <remarks>For a record a connector builds itself, which passes no validator.</remarks>
     public static string? ReasonFor(IV4Record record) =>
         TooLong("id", record.LegacyId, RecordColumnLengths.LegacyId)
-        ?? TooLong("data_source", record.DataSource, RecordColumnLengths.Provenance)
-        ?? TooLong("sync_identifier", (record as ISyncIdentified)?.SyncIdentifier, RecordColumnLengths.SyncIdentifier);
+        ?? ReasonForKey(record.DataSource, (record as ISyncIdentified)?.SyncIdentifier)
+        ?? TooLong("pump_record_id", record switch
+        {
+            Bolus bolus => bolus.PumpRecordId,
+            TempBasal tempBasal => tempBasal.PumpRecordId,
+            _ => null,
+        }, RecordColumnLengths.PumpRecordId);
+
+    /// <inheritdoc cref="ReasonFor(Entry)"/>
+    /// <remarks>For the sync key of a health sample, which is all of it that is not cut.</remarks>
+    public static string? ReasonForKey(string? dataSource, string? syncIdentifier) =>
+        TooLong("data_source", dataSource, RecordColumnLengths.Provenance)
+        ?? TooLong("sync_identifier", syncIdentifier, RecordColumnLengths.SyncIdentifier);
 
     /// <summary>The records of an upload that can be written, and the refused ones by their position in it.</summary>
     public static (List<T> Storable, IReadOnlyList<BulkWriteRejection<T>> Refused) Split<T>(

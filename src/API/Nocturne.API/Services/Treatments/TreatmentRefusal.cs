@@ -33,6 +33,6 @@ internal static class TreatmentRefusal
         var fields = string.Join(" and ", UnreadDoseFields.LeftOut(treatment));
         logger.LogWarning("Stored a treatment from {Origin} without its {Fields}, sent as no number", treatment.DataSource ?? "api", fields);
         return new BulkWriteRejection<Treatment>(
-            index, treatment.ShallowCopy(), $"The value of {fields} is not a number and was left out; the rest of the treatment is stored");
+            index, treatment.ShallowCopy(), $"Nocturne could not read the {fields} as a number and left it out; the rest of the treatment is stored");
     }
 }

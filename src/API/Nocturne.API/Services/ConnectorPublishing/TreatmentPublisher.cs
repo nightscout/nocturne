@@ -289,7 +289,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishAsync(records, _repositories.BolusCalculations, source, origin, cancellationToken);
 
-    public Task<bool> PublishTempBasalsAsync(
+    public async Task<bool> PublishTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default,
@@ -297,14 +297,19 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         bool reconcile = true,
         Func<string, SourcePosition?>? positionOf = null,
         bool scheduleAsRead = false)
-        => PublishAsync(
-            records, _repositories.TempBasals, source, origin, cancellationToken,
+    {
+        var sent = records.ToList();
+        var storable = await WithoutUnstorableAsync(sent, source);
+        List<TempBasal> refused = [.. sent.Except(storable, ReferenceEqualityComparer.Instance).Cast<TempBasal>()];
+        return await PublishAsync(
+            storable, _repositories.TempBasals, source, origin, cancellationToken,
             beforeWrite: async recordList =>
             {
                 if (scheduleAsRead)
                     await ForgetUnknownSchedulesAsync(recordList, source, cancellationToken);
-                await ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken);
+                await ReconcileTempBasalWindowAsync(recordList, refused, source, kept, reconcile, positionOf, cancellationToken);
             });
+    }
 
     /// <summary>
     /// Takes the rate and the scheduled rate off each of <paramref name="records"/> whose schedule is not known, by the
@@ -507,10 +512,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// soft-delete only the rows this source no longer reports, leaving still-reported rows active
     /// so <c>BulkCreateAsync</c> (which skips already-active legacy ids) makes an unchanged resync a
     /// no-op rather than a delete-the-window-then-reinsert sweep. With <paramref name="positionOf"/> a row
-    /// from outside what the batch read (<see cref="SourceReadRange"/>) is left active too.
+    /// from outside what the batch read (<see cref="SourceReadRange"/>) is left active too, and so is one in the time of
+    /// a record of <paramref name="refused"/>: nothing takes its place, and its delivery would be missing.
     /// </summary>
     private async Task ReconcileTempBasalWindowAsync(
-        List<TempBasal> recordList, string source, IReadOnlySet<string>? kept, bool reconcile,
+        List<TempBasal> recordList, List<TempBasal> refused, string source, IReadOnlySet<string>? kept, bool reconcile,
         Func<string, SourcePosition?>? positionOf, CancellationToken cancellationToken)
     {
         await _patientDeviceStamper.StampAsync(
@@ -529,11 +535,19 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
             var from = recordList.Min(r => r.StartTimestamp);
             var to = recordList.Max(r => r.StartTimestamp);
-            if (read is not null)
+            if (read is not null || refused.Count > 0)
             {
                 var absent = await _repositories.TempBasals.GetAbsentLegacyIdsAsync(
                     source, from, to, incomingLegacyIds, cancellationToken);
-                incomingLegacyIds.UnionWith(absent.Where(read.LeftOut));
+                if (read is not null)
+                    incomingLegacyIds.UnionWith(absent.Where(read.LeftOut));
+                if (refused.Count > 0)
+                {
+                    var stored = await StoredRedate.ReadAsync(_repositories.TempBasals, absent, source, cancellationToken);
+                    incomingLegacyIds.UnionWith(stored
+                        .Where(row => refused.Exists(record => record.LegacyId == row.Key || Overlap(record, row.Value)))
+                        .Select(row => row.Key));
+                }
             }
 
             await _repositories.TempBasals.SoftDeleteAbsentBySourceAndDateRangeAsync(
@@ -547,6 +561,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 + "(rate differs from programmed basal schedule) for {Source}",
                 reclassifiedCount, recordList.Count, source);
     }
+
+    private static bool Overlap(TempBasal one, TempBasal other) =>
+        one.StartTimestamp == other.StartTimestamp
+        || (one.StartTimestamp < (other.EndTimestamp ?? other.StartTimestamp)
+            && other.StartTimestamp < (one.EndTimestamp ?? one.StartTimestamp));
 
     public Task<bool> PublishBasalInjectionsAsync(
         IEnumerable<BasalInjection> records,

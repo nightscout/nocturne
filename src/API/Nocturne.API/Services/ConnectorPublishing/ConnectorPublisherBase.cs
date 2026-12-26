@@ -19,7 +19,8 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 /// <summary>
 /// The write shape every connector publisher shares: materialise the batch, skip an empty one,
 /// purify its free text, bulk-create it under system audit attribution, and report a store failure as
-/// <c>false</c>. A record that can never be stored is refused alone (<see cref="RefuseAsync{TRecord}"/>). Any other exception is a defect and reaches the connector's run.
+/// <c>false</c>. A record that can never be stored is refused alone (<see cref="RefuseAsync{TRecord}"/>). Any other
+/// exception is a defect and reaches the connector's run.
 /// </summary>
 internal abstract class ConnectorPublisherBase
 {

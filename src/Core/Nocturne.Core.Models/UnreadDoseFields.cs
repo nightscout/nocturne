@@ -29,7 +29,7 @@ public static class UnreadDoseFields
             fields.Add("carbs");
         if (unread.HasFlag(UnreadDoses.Rate)
             || (isTempBasal && treatment is { RateIsUnread: true, Rate: null, Percent: null }))
-            fields.Add("rate");
+            fields.Add("basal rate");
         if (isTempBasal && treatment is { DurationIsUnread: true, DurationInMilliseconds: not > 0 })
             fields.Add("duration");
         return fields;

@@ -1,9 +1,9 @@
 namespace Nocturne.Core.Models;
 
 /// <summary>
-/// A submitted record Nocturne answered but did not store, because a value in it could never be
-/// stored as sent, or a treatment it stored without a dose that is no number. A treatment is kept once however often it is resent, and other records once for each
-/// cause, so the owner can see what an uploader believes it saved.
+/// A submitted record Nocturne answered but did not store, because a value in it could never be stored as sent, or a
+/// treatment it stored without a dose that is no number. A treatment is kept once however often it is resent, and other
+/// records once for each cause, so the owner can see what an uploader believes it saved.
 /// </summary>
 public class RejectedUpload
 {

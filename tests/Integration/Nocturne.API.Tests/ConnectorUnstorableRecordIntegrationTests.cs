@@ -4,8 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
@@ -130,6 +130,28 @@ public class ConnectorUnstorableRecordIntegrationTests(ApiIntegrationTestFixture
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Set<TempBasalEntity>().OrderBy(t => t.Timestamp).Select(t => t.LegacyId).ToListAsync())
             .Should().Equal(["a", "b", "c", "after"], "only what the stored records span is replaced");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_delivery_stored_in_the_time_of_a_refused_temp_basal_stays(bool sameId)
+    {
+        TempBasal Basal(string id, int minutes) => new()
+        {
+            LegacyId = id, StartTimestamp = At(minutes), EndTimestamp = At(minutes + 10), Rate = 1, Origin = TempBasalOrigin.Algorithm, DataSource = Source,
+        };
+        Task<bool> PublishAsync(params TempBasal[] records) => WithTenantScopeAsync(services =>
+            services.GetRequiredService<IConnectorPublisher>().Treatments.PublishTempBasalsAsync(records, Source, WriteOrigin.Live));
+        await PublishAsync(Basal("a", 0), Basal("b", 10), Basal("gone", 20), Basal("d", 30));
+
+        var refused = Basal(sameId ? "b" : TooLong, sameId ? 50 : 12);
+        refused.EndTimestamp = refused.StartTimestamp.AddMinutes(5);
+        refused.SyncIdentifier = TooLong;
+        await PublishAsync(Basal("a", 0), refused, Basal("d", 30));
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<TempBasalEntity>().OrderBy(t => t.Timestamp).Select(t => t.LegacyId).ToListAsync()).Should().Equal("a", "b", "d");
     }
 
     [Fact]

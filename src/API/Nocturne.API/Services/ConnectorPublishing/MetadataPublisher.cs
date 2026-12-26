@@ -538,63 +538,43 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishAsync(records, _noteRepository, source, origin, cancellationToken);
 
-    public async Task<bool> PublishBodyWeightsAsync(
+    public Task<bool> PublishBodyWeightsAsync(
         IEnumerable<BodyWeight> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-    {
-        var list = records.ToList();
-        try
-        {
-            if (list.Count == 0) return true;
+        => PublishSamplesAsync(
+            records, r => UnstorableText.ReasonForKey(r.DataSource, r.SyncIdentifier), source,
+            batch => _bodyWeightService.CreateBodyWeightsAsync(batch, origin, cancellationToken));
 
-            await WriteRefusingAsync(list, source, batch => _bodyWeightService.CreateBodyWeightsAsync(batch, origin, cancellationToken));
-
-            Logger.LogDebug("Published {Count} BodyWeight records for {Source}", list.Count, source);
-            return true;
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            LogPublishFailure(ex, list, source);
-            return false;
-        }
-    }
-
-    public async Task<bool> PublishStepCountsAsync(
+    public Task<bool> PublishStepCountsAsync(
         IEnumerable<StepCount> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-    {
-        var list = records.ToList();
-        try
-        {
-            if (list.Count == 0) return true;
+        => PublishSamplesAsync(
+            records, r => UnstorableText.ReasonForKey(r.DataSource, r.SyncIdentifier), source,
+            batch => _stepCountService.CreateStepCountsAsync(batch, origin, cancellationToken));
 
-            await WriteRefusingAsync(list, source, batch => _stepCountService.CreateStepCountsAsync(batch, origin, cancellationToken));
-
-            Logger.LogDebug("Published {Count} StepCount records for {Source}", list.Count, source);
-            return true;
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            LogPublishFailure(ex, list, source);
-            return false;
-        }
-    }
-
-    public async Task<bool> PublishHeartRatesAsync(
+    public Task<bool> PublishHeartRatesAsync(
         IEnumerable<HeartRate> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
+        => PublishSamplesAsync(
+            records, r => UnstorableText.ReasonForKey(r.DataSource, r.SyncIdentifier), source,
+            batch => _heartRateService.CreateHeartRatesAsync(batch, origin, cancellationToken));
+
+    private async Task<bool> PublishSamplesAsync<TSample>(
+        IEnumerable<TSample> records, Func<TSample, string?> reasonFor, string source,
+        Func<IReadOnlyList<TSample>, Task<IEnumerable<TSample>>> create)
     {
         var list = records.ToList();
         try
         {
+            list = await WithoutRefusedAsync(list, reasonFor, r => UnstorableText.Of(r, source));
             if (list.Count == 0) return true;
 
-            await WriteRefusingAsync(list, source, batch => _heartRateService.CreateHeartRatesAsync(batch, origin, cancellationToken));
+            await WriteRefusingAsync(list, source, create);
 
-            Logger.LogDebug("Published {Count} HeartRate records for {Source}", list.Count, source);
+            Logger.LogDebug("Published {Count} {RecordType} records for {Source}", list.Count, typeof(TSample).Name, source);
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))

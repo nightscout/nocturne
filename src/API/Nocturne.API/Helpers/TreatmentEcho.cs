@@ -12,11 +12,10 @@ namespace Nocturne.API.Helpers;
 public static class TreatmentEcho
 {
     /// <summary>
-    /// The member the echo of a refused treatment carries, saying why it was not stored, and the echo of one stored
-    /// without a dose, saying what was left out. Namespaced so it
-    /// cannot be mistaken for a field a client sent.
+    /// The member the echo of a treatment that was refused, or stored without a dose, carries: why, and what was left
+    /// out. Namespaced so it cannot be mistaken for a field a client sent.
     /// </summary>
-    public const string RefusalMember = "nocturneError";
+    public const string RefusalMember = UploadedRest.RefusalMember;
 
     /// <summary>
     /// The written treatments with each refused one put back at its position, as submitted and
