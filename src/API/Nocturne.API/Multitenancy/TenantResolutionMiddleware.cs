@@ -560,11 +560,12 @@ public class TenantResolutionMiddleware
     /// A demo tenant is an ordinary active tenant, so it would otherwise be counted here; the
     /// repository's directory reads leave it out.
     /// <para>
-    /// The fresh-install answer — no tenant exists at all — is deliberately not cached, and is the
-    /// one answer worth a query per request. It is true only until an install's first tenant is
-    /// created, and a copy cached by another process of the instance would outlive that, leaving an
-    /// apex that answers <c>setup_required</c> while its database has a tenant. Every other answer changes only when a tenant is created, removed or toggled, all of
-    /// which call <see cref="EvictTenant"/>.
+    /// The fresh-install answer (no tenant exists at all) is deliberately not cached, and is the one
+    /// answer worth a query per request. It is true only until an install's first tenant is created,
+    /// and a copy that outlives that, such as one another process of the instance keeps, answers
+    /// <c>setup_required</c> to everyone at an apex whose database has a tenant. Every other answer
+    /// changes only when a tenant is created, removed or toggled, all of which call
+    /// <see cref="EvictTenant"/>.
     /// </para>
     /// </remarks>
     private async Task<ApexTenants> GetApexTenantsAsync(IServiceProvider services) =>

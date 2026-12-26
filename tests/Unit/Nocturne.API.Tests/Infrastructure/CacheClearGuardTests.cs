@@ -48,6 +48,7 @@ public class CacheClearGuardTests
                     || symbol.IsMemberOrImplementation(typeof(CacheExtensions), name))))
             .ToList();
 
+        uses.SelectMany(use => use.Unbound).Should().BeEmpty("a call the scan cannot bind may be the memory cache's");
         uses.SelectMany(use => use.Members).Select(use => use.Split(": ")[1]).Should().BeEquivalentTo(
             [
                 "MemoryCacheLoads.LoadAsync",
