@@ -271,6 +271,26 @@ public static class PersonEdits
     }
 
     /// <summary>
+    /// Whether an audited update of a bolus changed a field that is a person's to change. A request of theirs can write
+    /// others: a pump they add is stamped on every bolus it explains.
+    /// </summary>
+    internal static bool ChangesABolus(string changesJson)
+    {
+        using var changes = JsonDocument.Parse(changesJson);
+        return BolusFields.SelectMany(field => field.Properties).Any(name => changes.RootElement.TryGetProperty(name, out _));
+    }
+
+    /// <summary>As <see cref="TimeReplacedBy"/>, for the insulin of a bolus.</summary>
+    internal static double? InsulinReplacedBy(string changesJson)
+    {
+        using var changes = JsonDocument.Parse(changesJson);
+        return changes.RootElement.TryGetProperty(nameof(Bolus.Insulin), out var insulin)
+               && insulin.TryGetProperty("old", out var old) && old.TryGetDouble(out var units)
+            ? units
+            : null;
+    }
+
+    /// <summary>
     /// A filter for the rows whose time a person changed, or for the others. The names are stored as one text joined
     /// by commas, which the cast reads past its value converter.
     /// </summary>

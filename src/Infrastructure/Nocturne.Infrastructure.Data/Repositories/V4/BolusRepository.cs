@@ -12,6 +12,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -48,6 +49,69 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
 
     /// <inheritdoc />
     protected override void ApplyUpdate(BolusEntity target, Bolus source) => BolusMapper.UpdateEntity(target, source);
+
+    /// <summary>
+    /// The boluses of a source that repeats doses that were written after they were last judged: their time and amount
+    /// say whether two of them are one dose. The link's stamp says when that was, so one whose judging failed is judged
+    /// when the source sends it next. A link that is gone, as one is after a day alone in its group, says nothing, so a row
+    /// written again since it was stored is judged and linked.
+    /// </summary>
+    protected override async Task<IReadOnlyList<BolusEntity>> JudgedAgainAsync(
+        NocturneDbContext ctx, IReadOnlyList<BolusEntity> read, IReadOnlyList<BolusEntity> changed, CancellationToken ct)
+    {
+        var repeatable = read
+            .Where(e => MatchCriteriaMapper.From(e) is { RepeatableAt: not null, RepeatableChanged: false })
+            .ToList();
+        if (repeatable.Count == 0)
+            return [];
+
+        var judged = await LinkedRecordTypes.LinkedAtAsync(ctx, RecordType.Bolus, [.. repeatable.Select(e => e.Id)], ct);
+        return
+        [
+            .. repeatable.Where(e => judged.TryGetValue(e.Id, out var at)
+                ? at < e.SysUpdatedAt
+                : changed.Contains(e) || e.SysUpdatedAt - e.SysCreatedAt > TimeSpan.FromMinutes(1)),
+        ];
+    }
+
+    /// <remarks>
+    /// A new record that repeats a dose a person deleted is left out as that dose is, unless another copy of it is live:
+    /// then they deleted a copy, and the new one joins what is left.
+    /// </remarks>
+    protected override async Task<UpsertSplit> SplitUpsertsAsync(
+        NocturneDbContext ctx, List<BolusEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
+    {
+        var split = await base.SplitUpsertsAsync(ctx, entities, matchedByLegacyId, ct);
+        var repeatable = split.ToInsert.Where(e => MatchCriteriaMapper.RepeatsDoses(e.DataSource)).ToList();
+        if (repeatable.Count == 0)
+            return split;
+
+        var sources = repeatable.Select(e => e.DataSource).Distinct().ToArray();
+        var times = repeatable.Select(e => RecordTime.AtMillisecond(e.Timestamp)).Distinct().ToArray();
+        var deleted = await ctx.UserTombstones<BolusEntity>()
+            .Where(e => sources.Contains(e.DataSource) && times.Contains(e.Timestamp))
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+        if (deleted.Count == 0)
+            return split;
+
+        var live = await ctx.Boluses.AsNoTracking()
+            .Where(e => sources.Contains(e.DataSource) && times.Contains(e.Timestamp))
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+        var info = await LinkedRecordTypes.LoadRecordInfoAsync(ctx, RecordType.Bolus, [.. deleted, .. live], ct);
+        await LinkedRecordTypes.MarkPersonActsAsync(ctx, RecordType.Bolus, info, ct);
+        var refused = repeatable
+            .Where(e => MatchCriteriaMapper.From(e) is var given
+                && deleted.Exists(id => DuplicateMatching.IsRepeat(info[id].Given, given))
+                && !live.Exists(id => DuplicateMatching.IsRepeat(info[id].Given, given)))
+            .ToHashSet();
+        return split with
+        {
+            ToInsert = [.. split.ToInsert.Where(e => !refused.Contains(e))],
+            SkippedDeleted = split.SkippedDeleted + refused.Count,
+        };
+    }
 
     /// <inheritdoc />
     protected override bool HoldsAmount(BolusEntity row, double amount) => row.Insulin == amount;

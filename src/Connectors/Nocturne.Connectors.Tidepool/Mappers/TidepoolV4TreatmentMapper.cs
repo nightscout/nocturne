@@ -63,8 +63,9 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
                 carbs.CorrelationId = bolus.CorrelationId ??= Batch(wizard.Id);
         }
 
+        // Of the copies Tidepool holds of one dose the first counts, so the one in the group of a meal comes first.
         return new TidepoolTreatments(
-            [.. mappedBoluses.Select(b => b.Mapped)], [.. mappedCarbs.Select(c => c.Mapped)], batches)
+            [.. mappedBoluses.Select(b => b.Mapped).OrderBy(b => b.CorrelationId is null)], [.. mappedCarbs.Select(c => c.Mapped)], batches)
         {
             CarbsInExchanges = (foods ?? []).Count(food => food is { Time: not null } && IsInExchanges(food)),
             MealEntries = MealEntriesOf(wizards, [.. given.Where(c => !IsWizard(c.Source))]),

@@ -128,6 +128,22 @@ public class TidepoolStoredTreatmentTests
         _queries.Should().Contain(query => query.Contains("type=food,wizard"));
     }
 
+    [Theory]
+    [InlineData("w1")]
+    [InlineData(null)]
+    public async Task OfTheCopiesOfADose_TheOneInTheGroupOfItsMealIsStoredFirst(string? wizard)
+    {
+        string Copy(string id) => $$"""{ "id": "{{id}}", "time": "{{Noon}}", "normal": 5 }""";
+        await SyncAsync(
+            [Copy("b3"), Copy("b1"), Copy("b2")],
+            [wizard is null ? Food(45) : Wizard("\"bolus\": \"b2\", \"carbInput\": 45")]);
+
+        _store.Stored.Values.OfType<Bolus>().Select(b => (b.LegacyId, b.CorrelationId is not null)).Should().Equal(
+            wizard is null
+                ? [("tidepool_b1", true), ("tidepool_b3", false), ("tidepool_b2", false)]
+                : [("tidepool_b2", true), ("tidepool_b3", false), ("tidepool_b1", false)]);
+    }
+
     [Fact]
     public async Task TheBolusAWizardNames_IsItsOwn_AlsoWhenAnotherIsAtItsTime()
     {

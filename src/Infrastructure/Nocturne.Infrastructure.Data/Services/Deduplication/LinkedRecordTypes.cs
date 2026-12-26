@@ -6,6 +6,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
 using static Nocturne.Infrastructure.Data.Services.Deduplication.DuplicateMatching;
 
 namespace Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -111,6 +112,19 @@ public static class LinkedRecordTypes
         return membersByCanonical;
     }
 
+    /// <summary>When the link of each of <paramref name="ids"/> was stamped; one without a link is absent.</summary>
+    internal static Task<Dictionary<Guid, DateTime>> LinkedAtAsync(
+        NocturneDbContext db, RecordType recordType, Guid[] ids, CancellationToken ct)
+    {
+        var key = RecordTypeKeys.Key(recordType);
+        return db.LookUpPlannedForAsync(
+            ids.Length,
+            token => db.LinkedRecords.AsNoTracking()
+                .Where(lr => lr.RecordType == key && ids.Contains(lr.RecordId))
+                .ToDictionaryAsync(lr => lr.RecordId, lr => lr.SysCreatedAt, token),
+            ct);
+    }
+
     /// <summary>A record linked into a canonical group, and the source that wrote it.</summary>
     internal sealed record GroupMember(Guid RecordId, string DataSource);
 
@@ -151,6 +165,64 @@ public static class LinkedRecordTypes
         return V4RecordTables.Of(recordType) is { } table
             ? await db.WriteWithHistoryClampLiftedAsync(token => table.RecordInfoAsync(db, ids, token), ct)
             : new Dictionary<Guid, RecordInfo>();
+    }
+
+    /// <summary>
+    /// Reads into <paramref name="info"/> what the audit log holds of persons who edited or restored a record that its
+    /// source holds twice, or that the source may have given with another time or amount: when they did
+    /// (<see cref="RecordInfo.HeldAt"/>) and what they replaced (<see cref="RecordInfo.Given"/>). No other record is
+    /// looked up, as nothing reads this of it.
+    /// </summary>
+    /// <remarks>
+    /// Retention deletes the log. An edit is then still known by <see cref="IPersonEditedEntity.EditedFields"/>, but not
+    /// what it replaced, and a restore is not known. The system's own restores are not logged.
+    /// </remarks>
+    internal static async Task MarkPersonActsAsync(
+        NocturneDbContext db, RecordType recordType, Dictionary<Guid, RecordInfo> info, CancellationToken ct)
+    {
+        var repeated = info.Values.Where(ri => ri.Criteria.RepeatableAt is not null)
+            .CountBy(ri => ri.Criteria.RepeatableAt!.Value)
+            .Where(at => at.Value > 1)
+            .Select(at => at.Key)
+            .ToHashSet();
+        Guid[] asked =
+        [
+            .. info.Where(e => e.Value.Criteria is { RepeatableAt: { } at } given && (given.RepeatableChanged || repeated.Contains(at)))
+                .Select(e => e.Key),
+        ];
+        if (asked.Length == 0 || V4RecordTables.Of(recordType) is not { } table)
+            return;
+
+        var type = MutationAuditInterceptor.EntityName(table.Entity);
+        var acts = await db.MutationAuditLog.AsNoTracking()
+            .Where(a => a.EntityType == type && a.EntityId != null && asked.Contains(a.EntityId.Value)
+                && (a.Action == "restore"
+                    || (a.Action == "update" && a.ActorSubjectId != null && PersonEdits.PersonAuthTypes.Contains(a.AuthType!))))
+            .OrderBy(a => a.CreatedAt)
+            .Select(a => new { Id = a.EntityId!.Value, a.Action, a.ChangesJson, a.CreatedAt })
+            .ToListAsync(ct);
+        foreach (var record in acts
+            .Where(a => a.Action == "restore" || (a.ChangesJson is not null && PersonEdits.ChangesABolus(a.ChangesJson)))
+            .GroupBy(a => a.Id))
+        {
+            var held = info[record.Key];
+            var edits = record.Where(a => a.Action == "update").Select(a => a.ChangesJson!).ToList();
+            var time = edits.Select(PersonEdits.TimeReplacedBy).FirstOrDefault(at => at is not null);
+            var insulin = edits.Select(PersonEdits.InsulinReplacedBy).FirstOrDefault(units => units is not null);
+            info[record.Key] = held with
+            {
+                HeldByPerson = true,
+                HeldAt = record.Last().CreatedAt,
+                Given = held.Criteria.RepeatableChanged && (time is not null || insulin is not null)
+                    ? held.Criteria with
+                    {
+                        RepeatableAt = time?.ToMills() ?? held.Criteria.RepeatableAt,
+                        Insulin = insulin ?? held.Criteria.Insulin,
+                        RepeatableChanged = false,
+                    }
+                    : held.Criteria,
+            };
+        }
     }
 
     /// <summary>

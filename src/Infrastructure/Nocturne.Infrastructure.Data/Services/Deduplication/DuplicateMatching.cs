@@ -84,6 +84,21 @@ internal static class DuplicateMatching
         MatchCriteria Criteria, bool IsDeleted, SpanEnd Span = default, string? LegacyId = null,
         string? SyncIdentifier = null, string? UpstreamFingerprint = null, bool NeverServed = false)
     {
+        /// <summary>Whether a person edited the record, or restored it (<see cref="LinkedRecordTypes.MarkPersonActsAsync"/>).</summary>
+        internal bool HeldByPerson { get; init; }
+
+        /// <summary>When a person last did, or null when the audit log does not say.</summary>
+        internal DateTime? HeldAt { get; init; }
+
+        /// <summary>When the record was stored, or null for one that is not stored yet.</summary>
+        internal DateTime? StoredAt { get; init; }
+
+        /// <summary>
+        /// The time and amount the source gave, for <see cref="IsRepeat"/>: those of <see cref="Criteria"/>, or the ones
+        /// a person replaced when the audit log still holds them.
+        /// </summary>
+        internal MatchCriteria Given { get; init; } = Criteria;
+
         /// <summary>
         /// Whether <paramref name="other"/> is this record written again: the two share a legacy id or a
         /// sync identifier, or both carry the same upstream fingerprint. A connector publish stamps the
@@ -180,8 +195,9 @@ internal static class DuplicateMatching
     /// Whether the tight path refuses to put <paramref name="record"/> into a group of
     /// <paramref name="members"/>. Two same-amount records from one source seconds apart are two doses,
     /// and the tight window's tolerances cannot tell them from one, so a group takes at most one record
-    /// per source (<see cref="HoldsSourceAgainst"/>). The exception is a source and record type that
-    /// <see cref="EmitsDuplicateEvents"/>, whose twins must still merge.
+    /// per source (<see cref="HoldsSourceAgainst"/>). The exceptions are a source and record type that
+    /// <see cref="EmitsDuplicateEvents"/>, whose twins must still merge, and a dose the source holds again
+    /// (<see cref="RepeatsAMember"/>).
     /// <see cref="DeduplicationInput.UnknownDataSource"/> counts as one source like any other.
     /// Only dose-like record types are guarded; see <see cref="TracksTightSources"/>.
     /// </summary>
@@ -193,7 +209,52 @@ internal static class DuplicateMatching
         TracksTightSources(recordType)
         && !EmitsDuplicateEvents(recordType, record.DataSource)
         && members is not null
-        && HoldsSourceAgainst(members, record, info);
+        && HoldsSourceAgainst(members, record, info)
+        && !RepeatsAMember(members, record, info);
+
+    /// <summary>
+    /// Whether two doses are one that their source holds twice (<see cref="MatchCriteria.RepeatableAt"/>): the same time
+    /// and the same amount, exactly.
+    /// </summary>
+    internal static bool IsRepeat(MatchCriteria a, MatchCriteria b) =>
+        a.RepeatableAt is { } at && at == b.RepeatableAt && !a.RepeatableChanged && !b.RepeatableChanged
+        && a.Insulin is { } insulin && b.Insulin is { } other && PumpStep.Within(insulin, other, 0);
+
+    /// <summary>
+    /// Whether <paramref name="record"/> is a dose of <paramref name="members"/> that its source holds again
+    /// (<see cref="IsRepeat"/>). Every member of that source must be that dose too, since an old group can hold two doses.
+    /// One a person gave another time or amount does not count against it when nothing says what it was.
+    /// </summary>
+    /// <remarks>
+    /// A person who edited or restored a record decided about it, and about the copies they saw beside it: it is not
+    /// hidden, and neither are those. A copy that is stored later is. When the log no longer says when they did, no copy is.
+    /// </remarks>
+    private static bool RepeatsAMember(
+        IReadOnlyList<LinkedRecordTypes.GroupMember> members,
+        LinkedRecordTypes.GroupMember record,
+        IReadOnlyDictionary<Guid, RecordInfo> info)
+    {
+        if (!info.TryGetValue(record.RecordId, out var own) || own.HeldByPerson || own.Given.RepeatableAt is null)
+            return false;
+
+        var repeats = false;
+        foreach (var member in members)
+        {
+            if (!string.Equals(member.DataSource, record.DataSource, StringComparison.OrdinalIgnoreCase)
+                || IsWrittenAgain(member, record, info))
+                continue;
+            if (!info.TryGetValue(member.RecordId, out var other))
+                return false;
+            if (other.HeldByPerson && !(other.HeldAt < (own.StoredAt ?? DateTime.MaxValue)))
+                return false;
+            if (IsRepeat(own.Given, other.Given))
+                repeats = true;
+            else if (!other.Given.RepeatableChanged)
+                return false;
+        }
+
+        return repeats;
+    }
 
     /// <summary>
     /// Whether one of <paramref name="members"/> holds <paramref name="record"/>'s source against it: it
@@ -270,8 +331,7 @@ internal static class DuplicateMatching
 
     /// <summary>
     /// True for a source and record type known to report one event twice under two ids. Tidepool
-    /// imports some carb events as two food records. It is not known to double any other type, so
-    /// two Tidepool boluses of one size at one second are two doses and stay apart.
+    /// imports some carb events as two food records. Its boluses follow the narrower <see cref="IsRepeat"/>.
     /// </summary>
     internal static bool EmitsDuplicateEvents(RecordType recordType, string source) =>
         recordType == RecordType.CarbIntake
@@ -326,7 +386,8 @@ internal static class DuplicateMatching
     /// promoting either a deleted record or an orphaned link renders the whole group as nothing —
     /// a record id missing from <paramref name="rowInfo"/> is an orphaned link and is no more
     /// promotable than a deleted one. <see cref="LinkedRecordEntity.RecordId"/> settles a
-    /// timestamp tie, which a cross-source pair normally has.
+    /// timestamp tie, which a cross-source pair normally has; between copies of one source the present primary
+    /// stays.
     /// <para>
     /// Among state spans, a member superseded by another live member of its own group is passed
     /// over while a promotable member is not, and of the rest an open one wins over the earliest:
@@ -370,10 +431,17 @@ internal static class DuplicateMatching
                 && !(spanEnd(r.RecordId).SupersededById is { } by && live.Contains(by)))
             .ToList();
 
-        return unsuperseded.FirstOrDefault(r => spanEnd(r.RecordId).EndTimestamp is null)
+        var open = unsuperseded.Where(r => spanEnd(r.RecordId).EndTimestamp is null).ToList();
+        return open.Find(r => r.IsPrimary && IsTied(r, open[0]))
+               ?? open.FirstOrDefault()
                ?? unsuperseded.FirstOrDefault()
                ?? ordered.FirstOrDefault(r => live.Contains(r.RecordId))
                ?? ordered[0];
+
+        // One source's copies of one dose: the one that counts stays, with the edits a person made to it.
+        bool IsTied(LinkedRecordEntity a, LinkedRecordEntity b) =>
+            a.SourceTimestamp == b.SourceTimestamp && rank(a) == rank(b)
+            && string.Equals(a.DataSource, b.DataSource, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

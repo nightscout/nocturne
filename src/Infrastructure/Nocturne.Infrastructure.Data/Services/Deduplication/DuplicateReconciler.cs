@@ -611,6 +611,8 @@ public sealed class DuplicateReconciler(
             await db.PlanForEachArrayAsync(infoIds.Count, ct);
         var info = await LoadRecordInfoAsync(db, recordType, infoIds, ct);
 
+        await MarkPersonActsAsync(db, recordType, info, ct);
+
         // 3. Sorted sliding-window union-find over primaries by canonical id.
         var parent = new Dictionary<Guid, Guid>();
         Guid Find(Guid x)
@@ -650,13 +652,9 @@ public sealed class DuplicateReconciler(
                 return false;
             if (JoinsOnlyDeletedChanges(recordType, membersA, membersB, info))
                 return true;
-            foreach (var b in membersB)
-            {
-                if (RefusesTightJoin(recordType, b, membersA, info))
-                    return true;
-            }
-
-            return false;
+            // One way is enough: a copy may join a record a person holds, and not the reverse (RepeatsAMember).
+            return membersB.Exists(b => RefusesTightJoin(recordType, b, membersA, info))
+                && membersA.Exists(a => RefusesTightJoin(recordType, a, membersB, info));
         }
 
         void TightUnion(Guid a, Guid b)
@@ -665,6 +663,24 @@ public sealed class DuplicateReconciler(
             var rb = Find(b);
             if (!ra.Equals(rb) && !TightUnionRefused(ra, rb))
                 Union(ra, rb);
+        }
+
+        // The copies one source holds of a dose first, by every member and not only the primaries: a person may have
+        // edited the copy that leads a group, or another source's copy can lead it from outside the tight window.
+        List<List<(Guid Canonical, MatchCriteria Given)>> repeated = rootMembers is null
+            ? []
+            : [.. RepeatableMembers(rootMembers, info)
+                .GroupBy(m => m.Given.RepeatableAt).Where(g => g.Skip(1).Any()).Select(g => g.ToList())];
+        foreach (var copies in repeated)
+        {
+            for (int j = 1; j < copies.Count; j++)
+            {
+                for (int i = 0; i < j; i++)
+                {
+                    if (IsRepeat(copies[i].Given, copies[j].Given))
+                        TightUnion(copies[i].Canonical, copies[j].Canonical);
+                }
+            }
         }
 
         for (int i = 0; i < primaries.Count; i++)
@@ -676,7 +692,8 @@ public sealed class DuplicateReconciler(
             {
                 if (!info.TryGetValue(primaries[j].RecordId, out var infoJ))
                     continue;
-                if (CriteriaMatch(recordType, infoI.Criteria, infoJ.Criteria))
+                // The pass above judged the copies of one source, and only among live records.
+                if (CriteriaMatch(recordType, infoI.Criteria, infoJ.Criteria) && !IsRepeat(infoI.Criteria, infoJ.Criteria))
                     TightUnion(primaries[i].CanonicalId, primaries[j].CanonicalId);
             }
         }
@@ -958,7 +975,12 @@ public sealed class DuplicateReconciler(
                 var rowIds = rows.Select(r => r.RecordId).ToHashSet();
                 var rowInfo = await LoadRecordInfoAsync(db, recordType, rowIds, token);
 
-                var survivor = PickSurvivor(recordType, rows, rowInfo);
+                // A copy joined to a record a person holds stays behind it.
+                var survivor = rows.Where(r => r.IsPrimary && info.TryGetValue(r.RecordId, out var held)
+                            && held is { IsDeleted: false, HeldByPerson: true, Criteria.RepeatableAt: not null }
+                            && rows.Exists(other => other != r && info.TryGetValue(other.RecordId, out var copy) && IsRepeat(held.Given, copy.Given)))
+                        .MinBy(r => r.RecordId)
+                    ?? PickSurvivor(recordType, rows, rowInfo);
 
                 foreach (var r in rows)
                 {
@@ -984,6 +1006,14 @@ public sealed class DuplicateReconciler(
             return merged;
         }, ct);
     }
+
+    /// <summary>The live members of <paramref name="groups"/> that can be repeated, each with its group, in the order of their ids.</summary>
+    private static IEnumerable<(Guid Canonical, MatchCriteria Given)> RepeatableMembers(
+        Dictionary<Guid, List<GroupMember>> groups, IReadOnlyDictionary<Guid, RecordInfo> info) =>
+        groups.SelectMany(group => group.Value, (group, member) => (Canonical: group.Key, member.RecordId))
+            .Where(m => info.TryGetValue(m.RecordId, out var ri) && ri is { IsDeleted: false, Given.RepeatableAt: not null })
+            .OrderBy(m => m.RecordId)
+            .Select(m => (m.Canonical, info[m.RecordId].Given));
 
     private const int MergeLockClass = 0x4E44_5550;
 

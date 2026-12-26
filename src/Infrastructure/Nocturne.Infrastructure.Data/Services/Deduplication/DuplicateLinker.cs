@@ -92,8 +92,14 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
     private async Task<DeduplicationBatchResult> RelinkLockedAsync(
         NocturneDbContext db, RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct)
     {
-        var staying = await MatchingTheirGroupAsync(db, recordType, records, ct);
-        var leaving = records.Where(r => !staying.Contains(r.RecordId)).ToList();
+        var repeatable = records.Where(r => r.Criteria.RepeatableAt is not null).ToList();
+        List<DeduplicationInput> others = [.. records.Except(repeatable)];
+        var staying = await MatchingTheirGroupAsync(db, recordType, others, ct);
+        List<DeduplicationInput> leaving =
+        [
+            .. others.Where(r => !staying.Contains(r.RecordId)),
+            .. await NoLongerRepeatedAsync(db, recordType, repeatable, ct),
+        ];
         Guid[] leavingIds = [.. leaving.Select(r => r.RecordId)];
 
         var moved = new HashSet<Guid>(leavingIds);
@@ -130,6 +136,70 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             Promoted = [.. moved.Except(hidden)],
             Joined = joined,
         };
+    }
+
+    /// <summary>
+    /// The records that no longer belong in their group after the source gave <paramref name="corrected"/> another time
+    /// or amount: each copy that is not the dose the group is shown by any more, whichever of the two was corrected.
+    /// When another source's copy shows the group, the copy that still matches it is that dose.
+    /// Another source's copy stays, as it does for every source. One of <paramref name="corrected"/> without a link is
+    /// among them, to be linked.
+    /// </summary>
+    /// <remarks>
+    /// The links that stay get the new time, and are stamped as new, so that the next reconcile joins the group with that
+    /// of a dose it now repeats (<see cref="DuplicateReconciler.ReconcileNewLinksAsync"/>).
+    /// </remarks>
+    private static async Task<List<DeduplicationInput>> NoLongerRepeatedAsync(
+        NocturneDbContext db, RecordType recordType, IReadOnlyList<DeduplicationInput> corrected, CancellationToken ct)
+    {
+        if (corrected.Count == 0)
+            return [];
+
+        var key = RecordTypeKeys.Key(recordType);
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, recordType, [.. corrected.Select(r => r.RecordId)], ct);
+        var info = await LinkedRecordTypes.LoadRecordInfoAsync(db, recordType, [.. links.Select(l => l.RecordId)], ct);
+        Guid[] members = [.. links.Select(l => l.RecordId)];
+        var linkedAt = await db.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == key && members.Contains(lr.RecordId))
+            .ToDictionaryAsync(lr => lr.RecordId, lr => lr.SourceTimestamp, ct);
+        List<DeduplicationInput> leaving = [.. corrected.Where(r => !linkedAt.ContainsKey(r.RecordId))];
+        var correctedIds = corrected.Select(r => r.RecordId).ToHashSet();
+        foreach (var group in links.GroupBy(l => l.CanonicalId))
+        {
+            var primary = group.Where(l => l.IsPrimary).Select(l => (Guid?)l.RecordId).FirstOrDefault();
+            var shown = primary is { } id ? info.GetValueOrDefault(id) : null;
+            bool IsTheDoseShown(GroupLink link) =>
+                shown is not null && CriteriaMatch(recordType, shown.Criteria, info[link.RecordId].Criteria);
+            long FromTheDoseShown(GroupLink link) =>
+                primary is { } lead ? Math.Abs(linkedAt[lead] - info[link.RecordId].Criteria.RepeatableAt!.Value) : 0;
+
+            var copies = group
+                .Where(l => info.TryGetValue(l.RecordId, out var ri) && ri is { IsDeleted: false, Criteria.RepeatableAt: not null })
+                .OrderByDescending(l => l.IsPrimary).ThenByDescending(IsTheDoseShown)
+                .ThenBy(FromTheDoseShown).ThenBy(l => correctedIds.Contains(l.RecordId)).ThenBy(l => l.RecordId)
+                .Select(l => (Link: l, info[l.RecordId].Criteria))
+                .ToList();
+            if (copies.Count == 0 || copies[0].Criteria.RepeatableChanged)
+                continue;
+            leaving.AddRange(copies
+                .Where(c => !c.Criteria.RepeatableChanged && !IsRepeat(copies[0].Criteria, c.Criteria))
+                .Select(c => new DeduplicationInput(c.Link.RecordId, c.Criteria.RepeatableAt!.Value, c.Link.DataSource, c.Criteria)));
+        }
+
+        foreach (var record in corrected.Where(r => !r.Criteria.RepeatableChanged
+            && linkedAt.TryGetValue(r.RecordId, out var at) && at != r.Mills))
+        {
+            await db.LinkedRecords
+                .Where(lr => lr.RecordType == key && lr.RecordId == record.RecordId)
+                .ExecuteUpdateAsync(s => s.SetProperty(lr => lr.SourceTimestamp, record.Mills), ct);
+        }
+
+        var now = db.NowAtStoredPrecision();
+        Guid[] judged = [.. correctedIds];
+        await db.LinkedRecords.Where(lr => lr.RecordType == key && judged.Contains(lr.RecordId))
+            .ExecuteUpdateAsync(s => s.SetProperty(lr => lr.SysCreatedAt, now), ct);
+
+        return leaving;
     }
 
     /// <summary>The ids of <paramref name="records"/> that match another live record of the group they are linked into.</summary>
@@ -291,6 +361,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         // A record not stored yet (CopiesOfUnstoredAsync) is judged as it will be once it is.
         foreach (var record in records)
             info.TryAdd(record.RecordId, new RecordInfo(record.Criteria, IsDeleted: false));
+        await LinkedRecordTypes.MarkPersonActsAsync(db, recordType, info, ct);
 
         bool Matches(Guid recordId, MatchCriteria criteria) =>
             info.TryGetValue(recordId, out var candidate)
@@ -366,6 +437,23 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                     < RankOf(recordType, info.TryGetValue(primary.RecordId, out var ri) ? ri.Criteria : null, primary.DataSource);
         }
 
+        // Asked before the other matches: another source's record beside this one can be a copy of the neighbouring dose,
+        // and the record that started the group can lie outside the tight window.
+        Guid? GroupHoldingRepeat(DeduplicationInput record, int lo, int hi) =>
+            allPotentialMatches[lo..hi]
+                .Where(m => info.TryGetValue(m.RecordId, out var other) && !other.IsDeleted && IsRepeat(other.Given, record.Criteria))
+                .Select(m => m.CanonicalId)
+                .Concat(chunkAssignments.Where(a => IsRepeat(a.criteria, record.Criteria)).Select(a => a.canonicalId))
+                .Where(canonical => !Refused(canonical, record))
+                .Select(canonical => (Guid?)canonical)
+                .FirstOrDefault();
+
+        // A record can join through a hidden copy alone, when a person corrected the copy the group is shown by.
+        bool HidesACorrection(Guid canonical, DeduplicationInput record) =>
+            allPotentialMatches.Find(m => m.CanonicalId == canonical && m.IsPrimary) is { } primary
+            && info.TryGetValue(primary.RecordId, out var shown) && shown is { IsDeleted: false, HeldByPerson: true }
+            && !CriteriaMatch(recordType, shown.Criteria, record.Criteria);
+
         var restoredLinks = 0;
         var groupsCreated = 0;
         var duplicateGroups = 0;
@@ -378,12 +466,15 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             var windowStart = record.Mills - MatchingWindowMillis;
             var windowEnd = record.Mills + MatchingWindowMillis;
 
-            Guid? canonicalId = null;
-
             // Match against existing canonical groups: scan only the timestamp slice.
             int lo = LowerBoundTimestamp(sortedTimestamps, windowStart);
             int hi = UpperBoundTimestamp(sortedTimestamps, windowEnd);
-            for (int i = lo; i < hi; i++)
+
+            Guid? canonicalId = record.Criteria.RepeatableAt is null ? null : GroupHoldingRepeat(record, lo, hi);
+            if (canonicalId is not null)
+                duplicateGroups++;
+
+            for (int i = lo; canonicalId is null && i < hi; i++)
             {
                 var m = allPotentialMatches[i];
                 if (Matches(m.RecordId, record.Criteria) && !Refused(m.CanonicalId, record))
@@ -392,7 +483,6 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                     duplicateGroups++;
                     LogCrossSourceMatch(
                         logger, recordType, record.DataSource, m.DataSource, m.SourceTimestamp - record.Mills, wide: false);
-                    break;
                 }
             }
 
@@ -501,7 +591,8 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                     // Chunk-minted groups need re-deriving too: this chunk's records are not
                     // sorted on the fast path, so a later-timestamped record can mint the group
                     // that an earlier one then joins.
-                    repickCanonicals.Add(wideCanonical.Value);
+                    if (!HidesACorrection(wideCanonical.Value, record))
+                        repickCanonicals.Add(wideCanonical.Value);
 
                     var closest = wideCandidates
                         .Where(c => c.CanonicalId == wideCanonical.Value)
@@ -519,7 +610,8 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 groupsCreated++;
                 isNewCanonical = true;
             }
-            else if (recordType == RecordType.StateSpan || OutranksPrimary(canonicalId.Value, record))
+            else if (recordType == RecordType.StateSpan
+                || (OutranksPrimary(canonicalId.Value, record) && !HidesACorrection(canonicalId.Value, record)))
             {
                 repickCanonicals.Add(canonicalId.Value);
             }

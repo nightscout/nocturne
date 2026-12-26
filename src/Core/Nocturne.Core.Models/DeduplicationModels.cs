@@ -48,6 +48,18 @@ public record MatchCriteria
     public double? Insulin { get; init; }
 
     /// <summary>
+    /// The event time of a dose whose source can hold it several times under different ids, in Unix milliseconds. Two
+    /// such doses with the same time and amount are one. Null for a dose of any other source.
+    /// </summary>
+    public long? RepeatableAt { get; init; }
+
+    /// <summary>
+    /// Whether a person changed the time or the amount of a dose with <see cref="RepeatableAt"/>, so that the source did
+    /// not give it as it is.
+    /// </summary>
+    public bool RepeatableChanged { get; init; }
+
+    /// <summary>
     /// Carbs amount for meal/carb treatment matching
     /// </summary>
     public double? Carbs { get; init; }
