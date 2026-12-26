@@ -126,11 +126,10 @@ public class TimezoneTimelineService : ITimezoneTimelineService
         {
             entity.EffectiveFrom = DateTime.SpecifyKind(entry.EffectiveFrom, DateTimeKind.Unspecified);
             entity.Timezone = entry.Timezone;
-            entity.AlternativeTimezone = null;
+            entity.AlternativeTimezone = entry.AlternativeTimezone;
+            entity.ConfirmedAt = entry.ConfirmedAt;
             entity.UpdatedAt = _time.GetUtcNow().UtcDateTime;
         }
-
-        entity.ConfirmedAt = _time.GetUtcNow().UtcDateTime;
 
         await db.SaveChangesAsync(cancellationToken);
         return TimezoneTimelineMapper.ToDomainModel(entity);

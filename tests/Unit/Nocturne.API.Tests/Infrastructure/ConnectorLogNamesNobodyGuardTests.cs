@@ -30,6 +30,7 @@ public class ConnectorLogNamesNobodyGuardTests
     [Theory]
     [InlineData("log.LogInformation(\"{A}\", config.Username);", 1)]
     [InlineData("log.LogWarning(new System.Exception(), \"{A}\", config.Email.Trim());", 1)]
+    [InlineData("log.LogInformation(\"{A}\", config?.Username);", 1)]
     [InlineData("log.LogInformation($\"{config.PatientUsername}\");", 1)]
     [InlineData("LoggerExtensions.LogError(log, \"{A}\", config.Username);", 1)]
     [InlineData("log.LogInformation(\"{A}\", config.Server);", 0)]
@@ -48,7 +49,7 @@ public class ConnectorLogNamesNobodyGuardTests
     private static IEnumerable<int> Logged(CSharpCompilation compilation, SyntaxTree tree)
     {
         var names = tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
-            .Where(name => PersonNames.Contains(name.Identifier.ValueText) && name.Parent is MemberAccessExpressionSyntax)
+            .Where(name => PersonNames.Contains(name.Identifier.ValueText) && name.Parent is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax)
             .ToList();
         if (names.Count == 0)
             return [];

@@ -17,9 +17,9 @@ public sealed record TimezoneQuestion(Guid EntryId, bool IsGuess, IReadOnlyList<
 {
     /// <summary>The question about these entries, or null when there is none.</summary>
     /// <remarks>
-    /// Only the first entry, which covers all time before the others, can come from a source. Saving it, also
-    /// unchanged, answers the question for good. A later entry with the zone of the settings is a move that a person
-    /// added, so the first entry can differ and be right. Zones whose clocks agree (Sydney and Melbourne) are one answer.
+    /// Only the first entry, which covers all time before the others, can be wrong for as long as the history goes.
+    /// Saving it, also unchanged, answers the question for good. A later entry with the zone of the settings is a move,
+    /// so the first entry can differ and be right. Zones whose clocks agree (Sydney and Melbourne) are one answer.
     /// </remarks>
     public static TimezoneQuestion? Of(IReadOnlyList<TimezoneTimelineEntry> entries, string? setupTimezone, DateTimeOffset now)
     {

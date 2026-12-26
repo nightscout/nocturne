@@ -103,6 +103,7 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     [RemoteCommand(Invalidates = ["GetTimeline", "GetQuestion"])]
     public async Task<ActionResult<TimezoneTimelineEntry>> Upsert(
         [FromBody] UpsertTimezoneEntryRequest request,
+        [FromServices] TimeProvider time,
         CancellationToken cancellationToken)
     {
         var saved = await _timeline.UpsertAsync(
@@ -111,6 +112,7 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
                 Id = request.Id ?? Guid.Empty,
                 EffectiveFrom = request.EffectiveFrom,
                 Timezone = request.Timezone,
+                ConfirmedAt = time.GetUtcNow().UtcDateTime,
             },
             cancellationToken);
 

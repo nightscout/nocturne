@@ -91,13 +91,16 @@ public class TimezoneTimelineServiceTests : IDisposable
             EffectiveFrom = new DateTime(2026, 3, 1),
             Timezone = "Asia/Tokyo",
         });
-        (await _service.GetTimelineAsync())[0].AlternativeTimezone.Should().Be("Australia/Brisbane");
+        var withTrip = await _service.GetTimelineAsync();
+        withTrip[0].AlternativeTimezone.Should().Be("Australia/Brisbane");
+        withTrip[1].ConfirmedAt.Should().BeNull("a source can add an entry too");
 
         await _service.UpsertAsync(new TimezoneTimelineEntry
         {
             Id = guess.Id,
             EffectiveFrom = guess.EffectiveFrom,
             Timezone = "Australia/Sydney",
+            ConfirmedAt = _clock.GetUtcNow().UtcDateTime,
         });
         var confirmed = (await _service.GetTimelineAsync())[0];
         confirmed.AlternativeTimezone.Should().BeNull();
