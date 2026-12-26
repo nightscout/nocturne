@@ -38,6 +38,7 @@ const {
   convertToDisplayUnits,
   convertFromDisplayUnits,
   formatGlucoseDelta,
+  formatMediumDay,
   displayGlucoseText,
   glucoseTooltipText,
   percentFigure,
@@ -917,4 +918,19 @@ describe("shared relative time (@nocturne/ui)", () => {
       new Date(at).toLocaleDateString("de-DE")
     );
   });
+});
+
+describe("formatMediumDay", () => {
+  it.each(["Pacific/Pago_Pago", "America/Los_Angeles", "Europe/Berlin", "Pacific/Kiritimati"])(
+    "is the written day in %s",
+    (zone) => {
+      vi.stubEnv("TZ", zone);
+      try {
+        expect(formatMediumDay("2026-12-10")).toBe("Dec 10, 2026");
+        expect(formatMediumDay("2027-01-01T00:00:00")).toBe("Jan 1, 2027");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
 });

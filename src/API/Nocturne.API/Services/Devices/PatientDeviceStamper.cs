@@ -64,11 +64,8 @@ internal sealed class PatientDeviceStamper : IPatientDeviceStamper
         var unstamped = records.Where(r => !r.PatientDeviceId.HasValue).ToList();
         if (unstamped.Count == 0) return;
 
-        // Device usage windows are user-entered local dates, so records match on the wearer's local
-        // day. Pad the candidate fetch by a day in each direction: a record's local date can differ
-        // from its UTC date by up to a day either way.
-        var min = unstamped.Min(r => r.Timestamp).AddDays(-1);
-        var max = unstamped.Max(r => r.Timestamp).AddDays(1);
+        var min = unstamped.Min(r => r.Timestamp);
+        var max = unstamped.Max(r => r.Timestamp);
         var candidates = (await _patientDeviceRepository.GetByDateRangeAsync(min, max, ct))
             .Where(d => categories.Contains(d.DeviceCategory))
             .ToList();
