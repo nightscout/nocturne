@@ -213,7 +213,7 @@
                 Nothing new was found for that range.
               {/if}
             {:else}
-              {syncReasonText(result.reason, result.sourceEnd)}
+              {syncReasonText(result.reason, result.sourceEnd, result.failedRead)}
               <SyncedTotal items={result.itemsSynced} />
             {/if}
             <SkippedRecordsNote

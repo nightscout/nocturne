@@ -13,6 +13,12 @@ public interface IMetadataPublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Whether a live profile of <paramref name="source"/> is stored. A read that fails throws, so a caller never
+    /// takes the failure for a source with no stored profile.
+    /// </summary>
+    Task<bool> HoldsProfileAsync(string source, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Every live basal schedule that <paramref name="source"/> stored for a profile in
     /// <paramref name="profileNames"/>, each keyed by its document and name (<see cref="LegacyIdCase.DocumentKey"/>).
     /// A read that fails throws, so a caller never takes the failure for a source with no stored schedules.

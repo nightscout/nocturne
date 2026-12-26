@@ -166,7 +166,7 @@ public class GlookoConnectorService
         if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
         {
             _logger.LogWarning("Rate limited (422) fetching from {Url}", absoluteUrl);
-            throw new SourceFetchException("422 UnprocessableEntity - Rate limited", ConnectorSyncReason.RateLimited);
+            throw new SourceFetchException("422 UnprocessableEntity - Rate limited", new(ConnectorSyncReason.RateLimited, (int)response.StatusCode));
         }
 
         // 403 on a patient-scoped endpoint (e.g. {"code":"data_cant_view"}) means the cached
@@ -339,7 +339,7 @@ public class GlookoConnectorService
             _logger.LogWarning(ex,
                 "[{ConnectorSource}] Failed to fetch v3 pump-mode series; mode state spans skipped this pass",
                 ConnectorSource);
-            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
+            NoteRequestFailure(FetchFailure.Of(ex));
             return null;
         }
     }
@@ -731,7 +731,7 @@ public class GlookoConnectorService
                         context.ProfileMapper.FirstMappedPump(deviceSettings), cancellationToken);
                     if (!ownerKnown)
                         RecordFetchFailure(
-                            result, SyncDataType.Profiles, activeTypes, reason: ConnectorSyncReason.PublishFailed);
+                            result, SyncDataType.Profiles, activeTypes, failure: ConnectorSyncReason.PublishFailed);
                     else
                         await PublishRecordTypeAsync(result, activeTypes,
                             context.ProfileMapper.TransformDeviceSettingsToProfiles(deviceSettings, bareKeyOwner),
@@ -748,7 +748,7 @@ public class GlookoConnectorService
                                               && ConnectorFaults.IsSourceFailure(profileEx, cancellationToken))
             {
                 _logger.LogWarning(profileEx, "[{ConnectorSource}] Failed to fetch/publish profile data", ConnectorSource);
-                RecordFetchFailure(result, SyncDataType.Profiles, activeTypes, reason: FetchReasonOf(profileEx));
+                RecordFetchFailure(result, SyncDataType.Profiles, activeTypes, failure: FetchFailure.Of(profileEx));
             }
         }
     }
@@ -1731,7 +1731,7 @@ public class GlookoConnectorService
 
                 context.FailedFeeds.Add(endpoint);
                 foreach (var type in types)
-                    RecordFetchFailure(result, type, activeTypes, reason: FetchReasonOf(ex));
+                    RecordFetchFailure(result, type, activeTypes, failure: FetchFailure.Of(ex));
                 return null;
             }
         }
@@ -1742,7 +1742,7 @@ public class GlookoConnectorService
     /// <param name="InFull">Whether these are known to be all the feed has in the window.</param>
     /// <param name="CutOff">Why records are missing that the feed is known or likely to have, or null.</param>
     /// <param name="HoldsItsList">False for an answer that is no last page and does not hold the list.</param>
-    private sealed record V2Feed<T>(T[]? Records, bool InFull, ConnectorSyncReason? CutOff = null, bool HoldsItsList = true);
+    private sealed record V2Feed<T>(T[]? Records, bool InFull, FetchFailure? CutOff = null, bool HoldsItsList = true);
 
     /// <summary>
     ///     Reads a V2 feed over a window, on from the cursor of each answer that does not hold the rest. An answer holds
@@ -1777,7 +1777,7 @@ public class GlookoConnectorService
             catch (Exception ex) when (page > 0 && ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
             {
                 _logger.LogWarning(ex, "[{ConnectorSource}] Page {Page} of {Endpoint} failed", ConnectorSource, page + 1, endpoint);
-                return new V2Feed<T>([.. records!], InFull: false, FetchReasonOf(ex));
+                return new V2Feed<T>([.. records!], InFull: false, FetchFailure.Of(ex));
             }
 
             var paged = answer.TryGetProperty("lastPage", out var lastPage);
@@ -1822,10 +1822,10 @@ public class GlookoConnectorService
         new($"Glooko's answer for {endpoint} does not hold its records");
 
     private void RecordCutOff(
-        SyncResult result, HashSet<SyncDataType> activeTypes, IEnumerable<SyncDataType> types, ConnectorSyncReason reason)
+        SyncResult result, HashSet<SyncDataType> activeTypes, IEnumerable<SyncDataType> types, FetchFailure failure)
     {
         foreach (var type in types)
-            RecordFetchFailure(result, type, activeTypes, $"Glooko sent only a part of {type}", reason);
+            RecordFetchFailure(result, type, activeTypes, $"Glooko sent only a part of {type}", failure);
     }
 
     private static readonly string[] BasalFeeds =
@@ -1903,7 +1903,7 @@ public class GlookoConnectorService
         catch (Exception ex) when (ex is GlookoDataForbiddenException || ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to fetch V2 foods for metadata enrichment", ConnectorSource);
-            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
+            NoteRequestFailure(FetchFailure.Of(ex));
             RecordFetchFailure(result, SyncDataType.Food, activeTypes);
             return null;
         }
@@ -2509,7 +2509,7 @@ public class GlookoConnectorService
             var profileLanded = false;
             if (!ownerKnown)
                 RecordFetchFailure(
-                    result, SyncDataType.Profiles, activeTypes, reason: ConnectorSyncReason.PublishFailed);
+                    result, SyncDataType.Profiles, activeTypes, failure: ConnectorSyncReason.PublishFailed);
             else
             {
                 var profile = context.SettingsProfileMapper.TransformSettingsToProfile(settings, bareKeyOwner);
@@ -2694,7 +2694,7 @@ public class GlookoConnectorService
             context.PendingSsv2Cursors.Remove(resource);
             context.FailedFeeds.Add(resource);
             foreach (var type in dataTypes)
-                RecordFetchFailure(result, type, activeTypes, reason: FetchReasonOf(ex));
+                RecordFetchFailure(result, type, activeTypes, failure: FetchFailure.Of(ex));
             return [];
         }
 
@@ -2933,9 +2933,6 @@ public class GlookoConnectorService
         await SetVendorStateAsync(ConnectorVendorStateKeys.ProfileZones, zones, cancellationToken);
         return zones;
     }
-
-    private static ConnectorSyncReason FetchReasonOf(Exception ex) =>
-        ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.FetchFailed;
 
     /// <summary>A failure to find the zone of Glooko's times that a person can correct.</summary>
     private sealed class TimeZoneFailureException(ConnectorSyncReason reason, string message, Exception? inner = null)
@@ -3184,7 +3181,7 @@ public class GlookoConnectorService
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
         {
             _logger.LogError(ex, "Error fetching Glooko v3 graph data");
-            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
+            NoteRequestFailure(FetchFailure.Of(ex));
             return null;
         }
     }
@@ -3218,7 +3215,7 @@ public class GlookoConnectorService
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
         {
             _logger.LogError(ex, "Error fetching Glooko v3 device settings");
-            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
+            NoteRequestFailure(FetchFailure.Of(ex));
             return null;
         }
     }
@@ -3262,7 +3259,7 @@ public class GlookoConnectorService
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
         {
             _logger.LogError(ex, "Error fetching Glooko v3 histories");
-            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
+            NoteRequestFailure(FetchFailure.Of(ex));
             return null;
         }
     }

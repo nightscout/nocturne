@@ -52,6 +52,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     private readonly IProfileActivationRepository _profileActivations;
     private readonly ProfileActivationWriter _profileActivationWriter;
     private readonly IBasalScheduleRepository _basalSchedules;
+    private readonly ITherapySettingsRepository _therapySettings;
 
     public MetadataPublisher(
         IProfileWriteService profileWriteService,
@@ -72,6 +73,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IProfileActivationRepository profileActivations,
         ProfileActivationWriter profileActivationWriter,
         IBasalScheduleRepository basalSchedules,
+        ITherapySettingsRepository therapySettings,
         IAuditContext auditContext,
         PublishSkipTally skips,
         IDocumentProcessingService processing,
@@ -83,6 +85,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         _profileActivations = profileActivations ?? throw new ArgumentNullException(nameof(profileActivations));
         _profileActivationWriter = profileActivationWriter ?? throw new ArgumentNullException(nameof(profileActivationWriter));
         _basalSchedules = basalSchedules ?? throw new ArgumentNullException(nameof(basalSchedules));
+        _therapySettings = therapySettings ?? throw new ArgumentNullException(nameof(therapySettings));
         _profileWriteService = profileWriteService ?? throw new ArgumentNullException(nameof(profileWriteService));
         _foodService = foodService ?? throw new ArgumentNullException(nameof(foodService));
         _connectorFoodEntryService = connectorFoodEntryService ?? throw new ArgumentNullException(nameof(connectorFoodEntryService));
@@ -154,6 +157,10 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             return false;
         }
     }
+
+    /// <inheritdoc />
+    public async Task<bool> HoldsProfileAsync(string source, CancellationToken cancellationToken = default) =>
+        (await _therapySettings.GetAsync(null, null, null, source, limit: 1, ct: cancellationToken)).Any();
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(
