@@ -227,15 +227,25 @@ public static class PersonEdits
         [.. Enum.GetValues<AuthType>().Where(AuditContextExtensions.IsPersonCredential).Select(type => type.ToString())];
 
     /// <summary>
-    /// The rows that hold a person's edit, or the others. A table that marks no edited fields is read from the audit log,
-    /// and a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
+    /// The tables that began to mark edits when records with edits of a person were already read from the audit log. An
+    /// edit from before has no mark once the log let go of it.
+    /// </summary>
+    private static readonly HashSet<Type> MarkedLater = [typeof(NoteEntity), typeof(BasalInjectionEntity)];
+
+    /// <summary>Whether a row of <paramref name="entity"/> without marks holds no edit of a person.</summary>
+    internal static bool MarksEveryEdit(Type entity) =>
+        typeof(IPersonEditedEntity).IsAssignableFrom(entity) && !MarkedLater.Contains(entity);
+
+    /// <summary>
+    /// The rows that hold a person's edit, or the others. A table that does not mark every edit
+    /// (<see cref="MarksEveryEdit"/>) is read from the audit log, and a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
     /// holds all that was done to it.
     /// </summary>
     internal static IQueryable<T> WhereEdited<T>(
         this IQueryable<T> rows, NocturneDbContext context, bool edited, DateTime? auditedSince)
         where T : class, IIdentified, ISystemTimestamped
     {
-        if (typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T)))
+        if (MarksEveryEdit(typeof(T)))
             return rows.Where(row => ((string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) != null) == edited);
 
         var type = MutationAuditInterceptor.EntityName(typeof(T));

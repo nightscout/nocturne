@@ -12,10 +12,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <remarks>
     /// A field is marked when the row still holds what the person gave it last: a sync may have written over it since, and
     /// a mark would then hold the source's value. The rows keep <c>sys_updated_at</c>, since no value of them changes. An
-    /// edit that the audit log no longer holds stays unmarked. FORCE ROW LEVEL SECURITY hides a tenant's rows from the
+    /// edit that the audit log no longer holds stays unmarked, and <see cref="PersonEdits"/> still counts its row as
+    /// edited. FORCE ROW LEVEL SECURITY hides a tenant's rows from the
     /// migrator until its tenant is set. Running it again changes nothing.
     /// </remarks>
-    [OverlapSafe("Fills a column that an older version neither reads nor writes. An edit such a version saves after this pass is not marked, so the next read of the source can write over it, as that version lets it.")]
+    [OverlapSafe("Fills a column that an older version neither reads nor writes. An edit such a version saves after this pass is not marked, and the row still counts as edited by the audit log, which a copied record is read from as before.")]
     [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets edited_fields on notes and basal_injections of connectors, which names the fields a person changed. No field that upstream holds changes.")]
     public partial class MarkEarlierEditsOfNotesAndBasalInjections : Migration
     {

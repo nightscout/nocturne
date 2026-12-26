@@ -907,9 +907,11 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         DataSource = NightscoutSource,
     };
 
-    /// <summary>A note does not mark on its row what a person changed, so that is read from the audit log.</summary>
-    [Fact]
-    public async Task A_note_a_person_corrected_on_the_copy_keeps_the_correction()
+    /// <summary>An edit from before notes marked what a person changed is read from the audit log.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_note_a_person_corrected_on_the_copy_keeps_the_correction(bool marked)
     {
         var id = MongoObjectId.NewObjectId();
         var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
@@ -929,6 +931,8 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
                     $"/api/v4/observations/notes/{copy.Id}", new { timestamp = copy.Timestamp, text = "walk of an hour", eventType = "Note" }))
                 .IsSuccessStatusCode.Should().BeTrue();
         }
+        if (!marked)
+            await db.Notes.ExecuteUpdateAsync(n => n.SetProperty(e => e.EditedFields, (string[]?)null));
 
         await ReadLastHoursAsync();
 

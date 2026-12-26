@@ -30,9 +30,9 @@ internal sealed class TwiistUnnamedRecords<TSent, TStored>(
     /// Otherwise nothing says which row it was, so it takes an id that is free.
     /// </summary>
     /// <remarks>
-    /// An amount a person changed matches no record. When the counts differ, its row goes first to one that is left, which the store then does not
-    /// write over it. Added beside it, the record would count twice. A gap in the ids is a record that a person
-    /// deleted, which must not come back in the row of another.
+    /// An amount a person changed matches no record. When the counts differ, its row goes first to one that is left, which
+    /// the store then does not write over it. Added beside it, the record would count twice. A gap in the ids is a record
+    /// that a person deleted, which must not come back in the row of another.
     /// </remarks>
     public IEnumerable<(TSent Record, string Id)> Named(
         DateTime start, IReadOnlyList<TSent> records, IReadOnlyDictionary<string, TStored> stored)

@@ -67,9 +67,9 @@ internal sealed class CopiedRecords(
         Purify(records);
         return await RedateAsync(
             records, RepositoryOf<T>(), source, CopiedValues.Take, cancellationToken,
-            beforeWrite: typeof(IPersonEditable).IsAssignableFrom(typeof(T)) ? null : LeaveEditedAsync, origin: WriteOrigin.Live);
+            beforeWrite: LeaveEditedAsync, origin: WriteOrigin.Live);
 
-        // After the rows are read, so an edit saved since is not written over.
+        // After the rows are read, so an edit saved since is not written over. A row that marks its edits takes the rest.
         async Task LeaveEditedAsync(List<T> rows, CancellationToken ct)
         {
             var stored = await RepositoryOf<T>().GetByLegacyIdsAsync(rows.Select(r => r.LegacyId!), ct);
@@ -78,7 +78,8 @@ internal sealed class CopiedRecords(
                 return;
 
             var changed = await GetChangedByPersonAsync<T>(source, times.Min(), times.Max(), ct);
-            rows.RemoveAll(row => changed.ContainsKey(row.LegacyId!));
+            var marked = stored.Where(r => r is IPersonEditable { EditedFields.Length: > 0 }).Select(r => r.LegacyId!).ToHashSet(StringComparer.Ordinal);
+            rows.RemoveAll(row => changed.ContainsKey(row.LegacyId!) && !marked.Contains(row.LegacyId!));
         }
     }
 

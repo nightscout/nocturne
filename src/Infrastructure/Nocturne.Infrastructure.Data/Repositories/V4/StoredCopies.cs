@@ -147,10 +147,9 @@ public static class StoredCopies
                 && (properties.Max(p => LastAt(ofCopy, p)) is not { } copyAt || keptAt > copyAt);
 
             if (kept is IPersonEditedEntity)
-            {
                 PersonEdits.Take(kept, copy, KeptIsLater);
+            if (PersonEdits.MarksEveryEdit(typeof(T)))
                 continue;
-            }
 
             var row = db.Entry(kept);
             var interval = Interval.Of(row.Metadata);
@@ -308,13 +307,13 @@ public static class StoredCopies
     /// <summary>
     /// When each property of <paramref name="row"/> was last corrected, of those that still hold what the person gave them:
     /// the source may have written over it since. A property <paramref name="taken"/> before the document was written stands
-    /// whatever the row holds now, and a table that marks edits says itself what stands.
+    /// whatever the row holds now, and a table that marks every edit says itself what stands.
     /// </summary>
     private static Dictionary<string, DateTime> StandingIn(
         EntityEntry row, IEnumerable<PersonChange> changes, Func<string, bool> taken) =>
         changes.GroupBy(c => c.Property, StringComparer.Ordinal)
             .Select(g => g.MaxBy(c => c.At)!)
-            .Where(c => row.Entity is IPersonEditedEntity || taken(c.Property) || Holds(row, c))
+            .Where(c => PersonEdits.MarksEveryEdit(row.Entity.GetType()) || taken(c.Property) || Holds(row, c))
             .ToDictionary(c => c.Property, c => c.At, StringComparer.Ordinal);
 
     private static bool Holds(EntityEntry row, PersonChange change)
