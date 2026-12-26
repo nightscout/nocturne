@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
 import { exclude } from "./coverage-sources.js";
 import { hungRun } from "./tools/hung-run.js";
+import { awaitingFrameName } from "./tools/named-frame.js";
 
 // Vite retries a busy port but rethrows EACCES, which Windows answers for a port in a range it
 // excludes, so a local run can name a port it knows is free (scripts/test-gate.sh does).
@@ -52,7 +53,7 @@ export default defineConfig({
     },
     browser: {
       enabled: true,
-      provider: playwright(),
+      provider: awaitingFrameName(playwright()),
       // Always headless: the default follows process.env.CI and opens a visible window locally.
       headless: true,
       // Text and names match by substring, ignoring case; from Vitest 5 the default is the exact string.

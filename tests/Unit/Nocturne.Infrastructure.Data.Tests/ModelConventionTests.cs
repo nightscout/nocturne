@@ -72,36 +72,33 @@ public class ModelConventionTests
     /// timestamped table the registry lacks is reported here rather than left without an index.
     /// </summary>
     [Fact]
-    public void EveryTimestampedTable_IsIndexedByTimeWithItsTenantOrAlone_NeverBoth()
+    public void EveryTimestampedTable_IsIndexedByTimeWithItsTenant()
     {
         var model = Model();
-        var alone = new List<Type>();
-        var withTenant = new List<Type>();
         foreach (var type in Marked<IObservationTimestamped>(model.GetEntityTypes().Select(e => e.ClrType)))
         {
-            var indexes = model.FindEntityType(type)!.GetIndexes().Select(i => Columns(i).ToArray()).ToList();
-            if (indexes.Any(c => c[0] == nameof(IObservationTimestamped.Timestamp)))
-                alone.Add(type);
-            if (indexes.Any(c => c is [nameof(ITenantScoped.TenantId), nameof(IObservationTimestamped.Timestamp), ..]))
-                withTenant.Add(type);
-            else
-                alone.Should().Contain(type, "a timestamped table needs an index its time ranges are read off");
+            model.FindEntityType(type)!.GetIndexes().Select(i => Columns(i).ToArray()).Should().Contain(
+                c => c.Take(2).SequenceEqual(new[] { nameof(ITenantScoped.TenantId), nameof(IObservationTimestamped.Timestamp) }),
+                $"{type.Name} needs an index its time ranges are read off");
         }
-
-        alone.Should().BeEquivalentTo(NocturneDbContext.TimestampIndexedEntities);
-        alone.Should().NotIntersectWith(
-            withTenant, "the planner can take the timestamp-only index and walk other tenants' rows");
     }
 
+    /// <summary>
+    /// An index that does not lead with the tenant holds the rows of every tenant, and the planner can walk the others'
+    /// to reach one tenant's. A foreign key's own index is exempt: a delete of the row it points at probes it by a uuid.
+    /// So is one on <c>sys_created_at</c>, which no read of a tenant's records orders or filters by alone.
+    /// </summary>
     [Fact]
-    public void EveryTimestampIndexedRecord_HasANewestFirstTimestampIndex() =>
-        AssertFamily(
-            NocturneDbContext.TimestampIndexedEntities,
-            "_timestamp",
-            i => Columns(i).SequenceEqual([nameof(IObservationTimestamped.Timestamp)])
-                && !i.IsUnique
-                && i.IsDescending is { Count: 0 }
-                && i.GetFilter() is null);
+    public void NoIndexOfARecordTable_LeavesOutTheTenant()
+    {
+        var model = Model();
+        V4RecordTables.All.Select(t => t.Entity).Append(typeof(StateSpanEntity)).Distinct()
+            .SelectMany(type => model.FindEntityType(type)!.GetIndexes()
+                .Where(i => Columns(i).First() is not (nameof(ITenantScoped.TenantId) or nameof(ISystemCreated.SysCreatedAt)))
+                .Where(i => !i.Properties.Any(p => p.IsForeignKey() || p.ClrType == typeof(Guid?)))
+                .Select(i => i.GetDatabaseName()))
+            .Should().BeEmpty();
+    }
 
     [Fact]
     public void EveryLegacyIdKeyedTable_HasTheLiveLegacyIdUniqueIndex() =>
@@ -254,6 +251,8 @@ public class ModelConventionTests
                 typeof(NoteEntity), typeof(TempBasalEntity), typeof(ProfileActivationEntity),
                 typeof(HeartRateEntity), typeof(StepCountEntity), typeof(TherapySettingsEntity),
                 typeof(DeviceStatusExtrasEntity), typeof(FluidIntakeEntity), typeof(SitePlacementEntity),
+                typeof(BasalInjectionEntity), typeof(BasalScheduleEntity), typeof(CarbRatioScheduleEntity),
+                typeof(SensitivityScheduleEntity), typeof(TargetRangeScheduleEntity),
             },
             "a timestamped record table that takes no list index gets the unfiltered index by the registry, not by where its author declared it");
 
@@ -391,16 +390,9 @@ public class ModelConventionTests
                 && i.GetFilter() == "sync_identifier IS NOT NULL AND deleted_at IS NULL");
 
     [Fact]
-    public void EveryProfileTable_HasAProfileNameIndex() =>
+    public void EveryProfileTable_HasTheTenantProfileOrderingIndex() =>
         AssertFamily(
             NocturneDbContext.V4ProfileNamedEntities,
-            "_profile_name",
-            i => Columns(i).SequenceEqual([nameof(BasalScheduleEntity.ProfileName)]) && !i.IsUnique);
-
-    [Fact]
-    public void EveryProfileScheduleTable_HasTheTenantProfileOrderingIndex() =>
-        AssertFamily(
-            NocturneDbContext.V4ProfileScheduleEntities,
             "_tenant_profile_timestamp",
             i => Columns(i).SequenceEqual([
                     nameof(ITenantScoped.TenantId),

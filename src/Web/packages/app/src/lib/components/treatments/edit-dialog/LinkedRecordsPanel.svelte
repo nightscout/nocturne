@@ -18,9 +18,11 @@
     records: EntryRecord[];
     activeRecordId: string;
     onSwitch: (record: EntryRecord) => void;
+    /** The zone its times are read in; the viewer's when not given. */
+    timeZone?: string;
   }
 
-  let { records, activeRecordId, onSwitch }: Props = $props();
+  let { records, activeRecordId, onSwitch, timeZone }: Props = $props();
 
   function getPrimaryValue(r: EntryRecord): string {
     switch (r.kind) {
@@ -41,7 +43,7 @@
 
   function formatMills(mills: number | undefined): string {
     if (!mills) return "\u2014";
-    return formatDateTimeCompact(new Date(mills).toISOString());
+    return formatDateTimeCompact(mills, timeZone);
   }
 </script>
 

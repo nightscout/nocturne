@@ -23,16 +23,19 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// </para>
 /// <para>
 /// Each batch is one transaction holding the tenant's dedup write lock, which the linker takes too, and
-/// planned for its arrays (<see cref="ArrayFilterPlans"/>). Groups are walked by canonical id from
-/// <see cref="JobCursor.Id"/> within the type at <see cref="JobCursor.Page"/> of
-/// <see cref="LinkedRecordTypes.TypePhases"/>; a moved group no longer has a relay primary, so a run
+/// planned for its arrays (<see cref="ArrayFilterPlans"/>). Links are walked by record id, which
+/// <c>ix_linked_records_tenant_type_id</c> orders, from <see cref="JobCursor.Id"/> within the type at
+/// <see cref="JobCursor.Page"/> of <see cref="LinkedRecordTypes.TypePhases"/>; a moved group no longer has a relay primary, so a run
 /// started again from the beginning moves nothing twice.
 /// </para>
 /// </remarks>
 internal static class RelayPrimaryRepick
 {
-    /// <summary>Groups one batch reads and moves.</summary>
+    /// <summary>Groups one batch moves.</summary>
     internal const int BatchSize = 1000;
+
+    /// <summary>Links one statement of the search reads.</summary>
+    internal const int LinksPerPage = 5_000;
 
     /// <summary>The audit action of the row each slice writes.</summary>
     internal const string AuditAction = "repick";
@@ -69,26 +72,31 @@ internal static class RelayPrimaryRepick
         try
         {
             var after = from?.Id;
-            for (var index = from?.Page ?? 0; index < LinkedRecordTypes.TypePhases.Length; index++, after = null)
+            for (var index = from?.Page ?? 0; index < LinkedRecordTypes.TypePhases.Length; index++)
             {
                 var recordType = LinkedRecordTypes.TypePhases[index].RecordType;
-                while (await NextBatchAsync(db, recordType, after, ct) is { Length: > 0 } batch)
+                do
                 {
-                    var repicked = await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
+                    var page = await NextPageAsync(db, recordType, after, ct);
+                    foreach (var batch in (await RelayLedGroupsAsync(db, recordType, page.Found, ct)).Chunk(BatchSize))
                     {
-                        await db.PlanForEachArrayAsync(batch.Length, token);
-                        using var unstamped = GlucoseStreamFlags.WithoutStamping();
-                        return await DuplicateGroupPrimaries.RepickWithStreamsAsync(db, recordType, batch, token);
-                    }, ct);
-                    if (repicked.Live.Count > 0)
-                        moved[recordType] = moved.GetValueOrDefault(recordType) + repicked.Live.Count;
-                    if (recordType == RecordType.DeviceEvent)
-                        outrankedEvents.AddRange(repicked.Demoted);
+                        var repicked = await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
+                        {
+                            await db.PlanForEachArrayAsync(batch.Length, token);
+                            using var unstamped = GlucoseStreamFlags.WithoutStamping();
+                            return await DuplicateGroupPrimaries.RepickWithStreamsAsync(db, recordType, batch, token);
+                        }, ct);
+                        if (repicked.Live.Count > 0)
+                            moved[recordType] = moved.GetValueOrDefault(recordType) + repicked.Live.Count;
+                        if (recordType == RecordType.DeviceEvent)
+                            outrankedEvents.AddRange(repicked.Demoted);
+                    }
 
-                    after = batch[^1];
-                    if (slice.Elapsed >= sliceLength)
+                    after = page.Next;
+                    if (after is not null && slice.Elapsed >= sliceLength)
                         return new JobCursor(Id: after, Page: index);
                 }
+                while (after is not null);
             }
 
             return null;
@@ -100,27 +108,47 @@ internal static class RelayPrimaryRepick
     }
 
     /// <summary>
-    /// The next <see cref="BatchSize"/> groups of <paramref name="recordType"/> after <paramref name="after"/>
-    /// whose primary is a relay's copy (<see cref="DuplicateMatching.RelaysOf"/>) and that hold a link from
-    /// another source.
+    /// The next <see cref="LinksPerPage"/> links of <paramref name="recordType"/> after the record
+    /// <paramref name="after"/>, of which the primaries that are a relay's copy (<see cref="DuplicateMatching.RelaysOf"/>)
+    /// are found.
     /// </summary>
-    internal static Task<Guid[]> NextBatchAsync(
+    private static Task<RowsReadPage<Guid>> NextPageAsync(
         NocturneDbContext db, RecordType recordType, Guid? after, CancellationToken ct)
     {
         var key = RecordTypeKeys.Key(recordType);
-        string[] relays = [.. DuplicateMatching.RelaysOf(recordType).Select(r => r.ToLowerInvariant())];
-        var primaries = db.LinkedRecords.AsNoTracking()
-            .Where(lr => lr.RecordType == key && lr.IsPrimary && relays.Contains(lr.DataSource.ToLower()));
+        var relays = RelaysOf(recordType);
+        var links = db.LinkedRecords.AsNoTracking().Where(lr => lr.RecordType == key);
         if (after is { } last)
-            primaries = primaries.Where(lr => lr.CanonicalId.CompareTo(last) > 0);
-        return primaries
-            .Where(lr => db.LinkedRecords.Any(m =>
-                m.RecordType == key && m.CanonicalId == lr.CanonicalId && !relays.Contains(m.DataSource.ToLower())))
-            .OrderBy(lr => lr.CanonicalId)
-            .Select(lr => lr.CanonicalId)
-            .Take(BatchSize)
-            .ToArrayAsync(ct);
+            links = links.Where(lr => lr.RecordId.CompareTo(last) > 0);
+        return links.OrderBy(lr => lr.RecordId).ReadPageAsync(
+            LinksPerPage,
+            lr => lr.RecordId, lr => lr.IsPrimary && relays.Contains(lr.DataSource.ToLower()), ct);
     }
+
+    /// <summary>The groups <paramref name="primaries"/> lead that hold a link from another source than a relay.</summary>
+    private static async Task<Guid[]> RelayLedGroupsAsync(
+        NocturneDbContext db, RecordType recordType, IReadOnlyList<Guid> primaries, CancellationToken ct)
+    {
+        if (primaries.Count == 0)
+            return [];
+
+        var key = RecordTypeKeys.Key(recordType);
+        var relays = RelaysOf(recordType);
+        Guid[] ids = [.. primaries];
+        return await db.ReadPlannedForAsync(
+            ids.Length,
+            token => db.LinkedRecords.AsNoTracking()
+                .Where(lr => lr.RecordType == key && ids.Contains(lr.RecordId))
+                .Where(lr => db.LinkedRecords.Any(m =>
+                    m.RecordType == key && m.CanonicalId == lr.CanonicalId && !relays.Contains(m.DataSource.ToLower())))
+                .Select(lr => lr.CanonicalId)
+                .Distinct()
+                .ToArrayAsync(token),
+            ct);
+    }
+
+    private static string[] RelaysOf(RecordType recordType) =>
+        [.. DuplicateMatching.RelaysOf(recordType).Select(r => r.ToLowerInvariant())];
 
     /// <summary>
     /// The slice's one audit row, written for the job's system actor although system mutations write

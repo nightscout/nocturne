@@ -17,10 +17,12 @@
     injection: Partial<BasalInjection>;
     /** The time of the injection, which decides the insulins to choose from. */
     mills: number;
+    /** The offset the injection is sent with, which places its day as the API does. */
+    utcOffset: number | undefined;
     onRemove?: () => void;
   }
 
-  let { injection = $bindable(), mills, onRemove }: Props = $props();
+  let { injection = $bindable(), mills, utcOffset, onRemove }: Props = $props();
 
   // Long-acting injections reference a configured PatientInsulin (Basal/Both
   // role). The hidden form submits insulinContext.patientInsulinId; the server
@@ -28,7 +30,7 @@
   const insulinsResource = patientRemote.getInsulins();
   let patientInsulins: PatientInsulin[] = $derived(insulinsResource.current ?? []);
 
-  let eligibleInsulins = $derived(basalInsulinsInUse(patientInsulins, mills, injection.utcOffset));
+  let eligibleInsulins = $derived(basalInsulinsInUse(patientInsulins, mills, utcOffset));
 
   let selectedId = $derived(injection.insulinContext?.patientInsulinId);
   let selectedInsulin = $derived(eligibleInsulins.find((i) => i.id === selectedId));

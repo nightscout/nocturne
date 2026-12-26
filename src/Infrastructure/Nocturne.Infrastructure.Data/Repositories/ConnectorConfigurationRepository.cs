@@ -162,10 +162,13 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
             entity.LastErrorMessage = null;
         else if (update.LastErrorMessage is { } message)
             entity.LastErrorMessage = FitErrorMessage(message);
-        if (update.ClearLastErrorReason)
-            entity.LastErrorReason = null;
-        else if (update.LastErrorReason is { } reason)
-            entity.LastErrorReason = reason;
+        if (update.ClearLastErrorReason || update.LastErrorReason is not null)
+        {
+            var read = update.ClearLastErrorReason ? null : update.LastErrorRead;
+            entity.LastErrorReason = update.ClearLastErrorReason ? null : update.LastErrorReason;
+            entity.LastErrorRead = read?.Read;
+            entity.LastErrorReadStatus = read?.Status;
+        }
         if (update.ClearLastErrorAt)
             entity.LastErrorAt = null;
         else if (update.LastErrorAt is { } errorAt)
@@ -503,6 +506,10 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
         entity.LastSuccessfulSync,
         entity.LastErrorMessage,
         entity.LastErrorReason,
+        // An older version writes a new reason and leaves the read of the one before.
+        entity.LastErrorRead is { } read && ConnectorFailedRead.Explains(entity.LastErrorReason)
+            ? new ConnectorFailedRead(read, entity.LastErrorReadStatus)
+            : null,
         entity.LastErrorAt,
         entity.IsHealthy,
         entity.VendorStateJson,

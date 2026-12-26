@@ -1,4 +1,10 @@
-import { ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
+import {
+  ConnectorRead,
+  ConnectorSourceEnd,
+  ConnectorSyncReason,
+  type ConnectorFailedRead,
+} from "#lib/api/index.js";
+import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
 import { ownMessage } from "#lib/utils/own-message.js";
 
 const reasonMessages: Record<ConnectorSyncReason, string> = {
@@ -160,15 +166,25 @@ const sourceEndMessages: Record<ConnectorSourceEnd, string> = {
 
 /**
  * The sentence for a reason the server stored, or the generic failed line for none or an unknown
- * one. A `sourceEnd` that the server serves beside the reason adds its own sentences.
+ * one. The read that failed follows it, with the status number of the answer: "(Profiles, 400)". A
+ * `sourceEnd` that the server serves beside the reason adds its own sentences.
  */
 export function syncReasonText(
   reason: ConnectorSyncReason | string | null | undefined,
-  sourceEnd?: ConnectorSourceEnd | null
+  sourceEnd?: ConnectorSourceEnd | null,
+  failedRead?: ConnectorFailedRead | null
 ): string {
-  const text = knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed];
-  const end = ownMessage(sourceEndMessages, sourceEnd);
-  return end ? `${text} ${end}` : text;
+  const text = [
+    knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed],
+    failedRead?.read ? `(${failedReadText(failedRead.read, failedRead.status)})` : undefined,
+    ownMessage(sourceEndMessages, sourceEnd),
+  ];
+  return text.filter(Boolean).join(" ");
+}
+
+function failedReadText(read: ConnectorRead, status: number | null | undefined): string {
+  const label = read === ConnectorRead.Treatments ? "Treatments" : dataTypeLabel(read);
+  return status == null ? label : `${label}, ${status}`;
 }
 
 export function knownSyncReasonText(

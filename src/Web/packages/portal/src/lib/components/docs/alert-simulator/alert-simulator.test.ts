@@ -151,29 +151,31 @@ describe("replay in the shape the app reads", () => {
     expect(high.autoResolveParams.sustained.child).not.toHaveProperty("schema_version");
   });
 
-  it("names and colours each event by its rule, and leaves out the hysteresis transitions", () => {
+  it("names each event by its rule, gives each alert its own end, and leaves out the hysteresis transitions", () => {
     const trace = SCENARIOS["overnight-low"];
     const result = replayResult(trace, rules, [], {
       order: [],
       events: [
         { at: "2026-01-06T01:00:00Z", rule_id: rules[0].id, kind: "fired" },
         { at: "2026-01-06T01:30:00Z", rule_id: rules[0].id, kind: "hysteresis_started" },
+        { at: "2026-01-06T01:20:00Z", rule_id: rules[1].id, kind: "suppressed_by_dnd" },
+        { at: "2026-01-06T01:25:00Z", rule_id: rules[1].id, kind: "auto_resolved" },
         { at: "2026-01-06T01:30:00.0000001Z", rule_id: rules[0].id, kind: "closed" },
+        { at: "2026-01-06T02:00:00Z", rule_id: rules[0].id, kind: "fired" },
       ],
       leaf_transitions: [
         { rule_id: rules[0].id, leaves: [{ leaf_id: 0, points: [{ at_ms: 1, value: true }] }] },
       ],
       ticks: [],
     });
-    expect(result.events).toEqual([
-      {
-        at: "2026-01-06T01:00:00Z",
-        ruleId: rules[0].id,
-        ruleName: "Low",
-        severity: "warning",
-        kind: "fired",
-      },
+    expect(result.events?.map((e) => [e.ruleId, e.kind, e.at, e.endedAt])).toEqual([
+      [rules[0].id, "fired", "2026-01-06T01:00:00Z", "2026-01-06T01:30:00.0000001Z"],
+      [rules[1].id, "suppressed_by_dnd", "2026-01-06T01:20:00Z", "2026-01-06T01:25:00Z"],
+      [rules[1].id, "auto_resolved", "2026-01-06T01:25:00Z", undefined],
+      [rules[0].id, "closed", "2026-01-06T01:30:00.0000001Z", undefined],
+      [rules[0].id, "fired", "2026-01-06T02:00:00Z", undefined],
     ]);
+    expect(result.events?.[0]).toMatchObject({ ruleName: "Low", severity: "warning" });
     expect(result.leafTransitionsByRule?.[rules[0].id]).toEqual([
       { leafId: 0, points: [{ atMs: 1, value: true }] },
     ]);
