@@ -10,10 +10,11 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// <summary>
 /// Tells the trackers that a duplicate group of device events has another primary, after a commit that made it so
 /// without a live write: a merge of groups, a re-pick or the linking of an import. The run that the outranked copy
-/// started then goes to the record that now stands for the change, as when a live write outranks a copy.
+/// started, or the end it gave a run, then goes to the record that now stands for the change, as when a live write
+/// outranks a copy.
 /// </summary>
 /// <remarks>
-/// Only a copy that started a run counts (<see cref="IDeviceEventReactor.GetReactedAsync"/>), so a merge in a
+/// Only a copy that started or ended a run counts (<see cref="IDeviceEventReactor.GetReactedAsync"/>), so a merge in a
 /// tenant's history starts no run. A failure is logged and swallowed: the merge is committed.
 /// </remarks>
 internal static class TrackerRepicks
@@ -43,7 +44,8 @@ internal static class TrackerRepicks
                     .Where(link => link.IsPrimary && !reacted.Contains(link.RecordId))
                     .Select(link => link.RecordId).Distinct(),
             ];
-            var events = await db.DeviceEvents.AsNoTracking().Where(e => primaries.Contains(e.Id)).ToListAsync(ct);
+            var events = await db.WriteWithHistoryClampLiftedAsync(
+                token => db.DeviceEvents.AsNoTracking().Where(e => primaries.Contains(e.Id)).ToListAsync(token), ct);
             if (events.Count > 0)
                 await reactor.OnRepickedAsync([.. events.Select(DeviceEventMapper.ToDomainModel)], ct);
         }

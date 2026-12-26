@@ -568,6 +568,15 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                 case "mmtune":
                     ds.MmTune = DeserializeValue<OpenApsMmTune>(value, logger);
                     break;
+                // A re-send can store an uploader beside the extras of the first upload, and then its snapshot answers.
+                case "isCharging" when ds is { Uploader: null, UploaderBattery: null, IsCharging: null }:
+                    ds.IsCharging = JsonSerializer.SerializeToElement(value).ValueKind switch
+                    {
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        _ => null,
+                    };
+                    break;
                 // An NS v3 uploader sends its own identifier and it is stored verbatim.
                 // DeviceStatus has no member to absorb it, so re-emitting it would put a
                 // client-supplied value where every reader takes the record's identity from —
