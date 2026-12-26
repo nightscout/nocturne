@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +8,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.Infrastructure.Data.Mappers.V4;
@@ -79,7 +81,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             return [];
 
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var table = ctx.Model.FindEntityType(typeof(Entities.V4.DeviceStatusExtrasEntity))!.GetTableName()!;
+        var table = ctx.Model.FindEntityType(typeof(DeviceStatusExtrasEntity))!.GetTableName()!;
         return await ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking()
             .Where(e => e.DeletedAt != null && e.Id >= low && e.Id <= high)
             .Select(e => new Core.Models.StoredTombstone(
@@ -116,6 +118,42 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             .Where(e => ids.Contains(e.CorrelationId))
             .ToListAsync(ct);
         return entities.Select(DeviceStatusExtrasMapper.ToDomainModel);
+    }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<Guid>> FindChangedAsync(
+        IReadOnlyCollection<DeviceStatusExtras> candidates, CancellationToken ct = default)
+    {
+        if (candidates.Count == 0)
+            return [];
+
+        var ids = candidates.Select(c => c.CorrelationId).ToHashSet();
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var stored = (await ctx.DeviceStatusExtras.AsNoTracking()
+                .Where(e => ids.Contains(e.CorrelationId))
+                .ToListAsync(ct))
+            .ToLookup(e => e.CorrelationId);
+
+        return [.. candidates.Select(DeviceStatusExtrasMapper.ToEntity)
+            .Where(sent => stored[sent.CorrelationId].Any(held => !HoldsSame(held, sent)))
+            .Select(sent => sent.CorrelationId)
+            .Distinct()];
+
+        static bool HoldsSame(DeviceStatusExtrasEntity held, DeviceStatusExtrasEntity sent) =>
+            held.Timestamp == sent.Timestamp
+            && (held.Device is null || held.Device == sent.Device)
+            && (held.UtcOffset is null || held.UtcOffset == sent.UtcOffset)
+            && SameJson(held.ExtrasJson, sent.ExtrasJson);
+
+        static bool SameJson(string? held, string? sent)
+        {
+            if (held is null || sent is null)
+                return held == sent;
+
+            using var heldDocument = JsonDocument.Parse(held);
+            using var sentDocument = JsonDocument.Parse(sent);
+            return JsonElement.DeepEquals(heldDocument.RootElement, sentDocument.RootElement);
+        }
     }
 
     /// <inheritdoc />

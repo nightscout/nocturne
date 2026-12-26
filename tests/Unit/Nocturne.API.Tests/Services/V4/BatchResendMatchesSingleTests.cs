@@ -221,6 +221,71 @@ public class BatchResendMatchesSingleTests : IDisposable
     }
 
     [Fact]
+    public async Task DeviceStatus_ReadFromItsSourceAgain_FollowsWithItsExtrasAndSensorStateReport()
+    {
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
+        Task<Nocturne.API.Services.DeviceStatuses.DeviceStatusDecomposition> Read(params string[] states) => decomposer.DecomposeBatchAsync(
+            [.. states.Select(CareLinkStatus)], "carelink-connector", WriteOrigin.Live);
+
+        await Read("WARM_UP");
+        (await Read("SENSOR_ERROR")).Wrote.Should().Equal(true);
+
+        LiveSensorStateReports().Should().ContainSingle().Which.State.Should().Be(SensorState.Error);
+        LiveExtras().Should().ContainSingle().Which.ExtrasJson.Should().Contain("SENSOR_ERROR").And.NotContain("WARM_UP");
+
+        var before = LiveExtras().Single().Id;
+        (await Read("SENSOR_ERROR")).Wrote.Should().Equal(false);
+        LiveExtras().Single().Id.Should().Be(before, "an unchanged status writes nothing");
+
+        await Read("SENSOR_ERROR", "WARM_UP");
+        LiveExtras().Should().ContainSingle().Which.ExtrasJson.Should().Contain("WARM_UP", "the last copy of a batch counts");
+        LiveSensorStateReports().Should().ContainSingle().Which.State.Should().Be(SensorState.WarmingUp);
+    }
+
+    [Fact]
+    public async Task DeviceStatus_ThatLosesItsSensorState_KeepsNoReportOfIt()
+    {
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], "carelink-connector", WriteOrigin.Live);
+        var without = CareLinkStatus("WARM_UP");
+        without.Cgm = null;
+        without.ExtensionData = new Dictionary<string, JsonElement>
+        {
+            ["configuration"] = JsonDocument.Parse("""{"version":1}""").RootElement,
+        };
+
+        await decomposer.DecomposeBatchAsync([without], "carelink-connector", WriteOrigin.Live);
+
+        LiveSensorStateReports().Should().BeEmpty();
+        LiveExtras().Should().ContainSingle().Which.ExtrasJson.Should().Contain("configuration");
+    }
+
+    [Fact]
+    public async Task DeviceStatus_SentAgainByAClient_KeepsItsStoredExtrasAndSensorStateReport()
+    {
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
+
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], source: null, WriteOrigin.Live);
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("SENSOR_ERROR")], source: null, WriteOrigin.Live);
+
+        LiveSensorStateReports().Should().ContainSingle().Which.State.Should().Be(SensorState.WarmingUp);
+        LiveExtras().Should().ContainSingle().Which.ExtrasJson.Should().Contain("WARM_UP");
+    }
+
+    [Fact]
+    public async Task DeviceStatus_APersonDeleted_StaysDeletedWhenItsSourceChangesIt()
+    {
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], "carelink-connector", WriteOrigin.Live);
+        await decomposer.DeleteStoredAsync(CareLinkStatusId, WriteOrigin.Live);
+
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("SENSOR_ERROR")], "carelink-connector", WriteOrigin.Live);
+
+        LiveExtras().Should().BeEmpty();
+        LiveSensorStateReports().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task DeviceStatus_Replace_RewritesItsSensorStateReport()
     {
         // A mutable AuditContext takes the system attribution a replacement's deletes run under.
@@ -255,6 +320,9 @@ public class BatchResendMatchesSingleTests : IDisposable
         Cgm = new CgmStatus { Manufacturer = "Medtronic", SensorState = sensorState },
         Uploader = new UploaderStatus { Battery = 80 },
     };
+
+    private List<Nocturne.Infrastructure.Data.Entities.V4.DeviceStatusExtrasEntity> LiveExtras() =>
+        [.. _context.DeviceStatusExtras.AsNoTracking().IgnoreQueryFilters().Where(e => e.DeletedAt == null)];
 
     private List<V4Models.SensorStateReport> LiveSensorStateReports() =>
         [.. _context.SensorStateReports.IgnoreQueryFilters().Where(e => e.DeletedAt == null).AsEnumerable()

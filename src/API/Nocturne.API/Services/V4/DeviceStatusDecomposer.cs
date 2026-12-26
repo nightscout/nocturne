@@ -929,7 +929,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
     /// <inheritdoc />
     /// <remarks>
-    /// Four phases, each a fixed number of queries whatever the batch's size: the preload, the models
+    /// Four phases, each a fixed number of queries whatever the batch's size, but for two deletes a status whose
+    /// extras its source changed: the preload, the models
     /// built in memory, one bulk upsert per table, and the override and pump-mode folds over the
     /// spans the preload read, written back in one update and one upsert. Written with no connector publish
     /// under way, the snapshots' upstream fingerprints are cleared (<see cref="DecomposerBase.OpenRestatedScope"/>).
@@ -1171,7 +1172,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         if (batch.Count == 0)
             return result;
 
-        await WriteSnapshotsAsync(models, group, result, origin, ct);
+        await WriteSnapshotsAsync(models, group, source, result, origin, ct);
         await StampLoopAsync(result, ct);
         var spans = await PreloadSpansAsync(batch, result, ct);
 
@@ -1387,8 +1388,13 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// with its sensor state report. A replacement writes its group's rows by their stored ids
     /// instead: a row may carry no legacy id, or another one, for the bulk upsert to match it by.
     /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: a status that a client sends again keeps the extras it is stored with, since 15.0.9
+    /// (<c>lib/server/devicestatus.js</c>, <c>withoutStoredIds</c>) writes no field of a second v1 post of an
+    /// <c>_id</c>. One read from a <paramref name="source"/> again is what the source serves now, so its extras follow.
+    /// </remarks>
     private async Task WriteSnapshotsAsync(
-        IReadOnlyList<BatchModels> models, StoredGroup? group, V4Models.DecompositionResult result,
+        IReadOnlyList<BatchModels> models, StoredGroup? group, string? source, V4Models.DecompositionResult result,
         WriteOrigin origin, CancellationToken ct)
     {
         var apsList = models.Select(m => m.Aps).OfType<V4Models.ApsSnapshot>().ToList();
@@ -1443,6 +1449,19 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             {
                 if (s.CorrelationId is { } id)
                     s.CorrelationId = kept.Resolve(id);
+            }
+
+            if (group is null && source is not null)
+            {
+                // The snapshot upserts keep the last of a batch's copies of a status, and the creates below the first.
+                extras = [.. extras.Reverse<V4Models.DeviceStatusExtras>().DistinctBy(e => e.CorrelationId).Reverse()];
+                sensorStates = [.. sensorStates.Reverse<V4Models.SensorStateReport>().DistinctBy(s => s.CorrelationId).Reverse()];
+                // The extras go last, so a write that stops between the two is found changed again.
+                foreach (var changed in await _extrasRepo.FindChangedAsync(extras, ct))
+                {
+                    await _sensorStateRepo.DeleteByCorrelationIdAsync(changed, origin, ct);
+                    await _extrasRepo.DeleteByCorrelationIdAsync(changed, ct);
+                }
             }
 
             await BulkCreateAsync(_extrasRepo, extras, result, origin, ct);

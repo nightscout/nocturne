@@ -149,13 +149,17 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
             d["radioAdapter"]!["hardware"] = "synthetic-2";
         });
         await CatchUpAsync(_statuses, SyncDataType.DeviceStatus);
-        await CatchUpAsync(_statuses, SyncDataType.DeviceStatus);
 
         var after = (await PumpAsync(newest))!;
         (after.Id, after.Reservoir).Should().Be((before.Id, 60d));
-        var extras = await ReadAsync(db => db.DeviceStatusExtras.AsNoTracking()
-            .SingleAsync(e => e.CorrelationId == after.CorrelationId));
+        var extras = await ExtrasAsync();
         extras.ExtrasJson.Should().Contain("synthetic-2");
+
+        await CatchUpAsync(_statuses, SyncDataType.DeviceStatus);
+        (await ExtrasAsync()).Id.Should().Be(extras.Id, "a read with no change writes nothing");
+
+        Task<DeviceStatusExtrasEntity> ExtrasAsync() => ReadAsync(db => db.DeviceStatusExtras.AsNoTracking()
+            .SingleAsync(e => e.CorrelationId == before.CorrelationId));
     }
 
     /// <summary>
