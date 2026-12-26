@@ -33,34 +33,47 @@ public static class CareLinkTimezoneResolver
     };
 
     /// <summary>
-    /// Returns the IANA zone id for the given CareLink <c>clientTimeZoneName</c>, or null when the
-    /// name is blank, unresolved, or resolves to UTC.
+    /// The zone the timeline of a tenant without one starts with, or null when nothing names one. A payload that
+    /// names no zone, or UTC, gives none by itself.
     /// </summary>
     /// <param name="clientTimeZoneName">The name as the payload has it.</param>
+    /// <param name="setupZone">The zone a person gave Nocturne, or null when nobody did.</param>
     /// <param name="pumpOffsetMs">The pump's measured offset from UTC, or null when there is none.</param>
-    /// <param name="serverTimeMs">When that offset was measured.</param>
+    /// <param name="atMs">When that offset was measured, else now.</param>
     /// <remarks>
-    /// Where a name covers a zone with summer time and one without, the pump's offset tells them apart while
-    /// summer time is in force. For the rest of the year the two read the same, and the one with summer time,
-    /// where more people live, is returned. A pump whose clock was not moved to summer time reads as the zone
-    /// without it.
+    /// The setup zone stands when the name can mean it, or when the pump's offset fits it: a pump whose clock was not
+    /// moved to summer time fits only the wrong one of two zones, and a person knows better. Otherwise, where a name
+    /// covers a zone with summer time and one without, the pump's offset tells them apart while summer time is in
+    /// force. For the rest of the year the two read the same, and the one with summer time, where more people live, is
+    /// a guess that a person has to confirm.
     /// </remarks>
-    public static string? ResolveIana(string? clientTimeZoneName, double? pumpOffsetMs = null, long serverTimeMs = 0)
+    public static CareLinkOriginZone? Resolve(string? clientTimeZoneName, string? setupZone, double? pumpOffsetMs, long atMs)
     {
-        if (ZoneOfName(clientTimeZoneName) is not { } zone)
-            return null;
+        var zone = ZoneOfName(clientTimeZoneName);
+        var withoutSummerTime = zone is null
+            ? null
+            : DisplayNameToIanaWithoutSummerTime.GetValueOrDefault(clientTimeZoneName!.Trim());
 
-        return pumpOffsetMs is { } offsetMs
-            && DisplayNameToIanaWithoutSummerTime.TryGetValue(clientTimeZoneName!.Trim(), out var withoutSummerTime)
-            && OffsetMs(zone, serverTimeMs) != offsetMs
-            && OffsetMs(withoutSummerTime, serverTimeMs) == offsetMs
-                ? withoutSummerTime
-                : zone;
+        if (TimeZoneHelper.ToPlaceIanaIdOrNull(setupZone) is { } setup
+            && (SameClock(setup, zone, atMs) || SameClock(setup, withoutSummerTime, atMs) || Fits(setup)))
+            return new CareLinkOriginZone(setup);
+
+        if (zone is null)
+            return null;
+        if (withoutSummerTime is null || (Fits(zone) && !Fits(withoutSummerTime)))
+            return new CareLinkOriginZone(zone);
+
+        return Fits(withoutSummerTime) && !Fits(zone)
+            ? new CareLinkOriginZone(withoutSummerTime)
+            : new CareLinkOriginZone(zone, withoutSummerTime);
+
+        bool Fits(string id) => TimeZoneHelper.OffsetMills(TimeZoneHelper.GetTimeZoneInfoFromId(id), atMs) == pumpOffsetMs;
     }
 
-    private static double OffsetMs(string zone, long atMs) =>
-        TimeZoneHelper.GetTimeZoneInfoFromId(zone)
-            .GetUtcOffset(DateTimeOffset.FromUnixTimeMilliseconds(atMs)).TotalMilliseconds;
+    private static bool SameClock(string setup, string? named, long atMs) =>
+        named is not null
+        && TimeZoneHelper.SameClock(
+            TimeZoneHelper.GetTimeZoneInfoFromId(setup), TimeZoneHelper.GetTimeZoneInfoFromId(named), atMs);
 
     private static string? ZoneOfName(string? clientTimeZoneName)
     {
@@ -84,3 +97,8 @@ public static class CareLinkTimezoneResolver
     private static string ToIana(string timeZoneId) =>
         TimeZoneInfo.TryConvertWindowsIdToIanaId(timeZoneId, out var iana) ? iana : timeZoneId;
 }
+
+/// <summary>The zone a timeline starts with.</summary>
+/// <param name="Id">Its IANA id.</param>
+/// <param name="Alternative">The other zone it can as well be, when <paramref name="Id"/> is a guess.</param>
+public sealed record CareLinkOriginZone(string Id, string? Alternative = null);

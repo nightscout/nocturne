@@ -36,6 +36,11 @@ public class TimezoneTimelineEntity : ITenantScoped
     [Required]
     public string Timezone { get; set; } = string.Empty;
 
+    /// <inheritdoc cref="Nocturne.Core.Models.Timezones.TimezoneTimelineEntry.AlternativeTimezone"/>
+    [Column("alternative_timezone")]
+    [MaxLength(ColumnLengths.TimezoneTimeline.Timezone)]
+    public string? AlternativeTimezone { get; set; }
+
     /// <summary>When this entry was created (UTC).</summary>
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

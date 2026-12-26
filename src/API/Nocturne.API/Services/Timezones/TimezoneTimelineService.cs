@@ -59,7 +59,15 @@ public class TimezoneTimelineService : ITimezoneTimelineService
     }
 
     /// <inheritdoc />
-    public async Task<bool> EnsureOriginAsync(string ianaTimezone, CancellationToken cancellationToken = default)
+    public Task<bool> EnsureOriginAsync(string ianaTimezone, CancellationToken cancellationToken = default) =>
+        SeedOriginAsync(ianaTimezone, null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> EnsureGuessedOriginAsync(
+        string ianaTimezone, string alternativeTimezone, CancellationToken cancellationToken = default) =>
+        SeedOriginAsync(ianaTimezone, alternativeTimezone, cancellationToken);
+
+    private async Task<bool> SeedOriginAsync(string ianaTimezone, string? alternative, CancellationToken cancellationToken)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(ianaTimezone))
@@ -85,6 +93,7 @@ public class TimezoneTimelineService : ITimezoneTimelineService
             // Cover all history before any later move/trip entry.
             EffectiveFrom = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Unspecified),
             Timezone = zone,
+            AlternativeTimezone = TimeZoneHelper.ToIanaIdOrNull(alternative),
             CreatedAt = _time.GetUtcNow().UtcDateTime,
             UpdatedAt = _time.GetUtcNow().UtcDateTime,
         };
@@ -117,6 +126,7 @@ public class TimezoneTimelineService : ITimezoneTimelineService
         {
             entity.EffectiveFrom = DateTime.SpecifyKind(entry.EffectiveFrom, DateTimeKind.Unspecified);
             entity.Timezone = entry.Timezone;
+            entity.AlternativeTimezone = null;
             entity.UpdatedAt = _time.GetUtcNow().UtcDateTime;
         }
 

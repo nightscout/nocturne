@@ -304,6 +304,10 @@ public class GlookoConnectorServiceStateIsolationTests
         public Task<bool> EnsureOriginAsync(string ianaTimezone, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
 
+        public Task<bool> EnsureGuessedOriginAsync(
+            string ianaTimezone, string alternativeTimezone, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
         public Task<TimezoneTimelineEntry> UpsertAsync(TimezoneTimelineEntry entry, CancellationToken cancellationToken = default) =>
             Task.FromResult(entry);
 

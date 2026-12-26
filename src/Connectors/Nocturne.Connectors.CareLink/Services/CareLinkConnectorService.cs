@@ -531,7 +531,7 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
-    ///     Seeds the tenant timezone timeline origin from the pump's reported <c>clientTimeZoneName</c>.
+    ///     Seeds the tenant timezone timeline origin (<see cref="CareLinkTimezoneResolver.Resolve"/>).
     ///     Idempotent — <see cref="ITimezoneTimelineService.EnsureOriginAsync"/> only seeds when the
     ///     tenant has no timeline yet. Unresolved or UTC zones are skipped (never stored). Never fails
     ///     the sync.
@@ -544,9 +544,15 @@ public class CareLinkConnectorService
         try
         {
             var pumpOffset = CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, tenantZone: null);
-            var iana = CareLinkTimezoneResolver.ResolveIana(
-                data.ClientTimeZoneName, pumpOffset?.Ms, data.CurrentServerTime);
-            if (iana is null)
+            var setupZone = _therapySettings is null ? null : await _therapySettings.GetTimezoneAsync(ct: ct);
+            var origin = CareLinkTimezoneResolver.Resolve(
+                data.ClientTimeZoneName,
+                setupZone,
+                pumpOffset?.Ms,
+                CareLinkPumpOffset.HasServerTime(data.CurrentServerTime)
+                    ? data.CurrentServerTime
+                    : Clock.GetUtcNow().ToUnixTimeMilliseconds());
+            if (origin is null)
             {
                 if (!string.IsNullOrWhiteSpace(data.ClientTimeZoneName))
                     _logger.LogDebug("[{ConnectorSource}] Could not resolve CareLink timezone '{Timezone}'; skipping timeline seed",
@@ -554,9 +560,11 @@ public class CareLinkConnectorService
                 return;
             }
 
-            var seeded = await _timezoneTimelineService.EnsureOriginAsync(iana, ct);
+            var seeded = origin.Alternative is null
+                ? await _timezoneTimelineService.EnsureOriginAsync(origin.Id, ct)
+                : await _timezoneTimelineService.EnsureGuessedOriginAsync(origin.Id, origin.Alternative, ct);
             if (seeded)
-                _logger.LogInformation("[{ConnectorSource}] Seeded timezone timeline origin: {Zone}", ConnectorSource, iana);
+                _logger.LogInformation("[{ConnectorSource}] Seeded timezone timeline origin: {Zone}", ConnectorSource, origin.Id);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {

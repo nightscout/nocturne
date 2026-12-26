@@ -4,10 +4,12 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Services.Connectors;
+using Nocturne.API.Services.Timezones;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
@@ -75,13 +77,30 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     }
 
     /// <summary>
+    /// The question the timeline has about the zone it starts with, if any. Updating the entry to one of the choices
+    /// (<see cref="Upsert"/>) answers it.
+    /// </summary>
+    [HttpGet("question")]
+    [RequireScope(Scope.TherapyRead)]
+    [RemoteQuery]
+    public async Task<ActionResult<TimezoneCheck>> GetQuestion(
+        [FromServices] ITherapySettingsResolver therapySettings,
+        [FromServices] TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var entries = await _timeline.GetTimelineAsync(cancellationToken);
+        var setupTimezone = await therapySettings.GetTimezoneAsync(ct: cancellationToken);
+        return Ok(new TimezoneCheck(TimezoneQuestion.Of(entries, setupTimezone, time.GetUtcNow())));
+    }
+
+    /// <summary>
     /// Create or update a timeline entry. <c>EffectiveFrom</c> is a local wall-clock date/time (the
     /// moment, in local terms, that the zone took effect). A trip is two entries (out + return); a
     /// move is a single entry; the origin entry covers all earlier history.
     /// </summary>
     [HttpPut]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetTimeline"])]
+    [RemoteCommand(Invalidates = ["GetTimeline", "GetQuestion"])]
     public async Task<ActionResult<TimezoneTimelineEntry>> Upsert(
         [FromBody] UpsertTimezoneEntryRequest request,
         CancellationToken cancellationToken)
@@ -101,7 +120,7 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     /// <summary>Delete a timeline entry.</summary>
     [HttpDelete("{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetTimeline"])]
+    [RemoteCommand(Invalidates = ["GetTimeline", "GetQuestion"])]
     public async Task<ActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
         var deleted = await _timeline.DeleteAsync(id, cancellationToken);
@@ -193,6 +212,10 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
 public record DeviceClockDiagnostics(
     IReadOnlyList<DeviceClockObservation> Observations,
     IReadOnlyList<DeviceClockSegment> Segments);
+
+/// <summary>A look at the timeline for what a person has to decide.</summary>
+/// <param name="Question">The open question, or null when there is none.</param>
+public record TimezoneCheck(TimezoneQuestion? Question);
 
 /// <summary>Request to create or update a timezone timeline entry.</summary>
 /// <param name="Id">Existing entry id to update, or null to create.</param>

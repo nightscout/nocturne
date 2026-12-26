@@ -2,6 +2,7 @@ using FluentAssertions;
 using Moq;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
@@ -197,5 +198,44 @@ public partial class CareLinkConnectorServiceTests
             new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
 
         timeline.Verify(t => t.EnsureOriginAsync(expected, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private const string WinterPayload = """
+        {
+          "currentServerTime": 1782864000000,
+          "sMedicalDeviceTime": "2026-07-01T10:00:00",
+          "clientTimeZoneName": "Australian Eastern Standard Time",
+          "lastSG": {}
+        }
+        """;
+
+    [Fact]
+    public async Task SyncDataAsync_SeedsAGuess_WhenNothingTellsTheTwoZonesOfTheNameApart()
+    {
+        var timeline = new Mock<ITimezoneTimelineService>();
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler { MonitorDataJson = WinterPayload }, withPublisher: true, timezoneTimeline: timeline.Object);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        timeline.Verify(t => t.EnsureGuessedOriginAsync("Australia/Sydney", "Australia/Brisbane", It.IsAny<CancellationToken>()), Times.Once);
+        timeline.Verify(t => t.EnsureOriginAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_SeedsTheZoneOfTheSettings_WhenItFits()
+    {
+        var timeline = new Mock<ITimezoneTimelineService>();
+        var settings = new Mock<ITherapySettingsResolver>();
+        settings.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync("Australia/Brisbane");
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler { MonitorDataJson = WinterPayload },
+            withPublisher: true, timezoneTimeline: timeline.Object, therapySettings: settings.Object);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        timeline.Verify(t => t.EnsureOriginAsync("Australia/Brisbane", It.IsAny<CancellationToken>()), Times.Once);
     }
 }

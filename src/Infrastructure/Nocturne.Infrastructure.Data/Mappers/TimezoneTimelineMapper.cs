@@ -17,6 +17,7 @@ public static class TimezoneTimelineMapper
             // The column is stored without a time zone; surface it as an explicit wall-clock value.
             EffectiveFrom = DateTime.SpecifyKind(entity.EffectiveFrom, DateTimeKind.Unspecified),
             Timezone = entity.Timezone,
+            AlternativeTimezone = entity.AlternativeTimezone,
             CreatedAt = entity.CreatedAt,
             UpdatedAt = entity.UpdatedAt,
         };
@@ -29,6 +30,7 @@ public static class TimezoneTimelineMapper
             TenantId = tenantId,
             EffectiveFrom = DateTime.SpecifyKind(model.EffectiveFrom, DateTimeKind.Unspecified),
             Timezone = model.Timezone,
+            AlternativeTimezone = model.AlternativeTimezone,
             CreatedAt = model.CreatedAt ?? DateTime.UtcNow,
             UpdatedAt = model.UpdatedAt ?? DateTime.UtcNow,
         };
