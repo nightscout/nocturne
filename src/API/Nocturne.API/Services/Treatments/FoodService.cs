@@ -33,6 +33,7 @@ public class FoodService : IFoodService
     private readonly IAuditContext _auditContext;
     private readonly ILogger<FoodService> _logger;
     private readonly IRejectedUploadRecorder? _rejected;
+    private readonly IUpstreamDeletion<Food>? _upstreamDeletion;
 
     /// <summary>
     /// Initializes a new instance of <see cref="FoodService"/>.
@@ -43,6 +44,7 @@ public class FoodService : IFoodService
     /// <param name="auditContext">The scope's audit actor, attributed to the system for the deletes an <c>isValid: false</c> upload makes.</param>
     /// <param name="logger">The logger instance.</param>
     /// <param name="rejected">Keeps the foods that were refused; none in tests that do not look.</param>
+    /// <param name="upstreamDeletion">Removes the upstream copy of a food a person deletes; none without a write-back connector.</param>
     /// <exception cref="ArgumentNullException">Thrown when any required parameter is <see langword="null"/>.</exception>
     public FoodService(
         IFoodRepository food,
@@ -50,7 +52,8 @@ public class FoodService : IFoodService
         IDataEventSink<Food> events,
         IAuditContext auditContext,
         ILogger<FoodService> logger,
-        IRejectedUploadRecorder? rejected = null
+        IRejectedUploadRecorder? rejected = null,
+        IUpstreamDeletion<Food>? upstreamDeletion = null
     )
     {
         _food =
@@ -64,6 +67,7 @@ public class FoodService : IFoodService
         _auditContext = auditContext ?? throw new ArgumentNullException(nameof(auditContext));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _rejected = rejected;
+        _upstreamDeletion = upstreamDeletion;
     }
 
     /// <inheritdoc />
@@ -283,7 +287,7 @@ public class FoodService : IFoodService
             foreach (var (food, _) in sorted.Invalidating.DistinctBy(f => StoredKey(f.Food.Id!), StringComparer.Ordinal))
             {
                 var deleted = announce
-                    ? await DeleteFoodAsync(food.Id!, cancellationToken)
+                    ? await DeleteAsync(food.Id!, upstream: null, cancellationToken)
                     : await _food.DeleteFoodAsync(food.Id!, WriteOrigin.Backfill, cancellationToken);
                 if (deleted)
                     invalidated.Add(food);
@@ -395,16 +399,21 @@ public class FoodService : IFoodService
     }
 
     /// <inheritdoc />
-    public async Task<bool> DeleteFoodAsync(
-        string id,
-        CancellationToken cancellationToken = default
-    )
+    public Task<bool> DeleteFoodAsync(string id, CancellationToken cancellationToken = default) =>
+        DeleteAsync(id, _upstreamDeletion, cancellationToken);
+
+    private async Task<bool> DeleteAsync(string id, IUpstreamDeletion<Food>? upstream, CancellationToken cancellationToken)
     {
         // Stryker disable once Statement,String : a debug trace line, not behaviour
         _logger.LogDebug("Deleting food record with ID: {Id}", id);
 
         var existing = await _food.GetFoodByIdAsync(id, cancellationToken);
-        var deleted = await _food.DeleteFoodAsync(id, WriteOrigin.Live, cancellationToken);
+        // The caller may name the food by its row or by the id v3 serves, and it goes upstream under neither.
+        var deleted = await upstream.AroundAsync(
+            existing?.Id ?? id,
+            () => _food.DeleteFoodAsync(id, WriteOrigin.Live, cancellationToken),
+            done => done,
+            cancellationToken);
 
         if (deleted)
         {

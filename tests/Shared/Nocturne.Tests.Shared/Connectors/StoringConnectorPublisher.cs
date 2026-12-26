@@ -228,7 +228,11 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 if (key is null)
                     _unkeyed.Add(record!);
                 else if (_stored.TryAdd((typeof(T).Name, key), record!))
+                {
                     added++;
+                    if (record is Bolus or CarbIntake)
+                        ((IV4Record)record).CreatedAt = DateTime.UtcNow;
+                }
                 else if (replaceHeld || record is Bolus { SyncIdentifier.Length: > 0 } or CarbIntake { SyncIdentifier.Length: > 0 })
                     _stored[(typeof(T).Name, key)] = KeepingLegacyId(record!, _stored[(typeof(T).Name, key)]);
                 else if (record is IV4Record { CorrelationId: { } group } && _stored[(typeof(T).Name, key)] is IV4Record held)
@@ -239,9 +243,11 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
         return added;
     }
 
-    /// <summary><paramref name="record"/> as an upsert on the sync key leaves it: the stored row keeps its legacy id.</summary>
+    /// <summary><paramref name="record"/> as an upsert on the sync key leaves it: the stored row keeps its legacy id and when it was created.</summary>
     private static object KeepingLegacyId(object record, object held)
     {
+        if (record is Bolus or CarbIntake && held is IV4Record created)
+            ((IV4Record)record).CreatedAt = created.CreatedAt;
         if (record is not (Bolus or CarbIntake) || held is not IV4Record { LegacyId: { } legacyId } || ((IV4Record)record).LegacyId == legacyId)
             return record;
         var written = (IV4Record)Copy.Invoke(record, null)!;
@@ -300,8 +306,11 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<DateTime?> GetLatestSensorGlucoseTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
 
     public Task<bool> PublishTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(treatments);
-    public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => FailDoses ? Task.FromResult(false) : Keep(records);
+    public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => FailDoses ? Task.FromResult(false) : Keep(records);
+
+    /// <summary>Whether a publish of boluses or carb intakes answers that the store did not take it.</summary>
+    public bool FailDoses { get; set; }
 
     public async Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
@@ -320,6 +329,10 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
             ? Down<int>()
             : Remove(key => key.Type == nameof(Bolus)
                 && rows.Any(row => _stored[key] is Bolus held && held.SyncIdentifier == row.SyncIdentifier && held.Insulin == row.Insulin));
+
+    public Task<int> DeleteUnchangedCarbIntakesAsync(IReadOnlyList<CarbIntake> rows, string source, CancellationToken cancellationToken = default) =>
+        Remove(key => key.Type == nameof(CarbIntake)
+            && rows.Any(row => _stored[key] is CarbIntake held && held.LegacyId == row.LegacyId && held.Carbs == row.Carbs));
 
     private Task<int> Remove(Func<(string Type, string Key), bool> gone)
     {
@@ -466,6 +479,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(string source, IReadOnlyCollection<string> profileNames, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<BasalSchedule>>([]);
 
     public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, StoredFoodEntry>>(new Dictionary<string, StoredFoodEntry>());
+    public Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(IReadOnlyCollection<string> externalEntryIds, string source, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
 
     /// <summary>The entries under <paramref name="externalEntryIds"/> by meal name, as an entry has it.</summary>
     public Task<IReadOnlyDictionary<string, string?>> GetTakenFoodEntryIdsAsync(string source, IReadOnlyCollection<string> externalEntryIds, CancellationToken cancellationToken = default) =>

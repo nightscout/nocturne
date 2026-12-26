@@ -45,6 +45,13 @@ public class Food
     public string? Id { get; set; }
 
     /// <summary>
+    /// Whether the create that answered this food stored it for the first time, rather than onto a food of its id
+    /// stored before, a deleted one included.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsNewHere { get; set; }
+
+    /// <summary>
     /// Type of record ("food" or "quickpick")
     /// </summary>
     [JsonPropertyName("type")]

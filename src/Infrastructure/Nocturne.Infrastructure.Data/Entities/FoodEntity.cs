@@ -10,8 +10,13 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.Food
 /// </summary>
 [Table("foods")]
-public class FoodEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISoftDeletable, IOriginalIdentified
+public class FoodEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISoftDeletable, IOriginalIdentified, IWriteBackSentId
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_id")]
+    public string? WriteBackSentId { get; set; }
+
     /// <summary>
     /// Identifier of the tenant this food belongs to
     /// </summary>

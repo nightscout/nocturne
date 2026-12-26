@@ -134,6 +134,14 @@ public interface IConnectorFoodEntryRepository
         string connectorSource, CancellationToken ct = default);
 
     /// <summary>
+    /// The entries of <paramref name="connectorSource"/> among <paramref name="externalEntryIds"/> that are a
+    /// food line of a carb intake that is not deleted, with the legacy id of that intake, null when it has none. An
+    /// entry a person unlinked is not one. One that waits for a match after a purge is, while the meal has its line.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default);
+
+    /// <summary>
     /// Those of <paramref name="externalEntryIds"/> that a new entry of <paramref name="connectorSource"/> cannot take,
     /// each with the meal name stored under it: empty for an entry stored without one, and null for an id that only a
     /// purge keeps out, whose name is gone. An entry withdrawn without a name leaves its id free, for the source to

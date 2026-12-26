@@ -420,10 +420,59 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         int limit = 100, int offset = 0, bool descending = true,
         CancellationToken ct = default)
     {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entities = await PagedRead(
-            ctx.Set<TEntity>().AsNoTracking(), from, to, device, source, limit, offset, descending).ToListAsync(ct);
+        var entities = await PageAsync("all", from, to, device, source, limit, offset, descending, ct);
         return entities.Select(ToDomain);
+    }
+
+    /// <summary>
+    /// The rows of <see cref="PagedRead"/>, from an open <see cref="HistoryReadWindow"/> when it can answer.
+    /// <paramref name="what"/> names <paramref name="extra"/> there.
+    /// </summary>
+    private protected async Task<List<TEntity>> PageAsync(
+        string what,
+        DateTime? from, DateTime? to, string? device, string? source,
+        int limit, int offset, bool descending, CancellationToken ct,
+        Func<IQueryable<TEntity>, IQueryable<TEntity>>? extra = null)
+    {
+        var asked = new HistoryReadWindow.TimePage(from, to, limit, offset, descending);
+        return device is null && source is null
+            && await HistoryReadWindow.PageAsync(this, what, asked, e => e.Timestamp, ReadAsync) is { } held
+                ? held
+                : await ReadAsync(asked);
+
+        async Task<List<TEntity>> ReadAsync(HistoryReadWindow.TimePage page)
+        {
+            await using var ctx = await ContextFactory.CreateAsync(ct);
+            return await PagedRead(
+                ctx.Set<TEntity>().AsNoTracking(), page.From, page.To, device, source, page.Limit, page.Offset,
+                page.Descending, extra).ToListAsync(ct);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="project"/> of the newest of <paramref name="of"/> at or before <paramref name="asOf"/>, or of all
+    /// when it is null, from an open <see cref="HistoryReadWindow"/> when it can answer. Non-primary copies count.
+    /// <paramref name="what"/> names <paramref name="of"/> and <paramref name="project"/> there. Null when there is none.
+    /// </summary>
+    private protected async Task<TRow?> NewestAsync<TRow>(
+        string what, DateTime? asOf, Func<IQueryable<TEntity>, IQueryable<TEntity>>? of,
+        Expression<Func<TEntity, TRow>> project, Func<TRow, DateTime> at, CancellationToken ct)
+        where TRow : class
+    {
+        var asked = new HistoryReadWindow.TimePage(null, asOf, 1, 0, Descending: true);
+        var rows = await HistoryReadWindow.PageAsync(this, what, asked, at, ReadAsync) ?? await ReadAsync(asked);
+        return rows.FirstOrDefault();
+
+        async Task<List<TRow>> ReadAsync(HistoryReadWindow.TimePage page)
+        {
+            await using var ctx = await ContextFactory.CreateAsync(ct);
+            var rows = ctx.Set<TEntity>().AsNoTracking().InWindow(page.From, page.To);
+            return await (of is null ? rows : of(rows))
+                .InObservationOrder(page.Descending)
+                .Skip(page.Offset).Take(page.Limit)
+                .Select(project)
+                .ToListAsync(ct);
+        }
     }
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.ILegacyKeyedRepository{T}.GetIncludingDeletedAsync" />
@@ -504,17 +553,27 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>Returns the records sharing any of <paramref name="correlationIds"/>; none for an empty set.</summary>
     public async Task<IEnumerable<TModel>> GetByCorrelationIdsAsync(
-        IEnumerable<Guid> correlationIds, CancellationToken ct = default)
+        IEnumerable<Guid> correlationIds, CancellationToken ct = default) =>
+        [.. (await ReadCorrelatedAsync(correlationIds, ct)).Select(ToDomain)];
+
+    /// <summary><see cref="GetByCorrelationIdsAsync"/>, with whether each record is a hidden copy.</summary>
+    public async Task<IEnumerable<CorrelatedRecord<TModel>>> GetCorrelatedAsync(
+        IEnumerable<Guid> correlationIds, CancellationToken ct = default) =>
+        [
+            .. (await ReadCorrelatedAsync(correlationIds, ct))
+                .Select(e => new CorrelatedRecord<TModel>(ToDomain(e), e is IDuplicateFlagged { IsDuplicate: true })),
+        ];
+
+    private async Task<IReadOnlyList<TEntity>> ReadCorrelatedAsync(IEnumerable<Guid> correlationIds, CancellationToken ct)
     {
         var ids = correlationIds.Distinct().ToList();
         if (ids.Count == 0) return [];
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entities = await ctx.Set<TEntity>()
+        return await ctx.Set<TEntity>()
             .AsNoTracking()
             .Where(e => e.CorrelationId != null && ids.Contains(e.CorrelationId.Value))
             .ToListAsync(ct);
-        return entities.Select(ToDomain).ToList();
     }
 
     /// <summary>
@@ -951,30 +1010,21 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolveHashedLegacyIdsAsync" />
-    public Task<IEnumerable<WireLegacyId>> ResolveHashedLegacyIdsAsync(
-        IReadOnlyCollection<string> ids, DateTime from, DateTime to, CancellationToken ct = default) =>
-        ResolveWindowLegacyIdsAsync(ids, from, to, LegacyWireIdLookups.HashedWireIds, ct);
-
-    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolvePreBolusCarbsLegacyIdsAsync" />
-    public Task<IEnumerable<WireLegacyId>> ResolvePreBolusCarbsLegacyIdsAsync(
-        IReadOnlyCollection<string> ids, DateTime from, DateTime to, CancellationToken ct = default) =>
-        ResolveWindowLegacyIdsAsync(
-            ids, from, to, legacyId => PreBolusSplit.WriteBackCarbsIdLookupForms(legacyId).Select(carbsId => MongoObjectId.Coerce(carbsId)!), ct);
-
-    /// <summary>The legacy ids timed within the window one of whose <paramref name="wiresOf"/> is one of <paramref name="ids"/>.</summary>
-    private async Task<IEnumerable<WireLegacyId>> ResolveWindowLegacyIdsAsync(
-        IReadOnlyCollection<string> ids, DateTime from, DateTime to, Func<string, IEnumerable<string>> wiresOf, CancellationToken ct)
+    public async Task<IEnumerable<WireLegacyId>> ResolveHashedLegacyIdsAsync(
+        IReadOnlyCollection<string> ids, DateTime from, DateTime to, CancellationToken ct = default)
     {
-        if (!ids.Any(MongoObjectId.IsObjectId))
-            return [];
+        if (!typeof(IWireHashedKey).IsAssignableFrom(typeof(TEntity)))
+            throw new NotSupportedException($"{typeof(TEntity).Name} keeps no hash of its legacy id.");
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var windowLegacyIds = ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
-            .Where(e => e.Timestamp >= from && e.Timestamp <= to && e.LegacyId != null)
-            .Select(e => e.LegacyId!)
-            .Distinct();
-        return await LegacyWireIdLookups.ResolveWindowLegacyIdsAsync(windowLegacyIds, ids, wiresOf, ct);
+        return await LegacyWireIdLookups.ResolveHashedLegacyIdsAsync(
+            ctx.Set<TEntity>().IncludingDeleted().AsNoTracking(), e => e.Timestamp >= from && e.Timestamp <= to, ids, ct);
     }
+
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolvePreBolusCarbsLegacyIdsAsync" />
+    public virtual Task<IEnumerable<WireLegacyId>> ResolvePreBolusCarbsLegacyIdsAsync(
+        IReadOnlyCollection<string> ids, DateTime from, DateTime to, CancellationToken ct = default) =>
+        throw new NotSupportedException($"{typeof(TEntity).Name} holds no carbs of a meal.");
 
     private static IQueryable<TEntity> UnkeyedRows(NocturneDbContext ctx) =>
         ctx.Set<TEntity>()
@@ -1004,7 +1054,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             if (row.DeletedAt is null)
                 target = target.Where(_ => !ctx.Set<TEntity>().Any(held => held.LegacyId != null && forms.Contains(held.LegacyId)));
 
-            if (await target.ExecuteUpdateAsync(s => s.SetProperty(e => e.LegacyId, legacyId), ct) == 0)
+            if (await target.RekeyAsync(legacyId, ct) == 0)
                 continue;
 
             row.LegacyId = legacyId;

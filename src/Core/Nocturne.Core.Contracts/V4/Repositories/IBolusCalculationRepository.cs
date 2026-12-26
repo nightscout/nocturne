@@ -52,4 +52,10 @@ public interface IBolusCalculationRepository : ILegacyKeyedRepository<BolusCalcu
         IEnumerable<Guid> correlationIds,
         CancellationToken ct = default
     );
+
+    /// <summary><see cref="GetByCorrelationIdsAsync"/>, with whether each record is a hidden copy.</summary>
+    Task<IEnumerable<CorrelatedRecord<BolusCalculation>>> GetCorrelatedAsync(
+        IEnumerable<Guid> correlationIds,
+        CancellationToken ct = default
+    );
 }
