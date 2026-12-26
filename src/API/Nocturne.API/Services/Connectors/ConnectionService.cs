@@ -108,6 +108,8 @@ public class ConnectionService(
                 await ReadVendorStateAsync(status, ConnectorTimeZone.VendorStateKey, ct));
             connection.LastPumpUploadAt = ConnectorLastUpload.FromStored(
                 await ReadVendorStateAsync(status, ConnectorLastUpload.VendorStateKey, ct))?.UploadedAt;
+            connection.TypesNotPermitted = ConnectorTypesNotPermitted.FromStored(
+                await ReadVendorStateAsync(status, ConnectorTypesNotPermitted.VendorStateKey, ct));
             connections.Add(connection);
         }
 

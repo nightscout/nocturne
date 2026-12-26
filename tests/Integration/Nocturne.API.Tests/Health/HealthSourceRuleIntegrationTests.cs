@@ -8,7 +8,11 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
 using Xunit.Abstractions;
@@ -202,6 +206,99 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
                 .Select(s => (s.GetProperty("dataSource").GetString(), s.GetProperty("isPreferred").GetBoolean()))],
                 list.GetProperty("leavesOutOlder").GetBoolean());
         }
+    }
+
+    [Fact]
+    public async Task TheReadOfEverySource_GivesTheHiddenRecordsToo_ButNotToAShare()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        await PostStepsAsync((Google, Monday.AddHours(8), 2000), (Glooko, Monday.AddHours(9), 6000));
+        await PostHeartRatesAsync((Google, Monday.AddHours(8), 60), (Glooko, Monday.AddHours(9), 90));
+
+        foreach (var path in new[] { "stepcount", "heartrate" })
+        {
+            (await JsonAsync(AuthenticatedClient, $"/api/v4/{path}/all-sources?{Range(Monday, Tuesday)}")).EnumerateArray()
+                .Select(r => r.GetProperty("data_source").GetString()).Should().Equal(Google, Glooko);
+            (await JsonAsync(AuthenticatedClient, $"/api/v4/{path}/all-sources?{Range(Monday, Tuesday)}&count=1&skip=1")).EnumerateArray()
+                .Select(r => r.GetProperty("data_source").GetString()).Should().Equal(Glooko);
+            (await AuthenticatedClient.GetAsync($"/api/v4/{path}/all-sources")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        using var share = await CreateShareClientAsync(fullHistory: true);
+        foreach (var path in new[] { "stepcount", "heartrate" })
+            (await share.GetAsync($"/api/v4/{path}/all-sources?{Range(Monday, Tuesday)}")).StatusCode
+                .Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
+    }
+
+    /// <summary>A mirror stores the copies of every source under its connector, and the rule tells them apart by origin.</summary>
+    [Fact]
+    public async Task ADayOfCopiesShowsOneOrigin_AndTheChoiceNamesIt()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        await CopyStepsAsync((null, Monday.AddHours(7), 1), (Google, Monday.AddHours(8), 2000), (Glooko, Monday.AddHours(9), 6000));
+
+        (await DayTotalsAsync(AuthenticatedClient, Monday, Tuesday)).Should().Equal(2000);
+        var sources = await JsonAsync(AuthenticatedClient, "/api/v4/stepcount/sources");
+        sources.GetProperty("sources").EnumerateArray().Select(s => s.GetProperty("dataSource").GetString())
+            .Should().Equal($"{Remote}/{Google}", $"{Remote}/{Glooko}", Remote);
+
+        await ChooseAsync(new { steps = $"{Remote}/{Glooko}" });
+        (await DayTotalsAsync(AuthenticatedClient, Monday, Tuesday)).Should().Equal(6000);
+
+        await ChooseAsync(new { steps = Remote });
+        (await DayTotalsAsync(AuthenticatedClient, Monday, Tuesday)).Should().Equal(1);
+
+        await ChooseAsync(new { steps = (string?)null });
+        await PostStepsAsync((Google, Monday.AddHours(8), 2100));
+        (await DayTotalsAsync(AuthenticatedClient, Monday, Tuesday)).Should().Equal([2100], "the source itself comes before a copy of it");
+    }
+
+    /// <summary>A copy from before the origins is found by the same id, and gets its origin when it is read again.</summary>
+    [Fact]
+    public async Task ACopyReadAgainWithItsOrigin_IsTheSameRecord_AndKeepsTheOriginWhenAPersonEditsIt()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        var id = Guid.CreateVersion7().ToString();
+        await CopyStepsAsync(id, null, Monday.AddHours(8), 2000);
+        await CopyStepsAsync(id, Google, Monday.AddHours(8), 2000);
+        (await AuthenticatedClient.PutAsJsonAsync($"/api/v4/stepcount/{id}", new { timestamp = Monday.AddHours(8), metric = 2500 }))
+            .EnsureSuccessStatusCode();
+
+        var copy = (await JsonAsync(AuthenticatedClient, $"/api/v4/stepcount?{Range(Monday, Tuesday)}")).EnumerateArray().Should().ContainSingle().Subject;
+        copy.GetProperty("data_source").GetString().Should().Be(Remote);
+        copy.GetProperty("originSource").GetString().Should().Be(Google);
+        copy.GetProperty("metric").GetInt32().Should().Be(2500);
+    }
+
+    /// <summary>Only the connector gives an origin: an upload that names one stays under its own source.</summary>
+    [Fact]
+    public async Task AnUploadCannotNameAnOrigin()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v4/stepcount",
+            new[] { new { timestamp = Monday.AddHours(8), metric = 10, dataSource = Remote, originSource = Google } })).EnsureSuccessStatusCode();
+
+        (await JsonAsync(AuthenticatedClient, "/api/v4/stepcount/sources")).GetProperty("sources").EnumerateArray()
+            .Select(s => s.GetProperty("dataSource").GetString()).Should().Equal(Remote);
+    }
+
+    private const string Remote = DataSources.NocturneRemoteConnector;
+
+    private Task CopyStepsAsync(params (string? Origin, DateTime Time, int Steps)[] records) =>
+        CopyStepsAsync([.. records.Select(r => Copy(Guid.CreateVersion7().ToString(), r.Origin, r.Time, r.Steps))]);
+
+    private Task CopyStepsAsync(string id, string? origin, DateTime time, int steps) => CopyStepsAsync([Copy(id, origin, time, steps)]);
+
+    private static StepCount Copy(string id, string? origin, DateTime time, int steps) =>
+        new() { Id = id, DataSource = Remote, OriginSource = origin, Timestamp = time, Metric = steps };
+
+    private async Task CopyStepsAsync(StepCount[] records)
+    {
+        await using var scope = Fixture.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(
+            new TenantContext(Fixture.TenantId, "default", "Default", true, false));
+        (await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Metadata
+            .PublishStepCountsAsync(records, Remote, WriteOrigin.Live)).Should().BeTrue();
     }
 
     private static string ZoneWithNoonAt(DateTime now) =>

@@ -296,6 +296,18 @@ public static class PersonEdits
                     && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!))) == edited);
     }
 
+    /// <summary>
+    /// The rows a person did anything to that the audit log holds, for a table whose edits replace the row, which the log
+    /// keeps as a delete and not as an update.
+    /// </summary>
+    internal static IQueryable<T> WhereTouchedByPerson<T>(this IQueryable<T> rows, NocturneDbContext context)
+        where T : class, IIdentified
+    {
+        var type = MutationAuditInterceptor.EntityName(typeof(T));
+        return rows.Where(row => context.MutationAuditLog.Any(a =>
+            a.EntityType == type && a.EntityId == row.Id && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!)));
+    }
+
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(
             nameof(V4RecordBase.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v, IsAnotherTime);

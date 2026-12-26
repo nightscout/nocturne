@@ -343,6 +343,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IBodyWeightRepository, BodyWeightRepository>();
         services.AddScoped<IHealthSeriesRepository<BodyWeight>>(sp => sp.GetRequiredService<IBodyWeightRepository>());
         services.AddScoped<IHealthSourceRepository, HealthSourceRepository>();
+        services.AddScoped<ICopiedRowRepository, CopiedRowRepository>();
         services.AddScoped<IHealthRecordTransactions, HealthRecordTransactions>();
         return services;
     }

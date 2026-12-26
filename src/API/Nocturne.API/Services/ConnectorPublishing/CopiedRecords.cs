@@ -2,12 +2,17 @@ using Nocturne.API.Services.Audit;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
 
@@ -27,6 +32,12 @@ internal sealed class CopiedRecords(
     ITempBasalRepository tempBasals,
     IBasalInjectionRepository basalInjections,
     ISensorGlucoseRepository sensorGlucose,
+    ICopiedRowRepository copiedRows,
+    IDecomposedDeviceStatusKeys statusKeys,
+    IDevicePublisher devices,
+    IFoodService foods,
+    IDataEventSink<Food> foodEvents,
+    IActivityService activities,
     MutationAuditHorizon auditHorizon,
     IAuditContext auditContext,
     PublishSkipTally skips,
@@ -51,6 +62,12 @@ internal sealed class CopiedRecords(
         where T : class, IV4Record =>
         await RepositoryOf<T>().GetChangedByPersonAsync(
             source, from, to, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
+
+    public async Task<IReadOnlyDictionary<string, DateTime>> GetMovedByPersonAsync<T>(
+        string source, DateTime storedSince, CancellationToken cancellationToken = default)
+        where T : class, IV4Record =>
+        await RepositoryOf<T>().GetMovedByPersonAsync(
+            source, storedSince, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
 
     public Task<HeldLegacyIds> GetHeldAsync<T>(
         IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
@@ -90,6 +107,51 @@ internal sealed class CopiedRecords(
             return await RepositoryOf<T>().DeleteUneditedFromSourceAsync(
                 source, legacyIds, await auditHorizon.CompleteSinceAsync(cancellationToken), WriteOrigin.Live, cancellationToken);
     }
+
+    public async Task<IReadOnlyList<CopiedRow>> GetRowsAsync(
+        CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
+        kind == CopiedRowKind.DeviceStatus
+            ? [.. (await statusKeys.GetStoredFromSourceAsync(source, from, to, cancellationToken))
+                .Select(status => new CopiedRow(Guid.Empty, status.Key, status.Value, EditedByPerson: false))]
+            : await copiedRows.GetAsync(
+                kind, source, from, to, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
+
+    public async Task<IReadOnlySet<string>> GetHeldRowsAsync(
+        CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>
+        kind == CopiedRowKind.DeviceStatus
+            ? (await statusKeys.GetFingerprintsFromSourceAsync(source, keys, cancellationToken)).Keys.ToHashSet(StringComparer.Ordinal)
+            : (await copiedRows.GetByKeysAsync(
+                kind, source, keys, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken)).Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
+
+    public async Task<int> DeleteRowsAsync(
+        CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+    {
+        if (kind == CopiedRowKind.DeviceStatus)
+            return await devices.DeleteDeviceStatusesAsync(source, keys.ToHashSet(StringComparer.Ordinal), cancellationToken);
+
+        var named = new Dictionary<string, Food?>();
+        if (kind == CopiedRowKind.Food)
+            foreach (var key in keys)
+                named[key] = await foods.GetFoodByIdAsync(key, cancellationToken);
+
+        IReadOnlyList<CopiedRow> deleted;
+        using (PushSystemAudit())
+            deleted = await copiedRows.DeleteUneditedAsync(
+                kind, source, keys, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
+
+        foreach (var row in deleted)
+            if (named.TryGetValue(row.Key, out var food))
+                await foodEvents.OnDeletedAsync(food, CancellationToken.None);
+        string[] activityIds = [.. deleted.Where(row => IsActivity(kind, row)).Select(row => row.Key)];
+        if (activityIds.Length > 0)
+            await activities.AnnounceDeletedAsync(activityIds);
+        return deleted.Count;
+    }
+
+    /// <summary>Whether v1 clients hold the row as an activity.</summary>
+    private static bool IsActivity(CopiedRowKind kind, CopiedRow row) =>
+        kind is CopiedRowKind.SleepSession or CopiedRowKind.HeartRate or CopiedRowKind.StepCount
+        || (row.Category is { } category && ActivityStateSpanMapper.ActivityCategories.Contains(category));
 
     private ILegacyKeyedRepository<T> RepositoryOf<T>() where T : class, IV4Record =>
         _repositories.OfType<ILegacyKeyedRepository<T>>().SingleOrDefault()

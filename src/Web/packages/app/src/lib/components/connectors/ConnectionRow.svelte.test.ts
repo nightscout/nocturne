@@ -67,6 +67,19 @@ describe("ConnectionRow", () => {
       .toBeVisible();
   });
 
+  it("names a type the token of the connector has no right to read", async () => {
+    await render(ConnectionRow, {
+      connection: { ...connection, typesNotPermitted: ["Sleep"] },
+      windowDays: 30,
+      onclick: () => {},
+    });
+
+    await expect
+      .element(page.getByText(/The token has no right to read sleep sessions/))
+      .toBeVisible();
+    await expect.element(page.getByText("Active", { exact: true })).toBeVisible();
+  });
+
   it("says that the source ended beside why the sync failed", async () => {
     await render(ConnectionRow, {
       connection: {

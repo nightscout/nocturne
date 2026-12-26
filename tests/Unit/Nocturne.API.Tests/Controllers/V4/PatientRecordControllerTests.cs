@@ -54,14 +54,12 @@ public class PatientRecordControllerTests
             _deviceRepo.Object,
             _primaryCgm.Object,
             _insulinRepo.Object,
-            _deviceService.Object,
             _sensorGlucoseRepo.Object,
-            _reattribution.Object,
-            _sessionInference.Object,
+            new PatientDeviceHistory(
+                _deviceService.Object, _reattribution.Object, _sessionInference.Object, _tenantAccessor,
+                NullLogger<PatientDeviceHistory>.Instance),
             _trackerProvisioner.Object,
-            _tenantAccessor,
-            _tenantCache.Object,
-            NullLogger<PatientRecordController>.Instance)
+            _tenantCache.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

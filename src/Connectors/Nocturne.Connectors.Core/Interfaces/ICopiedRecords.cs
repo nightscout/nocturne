@@ -26,6 +26,14 @@ public interface ICopiedRecords
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
         where T : class, IV4Record;
 
+    /// <summary>
+    ///     The records of <paramref name="source"/>, stored from <paramref name="storedSince"/> on, whose time a person
+    ///     changed, by legacy id, each with the time it was copied with.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, DateTime>> GetMovedByPersonAsync<T>(
+        string source, DateTime storedSince, CancellationToken cancellationToken = default)
+        where T : class, IV4Record;
+
     /// <summary>Which of <paramref name="legacyIds"/> a live record holds, or one a person deleted.</summary>
     Task<HeldLegacyIds> GetHeldAsync<T>(
         IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
@@ -49,4 +57,19 @@ public interface ICopiedRecords
     Task<int> DeleteAsync<T>(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
         where T : class, IV4Record;
+
+    /// <summary>
+    ///     The live rows of <paramref name="source"/> timed from <paramref name="from"/> to <paramref name="to"/>, both
+    ///     inclusive. Foods, which have no time, are all given.
+    /// </summary>
+    Task<IReadOnlyList<CopiedRow>> GetRowsAsync(
+        CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);
+
+    /// <summary>Those of <paramref name="keys"/> that a live row of <paramref name="source"/> is stored under.</summary>
+    Task<IReadOnlySet<string>> GetHeldRowsAsync(
+        CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="DeleteAsync{T}"/>, for the rows stored under <paramref name="keys"/>.</summary>
+    Task<int> DeleteRowsAsync(
+        CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
 }

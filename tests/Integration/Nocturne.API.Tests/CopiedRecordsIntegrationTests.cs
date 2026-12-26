@@ -1,16 +1,25 @@
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -109,6 +118,197 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
     [Fact]
     public Task Temp_basals() => FollowsAsync<TempBasal, ITempBasalRepository>(
         (p, r) => p.Treatments.PublishTempBasalsAsync(r, Source, WriteOrigin.Live, reconcile: false), t => t.Rate += 1);
+
+    [Fact]
+    public Task State_spans() => FollowsRowsAsync(
+        CopiedRowKind.StateSpan, timed: true,
+        (p, id, at) => p.Metadata.PublishStateSpansAsync(
+            [new StateSpan { OriginalId = id, Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = at, EndTimestamp = at.AddMinutes(30) }],
+            Source, WriteOrigin.Live),
+        async (services, row) =>
+        {
+            var spans = services.GetRequiredService<IStateSpanService>();
+            var span = (await spans.GetStateSpanByIdAsync(row.Id.ToString()))!;
+            span.EndTimestamp = span.StartTimestamp.AddMinutes(45);
+            await spans.UpdateStateSpanAsync(row.Id.ToString(), span, WriteOrigin.Live);
+        },
+        (services, row) => services.GetRequiredService<IStateSpanService>().DeleteStateSpanAsync(row.Id.ToString(), WriteOrigin.Live));
+
+    [Fact]
+    public Task Sleep_sessions() => FollowsRowsAsync(
+        CopiedRowKind.SleepSession, timed: true,
+        (p, id, at) =>
+        {
+            var session = new SleepSession { StartTime = at, EndTime = at.AddMinutes(60), DurationMs = 3_600_000 };
+            ActivityRouting.KeySleepSession(session, id);
+            return p.Metadata.PublishSleepSessionsAsync([session], Source);
+        },
+        async (services, row) =>
+        {
+            var sleep = services.GetRequiredService<ISleepService>();
+            var session = (await sleep.GetSessionByIdAsync(row.Id))!;
+            session.EndTime = session.EndTime.AddMinutes(10);
+            await sleep.UpdateSessionAsync(row.Id, session);
+        },
+        (services, row) => services.GetRequiredService<ISleepService>().DeleteSessionAsync(row.Id));
+
+    [Fact]
+    public Task Foods() => FollowsRowsAsync(
+        CopiedRowKind.Food, timed: false,
+        (p, id, _) => p.Metadata.PublishFoodAsync([new Food { Id = id, Type = "food", Name = $"Food {id}", Carbs = 10, DataSource = Source }], Source, WriteOrigin.Live),
+        async (services, row) =>
+        {
+            var foods = services.GetRequiredService<IFoodService>();
+            var food = (await foods.GetFoodByIdAsync(row.Key))!;
+            food.Carbs = 12;
+            await foods.UpdateFoodAsync(row.Key, food, FoodWriteMode.Native);
+        },
+        (services, row) => services.GetRequiredService<IFoodService>().DeleteFoodAsync(row.Key),
+        deletedStaysDeleted: false);
+
+    [Fact]
+    public Task Heart_rates() => FollowsRowsAsync(
+        CopiedRowKind.HeartRate, timed: true,
+        (p, id, at) => p.Metadata.PublishHeartRatesAsync(
+            [new HeartRate { Id = id, Timestamp = at, Bpm = 70, DataSource = Source, SyncIdentifier = $"sync-{id}" }], Source, WriteOrigin.Live),
+        edit: null, (services, row) => services.GetRequiredService<IHeartRateService>().DeleteHeartRateAsync(row.Key));
+
+    [Fact]
+    public Task Step_counts() => FollowsRowsAsync(
+        CopiedRowKind.StepCount, timed: true,
+        (p, id, at) => p.Metadata.PublishStepCountsAsync(
+            [new StepCount { Id = id, Timestamp = at, Metric = 70, DataSource = Source }], Source, WriteOrigin.Live),
+        edit: null, (services, row) => services.GetRequiredService<IStepCountService>().DeleteStepCountAsync(row.Key));
+
+    [Fact]
+    public Task Device_statuses() => FollowsRowsAsync(
+        CopiedRowKind.DeviceStatus, timed: true,
+        (p, id, at) => p.Device.PublishDeviceStatusAsync(
+            [new DeviceStatus { Id = id, Mills = at.ToMills(), CreatedAt = IsoTimestamp.Format(at), Device = "loop", Uploader = new UploaderStatus { Battery = 80 } }],
+            Source, WriteOrigin.Live),
+        edit: null, (services, row) => services.GetRequiredService<IDeviceStatusService>().DeleteDeviceStatusAsync(row.Key));
+
+    /// <summary>Copies four rows, of which a person edits the second and deletes the third, then deletes them all as the connector does.</summary>
+    private async Task FollowsRowsAsync(
+        CopiedRowKind kind, bool timed, Func<IConnectorPublisher, string, DateTime, Task<bool>> publish,
+        Func<IServiceProvider, CopiedRow, Task>? edit, Func<IServiceProvider, CopiedRow, Task> delete, bool deletedStaysDeleted = true)
+    {
+        var tenant = await NewTenantAsync();
+        string[] ids = [.. Enumerable.Range(0, 3).Select(_ => Guid.CreateVersion7().ToString()), "65f0000000000000000000d1"];
+        async Task PublishAsync(string id) => await InScopeAsync(tenant, async services =>
+            (await publish(services.GetRequiredService<IConnectorPublisher>(), id, _t0.AddMinutes(100 * Array.IndexOf(ids, id)))).Should().BeTrue());
+        async Task<IReadOnlyList<CopiedRow>> StoredAsync(string source = Source, double from = 0, double to = 300)
+        {
+            IReadOnlyList<CopiedRow> rows = [];
+            await InScopeAsync(tenant, async services => rows = await services.GetRequiredService<IConnectorPublisher>().Copied
+                .GetRowsAsync(kind, source, _t0.AddMinutes(from), _t0.AddMinutes(to)));
+            return rows;
+        }
+
+        foreach (var id in ids)
+            await PublishAsync(id);
+        var stored = (await StoredAsync()).ToDictionary(row => row.Key);
+        stored.Keys.Should().BeEquivalentTo(ids);
+        if (timed)
+        {
+            stored.Values.Select(row => row.At).Order().Should().Equal(ids.Select((_, i) => _t0.AddMinutes(100 * i)));
+            (await StoredAsync(from: 50, to: 200)).Select(row => row.Key).Should().BeEquivalentTo([ids[1], ids[2]]);
+        }
+
+        await AsPersonAsync(tenant, async services =>
+        {
+            if (edit is not null)
+                await edit(services, stored[ids[1]]);
+            await delete(services, stored[ids[2]]);
+        });
+        (await StoredAsync()).Where(row => row.EditedByPerson).Select(row => row.Key).Should().Equal(edit is null ? [] : [ids[1]]);
+        (await StoredAsync("another-source")).Should().BeEmpty();
+
+        await InScopeAsync(tenant, async services =>
+        {
+            var copied = services.GetRequiredService<IConnectorPublisher>().Copied;
+            (await copied.GetHeldRowsAsync(kind, Source, [.. ids, Guid.NewGuid().ToString()])).Should().BeEquivalentTo([ids[0], ids[1], ids[3]]);
+            (await copied.DeleteRowsAsync(kind, "another-source", ids)).Should().Be(0);
+            (await copied.DeleteRowsAsync(kind, Source, ids)).Should().Be(edit is null ? 3 : 2);
+        });
+        (await StoredAsync()).Select(row => row.Key).Should().Equal(edit is null ? [] : [ids[1]]);
+
+        foreach (var id in ids)
+            await PublishAsync(id);
+        (await StoredAsync()).Select(row => row.Key).Should().BeEquivalentTo(
+            ids.Where(id => id != ids[2] || !deletedStaysDeleted), "what the connector deleted can come back");
+    }
+
+    /// <summary>
+    /// The mirror also has its own record of an override it copied. The copy goes when the remote deletes it, and the
+    /// mirror's own record stays and stands for the override.
+    /// </summary>
+    [Theory]
+    [InlineData("aaps", false)]
+    [InlineData(DataSources.NightscoutConnector, true)]
+    public async Task Another_sources_record_of_a_deleted_span_stays(string another, bool copyWasShown)
+    {
+        var tenant = await NewTenantAsync();
+        await InScopeAsync(tenant, async services =>
+        {
+            var publisher = services.GetRequiredService<IConnectorPublisher>();
+            foreach (var (id, source) in new[] { ("copy", Source), ("own", another) })
+                (await publisher.Metadata.PublishStateSpansAsync(
+                    [new StateSpan { OriginalId = id, Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = _t0, EndTimestamp = _t0.AddMinutes(30) }],
+                    source, WriteOrigin.Live)).Should().BeTrue();
+        });
+
+        var told = new List<RecordTypeChange>();
+        await InScopeAsync(tenant, async services =>
+        {
+            await using (var db = await services.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
+                (await db.StateSpans.Where(s => s.IsDuplicate).Select(s => s.LegacyId).ToListAsync())
+                    .Should().Equal([copyWasShown ? "own" : "copy"], "the two are one override");
+            var changes = new Mock<IRecordChangePublisher>();
+            changes.Setup(c => c.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+                .Callback((RecordsChanged batch, CancellationToken _) => told.AddRange(batch.Changes))
+                .Returns(Task.CompletedTask);
+            var rows = ActivatorUtilities.CreateInstance<CopiedRowRepository>(services, changes.Object);
+            (await rows.DeleteUneditedAsync(CopiedRowKind.StateSpan, Source, ["copy"], auditedSince: null)).Should().ContainSingle();
+        });
+
+        told.SelectMany(change => change.Deleted).OfType<StateSpan>().Select(span => span.OriginalId).Should().Equal("copy");
+        told.SelectMany(change => change.Updated).OfType<StateSpan>().Select(span => span.OriginalId)
+            .Should().Equal(copyWasShown ? ["own"] : [], "clients are told of the record that now stands for the override");
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<IStateSpanService>().GetStateSpansKeyedAsync(["copy", "own"]))
+                .Select(span => span.OriginalId).Should().Equal("own"));
+    }
+
+    /// <summary>A time a person changed is given with the time the record was stored, and another edit is not.</summary>
+    [Fact]
+    public async Task A_moved_dose_is_told_from_one_whose_amount_changed()
+    {
+        var tenant = await NewTenantAsync();
+        string[] ids = [.. Enumerable.Range(0, 3).Select(_ => Guid.CreateVersion7().ToString())];
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Treatments
+            .PublishBolusesAsync(ids.Select((id, i) => Record<Bolus>(id, 100 * i)).ToList(), Source, WriteOrigin.Live));
+        await AsPersonAsync(tenant, async services =>
+        {
+            var repository = services.GetRequiredService<IBolusRepository>();
+            foreach (var (id, change) in new (string, Action<Bolus>)[] { (ids[0], b => b.Timestamp = b.Timestamp.AddHours(3)), (ids[1], b => b.Insulin += 1) })
+            {
+                var stored = (await repository.GetByLegacyIdAsync(id))!;
+                change(stored);
+                await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+            }
+        });
+
+        await InScopeAsync(tenant, async services =>
+        {
+            var copied = services.GetRequiredService<IConnectorPublisher>().Copied;
+            (await copied.GetMovedByPersonAsync<Bolus>(Source, DateTime.UtcNow.AddHours(-1))).Should().Equal(
+                new Dictionary<string, DateTime> { [ids[0]] = _t0 });
+            (await copied.GetMovedByPersonAsync<Bolus>(Source, DateTime.UtcNow.AddHours(1))).Should().BeEmpty();
+            (await copied.GetMovedByPersonAsync<Bolus>("another-source", DateTime.UtcNow.AddHours(-1))).Should().BeEmpty();
+        });
+    }
 
     private async Task FollowsAsync<T, TRepository>(
         Func<IConnectorPublisher, IEnumerable<T>, Task<bool>> publish, Action<T> edit)

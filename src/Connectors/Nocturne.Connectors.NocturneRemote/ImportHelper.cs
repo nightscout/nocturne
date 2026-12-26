@@ -1,6 +1,8 @@
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -14,11 +16,12 @@ namespace Nocturne.Connectors.NocturneRemote;
 /// <remarks>
 ///     Every other id a record carries but its correlation id names a row of the remote instance,
 ///     which the local database does not hold, so each is cleared rather than written into a foreign
-///     key it would violate. A record without a patient device is attributed to a local one at
-///     ingest. A bolus loses its link to the calculation and the APS snapshot behind it, and a temp
+///     key it would violate. The patient device and the patient insulin are the exception: a tenant that
+///     mirrors the remote's (<see cref="PatientLinks"/>) refers to its own copy of them. A record without a
+///     patient device is attributed to a local one at ingest. A bolus loses its link to the calculation and the APS snapshot behind it, and a temp
 ///     basal its APS snapshot: a local snapshot carries the devicestatus id, not the remote's. The
 ///     insulin context of a bolus, basal injection or temp basal keeps the name, DIA, peak and curve
-///     it was given, and an empty patient insulin id. The publisher resolves that id for a bolus and
+///     it was given, and has an empty patient insulin id where no copy is mirrored. The publisher resolves that id for a bolus and
 ///     a basal injection, to the local patient insulin of that name or formulation, or creates one,
 ///     and a context whose curve is its formulation's catalogue default takes the curve of that
 ///     insulin when it holds one the person set. A temp basal keeps the empty id.
@@ -44,7 +47,9 @@ public static class ImportHelper
     /// <summary>
     ///     Prepares a collection of V4 records for import into the local instance.
     /// </summary>
-    public static List<T> PrepareForImport<T>(IEnumerable<T> records) where T : IV4Record
+    /// <param name="records">The records, as the remote serves them.</param>
+    /// <param name="links">The copies of the remote's patient devices and insulins the records refer to.</param>
+    public static List<T> PrepareForImport<T>(IEnumerable<T> records, PatientLinks links) where T : IV4Record
     {
         var list = records.ToList();
         foreach (var record in list)
@@ -66,10 +71,15 @@ public static class ImportHelper
             record.Id = Guid.Empty;
 
             if (record is IPatientDeviceLinked linked)
-                linked.PatientDeviceId = null;
+                linked.PatientDeviceId = linked.PatientDeviceId is { } device ? links.Devices.HeldCopyOf(device) : null;
 
             if (record is IInsulinContextHolder { InsulinContext: { } insulin } holder)
-                holder.InsulinContext = insulin with { PatientInsulinId = Guid.Empty };
+                holder.InsulinContext = insulin with
+                {
+                    PatientInsulinId = insulin.PatientInsulinId == Guid.Empty
+                        ? Guid.Empty
+                        : links.Insulins.CopyOf(insulin.PatientInsulinId) ?? Guid.Empty,
+                };
 
             switch (record)
             {
@@ -150,8 +160,7 @@ public static class ImportHelper
         var list = spans.ToList();
         foreach (var span in list.Where(span => span.Category != StateSpanCategory.Profile))
         {
-            if ((span.OriginalId ?? span.Id) is { Length: > 0 } id)
-                span.OriginalId = MirrorKey(id);
+            span.OriginalId = KeyOf(span) ?? span.OriginalId;
             span.Id = null;
         }
 
@@ -186,6 +195,46 @@ public static class ImportHelper
         var stored = LegacyIdCase.Stored(id);
         var key = LegacyIds.Of(stored);
         return key.Length <= ColumnLengths.StateSpan.LegacyId ? key : stored;
+    }
+
+    /// <summary>
+    ///     Gives a copied heart rate or step count the name its source has there (<see cref="HealthSourceName"/>), which for
+    ///     a copy of a copy names each instance on the way, and a sync identifier of its own per source: all copies are
+    ///     stored under one data source, where two sources that use the same identifier would share a row.
+    /// </summary>
+    public static HeartRate PrepareSeriesForImport(HeartRate remote)
+    {
+        remote.OriginSource = new HealthSourceName(remote.DataSource, remote.OriginSource).ToString();
+        remote.SyncIdentifier = OfSource(remote.SyncIdentifier, remote.OriginSource);
+        return remote;
+    }
+
+    /// <inheritdoc cref="PrepareSeriesForImport(HeartRate)"/>
+    public static StepCount PrepareSeriesForImport(StepCount remote)
+    {
+        remote.OriginSource = new HealthSourceName(remote.DataSource, remote.OriginSource).ToString();
+        remote.SyncIdentifier = OfSource(remote.SyncIdentifier, remote.OriginSource);
+        return remote;
+    }
+
+    /// <remarks>The source comes last, since the start of an identifier says that a step count can be a running total.</remarks>
+    private static string? OfSource(string? identifier, string? source) =>
+        string.IsNullOrEmpty(identifier) ? null
+        : $"{identifier}@{source}" is { Length: <= RecordColumnLengths.SyncIdentifier } own ? own
+        : null;
+
+    /// <summary>The key <see cref="PrepareStateSpansForImport"/> stores <paramref name="remote"/> under.</summary>
+    public static string? KeyOf(StateSpan remote) =>
+        (remote.OriginalId ?? remote.Id) is { Length: > 0 } id ? MirrorKey(id) : null;
+
+    /// <summary>
+    ///     The remote's id in a key of <see cref="MirrorKey"/>, or null for a key without the prefix: a span this
+    ///     instance opened itself from a copied record, or one whose id was too long for the prefix.
+    /// </summary>
+    public static string? RemoteIdOf(string key)
+    {
+        var lead = LegacyIds.Of(string.Empty);
+        return key.StartsWith(lead, StringComparison.Ordinal) ? key[lead.Length..] : null;
     }
 
     /// <summary>

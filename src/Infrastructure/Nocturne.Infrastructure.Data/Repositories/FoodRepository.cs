@@ -530,7 +530,7 @@ public class FoodRepository : IFoodRepository
     /// food entries lose the link, favorites go. <c>MutationAuditInterceptor</c> attributes the
     /// delete, which decides whether a connector re-import may restore the food.
     /// </summary>
-    private static Task SoftDeleteAsync(NocturneDbContext db, List<FoodEntity> entities, CancellationToken cancellationToken)
+    internal static Task SoftDeleteAsync(NocturneDbContext db, List<FoodEntity> entities, CancellationToken cancellationToken)
     {
         var ids = entities.Select(f => f.Id).ToList();
 

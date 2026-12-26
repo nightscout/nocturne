@@ -36,13 +36,6 @@ public partial class NocturneRemoteConnectorService
     /// </summary>
     private static readonly TimeSpan CopyWindow = TimeSpan.FromMinutes(10);
 
-    private const string ComparedRecentKey = "ComparedRecent";
-    private const string ComparedMonthKey = "ComparedMonth";
-    private const string HeldRecentKey = "DeletesHeldRecent";
-    private const string HeldMonthKey = "DeletesHeldMonth";
-
-    private static readonly string[] HeldKeys = [HeldRecentKey, HeldMonthKey, HeldHistoryKey];
-
     /// <summary>The types whose deletes and corrections are followed.</summary>
     private static readonly SyncDataType[] Compared =
     [
@@ -50,6 +43,30 @@ public partial class NocturneRemoteConnectorService
         SyncDataType.BasalInjections, SyncDataType.CarbIntake, SyncDataType.BolusCalculations, SyncDataType.Notes,
         SyncDataType.DeviceEvents,
     ];
+
+    /// <summary>Types whose deletes share one limit, with the times of their comparisons and holds.</summary>
+    private sealed record ComparedGroup(IReadOnlyList<SyncDataType> Types, string Name = "")
+    {
+        public string RecentKey => $"Compared{Name}Recent";
+        public string MonthKey => $"Compared{Name}Month";
+        public string HeldRecentKey => $"DeletesHeld{Name}Recent";
+        public string HeldMonthKey => $"DeletesHeld{Name}Month";
+        public string[] Stamps => [RecentKey, MonthKey, HeldRecentKey, HeldMonthKey];
+    }
+
+    /// <summary>The treatments and glucose, whose corrections are followed too, with everything a person enters.</summary>
+    private static readonly ComparedGroup Entered = new(
+        [.. Compared, SyncDataType.StateSpans, SyncDataType.Activity, SyncDataType.Sleep, SyncDataType.Food]);
+
+    /// <summary>
+    ///     What devices send by the thousand. The delete of one source of it passes the limit, which must not keep a
+    ///     deleted dose, so it has a limit of its own. While the others are held none of it is deleted.
+    /// </summary>
+    private static readonly ComparedGroup Series = new(
+        [SyncDataType.HeartRate, SyncDataType.Activity, SyncDataType.DeviceStatus], "Series");
+
+    private static readonly string[] HeldKeys =
+        [Entered.HeldRecentKey, Entered.HeldMonthKey, HeldHistoryKey, Series.HeldRecentKey, Series.HeldMonthKey];
 
     private const string HeldHistoryKey = "DeletesHeldHistory";
 
@@ -75,10 +92,12 @@ public partial class NocturneRemoteConnectorService
 
     /// <inheritdoc />
     protected override IReadOnlyDictionary<string, IReadOnlyCollection<SyncDataType>> ResumeStamps { get; } =
-        ((string[])[ComparedRecentKey, ComparedMonthKey, HistoryFailedKey, .. HeldKeys])
-            .Select(key => (Key: key, Types: Compared))
-            .Concat(Compared.Select(type => (Key: HistoryComparedKey(type), Types: new[] { type })))
-            .ToDictionary(stamp => stamp.Key, stamp => (IReadOnlyCollection<SyncDataType>)stamp.Types);
+        ((string[])[HistoryFailedKey, HeldHistoryKey])
+            .Select(key => (Key: key, Types: (IReadOnlyCollection<SyncDataType>)Compared))
+            .Concat(Entered.Stamps.Select(key => (Key: key, Types: (IReadOnlyCollection<SyncDataType>)Entered.Types)))
+            .Concat(Series.Stamps.Select(key => (Key: key, Types: (IReadOnlyCollection<SyncDataType>)Series.Types)))
+            .Concat(Compared.Select(type => (Key: HistoryComparedKey(type), Types: (IReadOnlyCollection<SyncDataType>)new[] { type })))
+            .ToDictionary(stamp => stamp.Key, stamp => stamp.Types);
 
     /// <summary>A type whose crawl succeeded in this run.</summary>
     /// <param name="Type">The type.</param>
@@ -116,7 +135,11 @@ public partial class NocturneRemoteConnectorService
         IReadOnlyCollection<CrawledType> crawled, IReadOnlySet<SyncDataType> active, SyncRequest request,
         NocturneRemoteConnectorConfiguration config, SyncResult result, CancellationToken ct)
     {
-        if (Recorrecting || crawled.All(type => type.IsFirst) || Publisher is not { IsAvailable: true } publisher)
+        // The foods are read whole each time, so they say nothing about whether the run is a first one.
+        var resumed = crawled.Any(type => type.Type != SyncDataType.Food)
+            ? crawled.Any(type => type.Type != SyncDataType.Food && !type.IsFirst)
+            : crawled.Count > 0;
+        if (Recorrecting || !resumed || Publisher is not { IsAvailable: true } publisher)
             return;
 
         var now = Clock.GetUtcNow().UtcDateTime;
@@ -124,20 +147,33 @@ public partial class NocturneRemoteConnectorService
         {
             if (request.To is { } to)
             {
-                var range = await ListedAsync(
-                    Comparisons(crawled.Select(type => type.Type), publisher, config, result, now),
-                    type => type.CollectAsync(request.From, to, ct), ct);
-                if (await SettleAsync(range, MaxDeletes, ct) is null)
+                var limit = MaxDeletes;
+                foreach (var group in new[] { Entered, Series })
+                {
+                    var range = await ListedAsync(
+                        Comparisons(group, crawled.Select(type => type.Type), publisher, config, result, now),
+                        type => type.CollectAsync(request.From, to, ct), ct);
+                    if (await SettleAsync(range, limit, ct) is not null || limit == 0)
+                        continue;
+
                     RecordHeldDeletes(result);
+                    limit = 0;
+                }
+
                 return;
             }
 
             if (active.SetEquals(ResolveActiveTypes(new SyncRequest(), config)))
             {
-                await CompareWindowAsync(crawled, active, publisher, config, result, now, ct);
-                if (!BackfillBudgetSpent
-                    && await ResumeStampAsync(HeldMonthKey, ct) is null && await ResumeStampAsync(HeldRecentKey, ct) is null)
-                    await CompareHistoryAsync(crawled, active, publisher, config, result, now, ct);
+                await CompareWindowAsync(Entered, mayDelete: true, crawled, active, publisher, config, result, now, ct);
+                var held = await ResumeStampAsync(Entered.HeldMonthKey, ct) is not null
+                    || await ResumeStampAsync(Entered.HeldRecentKey, ct) is not null;
+                if (!BackfillBudgetSpent)
+                {
+                    await CompareWindowAsync(Series, mayDelete: !held, crawled, active, publisher, config, result, now, ct);
+                    if (!held)
+                        await CompareHistoryAsync(crawled, active, publisher, config, result, now, ct);
+                }
             }
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
@@ -169,40 +205,40 @@ public partial class NocturneRemoteConnectorService
     ///     before <see cref="HoldPatience"/>, since that type can be the one that lacks them.
     /// </remarks>
     private async Task CompareWindowAsync(
-        IReadOnlyCollection<CrawledType> crawled, IReadOnlySet<SyncDataType> active, IConnectorPublisher publisher,
+        ComparedGroup group, bool mayDelete, IReadOnlyCollection<CrawledType> crawled, IReadOnlySet<SyncDataType> active, IConnectorPublisher publisher,
         NocturneRemoteConnectorConfiguration config, SyncResult result, DateTime now, CancellationToken ct)
     {
         async Task<bool> IsDueAsync(string key, TimeSpan every) =>
             FullWalkSchedule.IsDue(await ResumeStampAsync(key, ct), every, new DateTimeOffset(now));
 
-        if (!await IsDueAsync(ComparedRecentKey, TimeSpan.FromHours(1)))
+        if (!await IsDueAsync(group.RecentKey, TimeSpan.FromHours(1)))
             return;
 
-        await SetResumeStampAsync(ComparedRecentKey, now, ct);
-        var month = await IsDueAsync(ComparedMonthKey, TimeSpan.FromDays(1));
-        var compared = Comparisons(crawled.Where(type => !type.IsFirst).Select(type => type.Type), publisher, config, result, now);
+        await SetResumeStampAsync(group.RecentKey, now, ct);
+        var month = await IsDueAsync(group.MonthKey, TimeSpan.FromDays(1));
+        var compared = Comparisons(group, crawled.Where(type => !type.IsFirst).Select(type => type.Type), publisher, config, result, now);
         var types = await ListedAsync(compared, type => type.CollectAsync(now - (month ? MonthWindow : RecentWindow), null, ct), ct);
         if (types.Count == 0)
             return;
 
-        var monthHeld = await ResumeStampAsync(HeldMonthKey, ct);
-        var recentHeld = await ResumeStampAsync(HeldRecentKey, ct);
+        var monthHeld = await ResumeStampAsync(group.HeldMonthKey, ct);
+        var recentHeld = await ResumeStampAsync(group.HeldRecentKey, ct);
         var whole = types.Count == compared.Count
-            && Compared.Where(active.Contains).All(type => crawled.Any(done => done.Type == type));
-        if ((!month && monthHeld is not null)
+            && group.Types.Where(active.Contains).All(type => crawled.Any(done => done.Type == type));
+        if (!mayDelete || (!month && monthHeld is not null)
             || (!whole && (now - monthHeld < HoldPatience || now - recentHeld < HoldPatience)))
         {
             await SettleAsync(types, limit: 0, ct);
             if (month)
-                await SetResumeStampAsync(ComparedMonthKey, now, ct);
+                await SetResumeStampAsync(group.MonthKey, now, ct);
             return;
         }
 
         DateTime? held = await SettleAsync(types, MaxDeletes, ct) is null ? now : null;
         await SetResumeStampsAsync(
             month
-                ? new Dictionary<string, DateTime?> { [ComparedMonthKey] = now, [HeldMonthKey] = held, [HeldRecentKey] = null }
-                : new Dictionary<string, DateTime?> { [HeldRecentKey] = held },
+                ? new Dictionary<string, DateTime?> { [group.MonthKey] = now, [group.HeldMonthKey] = held, [group.HeldRecentKey] = null }
+                : new Dictionary<string, DateTime?> { [group.HeldRecentKey] = held },
             ct);
     }
 
@@ -260,6 +296,7 @@ public partial class NocturneRemoteConnectorService
             walk = HistoryWalk.Over(types);
 
         var comparisons = Comparisons(
+            Entered,
             crawled.Select(type => type.Type).Where(type => walk.Types.Contains(type) && !walk.Done.Contains(type)),
             publisher, config, result, now);
         var goesOn = now - walk.StuckSince >= HistoryPatience;
@@ -382,15 +419,16 @@ public partial class NocturneRemoteConnectorService
     }
 
     private List<Comparison> Comparisons(
-        IEnumerable<SyncDataType> types, IConnectorPublisher publisher, NocturneRemoteConnectorConfiguration config,
-        SyncResult result, DateTime now)
+        ComparedGroup group, IEnumerable<SyncDataType> types, IConnectorPublisher publisher,
+        NocturneRemoteConnectorConfiguration config, SyncResult result, DateTime now)
     {
         Comparison Of<T>(SyncDataType type, string endpoint) where T : class, IV4Record =>
             new Comparison<T>(this, type, endpoint, publisher.Copied, config, result, now);
 
+        var chosen = types.Where(group.Types.Contains).ToHashSet();
         return
         [
-            .. types.Select(type => type switch
+            .. chosen.Where(Compared.Contains).Select(type => type switch
             {
                 SyncDataType.Glucose => Of<SensorGlucose>(type, NocturneRemoteConstants.SensorGlucose),
                 SyncDataType.ManualBG => Of<BGCheck>(type, NocturneRemoteConstants.BGChecks),
@@ -403,13 +441,14 @@ public partial class NocturneRemoteConnectorService
                 SyncDataType.DeviceEvents => Of<DeviceEvent>(type, NocturneRemoteConstants.DeviceEvents),
                 _ => throw new NotSupportedException($"{ServiceName} does not compare {type}."),
             }),
+            .. RowSources(group, chosen, config, now).Select(rows => new RowComparison(this, rows, publisher.Copied, now)),
         ];
     }
 
     /// <summary>
     ///     The records of <paramref name="served"/> but those that stand on the remote for one a person edited or deleted
     ///     here, which stays as they left it: the copy of it the remote shows now, or the record it was replaced by, which
-    ///     has the same time.
+    ///     has the same time. One that a person moved here is looked for at the time it was copied with.
     /// </summary>
     /// <remarks>
     ///     A new record a person enters at the very time of one deleted on both sides cannot be told from a replacement.
@@ -430,15 +469,21 @@ public partial class NocturneRemoteConnectorService
 
         var changed = await publisher.Copied.GetChangedByPersonAsync<T>(
             ConnectorSource, records.Min(record => record.Timestamp) - CopyWindow, records.Max(record => record.Timestamp) + CopyWindow, ct);
-        foreach (var (id, at) in changed.Where(row => !listed.Contains(row.Key)))
+        var copiedAt = typeof(T) == typeof(SensorGlucose)
+            ? new Dictionary<string, DateTime>()
+            : await publisher.Copied.GetMovedByPersonAsync<T>(
+                ConnectorSource, records.Min(record => record.Timestamp) - MonthWindow, ct);
+        var candidates = changed.Where(row => !copiedAt.ContainsKey(row.Key)).Concat(copiedAt);
+        foreach (var (id, at) in candidates.Where(row => !listed.Contains(row.Key)))
         {
             var near = records
-                .Where(record => !changed.ContainsKey(record.Id.ToString()) && (record.Timestamp - at).Duration() <= CopyWindow)
+                .Where(record => !changed.ContainsKey(record.Id.ToString()) && !copiedAt.ContainsKey(record.Id.ToString())
+                    && (record.Timestamp - at).Duration() <= CopyWindow)
                 .ToList();
             if (near.Count == 0)
                 continue;
 
-            var standsFor = near.FirstOrDefault(record => RecordTime.AtMillisecond(record.Timestamp) == RecordTime.AtMillisecond(at));
+            var standsFor = near.Find(record => RecordTime.AtMillisecond(record.Timestamp) == RecordTime.AtMillisecond(at));
             try
             {
                 if (await FindOnRemoteAsync<T>(endpoint, id, ct) is { } found)
@@ -468,13 +513,39 @@ public partial class NocturneRemoteConnectorService
     }
 
     /// <summary>
-    ///     The record of <paramref name="around"/> the remote shows for <paramref name="found"/>: itself, or the nearest,
-    ///     which another source sent of the same event. Itself too when nothing is near.
+    ///     The record of <paramref name="around"/> the remote shows for <paramref name="found"/>: itself, or the nearest
+    ///     of the same amount, which another source sent of the same event. Itself too when there is none: the
+    ///     deduplication of the remote joins no records whose amounts differ, so a near one is another dose.
     /// </summary>
     private static T Shown<T>(T found, IReadOnlyCollection<T> around) where T : class, IV4Record =>
         around.FirstOrDefault(record => record.Id == found.Id)
-        ?? around.MinBy(record => (record.Timestamp - found.Timestamp).Duration())
+        ?? around.Where(record => IsOfOneAmount(record, found)).MinBy(record => (record.Timestamp - found.Timestamp).Duration())
         ?? found;
+
+    private static bool IsOfOneAmount<T>(T one, T other) where T : class, IV4Record
+    {
+        if ((one, other) is (DeviceEvent event1, DeviceEvent event2))
+            return event1.EventType == event2.EventType;
+        if ((one, other) is (Note note1, Note note2))
+            return note1.Text == note2.Text;
+
+        var (first, tolerance) = AmountOf(one);
+        return first is null || AmountOf(other).Amount is not { } second || Math.Abs(first.Value - second) <= tolerance;
+    }
+
+    /// <summary>What two sources' records of one event agree on, and how closely as the deduplication of an instance takes it.</summary>
+    private static (double? Amount, double Tolerance) AmountOf(IV4Record record) => record switch
+    {
+        Bolus bolus => (bolus.Insulin, Matching.InsulinTolerance),
+        BasalInjection injection => (injection.Units, Matching.InsulinTolerance),
+        CarbIntake carbs => (carbs.Carbs, Matching.CarbsTolerance),
+        TempBasal basal => (basal.Rate, Matching.RateTolerance),
+        BolusCalculation calculation => (calculation.CarbInput, Matching.CarbsTolerance),
+        BGCheck check => (check.Mgdl, 1),
+        _ => (null, 0),
+    };
+
+    private static readonly MatchCriteria Matching = new();
 
     /// <summary>What the remote lists where another source's copy of <paramref name="record"/> can be.</summary>
     private async Task<List<T>> ListedAroundAsync<T>(
@@ -668,7 +739,7 @@ public partial class NocturneRemoteConnectorService
         private async Task CorrectAsync(IReadOnlyCollection<T> served, CancellationToken ct)
         {
             if (served.Count > 0
-                && !await copied.CorrectAsync(ImportHelper.PrepareForImport(served), connector.ConnectorSource, ct))
+                && !await copied.CorrectAsync(ImportHelper.PrepareForImport(served, connector._links), connector.ConnectorSource, ct))
                 connector.RecordPublishOutcome(result, type, 0, success: false);
         }
 
@@ -793,7 +864,7 @@ public partial class NocturneRemoteConnectorService
             if (_uncopied.Count == 0)
                 return;
 
-            var records = ImportHelper.PrepareForImport(_uncopied.Values);
+            var records = ImportHelper.PrepareForImport(_uncopied.Values, connector._links);
             var landed = await connector.PublishByRouteAsync(
                 records, config, ct,
                 publish: records is List<TempBasal>

@@ -3,7 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
 import { page as pageState } from "$app/state";
-import { SyncPhase, type SyncResult } from "@nocturne/api-client";
+import { SyncDataType, SyncPhase, type SyncResult } from "@nocturne/api-client";
 import type { SyncProgressEvent } from "#lib/websocket/types.js";
 
 import ManualSyncDialog from "./ManualSyncDialog.svelte";
@@ -246,6 +246,20 @@ describe("ManualSyncDialog", () => {
     });
 
     await expect.element(page.getByText(/The source did not send the data for/)).toBeVisible();
+  });
+
+  it("names a type the token has no right to read under a good sync", async () => {
+    await renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { Glucose: 3 },
+        typesNotPermitted: [SyncDataType.Sleep],
+      },
+    });
+
+    await expect
+      .element(page.getByText(/The token has no right to read sleep sessions/))
+      .toBeVisible();
   });
 
   it("says that the next syncs get what a sync left out", async () => {

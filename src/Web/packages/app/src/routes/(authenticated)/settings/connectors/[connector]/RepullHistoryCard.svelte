@@ -30,6 +30,7 @@
   import { plural } from "#lib/utils/plural.js";
   import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { SkippedRecordsNote } from "#lib/components/shared/index.js";
+  import TypesNotPermittedNote from "#lib/components/connectors/TypesNotPermittedNote.svelte";
   import SyncedTotal from "#lib/components/connectors/SyncedTotal.svelte";
   import { canRepullHistory, REPULL_HISTORY_ID } from "./repull-history.js";
 
@@ -216,6 +217,7 @@
               {syncReasonText(result.reason, result.sourceEnd, result.failedRead)}
               <SyncedTotal items={result.itemsSynced} />
             {/if}
+            <TypesNotPermittedNote types={result.typesNotPermitted} />
             <SkippedRecordsNote
               deleted={result.itemsSkipped}
               refused={result.itemsRefused}

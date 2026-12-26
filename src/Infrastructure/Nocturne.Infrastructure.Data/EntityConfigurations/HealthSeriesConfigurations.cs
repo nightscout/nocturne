@@ -1,8 +1,24 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.EntityConfigurations;
+
+/// <summary>
+/// The index the day owner of copied steps and heart rate is found by. It covers only the records of the connector
+/// that gives an origin, so it is empty on a site that copies none.
+/// </summary>
+internal static class HealthOriginIndex
+{
+    public static void Configure<T>(EntityTypeBuilder<T> entity, string name)
+        where T : class, ITenantScoped, IOriginSourced, IObservationTimestamped =>
+        entity
+            .HasIndex(e => new { e.TenantId, e.OriginSource, e.Timestamp })
+            .IsDescending(false, false, true)
+            .HasDatabaseName(name)
+            .HasFilter($"deleted_at IS NULL AND data_source = '{DataSources.NocturneRemoteConnector}'");
+}
 
 internal sealed class StepCountEntityConfiguration : IEntityTypeConfiguration<StepCountEntity>
 {
@@ -18,6 +34,8 @@ internal sealed class StepCountEntityConfiguration : IEntityTypeConfiguration<St
             .HasIndex(s => new { s.TenantId, s.OriginalId })
             .HasDatabaseName("ix_step_counts_tenant_original_id")
             .HasFilter("original_id IS NOT NULL");
+
+        HealthOriginIndex.Configure(entity, "ix_step_counts_tenant_origin_timestamp");
 
         NocturneDbContext.ScopeKeyToTenant(entity);
     }
@@ -47,6 +65,8 @@ internal sealed class HeartRateEntityConfiguration : IEntityTypeConfiguration<He
         entity
             .HasIndex(h => h.SysCreatedAt)
             .HasDatabaseName("ix_heart_rates_sys_created_at");
+
+        HealthOriginIndex.Configure(entity, "ix_heart_rates_tenant_origin_timestamp");
 
         NocturneDbContext.ScopeKeyToTenant(entity);
     }
