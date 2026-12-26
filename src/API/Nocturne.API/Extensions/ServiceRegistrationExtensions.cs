@@ -1005,6 +1005,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IMealMatchLinker, MealMatchLinker>();
         services.AddScoped<IMealMatchingService, MealMatchingService>();
         services.AddScoped<IMealReadService, MealReadService>();
+        services.AddScoped<INoteAuthors, NoteAuthors>();
 
         // Activity and health metric services
         services.AddScoped<IActivityService, ActivityService>();
@@ -1085,6 +1086,7 @@ public static class ServiceRegistrationExtensions
         });
 
         services.AddScoped<IChartDataAssembler, DashboardChartDataAssembler>();
+        services.AddScoped<IChartNotes, ChartNotes>();
         services.AddScoped<IChartDataService, ChartDataService>();
         services.AddScoped<IActogramReportService, ActogramReportService>();
         services.AddScoped<IShareClockReader, ShareClockReader>();
@@ -1410,6 +1412,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<DuplicateFlagAuditJob>();
         services.AddScheduledJob<DeduplicationRunJob>();
         services.AddScheduledJob<RelayPrimaryRepickJob>();
+        services.AddScheduledJob<StoredDoseMergeJob>();
         services.AddScheduledJob<GlucoseStreamRecomputeJob>();
         // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
         services.AddScheduledJob<GlucoseStreamRequestedRecomputeJob>();

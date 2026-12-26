@@ -144,6 +144,10 @@ public class HostPersistenceGuardTests
                     "host-side writer that builds the read access log row of a custom report run for the queue",
                     CoversMembers: true),
             ]),
+        new("audit and retention configuration (#3377)",
+            ["TenantAuditConfigEntity", "TenantDataRetentionConfigEntity"],
+            ["TenantAuditConfig", "TenantDataRetentionConfig"],
+            []),
         new("sleep sessions (#3348)",
             ["SleepSessionEntity", "SleepStageEntity", "SleepBiometricSampleEntity"],
             ["SleepSessions", "SleepStages", "SleepBiometricSamples"],
@@ -172,6 +176,21 @@ public class HostPersistenceGuardTests
             ["InAppNotificationEntity"],
             ["InAppNotifications"],
             []),
+        new("patient record (#3377)",
+            ["PatientRecordEntity"],
+            ["PatientRecords"],
+            [
+                new("src/API/Nocturne.API/Services/SetupHub/Items/AboutItem.cs",
+                    "asks whether the record holds a clinical field, and joins it with the setup hub row it was confirmed on"),
+                new("src/API/Nocturne.API/Services/SetupHub/Items/DevicesItem.cs",
+                    "asks whether the owner answered that they take no insulin"),
+                new("src/API/Nocturne.API/Services/SetupHub/DeviceSetupService.cs",
+                    "asks whether the owner answered that they take no insulin"),
+                new("src/API/Nocturne.API/Services/SetupHub/SetupHubService.cs",
+                    "reads the record's id with the context that stores it on the setup hub row as confirmed"),
+                new("src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs",
+                    "seeds the sample patient straight into the table alongside every other seeded record"),
+            ]),
     ];
 
     private const string Host = "src/API/Nocturne.API";

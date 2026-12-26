@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261226001041_WithholdLoopRecords")]
+    [Migration("20261226012715_WithholdLoopRecords")]
     partial class WithholdLoopRecords
     {
         /// <inheritdoc />
@@ -11143,6 +11143,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<Guid?>("CorrelationId")
                         .HasColumnType("uuid")
                         .HasColumnName("correlation_id");
+
+                    b.Property<Guid?>("CreatedBySubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_subject_id");
 
                     b.Property<string>("DataSource")
                         .HasMaxLength(256)

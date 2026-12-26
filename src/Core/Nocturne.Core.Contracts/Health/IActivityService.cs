@@ -94,8 +94,11 @@ public interface IActivityService
     /// <summary>
     /// Update an existing <see cref="Activity"/> record with WebSocket broadcasting.
     /// </summary>
-    /// <remarks>Broadcasts a storage-update event via SignalR after persistence.</remarks>
+    /// <remarks>Broadcasts a storage-update event via SignalR after persistence. Sleep is stored when nothing is found.</remarks>
     /// <returns>The updated <see cref="Activity"/> if successful; <c>null</c> if not found.</returns>
+    /// <exception cref="Nocturne.Core.Contracts.V4.Repositories.RecreationBlockedException">
+    /// The activity is sleep and the user deleted the sleep <paramref name="id"/> names, whatever recorded it.
+    /// </exception>
     Task<Activity?> UpdateActivityAsync(
         string id,
         Activity activity,

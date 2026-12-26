@@ -594,7 +594,8 @@ public class IobCobReaderTests
         var fetch = new DataFetchStage(
             Mock.Of<ISensorGlucoseRepository>(), _boluses.Object, _carbs.Object, Mock.Of<IBGCheckRepository>(),
             Mock.Of<IDeviceEventRepository>(), _tempBasals.Object, _seriesAps.Object, _seriesPump.Object, _stateSpans.Object,
-            Mock.Of<IProfileActivationResolver>(), Mock.Of<ISystemEventRepository>(), Mock.Of<ITrackerRepository>(),
+            MockBasalSegments.None().Object, Mock.Of<IProfileActivationResolver>(),
+            Mock.Of<ISystemEventRepository>(), Mock.Of<ITrackerRepository>(),
             Mock.Of<IBasalInjectionRepository>(), NullLogger<DataFetchStage>.Instance, Mock.Of<IHeartRateService>(),
             Mock.Of<IStepCountService>(), Mock.Of<IFluidIntakeService>(), Mock.Of<ISleepService>(),
             new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(at + length)));
