@@ -371,6 +371,7 @@ describe("connections list", () => {
         },
         {
           key: "shared",
+          recordsKey: "source:shared",
           name: "Shared name",
           totalRecords: 7,
           canDelete: false,
@@ -395,8 +396,14 @@ describe("connections list", () => {
     await expect
       .element(browserPage.getByText("A connection also sends records under this name."))
       .toBeVisible();
-    await expect.element(browserPage.getByText("Shared name")).toBeVisible();
-    expect(browserPage.getByRole("button", { name: /Shared name/ }).elements()).toHaveLength(0);
+    await browserPage.getByRole("button", { name: /Shared name/ }).click();
+    await expect
+      .element(browserPage.getByRole("link", { name: "Latest records" }))
+      .toHaveAttribute("href", "/settings/connectors/latest-records?source=source%3Ashared");
+    await expect
+      .element(browserPage.getByRole("button", { name: "Delete data..." }))
+      .not.toBeInTheDocument();
+    await browserPage.getByRole("button", { name: "Cancel" }).click();
     await browserPage.getByRole("button", { name: /Mystery uploader/ }).click();
     await expect.element(browserPage.getByRole("button", { name: "Delete data..." })).toBeVisible();
   });

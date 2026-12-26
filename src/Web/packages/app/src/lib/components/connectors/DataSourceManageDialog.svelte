@@ -3,6 +3,7 @@
   import { deleteDataSourceData as deleteDataSourceDataRemote } from "#lib/api/generated/services.generated.remote.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import ListOrdered from "@lucide/svelte/icons/list-ordered";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
@@ -11,6 +12,7 @@
   import { formatNumber } from "#lib/utils/formatting.js";
   import ConnectionTime from "./ConnectionTime.svelte";
   import DeleteRecordsConfirmDialog from "./DeleteRecordsConfirmDialog.svelte";
+  import { latestRecordsHref } from "./latest-records-href.js";
   import RecordTypeCounts from "./RecordTypeCounts.svelte";
 
   interface Props {
@@ -83,6 +85,18 @@
             <p class="font-medium">{formatNumber(source.totalRecords)}</p>
           {/if}
         </div>
+
+        {#if source.recordsKey}
+          <Button
+            variant="outline"
+            size="sm"
+            href={latestRecordsHref(source.recordsKey)}
+            onclick={() => (open = false)}
+          >
+            <ListOrdered class="size-4" aria-hidden="true" />
+            Latest records
+          </Button>
+        {/if}
 
         {#if canSetUp && !canManage && source.canDelete}
           <p class="text-muted-foreground" data-testid="data-source-delete-reason">

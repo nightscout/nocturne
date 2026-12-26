@@ -1434,6 +1434,7 @@ public static class ServiceRegistrationExtensions
     {
         services.AddScoped<IDataSourceService, DataSourceService>();
         services.AddScoped<IConnectionService, ConnectionService>();
+        services.AddScoped<ILatestRecordsService, LatestRecordsService>();
         services.AddSingleton<ISecretEncryptionService, SecretEncryptionService>();
         services.AddScoped<IConnectorConfigurationService, ConnectorConfigurationService>();
         services.AddScoped<IConnectorConfigurationGuard>(sp =>
