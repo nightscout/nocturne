@@ -47,6 +47,7 @@ public class TreatmentFoodServiceTests
     [InlineData(CarbIntakeFoodInputMode.Carbs, null, 0.0625, 0.01, 0.0625)]
     [InlineData(CarbIntakeFoodInputMode.Carbs, 9.0, 1.5625, 0.13, 1.5625)]
     [InlineData(null, 2.0, 99.0, 2.0, 25.0)]
+    [InlineData(null, 2.0, null, 2.0, 25.0)]
     [InlineData(null, null, 25.0, 2.0, 25.0)]
     public async Task ACatalogFood_HasItsPortionsAndCarbsWorkedOut_HalvesAwayFromZero(
         CarbIntakeFoodInputMode? mode, double? givenPortions, double? givenCarbs, double portions, double carbs)
