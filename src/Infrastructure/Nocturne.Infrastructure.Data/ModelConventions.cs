@@ -23,13 +23,6 @@ internal static class ModelConventions
     /// </summary>
     internal static void ConfigureSharedRecordIndexes(ModelBuilder modelBuilder)
     {
-        foreach (var entity in TimestampIndexedEntities.Select(t => modelBuilder.Entity(t)))
-        {
-            entity.HasIndex(nameof(IObservationTimestamped.Timestamp))
-                .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_timestamp")
-                .IsDescending();
-        }
-
         // Every table SourceTimestampIndexedEntities names gets the index, whether or not a connector
         // watermarks it. The connector watermark -- V4RepositoryBase.GetLatestTimestampAsync and
         // ObservedHealthSeriesRepository.GetLatestTimestampAsync -- asks for the newest timestamp of
@@ -228,12 +221,6 @@ internal static class ModelConventions
         }
 
         foreach (var entity in V4ProfileNamedEntities.Select(t => modelBuilder.Entity(t)))
-        {
-            entity.HasIndex(nameof(BasalScheduleEntity.ProfileName))
-                .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_profile_name");
-        }
-
-        foreach (var entity in V4ProfileScheduleEntities.Select(t => modelBuilder.Entity(t)))
         {
             entity.HasIndex(
                     nameof(ITenantScoped.TenantId),

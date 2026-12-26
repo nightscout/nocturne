@@ -77,4 +77,29 @@ describe("FiringChart", () => {
 
     await vi.waitFor(() => expect(skeleton()).not.toBeNull());
   });
+
+  it.each([
+    ["to its end", 1, 1, 1],
+    ["to the edge of the chart when it ends later", 4, 2, 0],
+    ["to the edge of the chart when no end is known", undefined, 2, 0],
+  ])("draws the alert %s", async (_where, endedAfterHours, drawnHours, ends) => {
+    const read = deferredQuery<ReturnType<typeof answer>>();
+    vi.mocked(getChartData).mockReturnValue(read.query as never);
+    const at = new Date(Date.now() - 6 * HOUR);
+    await render(Harness, {
+      ...props(at),
+      endedAt:
+        endedAfterHours === undefined ? undefined : new Date(at.getTime() + endedAfterHours * HOUR),
+    });
+    read.settle(answer());
+
+    const chart = page.getByTestId("alert-firing-chart");
+    const span = () => chart.element().querySelector('[data-testid="alert-span"]');
+    await expect.poll(span).not.toBeNull();
+    const plot = chart.element().querySelector("svg")!.getBoundingClientRect().width - 40 - 12;
+    await expect
+      .poll(() => span()!.getBoundingClientRect().width / plot)
+      .toBeCloseTo(drawnHours / 5, 1);
+    expect(chart.element().querySelectorAll('circle[fill="none"]')).toHaveLength(ends);
+  });
 });
