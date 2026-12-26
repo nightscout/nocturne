@@ -247,7 +247,7 @@ describe("parseChatRelayNotice", () => {
   };
 
   it("reads a notice the API sends", () => {
-    const { timeZone, timeFormat, ...rest } = notice;
+    const { timeZone, timeFormat: _, ...rest } = notice;
     expect(parseChatRelayNotice(notice)).toEqual({
       ...rest,
       clock: { timeZone, hourCycle: "h23" },
