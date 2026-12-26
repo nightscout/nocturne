@@ -28,10 +28,7 @@ const CRED_USER: &str = "default";
 // Refresh this many seconds before the access token expires.
 const REFRESH_SKEW_SECS: i64 = 60;
 
-// Serializes refreshes so concurrent callers (the poll loop and the realtime hub) can't fire two
-// refresh_token grants at once and replay a rotating (single-use) refresh token, which would
-// invalidate the newer one and force a re-link.
-static REFRESH_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+static LINK: Link<Keyring> = Link::new(Keyring);
 
 // Serialized as the Credential Manager secret.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -204,7 +201,7 @@ pub async fn await_authorization(
                     .map(|s| s.split_whitespace().map(str::to_string).collect())
                     .unwrap_or_default(),
             };
-            store(&creds)?;
+            LINK.replace(&creds)?;
             return Ok(());
         }
 
@@ -224,28 +221,130 @@ pub async fn await_authorization(
 /// credential (never linked, or the refresh grant was rejected — re-link needed);
 /// `TokenError::Transient` means the refresh should be retried later.
 pub async fn get_valid_token(client: &reqwest::Client) -> Result<(String, String), TokenError> {
-    let creds = load()
-        .ok_or_else(|| TokenError::NotLinked("Not linked to a Nocturne server yet.".to_string()))?;
-    if now_unix() < creds.expires_at_unix - REFRESH_SKEW_SECS {
-        return Ok((creds.api_url, creds.access_token));
+    LINK.valid_token(client).await
+}
+
+/// Where the secret of the link is kept.
+trait SecretStore {
+    fn read(&self) -> Result<Option<String>, String>;
+    fn write(&self, secret: &str) -> Result<(), String>;
+    fn delete(&self) -> Result<(), String>;
+}
+
+struct Link<S> {
+    secrets: S,
+    /// Serializes refreshes so concurrent callers (the poll loop and the realtime hub) can't fire two
+    /// refresh_token grants at once and replay a rotating (single-use) refresh token, which would
+    /// invalidate the newer one and force a re-link.
+    refreshing: tokio::sync::Mutex<()>,
+    /// Held for every change of the secret, and never across a request: an unlink runs on the main
+    /// thread, so it cannot wait for `refreshing`.
+    writing: std::sync::Mutex<()>,
+}
+
+impl<S: SecretStore> Link<S> {
+    const fn new(secrets: S) -> Self {
+        Self {
+            secrets,
+            refreshing: tokio::sync::Mutex::const_new(()),
+            writing: std::sync::Mutex::new(()),
+        }
     }
 
-    // A refresh is due. Serialize it: another caller may already be refreshing, so take the lock and
-    // re-check before spending the single-use refresh token.
-    let lock = REFRESH_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
-    let _guard = lock.lock().await;
-
-    let creds = load()
-        .ok_or_else(|| TokenError::NotLinked("Not linked to a Nocturne server yet.".to_string()))?;
-    if now_unix() < creds.expires_at_unix - REFRESH_SKEW_SECS {
-        return Ok((creds.api_url, creds.access_token));
-    }
-    if creds.refresh_token.is_empty() {
-        return Err(TokenError::NotLinked(
-            "Session expired and there is no refresh token; please link again.".to_string(),
-        ));
+    fn lock_writes(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.writing.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn read(&self) -> Result<Option<StoredCreds>, String> {
+        let secret = self.secrets.read()?;
+        Ok(secret.and_then(|s| serde_json::from_str(&s).ok()))
+    }
+
+    fn write(&self, creds: &StoredCreds) -> Result<(), String> {
+        let secret = serde_json::to_string(creds)
+            .map_err(|e| format!("Could not serialize credentials: {e}"))?;
+        self.secrets.write(&secret)
+    }
+
+    fn load(&self) -> Option<StoredCreds> {
+        self.read().ok().flatten()
+    }
+
+    fn replace(&self, creds: &StoredCreds) -> Result<(), String> {
+        let _writing = self.lock_writes();
+        self.write(creds)
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        let _writing = self.lock_writes();
+        self.secrets.delete()
+    }
+
+    async fn valid_token(&self, client: &reqwest::Client) -> Result<(String, String), TokenError> {
+        let creds = self.load().ok_or_else(not_linked)?;
+        if creds.is_fresh() {
+            return Ok(creds.into_token());
+        }
+
+        // Another caller may already be refreshing, so take the lock and re-check before spending the
+        // single-use refresh token.
+        let _refreshing = self.refreshing.lock().await;
+
+        let creds = self.load().ok_or_else(not_linked)?;
+        if creds.is_fresh() {
+            return Ok(creds.into_token());
+        }
+        if creds.refresh_token.is_empty() {
+            return Err(TokenError::NotLinked(
+                "Session expired and there is no refresh token; please link again.".to_string(),
+            ));
+        }
+
+        let answer = request_refresh(client, &creds).await;
+        self.settle_refresh(&creds, answer)
+    }
+
+    /// Applies the answer to a refresh of `spent`, unless an unlink or a new link ended that
+    /// credential during the request. The answer, a refusal included, then says nothing about what is
+    /// stored now.
+    fn settle_refresh(
+        &self,
+        spent: &StoredCreds,
+        answer: Result<StoredCreds, TokenError>,
+    ) -> Result<(String, String), TokenError> {
+        let _writing = self.lock_writes();
+        let stored = self
+            .read()
+            .map_err(TokenError::Transient)?
+            .ok_or_else(not_linked)?;
+        if stored != *spent {
+            return Ok(stored.into_token());
+        }
+        let refreshed = answer?;
+        self.write(&refreshed).map_err(TokenError::Transient)?;
+        Ok(refreshed.into_token())
+    }
+}
+
+impl StoredCreds {
+    fn is_fresh(&self) -> bool {
+        now_unix() < self.expires_at_unix - REFRESH_SKEW_SECS
+    }
+
+    fn into_token(self) -> (String, String) {
+        (self.api_url, self.access_token)
+    }
+}
+
+fn not_linked() -> TokenError {
+    TokenError::NotLinked("Not linked to a Nocturne server yet.".to_string())
+}
+
+/// Spends the refresh token of `creds` and returns the credential that takes its place.
+async fn request_refresh(
+    client: &reqwest::Client,
+    creds: &StoredCreds,
+) -> Result<StoredCreds, TokenError> {
     let resp = client
         .post(format!("{}/api/oauth/token", creds.api_url))
         .form(&[
@@ -284,30 +383,30 @@ pub async fn get_valid_token(client: &reqwest::Client) -> Result<(String, String
         .await
         .map_err(|e| TokenError::Transient(format!("Unexpected refresh response: {e}")))?;
 
-    let refreshed = StoredCreds {
+    Ok(StoredCreds {
         api_url: creds.api_url.clone(),
-        client_id: creds.client_id,
-        access_token: token.access_token.clone(),
+        client_id: creds.client_id.clone(),
+        access_token: token.access_token,
         // The refresh token rotates server-side; keep the old one if none is returned.
-        refresh_token: token.refresh_token.unwrap_or(creds.refresh_token),
+        refresh_token: token
+            .refresh_token
+            .unwrap_or_else(|| creds.refresh_token.clone()),
         expires_at_unix: now_unix() + token.expires_in,
         scopes: token
             .scope
             .map(|s| s.split_whitespace().map(str::to_string).collect())
-            .unwrap_or(creds.scopes),
-    };
-    store(&refreshed).map_err(TokenError::Transient)?;
-    Ok((refreshed.api_url, token.access_token))
+            .unwrap_or_else(|| creds.scopes.clone()),
+    })
 }
 
 pub fn is_linked() -> bool {
-    load().is_some()
+    LINK.load().is_some()
 }
 
 /// The scopes granted to the stored credential, if linked. Empty when the server did not echo a
 /// `scope` on the token response (callers should treat that as unknown, not missing).
 pub fn granted_scopes() -> Option<Vec<String>> {
-    load().map(|c| c.scopes)
+    LINK.load().map(|c| c.scopes)
 }
 
 /// Extracts the `sub` (subject id) claim from a JWT access token without verifying its signature —
@@ -370,16 +469,12 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
 /// The linked server's base URL, if any. The floating clock window uses it to build the public
 /// clock URL (`{server}/clock/{id}`); returns `None` when the companion isn't linked yet.
 pub fn server_url() -> Option<String> {
-    load().map(|c| c.api_url)
+    LINK.load().map(|c| c.api_url)
 }
 
 /// Removes the stored credential (unlink).
 pub fn clear() -> Result<(), String> {
-    match keyring_entry()?.delete_credential() {
-        Ok(()) => Ok(()),
-        Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("Could not clear stored credentials: {e}")),
-    }
+    LINK.clear()
 }
 
 /// RFC 7591 dynamic client registration. Every call issues a new `client_id`; the stored
@@ -445,17 +540,30 @@ fn keyring_entry() -> Result<keyring::Entry, String> {
         .map_err(|e| format!("Could not open the credential store: {e}"))
 }
 
-fn load() -> Option<StoredCreds> {
-    let secret = keyring_entry().ok()?.get_password().ok()?;
-    serde_json::from_str(&secret).ok()
-}
+struct Keyring;
 
-fn store(creds: &StoredCreds) -> Result<(), String> {
-    let secret = serde_json::to_string(creds)
-        .map_err(|e| format!("Could not serialize credentials: {e}"))?;
-    keyring_entry()?
-        .set_password(&secret)
-        .map_err(|e| format!("Could not save credentials: {e}"))
+impl SecretStore for Keyring {
+    fn read(&self) -> Result<Option<String>, String> {
+        match keyring_entry()?.get_password() {
+            Ok(secret) => Ok(Some(secret)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(format!("Could not read stored credentials: {e}")),
+        }
+    }
+
+    fn write(&self, secret: &str) -> Result<(), String> {
+        keyring_entry()?
+            .set_password(secret)
+            .map_err(|e| format!("Could not save credentials: {e}"))
+    }
+
+    fn delete(&self) -> Result<(), String> {
+        match keyring_entry()?.delete_credential() {
+            Ok(()) => Ok(()),
+            Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(format!("Could not clear stored credentials: {e}")),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -525,5 +633,172 @@ mod tests {
         assert!(base64url_decode("TWF").is_some()); // 3 symbols -> 2 bytes, valid
         assert!(base64url_decode("A").is_none()); // 1 symbol, truncated
         assert!(base64url_decode("**").is_none()); // invalid chars
+    }
+
+    #[derive(Default)]
+    struct Memory(std::sync::Mutex<Option<String>>);
+
+    impl SecretStore for Memory {
+        fn read(&self) -> Result<Option<String>, String> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+
+        fn write(&self, secret: &str) -> Result<(), String> {
+            *self.0.lock().unwrap() = Some(secret.to_string());
+            Ok(())
+        }
+
+        fn delete(&self) -> Result<(), String> {
+            *self.0.lock().unwrap() = None;
+            Ok(())
+        }
+    }
+
+    const REFRESHED: (&str, &str) = (
+        "200 OK",
+        r#"{"access_token":"refreshed-at","refresh_token":"refreshed-rt","expires_in":3600}"#,
+    );
+    const REFUSED: (&str, &str) = ("400 Bad Request", r#"{"error":"invalid_grant"}"#);
+
+    fn creds(api_url: &str, name: &str, expires_at_unix: i64) -> StoredCreds {
+        StoredCreds {
+            api_url: api_url.into(),
+            client_id: format!("{name}-client"),
+            access_token: format!("{name}-at"),
+            refresh_token: format!("{name}-rt"),
+            expires_at_unix,
+            scopes: vec!["glucose.read".into()],
+        }
+    }
+
+    fn new_link() -> StoredCreds {
+        creds("https://new.example", "new", now_unix() + 3600)
+    }
+
+    /// Asks a link whose access token has expired for a token. Its server runs `meanwhile` once it has
+    /// the refresh request, then sends `answer`. Returns the outcome and what is stored after it.
+    async fn refresh_while(
+        answer: (&'static str, &'static str),
+        meanwhile: impl FnOnce(&Link<Memory>) + Send + 'static,
+    ) -> (Result<(String, String), TokenError>, Option<StoredCreds>) {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let link = std::sync::Arc::new(Link::new(Memory::default()));
+        link.replace(&creds(&url, "old", 0)).unwrap();
+
+        let server_link = link.clone();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !String::from_utf8_lossy(&request).contains("refresh_token=old-rt") {
+                let n = socket.read(&mut buf).unwrap();
+                assert_ne!(n, 0, "the request ended without the refresh token");
+                request.extend_from_slice(&buf[..n]);
+            }
+            meanwhile(&server_link);
+            let (status, body) = answer;
+            write!(
+                socket,
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap();
+        let outcome = link.valid_token(&client).await;
+        server.join().unwrap();
+        (outcome, link.load())
+    }
+
+    #[tokio::test]
+    async fn a_refresh_replaces_the_credential_it_started_from() {
+        let (outcome, stored) = refresh_while(REFRESHED, |_| {}).await;
+
+        let stored = stored.unwrap();
+        assert_eq!(stored.access_token, "refreshed-at");
+        assert_eq!(stored.refresh_token, "refreshed-rt");
+        assert_eq!(stored.client_id, "old-client");
+        assert!(stored.is_fresh());
+        assert_eq!(outcome.unwrap(), (stored.api_url, stored.access_token));
+    }
+
+    #[tokio::test]
+    async fn a_refused_refresh_of_the_stored_credential_is_not_linked() {
+        let (outcome, stored) = refresh_while(REFUSED, |_| {}).await;
+
+        assert!(matches!(outcome, Err(TokenError::NotLinked(_))));
+        assert_eq!(stored.unwrap().access_token, "old-at");
+    }
+
+    #[tokio::test]
+    async fn a_refresh_that_ends_after_an_unlink_stores_nothing() {
+        let (outcome, stored) = refresh_while(REFRESHED, |link| link.clear().unwrap()).await;
+
+        assert!(matches!(outcome, Err(TokenError::NotLinked(_))));
+        assert_eq!(stored, None);
+    }
+
+    #[tokio::test]
+    async fn a_refresh_that_ends_after_a_new_link_returns_the_new_link() {
+        for answer in [REFRESHED, REFUSED] {
+            let (outcome, stored) =
+                refresh_while(answer, |link| link.replace(&new_link()).unwrap()).await;
+
+            assert_eq!(
+                outcome.unwrap(),
+                ("https://new.example".to_string(), "new-at".to_string())
+            );
+            assert_eq!(stored.unwrap().access_token, "new-at");
+        }
+    }
+
+    /// Holds up a read until `clear` has had time to run, if nothing makes `clear` wait.
+    struct SlowRead {
+        secrets: Memory,
+        reading: std::sync::mpsc::SyncSender<()>,
+    }
+
+    impl SecretStore for SlowRead {
+        fn read(&self) -> Result<Option<String>, String> {
+            let secret = self.secrets.read();
+            let _ = self.reading.send(());
+            std::thread::sleep(Duration::from_millis(200));
+            secret
+        }
+
+        fn write(&self, secret: &str) -> Result<(), String> {
+            self.secrets.write(secret)
+        }
+
+        fn delete(&self) -> Result<(), String> {
+            self.secrets.delete()
+        }
+    }
+
+    #[test]
+    fn an_unlink_cannot_fall_between_the_check_and_the_write_of_a_refresh() {
+        let (reading, is_reading) = std::sync::mpsc::sync_channel(1);
+        let link = Link::new(SlowRead {
+            secrets: Memory::default(),
+            reading,
+        });
+        let old = creds("https://old.example", "old", 0);
+        link.replace(&old).unwrap();
+
+        std::thread::scope(|scope| {
+            scope.spawn(|| link.settle_refresh(&old, Ok(new_link())));
+            is_reading.recv().unwrap();
+            link.clear().unwrap();
+        });
+
+        assert_eq!(link.secrets.secrets.read().unwrap(), None);
     }
 }
