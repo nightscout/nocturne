@@ -447,7 +447,7 @@ public sealed class ProfileActivationWriter
         return null;
     }
 
-    /// <summary>Whether <paramref name="effective"/> looks for the request it confirms before <paramref name="request"/>.</summary>
+    /// <summary>Whether <paramref name="effective"/> skips <paramref name="request"/> when it looks for the one it confirms.</summary>
     private static bool IsPassedOver(ProfileActivation request, ProfileActivation effective) =>
         !Runs(request, effective) && RanOutBefore(request, effective.StartTimestamp);
 

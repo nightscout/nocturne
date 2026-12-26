@@ -1463,8 +1463,14 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 var id = stored.CorrelationId!.Value;
                 if (reports.TryGetValue(id, out var report))
                 {
-                    report.DataSource = stored.DataSource;
-                    await _sensorStateRepo.UpdateAsync(stored.Id, report, origin, ct);
+                    try
+                    {
+                        await _sensorStateRepo.UpdateAsync(stored.Id, report, origin, ct);
+                    }
+                    catch (KeyNotFoundException)
+                    {
+                        // Deleted since it was read, and so are its extras.
+                    }
                 }
                 else
                     await _sensorStateRepo.DeleteByCorrelationIdAsync(id, origin, ct);
