@@ -38,4 +38,8 @@ public class BasalInjection : V4RecordBase, IDeviceAttributed, IInsulinContextHo
     /// about the patient's insulin catalog. Same shape as <see cref="Bolus.InsulinContext"/>.
     /// </summary>
     public TreatmentInsulinContext? InsulinContext { get; set; }
+
+    /// <inheritdoc cref="Bolus.KeepsStoredInsulin" path="/summary" />
+    [JsonIgnore]
+    public bool KeepsStoredInsulin { get; set; }
 }

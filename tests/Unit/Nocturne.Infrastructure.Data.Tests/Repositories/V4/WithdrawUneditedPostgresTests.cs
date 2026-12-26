@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -141,5 +142,33 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
 
         fault.Fired.Should().BeTrue();
         gone.Should().ContainSingle();
+    }
+
+    /// <summary>The line of the source's own food entry goes with its carbs. Food from anywhere else keeps them.</summary>
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData(Source, 1)]
+    [InlineData(DataSources.MyFitnessPalConnector, 0)]
+    public async Task Carbs_stay_when_food_was_added_that_is_not_the_source_s_own(string? entryOf, int gone)
+    {
+        var tenant = await SeedAsync();
+        await Carbs(tenant).BulkCreateAsync(
+            [new CarbIntake { Timestamp = Noon, DataSource = Source, LegacyId = "food", Carbs = 30 }], WriteOrigin.Backfill);
+        await using (var ctx = Context(tenant))
+        {
+            var line = new TreatmentFoodEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, CarbIntakeId = (await ctx.CarbIntakes.SingleAsync()).Id, Carbs = 30, Portions = 1,
+            };
+            ctx.Add(line);
+            if (entryOf is not null)
+                ctx.Add(new ConnectorFoodEntryEntity
+                {
+                    Id = line.Id, TenantId = tenant, ConnectorSource = entryOf, ExternalEntryId = "entry", ConsumedAt = Noon, Carbs = 30,
+                });
+            await ctx.SaveChangesAsync();
+        }
+
+        (await Carbs(tenant).WithdrawUneditedAsync(Source, ["food"], WriteOrigin.Live)).Should().HaveCount(gone);
     }
 }

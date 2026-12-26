@@ -52,4 +52,8 @@ public class BasalInjectionEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDev
     /// </summary>
     [Column("insulin_context", TypeName = "jsonb")]
     public string? InsulinContextJson { get; set; }
+
+    /// <summary>Carries the flag of the record between the mappers (<see cref="Core.Models.V4.BasalInjection.KeepsStoredInsulin"/>); no column holds it.</summary>
+    [NotMapped]
+    public bool KeepsStoredInsulin { get; set; }
 }

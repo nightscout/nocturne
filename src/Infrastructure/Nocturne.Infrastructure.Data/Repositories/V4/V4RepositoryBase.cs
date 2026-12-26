@@ -420,10 +420,59 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         int limit = 100, int offset = 0, bool descending = true,
         CancellationToken ct = default)
     {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entities = await PagedRead(
-            ctx.Set<TEntity>().AsNoTracking(), from, to, device, source, limit, offset, descending).ToListAsync(ct);
+        var entities = await PageAsync("all", from, to, device, source, limit, offset, descending, ct);
         return entities.Select(ToDomain);
+    }
+
+    /// <summary>
+    /// The rows of <see cref="PagedRead"/>, from an open <see cref="HistoryReadWindow"/> when it can answer.
+    /// <paramref name="what"/> names <paramref name="extra"/> there.
+    /// </summary>
+    private protected async Task<List<TEntity>> PageAsync(
+        string what,
+        DateTime? from, DateTime? to, string? device, string? source,
+        int limit, int offset, bool descending, CancellationToken ct,
+        Func<IQueryable<TEntity>, IQueryable<TEntity>>? extra = null)
+    {
+        var asked = new HistoryReadWindow.TimePage(from, to, limit, offset, descending);
+        return device is null && source is null
+            && await HistoryReadWindow.PageAsync(this, what, asked, e => e.Timestamp, ReadAsync) is { } held
+                ? held
+                : await ReadAsync(asked);
+
+        async Task<List<TEntity>> ReadAsync(HistoryReadWindow.TimePage page)
+        {
+            await using var ctx = await ContextFactory.CreateAsync(ct);
+            return await PagedRead(
+                ctx.Set<TEntity>().AsNoTracking(), page.From, page.To, device, source, page.Limit, page.Offset,
+                page.Descending, extra).ToListAsync(ct);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="project"/> of the newest of <paramref name="of"/> at or before <paramref name="asOf"/>, or of all
+    /// when it is null, from an open <see cref="HistoryReadWindow"/> when it can answer. Non-primary copies count.
+    /// <paramref name="what"/> names <paramref name="of"/> and <paramref name="project"/> there. Null when there is none.
+    /// </summary>
+    private protected async Task<TRow?> NewestAsync<TRow>(
+        string what, DateTime? asOf, Func<IQueryable<TEntity>, IQueryable<TEntity>>? of,
+        Expression<Func<TEntity, TRow>> project, Func<TRow, DateTime> at, CancellationToken ct)
+        where TRow : class
+    {
+        var asked = new HistoryReadWindow.TimePage(null, asOf, 1, 0, Descending: true);
+        var rows = await HistoryReadWindow.PageAsync(this, what, asked, at, ReadAsync) ?? await ReadAsync(asked);
+        return rows.FirstOrDefault();
+
+        async Task<List<TRow>> ReadAsync(HistoryReadWindow.TimePage page)
+        {
+            await using var ctx = await ContextFactory.CreateAsync(ct);
+            var rows = ctx.Set<TEntity>().AsNoTracking().InWindow(page.From, page.To);
+            return await (of is null ? rows : of(rows))
+                .InObservationOrder(page.Descending)
+                .Skip(page.Offset).Take(page.Limit)
+                .Select(project)
+                .ToListAsync(ct);
+        }
     }
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.ILegacyKeyedRepository{T}.GetIncludingDeletedAsync" />
@@ -1564,7 +1613,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         string[] keys = [.. legacyIds.Distinct(StringComparer.Ordinal)];
         return (await DeleteUneditedAsync(
-            rows => rows.FromSource(source, keys), $"data_source={source};legacy_id={string.Join(",", keys)}",
+            ctx => ctx.Set<TEntity>().FromSource(source, keys), $"data_source={source};legacy_id={string.Join(",", keys)}",
             auditedSince, origin, ct)).Count;
     }
 
@@ -1576,14 +1625,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// did not waits and finds the row deleted. An update to its own value is the lock, as it needs no SQL of its own.
     /// </remarks>
     private protected async Task<AuditedSoftDeleteResult<TEntity>> DeleteUneditedAsync(
-        Func<IQueryable<TEntity>, IQueryable<TEntity>> which, string scope, DateTime? auditedSince, WriteOrigin origin,
+        Func<NocturneDbContext, IQueryable<TEntity>> which, string scope, DateTime? auditedSince, WriteOrigin origin,
         CancellationToken ct)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var result = await ctx.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
-                var rows = which(ctx.Set<TEntity>());
+                var rows = which(ctx);
                 await rows.ExecuteUpdateAsync(s => s.SetProperty(e => e.DeletedAt, e => e.DeletedAt), token);
                 return await ctx.AuditedSoftDeleteWithEntitiesAsync(
                     rows.WhereEdited(ctx, edited: false, auditedSince), AuditContext, scope,

@@ -57,6 +57,29 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     protected override bool HoldsAmount(CarbIntakeEntity row, double amount) => row.Carbs == amount;
 
     /// <inheritdoc />
+    public async Task<bool> DeleteUnchangedAsync(
+        string dataSource, CarbIntake row, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var (id, carbs, wasEdited) = (row.Id, row.Carbs, row.EditedFields is { Length: > 0 });
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx,
+            ctx.CarbIntakes.Where(e => e.Id == id && e.DataSource == dataSource && e.Carbs == carbs && (wasEdited || e.EditedFields == null)
+                && !ctx.TreatmentFoods.Any(line => line.CarbIntakeId == e.Id)),
+            $"data_source={dataSource};id={id}", DuplicateDelete.PromoteSurvivor, origin, ct) > 0;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A food line keeps the id of the food entry it was made from, so one that is no entry of the source is food a person
+    /// put there, or that of another source.
+    /// </remarks>
+    protected override IQueryable<CarbIntakeEntity> WithoutAdditions(
+        NocturneDbContext ctx, IQueryable<CarbIntakeEntity> rows, string dataSource) =>
+        rows.Where(e => !ctx.TreatmentFoods.Any(line => line.CarbIntakeId == e.Id
+            && !ctx.ConnectorFoodEntries.Any(entry => entry.Id == line.Id && entry.ConnectorSource == dataSource)));
+
+    /// <inheritdoc />
     /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetCorrelationIdsByLegacyIdAsync"/>
     /// does: a meal whose bolus the clamp hides keeps its carbs keyed apart from the bolus in the bolus's group.
@@ -158,6 +181,12 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         CancellationToken ct = default
     )
     {
+        if (afterTimestamp is null || afterId is null)
+        {
+            return (await PageAsync("all", from, to, device, source, limit, offset, descending, ct))
+                .Select(CarbIntakeMapper.ToDomainModel);
+        }
+
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await PagedRead(
             ctx.CarbIntakes.AsNoTracking(), from, to, device, source, limit, offset, descending,

@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261223212212_BackfillTrioTarget")]
-    partial class BackfillTrioTarget
+    [Migration("20261226010810_AddAlertHoldBacks")]
+    partial class AddAlertHoldBacks
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -218,6 +218,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("platform_thread_id");
+
+                    b.Property<bool?>("ReceiptConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("receipt_confirmed");
 
                     b.Property<int>("RetryCount")
                         .ValueGeneratedOnAdd()
@@ -539,6 +543,59 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ix_alert_excursion_receipts_tenant_excursion_actor");
 
                     b.ToTable("alert_excursion_receipts");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertHoldBackEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AlertRuleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("alert_rule_id");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<Guid>("HeldBackById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("held_back_by_id");
+
+                    b.Property<string>("HeldBackByName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("held_back_by_name");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_alert_hold_backs_tenant_open")
+                        .HasFilter("ended_at IS NULL");
+
+                    b.HasIndex("AlertRuleId", "HeldBackById")
+                        .IsUnique()
+                        .HasDatabaseName("ux_alert_hold_backs_open")
+                        .HasFilter("ended_at IS NULL");
+
+                    b.HasIndex("AlertRuleId", "StartedAt")
+                        .HasDatabaseName("ix_alert_hold_backs_rule_started_at");
+
+                    b.HasIndex("TenantId", "StartedAt")
+                        .HasDatabaseName("ix_alert_hold_backs_tenant_started_at");
+
+                    b.ToTable("alert_hold_backs");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertInstanceEntity", b =>
@@ -1734,7 +1791,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<decimal>("Carbs")
+                    b.Property<decimal?>("Carbs")
                         .HasColumnType("numeric")
                         .HasColumnName("carbs");
 
@@ -1748,7 +1805,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("consumed_at");
 
-                    b.Property<decimal>("Energy")
+                    b.Property<decimal?>("Energy")
                         .HasColumnType("numeric")
                         .HasColumnName("energy");
 
@@ -1764,7 +1821,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("external_food_id");
 
-                    b.Property<decimal>("Fat")
+                    b.Property<decimal?>("Fat")
                         .HasColumnType("numeric")
                         .HasColumnName("fat");
 
@@ -1775,6 +1832,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<Guid?>("FoodId")
                         .HasColumnType("uuid")
                         .HasColumnName("food_id");
+
+                    b.Property<string>("FoodName")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("food_name");
 
                     b.Property<DateTimeOffset?>("LoggedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1794,7 +1856,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("nutrients");
 
-                    b.Property<decimal>("Protein")
+                    b.Property<decimal?>("Protein")
                         .HasColumnType("numeric")
                         .HasColumnName("protein");
 
@@ -2101,203 +2163,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ix_device_clock_observations_tenant_connector_source_observed");
 
                     b.ToTable("device_clock_observations");
-                });
-
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.DiscrepancyAnalysisEntity", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<DateTimeOffset>("AnalysisTimestamp")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("analysis_timestamp");
-
-                    b.Property<bool>("BodyMatch")
-                        .HasColumnType("boolean")
-                        .HasColumnName("body_match");
-
-                    b.Property<int>("CriticalDiscrepancyCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("critical_discrepancy_count");
-
-                    b.Property<string>("ErrorMessage")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)")
-                        .HasColumnName("error_message");
-
-                    b.Property<int>("MajorDiscrepancyCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("major_discrepancy_count");
-
-                    b.Property<int>("MinorDiscrepancyCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("minor_discrepancy_count");
-
-                    b.Property<bool>("NightscoutMissing")
-                        .HasColumnType("boolean")
-                        .HasColumnName("nightscout_missing");
-
-                    b.Property<long?>("NightscoutResponseTimeMs")
-                        .HasColumnType("bigint")
-                        .HasColumnName("nightscout_response_time_ms");
-
-                    b.Property<int?>("NightscoutStatusCode")
-                        .HasColumnType("integer")
-                        .HasColumnName("nightscout_status_code");
-
-                    b.Property<bool>("NocturneMissing")
-                        .HasColumnType("boolean")
-                        .HasColumnName("nocturne_missing");
-
-                    b.Property<long?>("NocturneResponseTimeMs")
-                        .HasColumnType("bigint")
-                        .HasColumnName("nocturne_response_time_ms");
-
-                    b.Property<int?>("NocturneStatusCode")
-                        .HasColumnType("integer")
-                        .HasColumnName("nocturne_status_code");
-
-                    b.Property<int>("OverallMatch")
-                        .HasColumnType("integer")
-                        .HasColumnName("overall_match");
-
-                    b.Property<string>("RequestMethod")
-                        .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("character varying(10)")
-                        .HasColumnName("request_method");
-
-                    b.Property<string>("RequestPath")
-                        .IsRequired()
-                        .HasMaxLength(2048)
-                        .HasColumnType("character varying(2048)")
-                        .HasColumnName("request_path");
-
-                    b.Property<string>("SelectedResponseTarget")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("selected_response_target");
-
-                    b.Property<string>("SelectionReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("selection_reason");
-
-                    b.Property<bool>("StatusCodeMatch")
-                        .HasColumnType("boolean")
-                        .HasColumnName("status_code_match");
-
-                    b.Property<string>("Summary")
-                        .IsRequired()
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("summary");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.Property<long>("TotalProcessingTimeMs")
-                        .HasColumnType("bigint")
-                        .HasColumnName("total_processing_time_ms");
-
-                    b.Property<string>("TraceId")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)")
-                        .HasColumnName("correlation_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("AnalysisTimestamp")
-                        .IsDescending()
-                        .HasDatabaseName("ix_discrepancy_analyses_timestamp");
-
-                    b.HasIndex("OverallMatch")
-                        .HasDatabaseName("ix_discrepancy_analyses_overall_match");
-
-                    b.HasIndex("RequestPath")
-                        .HasDatabaseName("ix_discrepancy_analyses_request_path");
-
-                    b.HasIndex("TenantId");
-
-                    b.HasIndex("TraceId")
-                        .HasDatabaseName("ix_discrepancy_analyses_correlation_id");
-
-                    b.HasIndex("RequestPath", "AnalysisTimestamp")
-                        .IsDescending(false, true)
-                        .HasDatabaseName("ix_discrepancy_analyses_path_timestamp");
-
-                    b.ToTable("discrepancy_analyses");
-                });
-
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.DiscrepancyDetailEntity", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("AnalysisId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("analysis_id");
-
-                    b.Property<string>("Description")
-                        .IsRequired()
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("description");
-
-                    b.Property<int>("DiscrepancyType")
-                        .HasColumnType("integer")
-                        .HasColumnName("discrepancy_type");
-
-                    b.Property<string>("Field")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("field");
-
-                    b.Property<string>("NightscoutValue")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)")
-                        .HasColumnName("nightscout_value");
-
-                    b.Property<string>("NocturneValue")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)")
-                        .HasColumnName("nocturne_value");
-
-                    b.Property<DateTimeOffset>("RecordedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("recorded_at");
-
-                    b.Property<int>("Severity")
-                        .HasColumnType("integer")
-                        .HasColumnName("severity");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("AnalysisId")
-                        .HasDatabaseName("ix_discrepancy_details_analysis_id");
-
-                    b.HasIndex("DiscrepancyType")
-                        .HasDatabaseName("ix_discrepancy_details_type");
-
-                    b.HasIndex("Severity")
-                        .HasDatabaseName("ix_discrepancy_details_severity");
-
-                    b.HasIndex("TenantId");
-
-                    b.ToTable("discrepancy_details");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.DndWindowEntity", b =>
@@ -6200,6 +6065,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("confirmed_record_id");
 
+                    b.Property<string>("ConfirmedRevision")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("confirmed_revision");
+
                     b.Property<string>("ItemKey")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -8956,6 +8826,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("carbs");
 
+                    b.Property<bool>("CarbsUnknown")
+                        .HasColumnType("boolean")
+                        .HasColumnName("carbs_unknown");
+
                     b.Property<Guid?>("FoodId")
                         .HasColumnType("uuid")
                         .HasColumnName("food_id");
@@ -9155,6 +9029,96 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ix_user_food_favorites_tenant_user_food");
 
                     b.ToTable("user_food_favorites");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.AidConfigurationEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("App")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("app");
+
+                    b.Property<string>("ApsPlugin")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("aps_plugin");
+
+                    b.Property<DateTime?>("EndTimestamp")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("end_timestamp");
+
+                    b.Property<string>("InsulinPlugin")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("insulin_plugin");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at");
+
+                    b.Property<string>("Pump")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("pump");
+
+                    b.Property<string>("SensitivityPlugin")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("sensitivity_plugin");
+
+                    b.Property<string>("SettingsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("settings");
+
+                    b.Property<string>("SmoothingPlugin")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("smoothing_plugin");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.Property<DateTime>("StartTimestamp")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("start_timestamp");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime>("SysUpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Version")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "StartTimestamp")
+                        .IsUnique()
+                        .HasDatabaseName("ux_aid_configurations_tenant_start");
+
+                    b.ToTable("aid_configurations");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.ApsSnapshotEntity", b =>
@@ -9934,6 +9898,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("insulin_recommendation_for_carbs");
 
+                    b.Property<double?>("InsulinRecommendationForCorrection")
+                        .HasColumnType("double precision")
+                        .HasColumnName("insulin_recommendation_for_correction");
+
                     b.Property<bool>("IsDuplicate")
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
@@ -10322,6 +10290,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
+
+                    b.Property<bool>("Moved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("moved");
 
                     b.Property<double?>("Scale")
                         .HasColumnType("double precision")
@@ -10979,6 +10951,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("deleted_by_user");
 
+                    b.Property<string>("Device")
+                        .HasColumnType("text")
+                        .HasColumnName("device");
+
                     b.Property<string>("ExtrasJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("extras");
@@ -11002,6 +10978,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("timestamp");
+
+                    b.Property<int?>("UtcOffset")
+                        .HasColumnType("integer")
+                        .HasColumnName("utc_offset");
 
                     b.HasKey("Id");
 
@@ -11066,6 +11046,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<double>("Mgdl")
                         .HasColumnType("double precision")
                         .HasColumnName("mgdl");
+
+                    b.Property<bool>("Moved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("moved");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
@@ -11357,6 +11341,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool>("IsCurrent")
                         .HasColumnType("boolean")
                         .HasColumnName("is_current");
+
+                    b.Property<bool>("IsPrimary")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_primary");
 
                     b.Property<string>("Manufacturer")
                         .IsRequired()
@@ -12377,6 +12367,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("mgdl");
 
+                    b.Property<bool>("Moved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("moved");
+
                     b.Property<int?>("Noise")
                         .HasColumnType("integer")
                         .HasColumnName("noise");
@@ -12574,6 +12568,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("reported_value");
 
+                    b.Property<int?>("SensorLifeLeftMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("sensor_life_left_minutes");
+
                     b.Property<string>("State")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -12598,6 +12596,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("timestamp");
+
+                    b.Property<int?>("TransmitterBatteryPercent")
+                        .HasColumnType("integer")
+                        .HasColumnName("transmitter_battery_percent");
 
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
@@ -13893,6 +13895,23 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Navigation("AlertExcursion");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertHoldBackEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.AlertRuleEntity", "AlertRule")
+                        .WithMany()
+                        .HasForeignKey("AlertRuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AlertRule");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertInstanceEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.AlertExcursionEntity", "AlertExcursion")
@@ -14102,32 +14121,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-                });
-
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.DiscrepancyAnalysisEntity", b =>
-                {
-                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.DiscrepancyDetailEntity", b =>
-                {
-                    b.HasOne("Nocturne.Infrastructure.Data.Entities.DiscrepancyAnalysisEntity", "Analysis")
-                        .WithMany("Discrepancies")
-                        .HasForeignKey("AnalysisId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Analysis");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.DndWindowEntity", b =>
@@ -15416,6 +15409,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Navigation("Food");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.AidConfigurationEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.ApsSnapshotEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.V4.DeviceEntity", null)
@@ -15872,11 +15874,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Navigation("Channels");
 
                     b.Navigation("TrackerState");
-                });
-
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.DiscrepancyAnalysisEntity", b =>
-                {
-                    b.Navigation("Discrepancies");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.GoalEntity", b =>

@@ -2350,6 +2350,8 @@ public partial class TandemE2eSyncTests
 
         public Task<int> DeleteUnchangedBolusesAsync(IReadOnlyList<Bolus> rows, string source, CancellationToken ct = default) =>
             Task.FromResult(0);
+        public Task<int> DeleteUnchangedCarbIntakesAsync(IReadOnlyList<CarbIntake> rows, string source, CancellationToken ct = default) =>
+            Task.FromResult(0);
 
         public Task<int> CorrectTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(0);

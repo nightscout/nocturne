@@ -37,6 +37,17 @@ public class BasalAxisTests
         BasalAxis.MaxRate([Point(0), Momentary(1080)]).Should().Be(1080);
 
     [Fact]
+    public void CutsAMomentaryRateAboveTheHighestHeldOne()
+    {
+        BasalAxis.CutAbove([(0.9, false), (1080, true), (null, false), (1.3, false)]).Should().Be(1.3);
+        BasalAxis.CutAbove([(0.9, false), (1.1, true), (1.3, false)]).Should().BeNull("the momentary rate fits");
+        BasalAxis.CutAbove([(0.9, false), (1.3, false)]).Should().BeNull();
+        BasalAxis.CutAbove([(0, false), (1080, true)]).Should().BeNull("no other rate is above zero");
+        BasalAxis.CutAbove([(null, false)]).Should().BeNull();
+        BasalAxis.CutAbove([]).Should().BeNull();
+    }
+
+    [Fact]
     public void OfAnEmptyWindow_IsZero() =>
         BasalAxis.MaxRate([]).Should().Be(0);
 }

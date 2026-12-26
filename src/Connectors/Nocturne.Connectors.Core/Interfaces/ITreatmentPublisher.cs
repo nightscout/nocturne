@@ -274,6 +274,16 @@ public interface ITreatmentPublisher
         IReadOnlySet<string> keys,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// As <see cref="DeleteUnchangedBolusesAsync"/>, for carb intakes and their carbs. One with a food line stays: a
+    /// person put the food there.
+    /// </summary>
+    /// <returns>How many rows were deleted. A failure of the store is thrown.</returns>
+    Task<int> DeleteUnchangedCarbIntakesAsync(
+        IReadOnlyList<CarbIntake> rows,
+        string source,
+        CancellationToken cancellationToken = default);
+
     /// <param name="source">The connector data source the records were written under.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     /// <param name="cancellationToken">Cancels the read.</param>
