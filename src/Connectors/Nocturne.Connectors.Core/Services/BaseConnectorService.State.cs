@@ -298,7 +298,7 @@ public abstract partial class BaseConnectorService<TConfig>
             return;
 
         var active = ResolveActiveTypes(request, config);
-        var enabled = config.GetEnabledDataTypes(SupportedDataTypes).ToHashSet();
+        var enabled = EnabledTypes(config);
         bool Repulls(IEnumerable<SyncDataType> types)
         {
             var governed = types.Where(enabled.Contains).ToList();

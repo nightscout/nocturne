@@ -149,7 +149,7 @@ public sealed class NetInsulinAboveSchedule
 
     private long[] StartsOf(IEnumerable<TempBasal> temps, IEnumerable<TempBasal> records) =>
         [.. new DistinctTempBasals(records)
-            .Of(temps.Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && GaveBolus(t.StartMills, t.EndMills!.Value)))
+            .Of(temps.Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && !t.ContinuesABolus && GaveBolus(t.StartMills, t.EndMills!.Value)))
             .Select(pieces => pieces.Min(t => t.StartMills))
             .Order()];
 

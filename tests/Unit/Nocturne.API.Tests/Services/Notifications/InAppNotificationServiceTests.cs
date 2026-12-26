@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.NotificationActionHandlers;
+using Nocturne.API.Services.NotificationTemplates;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Alerts;
@@ -115,6 +116,80 @@ public class InAppNotificationServiceTests
         _broadcast.Verify(b => b.BroadcastDeviceNotificationAsync(
             It.Is<DeviceNotificationMirror>(m => m.UserId == "user-1" && m.Notification.Title == "Membership request from Ada")), Times.Once);
     }
+
+    /// <summary>
+    /// Files <paramref name="notice"/> with the template of its type and returns what its device is sent,
+    /// or null when it is sent nothing.
+    /// </summary>
+    private async Task<InAppNotificationDto?> MirrorOfAsync(DeviceNotice notice)
+    {
+        _repository
+            .Setup(r => r.CreateAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((InAppNotification n, CancellationToken _) => n);
+        _repository
+            .Setup(r => r.CreateUnlessActiveAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((InAppNotification n, CancellationToken _) => n);
+        _repository
+            .Setup(r => r.GetActiveBySourceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        InAppNotificationDto? mirrored = null;
+        _broadcast
+            .Setup(b => b.BroadcastDeviceNotificationAsync(It.IsAny<DeviceNotificationMirror>()))
+            .Callback((DeviceNotificationMirror m) => mirrored = m.Notification)
+            .Returns(Task.CompletedTask);
+        var service = new InAppNotificationService(
+            _repository.Object,
+            _broadcast.Object,
+            new NotificationTemplateRegistry().AddBuiltInTemplates(),
+            _bell.Object,
+            DeviceText.New(),
+            new NotificationActionHandlerTable([]),
+            Mock.Of<ILogger<InAppNotificationService>>());
+
+        if (NotificationSubjectNaming.NamesSomeone(notice.Type))
+            await service.CreateNotificationUnlessActiveAsync(
+                "user-1", notice.Type, notice.Title, "source-1", subtitle: notice.Subtitle, metadata: notice.StoredMetadata);
+        else
+            await service.CreateNotificationAsync(
+                "user-1", notice.Type, notice.Title, subtitle: notice.Subtitle, metadata: notice.StoredMetadata);
+
+        return mirrored;
+    }
+
+    [Theory]
+    [MemberData(nameof(DeviceNotices.All), MemberType = typeof(DeviceNotices))]
+    public async Task AnImportantNoticeReachesADeviceInWordsAndTheTrayAsItIsStored(DeviceNotice notice)
+    {
+        var mirrored = await MirrorOfAsync(notice);
+
+        mirrored.Should().NotBeNull();
+        (mirrored!.Title, mirrored.Subtitle).Should().Be((notice.WordedTitle, notice.WordedBody));
+        _broadcast.Verify(b => b.BroadcastNotificationCreatedAsync(
+            "user-1", It.Is<InAppNotificationDto>(n => n.Title == notice.Title && n.Subtitle == notice.Subtitle)), Times.Once);
+    }
+
+    /// <summary>"review" is a label and "low" has the shape of one; here a person wrote them.</summary>
+    [Theory]
+    [InlineData(InAppNotificationType.AlertUnevaluable, "low", "alert_unevaluable_subtitle", "low", "This rule cannot run as set, so it sends no alerts. Open Nocturne.")]
+    [InlineData(InAppNotificationType.AlertUnevaluable, "review", "alert_unevaluable_subtitle", "review", "This rule cannot run as set, so it sends no alerts. Open Nocturne.")]
+    [InlineData(InAppNotificationType.AlertHeld, "review", "alert_held_subtitle", "review", "This rule has waited 24 hours for usable data, so it cannot send alerts until usable data comes back. Open Nocturne.")]
+    [InlineData(InAppNotificationType.MembershipRequested, "membership_requested", "please", "You have a membership request", "please")]
+    [InlineData(InAppNotificationType.MembershipRequested, "membership_requested", "review", "You have a membership request", "review")]
+    public async Task ANoticeInAPersonsWordsReachesADeviceWhateverTheyWrote(
+        InAppNotificationType type, string title, string subtitle, string wordedTitle, string wordedBody)
+    {
+        var mirrored = await MirrorOfAsync(new DeviceNotice(type, title, subtitle, wordedTitle, wordedBody));
+
+        mirrored.Should().NotBeNull();
+        (mirrored!.Title, mirrored.Subtitle).Should().Be((wordedTitle, wordedBody));
+    }
+
+    [Theory]
+    [InlineData(InAppNotificationType.TeamStaffWaiting)]
+    [InlineData(InAppNotificationType.SystemUpdateAvailable)]
+    [InlineData(InAppNotificationType.AlertFiring)]
+    public async Task ANoticeThatIsInformationalOrSentAnotherWayStaysOffTheDeviceEvenInWords(InAppNotificationType type) =>
+        (await MirrorOfAsync(new DeviceNotice(type, "Words", "More words", "", ""))).Should().BeNull();
 
     private static InAppNotification Notification(
         string userId,

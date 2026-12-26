@@ -54,19 +54,20 @@
     bgText,
   } from "#lib/utils/formatting.js";
   import { toast } from "svelte-sonner";
+  import {
+    amountOf,
+    deletionOf,
+    offerUndo,
+    type LoggedRecord,
+  } from "#lib/components/entries/entry-deletion.svelte.js";
+  import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 
   // Import remote function forms and commands
-  import {
-    getTreatmentsData,
-    deleteEntryForm,
-    bulkDeleteEntries,
-    updateEntry,
-    createEntry,
-  } from "./data.remote";
-  import { toCreateEntryInput, toUpdateEntryInput } from "./entry-request";
+  import { getTreatmentsData, deleteLogRecords } from "./data.remote";
+  import { saveEntry } from "./save-entry.svelte";
   import { plural } from "#lib/utils/plural.js";
   import { spanDetails, spanName } from "#lib/utils/entry-summary.svelte.js";
   import { getStats as getTreatmentLogStats } from "#lib/api/generated/treatmentLogs.generated.remote.js";
@@ -131,6 +132,8 @@
     { errorTitle: "Error loading treatments" }
   );
 
+  const realtimeStore = tryGetRealtimeStore();
+
   function refreshData() {
     reportsResource.refresh();
     statsResource.refresh();
@@ -140,7 +143,6 @@
   let showDeleteConfirm = $state(false);
   let showBulkDeleteConfirm = $state(false);
   let rowToDelete = $state<LogRecord | null>(null);
-  const deleteForm = $derived(deleteEntryForm.for(rowToDelete?.data.id || ""));
   let rowsToDelete = $state<LogRecord[]>([]);
 
   // Edit dialog states
@@ -229,10 +231,53 @@
     setCategory("all");
   }
 
-  const deletedText = (count: number) => plural(count, ["Deleted # entry.", "Deleted # entries."]);
+  /** The ids of the records that a delete with a lost answer may have taken. */
+  let unsure: string[] = [];
 
-  const failedText = (count: number) =>
-    plural(count, ["# entry was not deleted.", "# entries were not deleted."]);
+  /**
+   * Deletes `rows`, refreshes the page and offers to undo what went. Answers the rows that are
+   * still there, or can be.
+   */
+  async function deleteRows(rows: LogRecord[]): Promise<LogRecord[]> {
+    const records = rows.map((row): LoggedRecord => ({
+      kind: row.kind,
+      id: row.data.id ?? "",
+      amount: amountOf(row),
+    }));
+    isLoading = true;
+    try {
+      const outcome = deletionOf(records, await answersToDelete(records), unsure);
+      unsure = outcome.unsure;
+      if (outcome.gone.length > 0 || unsure.length > 0) {
+        realtimeStore?.noteTreatmentWrite();
+        refreshData();
+      }
+      if (outcome.taken.length > 0) offerUndo(outcome.taken, realtimeStore);
+      else if (!outcome.error) {
+        toast.success(
+          plural(records.length, ["This entry is not stored.", "These entries are not stored."])
+        );
+      }
+      if (outcome.error) toast.error(outcome.error);
+      const gone = new Set(outcome.gone.map((record) => record.id));
+      return rows.filter((row) => !gone.has(row.data.id ?? ""));
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  async function answersToDelete(records: LoggedRecord[]): Promise<PromiseSettledResult<null>[]> {
+    try {
+      const refusals = await deleteLogRecords(records.map(({ id, kind }) => ({ id, kind })));
+      return refusals.map((refusal) =>
+        refusal
+          ? { status: "rejected", reason: { status: refusal.status, body: { code: refusal.code } } }
+          : { status: "fulfilled", value: null }
+      );
+    } catch (reason) {
+      return records.map(() => ({ status: "rejected", reason }));
+    }
+  }
 
   function confirmDelete(row: LogRecord) {
     rowToDelete = row;
@@ -251,7 +296,7 @@
 
   // Build an empty record of the chosen kind to open the dialog in "create"
   // mode. The dialog keys off the absent id to switch its title/buttons and the
-  // save handler routes id-less records to createEntry.
+  // save handler creates a record that has no id.
   function makeBlankRecord(kind: EntryCategoryId): EntryRecord {
     const data = {
       mills: Date.now(),
@@ -294,23 +339,12 @@
 
   async function handleEditSave(record: EntryRecord) {
     editLoading = true;
-    try {
-      if (record.data.id) {
-        await updateEntry(toUpdateEntryInput(record));
-        toast.success("Record updated successfully");
-      } else {
-        await createEntry(toCreateEntryInput(record));
-        toast.success("Record created successfully");
-      }
-      editDialogOpen = false;
-      editRecord = null;
-      refreshData();
-    } catch (error) {
-      console.error("Save error:", error);
-      toast.error(record.data.id ? "Failed to update record" : "Failed to create record");
-    } finally {
-      editLoading = false;
-    }
+    const saved = await saveEntry(record);
+    editLoading = false;
+    if (!saved) return;
+    editDialogOpen = false;
+    editRecord = null;
+    refreshData();
   }
 
   async function handleEditDelete(record: EntryRecord) {
@@ -504,7 +538,8 @@
         <Card.Header>
           <Card.Title>Delete record</Card.Title>
           <Card.Description>
-            Are you sure you want to delete this record? This action cannot be undone.
+            Are you sure you want to delete this record? You can restore it with Undo in the message
+            that follows.
           </Card.Description>
         </Card.Header>
 
@@ -544,33 +579,20 @@
           >
             Cancel
           </Button>
-          <form
-            {...deleteForm.enhance(async ({ submit }) => {
-              isLoading = true;
-              try {
-                if (!(await submit())) {
-                  toast.error(deleteForm.fields.allIssues()?.[0]?.message ?? "Failed to delete");
-                  return;
-                }
-                toast.success("Deleted successfully");
-                showDeleteConfirm = false;
-                rowToDelete = null;
-                refreshData();
-              } catch (error) {
-                console.error("Delete error:", error);
-                toast.error("Failed to delete");
-              } finally {
-                isLoading = false;
-              }
-            })}
+          <Button
+            type="button"
+            variant="destructive"
             class="flex-1"
+            disabled={isLoading}
+            onclick={async () => {
+              if (!rowToDelete) return;
+              const [left = null] = await deleteRows([rowToDelete]);
+              rowToDelete = left;
+              showDeleteConfirm = left !== null;
+            }}
           >
-            <input {...deleteForm.fields.entryId.as("hidden", rowToDelete.data.id ?? "")} />
-            <input {...deleteForm.fields.entryKind.as("hidden", rowToDelete.kind)} />
-            <Button type="submit" variant="destructive" class="w-full" disabled={isLoading}>
-              {isLoading ? "Deleting..." : "Delete"}
-            </Button>
-          </form>
+            {isLoading ? "Deleting..." : "Delete"}
+          </Button>
         </Card.Footer>
       </Card.Root>
     </div>
@@ -590,8 +612,8 @@
           </Card.Title>
           <Card.Description>
             {plural(rowsToDelete.length, [
-              "Are you sure you want to delete # selected record? This action cannot be undone.",
-              "Are you sure you want to delete # selected records? This action cannot be undone.",
+              "Are you sure you want to delete # selected record? You can restore it with Undo in the message that follows.",
+              "Are you sure you want to delete # selected records? You can restore them with Undo in the message that follows.",
             ])}
           </Card.Description>
         </Card.Header>
@@ -648,30 +670,8 @@
             class="flex-1"
             disabled={isLoading}
             onclick={async () => {
-              isLoading = true;
-              try {
-                const items = rowsToDelete.map((r) => ({ id: r.data.id!, kind: r.kind }));
-                const result = await bulkDeleteEntries(items);
-                if (result.success) {
-                  toast.success(deletedText(result.deletedEntryIds.length));
-                  showBulkDeleteConfirm = false;
-                  rowsToDelete = [];
-                  refreshData();
-                } else {
-                  const deletedIds = new Set(result.deletedEntryIds);
-                  const failed = failedText(result.failedEntryIds?.length ?? 0);
-                  toast.error(
-                    deletedIds.size > 0 ? `${deletedText(deletedIds.size)} ${failed}` : failed
-                  );
-                  rowsToDelete = rowsToDelete.filter((r) => !deletedIds.has(r.data.id!));
-                  refreshData();
-                }
-              } catch (error) {
-                console.error("Bulk delete error:", error);
-                toast.error("Failed to delete records");
-              } finally {
-                isLoading = false;
-              }
+              rowsToDelete = await deleteRows(rowsToDelete);
+              showBulkDeleteConfirm = rowsToDelete.length > 0;
             }}
           >
             {isLoading

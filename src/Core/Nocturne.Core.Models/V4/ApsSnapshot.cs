@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
 
 namespace Nocturne.Core.Models.V4;
@@ -62,6 +63,21 @@ public class ApsSnapshot : V4RecordBase, IPatientDeviceLinked
 
     /// <summary>Current blood glucose as seen by the algorithm</summary>
     public double? CurrentBg { get; set; }
+
+    /// <summary>
+    /// The side of the sensor's range the reading behind <see cref="CurrentBg"/> was past, so the algorithm dosed from
+    /// a stand-in (<see cref="SensorRangeSide"/>). Not stored: the API finds the reading when it returns the snapshot,
+    /// for a caller that can read glucose. Null when the reading was measured or is not found.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SensorRangeSide? CurrentBgOutsideSensorRange { get; set; }
+
+    /// <summary>
+    /// True when <see cref="EventualBg"/> and the prediction curves rest on such a reading, so they are only an
+    /// estimate. Filled as <see cref="CurrentBgOutsideSensorRange"/> is.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ForecastIsEstimate { get; set; }
 
     /// <summary>Predicted eventual BG if no further action</summary>
     public double? EventualBg { get; set; }

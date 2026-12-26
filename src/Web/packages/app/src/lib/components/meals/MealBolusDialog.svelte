@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import { randomUUID } from "#lib/utils/index.js";
   import { formatClock, formatInsulinDisplay, formatLocale } from "#lib/utils/formatting.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import { BolusType } from "#lib/api/index.js";
   import type { MealEvent, Bolus, PatientInsulin } from "#lib/api/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -10,15 +12,21 @@
   import { missingBolusParts } from "#lib/components/entries/extended-bolus-parts.svelte.js";
   import RequestFields from "#lib/components/entries/RequestFields.svelte";
   import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
+  import {
+    deleteEntries,
+    offerUndo,
+    type StoredEntry,
+  } from "#lib/components/entries/entry-deletion.svelte.js";
+  import { missingAmountReason, holdReasons } from "#lib/components/entries/held-save.svelte.js";
+  import { numberFields, type NumberFields } from "#lib/components/entries/number-fields.js";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
   import {
     create as createBolusForm,
     update as updateBolusForm,
-    remove as removeBolus,
   } from "#lib/api/generated/bolus.generated.remote.js";
   import { toast } from "svelte-sonner";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import { FormError, useSubmission, useToastSubmission } from "#lib/forms/index.js";
+  import { FormError, useSubmission } from "#lib/forms/index.js";
   import Syringe from "@lucide/svelte/icons/syringe";
   import Plus from "@lucide/svelte/icons/plus";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -41,7 +49,11 @@
   let newBolusAttempted = $state(false);
   let isSaving = $state(false);
   let deletingBolusId = $state<string | null>(null);
-  const deletion = useToastSubmission("Failed to delete bolus");
+  let isDeleting = $state(false);
+  /** The boluses this dialog deleted, offered again once it is closed. */
+  let taken: StoredEntry[] = [];
+  let unsure: string[] = [];
+  let destroyed = false;
   const saving = useSubmission({ fallback: "Failed to save bolus" });
 
   const realtimeStore = tryGetRealtimeStore();
@@ -56,7 +68,6 @@
     automatic: boolean;
     insulinType: string;
     patientInsulinId: string | undefined;
-    isBasalInsulin: boolean;
   }
 
   let editForm = $state<BolusEditForm>({
@@ -69,7 +80,6 @@
     automatic: false,
     insulinType: "",
     patientInsulinId: undefined,
-    isBasalInsulin: false,
   });
 
   // Form element refs for programmatic submission
@@ -88,8 +98,24 @@
       mode = "list";
       editingBolus = null;
       deletingBolusId = null;
-    }
+    } else untrack(offerTaken);
   });
+
+  // Back leaves the page, and with it the dialog, while it is open.
+  onDestroy(() => {
+    destroyed = true;
+    offerTaken();
+  });
+
+  function offerTaken() {
+    if (unsure.length > 0) {
+      unsure = [];
+      noteChange();
+    }
+    if (taken.length === 0) return;
+    offerUndo(taken, realtimeStore);
+    taken = [];
+  }
 
   // The locale's own medium date with a short time. Not the shared
   // `formatMediumDateTime`, whose explicit field set spells the month out where
@@ -99,6 +125,7 @@
       ? new Date(meal.timestamp).toLocaleString(formatLocale(), {
           dateStyle: "medium",
           timeStyle: "short",
+          timeZone: reportTimeZone(),
         })
       : ""
   );
@@ -116,7 +143,6 @@
         automatic: bolus.automatic ?? false,
         insulinType: bolus.insulinType ?? "",
         patientInsulinId: bolus.insulinContext?.patientInsulinId ?? undefined,
-        isBasalInsulin: false,
       };
     } else {
       newBolusId = randomUUID();
@@ -131,7 +157,6 @@
         automatic: false,
         insulinType: "",
         patientInsulinId: undefined,
-        isBasalInsulin: false,
       };
     }
     mode = "edit";
@@ -143,30 +168,56 @@
     deletingBolusId = null;
   }
 
-  /** What an extended bolus still needs. Empty when the save is not held. */
-  const missingParts = $derived(missingBolusParts(editForm, editingBolus ?? undefined));
+  let fieldState = $state<NumberFields>();
+
+  /** Why the save is held. Empty when it is not. */
+  const heldReasons = $derived(
+    holdReasons(
+      fieldState,
+      missingAmountReason(
+        { kind: "bolus", data: { insulin: editForm.insulin ?? undefined } },
+        editingBolus !== null
+      ) ?? missingBolusParts(editForm, editingBolus ?? undefined)
+    )
+  );
 
   function handleSave() {
-    if (!meal || !formRef || missingParts.length > 0) return;
+    if (!meal || !formRef || heldReasons.length > 0) return;
     isSaving = true;
     formRef.requestSubmit();
   }
 
+  function noteChange() {
+    realtimeStore?.noteTreatmentWrite();
+    if (!destroyed) onSave();
+  }
+
   async function handleDelete(bolus: Bolus) {
-    const bolusId = bolus.id;
-    if (!bolusId) return;
-    await deletion.run(async () => {
-      await removeBolus(bolusId);
-      realtimeStore?.noteTreatmentWrite();
-      toast.success("Bolus deleted");
-      onSave();
+    if (!bolus.id || isDeleting) return;
+    isDeleting = true;
+    try {
+      const outcome = await deleteEntries(
+        [{ kind: "bolus", id: bolus.id, amount: bolus.insulin }],
+        unsure
+      );
+      unsure = outcome.unsure;
+      taken.push(...outcome.taken);
+      if (outcome.error) {
+        toast.error(outcome.error);
+        return;
+      }
+      if (outcome.taken.length === 0) toast.success("This entry is not stored.");
+      noteChange();
       deletingBolusId = null;
-    });
+    } finally {
+      isDeleting = false;
+      if (!open || destroyed) offerTaken();
+    }
   }
 
   function formatBolusTime(mills: number | undefined): string {
     if (!mills) return "";
-    return formatClock(mills);
+    return formatClock(mills, { timeZone: reportTimeZone() });
   }
 </script>
 
@@ -195,7 +246,7 @@
         fields={updateBolusForm.fields.request}
         request={toUpdateRequest.bolus({
           ...editingBolus,
-          insulin: editForm.insulin ?? 0,
+          insulin: editForm.insulin ?? undefined,
           programmed: editForm.programmed,
           delivered: editForm.delivered,
           duration: editForm.duration,
@@ -214,7 +265,9 @@
           new Date(meal.carbIntakes?.[0]?.mills ?? Date.now()).toISOString()
         )}
       />
-      <input {...createBolusForm.fields.insulin.as("hidden", editForm.insulin ?? 0)} />
+      {#if editForm.insulin != null}
+        <input {...createBolusForm.fields.insulin.as("hidden", editForm.insulin)} />
+      {/if}
       <input {...createBolusForm.fields.kind.as("hidden", "Manual")} />
       <input {...createBolusForm.fields.automatic.as("hidden", editForm.automatic)} />
       {#if editForm.bolusType}
@@ -278,14 +331,16 @@
           {#each meal.boluses as bolus (bolus.id)}
             <div class="flex items-center justify-between rounded-md border p-3">
               {#if deletingBolusId === bolus.id}
-                <div class="flex w-full items-center justify-between">
-                  <span class="text-sm text-muted-foreground">Delete this bolus?</span>
+                <div class="flex w-full items-center justify-between gap-3">
+                  <span class="text-sm text-muted-foreground">
+                    Delete this bolus? After you close this window, you can restore it with Undo.
+                  </span>
                   <div class="flex gap-2">
                     <Button
                       variant="ghost"
                       size="sm"
                       onclick={() => (deletingBolusId = null)}
-                      disabled={deletion.busy}
+                      disabled={isDeleting}
                     >
                       Cancel
                     </Button>
@@ -293,7 +348,7 @@
                       variant="destructive"
                       size="sm"
                       onclick={() => handleDelete(bolus)}
-                      disabled={deletion.busy}
+                      disabled={isDeleting}
                     >
                       Delete
                     </Button>
@@ -359,14 +414,20 @@
         </p>
       {/if}
     {:else}
-      <div class="space-y-4">
-        <BolusFormFields bind:form={editForm} {patientInsulins} typeLocked={editingBolus != null} />
-        <FormError issues={missingParts} />
+      <div class="space-y-4" {@attach numberFields((fields) => (fieldState = fields))}>
+        <BolusFormFields
+          bind:form={editForm}
+          {patientInsulins}
+          storedInsulinId={editingBolus?.insulinContext?.patientInsulinId}
+          typeLocked={editingBolus != null}
+        />
+        <!-- An alert is announced each time it appears, so it waits until the field is left. -->
+        <FormError issues={fieldState?.typing ? undefined : heldReasons} />
       </div>
 
       <div class="flex justify-end gap-2 pt-4">
         <Button variant="outline" onclick={returnToList} disabled={isSaving}>Cancel</Button>
-        <Button onclick={handleSave} disabled={isSaving || missingParts.length > 0}>
+        <Button onclick={handleSave} disabled={isSaving || heldReasons.length > 0}>
           {isSaving ? "Saving..." : "Save"}
         </Button>
       </div>

@@ -1,5 +1,6 @@
+import type {} from "@vitest/browser-playwright";
 import { render } from "vitest-browser-svelte";
-import { page, userEvent } from "vitest/browser";
+import { cdp, page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
@@ -56,6 +57,18 @@ beforeEach(() => {
 });
 
 describe("WrappedAnnouncement", () => {
+  it("stays off a printed page", async () => {
+    await render(WrappedAnnouncement, { allowed: true });
+    await expect.element(announcement()).toBeVisible();
+
+    await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
+    try {
+      await expect.element(page.getByTestId("wrapped-announcement")).not.toBeVisible();
+    } finally {
+      await cdp().send("Emulation.setEmulatedMedia", { media: "screen" });
+    }
+  });
+
   it("says once that the year in review is open, and Not now keeps it as seen", async () => {
     const view = await render(WrappedAnnouncement, { allowed: true });
 

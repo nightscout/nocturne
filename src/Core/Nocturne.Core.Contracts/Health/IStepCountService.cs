@@ -10,13 +10,24 @@ public interface IStepCountService
 {
     /// <summary>
     /// Get step count records with optional pagination, newest first. <paramref name="from"/> and
-    /// <paramref name="to"/> are inclusive bounds on the timestamp, or null for none.
+    /// <paramref name="to"/> are inclusive bounds on the timestamp, or null for none. Each day shows one source
+    /// (<see cref="HealthSourceOrder"/>), here and in every other read of a period but
+    /// <see cref="GetStoredStepCountsAsync"/>.
     /// </summary>
     Task<IEnumerable<StepCount>> GetStepCountsAsync(
         int count = 10,
         int skip = 0,
         DateTime? from = null,
         DateTime? to = null,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary><see cref="GetStepCountsAsync"/> with the records of every source, as uploaded: a sum over them can count a day twice.</summary>
+    Task<IEnumerable<StepCount>> GetStoredStepCountsAsync(
+        int count,
+        int skip,
+        DateTime? from,
+        DateTime? to,
         CancellationToken cancellationToken = default
     );
 
