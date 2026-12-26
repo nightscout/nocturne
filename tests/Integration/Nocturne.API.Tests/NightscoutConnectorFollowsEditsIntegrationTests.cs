@@ -1379,14 +1379,12 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         await PublishAsync(BasalOf(HashedKey, _started));
         await PublishAsync(BasalOf(id, at));
         var stored = (await IntervalsAsync()).Single(i => i.LegacyId == (onCopy ? id : HashedKey));
-        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
-            await PutAsync($"/api/v4/insulin/temp-basals/{stored.Id}", new
-            {
-                timestamp = stored.Start.AddMinutes(5),
-                durationMinutes = 30,
-                rate = 1.5,
-                origin = (await db.TempBasals.AsNoTracking().SingleAsync(t => t.Id == stored.Id)).Origin,
-            });
+        await PutAsync($"/api/v4/insulin/temp-basals/{stored.Id}", new
+        {
+            timestamp = stored.Start.AddMinutes(5),
+            durationMinutes = 30,
+            rate = 1.5,
+        });
 
         await ReadLastHoursAsync();
 

@@ -954,7 +954,7 @@ public class StateSpanRepository : IStateSpanRepository
                 }
 
                 vacated.AddRange(VacatedBy(governing, sent.Category));
-                AsWrittenBy(writer, governing, () =>
+                AsWrittenBy(writer, governing, sent, () =>
                 {
                     var held = governing.MetadataJson;
                     if (write == KeyedWrite.TimesAndState)
@@ -1023,10 +1023,10 @@ public class StateSpanRepository : IStateSpanRepository
     /// <paramref name="writer"/> changes on it when that is a person. What anyone else may write was settled before
     /// (<see cref="PersonEdits.Onto(StateSpanEntity, StateSpan, IAuditContext, SpanEndBy)"/>).
     /// </summary>
-    private static void AsWrittenBy(IAuditContext? writer, StateSpanEntity row, Action write)
+    private static void AsWrittenBy(IAuditContext? writer, StateSpanEntity row, StateSpan sent, Action write)
     {
         if (writer.IsPerson())
-            PersonEdits.Write(row, writer, write);
+            PersonEdits.Write(row, sent, writer, write);
         else
             write();
     }
@@ -1449,7 +1449,7 @@ public class StateSpanRepository : IStateSpanRepository
         WithheldSpanSources.KeepDisplacedSource(db, entity, stateSpan);
         (stateSpan, var endBy) = PersonEdits.Onto(entity, stateSpan, _auditContext, SpanEndBy.Person);
         var vacated = VacatedBy(entity, stateSpan.Category);
-        AsWrittenBy(_auditContext, entity, () =>
+        AsWrittenBy(_auditContext, entity, stateSpan, () =>
         {
             entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, stateSpan));
             settlement.Take(entity, stateSpan, endBy);

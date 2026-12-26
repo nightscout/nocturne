@@ -30,7 +30,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     UPDATE sensor_glucose b
                     SET edited_fields = m.fields
                     FROM (
-                        SELECT r.id, string_agg(DISTINCT f.name, ',' ORDER BY f.name) AS fields
+                        SELECT r.id, string_agg(DISTINCT f.name COLLATE "C", ',' ORDER BY f.name COLLATE "C") AS fields
                         FROM mutation_audit_log a
                         CROSS JOIN LATERAL (SELECT a.changes) p
                         JOIN sensor_glucose r ON r.id = a.entity_id AND r.tenant_id = t.id
@@ -63,7 +63,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     UPDATE state_spans b
                     SET edited_fields = m.fields
                     FROM (
-                        SELECT r.id, string_agg(DISTINCT f.name, ',' ORDER BY f.name) AS fields
+                        SELECT r.id, string_agg(DISTINCT f.name COLLATE "C", ',' ORDER BY f.name COLLATE "C") AS fields
                         FROM mutation_audit_log a
                         CROSS JOIN LATERAL (SELECT a.changes) p
                         JOIN state_spans r ON r.id = a.entity_id AND r.tenant_id = t.id
@@ -79,14 +79,17 @@ namespace Nocturne.Infrastructure.Data.Migrations
                                 AND NOT p.changes ? 'SupersededById'
                                 AND e.new_at - s.new_at IS NOT DISTINCT FROM r.end_timestamp - r.start_timestamp
                                 AND e.new_at - s.new_at IS DISTINCT FROM e.old_at - s.old_at)),
-                            ('Metadata', (p.changes ? 'MetadataJson'
-                                AND CASE WHEN left(p.changes -> 'MetadataJson' ->> 'new', 1) = '{' THEN (p.changes -> 'MetadataJson' ->> 'new')::jsonb ELSE '{}'::jsonb END - ARRAY['duration', 'durationInMilliseconds']
-                                    = coalesce(r.metadata, '{}'::jsonb) - ARRAY['duration', 'durationInMilliseconds']
-                                AND CASE WHEN left(p.changes -> 'MetadataJson' ->> 'new', 1) = '{' THEN (p.changes -> 'MetadataJson' ->> 'new')::jsonb ELSE '{}'::jsonb END - ARRAY['duration', 'durationInMilliseconds']
-                                    <> CASE WHEN left(p.changes -> 'MetadataJson' ->> 'old', 1) = '{' THEN (p.changes -> 'MetadataJson' ->> 'old')::jsonb ELSE '{}'::jsonb END - ARRAY['duration', 'durationInMilliseconds'])),
                             ('State', (p.changes ? 'State' AND p.changes -> 'State' ->> 'new' = r.state)),
                             ('Timestamp', (p.changes ? 'StartTimestamp' AND date_trunc('milliseconds', s.new_at)
-                                = date_trunc('milliseconds', r.start_timestamp)))) f(name, holds)
+                                = date_trunc('milliseconds', r.start_timestamp)))
+                            UNION ALL
+                            SELECT 'Metadata/' || k.key, (d.new -> k.key) IS NOT DISTINCT FROM (r.metadata -> k.key)
+                                AND (d.new -> k.key) IS DISTINCT FROM (d.old -> k.key)
+                            FROM (SELECT CASE WHEN left(p.changes -> 'MetadataJson' ->> 'old', 1) = '{' THEN (p.changes -> 'MetadataJson' ->> 'old')::jsonb ELSE '{}'::jsonb END AS old,
+                                CASE WHEN left(p.changes -> 'MetadataJson' ->> 'new', 1) = '{' THEN (p.changes -> 'MetadataJson' ->> 'new')::jsonb ELSE '{}'::jsonb END AS new) d
+                            CROSS JOIN LATERAL (SELECT jsonb_object_keys(d.old || d.new)) k(key)
+                            WHERE p.changes ? 'MetadataJson' AND NOT p.changes ? 'Category'
+                              AND k.key NOT IN ('duration', 'durationInMilliseconds', 'expiredEnd') AND position(',' IN k.key) = 0) f(name, holds)
                         WHERE a.tenant_id = t.id AND a.entity_type = 'StateSpan' AND a.action = 'update'
                           AND a.actor_subject_id IS NOT NULL
                           AND (a.auth_type IN ('SessionCookie', 'RemoteSession', 'PlatformAccess')

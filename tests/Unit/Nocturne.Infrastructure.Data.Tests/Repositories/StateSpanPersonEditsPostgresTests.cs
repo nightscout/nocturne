@@ -99,7 +99,7 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
     {
         var data = new TheoryData<Path, string>();
         foreach (var path in Enum.GetValues<Path>())
-            foreach (var field in new[] { "Timestamp", "EndTimestamp", "State", "Metadata", "EndTimestamp,Timestamp" })
+            foreach (var field in new[] { "Timestamp", "EndTimestamp", "State", "Metadata/calories", "EndTimestamp,Timestamp" })
                 data.Add(path, field);
         return data;
     }
@@ -118,7 +118,7 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
                 span.EndTimestamp = span.EndTimestamp!.Value.AddMinutes(-15);
             if (fields.Contains("State"))
                 span.State = "Running";
-            if (fields.Contains("Metadata"))
+            if (fields.Contains("Metadata/calories"))
                 span.Metadata!["calories"] = 450;
         });
         row.EditedFields.Should().Equal(fields);
@@ -126,7 +126,7 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
         for (var i = 0; i < 2; i++)
         {
             var sent = Ride(start: 2, minutes: 90, state: "Swimming");
-            sent.Metadata!["calories"] = 500;
+            (sent.Metadata!["calories"], sent.Metadata["reason"]) = (500, "race");
             await SyncAsync(path, sent);
         }
 
@@ -135,7 +135,7 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
         stored.StartTimestamp.Should().Be(start);
         stored.EndTimestamp.Should().Be(start.AddMinutes(fields.Contains("EndTimestamp") ? 45 : 90));
         stored.State.Should().Be(fields.Contains("State") ? "Running" : "Swimming");
-        stored.MetadataJson.Should().Contain(fields.Contains("Metadata") ? "450" : "500");
+        stored.MetadataJson.Should().Contain(fields.Contains("Metadata/calories") ? "450" : "500").And.Contain("race");
         stored.EditedFields.Should().Equal(fields);
     }
 
@@ -170,7 +170,7 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
     {
         await SyncAsync(Path.Span, Ride());
         (await EditAsync(Person(), span => (span.Category, span.Metadata) = (StateSpanCategory.DataExclusion, new() { ["reason"] = "fell off" })))
-            .EditedFields.Should().Equal("Category", "Metadata");
+            .EditedFields.Should().Equal("Category");
 
         foreach (var path in Enum.GetValues<Path>().Except([Path.Fold]))
             await SyncAsync(path, Ride(start: 1));

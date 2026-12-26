@@ -208,7 +208,7 @@ public static class PersonEdits
 
     /// <remarks>
     /// The start and the length are two fields, as on a temp basal. An end another span gave the row
-    /// (<see cref="StateSpanEntity.SupersededById"/>), or lost it, is no edit. The category owns the metadata, which
+    /// (<see cref="StateSpanEntity.SupersededById"/>), or lost it, is no edit. The category owns the metadata whole, which
     /// means something else in another one.
     /// </remarks>
     private static readonly Field<StateSpanEntity>[] StateSpanFields =
@@ -240,12 +240,55 @@ public static class PersonEdits
         {
             Properties = [nameof(StateSpanEntity.Category), nameof(StateSpanEntity.MetadataJson)],
         },
-        Of<StateSpanEntity, string?>(
-            nameof(StateSpan.Metadata), e => e.MetadataJson, (e, v) => e.MetadataJson = v, IsOtherMetadata, IsOtherMetadata) with
-        {
-            Properties = [nameof(StateSpanEntity.MetadataJson)],
-        },
     ];
+
+    private const string MetadataPrefix = nameof(StateSpan.Metadata) + "/";
+
+    /// <summary>Keys that say how long the span was uploaded or how it ended, which follow its times, not a person.</summary>
+    private static readonly string[] MetadataOfTheTimes =
+        [StateSpanMetadataExtensions.UploadedDurationKey, UploadedLength.ExactKey, StateSpanMetadataExtensions.ExpiredEndKey];
+
+    /// <summary>
+    /// <see cref="StateSpanFields"/> and a field for each key of the metadata that <paramref name="metadata"/> or
+    /// <paramref name="marks"/> name: an edit of a target's upper end leaves its reason to the source. A key with a comma
+    /// cannot be kept in the list of names, so it follows the source.
+    /// </summary>
+    private static Field<StateSpanEntity>[] FieldsOf(string[]? marks, params ReadOnlySpan<string?> metadata)
+    {
+        var keys = (marks ?? []).Where(IsOfMetadata).Select(mark => mark[MetadataPrefix.Length..]).ToHashSet(StringComparer.Ordinal);
+        foreach (var json in metadata)
+            keys.UnionWith(MetadataOf(json).Select(field => field.Key));
+        return
+        [
+            .. StateSpanFields,
+            .. keys.Where(key => !MetadataOfTheTimes.Contains(key) && !key.Contains(',')).Order(StringComparer.Ordinal).Select(MetadataField),
+        ];
+    }
+
+    private static bool IsOfMetadata(string field) => field.StartsWith(MetadataPrefix, StringComparison.Ordinal);
+
+    private static Field<StateSpanEntity> MetadataField(string key) =>
+        Of<StateSpanEntity, string?>(
+            MetadataPrefix + key,
+            e => MetadataOf(e.MetadataJson).TryGetPropertyValue(key, out var value) ? value?.ToJsonString() ?? "null" : null,
+            (e, v) =>
+            {
+                var fields = MetadataOf(e.MetadataJson);
+                fields.Remove(key);
+                if (v is not null)
+                    fields[key] = JsonNode.Parse(v);
+                e.MetadataJson = fields.Count == 0 ? null : fields.ToJsonString();
+            },
+            IsAnotherValue,
+            IsAnotherValue) with
+        {
+            Properties = [$"{nameof(StateSpanEntity.MetadataJson)}/{key}"],
+        };
+
+    private static JsonObject MetadataOf(string? json) => json is null ? [] : JsonNode.Parse(json) as JsonObject ?? [];
+
+    private static bool IsAnotherValue(string? before, string? after) =>
+        before is null || after is null ? before != after : !JsonNode.DeepEquals(JsonNode.Parse(before), JsonNode.Parse(after));
 
     /// <summary>
     /// Runs <paramref name="write"/>, which writes onto the stored <paramref name="row"/>, and settles the fields a
@@ -263,7 +306,6 @@ public static class PersonEdits
             case TempBasalEntity tempBasal: Write(tempBasal, TempBasalFields, writer, write); break;
             case BasalInjectionEntity injection: Write(injection, BasalInjectionFields, writer, write); break;
             case SensorGlucoseEntity reading: Write(reading, SensorGlucoseFields, writer, write); break;
-            case StateSpanEntity span: Write(span, StateSpanFields, span.Source, writer, write); break;
             default: write(); break;
         }
     }
@@ -282,6 +324,14 @@ public static class PersonEdits
         return written;
     }
 
+    /// <summary><see cref="Write(object, IAuditContext, Action)"/> for a write of <paramref name="sent"/> onto a time span.</summary>
+    internal static void Write(StateSpanEntity row, StateSpan sent, IAuditContext? writer, Action write)
+    {
+        Write(row, FieldsOf(row.EditedFields, row.MetadataJson, StateSpanMapper.ToEntity(sent).MetadataJson), row.Source, writer, write);
+        if (row.EditedFields?.Contains(nameof(StateSpan.Category)) == true && row.EditedFields.Any(IsOfMetadata))
+            row.EditedFields = [.. row.EditedFields.Where(field => !IsOfMetadata(field))];
+    }
+
     /// <summary>
     /// <paramref name="sent"/> as <paramref name="writer"/>, who is no person, may write it onto <paramref name="row"/>,
     /// and whose the end then is. The end of a span is decided with its neighbours (<see cref="StateSpanSettlement"/>),
@@ -294,7 +344,7 @@ public static class PersonEdits
 
         var copy = StateSpanMapper.ToEntity(StateSpanMapper.ToDomainModel(row));
         (copy.EditedFields, copy.SupersededById) = (row.EditedFields, row.SupersededById);
-        Write(copy, writer, () =>
+        Write(copy, sent, writer, () =>
         {
             StateSpanMapper.UpdateEntity(copy, sent);
             (copy.Source, copy.EndTimestamp, copy.SupersededById) = (row.Source, sent.EndTimestamp, null);
@@ -348,7 +398,7 @@ public static class PersonEdits
             case (TempBasalEntity row, TempBasalEntity from): Take(row, from, TempBasalFields, keptIsLater); break;
             case (BasalInjectionEntity row, BasalInjectionEntity from): Take(row, from, BasalInjectionFields, keptIsLater); break;
             case (SensorGlucoseEntity row, SensorGlucoseEntity from): Take(row, from, SensorGlucoseFields, keptIsLater); break;
-            case (StateSpanEntity row, StateSpanEntity from): Take(row, from, StateSpanFields, keptIsLater); break;
+            case (StateSpanEntity row, StateSpanEntity from): Take(row, from, FieldsOf(from.EditedFields), keptIsLater); break;
             default: throw new ArgumentException($"{kept.GetType().Name} and {copy.GetType().Name} keep no edits of one record.", nameof(kept));
         }
     }
@@ -463,20 +513,6 @@ public static class PersonEdits
         after is not null && !EqualityComparer<TValue>.Default.Equals(before, after);
 
     private static bool IsAnotherText(string? before, string? after) => (before ?? "") != (after ?? "");
-
-    /// <summary>Whether two spans' metadata differ in more than the length the span was uploaded with, which follows its bounds.</summary>
-    private static bool IsOtherMetadata(string? before, string? after)
-    {
-        return !JsonNode.DeepEquals(Without(before), Without(after));
-
-        static JsonObject Without(string? json)
-        {
-            var fields = json is null ? [] : JsonNode.Parse(json) as JsonObject ?? [];
-            fields.Remove(StateSpanMetadataExtensions.UploadedDurationKey);
-            fields.Remove(UploadedLength.ExactKey);
-            return fields;
-        }
-    }
 
     private static bool IsAlgorithm((bool Automatic, string Kind) bolus) =>
         bolus.Automatic || bolus.Kind == nameof(BolusKind.Algorithm);
