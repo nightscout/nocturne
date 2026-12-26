@@ -70,20 +70,29 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
 
             var definition = new TrackerDefinitionEntity
             {
-                Id = Guid.CreateVersion7(), CreatedBy = "owner", Name = "Site", Category = TrackerCategory.Cannula,
+                Id = Guid.CreateVersion7(),
+                CreatedBy = "owner",
+                Name = "Site",
+                Category = TrackerCategory.Cannula,
             };
             db.TrackerDefinitions.Add(definition);
             db.TrackerInstances.AddRange(
                 new TrackerInstanceEntity { Id = Guid.CreateVersion7(), CreatedBy = "owner", DefinitionId = definition.Id, StartedAt = now.AddDays(-6) },
                 new TrackerInstanceEntity
                 {
-                    Id = Guid.CreateVersion7(), CreatedBy = "owner", DefinitionId = definition.Id,
-                    StartedAt = now.AddDays(-5), CompletedAt = now.AddDays(-2),
+                    Id = Guid.CreateVersion7(),
+                    CreatedBy = "owner",
+                    DefinitionId = definition.Id,
+                    StartedAt = now.AddDays(-5),
+                    CompletedAt = now.AddDays(-2),
                 },
                 new TrackerInstanceEntity
                 {
-                    Id = Guid.CreateVersion7(), CreatedBy = "owner", DefinitionId = definition.Id,
-                    StartedAt = now.AddDays(-3), CompletedAt = now.AddHours(-1),
+                    Id = Guid.CreateVersion7(),
+                    CreatedBy = "owner",
+                    DefinitionId = definition.Id,
+                    StartedAt = now.AddDays(-3),
+                    CompletedAt = now.AddHours(-1),
                 });
 
             var rule = new AlertRuleEntity { Id = Guid.CreateVersion7(), Name = "Low" };
@@ -97,31 +106,49 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
                 new AlertInstanceEntity { Id = Guid.CreateVersion7(), AlertExcursionId = open.Id, TriggeredAt = now.AddDays(-3) },
                 new AlertInstanceEntity
                 {
-                    Id = Guid.CreateVersion7(), AlertExcursionId = open.Id, TriggeredAt = now.AddDays(-4), ResolvedAt = now.AddDays(-2), Status = "resolved",
+                    Id = Guid.CreateVersion7(),
+                    AlertExcursionId = open.Id,
+                    TriggeredAt = now.AddDays(-4),
+                    ResolvedAt = now.AddDays(-2),
+                    Status = "resolved",
                 },
                 new AlertInstanceEntity
                 {
-                    Id = Guid.CreateVersion7(), AlertExcursionId = open.Id, TriggeredAt = now.AddHours(-30), ResolvedAt = now.AddHours(-1), Status = "resolved",
+                    Id = Guid.CreateVersion7(),
+                    AlertExcursionId = open.Id,
+                    TriggeredAt = now.AddHours(-30),
+                    ResolvedAt = now.AddHours(-1),
+                    Status = "resolved",
                 });
 
             // Neither a standing notice that the rule cannot be evaluated nor a test fire is a time the
             // alert was raised, so neither changes any count below.
             var notice = new AlertExcursionEntity
             {
-                Id = Guid.CreateVersion7(), AlertRuleId = rule.Id, StartedAt = now.AddHours(-2),
-                EndedAt = AlertExcursionEntity.NoticeStandingEnd, UnevaluableConditionVersion = "v1",
+                Id = Guid.CreateVersion7(),
+                AlertRuleId = rule.Id,
+                StartedAt = now.AddHours(-2),
+                EndedAt = AlertExcursionEntity.NoticeStandingEnd,
+                UnevaluableConditionVersion = "v1",
             };
             var testFire = new AlertExcursionEntity
             {
-                Id = Guid.CreateVersion7(), AlertRuleId = rule.Id, StartedAt = now.AddHours(-2), EndedAt = now.AddHours(-2),
+                Id = Guid.CreateVersion7(),
+                AlertRuleId = rule.Id,
+                StartedAt = now.AddHours(-2),
+                EndedAt = now.AddHours(-2),
             };
             db.AlertExcursions.AddRange(notice, testFire);
             db.AlertInstances.AddRange(
                 new AlertInstanceEntity { Id = Guid.CreateVersion7(), AlertExcursionId = notice.Id, TriggeredAt = now.AddHours(-2) },
                 new AlertInstanceEntity
                 {
-                    Id = Guid.CreateVersion7(), AlertExcursionId = testFire.Id, TriggeredAt = now.AddHours(-2),
-                    ResolvedAt = now.AddHours(-2), Status = "test", IsTest = true,
+                    Id = Guid.CreateVersion7(),
+                    AlertExcursionId = testFire.Id,
+                    TriggeredAt = now.AddHours(-2),
+                    ResolvedAt = now.AddHours(-2),
+                    Status = "test",
+                    IsTest = true,
                 });
 
             // A window on now, one that ran out three days ago, one turned off three days ago with no expiry (hidden from
@@ -130,25 +157,43 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
                 new DndWindowEntity { Id = Guid.CreateVersion7(), Scope = DndScope.Lows, StartedAt = now.AddHours(-2), EndsAt = now.AddHours(1), CreatedAt = now },
                 new DndWindowEntity
                 {
-                    Id = Guid.CreateVersion7(), Scope = DndScope.All, StartedAt = now.AddDays(-3), EndsAt = now.AddDays(-3).AddHours(8),
-                    ClearedAt = now.AddDays(-3).AddHours(2), CreatedAt = now.AddDays(-3),
+                    Id = Guid.CreateVersion7(),
+                    Scope = DndScope.All,
+                    StartedAt = now.AddDays(-3),
+                    EndsAt = now.AddDays(-3).AddHours(8),
+                    ClearedAt = now.AddDays(-3).AddHours(2),
+                    CreatedAt = now.AddDays(-3),
                 },
                 new DndWindowEntity
                 {
-                    Id = Guid.CreateVersion7(), Scope = DndScope.Highs, StartedAt = now.AddDays(-4), ClearedAt = now.AddDays(-3), CreatedAt = now.AddDays(-4),
+                    Id = Guid.CreateVersion7(),
+                    Scope = DndScope.Highs,
+                    StartedAt = now.AddDays(-4),
+                    ClearedAt = now.AddDays(-3),
+                    CreatedAt = now.AddDays(-4),
                 },
                 new DndWindowEntity { Id = Guid.CreateVersion7(), Scope = DndScope.All, StartedAt = now.AddDays(-5), CreatedAt = now.AddDays(-5) });
 
             db.CompressionLowSuggestions.AddRange(
                 new CompressionLowSuggestionEntity
                 {
-                    Id = Guid.CreateVersion7(), StartMills = Mills(now.AddHours(-3)), EndMills = Mills(now.AddHours(-1)), Confidence = 0.9,
-                    NightOf = DateOnly.FromDateTime(now), CreatedAt = Mills(now), LowestGlucose = 52,
+                    Id = Guid.CreateVersion7(),
+                    StartMills = Mills(now.AddHours(-3)),
+                    EndMills = Mills(now.AddHours(-1)),
+                    Confidence = 0.9,
+                    NightOf = DateOnly.FromDateTime(now),
+                    CreatedAt = Mills(now),
+                    LowestGlucose = 52,
                 },
                 new CompressionLowSuggestionEntity
                 {
-                    Id = Guid.CreateVersion7(), StartMills = Mills(now.AddDays(-3).AddHours(-2)), EndMills = Mills(now.AddDays(-3)), Confidence = 0.8,
-                    NightOf = DateOnly.FromDateTime(now.AddDays(-3)), CreatedAt = Mills(now), Status = "Dismissed",
+                    Id = Guid.CreateVersion7(),
+                    StartMills = Mills(now.AddDays(-3).AddHours(-2)),
+                    EndMills = Mills(now.AddDays(-3)),
+                    Confidence = 0.8,
+                    NightOf = DateOnly.FromDateTime(now.AddDays(-3)),
+                    CreatedAt = Mills(now),
+                    Status = "Dismissed",
                 });
 
             db.LabHbA1cResults.AddRange(
@@ -161,13 +206,21 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
 
             var lastNight = new SleepSessionEntity
             {
-                Id = Guid.CreateVersion7(), StartTime = now.AddHours(-10), EndTime = now.AddHours(-2),
-                Type = "Overnight", DetectionMethod = "Auto", Source = "Fitbit",
+                Id = Guid.CreateVersion7(),
+                StartTime = now.AddHours(-10),
+                EndTime = now.AddHours(-2),
+                Type = "Overnight",
+                DetectionMethod = "Auto",
+                Source = "Fitbit",
             };
             var threeNightsAgo = new SleepSessionEntity
             {
-                Id = Guid.CreateVersion7(), StartTime = now.AddDays(-3).AddHours(-8), EndTime = now.AddDays(-3),
-                Type = "Overnight", DetectionMethod = "Auto", Source = "Fitbit",
+                Id = Guid.CreateVersion7(),
+                StartTime = now.AddDays(-3).AddHours(-8),
+                EndTime = now.AddDays(-3),
+                Type = "Overnight",
+                DetectionMethod = "Auto",
+                Source = "Fitbit",
             };
             db.SleepSessions.AddRange(lastNight, threeNightsAgo);
             db.SleepBiometricSamples.AddRange(
@@ -287,8 +340,11 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
         {
             db.SystemEvents.AddRange(Enumerable.Range(0, 2_100).Select(i => new SystemEventEntity
             {
-                Id = Guid.CreateVersion7(), EventType = nameof(SystemEventType.Alarm), Category = nameof(SystemEventCategory.Pump),
-                Code = $"E{i}", Mills = Mills(start.AddMinutes(i)),
+                Id = Guid.CreateVersion7(),
+                EventType = nameof(SystemEventType.Alarm),
+                Category = nameof(SystemEventCategory.Pump),
+                Code = $"E{i}",
+                Mills = Mills(start.AddMinutes(i)),
             }));
             return Task.CompletedTask;
         });
@@ -371,7 +427,9 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
         {
             db.BodyWeights.AddRange(Enumerable.Range(0, 1_001).Select(i => new BodyWeightEntity
             {
-                Id = Guid.CreateVersion7(), Mills = Mills(start.AddMinutes(10 * i)), WeightKg = i == 1_000 ? 75 : i == 1 ? 70 : 72,
+                Id = Guid.CreateVersion7(),
+                Mills = Mills(start.AddMinutes(10 * i)),
+                WeightKg = i == 1_000 ? 75 : i == 1 ? 70 : 72,
             }));
             return Task.CompletedTask;
         });
@@ -395,13 +453,20 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
         {
             var session = new SleepSessionEntity
             {
-                Id = Guid.CreateVersion7(), StartTime = start.UtcDateTime, EndTime = start.AddHours(3).UtcDateTime,
-                Type = "Overnight", DetectionMethod = "Auto", Source = "Fitbit",
+                Id = Guid.CreateVersion7(),
+                StartTime = start.UtcDateTime,
+                EndTime = start.AddHours(3).UtcDateTime,
+                Type = "Overnight",
+                DetectionMethod = "Auto",
+                Source = "Fitbit",
             };
             db.SleepSessions.Add(session);
             db.SleepBiometricSamples.AddRange(Enumerable.Range(0, 180).Select(i => new SleepBiometricSampleEntity
             {
-                Id = Guid.CreateVersion7(), SleepSessionId = session.Id, Timestamp = start.AddMinutes(i).UtcDateTime, HeartRate = 55 + i % 2,
+                Id = Guid.CreateVersion7(),
+                SleepSessionId = session.Id,
+                Timestamp = start.AddMinutes(i).UtcDateTime,
+                HeartRate = 55 + i % 2,
             }));
             return Task.CompletedTask;
         });
@@ -472,12 +537,20 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
         var measured = Guid.CreateVersion7();
         CompressionLowSuggestionEntity Low(Guid id, DateTimeOffset from) => new()
         {
-            Id = id, StartMills = Mills(from), EndMills = Mills(from.AddMinutes(30)), Confidence = 0.9,
-            NightOf = DateOnly.FromDateTime(from.UtcDateTime), CreatedAt = Mills(from), LowestGlucose = 39,
+            Id = id,
+            StartMills = Mills(from),
+            EndMills = Mills(from.AddMinutes(30)),
+            Confidence = 0.9,
+            NightOf = DateOnly.FromDateTime(from.UtcDateTime),
+            CreatedAt = Mills(from),
+            LowestGlucose = 39,
         };
         SensorGlucoseEntity Reading(DateTimeOffset at, double mgdl, string? side) => new()
         {
-            Id = Guid.CreateVersion7(), Timestamp = at.UtcDateTime, Mgdl = mgdl, OutsideSensorRange = side,
+            Id = Guid.CreateVersion7(),
+            Timestamp = at.UtcDateTime,
+            Mgdl = mgdl,
+            OutsideSensorRange = side,
         };
         var tenant = await TenantAsync(db =>
         {

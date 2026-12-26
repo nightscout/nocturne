@@ -15,7 +15,8 @@ public class SiteChangeImpactTests
         var change = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var readings = Enumerable.Range(0, 100).Select(i => new SensorGlucose
         {
-            Timestamp = change.AddDays(30).AddMinutes(i), Mgdl = 200,
+            Timestamp = change.AddDays(30).AddMinutes(i),
+            Mgdl = 200,
         }).ToList();
         foreach (var (timestamp, glucose) in new[]
         {

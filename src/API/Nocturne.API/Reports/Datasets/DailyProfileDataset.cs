@@ -134,21 +134,21 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
         {
             var row = new Dictionary<string, object?>
             {
-            ["minuteOfDay"] = s.MinuteOfDay,
-            ["glucoseP10"] = Glucose(s.Glucose?.P10, useMmol),
-            ["glucoseP25"] = Glucose(s.Glucose?.P25, useMmol),
-            ["glucoseP50"] = Glucose(s.Glucose?.P50, useMmol),
-            ["glucoseP75"] = Glucose(s.Glucose?.P75, useMmol),
-            ["glucoseP90"] = Glucose(s.Glucose?.P90, useMmol),
-            ["readings"] = s.Glucose?.N ?? 0,
-            ["scheduledBasal"] = Round(s.ScheduledBasal?.P50, 3),
-            ["deliveredBasal"] = Round(s.DeliveredBasal?.P50, 3),
-            ["netLoopCorrection"] = Round(s.NetLoopCorrection?.Mean, 3),
-            ["iob"] = Round(s.Iob?.P50),
-            ["cob"] = Round(s.Cob?.P50, 1),
-            ["targetLow"] = Glucose(s.TargetLow, useMmol),
-            ["targetHigh"] = Glucose(s.TargetHigh, useMmol),
-            [ReportField.SentenceField] = $"At {Clock(s.MinuteOfDay)}: {EventResponseDataset.GlucoseSpread(s.Glucose, s.Glucose?.N ?? 0, "reading", useMmol)}",
+                ["minuteOfDay"] = s.MinuteOfDay,
+                ["glucoseP10"] = Glucose(s.Glucose?.P10, useMmol),
+                ["glucoseP25"] = Glucose(s.Glucose?.P25, useMmol),
+                ["glucoseP50"] = Glucose(s.Glucose?.P50, useMmol),
+                ["glucoseP75"] = Glucose(s.Glucose?.P75, useMmol),
+                ["glucoseP90"] = Glucose(s.Glucose?.P90, useMmol),
+                ["readings"] = s.Glucose?.N ?? 0,
+                ["scheduledBasal"] = Round(s.ScheduledBasal?.P50, 3),
+                ["deliveredBasal"] = Round(s.DeliveredBasal?.P50, 3),
+                ["netLoopCorrection"] = Round(s.NetLoopCorrection?.Mean, 3),
+                ["iob"] = Round(s.Iob?.P50),
+                ["cob"] = Round(s.Cob?.P50, 1),
+                ["targetLow"] = Glucose(s.TargetLow, useMmol),
+                ["targetHigh"] = Glucose(s.TargetHigh, useMmol),
+                [ReportField.SentenceField] = $"At {Clock(s.MinuteOfDay)}: {EventResponseDataset.GlucoseSpread(s.Glucose, s.Glucose?.N ?? 0, "reading", useMmol)}",
             };
             GlucoseSummary.PutPercentileWords(row, s.Glucose?.OutsideSensorRange);
             return (IReadOnlyDictionary<string, object?>)row;
@@ -244,7 +244,7 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
             var sides = widest.Glucose!.OutsideSensorRange;
             facts.Add(sides?.P10 is not null || sides?.P90 is not null
                 ? new ReportFact("Widest P10 to P90",
-                    ReportText.Words(GlucoseSummary.Between(widest.Glucose.P10, sides.P10, widest.Glucose.P90, sides.P90, useMmol)),
+                    GlucoseSummary.Between(widest.Glucose.P10, sides.P10, widest.Glucose.P90, sides.P90, useMmol),
                     null, $"at {Clock(widest.MinuteOfDay)}", GlucoseFields)
                 : new ReportFact("Widest P10 to P90",
                 $"{ReportFacts.GlucoseNumber(widest.Glucose!.P10, useMmol)}-{ReportFacts.GlucoseNumber(widest.Glucose!.P90, useMmol)}",

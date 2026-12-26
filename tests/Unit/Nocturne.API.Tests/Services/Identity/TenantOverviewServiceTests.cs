@@ -710,7 +710,9 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
         {
             Pump = new PumpSnapshot
             {
-                Reservoir = 87.5, BatteryPercent = 60, Timestamp = uploadedAt,
+                Reservoir = 87.5,
+                BatteryPercent = 60,
+                Timestamp = uploadedAt,
                 Clock = pumpReadAt.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
             },
         };
@@ -847,11 +849,16 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
     {
         var latest = new SensorGlucose
         {
-            Id = Guid.NewGuid(), Mgdl = 120, Delta = 40, Timestamp = DateTime.UtcNow.AddMinutes(-1),
+            Id = Guid.NewGuid(),
+            Mgdl = 120,
+            Delta = 40,
+            Timestamp = DateTime.UtcNow.AddMinutes(-1),
         };
         var before = new SensorGlucose
         {
-            Id = Guid.NewGuid(), Mgdl = 113, Timestamp = latest.Timestamp.AddMinutes(-5),
+            Id = Guid.NewGuid(),
+            Mgdl = 113,
+            Timestamp = latest.Timestamp.AddMinutes(-5),
         };
 
         (await OverviewOf(latest, before)).Latest!.Delta.Should().Be(7);

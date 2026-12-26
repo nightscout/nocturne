@@ -210,9 +210,17 @@ public class EventListDatasetTests
     {
         ReportLayerResult Layer(string id, ChartColor? color) => new()
         {
-            Id = id, Title = id, XKind = ReportXKind.Value, Side = ReportAxisSide.None, Mark = ReportMark.Points, Bindings = new ReportLayerBindings { X = "startGlucose", Y = ["peakRise"] },
+            Id = id,
+            Title = id,
+            XKind = ReportXKind.Value,
+            Side = ReportAxisSide.None,
+            Mark = ReportMark.Points,
+            Bindings = new ReportLayerBindings { X = "startGlucose", Y = ["peakRise"] },
             Fields = [new ReportField("peakRise", "Peak rise", ReportFieldKind.Number, "mg/dL", "")],
-            Status = ReportPanelStatus.Ok, Summary = "", Window = new ReportWindow(0, 1), Color = color,
+            Status = ReportPanelStatus.Ok,
+            Summary = "",
+            Window = new ReportWindow(0, 1),
+            Color = color,
         };
 
         var hued = ReportSpecRunner.Hue([Layer("g1", ChartColor.Profile), Layer("g2", ChartColor.Chart3)]);

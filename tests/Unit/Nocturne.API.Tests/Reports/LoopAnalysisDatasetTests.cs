@@ -88,7 +88,10 @@ public partial class LoopAnalysisDatasetTests
         bands.XKind.Should().Be(ReportXKind.Offset);
         bands.Bindings.Should().BeEquivalentTo(new ReportLayerBindings
         {
-            X = "minute", Y = ["glucoseP50"], Edges = ["glucoseP10", "glucoseP25", "glucoseP75", "glucoseP90"], Series = "series",
+            X = "minute",
+            Y = ["glucoseP50"],
+            Edges = ["glucoseP10", "glucoseP25", "glucoseP75", "glucoseP90"],
+            Series = "series",
         });
         var parameters = bands.Dataset.Should().BeOfType<EventResponseParameters>().Subject;
         parameters.Cohorts![0].Foods.Should().Equal(Pasta);
@@ -310,12 +313,19 @@ public partial class LoopAnalysisDatasetTests
     {
         var meal = new EventResponseEvent
         {
-            Date = "2026-10-12", Time = "08:05", Anchor = EventAnchorKind.Meal, Response = EventResponseKind.Rise, Grams = 45,
+            Date = "2026-10-12",
+            Time = "08:05",
+            Anchor = EventAnchorKind.Meal,
+            Response = EventResponseKind.Rise,
+            Grams = 45,
             Metrics = new EventMetrics { StartGlucose = 110, PeakRise = 72, MinutesToPeak = 55, MinutesBackToStart = 175, NetInsulin = 4.12 },
         };
         var correction = new EventResponseEvent
         {
-            Date = "2026-10-13", Time = "22:40", Anchor = EventAnchorKind.CorrectionBolus, Response = EventResponseKind.Fall,
+            Date = "2026-10-13",
+            Time = "22:40",
+            Anchor = EventAnchorKind.CorrectionBolus,
+            Response = EventResponseKind.Fall,
             Metrics = new EventMetrics { StartGlucose = 250, Drop = 90, Nadir = 150, MinutesToNadir = 200, WentBelowRange = false },
         };
 
@@ -332,8 +342,15 @@ public partial class LoopAnalysisDatasetTests
         var label = EventResponseDataset.CohortLabel(
             new EventCohortDefinition
             {
-                Cohort = 1, Anchor = EventAnchorKind.Meal, FromMinute = 360, ToMinute = 600, MinGrams = 20, MaxGrams = 80,
-                DaysOfWeek = [DayOfWeek.Monday], FoodIds = [Pasta], FoodCategory = "Pasta",
+                Cohort = 1,
+                Anchor = EventAnchorKind.Meal,
+                FromMinute = 360,
+                ToMinute = 600,
+                MinGrams = 20,
+                MaxGrams = 80,
+                DaysOfWeek = [DayOfWeek.Monday],
+                FoodIds = [Pasta],
+                FoodCategory = "Pasta",
             },
             new Dictionary<Guid, string> { [Pasta] = "Penne" });
 
@@ -379,7 +396,9 @@ public partial class LoopAnalysisDatasetTests
     {
         var hour = new AveragedStats
         {
-            Hour = 23, Count = 168, DayCount = 14,
+            Hour = 23,
+            Count = 168,
+            DayCount = 14,
             Percentiles = new GlucosePercentiles { P25 = 108, P50 = 128, P75 = 155 },
         };
 
@@ -417,8 +436,10 @@ public partial class LoopAnalysisDatasetTests
         };
         var result = new ReportPanelResult
         {
-            Id = "p1", Kind = ReportPanelKind.Chart,
-            Status = ReportPanelStatus.Ok, Summary = "",
+            Id = "p1",
+            Kind = ReportPanelKind.Chart,
+            Status = ReportPanelStatus.Ok,
+            Summary = "",
             Window = new ReportWindow(
                 new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(),
                 new DateTimeOffset(2026, 10, 29, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds()),
@@ -445,8 +466,10 @@ public partial class LoopAnalysisDatasetTests
             NarrowerThanHistoryWindow = narrower,
             PrimaryRange = new LoopAnalysisResolvedRange
             {
-                StartDate = new DateOnly(2026, 10, 30), EndDate = new DateOnly(2026, 10, 30),
-                From = to.AddHours(-hours), To = to,
+                StartDate = new DateOnly(2026, 10, 30),
+                EndDate = new DateOnly(2026, 10, 30),
+                From = to.AddHours(-hours),
+                To = to,
             },
         };
 
@@ -485,18 +508,31 @@ public partial class LoopAnalysisDatasetTests
     {
         EventResponseEvent Event(EventResponseKind response, EventMetrics metrics) => new()
         {
-            Date = "2026-10-12", Time = "08:05", Anchor = response == EventResponseKind.Rise ? EventAnchorKind.HighStart : EventAnchorKind.LowStart,
-            Response = response, Metrics = metrics,
+            Date = "2026-10-12",
+            Time = "08:05",
+            Anchor = response == EventResponseKind.Rise ? EventAnchorKind.HighStart : EventAnchorKind.LowStart,
+            Response = response,
+            Metrics = metrics,
         };
 
         EventResponseDataset.EventSentence(Event(EventResponseKind.Rise, new EventMetrics
         {
-            StartGlucose = 39, StartOutsideSensorRange = SensorRangeSide.Below, PeakRise = 72, PeakRiseIsEstimate = true, MinutesToPeak = 55, MinutesBackToStart = 175,
+            StartGlucose = 39,
+            StartOutsideSensorRange = SensorRangeSide.Below,
+            PeakRise = 72,
+            PeakRiseIsEstimate = true,
+            MinutesToPeak = 55,
+            MinutesBackToStart = 175,
         }), false).Should().Be(
             "High start on 2026-10-12 at 08:05: started at LOW, rose about 72 mg/dL to its peak 55 minutes later, and was back near the start after 175 minutes.");
         EventResponseDataset.EventSentence(Event(EventResponseKind.Fall, new EventMetrics
         {
-            StartGlucose = 100, Drop = 61, DropIsEstimate = true, Nadir = 39, NadirOutsideSensorRange = SensorRangeSide.Below, MinutesToNadir = 20,
+            StartGlucose = 100,
+            Drop = 61,
+            DropIsEstimate = true,
+            Nadir = 39,
+            NadirOutsideSensorRange = SensorRangeSide.Below,
+            MinutesToNadir = 20,
         }), false).Should().Be(
             "Low start on 2026-10-12 at 08:05: started at 100 mg/dL, fell about 61 mg/dL by the end of the window, and was lowest at LOW after 20 minutes.");
     }
