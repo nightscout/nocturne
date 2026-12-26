@@ -277,11 +277,13 @@ public interface IStateSpanRepository
     /// <summary>
     /// Deletes a state span by ID because the record that reported it is gone. A copy that reads hide behind
     /// another record's span goes alone, since that record still reports the span shown; any other span goes
-    /// as <see cref="DeleteStateSpanAsync(string, WriteOrigin, CancellationToken)"/> deletes it.
+    /// as <see cref="DeleteStateSpanAsync(string, WriteOrigin, CancellationToken)"/> deletes it. A person can have moved a span to another category than
+    /// <paramref name="category"/>, which the record reported: that one stays, and so does a copy of another category.
     /// </summary>
     /// <returns>The spans deleted, the requested one first; empty if not found.</returns>
     Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
         string id,
+        StateSpanCategory category,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 

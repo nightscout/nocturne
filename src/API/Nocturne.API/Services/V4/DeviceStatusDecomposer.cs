@@ -489,7 +489,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 continue;
 
             timeline.Remove(span.Id!);
-            if ((await _stateSpanService.WithdrawStateSpanAsync(span.Id!, origin, ct)).Count > 0)
+            if ((await _stateSpanService.WithdrawStateSpanAsync(span.Id!, StateSpanCategory.Override, origin, ct)).Count > 0)
                 withdrawn.Add(span);
         }
 

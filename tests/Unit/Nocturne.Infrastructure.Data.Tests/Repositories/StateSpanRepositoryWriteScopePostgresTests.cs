@@ -221,6 +221,50 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
     private static readonly IReadOnlySet<StateSpanCategory> Treatments =
         new HashSet<StateSpanCategory> { StateSpanCategory.Override, StateSpanCategory.Exercise };
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_withdrawn_override_that_a_person_moved_stays(bool whileItRuns)
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        if (!whileItRuns)
+        {
+            await using var db = Context(tenant);
+            await db.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set.SetProperty(s => s.Category, nameof(StateSpanCategory.DataExclusion)));
+        }
+
+        (await (whileItRuns ? MovingFirst(tenant, id) : Repository(tenant)).WithdrawStateSpanAsync("jogging", StateSpanCategory.Override, WriteOrigin.Live))
+            .Should().BeEmpty();
+
+        await ShouldBeLeftAloneAsync(tenant);
+    }
+
+    [Fact]
+    public async Task A_withdrawn_override_goes_with_its_copies_and_leaves_the_one_a_person_moved()
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        StateSpanEntity Copy(string legacyId, StateSpanCategory category) => new()
+        {
+            Id = Guid.CreateVersion7(), TenantId = tenant, Category = category.ToString(), State = "Custom", Source = legacyId,
+            LegacyId = legacyId, StartTimestamp = Start, EndTimestamp = Start.AddHours(1), CreatedAt = Start, UpdatedAt = Start,
+        };
+        var same = Copy("same", StateSpanCategory.Override);
+        var moved = Copy("moved", StateSpanCategory.DataExclusion);
+        await using (var db = Context(tenant))
+        {
+            db.StateSpans.AddRange(same, moved);
+            await db.SaveChangesAsync();
+            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, id, same.Id, moved.Id);
+        }
+
+        (await Repository(tenant).WithdrawStateSpanAsync("jogging", StateSpanCategory.Override, WriteOrigin.Live))
+            .Select(s => s.OriginalId).Should().Equal("jogging", "same");
+
+        await using var after = Context(tenant);
+        (await after.StateSpans.AsNoTracking().Select(s => new { s.LegacyId, s.IsDuplicate }).ToListAsync())
+            .Should().Equal(new { LegacyId = (string?)"moved", IsDuplicate = false });
+    }
+
     [Fact]
     public async Task A_rebuild_of_the_pump_modes_leaves_a_span_a_person_made_a_data_exclusion()
     {

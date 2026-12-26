@@ -89,6 +89,7 @@ internal static class StateSpanWriteScopeGuard
         {
             StateSpanCategory.DataExclusion => "a data exclusion",
             StateSpanCategory.PumpMode => "a pump mode",
+            StateSpanCategory.Override => "an override",
             StateSpanCategory.PumpConnectivity => "a pump connection status",
             _ => "a time span of another kind",
         };

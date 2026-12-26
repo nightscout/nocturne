@@ -1568,6 +1568,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// </remarks>
     public async Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
         string id,
+        StateSpanCategory category,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
     )
@@ -1590,7 +1591,7 @@ public class StateSpanRepository : IStateSpanRepository
                         return await db.StateSpans.AsNoTracking().Where(s => group.Contains(s.Id))
                             .Select(s => new { s.Id, s.Category, s.IsDuplicate }).ToListAsync(lifted);
                     }, token);
-                if (live.SingleOrDefault(s => s.Id == entity.Id) is not { } own || own.Category != entity.Category)
+                if (live.SingleOrDefault(s => s.Id == entity.Id) is not { } own || own.Category != category.ToString())
                     return ([], [], []);
                 if (!own.IsDuplicate && live.All(s => s.Category == own.Category))
                 {
@@ -1598,15 +1599,19 @@ public class StateSpanRepository : IStateSpanRepository
                     return (deleted.Deleted, [], deleted.Released);
                 }
 
+                Guid[] mates = own.IsDuplicate ? [] : [.. live.Where(s => s.Id != own.Id && s.Category == own.Category).Select(s => s.Id)];
+                List<StateSpanEntity> gone = [entity, .. await db.StateSpans.Where(s => mates.Contains(s.Id)).ToListAsync(token)];
+                Guid[] goneIds = [.. gone.Select(s => s.Id)];
                 var deletedAt = db.NowAtStoredPrecision();
-                entity.DeletedAt = deletedAt;
+                foreach (var span in gone)
+                    span.DeletedAt = deletedAt;
                 await db.SaveChangesAsync(token);
                 var reopened = await db.ReopenSupersededAsync(
-                    [entity.Id], StateSpanSupersessionExtensions.ReleaseCause.Deleted, token);
+                    goneIds, StateSpanSupersessionExtensions.ReleaseCause.Deleted, token);
                 var repoint = await DuplicateGroupPrimaries.RepointAwayFromAsync(
-                    db, RecordType.StateSpan, [entity.Id], deletedAt.AddMilliseconds(1), token);
+                    db, RecordType.StateSpan, goneIds, deletedAt.AddMilliseconds(1), token);
                 return (
-                    [StateSpanMapper.ToDomainModel(entity)],
+                    [.. gone.Select(StateSpanMapper.ToDomainModel)],
                     AsStored(await StoredAsync(db, repoint.Promoted, token)),
                     await StoredAsync(db, reopened.Keys.Union(repoint.Reidentified), token));
             }, ct: cancellationToken);
