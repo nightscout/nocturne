@@ -388,6 +388,19 @@ public interface ITreatmentService
     );
 
     /// <summary>
+    /// Keeps a <paramref name="change"/> to the treatment <paramref name="id"/> names, refused as it could not be read, in
+    /// the rejected uploads when it holds a dose that is no number: the stored treatment, with that dose as it was sent. A
+    /// patch keeps its own.
+    /// </summary>
+    Task RecordUnreadChangeAsync(string id, JsonElement change);
+
+    /// <summary>
+    /// Keeps each treatment in <paramref name="body"/>, one or a list of them refused as it could not be read, in the
+    /// rejected uploads when it holds a dose that is no number.
+    /// </summary>
+    Task RecordUnreadUploadAsync(JsonElement body);
+
+    /// <summary>
     /// Delete a treatment with WebSocket broadcasting
     /// </summary>
     /// <returns>True if deleted successfully, false otherwise</returns>

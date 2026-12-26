@@ -42,6 +42,9 @@ public sealed class TreatmentSocketCollection(
 
     protected override void KeepSent(Treatment record, JsonElement sent) => UnreadDoseFields.KeepSent(record, sent);
 
+    protected override Task OnUnreadAsync(string? id, JsonElement sent) =>
+        id is null ? treatments.RecordUnreadUploadAsync(sent) : treatments.RecordUnreadChangeAsync(id, sent);
+
     /// <summary>
     /// Moves the treatment as <see cref="LegacyRetime"/> does on every path. A change that leaves no time
     /// is dated as <see cref="IDocumentProcessingService.ProcessTimestamp"/> dates it, as the v1 write does.

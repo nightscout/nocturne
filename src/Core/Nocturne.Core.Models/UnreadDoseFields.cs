@@ -79,6 +79,18 @@ public static class UnreadDoseFields
         treatment.UnreadDosesAsSent = sent is { Count: > 0 } ? sent : null;
     }
 
+    /// <summary>The fields of <paramref name="sent"/> (<see cref="Treatment.UnreadDosesAsSent"/>), as <see cref="LeftOut"/> words them.</summary>
+    public static IReadOnlyList<string> NamesOf(IReadOnlyDictionary<string, JsonElement> sent) =>
+    [
+        .. sent.Keys.Select(name => name.ToLowerInvariant() switch
+        {
+            "amount" => "insulin",
+            "absolute" or "percent" or "rate" => "basal rate",
+            "durationinmilliseconds" => "duration",
+            var field => field,
+        }).Distinct().Order(StringComparer.Ordinal),
+    ];
+
     /// <summary>The name of <paramref name="property"/>, or null for one with half a surrogate pair, which cannot be read.</summary>
     private static string? NameOf(JsonProperty property)
     {

@@ -1085,6 +1085,19 @@ internal class TreatmentService : ITreatmentService
     public async Task<Treatment?> PatchTreatmentAsync(
         string id, JsonElement patchData, CancellationToken cancellationToken = default)
     {
+        try
+        {
+            return await PatchAsync(id, patchData, cancellationToken);
+        }
+        catch (UnreadablePatchException)
+        {
+            await RecordUnreadChangeAsync(id, patchData);
+            throw;
+        }
+    }
+
+    private async Task<Treatment?> PatchAsync(string id, JsonElement patchData, CancellationToken cancellationToken)
+    {
         Treatment? merged = null;
         var began = BeginAnnouncedWrite();
         var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
@@ -1115,8 +1128,25 @@ internal class TreatmentService : ITreatmentService
 
         await AnnounceEditAsync(served, existing.Id, began);
 
+        // What the stored treatment lacked before is not of this patch.
+        if (merged is { UnreadDosesAsSent: not null } && UnreadDoseFields.LeftOut(merged).Count > 0)
+            await RecordRejectedAsync([TreatmentRefusal.StoredInPart(_logger, 0, merged)]);
+
         return served;
     }
+
+    /// <inheritdoc />
+    /// <remarks>The treatment is read again, as a change that failed part way has changed the one it was applied to.</remarks>
+    public async Task RecordUnreadChangeAsync(string id, JsonElement change)
+    {
+        if (await _store.GetToEditAsync(id, CancellationToken.None) is { } stored
+            && TreatmentRefusal.Unread(_logger, stored, change) is { } refused)
+            await RecordRejectedAsync([refused]);
+    }
+
+    /// <inheritdoc />
+    public Task RecordUnreadUploadAsync(JsonElement body) =>
+        RecordRejectedAsync(TreatmentRefusal.Unread(_logger, body));
 
     /// <inheritdoc />
     /// <remarks>
