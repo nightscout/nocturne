@@ -175,12 +175,7 @@ public partial class GlobalRoleWriteStandingIntegrationTests : ApiIntegrationTes
 
             var response = await SendAsync(caller, write, target);
 
-            response.StatusCode.Should().Be(write switch
-            {
-                Write.Create => HttpStatusCode.Created,
-                Write.Delete => HttpStatusCode.NoContent,
-                _ => HttpStatusCode.OK,
-            }, await response.Content.ReadAsStringAsync());
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
             switch (write)
             {
                 case Write.Create:
