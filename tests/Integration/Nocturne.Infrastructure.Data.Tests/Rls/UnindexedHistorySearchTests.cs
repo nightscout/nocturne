@@ -13,13 +13,15 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// they look for, as <c>nocturne_app</c>: no statement reads the whole of it.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class UnindexedHistorySearchTests(RlsCompletenessFixture fx)
+public class UnindexedHistorySearchTests(UnindexedHistorySearchTests.Database fx)
+    : IClassFixture<UnindexedHistorySearchTests.Database>
 {
+    /// <summary>Its own, since the rows of other tests change what the planner expects of a bound on a time.</summary>
+    public sealed class Database() : MigratedDatabase("unindexed_history");
+
     private const int Page = 10_000;
     private const int Rows = 2 * Page + 5_000;
 
-    /// <summary>The history ends now, as the rows of other tests do: the planner knows one distribution for the whole table.</summary>
     private static readonly DateTime Start = DateTime.UnixEpoch.AddMinutes((long)(DateTime.UtcNow - DateTime.UnixEpoch).TotalMinutes - Rows);
 
     [Fact]
@@ -105,7 +107,7 @@ public class UnindexedHistorySearchTests(RlsCompletenessFixture fx)
 
     private async Task<NpgsqlConnection> PinnedAsync(Guid tenant)
     {
-        var conn = await fx.OpenAppConnectionAsync();
+        var conn = await NpgsqlTestCommands.OpenAsync(fx.AppConnectionString);
         await conn.PinTenantAsync(tenant);
         return conn;
     }
