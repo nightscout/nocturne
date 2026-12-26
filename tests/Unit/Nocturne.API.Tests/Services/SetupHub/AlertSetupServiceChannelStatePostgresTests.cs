@@ -66,7 +66,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
 
     private static readonly SaveAlertSetupRequest Discord = Request(ChannelType.DiscordChannel, DiscordChannelId);
 
-    private async Task<Setup> CreateAsync(TestRelayGate? relay = null, RuleScopeClass scope = RuleScopeClass.Undirected)
+    private async Task<Setup> CreateAsync(TestRelayGate? relay = null, RuleScopeClass scope = RuleScopeClass.Undirected, RuleAlertsOn on = RuleAlertsOn.None)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -80,6 +80,9 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         classifier
             .Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
             .Returns(scope);
+        classifier
+            .Setup(c => c.AlertsOn(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
+            .Returns(on);
         var service = new AlertSetupService(
             contexts,
             new TenantRepository(contexts),
@@ -406,7 +409,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
     [Fact]
     public async Task A_kept_channel_that_cannot_carry_an_urgent_alert_stops_the_rule_from_being_turned_on_and_not_from_being_saved()
     {
-        var setup = await CreateAsync(TestRelayGate.Carrying(ChannelType.DiscordChannel), RuleScopeClass.Low);
+        var setup = await CreateAsync(TestRelayGate.Carrying(ChannelType.DiscordChannel), RuleScopeClass.Low, RuleAlertsOn.Low);
         await setup.Service.SaveAsync(
             setup.Owner, null, Request(ChannelType.ResendEmail, "one@example.invalid"), CancellationToken.None);
         await GiveAsync(setup, StarterAlertKind.UrgentLow, Channel(ChannelType.DiscordChannel, DiscordChannelId));
