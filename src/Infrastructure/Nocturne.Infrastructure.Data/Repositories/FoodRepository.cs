@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
@@ -269,8 +270,10 @@ public class FoodRepository : IFoodRepository
     /// <remarks>
     /// A food that replaces a live one is published as updated; one that restores a deleted food, as created.
     /// A food an erased food's block holds (<see cref="RecreationBlockStore"/>) is not written and is
-    /// answered as given. Foods of one batch that share an id are one food, the last posted: each is answered
-    /// as that food, and it is published once.
+    /// answered as given. A write of the system's own (<see cref="AuditContextExtensions.IsSystemWriter"/>), such
+    /// as a connector's sync, does not restore a food a person deleted, and is answered with <c>isValid: false</c>
+    /// for that food and for a held one. An app's create does restore it, as in Nightscout. Foods of one batch that
+    /// share an id are one food, the last posted: each is answered as that food, and it is published once.
     /// </remarks>
     public async Task<IEnumerable<Food>> CreateFoodAsync(
         IEnumerable<Food> foods,
@@ -282,9 +285,12 @@ public class FoodRepository : IFoodRepository
         var resultEntities = new List<FoodEntity>();
         var replaced = new HashSet<FoodEntity>(ReferenceEqualityComparer.Instance);
         var blocked = new HashSet<FoodEntity>(ReferenceEqualityComparer.Instance);
+        var added = new HashSet<FoodEntity>(ReferenceEqualityComparer.Instance);
         var given = foods.ToList();
         var entities = given.Select(FoodMapper.ToEntity).ToList();
         var held = await HeldAsync(db, entities.Select(e => e.Id), entities.Select(e => e.OriginalId).OfType<string>(), cancellationToken);
+
+        var ofSystem = db.AuditContext.IsSystemWriter();
 
         var chosen = new Dictionary<Guid, FoodEntity>();
 
@@ -302,14 +308,20 @@ public class FoodRepository : IFoodRepository
                 continue;
             }
 
-            // A deleted food keeps its row and key, so re-creating it restores that row, as a
+            // A deleted food keeps its row and key, so an app's create restores that row, as a
             // Nightscout v3 create replaces the deleted document it matches.
-            var existingEntity = await db.Foods.IncludingDeleted().FirstOrDefaultAsync(
-                f => f.Id == entityId || (originalId != null && f.OriginalId == originalId),
-                cancellationToken
-            );
+            var existingEntity = await db.Foods.IncludingDeleted()
+                .Where(f => f.Id == entityId || (originalId != null && f.OriginalId == originalId))
+                .OrderBy(f => f.DeletedAt != null)
+                .FirstOrDefaultAsync(cancellationToken);
 
-            if (existingEntity != null)
+            var isHeld = held.Contains(entity.Id.ToString()) || (originalId != null && held.Contains(originalId));
+            if (existingEntity is { DeletedAt: not null } && ofSystem && (isHeld || db.BlocksRecreation(existingEntity)))
+            {
+                blocked.Add(entity);
+                resultEntities.Add(entity);
+            }
+            else if (existingEntity != null)
             {
                 // Through the mapper rather than CurrentValues.SetValues: a row matched on its
                 // OriginalId has its own primary key, and copying the derived one onto it throws.
@@ -319,7 +331,7 @@ public class FoodRepository : IFoodRepository
                 existingEntity.DeletedAt = null;
                 resultEntities.Add(existingEntity);
             }
-            else if (held.Contains(entity.Id.ToString()) || (originalId != null && held.Contains(originalId)))
+            else if (isHeld)
             {
                 blocked.Add(entity);
                 resultEntities.Add(entity);
@@ -327,6 +339,7 @@ public class FoodRepository : IFoodRepository
             else
             {
                 db.Foods.Add(entity);
+                added.Add(entity);
                 resultEntities.Add(entity);
             }
 
@@ -340,6 +353,11 @@ public class FoodRepository : IFoodRepository
         var written = resultEntities.Select(FoodMapper.ToDomainModel).ToList();
         foreach (var (food, row) in given.Zip(written))
             row.DataSource = food.DataSource ?? row.DataSource;
+        if (ofSystem)
+            foreach (var (food, entity) in written.Zip(resultEntities).Where(w => blocked.Contains(w.Second)))
+                food.IsValid = false;
+        foreach (var (food, entity) in written.Zip(resultEntities))
+            food.IsNewHere = added.Contains(entity);
         var lastCopy = new Dictionary<FoodEntity, int>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < resultEntities.Count; i++)
             lastCopy[resultEntities[i]] = i;

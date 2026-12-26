@@ -47,13 +47,14 @@ describe("buildBotApiClient getLinkDisplay", () => {
       chatIdentityDirectory: { getLinkDisplay },
     } as unknown as ApiClient);
 
-    await expect(bot.directory.getLinkDisplay(LINK, "discord", "chat-user-1")).resolves.toBe(
+    await expect(bot.directory.getLinkDisplay(LINK, "discord", "chat-user-1", true)).resolves.toBe(
       display
     );
     expect(getLinkDisplay).toHaveBeenCalledExactlyOnceWith(
       LINK,
       "discord",
       "chat-user-1",
+      true,
       undefined
     );
   });

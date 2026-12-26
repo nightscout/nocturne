@@ -63,7 +63,7 @@ internal class TreatmentReadService : ITreatmentStore
         if (ModifiedSearch.CursorFor(find, query.SortField, descending) is { } after)
             return await QueryModifiedAfterAsync(query, after, descending, ct);
 
-        if (FindById.NamedIds(find, FindById.MaxTreatmentLookups) is { } ids)
+        if (FindById.NamedIds(find, FindById.MaxScanningLookups) is { } ids)
             return OrderByTime(await FindById.ResolveAsync(find, ids, GetByIdAsync, t => t.RecordId?.ToString() ?? t.Id, ct), descending)
                 .Skip(query.Skip)
                 .Take(query.Count)
@@ -167,6 +167,10 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadNamedAsync(ct) : null;
 
     /// <inheritdoc />
+    public Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct = default) =>
+        _store.GetUploadBesideDoseAsync(dose, eventType, ct);
+
+    /// <inheritdoc />
     public async Task<StoredUpload?> GetUploadAsync(string id, CancellationToken ct = default) =>
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadUploadAsync(ct) : null;
 
@@ -260,6 +264,7 @@ internal class TreatmentReadService : ITreatmentStore
 
         var results = new List<Treatment>(treatments.Count);
         var rejected = Rejections(treatments, decomposition);
+        var inPart = StoredInPart(treatments, decomposition, i => !decomposition.Rejected.ContainsKey(i));
         var accepted = Enumerable.Range(0, treatments.Count).Where(i => !decomposition.Rejected.ContainsKey(i)).ToList();
         var held = HeldBefore(accepted, treatments, decomposition);
         IReadOnlyList<StoredTreatment> created;
@@ -288,7 +293,7 @@ internal class TreatmentReadService : ITreatmentStore
                     stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[j]), later, held.Contains(j)));
             }
             throw new TreatmentBatchFailedException(
-                new BulkWrite<Treatment>([.. results, .. unread], decomposition.SkippedDeleted) { Rejected = rejected },
+                new BulkWrite<Treatment>([.. results, .. unread], decomposition.SkippedDeleted) { Rejected = rejected, StoredInPart = inPart },
                 failedAt, treatments.Count, failedOneStored: true, ex);
         }
 
@@ -296,7 +301,7 @@ internal class TreatmentReadService : ITreatmentStore
         RecordInvalidated();
 
         _logger.LogSkippedDeleted(nameof(Treatment), decomposition.SkippedDeleted);
-        return new BulkWrite<Treatment>(results, decomposition.SkippedDeleted) { Rejected = rejected };
+        return new BulkWrite<Treatment>(results, decomposition.SkippedDeleted) { Rejected = rejected, StoredInPart = inPart };
 
         void Record()
         {
@@ -346,7 +351,11 @@ internal class TreatmentReadService : ITreatmentStore
             var skippedDeleted = committed.SkippedDeleted;
             _logger.LogSkippedDeleted(nameof(Treatment), skippedDeleted);
             return new TreatmentBatchFailedException(
-                new BulkWrite<Treatment>(written, skippedDeleted) { Rejected = Rejections(treatments, committed) },
+                new BulkWrite<Treatment>(written, skippedDeleted)
+                {
+                    Rejected = Rejections(treatments, committed),
+                    StoredInPart = StoredInPart(treatments, committed, storedAt.Contains),
+                },
                 failedIndex, treatments.Count, failedOneStored: false, ex);
         }
     }
@@ -480,6 +489,10 @@ internal class TreatmentReadService : ITreatmentStore
     private static bool Wrote(DecompositionResult result) =>
         result.CreatedRecords.Count > 0 || result.UpdatedRecords.Count > 0;
 
+    private List<BulkWriteRejection<Treatment>> StoredInPart(
+        IReadOnlyList<Treatment> treatments, TreatmentDecomposition decomposition, Func<int, bool> isStored) =>
+        [.. decomposition.WithoutDose.Where(isStored).Select(i => TreatmentRefusal.StoredInPart(_logger, i, treatments[i]))];
+
     private List<BulkWriteRejection<Treatment>> Rejections(
         IReadOnlyList<Treatment> treatments, TreatmentDecomposition decomposition) =>
         [.. decomposition.Rejected.OrderBy(r => r.Key).Select(r => TreatmentRefusal.Reject(_logger, r.Key, treatments[r.Key], r.Value))];
@@ -508,7 +521,7 @@ internal class TreatmentReadService : ITreatmentStore
     {
         var findQuery = FindQuery.Parse(find, FindQuery.TreatmentBareRegexFields);
 
-        if (FindById.NamedIds(findQuery, FindById.MaxTreatmentLookups) is { } ids)
+        if (FindById.NamedIds(findQuery, FindById.MaxScanningLookups) is { } ids)
             return (await FindById.ResolveAsync(findQuery, ids, GetByIdAsync, t => t.RecordId?.ToString() ?? t.Id, ct)).Count;
 
         if (!findQuery.TryGetTimeWindow(out var from, out var to))

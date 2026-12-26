@@ -17,6 +17,7 @@ public static class NoteMapper
     {
         return new NoteEntity
         {
+            EditedFields = model.EditedFields,
             Text = model.Text,
             EventType = model.EventType,
             IsAnnouncement = model.IsAnnouncement,
@@ -33,6 +34,7 @@ public static class NoteMapper
     {
         return new Note
         {
+            EditedFields = entity.EditedFields,
             Text = entity.Text,
             EventType = entity.EventType,
             IsAnnouncement = entity.IsAnnouncement,

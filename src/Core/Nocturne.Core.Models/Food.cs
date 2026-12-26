@@ -45,6 +45,13 @@ public class Food
     public string? Id { get; set; }
 
     /// <summary>
+    /// Whether the create that answered this food stored it for the first time, rather than onto a food of its id
+    /// stored before, a deleted one included.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsNewHere { get; set; }
+
+    /// <summary>
     /// Type of record ("food" or "quickpick")
     /// </summary>
     [JsonPropertyName("type")]
@@ -191,6 +198,23 @@ public class Food
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [NocturneOnly]
     public string? DataSource { get; set; }
+
+    /// <summary>
+    /// The other top-level fields of the food as sent, such as the <c>app</c> of a v3 upload. Null when the writer
+    /// knows none, and a write then keeps those stored; empty when the document has none.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    /// <summary>
+    /// Whether a field <see cref="ExtensionData"/> holds under <paramref name="name"/> is stored: not a credential,
+    /// which every reader of the food would see, not <c>identifier</c>, which each reader takes from the record, and
+    /// not a name of the food's own in another case, which a write that ignores case would read as that field.
+    /// </summary>
+    public static bool KeepsField(string name) => !ReservedFields.Contains(name);
+
+    private static readonly IReadOnlySet<string> ReservedFields =
+        WireFields.Concat(["identifier", "secret", "token"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>

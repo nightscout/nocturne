@@ -367,25 +367,36 @@ public class TreatmentPublisherTests
 
     [Theory]
     [InlineData(null, 1)]
-    [InlineData(SyncDataType.Boluses, 3)]
-    [InlineData(SyncDataType.CarbIntake, 2)]
-    [InlineData(SyncDataType.ManualBG, 4)]
-    [InlineData(SyncDataType.BGChecks, 4)]
-    [InlineData(SyncDataType.DeviceEvents, 1)]
+    [InlineData(SyncDataType.Boluses, 5)]
+    [InlineData(SyncDataType.CarbIntake, 4)]
+    [InlineData(SyncDataType.ManualBG, 6)]
+    [InlineData(SyncDataType.BGChecks, 6)]
+    [InlineData(SyncDataType.DeviceEvents, 3)]
     [InlineData(SyncDataType.BolusCalculations, null)]
-    [InlineData(SyncDataType.TempBasals, null)]
-    [InlineData(SyncDataType.BasalInjections, null)]
-    [InlineData(SyncDataType.Notes, null)]
+    [InlineData(SyncDataType.TempBasals, 7)]
+    [InlineData(SyncDataType.BasalInjections, 2)]
+    [InlineData(SyncDataType.Notes, 1)]
     public async Task GetMovedTreatmentPointAsync_IsTheTypesOwn_AndTheEarliestOfAllForEveryType(SyncDataType? type, int? expectedHour)
     {
-        _mockBolusRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(3));
-        _mockCarbIntakeRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
-        _mockBGCheckRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
-        _mockDeviceEventRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
+        _mockBolusRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(5));
+        _mockCarbIntakeRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
+        _mockBGCheckRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(6));
+        _mockDeviceEventRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(3));
+        _mockTempBasalRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(7));
+        _mockBasalInjectionRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
+        _mockNoteRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
 
         (await _publisher.GetMovedTreatmentPointAsync(type, "connector-a"))
             .Should().Be(expectedHour is { } hour ? PerTypeBase.AddHours(hour) : null);
         (await _publisher.GetMovedTreatmentPointAsync(type, "connector-b")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetMovedTreatmentPointAsync_ForEveryType_ReadsTheBasalInjectionsToo()
+    {
+        _mockBasalInjectionRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase);
+
+        (await _publisher.GetMovedTreatmentPointAsync(null, "connector-a")).Should().Be(PerTypeBase);
     }
 
     private static readonly DateTime PerTypeBase = new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -536,8 +547,12 @@ public class TreatmentPublisherTests
             .ReturnsAsync((Func<long, double?>)(mills => mills < step.ToMills() ? 1.0 : 0.6));
         TempBasal At(double hours, double rate) => new()
         {
-            Id = Guid.NewGuid(), StartTimestamp = step.AddHours(hours), Rate = rate, ScheduledRate = rate,
-            Origin = TempBasalOrigin.Scheduled, DataSource = "glooko-connector",
+            Id = Guid.NewGuid(),
+            StartTimestamp = step.AddHours(hours),
+            Rate = rate,
+            ScheduledRate = rate,
+            Origin = TempBasalOrigin.Scheduled,
+            DataSource = "glooko-connector",
         };
         var records = new List<TempBasal> { At(-1, 1.0), At(0, 0.6), At(1, 1.0) };
 
@@ -1846,6 +1861,58 @@ public class TreatmentPublisherTests
             .ReturnsAsync(stillHeld);
 
         (await CreatePublisher(actor).DeleteUnchangedBolusesAsync(rows, "glooko-connector")).Should().Be(stillHeld ? 1 : 0);
+
+        asSystem.Should().BeTrue();
+        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0),
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == rows[0])), Times.Exactly(stillHeld ? 1 : 0));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WithdrawDosesAsync_DeletesAsTheSystem_AndTakesOnlyWhatWasDeletedOutOfNightscout(bool found)
+    {
+        var actor = new AuditContext();
+        var asSystem = false;
+        var keys = new HashSet<string> { "glooko_carbs" };
+        var row = new CarbIntake { Id = Guid.CreateVersion7(), Carbs = 40 };
+        _mockCarbIntakeRepository
+            .Setup(r => r.WithdrawUneditedAsync("glooko-connector", keys, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback(() => asSystem = actor.IsSystem)
+            .ReturnsAsync(found ? [row] : []);
+
+        (await CreatePublisher(actor).WithdrawDosesAsync(SyncDataType.CarbIntake, "glooko-connector", keys))
+            .Should().Be(found ? 1 : 0);
+
+        asSystem.Should().BeTrue();
+        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0),
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == row)), Times.Exactly(found ? 1 : 0));
+    }
+
+    [Fact]
+    public async Task WithdrawDosesAsync_OfATypeThatIsNoDose_IsRefused()
+    {
+        var withdraw = () => _publisher.WithdrawDosesAsync(SyncDataType.Notes, "glooko-connector", new HashSet<string> { "a" });
+
+        await withdraw.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteUnchangedCarbIntakesAsync_DeletesAsTheSystem_AndTakesOnlyWhatWasDeletedOutOfNightscout(bool stillHeld)
+    {
+        var actor = new AuditContext();
+        var asSystem = false;
+        CarbIntake[] rows = [new CarbIntake { Id = Guid.CreateVersion7(), Carbs = 40 }];
+        _mockCarbIntakeRepository
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows[0], WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback(() => asSystem = actor.IsSystem)
+            .ReturnsAsync(stillHeld);
+
+        (await CreatePublisher(actor).DeleteUnchangedCarbIntakesAsync(rows, "glooko-connector")).Should().Be(stillHeld ? 1 : 0);
 
         asSystem.Should().BeTrue();
         _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(

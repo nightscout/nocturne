@@ -23,17 +23,20 @@ public class ProfileParityTests : ParityTestBase
 
     #region Data Seeding
 
+    /// <summary>Each profile is dated a minute after the one before it and starts a day before it, so the two orders differ.</summary>
     private async Task SeedProfileV3Async(params object[] profiles)
     {
         var date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds();
+        var start = date;
         foreach (var profile in profiles)
         {
             var document = System.Text.Json.JsonSerializer.SerializeToNode(profile)!;
             document["app"] = "AAPS";
             document["date"] = date;
-            document["mills"] = date;
-            document["startDate"] = DateTimeOffset.FromUnixTimeMilliseconds(date).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+            document["mills"] = start;
+            document["startDate"] = DateTimeOffset.FromUnixTimeMilliseconds(start).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
             date += 60_000;
+            start -= 86_400_000;
             document["utcOffset"] = 0;
             (await NightscoutV3Client.PostAsJsonAsync("/api/v3/profile", document)).EnsureSuccessStatusCode();
             (await NocturneClient.PostAsJsonAsync("/api/v3/profile", document)).EnsureSuccessStatusCode();

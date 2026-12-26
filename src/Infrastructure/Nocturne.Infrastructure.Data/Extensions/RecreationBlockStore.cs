@@ -50,6 +50,21 @@ public static class RecreationBlockStore
         where TEntity : class =>
         HeldSinceAsync<TEntity>(db, kind, keys, dataSource, ct);
 
+    /// <summary>When the record behind each of <paramref name="legacyIds"/> that a block holds was deleted, by the id in its stored form.</summary>
+    public static async Task<IReadOnlyDictionary<string, DateTime>> ErasedAtAsync<TEntity>(
+        this NocturneDbContext db, IEnumerable<string> legacyIds, CancellationToken ct = default)
+        where TEntity : class
+    {
+        var table = TableOf<TEntity>(db);
+        var asked = LegacyKeyCase.LookupForms<TEntity>(legacyIds);
+        return (await db.RecreationBlocks.AsNoTracking()
+                .Where(b => b.RecordTable == table && b.KeyKind == RecreationBlockKind.LegacyId && asked.Contains(b.Key))
+                .Select(b => new { b.Key, b.DeletedAt })
+                .ToListAsync(ct))
+            .GroupBy(b => LegacyKeyCase.Stored<TEntity>(b.Key)!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Min(b => b.DeletedAt), StringComparer.Ordinal);
+    }
+
     private static async Task<IReadOnlySet<string>> HeldAsync<TEntity>(
         NocturneDbContext db, string kind, IEnumerable<string> keys, string? dataSource, CancellationToken ct)
         where TEntity : class =>
@@ -207,7 +222,7 @@ public static class RecreationBlockStore
             // A sleep session has both, and its key is (Source, OriginalId): its data_source is only the connector.
             var dataSource = typeof(ISourcedEntity).IsAssignableFrom(type.ClrType)
                 ? Column(nameof(ISourcedEntity.DataSource))
-                : Column("Source") ?? Column(nameof(ISourcedEntity.DataSource));
+                : Column("Source") ?? Column(nameof(ISourcedEntity.DataSource)) ?? Column("ExternalSource");
             if (typeof(ISyncDedupable).IsAssignableFrom(type.ClrType)
                 && dataSource is not null
                 && Column(nameof(ISyncDedupable.SyncIdentifier)) is { } syncIdentifier)

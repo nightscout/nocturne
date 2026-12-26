@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Devices;
@@ -57,6 +58,7 @@ public class TrackerServiceTests
 
         _service = new TrackerService(
             _repository.Object,
+            new UnlockedTrackers(_repository.Object),
             _broadcast.Object,
             _ruleSync.Object,
             Mock.Of<IAlertRepository>(),
