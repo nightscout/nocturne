@@ -590,10 +590,16 @@ public class V4TreatmentWritesTests
             Times.Exactly(removals));
     }
 
-    /// <summary>A dose a pump never had sent takes the place of the app's document that had stayed for it.</summary>
-    [Fact]
-    public async Task ACorrectionByAConnector_TakesThePlaceOfTheDocumentThatStayed()
+    /// <summary>
+    /// A dose a pump never had sent takes the place of the app's document that had stayed for it, unless the app has sent
+    /// its own again since.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACorrectionByAConnector_TakesThePlaceOfTheDocumentThatStayed(bool sentAgain)
     {
+        var again = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "app-1" };
         var pump = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 3, LegacyId = "pump-1", DataSource = "pump-connector" };
         var other = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 5, LegacyId = "pump-2", DataSource = "pump-connector" };
         _unsent.UnionWith([pump.Id, other.Id]);
@@ -605,10 +611,10 @@ public class V4TreatmentWritesTests
         changes.Written[pump.Id] = V4TreatmentChanges.RowOf(pump)!;
         changes.Written[other.Id] = V4TreatmentChanges.RowOf(other)!;
 
-        await SendAsync(changes, pump, other);
+        await SendAsync(changes, sentAgain ? [pump, other, again] : [pump, other]);
 
         _updates.Should().ContainSingle().Which.Insulin.Should().Be(3);
-        _absorbed.Should().ContainSingle().Which.Should().Equal(stayed);
+        _absorbed.Should().ContainSingle().Which.Should().Equal(sentAgain ? [] : [stayed]);
     }
 
     private static void Wrote(V4TreatmentChanges changes, params IV4Record[] records)

@@ -110,7 +110,8 @@ public interface IWriteBackSentRecords : IWriteBackSends
 
     /// <summary>
     /// The documents that stayed upstream for each of <paramref name="rowIds"/> that is live, when an app took back its own
-    /// report of the same record. Upstream holds them beside a document of the row's own, if it has one.
+    /// report of the same record. Upstream holds them beside a document of the row's own, if it has one. One that a live row
+    /// beside <paramref name="rowIds"/> reports too is left out.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(
         IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);

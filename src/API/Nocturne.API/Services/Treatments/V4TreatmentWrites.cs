@@ -172,9 +172,13 @@ internal sealed class V4TreatmentWrites(
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
         var outgoing = await ToWriteAsync(OnePerKey(parts), rows, changes, ct);
         var kept = changes.AreTakenBack ? await KeepReportedAsync(rows, changes, ct) : [];
+        // An app can have sent again since what it had taken back, and the document is that record's then.
+        var storedAgain = (await StoredUnderAsync([.. changes.Stayed.Values.SelectMany(stayed => stayed).Select(d => d.Id).Distinct()], ct))
+            .Select(row => row.Key).ToHashSet();
         foreach (var document in outgoing)
         {
-            document.Absorbs.UnionWith(document.Rows.SelectMany(r => changes.Stayed.GetValueOrDefault(r.Id) ?? []));
+            document.Absorbs.UnionWith(
+                document.Rows.SelectMany(r => changes.Stayed.GetValueOrDefault(r.Id) ?? []).Where(stayed => !storedAgain.Contains(stayed.Id)));
             // A calculation with a key of its own may have another app's document there. Kept as sent, it would have a
             // later send of its dose take the place of that document.
             document.Treatment.CarriedRows =
@@ -221,21 +225,27 @@ internal sealed class V4TreatmentWrites(
     private async Task KeepStoredAgainAsync(
         V4TreatmentChanges changes, IReadOnlyList<Row> read, IReadOnlyCollection<string> removed, CancellationToken ct)
     {
-        if (removed.Count == 0)
-            return;
-
         var known = read.Select(row => row.Id).ToHashSet();
+        foreach (var row in (await StoredUnderAsync(removed, ct)).Where(row => !known.Contains(row.Id) && changes.StoredAgain.TryAdd(row.Id, 0)))
+            changes.Written[row.Id] = row;
+    }
+
+    /// <summary>The live rows that hold one of <paramref name="keys"/> as their legacy id.</summary>
+    private async Task<IReadOnlyList<Row>> StoredUnderAsync(IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
         var stored = new List<Row>();
+        if (keys.Count == 0)
+            return stored;
+
         foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
-            stored.AddRange((await table.Records.GetByLegacyIdsAsync(repositories, removed, ct)).Select(V4TreatmentChanges.RowOf).OfType<Row>());
-        foreach (var key in removed.Where(key => stored.All(row => row.Key != key)))
+            stored.AddRange((await table.Records.GetByLegacyIdsAsync(repositories, keys, ct)).Select(V4TreatmentChanges.RowOf).OfType<Row>());
+        foreach (var key in keys.Where(key => stored.All(row => row.Key != key)))
         {
             if (await store.GetByIdAsync(key, ct) is { RecordId: { } id, LegacyId: { } legacyId } span && legacyId == key)
                 stored.Add(new Row(typeof(StateSpan), id, span.Mills, key, key, null, span.DataSource, span));
         }
 
-        foreach (var row in stored.Where(row => !known.Contains(row.Id) && changes.StoredAgain.TryAdd(row.Id, 0)))
-            changes.Written[row.Id] = row;
+        return stored;
     }
 
     /// <summary>

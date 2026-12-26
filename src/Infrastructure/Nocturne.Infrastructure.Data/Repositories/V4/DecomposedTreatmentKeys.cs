@@ -3,6 +3,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -641,7 +642,10 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     private static IReadOnlyCollection<RecordType> LinkedTypes { get; } =
         [.. V4RecordTables.Deduplicated.Select(t => t.RecordType).Where(type => type != RecordType.SensorGlucose)];
 
-    /// <summary>Those of the rows in <paramref name="links"/> that are live.</summary>
+    /// <summary>
+    /// Those of the rows in <paramref name="links"/> that are live reports of their record. An event Nocturne inferred beside
+    /// one is none: it outlives a person's delete of that, and never goes upstream.
+    /// </summary>
     private static async Task<HashSet<Guid>> LiveAmongAsync(NocturneDbContext db, IReadOnlyList<GroupLink> links, CancellationToken ct)
     {
         var live = new HashSet<Guid>();
@@ -649,6 +653,15 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         {
             if (V4RecordTables.Deduplicated.FirstOrDefault(t => RecordTypeKeys.Key(t.RecordType) == ofType.Key) is { } table)
                 live.UnionWith(await DuplicateGroupPrimaries.LiveIdsAsync(db, table.RecordType, [.. ofType.Select(l => l.RecordId).Distinct()], ct));
+        }
+
+        if (links.Any(l => l.RecordType == RecordTypeKeys.Key(RecordType.DeviceEvent)))
+        {
+            live.ExceptWith((await DuplicateGroupPrimaries.GroupCopies(db.DeviceEvents).AsNoTracking()
+                    .Where(e => live.Contains(e.Id))
+                    .Select(e => new { e.Id, e.IsInferred, e.DataSource })
+                    .ToListAsync(ct))
+                .Where(e => DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource)).Select(e => e.Id));
         }
 
         return live;
@@ -681,15 +694,17 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
         await using var db = await contexts.CreateAsync(ct);
         Guid[] ids = [.. rowIds.Distinct()];
-        return (await db.WriteWithHistoryClampLiftedAsync(token => StayedForAsync(db, ids, token), ct))
+        return (await db.WriteWithHistoryClampLiftedAsync(token => StayedForAsync(db, ids, forThemAlone: true, token), ct))
             .ToDictionary(row => row.Key, IReadOnlyList<SentDocument> (row) => [.. row.Value.Select(send => send.Document)]);
     }
 
     /// <summary>
     /// The sends of the documents that stayed for each of <paramref name="ids"/> that is live, the one of the copy stored
-    /// last first, under a key no live row holds now.
+    /// last first, under a key no live row holds now. <paramref name="forThemAlone"/> leaves out those another live row
+    /// reports too.
     /// </summary>
-    private static async Task<Dictionary<Guid, List<KeptSend>>> StayedForAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
+    private static async Task<Dictionary<Guid, List<KeptSend>>> StayedForAsync(
+        NocturneDbContext db, Guid[] ids, bool forThemAlone, CancellationToken ct)
     {
         var stayedFor = new Dictionary<Guid, List<KeptSend>>();
         var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);
@@ -703,7 +718,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         {
             var members = group.Select(l => l.RecordId).ToHashSet();
             List<KeptSend> sends = [.. stayed.Where(send => members.Contains(send.Id) && !held.Contains(send.Key)).OrderByDescending(send => send.Id)];
-            if (sends.Count == 0)
+            if (sends.Count == 0 || (forThemAlone && members.Except(ids).Any(live.Contains)))
                 continue;
             foreach (var id in ids.Where(id => members.Contains(id) && live.Contains(id)))
                 stayedFor[id] = sends;
@@ -718,7 +733,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// </summary>
     private static async Task<Dictionary<Guid, string>> StayedKeysAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
     {
-        var stayed = await StayedForAsync(db, ids, ct);
+        var stayed = await StayedForAsync(db, ids, forThemAlone: false, ct);
         if (stayed.Count == 0)
             return [];
 
@@ -810,14 +825,15 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// <inheritdoc />
     public async Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
     {
-        var found = new HashSet<Guid>();
         if (rowIds.Count == 0)
-            return found;
+            return new HashSet<Guid>();
 
         await using var db = await contexts.CreateAsync(ct);
-        foreach (var type in LinkedTypes)
-            found.UnionWith(await DuplicateGroupServing.WithLiveCopiesAsync(db, type, [.. rowIds], ct));
-        return found;
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [.. rowIds], ct);
+        var live = await LiveAmongAsync(db, links, ct);
+        return links.GroupBy(l => l.CanonicalId, l => l.RecordId)
+            .SelectMany(group => group.Where(id => rowIds.Contains(id) && group.Any(other => other != id && live.Contains(other))))
+            .ToHashSet();
     }
 
     /// <inheritdoc />

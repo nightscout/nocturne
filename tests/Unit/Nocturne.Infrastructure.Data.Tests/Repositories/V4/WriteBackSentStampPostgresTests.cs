@@ -707,6 +707,50 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         (await DeletedAsync(pump)).Select(d => d.Document).Should().Equal(Own("pump-1"));
     }
 
+    /// <summary>Of two pumps that report the dose, one corrects it. The document is the other's then.</summary>
+    [Fact]
+    public async Task A_document_that_stayed_for_two_copies_is_not_that_of_one_alone()
+    {
+        var app = BolusFrom("app", "app-1");
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        var second = BolusFrom("second-pump", "second-1", kept: null);
+        await StoreAsync(app, pump, second);
+        await LinkAsync("bolus", app, pump, second);
+        await DeleteAsync(app, byPerson: false);
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+
+        (await keys.GetStayedDocumentsAsync([pump.Id])).Should().BeEmpty();
+        (await keys.GetStayedDocumentsAsync([pump.Id, second.Id])).Keys.Should().BeEquivalentTo([pump.Id, second.Id]);
+    }
+
+    /// <summary>What Nocturne inferred beside a change a person logged stays when they delete it, and was never sent.</summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, DataSources.SensorSessionInference)]
+    [InlineData(false, "pump")]
+    public async Task An_inferred_copy_keeps_no_document(bool inferred, string? source)
+    {
+        DeviceEventEntity Change(string? legacyId) =>
+            new() { Id = Guid.CreateVersion7(), TenantId = _tenant, Timestamp = Now.UtcDateTime, EventType = "SensorStart", LegacyId = legacyId };
+        var logged = Change("logged");
+        logged.WriteBackSentFingerprint = Sent;
+        var beside = Change(null);
+        (beside.IsInferred, beside.DataSource) = (inferred, source);
+        await StoreAsync(logged, beside);
+        await LinkAsync("deviceevent", logged, beside);
+        await using (var db = Context())
+        {
+            await db.DeviceEvents.Where(e => e.Id == logged.Id).ExecuteUpdateAsync(u => u
+                .SetProperty(e => e.DeletedAt, Now.UtcDateTime)
+                .SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), true));
+        }
+
+        var reported = source == "pump";
+
+        (await DeletedAsync(logged)).Select(d => d.Document).Should().Equal(reported ? [] : [Own("logged")]);
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsWithLiveCopiesAsync([logged.Id])).Should().Equal(reported ? [logged.Id] : Array.Empty<Guid>());
+    }
+
     [Theory]
     [InlineData("sent by its own send")]
     [InlineData("its key is live again")]
