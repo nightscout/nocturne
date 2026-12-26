@@ -118,7 +118,24 @@ public class DeviceStatusChargingIntegrationTests(ApiIntegrationTestFixture fixt
         (await ReadV3Async(id)).ContainsKey("uploader").Should().BeFalse();
         (await GetAsync("/api/v4/device-status/uploader"))["data"]!.AsArray().Should().BeEmpty();
         (await GetAsync("/api/v4/battery/readings")).AsArray().Should().NotContain(r => r!["isCharging"]!.GetValue<bool>());
-        (await GetAsync("/api/v2/properties/upbat")).ToJsonString().Should().NotContain("⚡");
+        var upbat = (await GetAsync("/api/v2/properties/upbat"))["upbat"]!;
+        upbat["display"]!.GetValue<string>().Should().Be("?%");
+        upbat["devices"]!.AsObject().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AStatusThatLosesItsUploader_KeepsTheChargingSent()
+    {
+        var id = await PostStatusAsync("""{"pump":{"reservoir":50},"uploader":{"battery":50},"isCharging":true}""");
+        var read = await ReadV3Async(id);
+        read.Remove("uploader");
+        read["isCharging"] = false;
+        read["app"] = "integration";
+        await SendAsync(HttpMethod.Put, $"/api/v3/devicestatus/{id}", read);
+
+        read = await ReadV3Async(id);
+        read.ContainsKey("uploader").Should().BeFalse();
+        ShouldChargeAs(read, """{"isCharging":false}""");
     }
 
     [Fact]
