@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.LoopAnalysis;
 
@@ -453,11 +454,17 @@ public class EventMetrics
     /// <summary>The reading nearest the anchor, within 5 minutes.</summary>
     public double? StartGlucose { get; set; }
 
+    /// <summary>The side of the sensor's range <see cref="StartGlucose"/> was past, so it is a stand-in; null when it was measured.</summary>
+    public SensorRangeSide? StartOutsideSensorRange { get; set; }
+
     /// <summary>
     /// The highest reading after the anchor minus <see cref="StartGlucose"/>; negative if glucose
     /// only fell. Rise only.
     /// </summary>
     public double? PeakRise { get; set; }
+
+    /// <summary><see cref="PeakRise"/> starts or ends at a reading past the sensor's range.</summary>
+    public bool PeakRiseIsEstimate { get; set; }
 
     /// <summary>Rise only.</summary>
     public double? MinutesToPeak { get; set; }
@@ -465,7 +472,13 @@ public class EventMetrics
     /// <summary>The reading nearest two hours after the anchor, within 5 minutes.</summary>
     public double? GlucoseAt2Hours { get; set; }
 
+    /// <summary>As <see cref="StartOutsideSensorRange"/>, for <see cref="GlucoseAt2Hours"/>.</summary>
+    public SensorRangeSide? At2HoursOutsideSensorRange { get; set; }
+
     public double? GlucoseAt4Hours { get; set; }
+
+    /// <summary>As <see cref="StartOutsideSensorRange"/>, for <see cref="GlucoseAt4Hours"/>.</summary>
+    public SensorRangeSide? At4HoursOutsideSensorRange { get; set; }
 
     /// <summary>
     /// Minutes from the anchor until glucose came back within
@@ -481,8 +494,16 @@ public class EventMetrics
     /// </summary>
     public double? Drop { get; set; }
 
+    /// <summary>
+    /// <see cref="Drop"/>, and with it <see cref="DropPerUnit"/>, starts or ends at a reading past the sensor's range.
+    /// </summary>
+    public bool DropIsEstimate { get; set; }
+
     /// <summary>The lowest reading after the anchor, up to and including the window's end. Fall only.</summary>
     public double? Nadir { get; set; }
+
+    /// <summary>As <see cref="StartOutsideSensorRange"/>, for <see cref="Nadir"/>.</summary>
+    public SensorRangeSide? NadirOutsideSensorRange { get; set; }
 
     /// <summary>Fall only.</summary>
     public double? MinutesToNadir { get; set; }

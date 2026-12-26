@@ -808,46 +808,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var stats = CalculateBasicStats(ExtractGlucoseValues(readings));
         stats.MinOutsideSensorRange = readings.SideAt(stats.Min);
         stats.MaxOutsideSensorRange = readings.SideAt(stats.Max);
-        stats.Percentiles.OutsideSensorRange = SidesOf(readings);
+        stats.Percentiles.OutsideSensorRange = GlucoseStatistics.PercentileSides(
+            readings.Where(IsPlausibleReading).Select(r => (r.Mgdl, r.OutsideSensorRange)));
         return stats;
-    }
-
-    /// <summary>
-    /// The side of each percentile of <paramref name="readings"/>: that of the readings
-    /// <see cref="GlucoseStatistics.Percentile"/> takes it from, when both have the same one.
-    /// </summary>
-    private static GlucosePercentileSides? SidesOf(IReadOnlyCollection<SensorGlucose> readings)
-    {
-        if (!readings.Any(r => r.OutsideSensorRange is not null))
-            return null;
-
-        // Equal values keep the stand-ins outermost, since glucose was then past the value.
-        var sides = readings.Where(IsPlausibleReading)
-            .OrderBy(r => r.Mgdl)
-            .ThenBy(r => r.OutsideSensorRange switch { SensorRangeSide.Below => -1, SensorRangeSide.Above => 1, _ => 0 })
-            .Select(r => r.OutsideSensorRange)
-            .ToList();
-        if (sides.Count == 0)
-            return null;
-
-        SensorRangeSide? At(double percentile)
-        {
-            var index = percentile / 100 * (sides.Count - 1);
-            var lower = sides[(int)Math.Floor(index)];
-            return lower == sides[(int)Math.Ceiling(index)] ? lower : null;
-        }
-
-        var found = new GlucosePercentileSides
-        {
-            P5 = At(5),
-            P10 = At(10),
-            P25 = At(25),
-            P50 = At(50),
-            P75 = At(75),
-            P90 = At(90),
-            P95 = At(95),
-        };
-        return found == new GlucosePercentileSides() ? null : found;
     }
 
     /// <summary>
@@ -3940,11 +3903,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var totalBuckets = (minutesBefore + minutesAfter) / bucketSizeMinutes;
 
         // Initialize bucket data structure
-        var buckets = new Dictionary<int, List<double>>();
+        var buckets = new Dictionary<int, List<SensorGlucose>>();
         for (int i = 0; i < totalBuckets; i++)
         {
             var minutesFromChange = (i * bucketSizeMinutes) - minutesBefore;
-            buckets[minutesFromChange] = new List<double>();
+            buckets[minutesFromChange] = new List<SensorGlucose>();
         }
 
         var beforeWindows = new List<List<SensorGlucose>>();
@@ -3991,7 +3954,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
                 if (buckets.ContainsKey(bucketMinutes))
                 {
-                    buckets[bucketMinutes].Add(entry.Glucose);
+                    buckets[bucketMinutes].Add(entry.Entry);
                 }
             }
 
@@ -4003,11 +3966,16 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var dataPoints = new List<SiteChangeImpactDataPoint>();
         var beforeValues = new List<double>();
         var afterValues = new List<double>();
+        SensorRangeShare? ShareOfReadings(Func<int, bool> window)
+        {
+            var sides = buckets.Where(b => window(b.Key)).SelectMany(b => b.Value).Select(r => r.OutsideSensorRange).ToList();
+            return SensorRangeShare.Of(sides.Count(s => s is SensorRangeSide.Below), sides.Count(s => s is SensorRangeSide.Above), sides.Count);
+        }
 
         foreach (var kvp in buckets.OrderBy(b => b.Key))
         {
             var minutesFromChange = kvp.Key;
-            var values = kvp.Value;
+            var values = kvp.Value.Select(r => r.Mgdl).ToList();
 
             if (values.Count == 0)
                 continue;
@@ -4028,6 +3996,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                     Percentile25 = ScaledRounding.Round(CalculatePercentile(sorted, 25), 1),
                     Percentile75 = ScaledRounding.Round(CalculatePercentile(sorted, 75), 1),
                     Percentile90 = ScaledRounding.Round(CalculatePercentile(sorted, 90), 1),
+                    OutsideSensorRange = GlucoseStatistics.PercentileSides(kvp.Value.Select(r => (r.Mgdl, r.OutsideSensorRange))),
                 }
             );
 
@@ -4065,6 +4034,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             {
                 AvgGlucoseBeforeChange = ScaledRounding.Round(avgBefore, 1),
                 AvgGlucoseAfterChange = ScaledRounding.Round(avgAfter, 1),
+                BeforeOutsideSensorRange = ShareOfReadings(minute => minute < 0),
+                AfterOutsideSensorRange = ShareOfReadings(minute => minute >= 0),
                 TimeInRangeBeforeChange = ScaledRounding.Round(tirBefore, 1),
                 TimeInRangeAfterChange = ScaledRounding.Round(tirAfter, 1),
                 CvBeforeChange = ScaledRounding.Round(cvBefore, 1),
