@@ -58,7 +58,10 @@ describe("HealthSourcesCard", () => {
   it("tells a copy of a source from the source itself, and saves the name of the copy", async () => {
     const copy = "nocturne-remote-connector/google-health-connector";
     lists.steps = {
-      sources: [{ ...google, isPreferred: true }, { ...google, dataSource: copy }],
+      sources: [
+        { ...google, isPreferred: true },
+        { ...google, dataSource: copy },
+      ],
     };
     await render(HealthSourcesCard);
     await page.getByRole("button", { name: /^Steps / }).click();

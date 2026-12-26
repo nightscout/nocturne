@@ -28,7 +28,9 @@
       const list = healthSourceQuery(metric).current;
       const sources = list?.sources ?? [];
       const preferred = preferredSource(list);
-      return preferred && sources.length > 1 && sources.some((s) => isSourceOf(s.dataSource, dataSource))
+      return preferred &&
+        sources.length > 1 &&
+        sources.some((s) => isSourceOf(s.dataSource, dataSource))
         ? [{ metric, preferred }]
         : [];
     })
