@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Nocturne.Infrastructure.Data.Extensions;
 using Npgsql;
 
@@ -149,12 +148,7 @@ public static class ApsSnapshotCurvesRewriter
         int pageSize,
         CancellationToken ct)
     {
-        // Plain ADO.NET on the context's connection, which carries its tenant: EF's raw SQL would
-        // read the JSON paths' braces as format placeholders.
-        await using var command = new NpgsqlCommand(PageSql, (NpgsqlConnection)db.Database.GetDbConnection())
-        {
-            Transaction = (NpgsqlTransaction?)db.Database.CurrentTransaction?.GetDbTransaction(),
-        };
+        await using var command = db.TenantCommand(PageSql);
         command.Parameters.AddWithValue("tenant", tenantId);
         command.Parameters.AddWithValue("after_at", afterAt);
         command.Parameters.AddWithValue("after_id", afterId);

@@ -76,6 +76,17 @@ public class GlookoTenantZoneTests
     }
 
     [Fact]
+    public async Task The_zone_in_use_is_the_one_of_the_history_and_not_the_offset()
+    {
+        var rig = new Rig { History = [new TimezoneTimelineEntry { EffectiveFrom = new DateTime(2020, 1, 1), Timezone = "Europe/London" }] };
+        rig.Config.TimezoneOffset = 5;
+
+        await rig.SyncAsync();
+
+        rig.RecordedZone()!.Id.Should().Be("Europe/London");
+    }
+
+    [Fact]
     public async Task A_time_before_the_zone_history_begins_is_read_in_the_profile_zone()
     {
         var rig = new Rig
@@ -148,6 +159,7 @@ public class GlookoTenantZoneTests
 
     /// <summary>Glooko answers the account profile this way however often it is asked.</summary>
     [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(null)]
@@ -403,14 +415,18 @@ public class GlookoTenantZoneTests
         rig.EgvCursors.Should().Equal(cursor);
     }
 
-    [Fact]
-    public async Task A_clock_probe_that_fails_reads_the_times_with_the_clock_already_measured()
+    [Theory]
+    [InlineData(true, "2026-07-20T09:00")]
+    [InlineData(false, "2026-07-20T02:00")]
+    public async Task A_clock_probe_that_fails_reads_the_times_with_the_clock_already_measured_when_the_tenant_allows_it(
+        bool allowed, string expected)
     {
         var rig = new Rig { ProfileZone = Sydney, Stored = [ThreeHoursAhead], Refuses = RefusesTheProbe };
+        rig.Config.AutoClockCorrection = allowed;
 
         (await rig.SyncAsync()).Success.Should().BeTrue();
 
-        rig.StoredAt(Noon).Should().Be(Utc("2026-07-20T09:00"));
+        rig.StoredAt(Noon).Should().Be(Utc(expected));
     }
 
     [Fact]

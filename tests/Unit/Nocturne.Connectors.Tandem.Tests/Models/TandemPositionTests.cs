@@ -22,6 +22,13 @@ public class TandemPositionTests
     public void Any_position_is_after_none() =>
         new TandemPosition(0, 0, At).IsAfter(null).Should().BeTrue();
 
+    [Theory]
+    [InlineData(-1, -1)]
+    [InlineData(1, 0)]
+    public void A_position_held_before_a_window_is_never_after_the_start_of_it(int daysAfterStart, int heldAfterStart) =>
+        TandemPosition.HeldAt(new TandemPosition(0, 1, At.AddDays(daysAfterStart)), At, null)
+            .Should().Be(new TandemPosition(0, 1, At.AddDays(heldAfterStart)));
+
     private static readonly TandemRunningExercise Running = new("tandem_usermode_1100", At);
 
     [Fact]

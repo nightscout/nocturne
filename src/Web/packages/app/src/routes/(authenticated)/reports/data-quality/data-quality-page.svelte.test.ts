@@ -57,6 +57,7 @@ describe("data quality page", () => {
     expect(await listed()).toEqual([
       "compression-lows",
       "erroneous-readings",
+      "gaps",
       "sensor-integrity",
       "cgm-comparison",
       "rejected-uploads",

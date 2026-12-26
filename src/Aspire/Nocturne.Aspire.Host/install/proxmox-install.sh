@@ -3,7 +3,7 @@
 #
 #   bash -c "$(curl -fsSL @@SOURCE_REPOSITORY@@/releases/latest/download/proxmox-install.sh)"
 #
-# Creates an unprivileged Debian container that can run Docker, then runs install.sh,
+# Creates an unprivileged Debian 12 container that can run Docker, then runs install.sh,
 # the installer for any Linux server, inside it: Docker, the Nocturne release bundle,
 # secrets and the running stack. This script holds that one whole and adds only what
 # is Proxmox's.
@@ -32,7 +32,7 @@
 #   CT_SWAP_MB         swap in MiB (default 512)
 #   CT_DISK_GB         root disk in GiB (default 20, at least 10)
 #   CT_STORAGE         storage for the root disk (default: local-lvm, else the first that holds containers)
-#   TEMPLATE_STORAGE   storage for the Debian template (default: local, else the first that holds templates)
+#   TEMPLATE_STORAGE   storage for the Debian 12 template (default: local, else the first that holds templates)
 #   CT_BRIDGE          network bridge (default vmbr0)
 #   CT_VLAN            VLAN tag (default: none)
 #   CT_IP              dhcp, or a static address with its prefix, e.g. 192.168.1.50/24 (default dhcp)
@@ -46,6 +46,9 @@ TAG=nocturne
 MIN_PVE=8.1
 MIN_RAM_MB=2048
 MIN_DISK_GB=10
+# The Debian of a new container: the one a full install on a Proxmox VE node has passed on.
+DEBIAN=12
+DOCKER_HELP=@@DOCS@@/installation/proxmox#docker-does-not-start-in-the-container
 INSTALLER_IN_CT=/root/nocturne-install.sh
 INSTALLER_ENV_IN_CT=/root/nocturne-install.env
 
@@ -364,7 +367,7 @@ choose_settings() {
     elif ! ask_yes "Container" "Create the container with these settings?
 
   Nocturne on ${BASE_DOMAIN}, HTTPS by $([[ "$EDGE" == proxy ]] && printf 'your reverse proxy' || printf 'Nocturne')
-  ID ${CTID}, hostname ${CT_HOSTNAME}
+  Debian ${DEBIAN}, ID ${CTID}, hostname ${CT_HOSTNAME}
   ${CT_CORES} cores, ${CT_RAM_MB} MiB memory, ${CT_SWAP_MB} MiB swap
   ${CT_DISK_GB} GiB disk on ${CT_STORAGE}, template on ${TEMPLATE_STORAGE}
   Network: ${CT_BRIDGE}${CT_VLAN:+, VLAN $CT_VLAN}, ${CT_IP}
@@ -430,7 +433,7 @@ ask_container() {
   CT_DISK_GB="$ANSWER"
   ask_until text "Disk storage" "The storage for the disk. Storages that hold container disks: $(storages rootdir | paste -sd ' ')" "$CT_STORAGE" check_rootdir_storage
   CT_STORAGE="$ANSWER"
-  ask_until text "Template storage" "The storage for the Debian template the container is made from. Storages that hold templates: $(storages vztmpl | paste -sd ' ')" "$TEMPLATE_STORAGE" check_template_storage
+  ask_until text "Template storage" "The storage for the Debian $DEBIAN template the container is made from. Storages that hold templates: $(storages vztmpl | paste -sd ' ')" "$TEMPLATE_STORAGE" check_template_storage
   TEMPLATE_STORAGE="$ANSWER"
   ask_until text "Network" "The bridge to connect to. Bridges here: $(bridges | paste -sd ' ')" "$CT_BRIDGE" check_bridge
   CT_BRIDGE="$ANSWER"
@@ -448,36 +451,17 @@ With EDGE=caddy your router forwards ports to this address, so a static address 
 
 # ── The container ────────────────────────────────────────────────────────────
 
-# The newest Debian version this node's pve-container creates. It compares the template's
-# point release (13.6) with a bound that is sometimes only the major version (13 on
-# pve-container 5.1), so a release it names can still be refused; the bound is read rather
-# than assumed from the Proxmox VE version. 12 when the check cannot be read.
-debian_limit() {
-  local limit
-  # shellcheck disable=SC2016 # the $ is Perl's, matched literally
-  limit=$(sed -n 's/.*\$version <= \([0-9][0-9.]*\)).*/\1/p' /usr/share/perl5/PVE/LXC/Setup/Debian.pm 2>/dev/null | head -n 1)
-  printf '%s' "${limit:-12}"
+# The newest amd64 template in the names on stdin, one per line.
+newest_template() {
+  awk -v prefix="debian-$DEBIAN-standard_" 'index($0, prefix) == 1 && /_amd64\.tar\./' | sort -V | tail -n 1
 }
 
-# Keeps the template names, one per line, whose Debian version this node creates.
-templates_within() {
-  awk -v limit="$1" '{
-    version = $0; sub(/^[^_]*_/, "", version); sub(/-.*$/, "", version)
-    if (version + 0 <= limit + 0) print
-  }'
-}
-
-# The newest Debian 12 or 13 standard template that this node can create a container from.
 pick_template() {
-  local limit name
-  limit=$(debian_limit)
-  name=$(pveam available --section system 2>/dev/null \
-    | awk '$2 ~ /^debian-1[23]-standard_/ {print $2}' | templates_within "$limit" | sort -V | tail -n 1)
+  local name
+  name=$(pveam available --section system 2>/dev/null | awk '{print $2}' | newest_template)
   if [[ -z "$name" ]]; then
     # Offline, settle for one this node already has.
-    name=$(pveam list "$TEMPLATE_STORAGE" 2>/dev/null \
-      | awk '{print $1}' | sed -n 's|^.*:vztmpl/\(debian-1[23]-standard_.*\)$|\1|p' \
-      | templates_within "$limit" | sort -V | tail -n 1)
+    name=$(pveam list "$TEMPLATE_STORAGE" 2>/dev/null | awk '{print $1}' | sed -n 's|^.*:vztmpl/||p' | newest_template)
   fi
   printf '%s' "$name"
 }
@@ -485,7 +469,7 @@ pick_template() {
 ensure_template() {
   pveam update >/dev/null 2>&1 || warn "could not refresh the template list; using what this node has"
   TEMPLATE=$(pick_template)
-  [[ -n "$TEMPLATE" ]] || die "found no Debian 12 or 13 template, online or on $TEMPLATE_STORAGE"
+  [[ -n "$TEMPLATE" ]] || die "found no Debian $DEBIAN template for amd64, online or on $TEMPLATE_STORAGE"
   if ! grep -qx -- "$TEMPLATE_STORAGE:vztmpl/$TEMPLATE" < <(pveam list "$TEMPLATE_STORAGE" | awk '{print $1}'); then
     info "downloading $TEMPLATE"
     pveam download "$TEMPLATE_STORAGE" "$TEMPLATE" >/dev/null \
@@ -516,7 +500,7 @@ create_container() {
     --tags "$TAG" \
     --description "Nocturne for ${BASE_DOMAIN}. Update or repair it by running the Proxmox installer on this node again: @@DOCS@@/installation/proxmox" \
     >/dev/null
-  info "created container $CTID"
+  info "created container $CTID with Debian $DEBIAN"
 }
 
 ensure_running() {
@@ -559,6 +543,52 @@ ensure_packages() {
     fi'
 }
 
+push_installer() {
+  pct push "$CTID" "$WORK/install.sh" "$INSTALLER_IN_CT" --perms 0700 \
+    || die "could not copy the installer into container $CTID"
+}
+
+install_docker() {
+  # shellcheck disable=SC2016 # expanded inside the container
+  pct exec "$CTID" -- bash -c '
+    export LANG=C.UTF-8 LC_ALL=C.UTF-8
+    NOCTURNE_INSTALL_LIB=1 . "$1"
+    ensure_docker' _ "$INSTALLER_IN_CT"
+}
+
+docker_in_container() { pct exec "$CTID" -- env LANG=C.UTF-8 LC_ALL=C.UTF-8 docker "$@" < /dev/null 2>&1; }
+
+docker_not_checked() {
+  warn "could not check that Docker starts containers. The installation continues. Docker reported:"
+  printf '%s\n' "$1" >&2
+}
+
+# Runs every time: after a blocked run Docker is already there, and can still be blocked. The image is
+# pulled apart from the start, so that a refused permission can only come from the start. The bridge
+# gives the container a network of its own, as Nocturne's have: setting that up is what older AppArmor
+# rules of the node refuse (https://bugzilla.proxmox.com/show_bug.cgi?id=7006).
+check_docker() {
+  local said
+  log "Docker in container $CTID"
+  install_docker || stopped
+  if ! docker_in_container image inspect hello-world >/dev/null \
+     && ! said=$(docker_in_container pull --quiet hello-world); then
+    docker_not_checked "$said"
+    return 0
+  fi
+  if said=$(docker_in_container run --rm --pull never --network bridge hello-world); then
+    info "Docker can start containers"
+  elif grep -qiE '(permission|access) denied|operation not permitted' <<< "$said"; then
+    warn "Docker cannot start a container in container $CTID. Docker reported:"
+    printf '%s\n\n' "$said" >&2
+    info "The AppArmor rules of this node probably block Docker. How to fix that:"
+    info "$DOCKER_HELP"
+    stopped
+  else
+    docker_not_checked "$said"
+  fi
+}
+
 INSTALLER_SETTINGS=(BASE_DOMAIN EDGE DUCKDNS_TOKEN NOCTURNE_VERSION DNS_WAIT_MINUTES PUBLIC_IP)
 
 # The installer reads its settings one per line, so a line break would start another setting.
@@ -586,8 +616,6 @@ installer_env() {
 # wait on a terminal it may not have. Called where errexit is off, so each step checks itself.
 run_installer() {
   (umask 077; installer_env > "$WORK/install.env") || die "could not write the installer's settings"
-  pct push "$CTID" "$WORK/install.sh" "$INSTALLER_IN_CT" --perms 0700 \
-    || die "could not copy the installer into container $CTID"
   SETTINGS_IN="$CTID"
   pct push "$CTID" "$WORK/install.env" "$INSTALLER_ENV_IN_CT" --perms 0600 \
     || die "could not copy the installer's settings into container $CTID"
@@ -627,6 +655,13 @@ forward_notice() {
 installed_in() { pct exec "$CTID" -- test -s /opt/nocturne/install.env 2>/dev/null; }
 
 container_ip() { pct exec "$CTID" -- hostname -I 2>/dev/null | awk '{print $1}'; }
+
+stopped() {
+  printf '\n'
+  info "The installer stopped. Nothing is lost: fix what it reported and run this again,"
+  info "which finds container $CTID and resumes from wherever it stopped."
+  exit 1
+}
 
 summary_node() {
   local ip edge
@@ -721,6 +756,8 @@ Finish it now?" || cancelled
   info "waiting for its network"
   ensure_network
   ensure_packages
+  push_installer
+  check_docker
 
   forward_notice
   log "Installing Nocturne in container $CTID"
@@ -732,12 +769,7 @@ Finish it now?" || cancelled
       summary_node
       exit "$DNS_PENDING"
       ;;
-    *)
-      printf '\n'
-      info "The installer stopped. Nothing is lost: fix what it reported and run this again,"
-      info "which finds container $CTID and resumes from wherever it stopped."
-      exit 1
-      ;;
+    *) stopped ;;
   esac
 }
 

@@ -80,6 +80,25 @@ public class GlookoStoredRecordMoveTests
         Redated.Should().Be(afterTheWalk);
     }
 
+    /// <summary>A run that left a type out, or stopped before today, leaves rows at the hour they had.</summary>
+    [Fact]
+    public async Task A_full_walk_counts_only_for_what_it_read()
+    {
+        (await SyncAsync(FullWalk, types: [SyncDataType.Boluses])).Success.Should().BeTrue();
+        _state.Vendor.Should().NotContainKey(GlookoConstants.GlucoseWalkZonesKey);
+
+        (await SyncAsync(FullWalk, types: [SyncDataType.Glucose])).Success.Should().BeTrue();
+        _state.Vendor.Should().ContainKey(GlookoConstants.GlucoseWalkZonesKey);
+        _state.Vendor.Remove(GlookoConstants.GlucoseWalkZonesKey);
+
+        (await _service.SyncDataAsync(
+            new SyncRequest { From = FullWalk, To = Now.AddMonths(-3) }, GlookoSyncHarness.Config(useV3Api: false),
+            CancellationToken.None)).Success.Should().BeTrue();
+        _state.Vendor.Should().NotContainKey(GlookoConstants.GlucoseWalkZonesKey);
+
+        _state.Vendor.Should().NotContainKey(GlookoConstants.RecordWalkZonesKey);
+    }
+
     [Fact]
     public async Task The_newest_rows_are_moved_first()
     {
@@ -105,6 +124,34 @@ public class GlookoStoredRecordMoveTests
         (await SyncAsync(FullWalk)).Success.Should().BeTrue();
 
         StoredTypes.Should().Contain([nameof(Bolus), nameof(TempBasal)]);
+    }
+
+    [Fact]
+    public async Task A_run_that_cannot_move_the_stored_pen_basals_stores_no_insulin()
+    {
+        _service = Service(new GlookoEndpointHandler(withBolusAndGlucose: true, v3PenAmounts: "\"value\":5"));
+        _store.RefusesRedate = records => records.OfType<BasalInjection>().Any();
+
+        var result = await SyncAsync(Now.AddDays(-3), useV3Api: true);
+
+        result.Reason.Should().Be(ConnectorSyncReason.GlookoInsulinHeld);
+        _store.Redated.Should().ContainKey(nameof(BasalInjection));
+        StoredTypes.Should().NotContain([nameof(Bolus), nameof(BasalInjection), nameof(TempBasal)]);
+    }
+
+    [Theory]
+    [InlineData(SyncDataType.Boluses, true)]
+    [InlineData(SyncDataType.TempBasals, true)]
+    [InlineData(SyncDataType.BasalInjections, true)]
+    [InlineData(SyncDataType.Glucose, false)]
+    public async Task Insulin_that_is_held_back_is_reported_to_a_run_that_syncs_insulin_and_to_no_other(SyncDataType type, bool reported)
+    {
+        _store.FailRedates = true;
+
+        var result = await SyncAsync(Now.AddDays(-3), types: [type]);
+
+        result.Success.Should().Be(!reported);
+        result.Reason.Should().Be(reported ? ConnectorSyncReason.GlookoInsulinHeld : null);
     }
 
     /// <summary>Insulin that silently stops arriving does more harm than old rows at the hour they had.</summary>
@@ -134,6 +181,17 @@ public class GlookoStoredRecordMoveTests
         StoredTypes.Should().Contain(nameof(Bolus));
         _store.Redated.Should().ContainKey(nameof(Bolus));
         _state.Vendor.Should().NotContainKey(GlookoConstants.RecordWalkZonesKey);
+    }
+
+    [Fact]
+    public async Task A_missing_V3_basal_series_keeps_basals_out_of_a_run_that_syncs_only_them()
+    {
+        _service = Service(new GlookoEndpointHandler(withBolusAndGlucose: true, withoutLgsPlgs: true));
+
+        var result = await SyncAsync(Now.AddDays(-3), useV3Api: true, types: [SyncDataType.TempBasals]);
+
+        result.Reason.Should().Be(ConnectorSyncReason.GlookoInsulinHeld);
+        StoredTypes.Should().NotContain(nameof(TempBasal));
     }
 
     [Fact]
@@ -208,6 +266,26 @@ public class GlookoStoredRecordMoveTests
         _store.Stored.Values.OfType<Bolus>().Should().NotBeEmpty()
             .And.OnlyContain(bolus => bolus.Timestamp < Now.AddDays(-15));
         _state.Vendor.Should().NotContainKey(GlookoConstants.RecordWalkZonesKey);
+    }
+
+    /// <summary>The newest chunk is read first, and the feed answers from the second one on.</summary>
+    [Fact]
+    public async Task A_feed_that_fails_for_one_chunk_keeps_only_the_insulin_of_that_chunk_out()
+    {
+        HashSet<string> failing = [GlookoConstants.SuspendBasalsPath];
+        _service = Service(new GlookoEndpointHandler(
+            recordsPerWindow: window =>
+            {
+                if (window == 1)
+                    failing.Clear();
+                return 1;
+            },
+            withBolusAndGlucose: true, failingPaths: failing));
+
+        (await SyncAsync(FullWalk)).Reason.Should().Be(ConnectorSyncReason.GlookoInsulinHeld);
+
+        _store.Stored.Values.OfType<Bolus>().Should().NotBeEmpty()
+            .And.OnlyContain(bolus => bolus.Timestamp < Now.AddDays(-15));
     }
 
     /// <summary>The V2 boluses are deleted at Glooko, and the V3 ones have only a programmed amount.</summary>
