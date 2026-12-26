@@ -1,6 +1,19 @@
 import { formatClockTime, type ChartFormat } from "../../format.js";
 import { formatMinuteOfDay, formatOffset, type ReportXKind } from "../types.js";
-import { fromDomain } from "./layered-layout.js";
+import { clockTicks, tickCount } from "../../view/axis-ticks.js";
+import { fromDomain, isTimeAxis } from "./layered-layout.js";
+
+/**
+ * The ticks of a chart's horizontal axis, for its `ticks`: the round times of the clock its labels
+ * are written in, or layerchart's own on an axis of numbers. Minutes count from a UTC midnight
+ * (`MINUTE_ORIGIN`), so their clock is UTC.
+ */
+export function axisTimeTicks(kind: ReportXKind, format: ChartFormat) {
+  if (!isTimeAxis(kind)) return undefined;
+  const timeZone = kind === "time" || kind === "day" ? format.timeZone : "UTC";
+  return (scale: Parameters<typeof clockTicks>[0] & Parameters<typeof tickCount>[0]) =>
+    clockTicks(scale, tickCount(scale), timeZone);
+}
 
 /** A tick or a pointer position on a chart's horizontal axis, in the reader's format. */
 export function formatAxisValue(kind: ReportXKind, value: unknown, format: ChartFormat): string {

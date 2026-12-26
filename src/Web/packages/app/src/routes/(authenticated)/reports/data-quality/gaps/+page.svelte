@@ -9,10 +9,14 @@
   import { getReportPrintContext } from "#lib/components/reports/print/report-print.svelte.js";
   import { getGlucoseGapsReport } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { formatDateTimeCompact, percentOrDash } from "#lib/utils/formatting.js";
+
+  const at = (mills: number | undefined) => formatDateTimeCompact(mills, reportTimeZone());
 
   const PAGE_SIZE = 50;
 
@@ -57,6 +61,8 @@
       </div>
     </div>
 
+    <TimeZoneLine />
+
     {#if report.coverageNowPercent == null}
       <p class="rounded-lg border p-6 text-center text-sm text-muted-foreground">
         There are no glucose readings in this period.
@@ -81,7 +87,7 @@
       {:else}
         {#if report.knownFromMills != null}
           <p class="text-sm text-muted-foreground">
-            Coverage at the time is known from {formatDateTimeCompact(report.knownFromMills)}.
+            Coverage at the time is known from {at(report.knownFromMills)}.
             Before that, Nocturne did not receive readings as they came.
           </p>
         {/if}
@@ -94,8 +100,8 @@
             <ul class="list-disc pl-5">
               {#each notKnown as period (period.startMills)}
                 <li>
-                  {formatDateTimeCompact(period.startMills)} –
-                  {formatDateTimeCompact(period.endMills)}
+                  {at(period.startMills)} –
+                  {at(period.endMills)}
                 </li>
               {/each}
             </ul>
@@ -121,10 +127,10 @@
               {#each rows as gap, i (i)}
                 <Table.Row>
                   <Table.Cell class="font-medium">
-                    {formatDateTimeCompact(gap.startMills)}
+                    {at(gap.startMills)}
                   </Table.Cell>
                   <Table.Cell>
-                    {#if gap.ongoing}Now{:else}{formatDateTimeCompact(gap.endMills)}{/if}
+                    {#if gap.ongoing}Now{:else}{at(gap.endMills)}{/if}
                   </Table.Cell>
                   <Table.Cell class="text-right tabular-nums">
                     {formatMinutesDuration(gap.durationMinutes ?? 0)}
@@ -133,7 +139,7 @@
                     {#if gap.filledAtMills == null}
                       <span class="text-muted-foreground">Not filled</span>
                     {:else}
-                      {formatDateTimeCompact(gap.filledAtMills)}
+                      {at(gap.filledAtMills)}
                     {/if}
                   </Table.Cell>
                 </Table.Row>

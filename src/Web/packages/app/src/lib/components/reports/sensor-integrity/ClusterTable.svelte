@@ -1,5 +1,6 @@
 <script lang="ts">
   /** Sortable list of flagged windows with an explainable, factual "why flagged" description. */
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import * as Table from "#lib/components/ui/table/index.js";
   import type { GlucoseCluster } from "#lib/api/index.js";
   import { bgRange, formatDateTimeCompact } from "#lib/utils/formatting.js";
@@ -13,6 +14,8 @@
   }
 
   let { clusters, onSelect }: Props = $props();
+
+  const zone = getRecordZone();
 
   // DTO date fields are ISO strings at runtime despite their Date type; wrap before use.
   const startMs = (c: GlucoseCluster) => (c.start ? new Date(c.start).getTime() : 0);
@@ -38,7 +41,7 @@
     <Table.Body>
       {#each sorted as cluster, i (i)}
         <Table.Row class={onSelect ? "cursor-pointer" : ""} onclick={() => onSelect?.(cluster)}>
-          <Table.Cell class="font-medium">{formatDateTimeCompact(cluster.start)}</Table.Cell>
+          <Table.Cell class="font-medium">{formatDateTimeCompact(cluster.start, zone.current)}</Table.Cell>
           <Table.Cell class="text-right tabular-nums">
             {cluster.durationMinutes == null ? "—" : formatMinutesDuration(cluster.durationMinutes)}
           </Table.Cell>
