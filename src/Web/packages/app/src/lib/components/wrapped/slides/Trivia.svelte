@@ -33,6 +33,7 @@
     minuteOfDay,
     monthText,
     numberText,
+    readingText,
     parseLocalDateTime,
     shownText,
     shownToMgdl,
@@ -161,7 +162,7 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1800ms"
     >
-      It was <strong>{glucoseText(milestone.mgdl ?? 0, view.unit)} {view.unitLabel}</strong>.
+      It was <strong>{readingText(milestone, view.unit)}</strong>.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.RepeatedDigits && slide.repeatedDigits}

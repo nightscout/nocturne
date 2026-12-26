@@ -835,4 +835,128 @@ public class EventResponseCalculatorTests
             .Should().OnlyContain(e => e.Metrics.NetInsulin >= 0.5 && e.Metrics.DropPerUnit == null, "each has the other in its window");
         range.Cohorts.Single().WentBelowRange.Should().Be(0);
     }
+
+    /// <summary>A meal at 100 whose glucose reads <paramref name="at30"/>, <paramref name="at60"/> and <paramref name="at120"/> then, and 150 between.</summary>
+    private static EventResponseRange MealReading(GlucoseSample start, GlucoseSample at30, GlucoseSample at60, GlucoseSample at120)
+    {
+        var meal = Local(2024, 6, 11, 12, 0);
+        var special = new Dictionary<long, GlucoseSample> { [0] = start, [30] = at30, [60] = at60, [120] = at120 };
+        return Calculate(
+            [Cohort(1)],
+            glucose: Readings(From, To, t => t < meal ? 100 : 150).Select(r =>
+                special.TryGetValue((r.Mills - meal) / Minute, out var s) ? s with { Mills = r.Mills } : r),
+            carbs: [new(meal, 60)]);
+    }
+
+    private static GlucoseSample Shown(double mgdl, SensorRangeSide? side = null) => new(0, mgdl, side);
+
+    [Fact]
+    public void APeakPastTheSensorsRange_GoesBeforeAMeasuredReadingOfItsValue_AndMakesTheRiseAnEstimate()
+    {
+        var range = MealReading(Shown(100), at30: Shown(401), at60: Shown(401, SensorRangeSide.Above), at120: Shown(401, SensorRangeSide.Above));
+
+        var m = range.Events.Single().Metrics;
+        m.PeakRise.Should().Be(301);
+        m.PeakRiseIsEstimate.Should().BeTrue();
+        m.MinutesToPeak.Should().Be(60, "the first of the stand-ins, not the measured 401 before it");
+        m.StartOutsideSensorRange.Should().BeNull();
+        m.At2HoursOutsideSensorRange.Should().Be(SensorRangeSide.Above);
+        m.At4HoursOutsideSensorRange.Should().BeNull();
+        var spread = range.Cohorts.Single().Metrics;
+        spread.PeakRise!.PercentilesAreEstimates.Should().BeTrue();
+        spread.PeakRise.MeanIsEstimate.Should().BeTrue();
+        spread.GlucoseAt2Hours!.OutsideSensorRange!.P50.Should().Be(SensorRangeSide.Above);
+        spread.GlucoseAt2Hours.PercentilesAreEstimates.Should().BeFalse();
+        spread.StartGlucose!.OutsideSensorRange.Should().BeNull();
+        spread.StartGlucose.MeanIsEstimate.Should().BeFalse();
+    }
+
+    [Fact]
+    public void AStartPastTheSensorsRange_MakesTheRiseAndEveryChangeAnEstimate()
+    {
+        var range = MealReading(Shown(39, SensorRangeSide.Below), Shown(150), Shown(200), Shown(150));
+
+        var m = range.Events.Single().Metrics;
+        m.StartOutsideSensorRange.Should().Be(SensorRangeSide.Below);
+        m.PeakRiseIsEstimate.Should().BeTrue();
+        var slot = range.Cohorts.Single().Slots[^1];
+        slot.Glucose!.OutsideSensorRange.Should().BeNull();
+        slot.Glucose.MeanIsEstimate.Should().BeFalse();
+        slot.GlucoseChange!.PercentilesAreEstimates.Should().BeTrue();
+    }
+
+    [Fact]
+    public void MeasuredReadings_AreNeitherStandInsNorEstimates()
+    {
+        var range = MealReading(Shown(100), Shown(401), Shown(200), Shown(150));
+
+        var m = range.Events.Single().Metrics;
+        m.PeakRise.Should().Be(301);
+        m.PeakRiseIsEstimate.Should().BeFalse();
+        range.Cohorts.Single().Slots.Should().OnlyContain(s =>
+            !s.GlucoseChange!.PercentilesAreEstimates && !s.GlucoseChange.MeanIsEstimate
+            && !s.Glucose!.MeanIsEstimate && s.Glucose.OutsideSensorRange == null);
+    }
+
+    [Fact]
+    public void ASlotOfOneStandInAndOneMeasuredReading_IsAnEstimateAndNoStandIn()
+    {
+        var meal = Local(2024, 6, 11, 12, 0);
+        GlucoseSample[] extra =
+        [
+            new(meal + 61 * Minute, 401, SensorRangeSide.Above),
+            new(meal + 70 * Minute, 401, SensorRangeSide.Above), new(meal + 71 * Minute, 401, SensorRangeSide.Above),
+        ];
+        var slots = Calculate(
+            [Cohort(1)],
+            glucose: Readings(From, To, _ => 150).Where(r => r.Mills != meal + 70 * Minute).Concat(extra),
+            carbs: [new(meal, 60)]).Cohorts.Single().Slots;
+        var minutes = EventResponseCalculator.SlotMinutes(new EventResponseDefinition());
+
+        var mixed = slots[minutes.IndexOf(60)];
+        mixed.Glucose!.OutsideSensorRange.Should().BeNull();
+        mixed.Glucose.MeanIsEstimate.Should().BeTrue();
+        mixed.Glucose.PercentilesAreEstimates.Should().BeTrue();
+        mixed.GlucoseChange!.PercentilesAreEstimates.Should().BeTrue();
+        var past = slots[minutes.IndexOf(70)].Glucose!;
+        past.OutsideSensorRange!.P50.Should().Be(SensorRangeSide.Above);
+        past.PercentilesAreEstimates.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void AFallsStandIns_AreTheReadingsItStartsEndsAndIsLowestAt(bool atStart, bool atNadir, bool atEnd)
+    {
+        var correction = Local(2024, 6, 11, 15, 0);
+        SensorRangeSide? Side(bool past) => past ? SensorRangeSide.Below : null;
+        var range = Calculate(
+            [Cohort(1, EventAnchorKind.CorrectionBolus)],
+            glucose: Readings(From, To, t => ((t - correction) / Minute) switch { <= 0 => 200, 60 or 90 => 80, _ => 100 })
+                .Select(r => r with
+                {
+                    OutsideSensorRange = ((r.Mills - correction) / Minute) switch
+                    {
+                        0 => Side(atStart),
+                        90 => Side(atNadir),
+                        240 => Side(atStart),
+                        300 => Side(atEnd),
+                        _ => null,
+                    },
+                }),
+            doses: [new(correction, 2, false)],
+            delivered: [new(From - Day, To + Day, 1.0, BasalDeliveryOrigin.Algorithm)],
+            scheduled: [new(From - Day, To + Day, 1.0)]);
+
+        var m = range.Events.Single().Metrics;
+        m.DropIsEstimate.Should().Be(atStart || atEnd);
+        m.NadirOutsideSensorRange.Should().Be(Side(atNadir));
+        m.At4HoursOutsideSensorRange.Should().Be(Side(atStart));
+        m.MinutesToNadir.Should().Be(atNadir ? 90 : 60);
+        var spread = range.Cohorts.Single().Metrics;
+        spread.Drop!.PercentilesAreEstimates.Should().Be(atStart || atEnd);
+        spread.DropPerUnit!.PercentilesAreEstimates.Should().Be(atStart || atEnd);
+        (spread.Nadir!.OutsideSensorRange?.P50).Should().Be(Side(atNadir));
+    }
 }
