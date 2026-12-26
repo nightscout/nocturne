@@ -448,8 +448,20 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
     /// <summary>What a status makes a span of, under a key of its own: an override, a suspension, a loop mode.</summary>
     public enum Made { Override, Suspension, LoopMode }
 
-    public static TheoryData<StatusPath, Made> StatusPaths => new(
-        from path in Enum.GetValues<StatusPath>() from made in Enum.GetValues<Made>() select (path, made));
+    public static TheoryData<StatusPath, Made> StatusPaths
+    {
+        get
+        {
+            var paths = new TheoryData<StatusPath, Made>();
+            foreach (var path in Enum.GetValues<StatusPath>())
+            {
+                foreach (var made in Enum.GetValues<Made>())
+                    paths.Add(path, made);
+            }
+
+            return paths;
+        }
+    }
 
     private JsonObject Status(Made made, int reservoir = 100)
     {
@@ -495,8 +507,8 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
         {
             category = "DataExclusion",
             state = "Moved",
-            startTimestamp = _at,
-            endTimestamp = _at.AddHours(1),
+            startMills = _at.ToUnixTimeMilliseconds(),
+            endMills = _at.AddHours(1).ToUnixTimeMilliseconds(),
             metadata = new { reason = "bad sensor" },
         });
         moved.StatusCode.Should().Be(HttpStatusCode.OK, await moved.Content.ReadAsStringAsync());
@@ -634,7 +646,7 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
         var id = await MadeSpanAsync(Made.Override);
         (await AuthenticatedClient.PutAsJsonAsync($"/api/v4/state-spans/{id}", new
         {
-            category = "Override", state = "Custom", startTimestamp = _at.AddMinutes(20), metadata = new { name = "Other" },
+            category = "Override", state = "Custom", startMills = _at.AddMinutes(20).ToUnixTimeMilliseconds(), metadata = new { name = "Other" },
         })).EnsureSuccessStatusCode();
         using var app = await UploaderAsync(Scope.DevicesReadWrite);
 
