@@ -36,8 +36,17 @@ public interface IEntryService
     /// The entry an upload stored under <paramref name="id"/>, as its own reading holds it, or null. When two sources
     /// report one reading, <see cref="GetEntryByIdAsync"/> can serve the id with the other source's values. It serves no
     /// reading the sensor marked as not glucose, and this reads one too.
+    /// It does not find an entry by the ObjectId a text id is served as, since that lookup hashes every stored id
+    /// (<see cref="SettleServedIdsAsync"/>).
     /// </summary>
     Task<Entry?> GetUploadedEntryAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gives each of the uploaded <paramref name="entries"/> whose id is the ObjectId a stored text id is served as that
+    /// stored id. A client's upload is settled before it is looked up or created. <see cref="UpsertUploadAsync"/> settles
+    /// those with <c>isValid: false</c> itself and matches the others by their time.
+    /// </summary>
+    Task SettleServedIdsAsync(IReadOnlyList<Entry> entries, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Find the stored entry an upload would duplicate: one of the same type, from the same device (any

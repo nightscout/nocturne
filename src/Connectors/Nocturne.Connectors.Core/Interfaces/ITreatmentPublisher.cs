@@ -134,6 +134,27 @@ public interface ITreatmentPublisher
         DateTime? resumedAt = null);
 
     /// <summary>
+    /// Gives each live temp basal of <paramref name="source"/> the rate and the length that the record of its legacy id
+    /// now has, where they differ: for a source whose ids hold neither, since a publish skips a stored id. The row keeps
+    /// its start and its uuid, and its origin is settled again for a new rate.
+    /// </summary>
+    /// <remarks>
+    /// An unknown rate or length replaces no known one. Of several records with one id, the ones with a length count,
+    /// and a row that one of them agrees with stays as it is, so their order changes nothing. A rate or length that a
+    /// person set stays (<see cref="IPersonEditable"/>).
+    /// </remarks>
+    /// <param name="records">The spans, as the source now reads them.</param>
+    /// <param name="source">The source whose rows are corrected.</param>
+    /// <param name="origin">How the write is announced.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How many rows were corrected. A failure of the store is thrown.</returns>
+    Task<int> CorrectTempBasalsAsync(
+        IEnumerable<TempBasal> records,
+        string source,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Moves each live temp basal of <paramref name="source"/> that a record names by legacy id to the
     /// record's start, end and offset, where they differ. It only updates rows: for a source whose stored
     /// times it now reads otherwise, which a publish never overwrites.
@@ -235,6 +256,23 @@ public interface ITreatmentPublisher
     Task<int> DeleteUnchangedBolusesAsync(
         IReadOnlyList<Bolus> rows,
         string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Soft-deletes the doses or carbs of <paramref name="type"/> that <paramref name="source"/> deleted
+    /// (<see cref="ISyncKeyedRepository{T}.WithdrawUneditedAsync"/>), as a system sweep, so a person's change stays and
+    /// the source can publish them again. The documents that Nightscout holds from write-back go with them.
+    /// </summary>
+    /// <param name="type">Boluses, carb intakes or basal injections.</param>
+    /// <param name="source">The connector data source the records were written under.</param>
+    /// <param name="keys">The keys of the records.</param>
+    /// <param name="cancellationToken">Stops the write.</param>
+    /// <returns>How many rows were deleted. A failure of the store is thrown.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is none of the three.</exception>
+    Task<int> WithdrawDosesAsync(
+        SyncDataType type,
+        string source,
+        IReadOnlySet<string> keys,
         CancellationToken cancellationToken = default);
 
     /// <summary>

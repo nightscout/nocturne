@@ -20,6 +20,7 @@ public static class TempBasalMapper
         var entity = new TempBasalEntity
         {
             Id = model.Id == Guid.Empty ? Guid.CreateVersion7() : model.Id,
+            EditedFields = model.EditedFields,
             Timestamp = model.StartTimestamp,
             EndTimestamp = model.EndTimestamp,
             UtcOffset = model.UtcOffset,
@@ -68,6 +69,7 @@ public static class TempBasalMapper
         return new TempBasal
         {
             Id = entity.Id,
+            EditedFields = entity.EditedFields,
             StartTimestamp = entity.Timestamp,
             EndTimestamp = entity.EndTimestamp,
             UtcOffset = entity.UtcOffset,

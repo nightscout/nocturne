@@ -93,7 +93,7 @@ internal class EntryReadService : IEntryStore
         // A find[type]=x equality routes like an explicit type so the fetch stays single-repo
         var type = !string.IsNullOrEmpty(query.Type) ? query.Type : find.GetEqualityValue("type");
 
-        if (FindById.NamedIds(find) is { } ids)
+        if (FindById.NamedIds(find, FindById.MaxScanningLookups) is { } ids)
         {
             var named = (await FindById.ResolveAsync(find, ids, GetByIdAsync, KeyOf, ct))
                 .Where(e => string.IsNullOrEmpty(type) || e.Type == type);
@@ -248,13 +248,16 @@ internal class EntryReadService : IEntryStore
     /// </summary>
     private async Task<(IV4Record? Named, SensorGlucose? Primary)> ReachedByIdAsync(string id, CancellationToken ct)
     {
-        var named = await GetNamedByIdAsync(id, ct);
+        var named = await GetNamedByIdAsync(id, ct) ?? await GetByLegacyIdHashAsync(id, ct);
         return named is SensorGlucose sg && await _sgRepo.GetServedPrimaryIdAsync(sg.Id, ct) is { } primaryId
             ? (named, await _sgRepo.GetByIdAsync(primaryId, ct))
             : (named, null);
     }
 
-    /// <summary>The stored record <paramref name="id"/> names, before a duplicate group's identity reaches its primary.</summary>
+    /// <summary>
+    /// The stored record <paramref name="id"/> names, before a duplicate group's identity reaches its primary. The ObjectId
+    /// a text id is served as names none here (<see cref="GetByLegacyIdHashAsync"/>).
+    /// </summary>
     private async Task<IV4Record?> GetNamedByIdAsync(string id, CancellationToken ct)
     {
         // A uuid-shaped id may also be a client-supplied legacy id, or the dashless uuid an older v1
@@ -417,7 +420,7 @@ internal class EntryReadService : IEntryStore
             return 0;
         var effectiveType = !string.IsNullOrEmpty(type) ? type : findQuery.GetEqualityValue("type");
 
-        if (FindById.NamedIds(findQuery) is { } ids)
+        if (FindById.NamedIds(findQuery, FindById.MaxScanningLookups) is { } ids)
             return (await FindById.ResolveAsync(findQuery, ids, GetByIdAsync, KeyOf, ct))
                 .Count(e => string.IsNullOrEmpty(effectiveType) || e.Type == effectiveType);
 
@@ -815,6 +818,13 @@ internal class EntryReadService : IEntryStore
         => await _sgRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct) as IV4Record
             ?? await _mgRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct) as IV4Record
             ?? await _calRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct);
+
+    private async Task<IV4Record?> GetByLegacyIdHashAsync(string objectId, CancellationToken ct)
+        => MongoObjectId.IsObjectId(objectId)
+            ? await _sgRepo.GetByLegacyIdHashAsync(objectId, ct) as IV4Record
+                ?? await _mgRepo.GetByLegacyIdHashAsync(objectId, ct) as IV4Record
+                ?? await _calRepo.GetByLegacyIdHashAsync(objectId, ct)
+            : null;
 
     #endregion
 
