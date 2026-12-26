@@ -30,7 +30,7 @@ public class RecreationBlockEntity : ITenantScoped
     [Column("key")]
     public string Key { get; set; } = string.Empty;
 
-    /// <summary>The erased record's <c>data_source</c>, which a re-import release selects on.</summary>
+    /// <summary>The erased record's source (a food's <c>external_source</c>), which a re-import release selects on.</summary>
     [Column("data_source")]
     [MaxLength(RecordColumnLengths.Provenance)]
     public string? DataSource { get; set; }
