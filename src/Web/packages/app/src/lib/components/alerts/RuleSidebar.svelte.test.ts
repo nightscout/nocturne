@@ -259,9 +259,10 @@ describe("RuleSidebar", () => {
       editingRuleId: "R1",
       treeByRule: new Map([["R1", tree]]),
       leafIdsByRule: new Map([["R1", assignLeafIds(tree)]]),
-      leafLog: new LeafTransitionLog({
-        R1: [{ leafId: 0, points: [{ atMs: 0, value: true }] }],
-      }),
+      leafLog: new LeafTransitionLog(
+        { R1: [{ leafId: 0, points: [{ atMs: 0, value: true }] }] },
+        {}
+      ),
       currentTimeMs: 100,
       disabledRuleIds: new Set<string>(),
       availableRules: [],
