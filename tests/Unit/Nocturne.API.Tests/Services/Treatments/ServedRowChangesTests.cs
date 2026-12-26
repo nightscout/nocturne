@@ -50,6 +50,8 @@ public sealed class ServedRowChangesTests : IDisposable
     private readonly IV4ToLegacyProjectionService _projection;
     private readonly ServedRowChanges _changes;
     private readonly ITreatmentService _service;
+    private readonly IDataEventSink<Treatment> _sink;
+    private readonly RecentWrites _recent = new(TimeProvider.System);
     private int _uploads;
 
     public ServedRowChangesTests()
@@ -89,6 +91,7 @@ public sealed class ServedRowChangesTests : IDisposable
             _contexts, bolus: _boluses, tempBasal: tempBasals, carbIntake: _carbs, bgCheck: checks, note: _notes,
             deviceEvent: events, bolusCalculation: _calculations, foods: foods.Object, audit: audit, changes: changes);
         var sink = new CompositeDataEventSink<Treatment>([new SignalRTreatmentEventSink(broadcast.Object), writeBack.Object]);
+        _sink = sink;
         _projection = new V4ToLegacyProjectionService(
             TestLegacyRepositories.Of(
                 boluses: _boluses, carbIntakes: _carbs, bgChecks: checks, notes: _notes, deviceEvents: events,
@@ -315,6 +318,129 @@ public sealed class ServedRowChangesTests : IDisposable
             await second.Write();
         });
         await Task.WhenAll(one, other);
+    }
+
+    /// <summary>Every order of the steps of two writes, each its read, commit, read back and send.</summary>
+    private static List<string> Orders()
+    {
+        List<string> orders = [""];
+        for (var step = 0; step < 8; step++)
+            orders = [.. orders.SelectMany(o => "ab".Where(w => o.Count(c => c == w) < 4).Select(w => o + w))];
+        return orders;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Probe(bool noted)
+    {
+        var wrong = new List<string>();
+        foreach (var order in Orders())
+        {
+            using var test = new ServedRowChangesTests();
+            foreach (var delete in new[] { true, false })
+            {
+                try
+                {
+                    if (delete)
+                        await test.MealAsync();
+                    await test.InOrderAsync(order, delete, noted);
+                    await test.HoldsWhatReadsServeAsync(delete ? 0 : 1);
+                }
+                catch (Xunit.Sdk.XunitException)
+                {
+                    wrong.Add($"{order} {(delete ? "delete" : "restore")} v1 {string.Join(", ", test._v1.Select(d => JsonSerializer.Deserialize<Treatment>(d.Json)!).Select(t => $"{t.Insulin}U/{t.Carbs}g"))} sent {string.Join(",", test._sent.Select(x => x.Action + x.Id[^3..]))}");
+                    break;
+                }
+                test._sent.Clear();
+            }
+        }
+
+        wrong.Should().BeEmpty("\n" + string.Join("\n", wrong) + "\n");
+    }
+
+    private Guid _bolus, _carb;
+
+    private async Task MealAsync()
+    {
+        await UploadAsync(Dose("Meal Bolus", First));
+        _bolus = await SingleIdAsync(db => db.Boluses.Select(b => b.Id));
+        _carb = await SingleIdAsync(db => db.CarbIntakes.Select(c => c.Id));
+    }
+
+    private async Task InOrderAsync(string order, bool delete, bool noted)
+    {
+        var a = new Steps();
+        var b = new Steps();
+        a.Task = StepwiseAsync(a, typeof(Bolus), _bolus, noted, () => delete ? _boluses.DeleteAsync(_bolus, WriteOrigin.Live) : _boluses.RestoreAsync(_bolus, WriteOrigin.Live));
+        b.Task = StepwiseAsync(b, typeof(CarbIntake), _carb, noted, () => delete ? _carbs.DeleteAsync(_carb, WriteOrigin.Live) : _carbs.RestoreAsync(_carb, WriteOrigin.Live));
+        foreach (var step in order)
+            await (step == 'a' ? a : b).NextAsync();
+        await Task.WhenAll(a.Task, b.Task);
+    }
+
+    private async Task StepwiseAsync(Steps steps, Type model, Guid id, bool noted, Func<Task> write)
+    {
+        var overlapping = new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance);
+        var services = new Mock<IServiceProvider>();
+        services.Setup(s => s.GetService(typeof(ITenantAccessor))).Returns(SettableTenantAccessor.Resolved(Guid.NewGuid()));
+        var changes = new ServedRowChanges(_projection, new PausedSend(_sink, steps), services.Object, NullLogger<ServedRowChanges>.Instance, overlapping);
+        await steps.PauseAsync();
+        await changes.AnnounceAsync(
+            () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([new StoredTreatmentRow(model, id)]),
+            async () =>
+            {
+                await steps.PauseAsync();
+                await write();
+                if (noted)
+                    overlapping.Note([id]);
+                await steps.PauseAsync();
+                return true;
+            },
+            CancellationToken.None);
+    }
+
+    private sealed class Steps
+    {
+        private TaskCompletionSource _go = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private TaskCompletionSource _paused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Task { get; set; } = Task.CompletedTask;
+
+        public async Task PauseAsync()
+        {
+            var go = _go;
+            _paused.SetResult();
+            await go.Task;
+        }
+
+        public async Task NextAsync()
+        {
+            await Task.WhenAny(_paused.Task, Task);
+            if (Task.IsCompleted)
+                return;
+            var go = _go;
+            (_go, _paused) = (new(TaskCreationOptions.RunContinuationsAsynchronously), new(TaskCreationOptions.RunContinuationsAsynchronously));
+            go.SetResult();
+            await Task.WhenAny(_paused.Task, Task);
+        }
+    }
+
+    private sealed class PausedSend(IDataEventSink<Treatment> sink, Steps steps) : IDataEventSink<Treatment>
+    {
+        private bool _sent;
+
+        public async Task OnServedChangedAsync(
+            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, IReadOnlyList<Treatment> removed, CancellationToken ct)
+        {
+            if (!_sent)
+            {
+                _sent = true;
+                await steps.PauseAsync();
+            }
+
+            await sink.OnServedChangedAsync(created, updated, removed, ct);
+        }
     }
 
     [Fact]
