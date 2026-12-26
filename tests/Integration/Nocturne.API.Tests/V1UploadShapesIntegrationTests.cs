@@ -345,8 +345,8 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
         using var content = new StringContent(
             $$"""
             [{"eventType":"Correction Bolus","insulin":1e200000,"created_at":"{{RecentText}}"},
-             {"eventType":"Correction Bolus","insulin":{"a":1,"a":2},"created_at":"{{RecentText}}"},
-             {"eventType":"Correction Bolus","insulin":1.5,"created_at":"{{RecentText}}"}]
+             {"eventType":"Correction Bolus","insulin":{"a":1,"a":2},"date":{{Recent.AddMinutes(1).ToUnixTimeMilliseconds()}}},
+             {"eventType":"Correction Bolus","insulin":1.5,"date":{{Recent.AddMinutes(2).ToUnixTimeMilliseconds()}}}]
             """, Encoding.UTF8, "application/json");
         using var response = await AuthenticatedClient.PostAsync("/api/v1/treatments", content);
 
