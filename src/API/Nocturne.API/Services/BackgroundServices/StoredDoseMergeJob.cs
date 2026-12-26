@@ -6,7 +6,8 @@ namespace Nocturne.API.Services.BackgroundServices;
 
 /// <summary>
 /// Once per tenant, merges the stored boluses and temp basals that two sources reported one pump step apart, or that
-/// Tidepool holds several times, and that were left as doses of their own (<see cref="IDuplicateReconciler.MergeStoredDosesAsync"/>), a slice at a time.
+/// Tidepool holds several times, and that were left as doses of their own
+/// (<see cref="IDuplicateReconciler.MergeStoredDosesAsync"/>), a slice at a time.
 /// </summary>
 /// <remarks>
 /// A job that returns <see cref="JobOutcome.Done"/> never comes due again for its row, so a later change to what counts

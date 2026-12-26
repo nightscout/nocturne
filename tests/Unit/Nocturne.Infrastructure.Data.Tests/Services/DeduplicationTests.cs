@@ -1724,7 +1724,11 @@ public class DeduplicationTests : IDisposable
         [RecordType.DeviceEvent] = (at, source) => CreateDeviceEvent(at, "SiteChange", source),
         [RecordType.BGCheck] = (at, source) => new BGCheckEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TestTenantId, Timestamp = ToUtc(at), Glucose = 104, DataSource = source,
+            Id = Guid.CreateVersion7(),
+            TenantId = TestTenantId,
+            Timestamp = ToUtc(at),
+            Glucose = 104,
+            DataSource = source,
         },
         [RecordType.TempBasal] = (at, source) =>
             CreateTestTempBasalEntity(ToUtc(at), 1.2, "Algorithm", source, duration: TimeSpan.FromMinutes(30)),

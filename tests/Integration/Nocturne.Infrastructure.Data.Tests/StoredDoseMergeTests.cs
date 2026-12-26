@@ -107,7 +107,11 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
         {
             db.MutationAuditLog.Add(new MutationAuditLogEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, EntityType = "Bolus", EntityId = restored.Id, Action = "restore",
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                EntityType = "Bolus",
+                EntityId = restored.Id,
+                Action = "restore",
                 CreatedAt = DateTime.UtcNow,
             });
             await db.SaveChangesAsync();

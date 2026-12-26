@@ -92,13 +92,20 @@ public class DeduplicationReconcileTests : IDisposable
         var start = new DateTime(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc);
         _context.StateSpans.Add(new StateSpanEntity
         {
-            Id = live, TenantId = TestTenantId, Category = nameof(StateSpanCategory.Exercise),
-            State = "Running", StartTimestamp = start
+            Id = live,
+            TenantId = TestTenantId,
+            Category = nameof(StateSpanCategory.Exercise),
+            State = "Running",
+            StartTimestamp = start
         });
         _context.StateSpans.Add(new StateSpanEntity
         {
-            Id = gone, TenantId = TestTenantId, Category = nameof(StateSpanCategory.Exercise),
-            State = "Running", StartTimestamp = start, DeletedAt = DateTime.UtcNow
+            Id = gone,
+            TenantId = TestTenantId,
+            Category = nameof(StateSpanCategory.Exercise),
+            State = "Running",
+            StartTimestamp = start,
+            DeletedAt = DateTime.UtcNow
         });
         await _context.SaveChangesAsync();
 
@@ -2078,11 +2085,17 @@ public class DeduplicationReconcileTests : IDisposable
             RecordType.BolusCalculation => new BolusCalculationEntity { Id = id, CarbInput = 30, Timestamp = WideBase },
             RecordType.TempBasal => new TempBasalEntity
             {
-                Id = id, Rate = 0.5, Timestamp = WideBase, Origin = "Manual"
+                Id = id,
+                Rate = 0.5,
+                Timestamp = WideBase,
+                Origin = "Manual"
             },
             RecordType.StateSpan => new StateSpanEntity
             {
-                Id = id, Category = nameof(StateSpanCategory.Exercise), State = "Running", StartTimestamp = WideBase
+                Id = id,
+                Category = nameof(StateSpanCategory.Exercise),
+                State = "Running",
+                StartTimestamp = WideBase
             },
             _ => throw new ArgumentOutOfRangeException(nameof(recordType), recordType, "No table backs this type")
         };
@@ -2194,7 +2207,10 @@ public class DeduplicationReconcileTests : IDisposable
             seedContext.Tenants.Add(new TenantEntity { Id = otherTenant, Slug = "other" });
             seedContext.CarbIntakes.Add(new CarbIntakeEntity
             {
-                Id = theirRecordId, TenantId = otherTenant, Carbs = 30, Timestamp = WideBase
+                Id = theirRecordId,
+                TenantId = otherTenant,
+                Carbs = 30,
+                Timestamp = WideBase
             });
             seedContext.LinkedRecords.Add(new LinkedRecordEntity
             {

@@ -64,6 +64,14 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
     }
 
+    /// <summary>The totals of a period without a reading are left out, and a dose on board needs an insulin.</summary>
+    private async Task SetUpReadsAsync()
+    {
+        await SetPrimaryBolusInsulinAsync();
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/entries", Enumerable.Range(1, 12)
+            .Select(i => new { type = "sgv", sgv = 100 + i, date = _at.AddMinutes(-5 * i).ToUnixTimeMilliseconds() }))).EnsureSuccessStatusCode();
+    }
+
     private Task SyncNightscoutAsync() => PublishAsync(store => store.Treatments.PublishTreatmentsAsync(
         [
             new Treatment
@@ -96,7 +104,7 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
     [InlineData(false)]
     public async Task ADoseSeveralAppsUploaded_CountsOnce_OverManySyncs(bool? nightscoutFirst)
     {
-        await SetPrimaryBolusInsulinAsync();
+        await SetUpReadsAsync();
         JsonObject[] Copies() => [Bolus("c1", subType: "automated"), Bolus("c2"), Bolus("c3")];
         if (nightscoutFirst is true)
             await SyncNightscoutAsync();
@@ -125,7 +133,7 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
     [InlineData(true)]
     public async Task AnEditOrADelete_ActsOnTheDose_AlsoAfterTheNextSyncs(bool delete)
     {
-        await SetPrimaryBolusInsulinAsync();
+        await SetUpReadsAsync();
         JsonObject[] Copies() => [Bolus("c1"), Bolus("c2"), Bolus("c3")];
         await SyncAsync(Copies());
         var id = (await ShouldCountAsync(2))["id"]!.GetValue<string>();
@@ -140,7 +148,8 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
             .EnsureSuccessStatusCode();
 
         await SyncAsync(Copies());
-        await SyncNightscoutLaterAsync(delete);
+        if (!delete)
+            await SyncNightscoutAsync();
         await SyncAsync(Copies());
 
         if (delete)
@@ -148,9 +157,6 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         else
             (await ShouldCountAsync(1))["id"]!.GetValue<string>().Should().Be(id);
     }
-
-    /// <summary>A copy from another source joins the group of the edited dose; after a delete it would be a dose of its own.</summary>
-    private Task SyncNightscoutLaterAsync(bool deleted) => deleted ? Task.CompletedTask : SyncNightscoutAsync();
 
     private sealed class Tidepool(string boluses) : HttpMessageHandler
     {

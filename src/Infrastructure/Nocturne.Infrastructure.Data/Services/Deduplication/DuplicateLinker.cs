@@ -359,6 +359,17 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                     < RankOf(recordType, info.TryGetValue(primary.RecordId, out var ri) ? ri.Criteria : null, primary.DataSource);
         }
 
+        // Asked before the other matches: another source's record beside this one can be a copy of the neighbouring dose,
+        // and the record that started the group can lie outside the tight window.
+        Guid? GroupHoldingRepeat(DeduplicationInput record, int lo, int hi) =>
+            allPotentialMatches[lo..hi]
+                .Where(m => info.TryGetValue(m.RecordId, out var other) && !other.IsDeleted && IsRepeat(other.Criteria, record.Criteria))
+                .Select(m => m.CanonicalId)
+                .Concat(chunkAssignments.Where(a => IsRepeat(a.criteria, record.Criteria)).Select(a => a.canonicalId))
+                .Where(canonical => !Refused(canonical, record))
+                .Select(canonical => (Guid?)canonical)
+                .FirstOrDefault();
+
         var restoredLinks = 0;
         var groupsCreated = 0;
         var duplicateGroups = 0;
@@ -375,15 +386,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             int lo = LowerBoundTimestamp(sortedTimestamps, windowStart);
             int hi = UpperBoundTimestamp(sortedTimestamps, windowEnd);
 
-            // The group that holds this dose already comes first: another source's copy beside it can be of its
-            // neighbour, and the group's other copies can lie outside the tight window.
-            Guid? canonicalId = allPotentialMatches[lo..hi]
-                .Where(m => info.TryGetValue(m.RecordId, out var other) && !other.IsDeleted && IsRepeat(other.Criteria, record.Criteria))
-                .Select(m => m.CanonicalId)
-                .Concat(chunkAssignments.Where(a => IsRepeat(a.criteria, record.Criteria)).Select(a => a.canonicalId))
-                .Where(canonical => !Refused(canonical, record))
-                .Select(canonical => (Guid?)canonical)
-                .FirstOrDefault();
+            Guid? canonicalId = record.Criteria.RepeatableAt is null ? null : GroupHoldingRepeat(record, lo, hi);
             if (canonicalId is not null)
                 duplicateGroups++;
 
