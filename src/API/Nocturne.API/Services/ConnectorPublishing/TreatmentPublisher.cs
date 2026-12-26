@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Services.Uploads;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -9,6 +10,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -44,8 +46,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
-        ILogger<TreatmentPublisher> logger)
-        : base(auditContext, skips, tenantAccessor, processing, logger)
+        ILogger<TreatmentPublisher> logger,
+        IRejectedUploadRecorder? rejected = null)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected)
     {
         _treatmentService = treatmentService ?? throw new ArgumentNullException(nameof(treatmentService));
         _repositories = repositories ?? throw new ArgumentNullException(nameof(repositories));
@@ -159,14 +162,18 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         if (changes.Count == 0)
             return 0;
 
-        var records = changes.Select(change => change.Record).ToList();
-        Purify(records);
+        Purify(changes.Select(change => change.Record));
+        changes = await WithoutRefusedAsync(
+            changes, change => UnstorableText.ReasonFor(change.Record),
+            refused => UnstorableText.Of(new BulkWriteRejection<TRecord>(refused.Index, refused.Record.Record, refused.Reason), source));
+        if (changes.Count == 0)
+            return 0;
 
         IReadOnlyList<TRecord> changed;
         using (PushSystemAudit())
         {
             if (beforeWrite is not null)
-                await beforeWrite(records);
+                await beforeWrite([.. changes.Select(change => change.Record)]);
             changed = await repository.ReplaceChangedAsync(source, changes, origin, cancellationToken);
         }
 
@@ -230,6 +237,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
         try
         {
+            // Before the meals are settled: carbs that are not stored must not take the place of others.
+            list = await WithoutUnstorableAsync(list, source);
             var ids = entries.SelectMany(entry => entry.Boluses.Select(bolus => bolus.LegacyId).Append(entry.LegacyId))
                 .ToHashSet(StringComparer.Ordinal);
             var stored = await StoredRedate.ReadAsync(_repositories.CarbIntakes, ids, source, cancellationToken);
@@ -292,7 +301,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishAsync(records, _repositories.BolusCalculations, source, origin, cancellationToken);
 
-    public Task<bool> PublishTempBasalsAsync(
+    public async Task<bool> PublishTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default,
@@ -300,14 +309,19 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         bool reconcile = true,
         Func<string, SourcePosition?>? positionOf = null,
         bool scheduleAsRead = false)
-        => PublishAsync(
-            records, _repositories.TempBasals, source, origin, cancellationToken,
+    {
+        var sent = records.ToList();
+        var storable = await WithoutUnstorableAsync(sent, source);
+        List<TempBasal> refused = [.. sent.Except(storable, ReferenceEqualityComparer.Instance).Cast<TempBasal>()];
+        return await PublishAsync(
+            storable, _repositories.TempBasals, source, origin, cancellationToken,
             beforeWrite: async recordList =>
             {
                 if (scheduleAsRead)
                     await ForgetUnknownSchedulesAsync(recordList, source, cancellationToken);
-                await ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken);
+                await ReconcileTempBasalWindowAsync(recordList, refused, source, kept, reconcile, positionOf, cancellationToken);
             });
+    }
 
     /// <summary>
     /// Takes the rate and the scheduled rate off each of <paramref name="records"/> whose schedule is not known, by the
@@ -381,7 +395,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 .. WithRatesFilled(stored.Where(pair => !ends.ContainsKey(pair.Key)), rates),
                 .. WithEndsFilled(stored, ends),
             ];
-            if (resumedAt is { } resumed && await ResumedAsync(read, source, resumed, cancellationToken) is { } suspension)
+            if (resumedAt is { } resumed && await ResumedAsync(read, stored.Values, source, resumed, cancellationToken) is { } suspension)
                 completed.Add(suspension);
             if (completed.Count == 0)
                 return true;
@@ -454,8 +468,10 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// <see cref="ITreatmentPublisher.CompleteTempBasalsAsync"/>.
     /// </summary>
     private async Task<TempBasal?> ResumedAsync(
-        List<TempBasal> read, string source, DateTime resumedAt, CancellationToken cancellationToken)
+        List<TempBasal> read, IReadOnlyCollection<TempBasal> stored, string source, DateTime resumedAt,
+        CancellationToken cancellationToken)
     {
+        var readsTheSameAround = ScheduleAround(stored);
         var newest = await _repositories.TempBasals.GetNewestFromSourceAsync(
             source, resumedAt - TempBasal.MaxDuration, cancellationToken);
         if (newest is not { Origin: TempBasalOrigin.Suspended, EndTimestamp: null }
@@ -465,8 +481,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
         // The interval the pump resumed in starts before the Resume and can have a rate.
         bool DeliversBetween(TempBasal record, DateTime suspendedAt) =>
-            record is { Origin: not TempBasalOrigin.Suspended, Rate: not 0 }
-            && record.StartTimestamp > suspendedAt && record.EndTimestamp <= resumedAt;
+            record.Origin != TempBasalOrigin.Suspended
+            && record.StartTimestamp > suspendedAt && record.EndTimestamp <= resumedAt
+            && (record.Rate != 0 || !readsTheSameAround(record));
 
         newest.EndTimestamp = resumedAt;
         return newest;
@@ -510,10 +527,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// soft-delete only the rows this source no longer reports, leaving still-reported rows active
     /// so <c>BulkCreateAsync</c> (which skips already-active legacy ids) makes an unchanged resync a
     /// no-op rather than a delete-the-window-then-reinsert sweep. With <paramref name="positionOf"/> a row
-    /// from outside what the batch read (<see cref="SourceReadRange"/>) is left active too.
+    /// from outside what the batch read (<see cref="SourceReadRange"/>) is left active too, and so is one in the time of
+    /// a record of <paramref name="refused"/>: nothing takes its place, and its delivery would be missing.
     /// </summary>
     private async Task ReconcileTempBasalWindowAsync(
-        List<TempBasal> recordList, string source, IReadOnlySet<string>? kept, bool reconcile,
+        List<TempBasal> recordList, List<TempBasal> refused, string source, IReadOnlySet<string>? kept, bool reconcile,
         Func<string, SourcePosition?>? positionOf, CancellationToken cancellationToken)
     {
         await _patientDeviceStamper.StampAsync(
@@ -532,11 +550,19 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
             var from = recordList.Min(r => r.StartTimestamp);
             var to = recordList.Max(r => r.StartTimestamp);
-            if (read is not null)
+            if (read is not null || refused.Count > 0)
             {
                 var absent = await _repositories.TempBasals.GetAbsentLegacyIdsAsync(
                     source, from, to, incomingLegacyIds, cancellationToken);
-                incomingLegacyIds.UnionWith(absent.Where(read.LeftOut));
+                if (read is not null)
+                    incomingLegacyIds.UnionWith(absent.Where(read.LeftOut));
+                if (refused.Count > 0)
+                {
+                    var stored = await StoredRedate.ReadAsync(_repositories.TempBasals, absent, source, cancellationToken);
+                    incomingLegacyIds.UnionWith(stored
+                        .Where(row => refused.Exists(record => record.LegacyId == row.Key || Overlap(record, row.Value)))
+                        .Select(row => row.Key));
+                }
             }
 
             await _repositories.TempBasals.SoftDeleteAbsentBySourceAndDateRangeAsync(
@@ -550,6 +576,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 + "(rate differs from programmed basal schedule) for {Source}",
                 reclassifiedCount, recordList.Count, source);
     }
+
+    private static bool Overlap(TempBasal one, TempBasal other) =>
+        one.StartTimestamp == other.StartTimestamp
+        || (one.StartTimestamp < (other.EndTimestamp ?? other.StartTimestamp)
+            && other.StartTimestamp < (one.EndTimestamp ?? one.StartTimestamp));
 
     public Task<bool> PublishBasalInjectionsAsync(
         IEnumerable<BasalInjection> records,

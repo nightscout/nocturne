@@ -2859,7 +2859,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(end)));
         var row = await _context.StateSpans.AsNoTracking().SingleAsync(s => s.State == nameof(PumpModeState.Suspended));
-        StateSpanMapper.ToDomainModel(row).EndedByExpiry().Should().Be(expired && moved, "only the end kept from the row expired");
+        StateSpanMapper.ToDomainModel(row).EndedByExpiry().Should().Be(
+            expired || !moved, "the delivering statuses came an hour after the suspended one, so they do not say when the pump resumed");
     }
 
     public enum NotDeliveringTwice

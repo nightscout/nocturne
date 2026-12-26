@@ -11,7 +11,7 @@ export function siteTime(at: string, timeZone: string | undefined): string {
     new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: zone }).format(
       new Date(at)
     );
-  const time = clockTime(at, timeZone, "en-US");
+  const time = clockTime(at, { timeZone }, { sentAt: new Date(at), locale: "en-US" });
   try {
     return `${day(timeZone ?? "UTC")}, ${time}`;
   } catch {

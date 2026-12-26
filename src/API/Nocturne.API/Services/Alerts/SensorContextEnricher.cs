@@ -139,7 +139,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             var asOf = isReplay
                 ? new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc))
                 : (DateTimeOffset?)null;
-            var (predictions, curves) = await FetchPredictionsAsync(asOf, now, ct);
+            var latest = baseContext.SensorState?.State is SensorState.NoValue ? null : RecentReadings.NewestOf(baseContext);
+            var (predictions, curves) = await FetchPredictionsAsync(asOf, now, latest, ct);
             enriched = enriched with { Predictions = predictions, PredictionCurves = curves };
         }
 
@@ -661,8 +662,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         try
         {
-            var result = await _deps.Iob.CalculateTotalAsync(
-                inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
+            var result = inputs.Whole(await _deps.Iob.CalculateTotalAsync(
+                inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct));
             _logger.LogDebug(
                 "IOB compute @ {Now}: boluses={BolusCount}, tempBasals={TempBasalCount}, result.Iob={Iob}, source={Source}",
                 now, inputs.Boluses.Count, inputs.TempBasals.Count, result.Iob, result.Source ?? "(none)");
@@ -683,8 +684,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         try
         {
-            var result = await _deps.Cob.CalculateTotalAsync(
-                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
+            var result = inputs.Whole(await _deps.Cob.CalculateTotalAsync(
+                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct));
             _logger.LogDebug(
                 "COB compute @ {Now}: carbIntakes={CarbCount}, result.Cob={Cob}, source={Source}",
                 now, inputs.CarbIntakes.Count, result?.Cob, result?.Source ?? "(none)");
@@ -707,7 +708,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// under its name with the same offsets as the default (engine-semantics.md §4).
     /// </summary>
     private async Task<(IReadOnlyList<PredictedGlucosePoint> Default, IReadOnlyDictionary<ForecastCurve, IReadOnlyList<PredictedGlucosePoint>> Curves)>
-        FetchPredictionsAsync(DateTimeOffset? asOf, DateTime now, CancellationToken ct)
+        FetchPredictionsAsync(DateTimeOffset? asOf, DateTime now, SensorGlucose? latest, CancellationToken ct)
     {
         // Optional dependency — registered conditionally based on PredictionOptions.
         // GetService<> returns null when unavailable (PredictionSource.None or DI not wired).
@@ -718,7 +719,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         GlucosePredictionResponse response;
         try
         {
-            response = await predictionService.GetPredictionsAsync(asOf: asOf, cancellationToken: ct);
+            response = await predictionService.GetPredictionsAsync(asOf: asOf, latest: latest, cancellationToken: ct);
         }
         catch (InvalidOperationException ex)
         {

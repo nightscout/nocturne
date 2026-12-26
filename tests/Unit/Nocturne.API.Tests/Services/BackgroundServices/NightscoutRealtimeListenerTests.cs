@@ -508,14 +508,12 @@ public class NightscoutRealtimeListenerTests
         };
 
         var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
-        using var accepted = await site.AcceptTcpClientAsync().WaitAsync(Eventually.DefaultPatience);
-        using var reader = new StreamReader(accepted.GetStream());
-        var requestLine = await reader.ReadLineAsync().WaitAsync(Eventually.DefaultPatience);
+        using var request = await FirstRequestAsync(site);
 
         await GiveUpAsync(start, clock);
 
-        requestLine.Should().StartWith("GET /AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI/socket.io/");
-        requestLine.Should().Contain("&token=reader-abc123&key=a+b%2Bc ",
+        request.Line.Should().StartWith("GET /AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI/socket.io/");
+        request.Line.Should().Contain("&token=reader-abc123&key=a+b%2Bc ",
             "the handshake carries the query exactly as the reads send it, a + included");
         NightscoutAddress.Resolve(config.Url).For("api/v1/status")
             .Should().EndWith("?token=reader-abc123&key=a+b%2Bc");
@@ -560,13 +558,11 @@ public class NightscoutRealtimeListenerTests
         };
 
         var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
-        using var accepted = await site.AcceptTcpClientAsync().WaitAsync(Eventually.DefaultPatience);
-        using var reader = new StreamReader(accepted.GetStream());
-        var requestLine = await reader.ReadLineAsync().WaitAsync(Eventually.DefaultPatience);
+        using var request = await FirstRequestAsync(site);
 
         await GiveUpAsync(start, clock);
 
-        requestLine.Should().StartWith($"GET /{pathSecret}/socket.io/").And.Contain("token=reader-abc123");
+        request.Line.Should().StartWith($"GET /{pathSecret}/socket.io/").And.Contain("token=reader-abc123");
     }
 
     /// <summary>
@@ -615,13 +611,11 @@ public class NightscoutRealtimeListenerTests
         };
 
         var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
-        using var accepted = await site.AcceptTcpClientAsync().WaitAsync(Eventually.DefaultPatience);
-        using var reader = new StreamReader(accepted.GetStream());
-        var requestLine = await reader.ReadLineAsync().WaitAsync(Eventually.DefaultPatience);
+        using var request = await FirstRequestAsync(site);
 
         await GiveUpAsync(start, clock);
 
-        requestLine.Should().StartWith($"GET /{sitePath}/socket.io/");
+        request.Line.Should().StartWith($"GET /{sitePath}/socket.io/");
     }
 
     /// <summary>
@@ -1847,6 +1841,38 @@ public class NightscoutRealtimeListenerTests
         await Eventually.UntilAsync(
             "the listener to give up", () => start.IsCompleted, eachStep: () => clock.Advance(TimeSpan.FromHours(1)));
         await start;
+    }
+
+    /// <summary>
+    /// The first request <paramref name="site"/> gets, on a connection held open until disposed. The connect limit of
+    /// the connector client runs on the system clock, so a loaded machine can reach it after the site took the
+    /// connection: that one closes with nothing sent, and the listener dials again.
+    /// </summary>
+    private static async Task<AcceptedRequest> FirstRequestAsync(System.Net.Sockets.TcpListener site)
+    {
+        using var patience = new CancellationTokenSource(Eventually.DefaultPatience);
+        while (true)
+        {
+            var connection = await site.AcceptTcpClientAsync(patience.Token);
+            string? line = null;
+            try
+            {
+                line = await new StreamReader(connection.GetStream()).ReadLineAsync(patience.Token);
+            }
+            finally
+            {
+                if (line is null)
+                    connection.Dispose();
+            }
+
+            if (line is not null)
+                return new AcceptedRequest(connection, line);
+        }
+    }
+
+    private sealed record AcceptedRequest(System.Net.Sockets.TcpClient Connection, string Line) : IDisposable
+    {
+        public void Dispose() => Connection.Dispose();
     }
 
     /// <summary>

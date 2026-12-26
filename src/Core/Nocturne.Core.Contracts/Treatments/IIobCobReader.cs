@@ -66,7 +66,29 @@ public interface IIobCobReader
 
 /// <summary>The treatments the totals are calculated from.</summary>
 public sealed record IobCobInputs(
-    List<Bolus> Boluses, List<TempBasal> TempBasals, List<CarbIntake> CarbIntakes, PumpSuspensions Suspensions);
+    List<Bolus> Boluses, List<TempBasal> TempBasals, List<CarbIntake> CarbIntakes, PumpSuspensions Suspensions)
+{
+    /// <summary>
+    /// Whether insulin that the history clamp hides from the reader could still act, so that no insulin on board is
+    /// calculated from <see cref="Boluses"/> and <see cref="TempBasals"/>. Set by the reader for a clamped caller only.
+    /// </summary>
+    public bool LacksHiddenInsulin { get; init; }
+
+    /// <summary>As <see cref="LacksHiddenInsulin"/>, for carbs on board.</summary>
+    public bool LacksHiddenCarbs { get; init; }
+
+    /// <summary>
+    /// <paramref name="iob"/>, less what was calculated in it when <see cref="LacksHiddenInsulin"/>: a device's keeps its
+    /// own total, and any other is unknown.
+    /// </summary>
+    public IobResult Whole(IobResult iob) =>
+        !LacksHiddenInsulin ? iob
+        : iob.ReportedByDevice ? iob.WithoutTreatmentIob()
+        : new IobResult();
+
+    /// <summary><paramref name="cob"/>, or null when it was calculated and <see cref="LacksHiddenCarbs"/>.</summary>
+    public CobResult? Whole(CobResult? cob) => LacksHiddenCarbs && cob is not { ReportedByDevice: true } ? null : cob;
+}
 
 /// <summary>The totals at an instant and the treatments they were calculated from.</summary>
 /// <param name="Cob">Null when the COB calculation failed, so a COB failure does not take the IOB
@@ -92,16 +114,16 @@ public sealed record IobCobReading(IobResult Iob, CobResult? Cob, IobCobInputs I
     public bool HasIob => Iob.Iob is not null && (Iob.ReportedByDevice || InsulinInWindow);
 
     /// <summary>
-    /// The settings whose absence made <see cref="Iob"/> unknown; null when it is known. Only a missing
-    /// insulin action time does (no insulin, or one with no action time), while insulin with no curve
-    /// of its own is on board.
+    /// The settings whose absence made <see cref="Iob"/> unknown; null when it is known, or when
+    /// <see cref="IobCobInputs.LacksHiddenInsulin"/>. Only a missing insulin action time does (no insulin, or
+    /// one with no action time), while insulin with no curve of its own is on board.
     /// </summary>
     public IReadOnlyList<MissingTherapySetting>? IobMissingSettings =>
-        Iob.Iob is null ? [MissingTherapySetting.InsulinActionTime] : null;
+        Iob.Iob is null && !Inputs.LacksHiddenInsulin ? [MissingTherapySetting.InsulinActionTime] : null;
 
     /// <summary>
-    /// The settings whose absence made <see cref="Cob"/> null; null when it is known, a device's, or the
-    /// calculation failed. Set by the reader from <see cref="ICobCalculator.CalculateTotalAsync"/>.
+    /// The settings whose absence made <see cref="Cob"/> null; null when it is known, a device's, the
+    /// calculation failed, or <see cref="IobCobInputs.LacksHiddenCarbs"/>. Set by the reader from <see cref="ICobCalculator.CalculateTotalAsync"/>.
     /// </summary>
     public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; init; }
 

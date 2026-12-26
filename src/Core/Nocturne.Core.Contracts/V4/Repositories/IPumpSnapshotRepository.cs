@@ -148,15 +148,15 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
         string dataSource, Func<DateTime, string, bool> matches, CancellationToken ct = default);
 
     /// <summary>
-    /// Reads the first <paramref name="count"/> snapshots from <paramref name="dataSource"/> with a pump clock
-    /// and a row id after <paramref name="afterId"/>, by row id, and writes back the pump clock and the
-    /// additional properties of each that <paramref name="correct"/> returns a snapshot for. Nothing else of a
+    /// Reads the first <paramref name="count"/> snapshots from <paramref name="dataSource"/> after
+    /// <paramref name="after"/> (the first when null), by date, and writes back the pump clock and the
+    /// additional properties of each with a pump clock that <paramref name="correct"/> returns a snapshot for. Nothing else of a
     /// snapshot is written. The writes are the system's, and stamp each row as updated.
     /// </summary>
-    /// <returns>The row id of the last snapshot read, null when there were fewer than <paramref name="count"/>,
+    /// <returns>The last snapshot read, null when there were fewer than <paramref name="count"/>,
     /// and how many were written.</returns>
-    Task<(Guid? LastId, int Written)> CorrectClocksAsync(
-        string dataSource, Guid afterId, int count, Func<PumpSnapshot, PumpSnapshot?> correct,
+    Task<((DateTime At, Guid Id)? Last, int Written)> CorrectClocksAsync(
+        string dataSource, (DateTime At, Guid Id)? after, int count, Func<PumpSnapshot, PumpSnapshot?> correct,
         CancellationToken ct = default);
 
     /// <summary>
