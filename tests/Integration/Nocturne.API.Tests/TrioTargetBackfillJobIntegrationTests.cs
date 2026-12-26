@@ -48,7 +48,7 @@ public class TrioTargetBackfillJobIntegrationTests(ApiIntegrationTestFixture fix
         var tenant = await TrioTenantAsync();
         using var shutdown = new CancellationTokenSource();
         var run = RunAsync(tenant, cursor: null, pagesPerRun: 20, pause: TimeSpan.FromHours(1), shutdown.Token);
-        await Eventually.TrueAsync(async () => (await TargetsAsync(tenant)).Any(t => t is not null));
+        await Eventually.UntilAsync("the first page", async () => (await TargetsAsync(tenant)).Any(t => t is not null));
 
         await shutdown.CancelAsync();
 

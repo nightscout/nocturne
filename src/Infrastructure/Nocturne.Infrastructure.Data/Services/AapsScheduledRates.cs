@@ -73,11 +73,15 @@ public static class AapsScheduledRates
         "@tenant",
         "p");
 
+    /// <summary>
+    /// Every temp basal of the page, with whether it takes a rate: no index covers <see cref="TakesRate"/>, so a page of
+    /// only those that do reads a whole history without AAPS in one statement.
+    /// </summary>
     private static readonly string TempPageSql = LiveRows.Expand($"""
-        SELECT b.id, b.start_timestamp, b.device, b.sys_updated_at
+        SELECT b.id, b.start_timestamp, b.device, b.sys_updated_at,
+               COALESCE({TakesRate} AND b.sys_updated_at <= @settled, false)
         FROM temp_basals b
-        WHERE LIVE_ROWS(b) AND {TakesRate}
-          AND b.sys_updated_at <= @settled
+        WHERE LIVE_ROWS(b)
           AND b.start_timestamp >= @from AND b.start_timestamp <= @to
           AND (b.start_timestamp, b.id) > (@after_at, @after_id)
         ORDER BY b.start_timestamp, b.id
@@ -240,17 +244,24 @@ public static class AapsScheduledRates
         int pageSize, CancellationToken ct) =>
         db.ExecuteInTransactionAsync(async attemptCt =>
         {
-            var rows = new List<(Guid Id, DateTime Start, string? Device, DateTime ReadAt)>(pageSize);
+            var rows = new List<(Guid Id, DateTime Start, string? Device, DateTime ReadAt)>();
+            var (read, last) = (0, default((DateTime At, Guid Id)));
             await using (var command = PageCommand(db, TempPageSql, tenantId, from, to, after, pageSize))
             {
                 command.Parameters.AddWithValue("settled", settledBy);
                 await using var reader = await command.ExecuteReaderAsync(attemptCt);
                 while (await reader.ReadAsync(attemptCt))
-                    rows.Add((reader.GetGuid(0), reader.GetDateTime(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetDateTime(3)));
+                {
+                    read++;
+                    last = (reader.GetDateTime(1), reader.GetGuid(0));
+                    if (reader.GetBoolean(4))
+                        rows.Add((last.Id, last.At, reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetDateTime(3)));
+                }
             }
 
+            (DateTime At, Guid Id)? next = read < pageSize ? null : last;
             if (rows.Count == 0)
-                return default;
+                return new Page(0, next);
 
             var reports = await ReadNearbyReportsAsync(db, tenantId, [.. rows.Select(r => r.Start)], attemptCt);
             var rated = rows
@@ -268,7 +279,7 @@ public static class AapsScheduledRates
                 written = await write.ExecuteNonQueryAsync(attemptCt);
             }
 
-            return new Page(written, rows.Count < pageSize ? null : (rows[^1].Start, rows[^1].Id));
+            return new Page(written, next);
         }, ct: ct);
 
     private static async Task<List<DateTime>> ReadWrittenHoursAsync(
