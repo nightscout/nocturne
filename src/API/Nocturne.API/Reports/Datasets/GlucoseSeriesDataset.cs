@@ -43,7 +43,7 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
         new("glucoseMgdl", "Glucose (mg/dL)", ReportFieldKind.Number, "mg/dL", "The reading in mg/dL. For a reading past the range of the sensor the row also has sensorRange, LOW or HIGH, and the number was not measured.",
             Color: ChartColor.GlucoseInRange, WordField: ReportField.SensorRangeWord, RunField: ReportField.StartsRunField, Aggregate: ReportAggregate.Mean),
         new("direction", "Trend", ReportFieldKind.Category, null,
-            "The trend arrow: DoubleUp, SingleUp, FortyFiveUp, Flat, FortyFiveDown, SingleDown, DoubleDown, or empty. Empty in place of Flat for a reading past the range of the sensor."),
+            "The trend arrow: TripleUp, DoubleUp, SingleUp, FortyFiveUp, Flat, FortyFiveDown, SingleDown, DoubleDown, TripleDown, or empty. Empty in place of Flat for a reading past the range of the sensor."),
         new("targetLow", "Target range low", ReportFieldKind.Number, ReportField.GlucoseUnit,
             "The lower limit of the in-range band, 70 mg/dL (3.9 mmol/L), the clinical consensus limit the reports use. Not the user's profile target.",
             Color: ChartColor.GlucoseInRange, Step: true, Aggregate: ReportAggregate.Last, Setting: ReportSetting.FixedLimit),

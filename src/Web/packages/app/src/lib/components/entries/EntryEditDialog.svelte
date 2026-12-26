@@ -586,7 +586,7 @@
   }
 
   /** The kinds whose requests take a correlation id. */
-  const GROUPED_KINDS = ["bolus", "carbs", "basalInjection"] as const;
+  const GROUPED_KINDS = ["bolus", "carbs", "basalInjection", "note"] as const;
 
   /**
    * The correlation id the sections of this dialog share: that of the entry it opened on, else the
@@ -998,6 +998,7 @@
 
 <!-- Hidden note form -->
 {#if sections.note != null}
+  {@const correlationId = correlationIdToSend("note")}
   <form
     bind:this={noteFormRef}
     class="hidden"
@@ -1009,9 +1010,15 @@
       <input {...updateNoteForm.fields.id.as("hidden", existingNote.id)} />
       <RequestFields
         fields={updateNoteForm.fields.request}
-        request={toUpdateRequest.note({ ...sections.note, mills: millsOf("note") })}
+        request={{
+          ...toUpdateRequest.note({ ...sections.note, mills: millsOf("note") }),
+          correlationId,
+        }}
       />
     {:else}
+      {#if correlationId}
+        <input {...createNoteForm.fields.correlationId.as("hidden", correlationId)} />
+      {/if}
       <input {...createNoteForm.fields.timestamp.as("hidden", timestampOf("note"))} />
       <input {...createNoteForm.fields.text.as("hidden", sections.note?.text ?? "")} />
       <input

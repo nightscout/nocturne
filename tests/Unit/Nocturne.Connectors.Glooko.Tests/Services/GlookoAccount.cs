@@ -14,6 +14,7 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
@@ -98,6 +99,7 @@ internal sealed class GlookoAccount
             new StaticGlookoTokenProvider(Clock),
             Clock,
             publisher.Object,
+            mealMatchLinker: Linker.Object,
             timezoneTimelineService: timeline.Object,
             deviceClockService: DeviceClock.Object,
             endpointPause: TimeSpan.Zero,
@@ -110,11 +112,17 @@ internal sealed class GlookoAccount
     /// <summary>The paths that answer with an error.</summary>
     public Dictionary<string, HttpStatusCode> Fails { get; } = [];
 
+    /// <summary>What happens at Glooko after it answered a request with 403, as a new sign-in finds it.</summary>
+    public Action? AfterForbidden { get; set; }
+
     /// <summary>The path whose next request finds the session ended, or null.</summary>
     public string? SessionEndsAt { get; set; }
 
     /// <summary>Runs when <see cref="SessionEndsAt"/> ends the session, before the sync signs in again.</summary>
     public Action? OnSessionEnd { get; set; }
+
+    /// <summary>What a path answers a request that reads on from a guid.</summary>
+    public Dictionary<(string Path, string Guid), string> NextPages { get; } = [];
 
     public List<TimezoneTimelineEntry> History { get; init; } = [];
     public string? ProfileZone { get; set; }
@@ -132,8 +140,19 @@ internal sealed class GlookoAccount
     /// <summary>Whether the store refuses a batch of records.</summary>
     public Func<IReadOnlyList<object>, bool> Refuses { get; set; } = _ => false;
 
+    /// <summary>The state the food catalog gives each entry it takes, or null when it names none of them.</summary>
+    public ConnectorFoodEntryStatus? FoodStatus { get; set; }
+
+    /// <summary>Whether the store cannot say which carb intakes it holds.</summary>
+    public bool CarbLookupFails { get; set; }
+
+    public Mock<IMealMatchLinker> Linker { get; } = new();
+
     public List<(object Record, WriteOrigin? Origin)> Published { get; } = [];
     public List<object> Moved { get; } = [];
+
+    /// <summary>The ids of the rows a sync removed by id.</summary>
+    public List<string> Removed { get; } = [];
 
     public GlookoConnectorConfiguration Config { get; } = new()
     {
@@ -188,13 +207,20 @@ internal sealed class GlookoAccount
         }
 
         if (Fails.TryGetValue(uri.AbsolutePath, out var status))
+        {
+            if (status == HttpStatusCode.Forbidden)
+                AfterForbidden?.Invoke();
             return FakeHttpHandler.Status(status);
+        }
 
         var query = Query(uri);
         if (!Answers.TryGetValue(uri.AbsolutePath, out var json)
             || (query["lastUpdatedAt"].FirstOrDefault() is { } cursor && Instant(cursor) > UploadedAt)
             || query["lastGuid"].Contains(LastGuid))
             return FakeHttpHandler.Json(NoRecords);
+
+        if (NextPages.TryGetValue((uri.AbsolutePath, query["lastGuid"].FirstOrDefault() ?? ""), out var next))
+            return FakeHttpHandler.Json(next);
 
         return FakeHttpHandler.Json(uri.AbsolutePath switch
         {
@@ -256,9 +282,24 @@ internal sealed class GlookoAccount
 
             if (returned == typeof(Task<IReadOnlyList<ConnectorFoodEntry>>))
             {
+                if (_account.Refuses(records!))
+                    return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>?>(null);
                 Keep(records!);
-                return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
+                return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>?>(_account.FoodStatus is { } status
+                    ? [.. records!.Cast<ConnectorFoodEntryImport>().Select(food => new ConnectorFoodEntry
+                        { Id = Guid.CreateVersion7(), ExternalEntryId = food.ExternalEntryId, Carbs = food.Carbs, Status = status })]
+                    : []);
             }
+
+            if (returned == typeof(Task<IReadOnlyDictionary<string, CarbIntake>>))
+                return _account.CarbLookupFails
+                    ? Task.FromException<IReadOnlyDictionary<string, CarbIntake>>(new TimeoutException())
+                    : Task.FromResult<IReadOnlyDictionary<string, CarbIntake>>(_account.Of<CarbIntake>()
+                        .Where(carb => records!.Contains(carb.LegacyId!)).DistinctBy(carb => carb.LegacyId)
+                        .ToDictionary(carb => carb.LegacyId!));
+
+            if (returned == typeof(Task<int>) && args?.OfType<IReadOnlySet<string>>().FirstOrDefault() is { } ids)
+                _account.Removed.AddRange(ids);
 
             if (returned == typeof(Task<DateTime?>))
                 return Task.FromResult(_account.LatestStored);

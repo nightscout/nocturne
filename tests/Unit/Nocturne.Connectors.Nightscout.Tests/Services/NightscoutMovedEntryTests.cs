@@ -137,6 +137,23 @@ public class NightscoutMovedEntryTests
         harness.Deleted.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_moved_entry_under_a_string_id_takes_the_time_of_its_own_document_and_not_of_a_copy_that_names_it()
+    {
+        var harness = new Harness("sgv");
+        harness.AddBoth(Subject, asObjectId: false);
+        harness.Move(Subject, StoredAt.AddDays(-10));
+        harness.Upstream.Add("bbbbbbbbbbbbbbbbbbbbbbb1", StoredAt.AddDays(-9), d =>
+        {
+            harness.Fill(d);
+            d["identifier"] = Subject;
+        });
+
+        await harness.SyncAsync();
+
+        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
+    }
+
     /// <summary>A script that corrects <c>date</c> alone leaves <c>dateString</c> at the old time.</summary>
     [Fact]
     public async Task An_entry_whose_date_moved_and_whose_dateString_did_not_takes_the_date()
@@ -672,7 +689,7 @@ public class NightscoutMovedEntryTests
         public Harness(string kind, string version = "15.0.8")
         {
             _kind = kind;
-            Upstream = new FakeNightscoutTreatments(version, IsEntry ? "entries" : kind) { Now = Now };
+            Upstream = new FakeNightscoutTreatments(version, IsEntry ? "entries" : IsActivity ? "activity" : kind) { Now = Now };
             foreach (var key in new[] { "EntriesFullReconcile", "ActivityFullReconcile" })
                 State.Resume[key] = Now.UtcDateTime.AddMinutes(-20);
             Upstream.Add(Canary, Now.AddMinutes(-10), Fill);

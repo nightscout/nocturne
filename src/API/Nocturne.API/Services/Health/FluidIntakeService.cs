@@ -26,7 +26,7 @@ public class FluidIntakeService(
         DateTime? from = null,
         DateTime? to = null,
         CancellationToken cancellationToken = default
-    ) => await repository.GetNewestFirstAsync(count, skip, from, to, cancellationToken);
+    ) => await repository.GetNewestFirstAsync(count, skip, from, to, HiddenSourceSpans.None, cancellationToken);
 
     public async Task<IEnumerable<FluidIntake>> GetFluidIntakesByDateRangeAsync(
         DateTime from,
@@ -34,7 +34,7 @@ public class FluidIntakeService(
         int? count = null,
         int skip = 0,
         CancellationToken cancellationToken = default
-    ) => await repository.GetByDateRangeAsync(from, to, count, skip, cancellationToken);
+    ) => await repository.GetByDateRangeAsync(from, to, count, skip, HiddenSourceSpans.None, cancellationToken);
 
     public Task<FluidIntake?> GetFluidIntakeByIdAsync(string id, CancellationToken cancellationToken = default) =>
         repository.GetByIdAsync(id, cancellationToken);

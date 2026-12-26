@@ -451,7 +451,12 @@ public class DexcomConnectorServiceSyncTests
     [InlineData("6", GlucoseDirection.SingleDown)]
     [InlineData("\"FortyFiveDown\"", GlucoseDirection.FortyFiveDown)]
     [InlineData("\"DoubleUp\"", GlucoseDirection.DoubleUp)]
+    [InlineData("0", GlucoseDirection.None)]
+    [InlineData("9", GlucoseDirection.RateOutOfRange)]
+    [InlineData("10", GlucoseDirection.NotComputable)]
     [InlineData("12", GlucoseDirection.NotComputable)]
+    [InlineData("\"4\"", GlucoseDirection.Flat)]
+    [InlineData("\"12\"", GlucoseDirection.NotComputable)]
     [InlineData("\"Sideways\"", GlucoseDirection.NotComputable)]
     [InlineData("null", GlucoseDirection.NotComputable)]
     public async Task SyncDataAsync_ReadsTheTrend(string trend, GlucoseDirection expected)
