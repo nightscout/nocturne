@@ -221,7 +221,7 @@ public class ClockFaceDataServiceTests
     [InlineData(25, 60, 17)]
     public async Task AForecast_IsReadFromNow_NotFromTheStartOfTheCurve(int curveAgeMinutes, int minutesAhead, int index)
     {
-        _predictions.Setup(p => p.GetPredictionsAsync(null, null, It.IsAny<CancellationToken>()))
+        _predictions.Setup(p => p.GetPredictionsAsync(null, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = _time.GetUtcNow().AddMinutes(-curveAgeMinutes),
@@ -244,7 +244,7 @@ public class ClockFaceDataServiceTests
         _charts.Setup(c => c.GetDashboardChartDataAsync(
                 It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DashboardChartData());
-        _predictions.Setup(p => p.GetPredictionsAsync(null, null, It.IsAny<CancellationToken>()))
+        _predictions.Setup(p => p.GetPredictionsAsync(null, null, null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NoForecastException(missing, "no forecast"));
 
         var data = await Service().ReadAsync(
@@ -319,7 +319,7 @@ public class ClockFaceDataServiceTests
                 It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DashboardChartData());
         var startedAt = _time.GetUtcNow().AddMinutes(-7);
-        _predictions.Setup(p => p.GetPredictionsAsync(null, null, It.IsAny<CancellationToken>()))
+        _predictions.Setup(p => p.GetPredictionsAsync(null, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = startedAt,
@@ -373,7 +373,7 @@ public class ClockFaceDataServiceTests
         _charts.Setup(c => c.GetDashboardChartDataAsync(
                 It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DashboardChartData());
-        _predictions.Setup(p => p.GetPredictionsAsync(null, null, It.IsAny<CancellationToken>()))
+        _predictions.Setup(p => p.GetPredictionsAsync(null, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
                 Timestamp = _time.GetUtcNow().AddMinutes(-lagMinutes),

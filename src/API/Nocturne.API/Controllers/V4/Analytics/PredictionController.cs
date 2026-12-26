@@ -86,7 +86,7 @@ public class PredictionController : ControllerBase
 
         try
         {
-            var result = await _predictionService.GetPredictionsAsync(profileId, asOf: null, cancellationToken);
+            var result = await _predictionService.GetPredictionsAsync(profileId, cancellationToken: cancellationToken);
             await _predictionService.MarkEstimateAsync(result, cancellationToken);
             return Ok(PredictionReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
         }

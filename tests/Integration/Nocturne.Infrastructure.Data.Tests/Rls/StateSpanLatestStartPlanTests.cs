@@ -10,7 +10,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// <summary>
 /// The latest-by-source reads probe <c>ix_state_spans_tenant_source_category_start</c> once per
 /// category. The query the repository actually sends is captured and explained as
-/// <c>nocturne_app</c>, over enough rows that a scan would be the planner's choice without the index.
+/// <c>nocturne_app</c>, over enough rows that a scan would be the planner's choice without the index. The tenant has
+/// several sources: with one, <c>ix_state_spans_tenant_category_start</c> answers as fast.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("RLS completeness")]
