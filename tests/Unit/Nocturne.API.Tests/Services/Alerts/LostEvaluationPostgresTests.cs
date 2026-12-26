@@ -312,6 +312,47 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
 
     private static int LostLogs(Tenant tenant) => Warnings(tenant) + FirstRecords(tenant);
 
+    /// <summary>
+    /// A connector stores the last reading of a pump that fell silent six hours ago, a low one
+    /// (<see cref="StoredAfterSilence"/>). It opens no alert at its write nor in a sweep, and the next low
+    /// that is current opens one. A rule that takes readings up to a day old does the same. Any other late
+    /// reading is judged as it arrives.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(true, null)]
+    [InlineData(true, 1440)]
+    [InlineData(false, null)]
+    public async Task A_low_reading_of_a_silent_pump_opens_no_alert_and_the_next_current_low_does(bool silent, int? freshness)
+    {
+        var tenant = await SeedAsync();
+        await using (var db = Context(tenant.Id))
+        {
+            (await db.AlertRules.SingleAsync(r => r.Id == tenant.RuleId)).GlucoseFreshnessMinutes = freshness;
+            await db.SaveChangesAsync();
+        }
+
+        var process = tenant.Process();
+        var old = tenant.Store(mgdl: 55, at: Stored.AddHours(-6));
+        if (silent)
+            StoredAfterSilence.Mark(old);
+
+        await process.WriteEvaluationAsync();
+        await process.SweepAsync(Stored + PastGrace);
+
+        tenant.PassesOf(old).Should().BeGreaterThan(0);
+        tenant.Openings.Should().Be(silent ? 0 : 1);
+        if (!silent)
+            return;
+
+        var next = Stored.AddMinutes(5);
+        tenant.Time.SetUtcNow(next);
+        tenant.Store(mgdl: 60, storedAt: next);
+        await process.WriteEvaluationAsync();
+
+        tenant.Openings.Should().Be(1);
+        (await tenant.ExcursionsAsync()).Should().Be(1);
+    }
+
     [NativeFact]
     public async Task An_evaluation_lost_before_it_ran_is_made_good_by_the_first_sweep_past_the_grace()
     {

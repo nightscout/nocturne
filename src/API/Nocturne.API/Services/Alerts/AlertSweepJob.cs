@@ -1189,6 +1189,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         {
             if ((await sweep.SelectionAsync(ct)).Selected is not { } newest
                 || !AlertReadings.HasValue(newest)
+                || StoredAfterSilence.Is(newest)
                 || sweep.Now - newest.CreatedAt > Freshness(rule))
                 continue;
 

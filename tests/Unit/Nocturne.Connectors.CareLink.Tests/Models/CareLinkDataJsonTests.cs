@@ -96,6 +96,7 @@ public class CareLinkDataJsonTests
               "medicalDeviceSuspended": true,
               "therapyAlgorithmState": { "autoModeShieldState": "AUTO_BASAL" },
               "activeInsulin": { "datetime": "2026-06-10T11:40:00", "amount": 1.25 },
+              "lastSG": { "sg": 120, "datetime": "2026-06-10T12:00:00", "kind": "SG" },
               "lastSGTrend": "DOWN",
               "sgs": [{ "sg": 120, "datetime": "2026-06-10T12:00:00", "kind": "SG" }],
               "markers": [
