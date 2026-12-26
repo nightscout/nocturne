@@ -71,10 +71,15 @@ public class SharedSourceSyncTests
     /// has no room for. None is left behind while it catches up.
     /// </summary>
     [Theory]
-    [MemberData(nameof(Limits))]
-    public async Task AfterARestart_EveryConnectionSignsInAndIsThenOnTime(string kind, bool sendsRetryAfter)
+    [InlineData("window", false, 1)]
+    [InlineData("window", true, 1)]
+    [InlineData("bucket", true, 1)]
+    [InlineData("bucket", false, 1)]
+    [InlineData("bucket", false, 2)]
+    [InlineData("bucket", false, 4)]
+    public async Task AfterARestart_EveryConnectionSignsInAndIsThenOnTime(string kind, bool sendsRetryAfter, int seed)
     {
-        var world = new World(Connections, new AddressLimit(kind, Connections, sendsRetryAfter), signedIn: false);
+        var world = new World(Connections, new AddressLimit(kind, Connections, sendsRetryAfter), signedIn: false, seed: seed);
 
         await world.RunAsync(Simulated);
 
@@ -305,11 +310,12 @@ public class SharedSourceSyncTests
         /// <param name="limit">The stand-in's limit; null for none.</param>
         /// <param name="paced">Whether the client chain holds the pace's handler, without which the pace knows no address.</param>
         /// <param name="signedIn">Whether each person holds a session already.</param>
-        public World(int connections, AddressLimit? limit, bool paced = true, bool signedIn = true)
+        /// <param name="seed">Seeds the chance in the waits.</param>
+        public World(int connections, AddressLimit? limit, bool paced = true, bool signedIn = true, int seed = 7751)
         {
             _paced = paced;
             _signedIn = signedIn;
-            var random = new Random(7751);
+            var random = new Random(seed);
             _pace = new SourcePace(_clock, random.NextDouble);
             Share = new ShareStandIn(_clock, limit);
             _poller = new Poller(_clock);

@@ -61,6 +61,12 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
     /// </summary>
     internal static readonly TimeSpan EaseAfter = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    ///     How many slots before its own a connection limited again and again has free at a limited address, so
+    ///     that a sync of several requests, as one that signs in first is, finds room for them.
+    /// </summary>
+    internal const int MaxRoom = 2;
+
     internal static readonly TimeSpan FirstHold = TimeSpan.FromSeconds(15);
 
     internal static readonly TimeSpan MaxAddressHold = TimeSpan.FromMinutes(2);
@@ -307,7 +313,7 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
                 {
                     var laid = connection.Turn;
                     connection.Turn = null;
-                    var free = FirstFree(TimeBounds.Later(now, held), now, Taken(now));
+                    var free = FirstFree(TimeBounds.Later(now, held), now, Taken(now), RoomOf(connection, now));
                     var turn = laid > now && laid >= held && laid < free ? laid.Value : free;
                     if (turn > now)
                     {
@@ -340,7 +346,7 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
 
                 connection.Turn = null;
                 connection.HeldUntil = default;
-                var turn = FirstFree(TimeBounds.Later(wanted, _heldUntil), now, Taken(now));
+                var turn = FirstFree(TimeBounds.Later(wanted, _heldUntil), now, Taken(now), RoomOf(connection, now));
                 connection.Turn = turn;
                 return turn;
             }
@@ -390,15 +396,29 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
         private HashSet<long> Taken(DateTimeOffset now)
         {
             var slot = SlotTicks(now);
-            return [.. _connections.Values.Where(c => c.Turn >= now).Select(c => c.Turn!.Value.UtcTicks / slot)];
+            return
+            [
+                .. _connections.Values
+                    .Where(c => c.Turn >= now)
+                    .SelectMany(c => Enumerable.Range(0, RoomOf(c, now) + 1).Select(n => c.Turn!.Value.UtcTicks / slot - n)),
+            ];
         }
 
-        private DateTimeOffset FirstFree(DateTimeOffset from, DateTimeOffset now, HashSet<long> taken)
+        private int RoomOf(Connection connection, DateTimeOffset now) =>
+            SpreadAt(now) > 0 ? Math.Clamp(connection.LimitedSyncs - 1, 0, MaxRoom) : 0;
+
+        /// <summary>
+        ///     Takes the first slot at or after <paramref name="from"/> that is free, with <paramref name="room"/>
+        ///     free slots before it.
+        /// </summary>
+        private DateTimeOffset FirstFree(DateTimeOffset from, DateTimeOffset now, HashSet<long> taken, int room)
         {
             var slot = SlotTicks(now);
             var index = (from.UtcTicks + slot - 1) / slot;
-            while (!taken.Add(index))
+            while (Enumerable.Range(0, room + 1).Any(n => taken.Contains(index - n)))
                 index++;
+            for (var n = 0; n <= room; n++)
+                taken.Add(index - n);
             return new DateTimeOffset(index * slot, TimeSpan.Zero);
         }
 
@@ -412,7 +432,7 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
             var taken = new HashSet<long>();
             foreach (var connection in waiting)
                 connection.Turn = FirstFree(
-                    TimeBounds.Later(connection.Turn!.Value, TimeBounds.Later(now, HoldOf(connection))), now, taken);
+                    TimeBounds.Later(connection.Turn!.Value, TimeBounds.Later(now, HoldOf(connection))), now, taken, RoomOf(connection, now));
         }
 
         private TimeSpan Jittered(TimeSpan wait) => wait * (0.5 + 0.5 * Math.Clamp(jitter(), 0, 1));

@@ -281,6 +281,22 @@ public class SourcePaceTests
             _pace.NotBefore(Person(id)).Should().BeAfter(refused!.Value);
     }
 
+    /// <summary>A sync that signs in first sends several requests, which a full line would never leave room for.</summary>
+    [Fact]
+    public void AConnectionLimitedAgainAndAgain_HasFreeSlotsBeforeItsTurnAtALimitedAddress()
+    {
+        var people = Enumerable.Range(1, 12).ToArray();
+        Answer(people);
+        foreach (var id in new[] { 1, 2, 3, 4, 1, 1 })
+            Refuse(id);
+
+        var turn = _pace.RetryAt(Person(1))!.Value;
+        var others = people.Skip(4).Select(id => _pace.NextTurn(Person(id), Now)).ToList();
+
+        others.Should().Contain(other => other > turn, "the line is full around the turn");
+        others.Should().NotContain(other => other <= turn && turn - other <= SourcePace.MaxRoom * (SourcePace.Interval / 12));
+    }
+
     [Fact]
     public void RequestsRefusedTogether_CountAsOneRefusalOfTheAddress()
     {
