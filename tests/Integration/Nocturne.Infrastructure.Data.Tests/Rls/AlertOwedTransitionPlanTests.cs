@@ -58,13 +58,13 @@ public class AlertOwedTransitionPlanTests() : MigratedDatabase("alert_owed_plan"
                     && node.TryGetProperty("Relation Name", out var relation))
                     yield return relation.GetString()!;
                 foreach (var property in node.EnumerateObject())
-                foreach (var table in SeqScannedTables(property.Value))
-                    yield return table;
+                    foreach (var table in SeqScannedTables(property.Value))
+                        yield return table;
                 break;
             case JsonValueKind.Array:
                 foreach (var item in node.EnumerateArray())
-                foreach (var table in SeqScannedTables(item))
-                    yield return table;
+                    foreach (var table in SeqScannedTables(item))
+                        yield return table;
                 break;
         }
     }
