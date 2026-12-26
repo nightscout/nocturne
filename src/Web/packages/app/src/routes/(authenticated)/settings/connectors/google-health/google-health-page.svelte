@@ -12,6 +12,7 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
+  import HealthSourceNote from "#lib/components/connectors/HealthSourceNote.svelte";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog/confirm-dialog.svelte";
   import {
     Card,
@@ -499,14 +500,7 @@
               {/each}
             </div>
           {/if}
-          {#if selected.includes("steps") || selected.includes("heart-rate")}
-            <p class="rounded-lg border p-4 text-sm">
-              Import your steps and your heart rate from one source only. With two sources, the same
-              steps count two times, and your average heart rate can be wrong. If xDrip+, Glooko or
-              an Oura import also adds them, clear Steps and Heart rate here, then save. This
-              changes new data only. Days that already have two sources stay as they are.
-            </p>
-          {/if}
+          <HealthSourceNote dataSource="google-health-connector" />
           {#if selected.includes("nutrition-log")}
             <div class="space-y-2 rounded-lg border p-4">
               <div class="flex items-center justify-between gap-4">

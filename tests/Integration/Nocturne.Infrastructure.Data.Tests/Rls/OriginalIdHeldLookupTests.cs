@@ -68,7 +68,7 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
 
         await using var lookup = await OpenAsAppAsync(tenant);
         var held = (await lookup.GetBlockingOriginalIdsAsync<SleepSessionEntity>(
-            ["same-source", "other-source"], s => s.Source == "Manual")).Held;
+            ["same-source", "other-source"], s => s.Source == "Manual", blocksFrom: "Manual")).Held;
 
         held.Should().BeEquivalentTo(["same-source"],
             "a session is keyed by source and original id, so another source's session is a different record");

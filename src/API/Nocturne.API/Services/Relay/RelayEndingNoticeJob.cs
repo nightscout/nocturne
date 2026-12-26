@@ -43,6 +43,12 @@ public class RelayEndingNoticeJob(
 
     public const string Source = "nocturne-relay";
 
+    /// <summary>The metadata key of whether the relay already stopped.</summary>
+    internal const string EndedMetadata = "Ended";
+
+    /// <summary>The metadata key of the instant the relay stops, present while a grace period runs.</summary>
+    internal const string GraceUntilMetadata = "GraceUntil";
+
     public const string Kind = "relay_ending";
 
     internal static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
@@ -150,11 +156,11 @@ public class RelayEndingNoticeJob(
             var metadata = new Dictionary<string, object>
             {
                 ["PaymentFailed"] = !ended && entitlement.State == RelayEntitlementState.PastDue,
-                ["Ended"] = ended,
+                [EndedMetadata] = ended,
                 ["ServerAdmin"] = serverAdmin,
             };
             if (entitlement.GraceUntil is { } until)
-                metadata["GraceUntil"] = until.ToString("O", CultureInfo.InvariantCulture);
+                metadata[GraceUntilMetadata] = until.ToString("O", CultureInfo.InvariantCulture);
 
             await notifications.CreateNotificationAsync(
                 userId: userId,

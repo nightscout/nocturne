@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Services.ChartData;
+using Nocturne.API.Extensions;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Contracts.Analytics;
@@ -13,6 +16,7 @@ public class ChartDataControllerTests
     private const long AtCap = Start + V4ReadLimits.MaxDateSpanDays * TimeSpan.MillisecondsPerDay;
 
     private readonly Mock<IChartDataService> _service = new();
+    private readonly Mock<IChartNotes> _notes = new();
     private readonly ChartDataController _controller;
 
     public ChartDataControllerTests()
@@ -28,7 +32,7 @@ public class ChartDataControllerTests
             .Setup(s => s.GetBasalDeliverySpansAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
-        _controller = new ChartDataController(_service.Object)
+        _controller = new ChartDataController(_service.Object, _notes.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
@@ -57,6 +61,32 @@ public class ChartDataControllerTests
 
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<BasalSeriesResponse>()
             .Which.Points.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(AuthType.SessionCookie, false, Scope.TreatmentsRead, true)]
+    [InlineData(AuthType.SessionCookie, false, Scope.GlucoseRead, false)]
+    [InlineData(AuthType.Guest, false, Scope.TreatmentsRead, false)]
+    [InlineData(null, true, Scope.TreatmentsRead, false)]
+    public async Task Only_a_member_who_reads_treatments_gets_the_notes(AuthType? auth, bool share, string scope, bool served)
+    {
+        _notes.Setup(n => n.ReadAsync(Start, AtCap, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ChartNoteDto { Text = "stressed" }]);
+        var context = _controller.HttpContext;
+        context.SetAuthContext(auth is { } type
+            ? new AuthContext { IsAuthenticated = true, AuthType = type, SubjectId = Guid.NewGuid() }
+            : new AuthContext { IsAuthenticated = false });
+        context.Items["GrantedScopes"] = new HashSet<string> { scope };
+        if (share)
+            context.SetShareAccess();
+
+        var result = await _controller.GetDashboardChartData(Start, AtCap);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<DashboardChartData>()
+            .Which.Notes.Should().HaveCount(served ? 1 : 0);
+        _notes.Verify(
+            n => n.ReadAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()),
+            served ? Times.Once : Times.Never);
     }
 
     [Fact]
