@@ -45,8 +45,12 @@ describe("POST /api/v4/bot/notice", () => {
   beforeEach(() => handleRelayNotice.mockClear());
 
   it("takes a notice from the API and sends it for the tenant in the body", async () => {
-    expect((await post(NOTICE)).status).toBe(202);
-    expect(handleRelayNotice).toHaveBeenCalledExactlyOnceWith(NOTICE, { tenantSlug: "acme" });
+    const sent = { ...NOTICE, timeZone: "America/New_York", timeFormat: "24" };
+    expect((await post(sent)).status).toBe(202);
+    expect(handleRelayNotice).toHaveBeenCalledExactlyOnceWith(
+      { ...NOTICE, clock: { timeZone: "America/New_York", hourCycle: "h23" } },
+      { tenantSlug: "acme" }
+    );
   });
 
   it("refuses a caller without the instance key", async () => {
