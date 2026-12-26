@@ -40,6 +40,9 @@ internal sealed class RemovedPumpEvents(
         IReadOnlyList<PumpModeSpanClock.Transition> Resumes, IReadOnlyList<StateSpan> Suspensions, IReadOnlyCollection<Guid> Reopened)
     {
         public static Removed None { get; } = new([], [], []);
+
+        /// <summary>The suspensions that keep their end although a deleted resume may have given it, by row id.</summary>
+        public IReadOnlySet<Guid> KeptEnds { get; init; } = new HashSet<Guid>();
     }
 
     /// <summary>The events among <paramref name="deviceEvents"/> the suspension fold reads.</summary>
@@ -67,14 +70,33 @@ internal sealed class RemovedPumpEvents(
 
     /// <summary>
     /// As <see cref="DeleteSuspensionsAsync"/>, for events their source deleted: a suspension a person edited stays, and so does another source's copy.
+    /// Neither one that a person edited nor one that a source reported itself loses its end with a resume.
     /// </summary>
-    public static Task<Removed> WithdrawSuspensionsAsync(
-        NocturneDbContext db, IReadOnlyCollection<Guid> deleted, string scope, DateTime? auditedSince, CancellationToken ct) =>
-        DeleteOpenedAsync(
+    public static async Task<Removed> WithdrawSuspensionsAsync(
+        NocturneDbContext db, IReadOnlyCollection<Guid> deleted, string scope, DateTime? auditedSince, CancellationToken ct)
+    {
+        var removed = await DeleteOpenedAsync(
             db, deleted,
             (opened, reopened) => StateSpanWithdrawal.DeleteUneditedAsync(
                 db, opened, auditedSince, new SystemAuditContext(), scope, reopened, ct),
             ct);
+
+        var kept = new HashSet<Guid>();
+        foreach (var resume in removed.Resumes)
+        {
+            var (from, to) = (resume.ReadAt.Min().AddMilliseconds(-1), resume.ReadAt.Max().AddMilliseconds(1));
+            var ended = db.StateSpans.Where(s =>
+                s.Category == nameof(StateSpanCategory.PumpMode) && s.EndTimestamp >= from && s.EndTimestamp <= to);
+            kept.UnionWith(await StateSpanWithdrawal.EditedAsync(db, ended, auditedSince, ct));
+            kept.UnionWith(await ended
+                .Where(s => s.LegacyId == null
+                    || (!s.LegacyId.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix)
+                        && !s.LegacyId.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)))
+                .Select(s => s.Id).ToListAsync(ct));
+        }
+
+        return removed with { KeptEnds = kept };
+    }
 
     private static async Task<Removed> DeleteOpenedAsync(
         NocturneDbContext db, IReadOnlyCollection<Guid> deleted,
@@ -118,7 +140,8 @@ internal sealed class RemovedPumpEvents(
             await EndAtTheNextRecordAsync(
                 at.Min(), at.Max(),
                 s => PumpModeSpanClock.EndedSuspension(s) && s.SupersededById is null
-                    && s.EndTimestamp > s.StartTimestamp && resume.Ended(s),
+                    && s.EndTimestamp > s.StartTimestamp && resume.Ended(s)
+                    && !(s.RecordId is { } id && removed.KeptEnds.Contains(id)),
                 origin, ct);
         }
 

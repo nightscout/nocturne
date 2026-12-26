@@ -40,4 +40,10 @@ public static class StateSpanWithdrawal
                 db.StateSpans.Where(s => ids.Contains(s.Id)), audit, scope, DuplicateDelete.PromoteSurvivor, reopened, ct);
         return unedited;
     }
+
+    /// <summary>The ids of the live ones of <paramref name="spans"/> that a person edited.</summary>
+    /// <inheritdoc cref="DeleteUneditedAsync" path="/param"/>
+    public static async Task<IReadOnlyList<Guid>> EditedAsync(
+        NocturneDbContext db, IQueryable<StateSpanEntity> spans, DateTime? auditedSince, CancellationToken ct) =>
+        await spans.WhereEdited(db, edited: true, auditedSince).Select(s => s.Id).ToListAsync(ct);
 }
