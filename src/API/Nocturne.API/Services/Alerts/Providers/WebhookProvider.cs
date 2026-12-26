@@ -44,11 +44,11 @@ internal sealed class WebhookProvider(
     /// Thrown when the configured secret cannot be decrypted, or when one or more URLs fail to
     /// receive the payload.
     /// </exception>
-    public async Task SendAsync(string destination, string? encryptedSecret, AlertPayload payload, Guid? readerId, CancellationToken ct) =>
-        await SendAsync(
-            destination, encryptedSecret,
-            JsonSerializer.Serialize(payload with { GlucoseText = await GlucoseTextAsync(payload, readerId, ct) }),
-            $"instance {payload.InstanceId}", ct);
+    public async Task SendAsync(string destination, string? encryptedSecret, AlertPayload payload, Guid? readerId, CancellationToken ct)
+    {
+        var payloadJson = JsonSerializer.Serialize(payload with { GlucoseText = await GlucoseTextAsync(payload, readerId, ct) });
+        await SendAsync(destination, encryptedSecret, payloadJson, $"instance {payload.InstanceId}", ct);
+    }
 
     /// <summary>Posts a relay notice as an alert is posted, signed with the channel's secret when it has one.</summary>
     public Task SendAsync(string destination, string? encryptedSecret, RelayNoticeMessage notice, CancellationToken ct) =>

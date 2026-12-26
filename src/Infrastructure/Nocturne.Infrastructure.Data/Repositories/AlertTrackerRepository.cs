@@ -92,12 +92,17 @@ public class AlertTrackerRepository : IAlertTrackerRepository
                             .FirstOrDefault(),
                     })
                     .FirstOrDefault(),
+                HeldBackBy = db.AlertHoldBacks
+                    .Where(h => h.AlertRuleId == s.AlertRuleId && h.EndedAt == null)
+                    .Select(h => h.HeldBackById)
+                    .ToList(),
             })
             .FirstOrDefaultAsync(ct);
 
         if (row == null)
             return null;
         var state = MapTrackerState(row.State);
+        state.HeldBackBy = row.HeldBackBy;
         if (row.Excursion is { } excursion)
         {
             state.RenotifyFrom = excursion.RenotifyFrom;
@@ -157,6 +162,36 @@ public class AlertTrackerRepository : IAlertTrackerRepository
             existing.HeldFacts = state.HeldFacts;
         }
 
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task RecordHoldBacksAsync(
+        Guid alertRuleId,
+        IReadOnlyCollection<Guid> heldBackBy,
+        DateTime at,
+        CancellationToken ct = default)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        var open = db.AlertHoldBacks.Where(h => h.AlertRuleId == alertRuleId && h.EndedAt == null);
+        await open.Where(h => !heldBackBy.Contains(h.HeldBackById))
+            .ExecuteUpdateAsync(s => s.SetProperty(h => h.EndedAt, at), ct);
+
+        var standing = await open.Select(h => h.HeldBackById).ToListAsync(ct);
+        var starting = heldBackBy.Except(standing).ToList();
+        if (starting.Count == 0)
+            return;
+        var names = await db.AlertRules
+            .Where(r => starting.Contains(r.Id))
+            .ToDictionaryAsync(r => r.Id, r => r.Name, ct);
+        db.AlertHoldBacks.AddRange(starting.Select(id => new AlertHoldBackEntity
+        {
+            AlertRuleId = alertRuleId,
+            HeldBackById = id,
+            HeldBackByName = names.GetValueOrDefault(id, string.Empty),
+            StartedAt = at,
+        }));
         await db.SaveChangesAsync(ct);
     }
 
@@ -451,7 +486,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
 
     private static bool ReadUnderLock(object entity) =>
         entity is AlertTrackerStateEntity or AlertExcursionEntity or AlertConditionTimerEntity
-            or AlertConditionNotTrueEntity;
+            or AlertConditionNotTrueEntity or AlertHoldBackEntity;
 
     private static AlertTrackerState MapTrackerState(AlertTrackerStateEntity entity) => new()
     {

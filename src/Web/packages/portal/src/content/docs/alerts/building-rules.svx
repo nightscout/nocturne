@@ -202,17 +202,6 @@ webhook. If that member chose no units, or is not known, it uses the units of th
 site. If Nocturne cannot read the units, it uses mg/dL. It is `LOW` or `HIGH` when `OutsideSensorRange` is there, and it is absent
 when there is no value.
 
-A webhook that is a fallback channel also gets messages about Nocturne Relay.
-They are not about a rule, so they do not have the fields above:
-
-| `Kind` | Meaning |
-|--------|---------|
-| `relay_stopped` | Nocturne Relay does not send alerts. Alerts now come through the fallback channels. `Cause` gives the reason, for example `not_reachable`. |
-| `relay_restored` | Nocturne Relay sends alerts again. |
-
-Both have `Id`, `TenantId`, `Site` (the name of the site) and `Since`, the time
-when Nocturne Relay stopped. A message that is sent again has the same `Id`.
-
 `OutsideSensorRange` is there when glucose was past what the sensor can measure:
 `Below` for LOW and `Above` for HIGH. `GlucoseValue` is then a stand-in, not a
 measurement, so show LOW or HIGH in its place. `TrendRate` is null when it shows
@@ -233,6 +222,17 @@ which tells why:
 - `release`: an alert that replaced it stopped, or no channel of that alert works.
 - `gap`: someone acknowledged the alert, then there was no data for more than 30
   minutes, and the condition is still true.
+
+A webhook that is a fallback channel also gets messages about Nocturne Relay.
+They are not about a rule, so they do not have the fields above:
+
+| `Kind` | Meaning |
+|--------|---------|
+| `relay_stopped` | Nocturne Relay does not send alerts. Alerts now come through the fallback channels. `Cause` gives the reason, for example `not_reachable`. |
+| `relay_restored` | Nocturne Relay sends alerts again. |
+
+Both have `Id`, `TenantId`, `Site` (the name of the site) and `Since`, the time
+when Nocturne Relay stopped. A message that is sent again has the same `Id`.
 
 #### When an alert ends or is acknowledged
 
