@@ -273,7 +273,7 @@ internal sealed class RemovedPumpEvents(
     /// delivers after one that says suspended. One that repeats that it delivers is no resume. When a suspended one
     /// expired before it, or with none after it (<see cref="ReportedSuspensions"/>), it is the end that gives, and the span
     /// expired there. So did one that the status ends without saying when the pump resumed
-    /// (<see cref="PumpSuspensionFold.Confirmed"/>).
+    /// (<see cref="PumpSuspensions.Confirmed"/>).
     /// </summary>
     private async Task<(DateTime End, bool Expired)?> EndOfNextStatusAsync(StateSpan open, CancellationToken ct)
     {
@@ -297,8 +297,10 @@ internal sealed class RemovedPumpEvents(
             return null;
 
         var last = (await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct))
-            .Where(p => p.Suspended == true && p.Timestamp < next.Timestamp).MaxBy(p => p.Timestamp);
+            .Where(p => p.SaysSuspended() == true && p.Timestamp < next.Timestamp).MaxBy(p => p.Timestamp);
         var resume = PumpModeFolder.ResumeOf(next, last);
+        if (resume.SuspendedAt is not null)
+            resume = resume with { SuspendedSince = await SuspendedRun.SinceAsync(snapshots, last!.Timestamp, storedBy: null, ct) };
         return PumpModeSpanClock.EndAt(open, resume, opener) is { } end ? (end, resume.SuspendedAt is not null) : null;
     }
 
@@ -314,7 +316,10 @@ internal sealed class RemovedPumpEvents(
         {
             if (await snapshots.GetFirstOfSilenceAsync(at, at + PumpSuspensionFold.Expiry, storedBy: null, ct) is { } first
                 && (await snapshots.GetByIdsPastClampAsync([id], ct)).FirstOrDefault() is { } status)
-                yield return PumpModeFolder.TransitionOf(new ReportedSuspensions.Expiry(status, first));
+                yield return PumpModeFolder.TransitionOf(new ReportedSuspensions.Expiry(status, first)) with
+                {
+                    SuspendedSince = await SuspendedRun.SinceAsync(snapshots, at, storedBy: null, ct),
+                };
         }
     }
 

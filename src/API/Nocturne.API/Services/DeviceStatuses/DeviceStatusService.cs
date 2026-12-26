@@ -149,9 +149,9 @@ internal sealed class DeviceStatusService(
         CancellationToken cancellationToken = default) =>
         decomposer.FindFirstMisdatedCareLinkClockAsync(cancellationToken);
 
-    public Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(
-        Guid afterId, int count, CancellationToken cancellationToken = default) =>
-        decomposer.CorrectCareLinkClocksAsync(afterId, count, cancellationToken);
+    public Task<((DateTime At, Guid Id)? Last, int Written)> CorrectCareLinkClocksAsync(
+        (DateTime At, Guid Id)? after, int count, CancellationToken cancellationToken = default) =>
+        decomposer.CorrectCareLinkClocksAsync(after, count, cancellationToken);
 
     public Task<DeviceStatus?> ReplaceDeviceStatusAsync(
         string id, DeviceStatus status, CancellationToken cancellationToken = default) =>

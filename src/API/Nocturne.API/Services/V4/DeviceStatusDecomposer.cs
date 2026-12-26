@@ -290,6 +290,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             extras["insulinPen"] = ds.InsulinPen;
         if (ds.MmTune != null)
             extras["mmtune"] = ds.MmTune;
+        // Beside an uploader the snapshot holds it; one made for this value alone would read as an uploader.
+        if (ds.IsCharging is { } charging && !HasUploader(ds))
+            extras["isCharging"] = charging;
         // RileyLinks live on the Loop object, which is already fully serialized into
         // ApsSnapshot.LoopJson when ds.Loop is present — no need to duplicate here.
 
@@ -1270,8 +1273,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     }
 
     /// <inheritdoc />
-    public Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(Guid afterId, int count, CancellationToken ct = default) =>
-        _pumpRepo.CorrectClocksAsync(DataSources.CareLinkConnector, afterId, count, CareLinkPumpClocks.Corrected, ct);
+    public Task<((DateTime At, Guid Id)? Last, int Written)> CorrectCareLinkClocksAsync(
+        (DateTime At, Guid Id)? after, int count, CancellationToken ct = default) =>
+        _pumpRepo.CorrectClocksAsync(DataSources.CareLinkConnector, after, count, CareLinkPumpClocks.Corrected, ct);
 
     /// <summary>
     /// The pump and uploader device of each status, resolved with its CGM in one call, so each device's

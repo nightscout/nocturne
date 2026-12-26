@@ -131,7 +131,7 @@ internal interface IPumpTransitionRecords
     /// <summary>
     /// The stored resume that ends the suspension <paramref name="suspend"/> opens when no other record would: the
     /// first after it, when the stored record next after it is a suspend with no span to end it, or, of a status, when a
-    /// person deleted its span.
+    /// person deleted its span or it is dated past the end of a suspension the fold cuts.
     /// </summary>
     PumpModeSpanClock.Transition? StoredResumeOf(PumpTransition.Suspend suspend);
 

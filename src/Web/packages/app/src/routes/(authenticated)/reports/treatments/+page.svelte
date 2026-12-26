@@ -64,6 +64,7 @@
   // Import remote function forms and commands
   import { getTreatmentsData, deleteLogRecords } from "./data.remote";
   import { saveEntry } from "./save-entry.svelte";
+  import { utcOffsetAt } from "#lib/utils/timezone.js";
   import { plural } from "#lib/utils/plural.js";
   import { recordValue } from "#lib/utils/entry-summary.svelte.js";
   import { getStats as getTreatmentLogStats } from "#lib/api/generated/treatmentLogs.generated.remote.js";
@@ -307,10 +308,8 @@
   // mode. The dialog keys off the absent id to switch its title/buttons and the
   // save handler creates a record that has no id.
   function makeBlankRecord(kind: EntryCategoryId): EntryRecord {
-    const data = {
-      mills: Date.now(),
-      utcOffset: -new Date().getTimezoneOffset(),
-    };
+    const mills = Date.now();
+    const data = { mills, utcOffset: utcOffsetAt(mills) };
     switch (kind) {
       case "bolus":
         return { kind, data };
