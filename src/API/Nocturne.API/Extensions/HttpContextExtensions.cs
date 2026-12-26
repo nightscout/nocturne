@@ -479,6 +479,16 @@ public static class HttpContextExtensions
         && Scope.Satisfies(ceiling.Scopes, Scope.MembersManage);
 
     /// <summary>
+    /// Whether the caller sees and revokes the tokens of the site's device subject. Not every member who can
+    /// read the site's data does. The token list, its revoke and the connections list all read this.
+    /// </summary>
+    /// <remarks>
+    /// The tokens belong to nobody (see <see cref="ISubjectRepository.FindDeviceSubjectAsync"/>), so no
+    /// person's own list contains them, and somebody has to be able to stop the token of a lost phone.
+    /// </remarks>
+    public static bool ManagesSiteTokens(this HttpContext context) => context.HasScope(Scope.MembersManage);
+
+    /// <summary>
     /// The refusal a caller whose own access ends reads when they try to keep a device credential.
     /// </summary>
     public const string KeepDeviceCredentialEndDateDetail =

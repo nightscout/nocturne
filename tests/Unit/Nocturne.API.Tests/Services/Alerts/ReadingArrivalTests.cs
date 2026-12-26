@@ -162,7 +162,7 @@ public class ReadingArrivalTests : IDisposable
         var client = Guid.NewGuid();
         var (first, again, other) = (AppGrant(client), AppGrant(client), AppGrant(Guid.NewGuid()));
         var grants = new Mock<IOAuthGrantRepository>();
-        grants.Setup(g => g.ListForConnectionsAsync(null, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+        grants.Setup(g => g.ListForConnectionsAsync(It.Is<IReadOnlyCollection<Guid>>(s => s.Count == 0), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([first, again, other]);
 
         await StoredAsync(T0, T0, source: "xdrip", device: "phone-1", writer: first.Id);

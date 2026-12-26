@@ -133,11 +133,11 @@ public class OAuthGrantRepository : IOAuthGrantRepository
 
     /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<OAuthGrantRecord>> ListForConnectionsAsync(
-        Guid? subjectId, IReadOnlyCollection<Guid> writerIds, CancellationToken ct)
+        IReadOnlyCollection<Guid> subjectIds, IReadOnlyCollection<Guid> writerIds, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         return ToRecords(await GrantsWithClient(lease.Context)
-            .Where(g => (g.SubjectId == subjectId && g.RevokedAt == null) || writerIds.Contains(g.Id))
+            .Where(g => (subjectIds.Contains(g.SubjectId) && g.RevokedAt == null) || writerIds.Contains(g.Id))
             .OrderByDescending(g => g.CreatedAt)
             .ToListAsync(ct));
     }

@@ -50,7 +50,7 @@ const token: Connection = {
   status: ConnectionStatus.Active,
   name: "Phone uploader",
   recordCounts: { Glucose: 2, Boluses: 1 },
-  credentials: [{ grantId: ownGrant, label: "Phone uploader", isOwn: true }],
+  credentials: [{ grantId: ownGrant, label: "Phone uploader", hasDetails: true, canRevoke: true }],
   streams: [],
   canDeleteRecords: true,
 };
@@ -161,7 +161,7 @@ describe("ConnectionDetailDialog", () => {
         canDeleteRecords: false,
         credentials: [
           ...token.credentials!,
-          { grantId: otherGrant, label: "Theirs", isOwn: false },
+          { grantId: otherGrant, label: "Theirs", hasDetails: false },
         ],
       },
       SETTINGS
@@ -366,7 +366,7 @@ describe("ConnectionDetailDialog", () => {
           {
             grantId: campGrant,
             label: "Camp uploader",
-            isOwn: false,
+            hasDetails: false,
             stopsAt: "2026-12-02T00:00:00Z",
             setUpByName: "Sam",
             ...credential,
@@ -447,7 +447,7 @@ describe("ConnectionDetailDialog", () => {
       status: ConnectionStatus.Active,
       name: "Prelude",
       recordCounts: { Glucose: 2 },
-      credentials: [{ grantId: appGrant, label: "Phone", isOwn: true }],
+      credentials: [{ grantId: appGrant, label: "Phone", hasDetails: true, canRevoke: true }],
       streams: [],
     };
 

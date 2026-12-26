@@ -125,20 +125,15 @@
   const streams = $derived(connection?.streams ?? []);
   const credentials = $derived(connection?.credentials ?? []);
   const recordCounts = $derived(Object.entries(connection?.recordCounts ?? {}));
-  // The API withholds when another member's credential was last used, so "Never" is a claim only
-  // about the viewer's own.
-  const hasOwnCredential = $derived(credentials.some((c) => c.isOwn === true));
+  // The API gives the last use only of a credential the viewer sees in full, so "Never" is a claim
+  // only about one of those.
+  const knowsLastUse = $derived(credentials.some((c) => c.hasDetails === true));
   const canDeleteRecords = $derived(canManage && connection?.canDeleteRecords === true);
 
   let showDeleteRecords = $state(false);
 
   function canRevoke(credential: ConnectionCredential): boolean {
-    return (
-      !isConnector &&
-      credential.isOwn === true &&
-      credential.isRevoked !== true &&
-      !!credential.grantId
-    );
+    return credential.canRevoke === true && !!credential.grantId;
   }
 
   function canKeep(credential: ConnectionCredential): boolean {
@@ -286,7 +281,7 @@
             <ConnectionTime
               label="Last used"
               at={connection.lastUsedAt}
-              fallback={hasOwnCredential ? "Never" : undefined}
+              fallback={knowsLastUse ? "Never" : undefined}
             />
           {/if}
           {#if connection.direction === ConnectionDirection.Fetches}
@@ -409,7 +404,7 @@
                         <Badge variant="warning">Legacy: rotate to per-device key</Badge>
                       {/if}
                     </p>
-                    {#if credential.isOwn}
+                    {#if credential.hasDetails}
                       <p class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground">
                         <ConnectionTime label="Created" at={credential.createdAt} />
                         <ConnectionTime
@@ -425,7 +420,10 @@
                         {/if}
                       </p>
                       {@render permissions(credential.scopes ?? [])}
-                    {:else}
+                    {/if}
+                    {#if credential.isSiteToken}
+                      <p class="text-sm text-muted-foreground">Belongs to this site</p>
+                    {:else if !credential.hasDetails}
                       <p class="text-sm text-muted-foreground">Belongs to another member</p>
                     {/if}
                     {#if credential.stopsAt}

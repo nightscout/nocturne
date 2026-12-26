@@ -33,9 +33,9 @@
   } = $props();
 
   const isConnector = $derived(connection.kind === ConnectionKind.Connector);
-  // The API withholds when another member's credential was last used, so "Never" is a claim only
-  // about the viewer's own.
-  const hasOwnCredential = $derived((connection.credentials ?? []).some((c) => c.isOwn === true));
+  // The API gives the last use only of a credential the viewer sees in full, so "Never" is a claim
+  // only about one of those.
+  const knowsLastUse = $derived((connection.credentials ?? []).some((c) => c.hasDetails === true));
 </script>
 
 <li>
@@ -74,7 +74,7 @@
           <ConnectionTime
             label="Last used"
             at={connection.lastUsedAt}
-            fallback={hasOwnCredential ? "Never" : undefined}
+            fallback={knowsLastUse ? "Never" : undefined}
           />
         {/if}
         {#if connection.direction === ConnectionDirection.Fetches}

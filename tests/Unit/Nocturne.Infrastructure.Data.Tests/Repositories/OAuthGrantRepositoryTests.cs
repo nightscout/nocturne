@@ -64,6 +64,35 @@ public class OAuthGrantRepositoryTests : IDisposable
             new AdoptedLegacyCredential(subject, "Reader", [Scope.GlucoseRead], LegacyTokenDigest: Digest), CancellationToken.None);
 
     [Fact]
+    public async Task ConnectionsAreTheUnrevokedGrantsOfTheNamedSubjectsAndTheNamedWriters()
+    {
+        var other = Guid.CreateVersion7();
+        await using (var db = _db.CreateContext(_tenant))
+        {
+            db.Subjects.Add(new SubjectEntity { Id = other, Name = "Other" });
+            await db.SaveChangesAsync();
+        }
+        var mine = await CreateAsync(Direct(_member, "h1"));
+        var revoked = await CreateAsync(Direct(_member, "h2"));
+        var site = await CreateAsync(Direct(_stranger, "h3"));
+        var writer = await CreateAsync(Direct(other, "h4"));
+        var silent = await CreateAsync(Direct(other, "h5"));
+        await using (var db = _db.CreateContext(_tenant))
+        {
+            await db.OAuthGrants.Where(g => g.Id == revoked || g.Id == writer)
+                .ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, Now));
+        }
+
+        async Task<IEnumerable<Guid>> ListedAsync(Guid[] subjects, Guid? tenant = null) =>
+            (await Grants(tenant).ListForConnectionsAsync(subjects, [writer], CancellationToken.None)).Select(g => g.Id);
+
+        (await ListedAsync([_member, _stranger])).Should().BeEquivalentTo([mine, site, writer]).And.NotContain(silent);
+        (await ListedAsync([_member])).Should().BeEquivalentTo([mine, writer]);
+        (await ListedAsync([])).Should().BeEquivalentTo([writer]);
+        (await ListedAsync([_member, _stranger], _otherTenant)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ALiveDirectGrantIsFoundByEachCredentialWithItsMembershipFromAnyScope()
     {
         var grant = await CreateAsync(Direct(_member, "h1", legacySecretHash: "s1"));
