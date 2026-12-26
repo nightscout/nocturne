@@ -49,6 +49,11 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
     Task<IEnumerable<Guid>> FindChangedAsync(
         IReadOnlyCollection<DeviceStatusExtras> candidates, CancellationToken ct = default);
 
+    /// <summary>Writes each of <paramref name="models"/> onto the live row of its correlation id, if any, in one save.</summary>
+    /// <returns>The rows written.</returns>
+    Task<IEnumerable<DeviceStatusExtras>> UpdateByCorrelationIdAsync(
+        IReadOnlyCollection<DeviceStatusExtras> models, CancellationToken ct = default);
+
     /// <summary>Writes <paramref name="model"/> onto the live row of its id; null when there is none.</summary>
     Task<DeviceStatusExtras?> UpdateAsync(DeviceStatusExtras model, CancellationToken ct = default);
 

@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -143,17 +142,22 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             held.Timestamp == sent.Timestamp
             && (held.Device is null || held.Device == sent.Device)
             && (held.UtcOffset is null || held.UtcOffset == sent.UtcOffset)
-            && SameJson(held.ExtrasJson, sent.ExtrasJson);
+            && JsonbStringComparer.Instance.Equals(held.ExtrasJson, sent.ExtrasJson);
+    }
 
-        static bool SameJson(string? held, string? sent)
-        {
-            if (held is null || sent is null)
-                return held == sent;
-
-            using var heldDocument = JsonDocument.Parse(held);
-            using var sentDocument = JsonDocument.Parse(sent);
-            return JsonElement.DeepEquals(heldDocument.RootElement, sentDocument.RootElement);
-        }
+    /// <inheritdoc />
+    public async Task<IEnumerable<DeviceStatusExtras>> UpdateByCorrelationIdAsync(
+        IReadOnlyCollection<DeviceStatusExtras> models, CancellationToken ct = default)
+    {
+        var byCorrelationId = models.ToDictionary(m => m.CorrelationId);
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var entities = await ctx.DeviceStatusExtras
+            .Where(e => byCorrelationId.Keys.Contains(e.CorrelationId))
+            .ToListAsync(ct);
+        foreach (var entity in entities)
+            DeviceStatusExtrasMapper.UpdateEntity(entity, byCorrelationId[entity.CorrelationId]);
+        await ctx.SaveChangesAsync(ct);
+        return entities.Select(DeviceStatusExtrasMapper.ToDomainModel);
     }
 
     /// <inheritdoc />

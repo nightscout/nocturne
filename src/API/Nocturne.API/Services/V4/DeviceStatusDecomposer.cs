@@ -929,10 +929,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
     /// <inheritdoc />
     /// <remarks>
-    /// Four phases, each a fixed number of queries whatever the batch's size, but for two deletes a status whose
-    /// extras its source changed: the preload, the models
+    /// Four phases, each a fixed number of queries whatever the batch's size: the preload, the models
     /// built in memory, one bulk upsert per table, and the override and pump-mode folds over the
-    /// spans the preload read, written back in one update and one upsert. Written with no connector publish
+    /// spans the preload read, written back in one update and one upsert. A stored sensor state report whose status
+    /// its source changed adds one write. Written with no connector publish
     /// under way, the snapshots' upstream fingerprints are cleared (<see cref="DecomposerBase.OpenRestatedScope"/>).
     /// </remarks>
     public async Task<DeviceStatusDecomposition> DecomposeBatchAsync(
@@ -1147,6 +1147,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
     /// <summary>The models one status builds, before any is written.</summary>
     private sealed record BatchModels(
+        Guid CorrelationId,
         V4Models.ApsSnapshot? Aps,
         V4Models.PumpSnapshot? Pump,
         V4Models.UploaderSnapshot? Uploader,
@@ -1380,7 +1381,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         var extras = BuildExtras(ds, correlationId);
         return new BatchModels(
-            aps, pump, uploader, extras, extras is null ? null : ReportedSensorStates.Of(ds, extras, statusSource));
+            correlationId, aps, pump, uploader, extras, extras is null ? null : ReportedSensorStates.Of(ds, extras, statusSource));
     }
 
     /// <summary>
@@ -1400,6 +1401,13 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var apsList = models.Select(m => m.Aps).OfType<V4Models.ApsSnapshot>().ToList();
         var pumpList = models.Select(m => m.Pump).OfType<V4Models.PumpSnapshot>().ToList();
         var uploaderList = models.Select(m => m.Uploader).OfType<V4Models.UploaderSnapshot>().ToList();
+        var follows = group is null && source is not null;
+        if (follows)
+        {
+            // The snapshot upserts write the last of a batch's copies of a status.
+            models = [.. models.Reverse().DistinctBy(m => m.CorrelationId).Reverse()];
+        }
+
         var extrasList = models.Select(m => m.Extras).OfType<V4Models.DeviceStatusExtras>().ToList();
         var sensorStates = models.Select(m => m.SensorState).OfType<V4Models.SensorStateReport>().ToList();
         using var kept = KeptCorrelationIds.Open();
@@ -1417,10 +1425,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 var replacement = extrasList.SingleOrDefault()
                     ?? new V4Models.DeviceStatusExtras
                     {
-                        CorrelationId = alone.CorrelationId,
-                        Timestamp = alone.Timestamp,
-                        Device = alone.Device,
-                        UtcOffset = alone.UtcOffset,
+                        CorrelationId = alone.CorrelationId, Timestamp = alone.Timestamp, Device = alone.Device, UtcOffset = alone.UtcOffset,
                     };
                 replacement.Id = alone.Id;
                 if (await _extrasRepo.UpdateAsync(replacement, ct) is { } updated)
@@ -1438,8 +1443,45 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             await BulkUpsertAsync(_apsRepo, apsList, result, origin, ct);
             await BulkUpsertAsync(_pumpRepo, pumpList, result, origin, ct);
             await BulkUpsertAsync(_uploaderRepo, uploaderList, result, origin, ct);
+            if (follows)
+                await FollowSourceAsync();
             await WriteExtrasAsync(await UnstoredAsync(Unheld(extrasList)));
         }
+
+        // The stored extras and reports of the statuses their source changed, a status left with none included. The
+        // extras go last, so a write that stops before them finds the status changed again.
+        async Task FollowSourceAsync()
+        {
+            var sent = models.Select(m => m.Extras ?? NoExtrasOf(m)).OfType<V4Models.DeviceStatusExtras>().ToList();
+            var changed = (await _extrasRepo.FindChangedAsync(sent, ct)).ToHashSet();
+            if (changed.Count == 0)
+                return;
+
+            var reports = models.Where(m => m.SensorState is not null).ToDictionary(m => m.CorrelationId, m => m.SensorState!);
+            foreach (var stored in await _sensorStateRepo.GetByCorrelationIdsAsync(changed, ct))
+            {
+                var id = stored.CorrelationId!.Value;
+                if (reports.TryGetValue(id, out var report))
+                {
+                    report.DataSource = stored.DataSource;
+                    await _sensorStateRepo.UpdateAsync(stored.Id, report, origin, ct);
+                }
+                else
+                    await _sensorStateRepo.DeleteByCorrelationIdAsync(id, origin, ct);
+            }
+
+            result.UpdatedRecords.AddRange(
+                await _extrasRepo.UpdateByCorrelationIdAsync([.. sent.Where(e => changed.Contains(e.CorrelationId))], ct));
+        }
+
+        static V4Models.DeviceStatusExtras? NoExtrasOf(BatchModels m) =>
+            ((V4Models.IV4Record?)m.Aps ?? (V4Models.IV4Record?)m.Pump ?? m.Uploader) is { } snapshot
+                ? new V4Models.DeviceStatusExtras
+                {
+                    CorrelationId = m.CorrelationId, Timestamp = snapshot.Timestamp, Device = snapshot.Device ?? "",
+                    UtcOffset = snapshot.UtcOffset,
+                }
+                : null;
 
         // A sensor state report is a part of its status's extras: written only with them, under the
         // correlation id its repository holds a re-send off by. That is the id the group's stored
@@ -1452,19 +1494,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             {
                 if (s.CorrelationId is { } id)
                     s.CorrelationId = kept.Resolve(id);
-            }
-
-            if (group is null && source is not null)
-            {
-                // The snapshot upserts keep the last of a batch's copies of a status, and the creates below the first.
-                extras = [.. extras.Reverse<V4Models.DeviceStatusExtras>().DistinctBy(e => e.CorrelationId).Reverse()];
-                sensorStates = [.. sensorStates.Reverse<V4Models.SensorStateReport>().DistinctBy(s => s.CorrelationId).Reverse()];
-                // The extras go last, so a write that stops between the two is found changed again.
-                foreach (var changed in await _extrasRepo.FindChangedAsync(extras, ct))
-                {
-                    await _sensorStateRepo.DeleteByCorrelationIdAsync(changed, origin, ct);
-                    await _extrasRepo.DeleteByCorrelationIdAsync(changed, ct);
-                }
             }
 
             await BulkCreateAsync(_extrasRepo, extras, result, origin, ct);

@@ -320,14 +320,39 @@ public class ProfileActivationWriterBatchTests : IDisposable
     [Fact]
     public async Task TheOlderOfTwoRequestsOfOneMoment_SentAgain_LeavesTheSwitchTheNewerOneItConfirms()
     {
-        var older = await StoreAsync(Requested("Sick", T0));
-        var newer = await StoreAsync(Requested("Sport", T0));
+        var older = await StoreAsync(WithId(1, Requested("Sick", T0)));
+        var newer = await StoreAsync(WithId(2, Requested("Sport", T0)));
         var effective = await StoreAsync(Effective("Sport", T0));
 
         await RewriteAsync(older, durationMs: null);
 
         (await ReadAsync(effective.Id)).RequestedActivationId.Should().Be(newer.Id);
         (await ReadAsync(older.Id)).EndTimestamp.Should().BeNull("a request of the same moment does not end it");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task ARequestSentAgain_KeepsTheEndOfTheSwitchThatConfirmsItPastATemporaryOne(int temporaryStartsAtMinute)
+    {
+        var permanent = await StoreAsync(WithId(1, Requested("Sport", T0)));
+        var temporary = WithId(2, Requested("Sick", T0.AddMinutes(temporaryStartsAtMinute)));
+        temporary.RequestedDurationMs = 1_800_000;
+        await StoreAsync(temporary);
+        var effective = await StoreAsync(Effective("Sport", T0.AddHours(1)));
+        (await ReadAsync(effective.Id)).RequestedActivationId.Should().Be(permanent.Id);
+
+        await RewriteAsync(permanent, durationMs: null);
+
+        (await ReadAsync(permanent.Id)).EndTimestamp.Should().Be(T0.AddHours(1));
+        (await ReadAsync(effective.Id)).RequestedActivationId.Should().Be(permanent.Id);
+    }
+
+    /// <summary>Requests of one moment settle in the order of their ids.</summary>
+    private static ProfileActivation WithId(int order, ProfileActivation activation)
+    {
+        activation.Id = new Guid($"00000000-0000-7000-8000-{order:D12}");
+        return activation;
     }
 
     private static ProfileActivation Effective(string profile, DateTime start)

@@ -411,18 +411,17 @@ public sealed class ProfileActivationWriter
         }
         else
         {
-            // Each effective activation up to the family's next request has this one as its newest.
-            var nextRequested = after.FirstOrDefault(a => a.Phase == ProfileActivationPhase.Requested)?.StartTimestamp;
+            var newer = after.Where(a => a.Phase == ProfileActivationPhase.Requested).ToList();
             DateTime? firstConfirmation = null;
             foreach (var effective in after.Where(a => a.Phase == ProfileActivationPhase.Effective
-                && (nextRequested is null || a.StartTimestamp < nextRequested)))
+                && !newer.Any(r => r.StartTimestamp <= a.StartTimestamp && !IsPassedOver(r, a))))
             {
                 if (Runs(effective, written))
                 {
                     confirms[effective.Id] = written.Id;
                     firstConfirmation ??= effective.StartTimestamp;
                 }
-                else if (!RanOutBefore(written, effective.StartTimestamp))
+                else if (!IsPassedOver(written, effective))
                     confirms[effective.Id] = null;
             }
             if (firstConfirmation is not null)
@@ -441,14 +440,16 @@ public sealed class ProfileActivationWriter
     {
         foreach (var candidate in requested.Where(r => r.StartTimestamp <= effective.StartTimestamp))
         {
-            if (Runs(candidate, effective))
-                return candidate;
-            if (!RanOutBefore(candidate, effective.StartTimestamp))
-                return null;
+            if (!IsPassedOver(candidate, effective))
+                return Runs(candidate, effective) ? candidate : null;
         }
 
         return null;
     }
+
+    /// <summary>Whether <paramref name="effective"/> looks for the request it confirms before <paramref name="request"/>.</summary>
+    private static bool IsPassedOver(ProfileActivation request, ProfileActivation effective) =>
+        !Runs(request, effective) && RanOutBefore(request, effective.StartTimestamp);
 
     private static bool RanOutBefore(ProfileActivation request, DateTime at) =>
         request.RequestedDurationMs is > 0 and var duration && request.StartTimestamp.AddMilliseconds(duration) <= at;

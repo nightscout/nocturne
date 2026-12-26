@@ -264,21 +264,42 @@ public class BatchResendMatchesSingleTests : IDisposable
     }
 
     [Fact]
-    public async Task DeviceStatus_ThatLosesItsSensorState_KeepsNoReportOfIt()
+    public async Task DeviceStatus_ReadFromAnotherSource_WritesOntoTheStoredRowsAndKeepsTheirSource()
     {
         var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
         await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], "carelink-connector", WriteOrigin.Live);
+        var (extras, report) = (LiveExtras().Single(), LiveSensorStateReports().Single());
+
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("SENSOR_ERROR")], "nightscout-import", WriteOrigin.Backfill);
+
+        LiveExtras().Single().Id.Should().Be(extras.Id);
+        var after = LiveSensorStateReports().Single();
+        (after.Id, after.State, after.DataSource).Should().Be((report.Id, SensorState.Error, "carelink-connector"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeviceStatus_ThatLosesItsSensorState_KeepsNoReportOfIt(bool otherExtras)
+    {
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
         var without = CareLinkStatus("WARM_UP");
         without.Cgm = null;
-        without.ExtensionData = new Dictionary<string, JsonElement>
-        {
-            ["configuration"] = JsonDocument.Parse("""{"version":1}""").RootElement,
-        };
+        if (otherExtras)
+            without.ExtensionData = new Dictionary<string, JsonElement>
+            {
+                ["configuration"] = JsonDocument.Parse("""{"version":1}""").RootElement,
+            };
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], "carelink-connector", WriteOrigin.Live);
 
-        await decomposer.DecomposeBatchAsync([without], "carelink-connector", WriteOrigin.Live);
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("OK"), without], "carelink-connector", WriteOrigin.Live);
 
         LiveSensorStateReports().Should().BeEmpty();
-        LiveExtras().Should().ContainSingle().Which.ExtrasJson.Should().Contain("configuration");
+        (LiveExtras().Single().ExtrasJson ?? "").Should().NotContain("cgm");
+        (await decomposer.DecomposeBatchAsync([without], "carelink-connector", WriteOrigin.Live)).Wrote.Should().Equal(false);
+
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], "carelink-connector", WriteOrigin.Live);
+        LiveSensorStateReports().Should().ContainSingle("the source states it again").Which.State.Should().Be(SensorState.WarmingUp);
     }
 
     [Fact]
@@ -348,7 +369,7 @@ public class BatchResendMatchesSingleTests : IDisposable
         [.. _context.DeviceStatusExtras.AsNoTracking().IgnoreQueryFilters().Where(e => e.DeletedAt == null)];
 
     private List<V4Models.SensorStateReport> LiveSensorStateReports() =>
-        [.. _context.SensorStateReports.IgnoreQueryFilters().Where(e => e.DeletedAt == null).AsEnumerable()
+        [.. _context.SensorStateReports.AsNoTracking().IgnoreQueryFilters().Where(e => e.DeletedAt == null).AsEnumerable()
             .Select(Nocturne.Infrastructure.Data.Mappers.V4.SensorStateReportMapper.ToDomainModel)];
 
     [Fact]
