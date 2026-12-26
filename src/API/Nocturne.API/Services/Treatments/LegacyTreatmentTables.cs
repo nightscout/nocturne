@@ -330,9 +330,9 @@ internal abstract class LegacyKeyedRecords
 
     /// <summary>
     /// This table's records correlated by any of <paramref name="correlationIds"/>, in one read; a table outside
-    /// <see cref="LegacyTreatmentTables.CorrelatedTables"/> holds none.
+    /// <see cref="LegacyTreatmentTables.CorrelatedTables"/> holds none. Hidden copies are among them.
     /// </summary>
-    internal abstract Task<IReadOnlyList<IV4Record>> CorrelatedAsync(
+    internal abstract Task<IReadOnlyList<CorrelatedRecord<IV4Record>>> CorrelatedAsync(
         LegacyTreatmentRepositories repositories, IReadOnlyCollection<Guid> correlationIds, CancellationToken ct);
 
     /// <summary>
@@ -352,7 +352,7 @@ internal abstract class LegacyKeyedRecords
 /// </summary>
 internal sealed class LegacyKeyedRecords<TRecord>(
     Func<LegacyTreatmentRepositories, ILegacyKeyedRepository<TRecord>> repository,
-    Func<LegacyTreatmentRepositories, IReadOnlyCollection<Guid>, CancellationToken, Task<IEnumerable<TRecord>>>? correlated = null,
+    Func<LegacyTreatmentRepositories, IReadOnlyCollection<Guid>, CancellationToken, Task<IEnumerable<CorrelatedRecord<TRecord>>>>? correlated = null,
     Func<TRecord, bool>? served = null
 ) : LegacyKeyedRecords
     where TRecord : class, IV4Record
@@ -381,9 +381,11 @@ internal sealed class LegacyKeyedRecords<TRecord>(
     internal override Task UpdateAsync(LegacyTreatmentRepositories repositories, IV4Record record, CancellationToken ct) =>
         repository(repositories).UpdateAsync(record.Id, (TRecord)record, WriteOrigin.Live, ct);
 
-    internal override async Task<IReadOnlyList<IV4Record>> CorrelatedAsync(
+    internal override async Task<IReadOnlyList<CorrelatedRecord<IV4Record>>> CorrelatedAsync(
         LegacyTreatmentRepositories repositories, IReadOnlyCollection<Guid> correlationIds, CancellationToken ct) =>
-        correlated is null || correlationIds.Count == 0 ? [] : [.. await correlated(repositories, correlationIds, ct)];
+        correlated is null || correlationIds.Count == 0
+            ? []
+            : [.. (await correlated(repositories, correlationIds, ct)).Select(c => new CorrelatedRecord<IV4Record>(c.Record, c.IsCopy))];
 
     internal override async Task<IReadOnlyList<IV4Record>> FindServedAsync(
         LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> objectIds, CancellationToken ct) =>
@@ -400,7 +402,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     Func<TEntity, TRecord> toRecord,
     Func<TRecord, CarbFoodIndex, Treatment> project,
     Func<NocturneDbContext, DateTime?, DateTime?, CancellationToken, Task<long>>? count = null,
-    Func<LegacyTreatmentRepositories, IReadOnlyCollection<Guid>, CancellationToken, Task<IEnumerable<TRecord>>>? correlated = null,
+    Func<LegacyTreatmentRepositories, IReadOnlyCollection<Guid>, CancellationToken, Task<IEnumerable<CorrelatedRecord<TRecord>>>>? correlated = null,
     Expression<Func<TEntity, bool>>? served = null,
     Func<LegacyTreatmentRepositories, LegacyTreatmentRange, CancellationToken, Task<IReadOnlyList<HistoryRecord<TRecord>>>>? inRange = null
 ) : ILegacyKeyedTreatmentTable
@@ -1496,14 +1498,14 @@ internal static class LegacyTreatmentTables
             repositories => repositories.Boluses,
             c => c.Boluses, BolusMapper.ToDomainModel,
             (r, _) => ProjectCorrectionBolus(r),
-            correlated: (repositories, ids, ct) => repositories.Boluses.GetByCorrelationIdsAsync(ids, ct)),
+            correlated: (repositories, ids, ct) => repositories.Boluses.GetCorrelatedAsync(ids, ct)),
         new LegacyTreatmentTable<CarbIntake, CarbIntakeEntity>(
             repositories => repositories.CarbIntakes,
             c => c.CarbIntakes, CarbIntakeMapper.ToDomainModel,
             (r, foods) => ProjectCarbCorrection(r, foods.For(r.Id)),
             CountCarbIntakesServedApartAsync,
-            async (repositories, ids, ct) => (await repositories.CarbIntakes.GetByCorrelationIdsAsync(ids, ct))
-                .Where(c => FoodLogCarbs.ServedToLoops(c.SyncIdentifier)),
+            async (repositories, ids, ct) => (await repositories.CarbIntakes.GetCorrelatedAsync(ids, ct))
+                .Where(c => FoodLogCarbs.ServedToLoops(c.Record.SyncIdentifier)),
             CarbIntakeRepository.ServedToLoops,
             (repositories, range, ct) => repositories.CarbIntakes.GetServedToLoopsAsync(
                 range.From, range.To, range.Limit, range.Descending, range.IncludeDeleted, ct)),
@@ -1526,7 +1528,7 @@ internal static class LegacyTreatmentTables
             c => c.BolusCalculations, BolusCalculationMapper.ToDomainModel,
             (r, _) => ProjectBolusCalculation(r),
             CountCalculationsServedApartAsync,
-            (repositories, ids, ct) => repositories.BolusCalculations.GetByCorrelationIdsAsync(ids, ct)),
+            (repositories, ids, ct) => repositories.BolusCalculations.GetCorrelatedAsync(ids, ct)),
         .. StateSpanTables,
         ProfileActivationTable,
     ];

@@ -61,6 +61,7 @@ A rule stands once, in the comment on the code it is about. When you add one, wr
 - PostgreSQL roles: `src/Aspire/Nocturne.Aspire.Hosting/NocturneDatabaseExtensions.cs` (`NocturneDatabaseExtensions`)
 - Session settings, pool: `src/Infrastructure/Nocturne.Infrastructure.Data/Interceptors/TenantConnectionInterceptor.cs` (`TenantConnectionInterceptor`)
 - A new tenant table, what a share or clamped member reads: `src/Core/Nocturne.Core.Models/Authorization/ShareDataCategories.cs` (`ShareDataCategories`), `src/Infrastructure/Nocturne.Infrastructure.Data/Security/ShareRlsPolicy.cs` (`ShareRlsPolicy`)
+- A value calculated from doses or meals, for a reader the 24-hour clamp limits: `src/Core/Nocturne.Core.Clinical/LoopAnalysis/VisibleHistory.cs` (`VisibleHistory`)
 - Reaching rows the 24-hour clamp hides: `src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/HistoryClampLiftExtensions.cs` (`HistoryClampLiftExtensions`)
 - Caching tenant data: `src/API/Nocturne.API/Services/Caching/ITenantCache.cs` (`ITenantCache`); HTTP caching: `tests/Unit/Nocturne.API.Tests/Controllers/ResponseCachePolicyTests.cs` (`ResponseCachePolicyTests`)
 - Database work at startup: `src/API/Nocturne.API/Services/Database/DatabaseStartup.cs` (`DatabaseStartup`)

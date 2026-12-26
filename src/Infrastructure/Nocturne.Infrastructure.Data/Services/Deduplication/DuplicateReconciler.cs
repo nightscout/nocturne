@@ -650,6 +650,8 @@ public sealed class DuplicateReconciler(
             if (rootMembers?.GetValueOrDefault(ra) is not { } membersA
                 || rootMembers.GetValueOrDefault(rb) is not { } membersB)
                 return false;
+            if (JoinsOnlyDeletedChanges(recordType, membersA, membersB, info))
+                return true;
             // One way is enough: a copy may join a record a person holds, and not the reverse (RepeatsAMember).
             return membersB.Exists(b => RefusesTightJoin(recordType, b, membersA, info))
                 && membersA.Exists(a => RefusesTightJoin(recordType, a, membersB, info));
@@ -871,6 +873,9 @@ public sealed class DuplicateReconciler(
                     {
                         continue;
                     }
+
+                    if (JoinsOnlyDeletedChanges(recordType, membersOfRoot, membersOfPartner, info))
+                        continue;
 
                     var rootSources = membersOfRoot.Select(m => m.DataSource).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     var partnerSources = membersOfPartner.Select(m => m.DataSource).ToHashSet(StringComparer.OrdinalIgnoreCase);
