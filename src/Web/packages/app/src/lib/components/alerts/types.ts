@@ -1260,9 +1260,7 @@ export function isDestinationWithheld(channel: Pick<ChannelDef, "destination">):
  * Whether the row still is the channel the API stored. Its id, state and recipient describe the
  * stored destination, so they say nothing about another one typed or picked in its place.
  */
-export function isStoredChannel(
-  channel: Pick<ChannelDef, "storedDestination"> & { destination?: string }
-): boolean {
+export function isStoredChannel(channel: Partial<ChannelDef>): boolean {
   return channel.storedDestination === channel.destination;
 }
 

@@ -188,7 +188,9 @@ describe("RelayFallbackCard", () => {
 
     await page.getByRole("button", { name: "Remove fallback channel" }).nth(1).click();
 
-    await expect.element(page.getByRole("textbox")).toHaveValue("https://one.example.test");
+    await expect
+      .element(page.getByRole("textbox", { name: "Webhook URL" }))
+      .toHaveValue("https://one.example.test");
     await page.getByRole("button", { name: "Save" }).click();
     await expect
       .poll(() => saved.mock.calls[0]?.[0])
@@ -225,7 +227,7 @@ describe("RelayFallbackCard", () => {
     saved.mockRejectedValueOnce(new Error("offline"));
     await render(RelayFallbackCard, { canEdit: true, used: true });
     await page.getByRole("button", { name: "Webhook" }).click();
-    await page.getByRole("textbox").fill("https://example.test/hook");
+    await page.getByRole("textbox", { name: "Webhook URL" }).fill("https://example.test/hook");
 
     await page.getByRole("button", { name: "Save" }).click();
 
@@ -233,7 +235,9 @@ describe("RelayFallbackCard", () => {
       .poll(() => vi.mocked(toast.error).mock.calls)
       .toEqual([["Could not save the fallback channels. Try again."]]);
     expect(toast.success).not.toHaveBeenCalled();
-    await expect.element(page.getByRole("textbox")).toHaveValue("https://example.test/hook");
+    await expect
+      .element(page.getByRole("textbox", { name: "Webhook URL" }))
+      .toHaveValue("https://example.test/hook");
     await expect.element(page.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
