@@ -18,7 +18,7 @@
   import {
     BasalDeliveryOrigin,
     basalLayers,
-    drawnDelivery,
+    drawnBasal,
     resolveChartColor,
   } from "@nocturne/charts/core";
   import { glucoseAxisMax, paddedAxisMax } from "@nocturne/charts/core";
@@ -31,7 +31,7 @@
   import { sleepLaneLabel } from "#lib/utils/sleep-stage-labels.svelte.js";
   import { patternClass } from "@nocturne/charts/core";
   import type {
-    BasalPointBolusDto,
+    CountedByBolusDto,
     SleepStageInterval,
     SleepDawnPhenomenon,
   } from "#lib/api/index.js";
@@ -84,7 +84,7 @@
     return (basalQuery.current?.points ?? [])
       .filter((p) => p.timestamp != null && p.timestamp < basalUntil.getTime())
       .toSorted((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0))
-      .map((p) => ({ ...p, ...drawnDelivery(p) }));
+      .map(drawnBasal);
   });
   // A gap beside no rate above 0 still needs a lane to be drawn on.
   const maxBasalRate = $derived.by(() => {
@@ -234,7 +234,7 @@
     basalUnknown: boolean;
     scheduledBasalRate: number | null;
     extendedBolusRate: number | null;
-    countedByBolus: BasalPointBolusDto | null;
+    countedByBolus: CountedByBolusDto | null;
   }
 
   function nearestGlucose(at: number): TooltipData["glucose"] {
@@ -261,9 +261,9 @@
     unknown: boolean;
     scheduled: number | null;
     extendedBolus: number | null;
-    countedByBolus: BasalPointBolusDto | null;
+    countedByBolus: CountedByBolusDto | null;
   } {
-    let countedByBolus: BasalPointBolusDto | null = null;
+    let countedByBolus: CountedByBolusDto | null = null;
     if (!hasBasal)
       return { rate: null, unknown: false, scheduled: null, extendedBolus: null, countedByBolus };
     let rate: number | null = null;

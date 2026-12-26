@@ -82,14 +82,28 @@ describe("Hypnogram basal lane", () => {
   });
 
   it.each([
-    ["alone", { rate: 3, origin: "ExtendedBolus" }],
+    [
+      "alone",
+      {
+        rate: 3,
+        extendedBolusRate: 2,
+        origin: "ExtendedBolus",
+        fillColor: "insulin-extended-bolus",
+      },
+    ],
     [
       "that a bolus counts",
       {
         rate: 1,
-        pumpRate: 3,
         origin: "Scheduled",
-        countedByBolus: { treatmentId: "b", time: start.getTime(), insulin: 5 },
+        fillColor: "insulin-basal",
+        drawn: {
+          rate: 3,
+          extendedBolusRate: 2,
+          origin: "ExtendedBolus",
+          fillColor: "insulin-extended-bolus",
+          countedByBolus: { treatmentId: "b", time: start.getTime(), insulin: 5 },
+        },
       },
     ],
   ])("stacks an extended bolus %s on the scheduled basal under it", async (_, delivery) => {
@@ -100,8 +114,6 @@ describe("Hypnogram basal lane", () => {
           timestamp: start.getTime(),
           ...delivery,
           scheduledRate: 1,
-          extendedBolusRate: 2,
-          fillColor: "insulin-extended-bolus",
         },
       ],
     };
@@ -123,7 +135,7 @@ describe("Hypnogram basal lane", () => {
     await userEvent.hover(rects[1], { force: true });
     await expect.element(page.getByText("Extended bolus")).toBeVisible();
     const said = page.getByText(/The bolus of 5\.00U at .+ includes this insulin/);
-    if ("countedByBolus" in delivery) await expect.element(said).toBeVisible();
+    if ("drawn" in delivery) await expect.element(said).toBeVisible();
     else await expect.element(said).not.toBeInTheDocument();
   });
 

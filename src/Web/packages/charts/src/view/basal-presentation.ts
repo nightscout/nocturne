@@ -1,4 +1,4 @@
-import type { BasalPointDto } from "../dto.js";
+import type { CountedBolusDrawingDto, CountedByBolusDto } from "../dto.js";
 import { BasalDeliveryOrigin } from "../enums.js";
 
 /**
@@ -22,17 +22,11 @@ export function isBasalAdjusted(
   return canBeAdjusted && scheduledRate != null && rate !== scheduledRate;
 }
 
-/**
- * The rate and origin to draw a basal point with. Where a bolus counts the insulin of an extended
- * bolus, the API's own are the schedule's, and the area still shows what the pump gave.
- */
-export function drawnDelivery(
-  point: Pick<BasalPointDto, "rate" | "origin" | "pumpRate" | "countedByBolus">
-): Pick<BasalPointDto, "rate" | "origin"> {
-  return {
-    rate: point.pumpRate ?? point.rate,
-    origin: point.countedByBolus ? BasalDeliveryOrigin.ExtendedBolus : point.origin,
-  };
+/** A basal point or span as it is drawn; for a sum, read the point itself. */
+export function drawnBasal<T extends { drawn?: CountedBolusDrawingDto | undefined }>(
+  basal: T
+): T & { countedByBolus?: CountedByBolusDto | undefined } {
+  return { ...basal, ...basal.drawn };
 }
 
 /** One colour of a delivered rate, U/h, from the rate it starts at to the rate it ends at. */

@@ -297,16 +297,24 @@ public sealed class ClockFaceDataService(
     }
 
     /// <summary>The point without the record of the bolus, which a clock that shows no bolus must not serve.</summary>
-    private static BasalPoint BasalPointAsDrawn(BasalPoint point) => new()
+    private static BasalPoint BasalPointAsDrawn(BasalPoint point) => point.Drawn is not { } drawn ? point : new()
     {
         Timestamp = point.Timestamp,
-        Rate = point.PumpRate ?? point.Rate,
+        Rate = point.Rate,
         ScheduledRate = point.ScheduledRate,
         ExtendedBolusRate = point.ExtendedBolusRate,
         IsMomentary = point.IsMomentary,
-        Origin = point.CountedByBolus is null ? point.Origin : BasalDeliveryOrigin.ExtendedBolus,
+        Origin = point.Origin,
         FillColor = point.FillColor,
         StrokeColor = point.StrokeColor,
+        Drawn = new()
+        {
+            Rate = drawn.Rate,
+            ExtendedBolusRate = drawn.ExtendedBolusRate,
+            Origin = drawn.Origin,
+            FillColor = drawn.FillColor,
+            StrokeColor = drawn.StrokeColor,
+        },
     };
 
     /// <summary>The metadata keys the basal track reads a temp basal's rate from.</summary>

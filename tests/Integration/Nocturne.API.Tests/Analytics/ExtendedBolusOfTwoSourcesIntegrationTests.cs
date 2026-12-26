@@ -89,8 +89,7 @@ public class ExtendedBolusOfTwoSourcesIntegrationTests(ApiIntegrationTestFixture
             WriteOrigin.Backfill));
 
     /// <summary>What only draws the bolus in the basal area too, on the day two sources report it.</summary>
-    private static readonly HashSet<string> Drawing =
-        ["pumpRate", "extendedBolusRate", "countedByBolus", "extendedPartInBasal", "maxBasalRate"];
+    private static readonly HashSet<string> Drawing = ["drawn", "extendedPartInBasal", "maxBasalRate"];
 
     /// <summary>Every number and flag of an answer by its path, without <see cref="Drawing"/>, with an instant as its time since <paramref name="day"/>.
     /// The end of the hourly IOB is the present, whatever day it starts on.</summary>
@@ -188,10 +187,10 @@ public class ExtendedBolusOfTwoSourcesIntegrationTests(ApiIntegrationTestFixture
                      (await AuthenticatedClient.GetFromJsonAsync<JsonElement>(Paths["basal series"](TwoSources))).GetProperty("points"),
                  })
         {
-            var linked = points.EnumerateArray().Single(p => p.TryGetProperty("countedByBolus", out var b) && b.ValueKind == JsonValueKind.Object);
+            var linked = points.EnumerateArray().Single(p => p.TryGetProperty("drawn", out var b) && b.ValueKind == JsonValueKind.Object);
             linked.GetProperty("timestamp").GetInt64().Should().Be(Mills(TwoSources.AddHours(10)));
-            (linked.GetProperty("rate").GetDouble(), linked.GetProperty("pumpRate").GetDouble()).Should().Be((1.0, 2.5));
-            linked.GetProperty("countedByBolus").GetProperty("treatmentId").GetString()
+            (linked.GetProperty("rate").GetDouble(), linked.GetProperty("drawn").GetProperty("rate").GetDouble()).Should().Be((1.0, 2.5));
+            linked.GetProperty("drawn").GetProperty("countedByBolus").GetProperty("treatmentId").GetString()
                 .Should().Be(marker.GetProperty("treatmentId").GetString());
         }
 

@@ -336,6 +336,7 @@ public class ChartDataService : IChartDataService
                     Source = tb.DataSource,
                     FillColor = ChartColorMapper.FillFromBasalOrigin(origin),
                     StrokeColor = ChartColorMapper.StrokeFromBasalOrigin(origin),
+                    Drawn = BasalSeriesBuilder.DrawnOf(tb),
                 };
             })
             .ToList();

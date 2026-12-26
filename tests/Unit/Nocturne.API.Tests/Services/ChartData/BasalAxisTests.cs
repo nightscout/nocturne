@@ -50,7 +50,7 @@ public class BasalAxisTests
     [Fact]
     public void ReachesTheRateDrawnForAnExtendedBolusThatABolusCounts()
     {
-        BasalPoint[] series = [new() { Rate = 1, ScheduledRate = 1, PumpRate = 2.5 }, Point(1.3)];
+        BasalPoint[] series = [new() { Rate = 1, ScheduledRate = 1, Drawn = new() { Rate = 2.5 } }, Point(1.3)];
 
         BasalAxis.MaxRate(series).Should().Be(2.5);
         BasalAxis.HighestDelivered(series).Should().Be(1.3, "a report states the basal without the bolus");

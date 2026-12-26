@@ -252,23 +252,13 @@ public class BasalPoint
     public double? ScheduledRate { get; set; }
 
     /// <summary>
-    /// The rate above <see cref="ScheduledRate"/> that is an extended bolus delivered as a temp basal, which
-    /// <see cref="FillColor"/> then colors; <c>null</c> where there is none. It is a part of <see cref="Rate"/>, or of
-    /// <see cref="PumpRate"/> where <see cref="CountedByBolus"/> is set.
+    /// The part of <see cref="Rate"/> above <see cref="ScheduledRate"/> that is an extended bolus delivered as a temp
+    /// basal, which <see cref="FillColor"/> then colors; <c>null</c> where there is none.
     /// </summary>
     public double? ExtendedBolusRate { get; set; }
 
-    /// <summary>
-    /// The rate to draw where <see cref="CountedByBolus"/> is set: <see cref="Rate"/> and the extended bolus on top of it.
-    /// <c>null</c> everywhere else, where that is <see cref="Rate"/>. Never for a sum, which would count the bolus twice.
-    /// </summary>
-    public double? PumpRate { get; set; }
-
-    /// <summary>
-    /// The bolus that is the same insulin as <see cref="ExtendedBolusRate"/>, reported by another source. It counts that
-    /// insulin, so <see cref="Rate"/> and <see cref="Origin"/> leave it out. <c>null</c> where no bolus does.
-    /// </summary>
-    public BasalPointBolusDto? CountedByBolus { get; set; }
+    /// <inheritdoc cref="CountedBolusDrawingDto"/>
+    public CountedBolusDrawingDto? Drawn { get; set; }
 
     /// <summary><see cref="TempBasal.IsMomentary"/> of the temp basal delivered here.</summary>
     [JsonIgnore]
@@ -279,8 +269,26 @@ public class BasalPoint
     public ChartColor StrokeColor { get; set; }
 }
 
-/// <summary>The bolus of a <see cref="BasalPoint"/>, which can have started before the window of the series.</summary>
-public class BasalPointBolusDto
+/// <summary>
+/// How basal delivery is drawn where a bolus of another source is the same insulin as what the pump gave above the
+/// schedule. The bolus counts that insulin, so the point or span itself leaves it out; <c>null</c> on any other. Each
+/// member is drawn in place of the one of its name. Never for a sum, which would count the bolus twice.
+/// </summary>
+public class CountedBolusDrawingDto
+{
+    /// <summary>The rate the pump gave, the scheduled basal and the extended bolus together.</summary>
+    public double Rate { get; set; }
+    public double ExtendedBolusRate { get; set; }
+    public BasalDeliveryOrigin Origin { get; set; }
+    public ChartColor FillColor { get; set; }
+    public ChartColor StrokeColor { get; set; }
+
+    /// <summary>The bolus, or <c>null</c> for a reader that may not see its record.</summary>
+    public CountedByBolusDto? CountedByBolus { get; set; }
+}
+
+/// <summary>The bolus that counts an extended bolus in the basal. It can have started before the window drawn.</summary>
+public class CountedByBolusDto
 {
     /// <summary><see cref="BolusMarkerDto.TreatmentId"/> of the bolus.</summary>
     public string TreatmentId { get; set; } = "";
@@ -328,7 +336,7 @@ public class BolusMarkerDto
     public string? DataSource { get; set; }
 
     /// <summary>
-    /// Whether the basal series shows when the extended part of this bolus was given (<see cref="BasalPoint.CountedByBolus"/>).
+    /// Whether the basal series shows when the extended part of this bolus was given (<see cref="BasalPoint.Drawn"/>).
     /// </summary>
     public bool ExtendedPartInBasal { get; set; }
 }
@@ -511,6 +519,9 @@ public class BasalDeliverySpanDto
     public string? Source { get; set; }
     public ChartColor FillColor { get; set; }
     public ChartColor StrokeColor { get; set; }
+
+    /// <inheritdoc cref="CountedBolusDrawingDto"/>
+    public CountedBolusDrawingDto? Drawn { get; set; }
 }
 
 /// <summary>

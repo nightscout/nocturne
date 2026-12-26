@@ -1,7 +1,7 @@
 import type { DashboardChartDataDto } from "./dto.js";
 import { resolveChartColor, getGlucoseColor } from "./colors.js";
 import { resolveChartThresholds } from "./thresholds.js";
-import { drawnDelivery } from "./view/basal-presentation.js";
+import { drawnBasal } from "./view/basal-presentation.js";
 
 /**
  * Transform the API's DashboardChartData into the shape consumed by chart components. Converts
@@ -47,11 +47,12 @@ export function transformChartData(data: DashboardChartDataDto) {
       time: new Date(p.timestamp ?? 0),
       value: p.value ?? null,
     })),
-    basalSeries: (data.basalSeries ?? []).map((p) => ({
+    basalSeries: (data.basalSeries ?? []).map(drawnBasal).map((p) => ({
       timestamp: p.timestamp,
-      ...drawnDelivery(p),
+      rate: p.rate,
       scheduledRate: p.scheduledRate,
       extendedBolusRate: p.extendedBolusRate,
+      origin: p.origin,
       countedByBolus: p.countedByBolus && {
         insulin: p.countedByBolus.insulin ?? 0,
         time: new Date(p.countedByBolus.time ?? 0),
@@ -126,7 +127,7 @@ export function transformChartData(data: DashboardChartDataDto) {
     activitySpans: mapSpans(data.activitySpans),
     dataExclusionSpans: mapSpans(data.dataExclusionSpans),
     tempBasalSpans: mapSpans(data.tempBasalSpans),
-    basalDeliverySpans: (data.basalDeliverySpans ?? []).map((s) => ({
+    basalDeliverySpans: (data.basalDeliverySpans ?? []).map(drawnBasal).map((s) => ({
       ...s,
       startTime: new Date(s.startMills ?? 0),
       endTime: s.endMills != null ? new Date(s.endMills) : null,

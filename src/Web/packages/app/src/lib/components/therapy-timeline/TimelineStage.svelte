@@ -30,6 +30,7 @@
   } from "#lib/utils/formatting.js";
   import {
     dotScale,
+    drawnBasal,
     glucoseAxisMax,
     highestGlucose,
     loneRunPoints,
@@ -130,6 +131,7 @@
   const deliverySpans = $derived(
     closeRoundedEnds(
       (basalDelivery ?? [])
+        .map(drawnBasal)
         .flatMap((s) =>
           s.rate == null
             ? []

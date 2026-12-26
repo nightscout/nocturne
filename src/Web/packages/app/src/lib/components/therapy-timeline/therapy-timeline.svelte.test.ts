@@ -537,6 +537,16 @@ describe("therapy timeline stage", () => {
       expect(stretches(container, DELIVERED)).toHaveLength(2);
     });
 
+    it("reads out what the pump gave where a bolus counts a part of it", async () => {
+      const linked = { ...delivery("a", 0, 6, 1), drawn: { rate: 2.5 } };
+      const screen = await renderDelivery(linked);
+
+      pointAt(screen.container, 3);
+      await expect
+        .element(screen.getByTestId("timeline-readout"))
+        .toMatchTextContent("2.50 U/h delivered");
+    });
+
     it("stops the delivered basal at the end of the last span", async () => {
       const { container } = await renderDelivery(
         delivery("a", 0, 6, 0.4),

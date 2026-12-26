@@ -312,12 +312,21 @@ describe("the chart over an extended bolus delivered as a temp basal", () => {
   });
 
   const linked = {
-    ...point,
+    timestamp: start,
     rate: 1,
-    pumpRate: 2.5,
+    scheduledRate: 1,
     origin: BasalDeliveryOrigin.Scheduled,
-    countedByBolus: { treatmentId: "b", time: start + 5 * MINUTE, insulin: 5 },
-  };
+    fillColor: "insulin-basal",
+    strokeColor: "insulin-basal",
+    drawn: {
+      rate: 2.5,
+      extendedBolusRate: 1.5,
+      origin: BasalDeliveryOrigin.ExtendedBolus,
+      fillColor: "insulin-extended-bolus",
+      strokeColor: "insulin-extended-bolus",
+      countedByBolus: { treatmentId: "b", time: start + 5 * MINUTE, insulin: 5 },
+    },
+  } as const;
   const includes = /The bolus of 5\.00U at .+ includes this insulin/;
 
   it("draws one that a bolus counts as it draws any other", async () => {

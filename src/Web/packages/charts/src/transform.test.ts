@@ -155,10 +155,15 @@ describe("transformChartData", () => {
           timestamp: 0,
           rate: 1,
           scheduledRate: 1,
-          pumpRate: 2.5,
-          extendedBolusRate: 1.5,
           origin: BasalDeliveryOrigin.Scheduled,
-          countedByBolus: { treatmentId: "b", time: 5, insulin: 5 },
+          fillColor: "insulin-basal",
+          drawn: {
+            rate: 2.5,
+            extendedBolusRate: 1.5,
+            origin: BasalDeliveryOrigin.ExtendedBolus,
+            fillColor: "insulin-extended-bolus",
+            countedByBolus: { treatmentId: "b", time: 5, insulin: 5 },
+          },
         },
         { timestamp: 1, rate: 1, scheduledRate: 1, origin: BasalDeliveryOrigin.Scheduled },
       ],
@@ -169,6 +174,7 @@ describe("transformChartData", () => {
       scheduledRate: 1,
       extendedBolusRate: 1.5,
       origin: BasalDeliveryOrigin.ExtendedBolus,
+      fillColor: "var(--insulin-extended-bolus)",
       countedByBolus: { time: new Date(5), insulin: 5 },
     });
     expect(data.basalSeries[1]).toMatchObject({ rate: 1, origin: BasalDeliveryOrigin.Scheduled });

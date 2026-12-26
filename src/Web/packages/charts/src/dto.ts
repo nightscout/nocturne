@@ -38,18 +38,28 @@ export interface BasalPointDto {
   /** Absent where no basal rate is known, which the chart draws as a gap. */
   rate?: number | undefined;
   scheduledRate?: number | undefined;
-  /** The rate above `scheduledRate` that is an extended bolus, drawn in `fillColor`. */
+  /** The part of `rate` above `scheduledRate` that is an extended bolus, drawn in `fillColor`. */
   extendedBolusRate?: number | undefined;
-  /** The rate to draw where it is not `rate`, because `countedByBolus` counts the rest. */
-  pumpRate?: number | undefined;
-  /** The bolus another source reported for the insulin of `extendedBolusRate`. */
-  countedByBolus?: BasalPointBolusDto | undefined;
+  drawn?: CountedBolusDrawingDto | undefined;
   origin?: BasalDeliveryOrigin;
   fillColor?: ChartColor;
   strokeColor?: ChartColor;
 }
 
-export interface BasalPointBolusDto {
+/**
+ * How basal delivery is drawn where a bolus of another source counts a part of it: each member in
+ * place of the one of its name.
+ */
+export interface CountedBolusDrawingDto {
+  rate?: number;
+  extendedBolusRate?: number;
+  origin?: BasalDeliveryOrigin;
+  fillColor?: ChartColor;
+  strokeColor?: ChartColor;
+  countedByBolus?: CountedByBolusDto | undefined;
+}
+
+export interface CountedByBolusDto {
   treatmentId?: string;
   time?: number;
   insulin?: number;
@@ -164,6 +174,7 @@ export interface BasalDeliverySpanDto {
   source?: string | undefined;
   fillColor?: ChartColor;
   strokeColor?: ChartColor;
+  drawn?: CountedBolusDrawingDto | undefined;
 }
 
 export interface SystemEventMarkerDto {
