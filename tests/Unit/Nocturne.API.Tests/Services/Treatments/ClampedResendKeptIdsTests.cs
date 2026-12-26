@@ -50,7 +50,7 @@ public class ClampedResendKeptIdsTests
             .Setup(e => e.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
             .Callback((Treatment t, CancellationToken _) => announced.Add(JsonSerializer.Serialize(t)));
         await using var provider = new ServiceCollection()
-            .AddScoped<ICategoryReadContext, CategoryReadContext>()
+            .AddScoped<ICategoryReadContext>(_ => new CategoryReadContext())
             .AddSingleton(Mock.Of<ITenantAccessor>())
             .AddSingleton(store.Object)
             .BuildServiceProvider();

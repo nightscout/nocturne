@@ -177,9 +177,9 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
                 await V4Async(HttpMethod.Put, $"{Boluses}/{row}", BolusOf(3));
                 break;
             case "corrected by its connector":
-                await PublishingAsync(p => p.Treatments.ReplaceChangedBolusesAsync(
-                    [new(["pump-copy"], 2, new Bolus { Timestamp = _at.UtcDateTime.AddSeconds(5), Insulin = 3, LegacyId = "pump-copy", DataSource = Pump, Device = Pump })],
-                    Pump, WriteOrigin.Live));
+                (await PublishingAsync(p => p.Treatments.ReplaceChangedBolusesAsync(
+                    [new(["pump-copy"], 2, new Bolus { Timestamp = _at.UtcDateTime.AddSeconds(5), Insulin = 3, SyncIdentifier = "pump-copy-3", DataSource = Pump, Device = Pump })],
+                    Pump, WriteOrigin.Live))).Should().Be(1);
                 break;
             default:
                 (await PublishingAsync(p => p.Treatments.DeleteBolusesAsync(Pump, new HashSet<string> { "pump-copy" }))).Should().Be(1);
