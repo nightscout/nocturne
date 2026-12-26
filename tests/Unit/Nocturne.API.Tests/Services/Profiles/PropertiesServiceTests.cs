@@ -858,6 +858,18 @@ public class PropertiesServiceTests
     }
 
     [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCob_LeavesOutATreatmentCobThatHiddenCarbsCouldRaise()
+    {
+        SetTreatmentCob(12.5);
+
+        var cob = SerializeProperty(await PropertiesReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, WithATreatment(), lacksHiddenCarbs: true), "cob");
+
+        cob.GetProperty("cob").GetDouble().Should().Be(5);
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task GetAllPropertiesAsync_DeviceCobWithNoTreatments_LeavesOutTheTreatmentCob()
     {
         SetTreatmentCob(12.5);
@@ -1002,12 +1014,13 @@ public class PropertiesServiceTests
     private async Task<JsonElement> PropertyReadingAsync(string name, IobResult iob, CobResult cob, DData ddata) =>
         SerializeProperty(await PropertiesReadingAsync(name, iob, cob, ddata), name);
 
-    private async Task<Dictionary<string, object>> PropertiesReadingAsync(string name, IobResult iob, CobResult? cob, DData ddata)
+    private async Task<Dictionary<string, object>> PropertiesReadingAsync(
+        string name, IobResult iob, CobResult? cob, DData ddata, bool lacksHiddenCarbs = false)
     {
         var reader = new Mock<IIobCobReader>();
         reader
             .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [], PumpSuspensions.None)));
+            .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [], PumpSuspensions.None) { LacksHiddenCarbs = lacksHiddenCarbs }));
         _mockDDataService
             .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ddata);

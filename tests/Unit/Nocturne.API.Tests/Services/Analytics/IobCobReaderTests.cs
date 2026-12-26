@@ -1349,7 +1349,11 @@ public class IobCobReaderTests
             case "temp basal":
                 _storedTempBasals.Add(new TempBasal
                 {
-                    StartTimestamp = start, EndTimestamp = start.AddHours(12), Rate = 5, ScheduledRate = 1, Origin = TempBasalOrigin.Manual,
+                    StartTimestamp = start,
+                    EndTimestamp = start.AddHours(12),
+                    Rate = 5,
+                    ScheduledRate = 1,
+                    Origin = TempBasalOrigin.Manual,
                 });
                 break;
             case "meal":

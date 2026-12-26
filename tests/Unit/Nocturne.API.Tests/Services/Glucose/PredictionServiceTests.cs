@@ -303,7 +303,8 @@ public class PredictionServiceTests
             iobCob: Mock.Of<IIobCobReader>(r => r.ReadInputsAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())
                 == Task.FromResult(new IobCobInputs(
                     new List<Core.Models.V4.Bolus>(), new List<Core.Models.V4.TempBasal>(), new List<Core.Models.V4.CarbIntake>(),
-                    PumpSuspensions.None) { LacksHiddenInsulin = true })));
+                    PumpSuspensions.None)
+                { LacksHiddenInsulin = true })));
 
         await Assert.ThrowsAsync<NoForecastToGiveException>(() => service.GetPredictionsAsync());
     }
