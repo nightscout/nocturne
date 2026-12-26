@@ -16,8 +16,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// scattered through the table and through time as a tenant's deletions are.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class LegacyIdCaseTombstonePlanTests(RlsCompletenessFixture fx)
+public class LegacyIdCaseTombstonePlanTests() : MigratedDatabase("legacy_id_case_plan")
 {
     private const int Rows = 22_000;
     private const int OtherTenants = 4;
@@ -58,7 +57,7 @@ public class LegacyIdCaseTombstonePlanTests(RlsCompletenessFixture fx)
 
     private async Task<QueryPlans.LastReaderCapture> AssertFindsAsync(Guid tenant, string id, Guid rowId)
     {
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         var capture = new QueryPlans.LastReaderCapture();
         await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
@@ -74,7 +73,7 @@ public class LegacyIdCaseTombstonePlanTests(RlsCompletenessFixture fx)
 
     private async Task AssertReadsDeletedIndexAsync(Guid tenant, Npgsql.NpgsqlCommand command, bool byLegacyId)
     {
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         foreach (var plan in new[] { await QueryPlans.ExplainAsync(conn, command), await QueryPlans.ExplainGenericAsync(conn, command) })
@@ -113,10 +112,10 @@ public class LegacyIdCaseTombstonePlanTests(RlsCompletenessFixture fx)
     private async Task<Guid> SeedAsync()
     {
         for (var i = 0; i < OtherTenants; i++)
-            await PlanTestSupport.SeedAsync(fx, Guid.NewGuid(), "meter_glucose", Columns, Values, Rows);
+            await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), "meter_glucose", Columns, Values, Rows);
 
         var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, "meter_glucose", Columns, Values, Rows);
+        await PlanTestSupport.SeedAsync(this, tenant, "meter_glucose", Columns, Values, Rows);
         return tenant;
     }
 
@@ -124,7 +123,7 @@ public class LegacyIdCaseTombstonePlanTests(RlsCompletenessFixture fx)
     public async Task ALetterlessIdIsNotTakenForALowerCaseOne()
     {
         var tenant = await SeedAsync();
-        await using (var conn = await fx.OpenMigratorConnectionAsync())
+        await using (var conn = await OpenMigratorConnectionAsync())
         {
             await conn.PinTenantAsync(tenant);
             await using var insert = conn.CreateCommand();
@@ -143,7 +142,7 @@ public class LegacyIdCaseTombstonePlanTests(RlsCompletenessFixture fx)
     /// </summary>
     private async Task<List<(Guid RowId, string LegacyId)>> DeletedRowsAsync(Guid tenant)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await conn.PinTenantAsync(tenant);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """

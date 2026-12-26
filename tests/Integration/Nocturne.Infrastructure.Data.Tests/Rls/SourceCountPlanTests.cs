@@ -12,8 +12,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// reads the tenant's whole partition of the table.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class SourceCountPlanTests(RlsCompletenessFixture fx)
+public class SourceCountPlanTests() : MigratedDatabase("source_count_plan")
 {
     private const int Rows = 20_000;
     private const int OtherTenants = 4;
@@ -42,15 +41,15 @@ public class SourceCountPlanTests(RlsCompletenessFixture fx)
         var valueList = $"gen_random_uuid(), @tid, {time}, {values}{SourceColumn}, {DeviceColumn}, {SomeDeleted}, now(), now()";
 
         for (var i = 0; i < OtherTenants; i++)
-            await PlanTestSupport.SeedAsync(fx, Guid.NewGuid(), table, columnList, valueList, Rows);
+            await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), table, columnList, valueList, Rows);
 
         var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, table, columnList, valueList, Rows);
+        await PlanTestSupport.SeedAsync(this, tenant, table, columnList, valueList, Rows);
 
         var expected = await LiveRowsOfSourceAsync(tenant, table);
         expected.Should().BeGreaterThan(0, "a source with no rows would let any plan pass");
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
@@ -69,7 +68,7 @@ public class SourceCountPlanTests(RlsCompletenessFixture fx)
 
     private async Task<long> LiveRowsOfSourceAsync(Guid tenant, string table)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await conn.PinTenantAsync(tenant);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = $"SELECT count(*) FROM {table} WHERE deleted_at IS NULL AND (data_source = @s OR device = @s)";

@@ -19,8 +19,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// explains every query a read sends.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
+public class SensorGlucoseStreamPredecessorPlanTests() : MigratedDatabase("stream_predecessor_plan")
 {
     private const int Rows = 20_000;
     private const int OtherTenants = 4;
@@ -34,7 +33,7 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
         await SeedReadingsAsync(tenant);
         await SeedLinksAsync(tenant);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
@@ -48,7 +47,11 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
         var at = DateTime.UtcNow.AddHours(-2);
         var reading = new SensorGlucose
         {
-            Id = Guid.NewGuid(), Timestamp = at, Mgdl = 100, DataSource = "xdrip", Device = "g7",
+            Id = Guid.NewGuid(),
+            Timestamp = at,
+            Mgdl = 100,
+            DataSource = "xdrip",
+            Device = "g7",
         };
         (await repository.GetStreamPredecessorAsync(reading, at.AddMinutes(-15))).Should().NotBeNull();
 
@@ -92,7 +95,7 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
         await SeedLinksAsync(tenant);
         await MarkCopiesAsync(tenant);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         SensorGlucose copy;
         await using (var newest = conn.CreateCommand())
@@ -149,7 +152,7 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
         await SeedReadingsAsync(tenant);
         await SeedLinksAsync(tenant);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
@@ -163,7 +166,11 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
         var at = DateTime.UtcNow.AddHours(-4);
         var newest = new SensorGlucose
         {
-            Id = Guid.NewGuid(), Timestamp = at, Mgdl = 100, DataSource = "xdrip", Device = "g7",
+            Id = Guid.NewGuid(),
+            Timestamp = at,
+            Mgdl = 100,
+            DataSource = "xdrip",
+            Device = "g7",
         };
         (await repository.GetStreamSeriesAsync(newest, at.AddMinutes(-180))).Should().NotBeEmpty();
 
@@ -175,7 +182,7 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
     /// <summary>Flags the readings whose link is not their group's primary, as the linker does.</summary>
     private async Task MarkCopiesAsync(Guid tenant)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await conn.PinTenantAsync(tenant);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -189,7 +196,7 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
 
     private Task SeedReadingsAsync(Guid tenant) =>
         PlanTestSupport.SeedAsync(
-            fx, tenant, "sensor_glucose",
+            this, tenant, "sensor_glucose",
             "(id, tenant_id, timestamp, mgdl, data_source, device, sys_created_at, sys_updated_at)",
             "gen_random_uuid(), @tid, date_trunc('minute', now()) - make_interval(mins => g), 100 + g % 50, (ARRAY['dexcom-connector','xdrip'])[1 + g % 2], 'g7', now(), now()",
             Rows);
@@ -197,7 +204,7 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
     /// <summary>One duplicate group per pair of the tenant's readings, as a busy two-uploader tenant has.</summary>
     private async Task SeedLinksAsync(Guid tenant)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await conn.PinTenantAsync(tenant);
         await using (var cmd = conn.CreateCommand())
         {

@@ -17,8 +17,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// older than four others, so walking the instance-wide timestamp index would pass their rows first.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class DeletedInclusiveWindowPlanTests(RlsCompletenessFixture fx)
+public class DeletedInclusiveWindowPlanTests() : MigratedDatabase("deleted_window_plan")
 {
     private const int Rows = 20_000;
     private const int Limit = 100;
@@ -51,12 +50,12 @@ public class DeletedInclusiveWindowPlanTests(RlsCompletenessFixture fx)
         const string table = "uploader_snapshots";
         var values = string.Format(Values, "{0}", "");
         for (var i = 0; i < OtherTenants; i++)
-            await PlanTestSupport.SeedAsync(fx, Guid.NewGuid(), table, string.Format(Columns, ""), string.Format(values, "interval '0 days'"), Rows);
+            await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), table, string.Format(Columns, ""), string.Format(values, "interval '0 days'"), Rows);
 
         var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, table, string.Format(Columns, ""), string.Format(values, "interval '30 days'"), Rows);
+        await PlanTestSupport.SeedAsync(this, tenant, table, string.Format(Columns, ""), string.Format(values, "interval '30 days'"), Rows);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
@@ -123,12 +122,12 @@ public class DeletedInclusiveWindowPlanTests(RlsCompletenessFixture fx)
         Func<TestNocturneDbContextFactory, Task> read, string valuesTemplate = Values)
     {
         for (var i = 0; i < OtherTenants; i++)
-            await PlanTestSupport.SeedAsync(fx, Guid.NewGuid(), table, columns, string.Format(valuesTemplate, "interval '0 days'", values), Rows);
+            await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), table, columns, string.Format(valuesTemplate, "interval '0 days'", values), Rows);
 
         var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, table, columns, string.Format(valuesTemplate, "interval '30 days'", values), Rows);
+        await PlanTestSupport.SeedAsync(this, tenant, table, columns, string.Format(valuesTemplate, "interval '30 days'", values), Rows);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();

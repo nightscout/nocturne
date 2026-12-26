@@ -16,8 +16,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// readings PostgreSQL may sort them instead, which costs as little.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class SensorGlucoseLookBackPlanTests(RlsCompletenessFixture fx)
+public class SensorGlucoseLookBackPlanTests() : MigratedDatabase("glucose_look_back_plan")
 {
     private const int Rows = 20_000;
     private const int Valueless = 600;
@@ -29,7 +28,7 @@ public class SensorGlucoseLookBackPlanTests(RlsCompletenessFixture fx)
     /// </summary>
     private Task SeedAsync(Guid tenant) =>
         PlanTestSupport.SeedAsync(
-            fx, tenant, "sensor_glucose",
+            this, tenant, "sensor_glucose",
             "(id, tenant_id, timestamp, mgdl, quality, data_source, device, sys_created_at, sys_updated_at)",
             $"gen_random_uuid(), @tid, date_trunc('minute', now()) - make_interval(mins => g), "
             + $"CASE WHEN g <= {Valueless} AND g % 2 = 0 THEN 0 ELSE 100 END, "
@@ -42,7 +41,7 @@ public class SensorGlucoseLookBackPlanTests(RlsCompletenessFixture fx)
         await SeedAsync(Guid.NewGuid());
         var tenant = Guid.NewGuid();
         await SeedAsync(tenant);
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         var capture = new QueryPlans.LastReaderCapture();
         await using var ctx = TestContexts.ContextOver(conn, tenant, capture);

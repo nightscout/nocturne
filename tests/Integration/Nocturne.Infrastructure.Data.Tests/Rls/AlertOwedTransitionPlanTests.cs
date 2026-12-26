@@ -13,8 +13,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// planner's choice without it.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class AlertOwedTransitionPlanTests(RlsCompletenessFixture fx)
+public class AlertOwedTransitionPlanTests() : MigratedDatabase("alert_owed_plan")
 {
     private const int Settled = 20_000;
     private const int Owed = 5;
@@ -26,13 +25,13 @@ public class AlertOwedTransitionPlanTests(RlsCompletenessFixture fx)
         var tenant = Guid.NewGuid();
         var rule = Guid.NewGuid();
         await PlanTestSupport.SeedAsync(
-            fx, tenant, "alert_rules",
+            this, tenant, "alert_rules",
             "(id, tenant_id, name, condition_type, condition_params, sort_order, severity)",
             $"'{rule}', @tid, 'owed', 'threshold', '{{}}', 0, 'warning'",
             rows: 1);
         await SeedExcursionsAsync(tenant, rule);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
@@ -59,20 +58,20 @@ public class AlertOwedTransitionPlanTests(RlsCompletenessFixture fx)
                     && node.TryGetProperty("Relation Name", out var relation))
                     yield return relation.GetString()!;
                 foreach (var property in node.EnumerateObject())
-                foreach (var table in SeqScannedTables(property.Value))
-                    yield return table;
+                    foreach (var table in SeqScannedTables(property.Value))
+                        yield return table;
                 break;
             case JsonValueKind.Array:
                 foreach (var item in node.EnumerateArray())
-                foreach (var table in SeqScannedTables(item))
-                    yield return table;
+                    foreach (var table in SeqScannedTables(item))
+                        yield return table;
                 break;
         }
     }
 
     private async Task SeedExcursionsAsync(Guid tenant, Guid rule)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         await using (var insert = conn.CreateCommand())

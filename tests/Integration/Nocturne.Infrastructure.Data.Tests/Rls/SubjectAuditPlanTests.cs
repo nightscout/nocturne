@@ -16,8 +16,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// run, with the values of its parameters and as the generic plan the runtime pool's auto-prepare settles on.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class SubjectAuditPlanTests(RlsCompletenessFixture fx)
+public class SubjectAuditPlanTests() : MigratedDatabase("subject_audit_plan")
 {
     private const int Rows = 30_000;
     private const int SubjectRows = 400;
@@ -31,7 +30,7 @@ public class SubjectAuditPlanTests(RlsCompletenessFixture fx)
         var subject = Guid.NewGuid();
         await SeedAsync(tenant, subject);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         var capture = new QueryPlans.NonQueryCapture();
         await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
@@ -61,7 +60,7 @@ public class SubjectAuditPlanTests(RlsCompletenessFixture fx)
 
     private async Task SeedAsync(Guid tenant, Guid subject)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await conn.SeedTenantAsync(tenant, $"plan-{tenant:N}", "plan-test");
         await conn.ExecuteAsync("""
             INSERT INTO subjects (id, name, is_active, is_system_subject, created_at, updated_at, approval_status)
