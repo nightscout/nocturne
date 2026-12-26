@@ -218,8 +218,13 @@ public class ChartDataService : IChartDataService
             .ToList();
     }
 
-    internal static List<BolusMarkerDto> BuildBolusMarkers(List<Bolus> boluses)
+    internal static string BolusMarkerId(Bolus bolus) => bolus.LegacyId ?? bolus.Id.ToString();
+
+    /// <param name="boluses">The boluses to mark.</param>
+    /// <param name="drawnTempBasals">The temp basals the basal series is built from.</param>
+    internal static List<BolusMarkerDto> BuildBolusMarkers(List<Bolus> boluses, IEnumerable<TempBasal>? drawnTempBasals = null)
     {
+        var inBasal = (drawnTempBasals ?? []).Select(t => t.CountedByBolus?.Bolus.Id).OfType<Guid>().ToHashSet();
         var sorted = boluses.Where(b => b.Insulin > 0).OrderBy(b => b.Mills).ToList();
 
         return sorted
@@ -227,10 +232,11 @@ public class ChartDataService : IChartDataService
             {
                 Time = b.Mills,
                 Insulin = b.Insulin,
-                TreatmentId = b.LegacyId ?? b.Id.ToString(),
+                TreatmentId = BolusMarkerId(b),
                 BolusType = MapV4BolusType(b.BolusType, b.Automatic),
                 IsOverride = false,
                 DataSource = b.DataSource ?? b.Device,
+                ExtendedPartInBasal = inBasal.Contains(b.Id),
             })
             .ToList();
     }

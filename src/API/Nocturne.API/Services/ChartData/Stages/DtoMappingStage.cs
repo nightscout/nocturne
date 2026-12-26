@@ -46,7 +46,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         var glucoseData = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList(), runs);
         var invalidGlucoseData = ChartDataService.BuildGlucoseData(context.InvalidSensorGlucoseList.ToList());
 
-        var bolusMarkers = ChartDataService.BuildBolusMarkers(context.DisplayBoluses.ToList());
+        var bolusMarkers = ChartDataService.BuildBolusMarkers(context.DisplayBoluses.ToList(), context.DisplayTempBasals);
         var carbMarkers = ChartDataService.BuildCarbMarkers(context.DisplayCarbIntakes.ToList(), context.Zone);
         var bgCheckMarkers = ChartDataService.BuildBgCheckMarkers(context.BgCheckList.ToList());
         var deviceEventMarkers = ChartDataService.BuildDeviceEventMarkers(context.DeviceEventList.ToList());

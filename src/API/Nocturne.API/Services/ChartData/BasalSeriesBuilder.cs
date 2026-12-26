@@ -74,6 +74,19 @@ internal sealed class BasalSeriesBuilder(
 
             var point = PointOf(tbStart, delivered, scheduled.Under(tb, tbStart), tb.Origin.ToDeliveryOrigin());
             point.IsMomentary = tb.IsMomentary;
+            if (tb.CountedByBolus is { } counted)
+            {
+                point.ExtendedBolusRate = counted.Rate;
+                point.PumpRate = delivered + counted.Rate;
+                point.CountedByBolus = new BasalPointBolusDto
+                {
+                    TreatmentId = Analytics.ChartDataService.BolusMarkerId(counted.Bolus),
+                    Time = counted.Bolus.Mills,
+                    Insulin = counted.Bolus.Insulin,
+                };
+                point.FillColor = ChartColorMapper.FillFromBasalOrigin(BasalDeliveryOrigin.ExtendedBolus);
+                point.StrokeColor = ChartColorMapper.StrokeFromBasalOrigin(BasalDeliveryOrigin.ExtendedBolus);
+            }
             series.Add(point);
 
             currentTime = tbEnd;

@@ -262,7 +262,7 @@ public sealed class ClockFaceDataService(
 
         if (any(c => c.ShowBasal))
         {
-            drawn.BasalSeries = read.BasalSeries;
+            drawn.BasalSeries = [.. read.BasalSeries.Select(BasalPointAsDrawn)];
             drawn.DefaultBasalRate = read.DefaultBasalRate;
             drawn.MaxBasalRate = read.MaxBasalRate;
             drawn.LastPumpSyncMills = read.LastPumpSyncMills;
@@ -295,6 +295,19 @@ public sealed class ClockFaceDataService(
 
         return drawn;
     }
+
+    /// <summary>The point without the record of the bolus, which a clock that shows no bolus must not serve.</summary>
+    private static BasalPoint BasalPointAsDrawn(BasalPoint point) => new()
+    {
+        Timestamp = point.Timestamp,
+        Rate = point.PumpRate ?? point.Rate,
+        ScheduledRate = point.ScheduledRate,
+        ExtendedBolusRate = point.ExtendedBolusRate,
+        IsMomentary = point.IsMomentary,
+        Origin = point.CountedByBolus is null ? point.Origin : BasalDeliveryOrigin.ExtendedBolus,
+        FillColor = point.FillColor,
+        StrokeColor = point.StrokeColor,
+    };
 
     /// <summary>The metadata keys the basal track reads a temp basal's rate from.</summary>
     private static readonly string[] TempBasalRateKeys = ["rate", "absolute", "percent"];
