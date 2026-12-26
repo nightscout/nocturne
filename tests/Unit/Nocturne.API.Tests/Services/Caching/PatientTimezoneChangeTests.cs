@@ -81,14 +81,10 @@ public sealed class PatientTimezoneChangeTests : IDisposable
         Mock.Of<IPatientDeviceRepository>(),
         Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
         Mock.Of<IPatientInsulinRepository>(),
-        Mock.Of<IDeviceService>(),
         Mock.Of<ISensorGlucoseRepository>(),
-        Mock.Of<IDeviceReattributionService>(),
-        Mock.Of<ISensorSessionInferenceRunner>(),
+        Mock.Of<IPatientDeviceHistory>(),
         Mock.Of<IDeviceTrackerProvisioner>(),
-        new SettableTenantAccessor(new TenantContext(TenantId, "t", "T", true, IsDemo: false)),
-        _tenantCache.Object,
-        NullLogger<PatientRecordController>.Instance)
+        _tenantCache.Object)
     {
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
     };

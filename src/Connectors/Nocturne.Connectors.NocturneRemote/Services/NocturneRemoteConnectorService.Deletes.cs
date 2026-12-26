@@ -668,7 +668,7 @@ public partial class NocturneRemoteConnectorService
         private async Task CorrectAsync(IReadOnlyCollection<T> served, CancellationToken ct)
         {
             if (served.Count > 0
-                && !await copied.CorrectAsync(ImportHelper.PrepareForImport(served), connector.ConnectorSource, ct))
+                && !await copied.CorrectAsync(ImportHelper.PrepareForImport(served, connector._links), connector.ConnectorSource, ct))
                 connector.RecordPublishOutcome(result, type, 0, success: false);
         }
 
@@ -793,7 +793,7 @@ public partial class NocturneRemoteConnectorService
             if (_uncopied.Count == 0)
                 return;
 
-            var records = ImportHelper.PrepareForImport(_uncopied.Values);
+            var records = ImportHelper.PrepareForImport(_uncopied.Values, connector._links);
             var landed = await connector.PublishByRouteAsync(
                 records, config, ct,
                 publish: records is List<TempBasal>
