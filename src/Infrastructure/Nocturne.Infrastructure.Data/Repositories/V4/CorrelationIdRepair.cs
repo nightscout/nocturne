@@ -130,7 +130,7 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
         return [.. seen.Where(s => s.Value.IsBatchDamage).Select(s => s.Key)];
     }
 
-    private static void Note(Dictionary<Guid, Seen> seen, PageRow row)
+    private static void Note(Dictionary<Guid, Seen> seen, KeyedRow row)
     {
         var hash = HashOf(row.LegacyId);
         ref var entry = ref CollectionsMarshal.GetValueRefOrAddDefault(seen, row.CorrelationId, out var exists);
@@ -159,32 +159,32 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
     }
 
     /// <summary>
-    /// Reads every row of <paramref name="table"/> with both keys, a page at a time. The row's time is its
+    /// Reads every row of <paramref name="table"/> with both keys, <see cref="RowsReadPaging"/> a statement. The row's time is its
     /// <c>timestamp</c> for a <paramref name="snapshot"/> table, whose rows own an extras row, and the stamp for the
     /// others, which name theirs apart.
     /// </summary>
-    private async Task ReadAsync(string table, bool snapshot, Action<PageRow> each, CancellationToken ct)
+    private async Task ReadAsync(string table, bool snapshot, Action<KeyedRow> each, CancellationToken ct)
     {
         var timestamp = snapshot ? "\"timestamp\"" : "sys_updated_at";
-        var after = (At: TenantHistoryKeyset.StartAt, Id: Guid.Empty);
-        while (true)
+        PageKey? after = new PageKey(TenantHistoryKeyset.StartAt, Guid.Empty, null, null, default, false);
+        while (after is { } position)
         {
             await using var db = await contexts.CreateAsync(ct);
             var sql = $$"""
                 SELECT id AS "Id", sys_updated_at AS "StampedAt", correlation_id AS "CorrelationId", legacy_id AS "LegacyId",
                        {{timestamp}} AS "Timestamp", {{ConnectorWrittenRows.SqlPredicate(table)}} AS "Connector"
                 FROM {{table}}
-                WHERE tenant_id = {0} AND correlation_id IS NOT NULL AND legacy_id IS NOT NULL
-                  AND {{TenantHistoryKeyset.After(1, 2)}}
-                ORDER BY {{TenantHistoryKeyset.Order}}
-                LIMIT {{rowsPerRead}}
+                WHERE tenant_id = {0} AND {{TenantHistoryKeyset.After(1, 2)}}
                 """;
-            var page = await db.Database.SqlQueryRaw<PageRow>(sql, db.TenantId, after.At, after.Id).ToListAsync(ct);
-            foreach (var row in page)
-                each(row with { LegacyId = LegacyIdCase.Stored(row.LegacyId)! });
-            if (page.Count < rowsPerRead)
-                return;
-            after = (page[^1].StampedAt, page[^1].Id);
+            var page = await db.Database.SqlQueryRaw<PageRow>(sql, db.TenantId, position.StampedAt, position.Id)
+                .OrderBy(r => r.StampedAt).ThenBy(r => r.Id)
+                .ReadPageAsync(
+                    rowsPerRead,
+                    r => new PageKey(r.StampedAt, r.Id, r.CorrelationId, r.LegacyId, r.Timestamp, r.Connector),
+                    r => r.CorrelationId != null && r.LegacyId != null, ct);
+            foreach (var row in page.Found)
+                each(new KeyedRow(row.Id, row.CorrelationId!.Value, LegacyIdCase.Stored(row.LegacyId!)!, row.Timestamp, row.Connector));
+            after = page.Next;
         }
     }
 
@@ -272,7 +272,14 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
             new(First, Connector || connector, Shared || hash != First);
     }
 
-    private sealed record PageRow(Guid Id, DateTime StampedAt, Guid CorrelationId, string LegacyId, DateTime Timestamp, bool Connector);
+    private sealed record PageRow(
+        Guid Id, DateTime StampedAt, Guid? CorrelationId, string? LegacyId, DateTime Timestamp, bool Connector);
+
+    private readonly record struct PageKey(
+        DateTime StampedAt, Guid Id, Guid? CorrelationId, string? LegacyId, DateTime Timestamp, bool Connector);
+
+    /// <summary>A row with both keys.</summary>
+    private sealed record KeyedRow(Guid Id, Guid CorrelationId, string LegacyId, DateTime Timestamp, bool Connector);
 
     private readonly record struct StoredRow(int Table, Guid Id, Guid CorrelationId, string LegacyId, DateTime Timestamp);
 
