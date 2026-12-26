@@ -255,7 +255,16 @@ internal static class DeviceStatusProperties
 
     private static Stamped? PredBgs(JsonObject command, long moment, Stamped? last)
     {
-        if (command["predBGs"] is not JsonObject predBgs || (last is not null && moment <= last.Moment))
+        if (last is not null && moment <= last.Moment)
+            return last;
+        var predBgs = command["predBGs"] switch
+        {
+            JsonObject curves => curves,
+            // Not stamped onto the command, which keeps the array it was sent.
+            JsonArray values => new JsonObject { ["values"] = values.DeepClone() },
+            _ => null,
+        };
+        if (predBgs is null)
             return last;
 
         predBgs["moment"] = IsoTimestamp.FromUnixMilliseconds(moment);

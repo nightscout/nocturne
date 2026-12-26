@@ -297,6 +297,9 @@
           {#if connection.direction === ConnectionDirection.Fetches}
             <ConnectionTime label="Last sync" at={connection.lastSyncAt} fallback="Never" />
           {/if}
+          {#if connection.lastPumpUploadAt}
+            <ConnectionTime label="Last upload from the pump" at={connection.lastPumpUploadAt} />
+          {/if}
           {#if connection.timeZone}
             <span>
               Time zone

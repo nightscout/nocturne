@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { defineConfig } from "vite";
 import { features } from "./src/features.js";
 import { app, baseConfig, capturedAt, here } from "./vite.base.js";
@@ -28,15 +28,13 @@ export default defineConfig(
       load(id) {
         if (id === "\0virtual:captured-at") return capturedAt(fixturePath);
         if (id === "\0virtual:feature") {
-          const { params = {} } = JSON.parse(readFileSync(fixturePath, "utf8"));
           const { stage } = features[name];
           const pages = stage
             ? [here(`src/features/stages/${stage}`)]
-            : features[source].pages.map(({ page }) => `${routes}/${page}`);
+            : features[name].pages.map(({ page }) => `${routes}/${page}`);
           return [
             ...pages.map((path, i) => `import Page${i} from "${path}";`),
             `export const pages = [${pages.map((_, i) => `Page${i}`).join(", ")}];`,
-            `export const params = ${JSON.stringify(params)};`,
           ].join("\n");
         }
         if (id !== "\0virtual:report") return null;
