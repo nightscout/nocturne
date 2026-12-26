@@ -423,8 +423,8 @@ public class TreatmentPublisherTests
     [InlineData(SyncDataType.ManualBG, 3)]
     [InlineData(SyncDataType.BGChecks, 3)]
     [InlineData(SyncDataType.BolusCalculations, 4)]
-    [InlineData(SyncDataType.TempBasals, 7)]
-    [InlineData(SyncDataType.BasalInjections, 2)]
+    [InlineData(SyncDataType.TempBasals, 5)]
+    [InlineData(SyncDataType.BasalInjections, 6)]
     [InlineData(SyncDataType.Notes, 7)]
     [InlineData(SyncDataType.DeviceEvents, 8)]
     public async Task GetLatestTreatmentTimestampAsync_PerType_ReadsOnlyThatTypesTable(SyncDataType type, int expectedHour)

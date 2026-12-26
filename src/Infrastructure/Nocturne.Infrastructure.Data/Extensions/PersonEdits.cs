@@ -288,7 +288,7 @@ public static class PersonEdits
 
     /// <summary>
     /// The rows that hold a person's edit, or the others. A table that does not mark every edit
-    /// (<see cref="MarksEveryEdit"/>) is read from the audit log,
+    /// (<see cref="MarksEveryEdit"/>) is read from the audit log too,
     /// and a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
     /// holds all that was done to it.
     /// </summary>
@@ -301,11 +301,16 @@ public static class PersonEdits
 
         var type = MutationAuditInterceptor.EntityName(typeof(T));
         var since = auditedSince ?? DateTime.MinValue.ToUniversalTime();
-        return rows.Where(row =>
-            ((row.SysCreatedAt < since && row.SysUpdatedAt > row.SysCreatedAt)
-                || context.MutationAuditLog.Any(a =>
-                    a.EntityType == type && a.EntityId == row.Id && a.Action == "update"
-                    && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!))) == edited);
+        var edits = context.MutationAuditLog.Where(a =>
+            a.EntityType == type && a.Action == "update" && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!));
+        return typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T))
+            ? rows.Where(row =>
+                ((string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) != null
+                    || (row.SysCreatedAt < since && row.SysUpdatedAt > row.SysCreatedAt)
+                    || edits.Any(a => a.EntityId == row.Id)) == edited)
+            : rows.Where(row =>
+                ((row.SysCreatedAt < since && row.SysUpdatedAt > row.SysCreatedAt)
+                    || edits.Any(a => a.EntityId == row.Id)) == edited);
     }
 
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>

@@ -274,9 +274,9 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
     public async Task A_correction_leaves_a_basal_injection_a_person_edited(string? marked)
     {
         var tenant = await NewTenantAsync();
-        var id = Guid.CreateVersion7().ToString();
+        string id = Guid.CreateVersion7().ToString(), beside = Guid.CreateVersion7().ToString();
         await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Treatments
-            .PublishBasalInjectionsAsync([Record<BasalInjection>(id, 0)], Source, WriteOrigin.Live));
+            .PublishBasalInjectionsAsync([Record<BasalInjection>(id, 0), Record<BasalInjection>(beside, 100)], Source, WriteOrigin.Live));
         await AsPersonAsync(tenant, async services =>
         {
             var repository = services.GetRequiredService<IBasalInjectionRepository>();
@@ -285,16 +285,37 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
         });
         await using (var db = Fixture.CreateDbContext(tenant.TenantId))
-            await db.BasalInjections.ExecuteUpdateAsync(i => i.SetProperty(e => e.EditedFields, marked == null ? null : new[] { marked }));
+            await db.BasalInjections.Where(i => i.LegacyId == id).ExecuteUpdateAsync(i => i.SetProperty(e => e.EditedFields, marked == null ? null : new[] { marked }));
 
         await InScopeAsync(tenant, async services =>
-            (await services.GetRequiredService<IConnectorPublisher>().Copied.CorrectAsync([Record<BasalInjection>(id, 5)], Source)).Should().BeTrue());
+            (await services.GetRequiredService<IConnectorPublisher>().Copied.CorrectAsync(
+                [Record<BasalInjection>(id, 5), Record<BasalInjection>(beside, 105)], Source)).Should().BeTrue());
 
         await InScopeAsync(tenant, async services =>
         {
             var stored = (await services.GetRequiredService<IBasalInjectionRepository>().GetByLegacyIdAsync(id))!;
             (stored.Units, stored.Timestamp).Should().Be((14, _t0));
+            (await services.GetRequiredService<IBasalInjectionRepository>().GetByLegacyIdAsync(beside))!.Timestamp.Should().Be(_t0.AddMinutes(105));
             (await services.GetRequiredService<IConnectorPublisher>().Copied.DeleteAsync<BasalInjection>(Source, [id])).Should().Be(0);
+        });
+    }
+
+    /// <summary>A mark outlives the log that recorded the edit.</summary>
+    [Fact]
+    public async Task A_note_with_a_mark_counts_as_edited_when_the_audit_log_no_longer_holds_the_edit()
+    {
+        var tenant = await NewTenantAsync();
+        var id = Guid.CreateVersion7().ToString();
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Metadata
+            .PublishNotesAsync([Record<Note>(id, 0)], Source, WriteOrigin.Live));
+        await using (var db = Fixture.CreateDbContext(tenant.TenantId))
+            await db.Notes.ExecuteUpdateAsync(n => n.SetProperty(e => e.EditedFields, new[] { "Text" }));
+
+        await InScopeAsync(tenant, async services =>
+        {
+            var copied = services.GetRequiredService<IConnectorPublisher>().Copied;
+            (await copied.GetNewestAsync<Note>(Source, null, 10)).Should().ContainSingle().Which.EditedByPerson.Should().BeTrue();
+            (await copied.DeleteAsync<Note>(Source, [id])).Should().Be(0);
         });
     }
 
