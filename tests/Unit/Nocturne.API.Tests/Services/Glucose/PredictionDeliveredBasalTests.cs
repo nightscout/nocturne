@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -75,7 +76,7 @@ public class PredictionDeliveredBasalTests
         _reader = new IobCobReader(
             _iob, Mock.Of<ICobCalculator>(), _boluses.Object, _tempBasals.Object, _carbs.Object,
             Mock.Of<ITherapyTimelineResolver>(), segments.Object, _stateSpans.Object, aps, pump,
-            TestTenantCache.Create(), NullLogger<IobCobReader>.Instance);
+            TestTenantCache.Create(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
     }
 
     /// <summary><paramref name="before"/> U/h until <paramref name="minutesAgo"/>, and <paramref name="after"/> since.</summary>

@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.API.Services.ChartData;
 using Nocturne.API.Tests.Infrastructure;
 using System.Reflection;
@@ -527,7 +528,7 @@ public partial class AnalyticsReadScopeGuardTests
         var reader = new IobCobReader(
             iob.Object, cob.Object, boluses.Object, tempBasals.Object, carbs.Object, timelines.Object, MockBasalSegments.None().Object, stateSpans,
             Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-            TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance);
+            TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
         var controller = new RetrospectiveController(
             entries.Object, tempBasals.Object, boluses.Object, MockBasalSegments.None().Object, stateSpans, reader, reader, TimeProvider.System,
             NullLogger<RetrospectiveController>.Instance)

@@ -598,8 +598,8 @@ public class PropertiesService : IPropertiesService
             return null;
 
         var inputs = iobCob.Inputs;
-        var calculated = await _cobCalculator.CalculateFromTreatmentsAsync(
-            inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now, ct: ct);
+        var calculated = inputs.Whole(await _cobCalculator.CalculateFromTreatmentsAsync(
+            inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now, ct: ct));
         return calculated is { Cob: var cob } && cob != 0 && !double.IsNaN(cob) ? cob : null;
     }
 

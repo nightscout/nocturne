@@ -145,6 +145,8 @@ public class PredictionService : IPredictionService
         var hasCarbRatio = profile.CarbRatio is not null;
 
         var insulin = await _iobCob.ReadInputsAsync(nowMills, cancellationToken);
+        if (insulin.LacksHiddenInsulin)
+            throw new NoForecastToGiveException("Insulin older than the history this reader may see can still act");
         var extended = insulin.Boluses
             .Select(b => (b.Id, Delivery: BolusDelivery.Of(b)))
             .Where(b => b.Delivery.ExtendedMs > 0)

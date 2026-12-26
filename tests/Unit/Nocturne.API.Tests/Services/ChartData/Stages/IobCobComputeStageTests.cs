@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Caching;
@@ -72,7 +73,7 @@ public class IobCobComputeStageTests
         _mockBasalSeriesBuilder.Object,
         _mockTherapyTimelineResolver.Object,
         _basalSegments.Object,
-        cache,
+        cache, new CategoryReadContext(),
         NullLogger<IobCobComputeStage>.Instance
     );
 
@@ -304,7 +305,7 @@ public class IobCobComputeStageTests
 
         var stage = new IobCobComputeStage(
             realIob, realCob, basalSeriesBuilder.Object, timelineResolver.Object, MockBasalSegments.Flat(0.8).Object,
-            TestTenantCache.Create(_cache), NullLogger<IobCobComputeStage>.Instance);
+            TestTenantCache.Create(_cache), new CategoryReadContext(), NullLogger<IobCobComputeStage>.Instance);
 
         var context = new ChartDataContext
         {
@@ -980,7 +981,7 @@ public class IobCobComputeStageTests
         _mockBasalSeriesBuilder.Object,
         _mockTherapyTimelineResolver.Object,
         _basalSegments.Object,
-        TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())),
+        TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())), new CategoryReadContext(),
         NullLogger<IobCobComputeStage>.Instance);
 
     private static TempBasal Temp(long start, long? end, double rate, TempBasalOrigin origin = TempBasalOrigin.Algorithm) => new()

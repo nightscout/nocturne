@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Tests.Infrastructure;
@@ -2184,7 +2185,7 @@ public partial class SensorContextEnricherTests
         var deps2 = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                TestTenantCache.Create(partition: null),
+                TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System,
                 NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object, _cobCalculator.Object, _treatmentService.Object,
             _deviceEventRepository.Object, _pumpSnapshotRepository.Object,
@@ -3415,7 +3416,7 @@ public partial class SensorContextEnricherTests
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object,
                 Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                iobCobCache ?? TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance),
+                iobCobCache ?? TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
             _treatmentService.Object,

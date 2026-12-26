@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -16,6 +17,7 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// <param name="CobSource">Device or calculated.</param>
 /// <param name="CobMissingSettings">The settings whose absence made <paramref name="Cob"/> null; null when it is known.</param>
 /// <param name="ExtendedBolusCountedWhole">As <see cref="IobResult.ExtendedBolusCountedWhole"/>; false on a device's <paramref name="Iob"/>.</param>
+/// <param name="IobNeedsHiddenHistory">Whether <paramref name="Iob"/> is null because of <see cref="VisibleHistory.InsulinReadableFrom"/>.</param>
 public readonly record struct IobCobTick(
     long Mills,
     double? Iob,
@@ -25,7 +27,8 @@ public readonly record struct IobCobTick(
     double? BolusIob = null,
     double? BasalIob = null,
     IReadOnlyList<MissingTherapySetting>? CobMissingSettings = null,
-    bool ExtendedBolusCountedWhole = false);
+    bool ExtendedBolusCountedWhole = false,
+    bool IobNeedsHiddenHistory = false);
 
 /// <summary>
 /// IOB and COB at every tick of a window, preferring the devices' own values.
@@ -70,6 +73,10 @@ public static class IobCobSeries
     /// <param name="endTime">The last tick that can be reached, in Unix milliseconds.</param>
     /// <param name="intervalMs">The time between ticks in milliseconds.</param>
     /// <param name="ct">Cancels the build.</param>
+    /// <param name="historyVisibleFrom">
+    /// The edge of a history-clamped reader (<see cref="CategoryReadContextExtensions.HistoryVisibleFrom"/>), or null for
+    /// any other. What is not calculated whole after it is null (<see cref="VisibleHistory"/>); a device's value stands.
+    /// </param>
     public static List<IobCobTick> Build(
         IIobCalculator iobCalculator,
         ICobCalculator cobCalculator,
@@ -84,7 +91,8 @@ public static class IobCobSeries
         long endTime,
         long nowMills,
         long intervalMs,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        long? historyVisibleFrom = null)
     {
         var ticks = new List<IobCobTick>();
 
@@ -110,6 +118,9 @@ public static class IobCobSeries
         var diaMs = LongestDiaMs(contexts, timeline, startTime, endTime);
         // The carb delay also reads the activity before the first tick, under the settings in force then.
         var settled = new SettledInsulinActivity(InsulinLookbackMs - LongestDiaMs(contexts, timeline, long.MinValue, endTime));
+
+        var insulinReadableFrom = VisibleHistory.InsulinReadableFrom(
+            historyVisibleFrom, LongestDiaMs(contexts, timeline, Math.Max(startTime, historyVisibleFrom ?? startTime), endTime));
 
         int insulinHi = 0,
             insulinLo = 0;
@@ -161,10 +172,17 @@ public static class IobCobSeries
             double? bolusIob = null,
                 basalIob = null;
             var extendedCountedWhole = false;
+            var iobNeedsHiddenHistory = false;
             if (device?.Iob?.Iob is { } deviceIob)
             {
                 iob = deviceIob;
                 iobSource = IobCobSource.Device;
+            }
+            else if (t < insulinReadableFrom)
+            {
+                iob = null;
+                iobSource = IobCobSource.Calculated;
+                iobNeedsHiddenHistory = true;
             }
             else
             {
@@ -192,6 +210,11 @@ public static class IobCobSeries
                 cob = deviceCob;
                 cobSource = IobCobSource.Device;
             }
+            else if (!VisibleHistory.CarbsReadableAt(t, insulinReadableFrom, sortedCarbs.GetRange(carbLo, carbHi - carbLo).Select(c => c.Mills)))
+            {
+                cob = null;
+                cobSource = IobCobSource.Calculated;
+            }
             else
             {
                 // The carb delay reads the activity while the carbs were absorbed, so insulin that acts no more at the
@@ -215,7 +238,7 @@ public static class IobCobSeries
                 cobSource = IobCobSource.Calculated;
             }
 
-            ticks.Add(new IobCobTick(t, iob, iobSource, cob, cobSource, bolusIob, basalIob, cobMissingSettings, extendedCountedWhole));
+            ticks.Add(new IobCobTick(t, iob, iobSource, cob, cobSource, bolusIob, basalIob, cobMissingSettings, extendedCountedWhole, iobNeedsHiddenHistory));
         }
 
         return ticks;

@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -125,7 +126,7 @@ public class IobCobReaderTests
         return new IobCobReader(
             iob, cobCalculator ?? cob, _boluses.Object, _tempBasals.Object, _carbs.Object,
             _timelines.Object, MockBasalSegments.Flat(1.0).Object, _stateSpans.Object, _seriesAps.Object, _seriesPump.Object,
-            TestTenantCache.Create(partition: partition), NullLogger<IobCobReader>.Instance);
+            TestTenantCache.Create(partition: partition), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
     }
 
     private void Snapshot(AidAlgorithm algorithm, int minutesAgo, double? iob, double? cob) =>
@@ -604,7 +605,7 @@ public class IobCobReaderTests
             Mock.Of<IBasalSeriesBuilder>(b => b.BuildAsync(
                 It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(),
                 It.IsAny<CancellationToken>()) == Task.FromResult(new List<BasalPoint>())),
-            _timelines.Object, MockBasalSegments.Flat(1.0).Object, TestTenantCache.Create(), NullLogger<IobCobComputeStage>.Instance);
+            _timelines.Object, MockBasalSegments.Flat(1.0).Object, TestTenantCache.Create(), new CategoryReadContext(), NullLogger<IobCobComputeStage>.Instance);
         var fetched = await fetch.ExecuteAsync(
             new ChartDataContext { StartTime = at, EndTime = at + length, IntervalMinutes = 5 }, CancellationToken.None);
 
