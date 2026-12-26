@@ -9,4 +9,7 @@ namespace Nocturne.Connectors.Core.Utilities;
 public interface INamesSyncReason
 {
     ConnectorSyncReason Reason { get; }
+
+    /// <summary>The status number of the source's answer, when the thrower knows one.</summary>
+    int? Status => null;
 }

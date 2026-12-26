@@ -23,6 +23,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../../src/Connectors/Nocturne.Connectors.Nightscout/Nocturne.Connectors.Nightscout.csproj" />
+    <ProjectReference Include="../../../src/Connectors/Nocturne.Connectors.Gluroo/Nocturne.Connectors.Gluroo.csproj" />
     <ProjectReference Include="../../Shared/Nocturne.Tests.Shared/Nocturne.Tests.Shared.csproj"/>
   </ItemGroup>
 </Project>

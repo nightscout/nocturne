@@ -220,6 +220,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("receipt_confirmed");
 
+                    b.Property<DateTime?>("ResolvedToldAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_told_at");
+
                     b.Property<int>("RetryCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -747,6 +751,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(1536)
                         .HasColumnType("character varying(1536)")
                         .HasColumnName("secret");
+
+                    b.Property<bool>("SendsFollowUps")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sends_follow_ups");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
@@ -1658,6 +1666,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("last_error_message");
+
+                    b.Property<string>("LastErrorRead")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("last_error_read");
+
+                    b.Property<int?>("LastErrorReadStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_error_read_status");
 
                     b.Property<string>("LastErrorReason")
                         .HasMaxLength(64)

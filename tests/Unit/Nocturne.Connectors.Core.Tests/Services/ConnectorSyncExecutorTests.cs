@@ -196,7 +196,7 @@ public class ConnectorSyncExecutorTests
         result.Success.Should().BeTrue();
         stored.Rows.Should().BeEmpty();
         health.Verify(h => h.UpdateHealthStateAsync(
-            "AcmePump", null, null, string.Empty, null, DateTime.MinValue, true, It.IsAny<CancellationToken>()), Times.Once);
+            "AcmePump", null, null, string.Empty, null, It.IsAny<ConnectorFailedRead?>(), DateTime.MinValue, true, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
