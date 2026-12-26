@@ -69,8 +69,12 @@ public class FoodMapperTests
         var updated = created.AddHours(1);
         var inbound = new Core.Models.Food
         {
-            Name = "Oats", Type = "food", Carbs = 30,
-            SrvCreated = 1, SrvModified = 2, IsValid = false,
+            Name = "Oats",
+            Type = "food",
+            Carbs = 30,
+            SrvCreated = 1,
+            SrvModified = 2,
+            IsValid = false,
         };
 
         var inserted = FoodMapper.ToEntity(inbound);
@@ -112,7 +116,8 @@ public class FoodMapperTests
     {
         var entity = FoodMapper.ToEntity(new Core.Models.Food
         {
-            Name = "Oats", ExtensionData = Fields("""{"secret":"s","token":"t","identifier":"i"}"""),
+            Name = "Oats",
+            ExtensionData = Fields("""{"secret":"s","token":"t","identifier":"i"}"""),
         });
 
         entity.AdditionalPropertiesJson.Should().BeNull();
@@ -127,7 +132,9 @@ public class FoodMapperTests
     {
         var entity = FoodMapper.ToEntity(new Core.Models.Food
         {
-            Name = "Oats", Date = 1_766_000_000_000, ExtensionData = Fields("""{"app":"AAPS"}"""),
+            Name = "Oats",
+            Date = 1_766_000_000_000,
+            ExtensionData = Fields("""{"app":"AAPS"}"""),
         });
 
         FoodMapper.UpdateEntity(entity, new Core.Models.Food { Name = "Oats", ExtensionData = sent is null ? null : Fields(sent) });

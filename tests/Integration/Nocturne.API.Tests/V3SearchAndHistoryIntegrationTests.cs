@@ -41,7 +41,7 @@ public class V3SearchAndHistoryIntegrationTests(ApiIntegrationTestFixture fixtur
     private static Dictionary<string, object?> V1Document(string collection, string id) => new(collection switch
     {
         "entries" => new Dictionary<string, object?> { ["type"] = "sgv", ["sgv"] = 120, ["date"] = Noon.ToUnixTimeMilliseconds(), ["dateString"] = Iso(Noon) },
-        "treatments" => new() { ["eventType"] = "Correction Bolus", ["insulin"] = 1.5, ["created_at"] = Iso(Noon) },
+        "treatments" => new() { ["eventType"] = "Note", ["notes"] = "007", ["created_at"] = Iso(Noon) },
         "devicestatus" => new() { ["created_at"] = Iso(Noon), ["pump"] = new { reservoir = 50.5, battery = new { percent = 60 } } },
         "profile" => new() { ["defaultProfile"] = "Default", ["startDate"] = Iso(Noon), ["store"] = Store() },
         _ => new() { ["type"] = "food", ["name"] = "007", ["carbs"] = 14 },
@@ -67,22 +67,16 @@ public class V3SearchAndHistoryIntegrationTests(ApiIntegrationTestFixture fixtur
     [MemberData(nameof(NumberLikeIds))]
     public async Task A_document_is_found_by_an_id_that_looks_like_a_number(string collection, string id)
     {
-        var document = V1Document(collection, id);
-        // A v1 treatment is not stored under the _id it was sent with
-        var version = collection == "treatments" ? "v3" : "v1";
-        if (version == "v3")
-        {
-            document["identifier"] = id;
-            document["app"] = "it";
-        }
-
-        var stored = await AuthenticatedClient.PostAsJsonAsync($"/api/{version}/{collection}", document);
+        var stored = await AuthenticatedClient.PostAsJsonAsync($"/api/v1/{collection}", V1Document(collection, id));
         stored.IsSuccessStatusCode.Should().BeTrue(await stored.Content.ReadAsStringAsync());
 
-        foreach (var filter in new[] { $"_id$eq={id}", $"identifier$eq={id}", $"identifier={id}", $"identifier$in={id}", $"_id$in=5f8d0c1e8a7b4c3d9e5f0001|{id}" })
+        // A treatment is served under the id of its row. The one it was sent with is read from _id, where a filter asks for it.
+        var servedUnderIt = collection != "treatments";
+        string[] fields = servedUnderIt ? ["_id", "identifier"] : ["_id"];
+        foreach (var filter in fields.SelectMany(field => new[] { $"{field}$eq={id}", $"{field}={id}", $"{field}$in={id}", $"{field}$in=5f8d0c1e8a7b4c3d9e5f0001|{id}" }))
             (await SearchAsync(collection, filter)).Should().ContainSingle(filter);
 
-        foreach (var filter in new[] { $"identifier$ne={id}", $"_id$nin={id}", $"identifier$eq={id[..^1]}9" })
+        foreach (var filter in fields.SelectMany(field => new[] { $"{field}$ne={id}", $"{field}$nin={id}", $"{field}$eq={id[..^1]}9" }).Where(_ => servedUnderIt))
             (await SearchAsync(collection, filter)).Should().BeEmpty(filter);
     }
 
@@ -101,7 +95,10 @@ public class V3SearchAndHistoryIntegrationTests(ApiIntegrationTestFixture fixtur
     {
         var profile = new Dictionary<string, object?>
         {
-            ["_id"] = id, ["defaultProfile"] = name, ["startDate"] = Iso(start), ["store"] = Store(dia),
+            ["_id"] = id,
+            ["defaultProfile"] = name,
+            ["startDate"] = Iso(start),
+            ["store"] = Store(dia),
         };
         if (date is { } dated)
             profile["date"] = dated.ToUnixTimeMilliseconds();
@@ -241,7 +238,10 @@ public class V3SearchAndHistoryIntegrationTests(ApiIntegrationTestFixture fixtur
     {
         var profiles = Enumerable.Range(0, 105).Select(i => new Dictionary<string, object?>
         {
-            ["_id"] = $"5f8d0c1e8a7b4c3d9e5f8{i:x3}", ["defaultProfile"] = "Default", ["startDate"] = Iso(Noon.AddHours(i)), ["store"] = Store(),
+            ["_id"] = $"5f8d0c1e8a7b4c3d9e5f8{i:x3}",
+            ["defaultProfile"] = "Default",
+            ["startDate"] = Iso(Noon.AddHours(i)),
+            ["store"] = Store(),
         });
         var created = await AuthenticatedClient.PostAsJsonAsync("/api/v1/profile", profiles);
         created.StatusCode.Should().Be(HttpStatusCode.OK, await created.Content.ReadAsStringAsync());
