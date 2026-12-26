@@ -19,12 +19,12 @@ public interface INotificationV1Service
     );
 
     /// <summary>
-    /// Gets the count of the admin notifications for anyone, and the notifications themselves only when
-    /// <paramref name="subjectId"/> holds the admin permission, as the legacy adminnotifies.getNotifies() did. A
-    /// null <paramref name="subjectId"/> holds none.
+    /// Gets the count of the admin notifications, and the notifications themselves only when
+    /// <paramref name="readsTexts"/>, as the legacy adminnotifies.getNotifies() did for an admin. The refused
+    /// keys of the site are one of them while their notice is open.
     /// </summary>
     Task<AdminNotifiesResponse> GetAdminNotifiesAsync(
-        string? subjectId,
+        bool readsTexts,
         CancellationToken cancellationToken = default
     );
 
@@ -39,7 +39,7 @@ public interface INotificationV1Service
     );
 
     /// <summary>
-    /// Clears all admin notifications
+    /// Clears all admin notifications. The notice of refused keys comes back at the first refusal after 8 hours.
     /// Implements the legacy adminnotifies.cleanAll() functionality
     /// </summary>
     Task ClearAllAdminNotificationsAsync(CancellationToken cancellationToken = default);

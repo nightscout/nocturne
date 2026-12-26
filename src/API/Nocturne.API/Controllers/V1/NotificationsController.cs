@@ -130,8 +130,8 @@ public class NotificationsController : ControllerBase
     [NightscoutEndpoint("/api/v1/adminnotifies")]
     [ProducesResponseType(typeof(AdminNotifiesResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-    // No scope gate. NotificationV1Service.GetAdminNotifiesAsync checks *:*:admin itself and
-    // returns the notification bodies only to an admin, otherwise just notifyCount — the legacy
+    // No scope gate. The notification bodies go only to a credential with full access, the rule
+    // verifyauth uses for isAdmin, and every other caller gets just notifyCount: the legacy
     // Nightscout contract. A scope requirement would replace that degradation with a 403, and
     // alerts.read is the wrong category for site notices in any case. Recorded in
     // ReadEndpointScopeEnforcementTests.ExemptReadActions.
@@ -141,11 +141,8 @@ public class NotificationsController : ControllerBase
     {
         var remoteAddress = HttpContext?.GetClientAddress() ?? "unknown";
 
-        // Get subject ID for authorization check (implements legacy ctx.authorization.resolveWithRequest)
-        var subjectId = HttpContext?.GetSubjectIdString();
-
         var response = await _notificationService.GetAdminNotifiesAsync(
-            subjectId,
+            HttpContext?.GetGrantedScopes().Contains(Scope.FullAccess) ?? false,
             cancellationToken
         );
 

@@ -76,9 +76,9 @@ public class TeamRenameAnnouncerTests
             notifications.Setup(n => n.CreateNotificationUnlessActiveAsync(
                     It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
                     It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                    It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                    It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((string user, InAppNotificationType type, string title, string source, NotificationCategory? _, string? _,
-                    string? _, Dictionary<string, object>? metadata, CancellationToken _) =>
+                    string? _, Dictionary<string, object>? metadata, DateTime? _, CancellationToken _) =>
                 {
                     if (Live.Any(n => n.Tenant == Tenant() && n.User == user && n.Type == type.ToWireString() && n.Source == source))
                         return false;

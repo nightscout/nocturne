@@ -1589,7 +1589,7 @@ public class PasskeyControllerTests : IDisposable
             .Setup(n => n.CreateNotificationUnlessActiveAsync(
                 owner.ToString(), InAppNotificationType.MembershipRequested, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DbUpdateException("the notification insert failed"));
 
         Assert.IsType<OkResult>(await CompleteAccessRequestAsync("Sam Smith"));
@@ -1613,9 +1613,9 @@ public class PasskeyControllerTests : IDisposable
             .Setup(n => n.CreateNotificationUnlessActiveAsync(
                 owner.ToString(), InAppNotificationType.MembershipRequested, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .Returns((string _, InAppNotificationType _, string _, string _, NotificationCategory? _, string? _,
-                string? _, Dictionary<string, object>? _, CancellationToken token) =>
+                string? _, Dictionary<string, object>? _, DateTime? _, CancellationToken token) =>
             {
                 disconnect.Cancel();
                 token.ThrowIfCancellationRequested();

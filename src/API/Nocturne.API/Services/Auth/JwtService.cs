@@ -306,6 +306,27 @@ public class JwtService : IJwtService
     }
 
     /// <inheritdoc />
+    public Guid? GetGrantOfExpiredToken(string token)
+    {
+        if (ValidateAccessToken(token).ErrorCode != JwtValidationError.Expired)
+            return null;
+
+        var parameters = _validationParameters.Clone();
+        parameters.ValidateLifetime = false;
+        try
+        {
+            return Guid.TryParse(
+                _tokenHandler.ValidateToken(token, parameters, out _).FindFirst("grant_id")?.Value, out var grantId)
+                ? grantId
+                : null;
+        }
+        catch (SecurityTokenException)
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
     public JwtValidationResult ValidateAccessToken(string token)
     {
         try

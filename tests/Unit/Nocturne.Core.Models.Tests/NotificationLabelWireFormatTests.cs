@@ -23,7 +23,7 @@ public class NotificationLabelWireFormatTests
         "share_link_reset_subtitle", "device_clock_deviation", "device_clock_deviation_subtitle",
         "device_clock_ahead", "device_clock_ahead_subtitle", "declared_zone_changed",
         "declared_zone_changed_subtitle", "rejected_uploads", "rejected_uploads_subtitle",
-        "raw_mmol_profile_values", "raw_mmol_profile_values_subtitle", "dismiss", "acknowledge",
+        "raw_mmol_profile_values", "raw_mmol_profile_values_subtitle", "key_refused", "key_refused_subtitle", "dismiss", "acknowledge",
         "mute_for_me", "accept", "manage_keys", "rotate_api_key", "rotate_api_key_subtitle", "membership_approved", "membership_denied",
         "membership_requested", "meal_match_suggested", "meal_match_suggested_subtitle",
         "alert_resolved_after_subtitle", "edit_alert", "open_team",
@@ -37,7 +37,7 @@ public class NotificationLabelWireFormatTests
         "data.rejected_uploads",
         "profile.raw_mmol_values", "meal_matching.suggested_match", "glucose.compression_low_review",
         "external.operator", "external.app", "membership.requested",
-        "membership.approved", "membership.denied", "sharing.link_rotated", "api-key-rotation",
+        "membership.approved", "membership.denied", "sharing.link_rotated", "api-key-rotation", "api-key-refused",
         "alerts.deviceClockAhead", "connector.deviceClockDeviation", "connector.declaredZoneChanged", "connector.sourceEnding",
     ];
 

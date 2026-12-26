@@ -238,7 +238,7 @@ internal sealed class ClockAnomalyNotice(
             {
                 if (!Covers(fact, stored))
                 {
-                    await notifications.ReplaceMetadataBySourceAsync(owner, InAppNotificationType.AlertsDeviceClockAhead, sourceOf.GetValueOrDefault(fact, fact), metadata, ct);
+                    await notifications.ReplaceMetadataBySourceAsync(owner, InAppNotificationType.AlertsDeviceClockAhead, sourceOf.GetValueOrDefault(fact, fact), metadata, cancellationToken: ct);
                     standing[fact] = aheadUntil;
                 }
                 continue;

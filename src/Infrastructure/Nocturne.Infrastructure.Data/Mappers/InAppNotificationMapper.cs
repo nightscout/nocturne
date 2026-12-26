@@ -53,15 +53,17 @@ public static class InAppNotificationMapper
         CreatedAt = notification.CreatedAt,
         SourceId = notification.SourceId,
         ActionsJson = notification.Actions.Count == 0 ? null : JsonSerializer.Serialize(notification.Actions, JsonOptions),
-        ResolutionConditionsJson = notification.ResolutionConditions is null
-            ? null
-            : JsonSerializer.Serialize(notification.ResolutionConditions, JsonOptions),
+        ResolutionConditionsJson = SerializeConditions(notification.ResolutionConditions),
         MetadataJson = SerializeMetadata(notification.Metadata),
         ReadAt = notification.ReadAt,
         IsArchived = notification.IsArchived,
         ArchivedAt = notification.ArchivedAt,
         ArchiveReason = notification.ArchiveReason,
     };
+
+    /// <summary>The resolution conditions as stored: null when there are none.</summary>
+    public static string? SerializeConditions(ResolutionConditions? conditions) =>
+        conditions is null ? null : JsonSerializer.Serialize(conditions, JsonOptions);
 
     /// <summary>The metadata as stored: null when there is none.</summary>
     public static string? SerializeMetadata(Dictionary<string, object>? metadata) =>

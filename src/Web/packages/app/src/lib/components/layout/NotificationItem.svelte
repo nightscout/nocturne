@@ -209,7 +209,7 @@
         <ForecastOffNote setting={forecastOffSetting} {profileManager} />
       </div>
     {:else if notification.subtitle}
-      <p class="text-xs mt-0.5 opacity-75">
+      <p class="text-xs mt-0.5 opacity-75 whitespace-pre-line break-words">
         {subtitle}
       </p>
     {/if}

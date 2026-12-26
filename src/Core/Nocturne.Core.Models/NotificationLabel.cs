@@ -181,6 +181,16 @@ public enum NotificationLabel
     [EnumMember(Value = "raw_mmol_profile_values_subtitle"), JsonStringEnumMemberName("raw_mmol_profile_values_subtitle")]
     RawMmolProfileValuesSubtitle,
 
+    [EnumMember(Value = "key_refused"), JsonStringEnumMemberName("key_refused")]
+    KeyRefused,
+
+    /// <summary>
+    /// The subtitle of the notice of refused keys, which the web app words with
+    /// <see cref="NotificationParameters.RefusedCount"/> and <see cref="NotificationParameters.RefusedKeys"/>.
+    /// </summary>
+    [EnumMember(Value = "key_refused_subtitle"), JsonStringEnumMemberName("key_refused_subtitle")]
+    KeyRefusedSubtitle,
+
     [EnumMember(Value = "dismiss"), JsonStringEnumMemberName("dismiss")]
     Dismiss,
 

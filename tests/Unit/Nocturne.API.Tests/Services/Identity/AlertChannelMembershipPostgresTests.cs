@@ -534,9 +534,9 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         notifications.Setup(n => n.CreateNotificationUnlessActiveAsync(
                 owner, InAppNotificationType.AlertChannelNotSending, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<Nocturne.Core.Models.NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .Callback((string _, InAppNotificationType _, string _, string sourceId, Nocturne.Core.Models.NotificationCategory? _, string? _,
-                string? _, Dictionary<string, object>? metadata, CancellationToken _) => raised[sourceId] = metadata)
+                string? _, Dictionary<string, object>? metadata, DateTime? _, CancellationToken _) => raised[sourceId] = metadata)
             .ReturnsAsync(true);
         var owners = new Mock<Nocturne.Core.Contracts.Identity.ITenantOwnerResolver>();
         owners.Setup(o => o.GetOwnerSubjectIdsAsync(site.Tenant, It.IsAny<CancellationToken>())).ReturnsAsync([owner]);

@@ -73,7 +73,7 @@ public sealed class RelayDiscordNoticeTests
             RelayDiscordNotice.Source,
             null,
             It.Is<Dictionary<string, object>>(m => (string)m[RelayDiscordNotice.ConnectCodeKey] == "K7Q2.M9XD"),
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class RelayDiscordNoticeTests
         _notifications.Verify(n => n.CreateNotificationUnlessActiveAsync(
             _member.ToString(), InAppNotificationType.SystemRelayDiscordNotLinked, It.IsAny<string>(), DiscordUser,
             It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-            It.Is<Dictionary<string, object>>(m => m.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<Dictionary<string, object>>(m => m.Count == 0), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]

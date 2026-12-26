@@ -73,6 +73,7 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Controllers/Authentication/OAuthController.cs"] = (Reads.OwnCredential, "consent, device approval and an app grant's edit bound the caller's own app"),
         ["src/API/Nocturne.API/Controllers/V1/ActivityController.cs"] = (Reads.AccessCheck, "redacts activity the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V1/AuthenticationController.cs"] = (Reads.AccessCheck, "reports what the caller's credential may do"),
+        ["src/API/Nocturne.API/Controllers/V1/NotificationsController.cs"] = (Reads.AccessCheck, "shows the admin notices to a caller with full access and only their count to any other"),
         ["src/API/Nocturne.API/Controllers/V2/DDataController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Analytics/ActogramController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Analytics/ChartDataController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),

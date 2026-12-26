@@ -159,11 +159,12 @@ public class InAppNotificationRepository : IInAppNotificationRepository
     }
 
     /// <inheritdoc />
-    public virtual async Task<bool> ReplaceMetadataBySourceAsync(
+    public virtual async Task<InAppNotification?> ReplaceMetadataBySourceAsync(
         string userId,
         string type,
         string sourceId,
         Dictionary<string, object> metadata,
+        DateTime? expiresAt = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -172,11 +173,18 @@ public class InAppNotificationRepository : IInAppNotificationRepository
             n => n.UserId == userId && n.Type == type && n.SourceId == sourceId && !n.IsArchived,
             cancellationToken);
         if (notification is null)
-            return false;
+            return null;
 
         notification.MetadataJson = InAppNotificationMapper.SerializeMetadata(metadata);
+        if (expiresAt is not null)
+        {
+            var conditions = InAppNotificationMapper.ToDomain(notification).ResolutionConditions ?? new ResolutionConditions();
+            conditions.ExpiresAt = expiresAt;
+            notification.ResolutionConditionsJson = InAppNotificationMapper.SerializeConditions(conditions);
+        }
+
         await db.SaveChangesAsync(cancellationToken);
-        return true;
+        return InAppNotificationMapper.ToDomain(notification);
     }
 
     /// <inheritdoc />
@@ -301,6 +309,22 @@ public class InAppNotificationRepository : IInAppNotificationRepository
             n => n.UserId == userId && n.Type == type && n.SourceId == sourceId,
             cancellationToken
         );
+    }
+
+    /// <inheritdoc />
+    public virtual async Task<DateTime?> GetLastDismissedAtAsync(
+        string userId,
+        string type,
+        string sourceId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.InAppNotifications
+            .Where(n => n.UserId == userId && n.Type == type && n.SourceId == sourceId && n.IsArchived
+                && (n.ArchiveReason == NotificationArchiveReason.Dismissed
+                    || n.ArchiveReason == NotificationArchiveReason.Completed))
+            .MaxAsync(n => n.ArchivedAt, cancellationToken);
     }
 
     /// <inheritdoc />

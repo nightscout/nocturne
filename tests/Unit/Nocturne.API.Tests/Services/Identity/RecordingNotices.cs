@@ -82,9 +82,9 @@ internal sealed class RecordingNotices
             notifications.Setup(n => n.CreateNotificationUnlessActiveAsync(
                     It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
                     It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                    It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                    It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
                 .Returns(async (string user, InAppNotificationType type, string title, string source, NotificationCategory? _, string? _,
-                    string? _, Dictionary<string, object>? metadata, CancellationToken _) =>
+                    string? _, Dictionary<string, object>? metadata, DateTime? _, CancellationToken _) =>
                 {
                     await WriteAsync();
                     lock (_sync)

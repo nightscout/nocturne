@@ -5,6 +5,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Auth.RefusedKeys;
 
 namespace Nocturne.API.Middleware.Handlers;
 
@@ -87,6 +88,11 @@ public class OAuthAccessTokenHandler : IAuthHandler
 
         if (!validationResult.IsValid)
         {
+            if (validationResult.RefusedGrantId is { } refusedGrantId)
+                context.PresentKey(PresentedKey.Of(refusedGrantId));
+            else if (validationResult.ExpiredTokenGrantId is { } expiredTokenGrantId)
+                context.PresentKey(PresentedKey.OfExpiredToken(expiredTokenGrantId));
+
             _logger.LogDebug(
                 "OAuth access token refused ({Rejection}): {Error}",
                 validationResult.Rejection, validationResult.Error);
@@ -107,6 +113,9 @@ public class OAuthAccessTokenHandler : IAuthHandler
                 return AuthResult.Failure("Token is not valid for this tenant");
             }
         }
+
+        if (claims.GrantId is { } grantId)
+            context.PresentKey(PresentedKey.Of(grantId));
 
         var authContext = new AuthContext
         {

@@ -148,6 +148,32 @@ describe("resolveNotificationLabel", () => {
       );
     });
 
+    it("words the total and a line for each sender of a refused key", () => {
+      const refusedKeys = [
+        {
+          count: 1200,
+          address: "203.0.113.7",
+          app: "xDrip+ #2",
+          key: "revoked_key",
+          label: "Kitchen tablet",
+        },
+        { count: 1, address: "203.0.113.8", app: null, key: "unknown_key", label: null },
+        { count: 2, address: null, app: "Trio", key: "expired_app_connection", label: null },
+        { count: 2, address: "203.0.113.9", key: "a_kind_of_a_newer_server" },
+      ];
+      expect(
+        text(NotificationLabel.KeyRefusedSubtitle, { refusedCount: 1205, refusedKeys })?.split("\n")
+      ).toEqual([
+        "Nocturne refused 1,205 requests, because the key was wrong, revoked or expired. Set a correct key in the app.",
+        "Refused 1,200 times: 203.0.113.7, xDrip+ #2, revoked key Kitchen tablet",
+        "Refused 1 time: 203.0.113.8, unknown key",
+        "Refused 2 times: Trio, expired app connection",
+      ]);
+      expect(text(NotificationLabel.KeyRefusedSubtitle, { refusedCount: 3 })).toBe(
+        resolveNotificationLabel(NotificationLabel.KeyRefusedSubtitle)
+      );
+    });
+
     it("words the label without a value that is missing or not of its kind", () => {
       expect(text(NotificationLabel.MembershipRequested, {})).toBe("You have a membership request");
       expect(

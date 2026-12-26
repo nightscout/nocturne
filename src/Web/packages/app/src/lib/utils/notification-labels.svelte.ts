@@ -2,6 +2,7 @@ import {
   InAppNotificationType,
   NotificationActionId,
   NotificationLabel,
+  RefusedKeyKind,
   type InAppNotificationDto,
   type NotificationActionDto,
 } from "@nocturne/api-client";
@@ -11,6 +12,8 @@ import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
 import { toDayString } from "./date-range.js";
 import { metadataNumber, metadataText } from "./notification-metadata.js";
+import { pluralFor } from "./plural-for.js";
+import { isStringEnumMember } from "./type-guards.js";
 
 // Some notifications are created by the backend with i18n keys for their title,
 // subtitle, and action labels (the backend has no copy layer; per project
@@ -96,6 +99,9 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.RawMmolProfileValues]: "Some profile values look like mmol/L",
   [NotificationLabel.RawMmolProfileValuesSubtitle]:
     "Some target or ISF values look like mmol/L values stored as mg/dL. These values change insulin and alert calculations. Go to your profile settings to check and correct them.",
+  [NotificationLabel.KeyRefused]: "Nocturne refused a key",
+  [NotificationLabel.KeyRefusedSubtitle]:
+    "An app or a device sent a key that is wrong, revoked or expired. Its data does not arrive. Set a correct key in the app.",
   [NotificationLabel.Dismiss]: "Dismiss",
   [NotificationLabel.Acknowledge]: "Acknowledge",
   [NotificationLabel.MuteForMe]: "Mute for me",
@@ -146,6 +152,42 @@ function mealMatchText({ metadata, format }: LabelValues): string | undefined {
   return `Confirm you ate "${food}" on ${date} at ${at}`;
 }
 
+const refusedKeyTexts = (): Record<RefusedKeyKind, string> => ({
+  [RefusedKeyKind.UnknownKey]: "unknown key",
+  [RefusedKeyKind.RevokedKey]: "revoked key",
+  [RefusedKeyKind.ExpiredKey]: "expired key",
+  [RefusedKeyKind.RevokedAppConnection]: "revoked app connection",
+  [RefusedKeyKind.ExpiredAppConnection]: "expired app connection",
+});
+
+function refusedKeyLine(line: Metadata, locale: string | undefined): string | undefined {
+  const plural = pluralFor(locale);
+  const count = metadataNumber(line, "count");
+  const kind = metadataText(line, "key");
+  if (count === undefined || !isStringEnumMember(RefusedKeyKind, kind)) return undefined;
+  const key = [refusedKeyTexts()[kind], metadataText(line, "label")].filter(Boolean).join(" ");
+  const sender = [metadataText(line, "address"), metadataText(line, "app"), key]
+    .filter(Boolean)
+    .join(", ");
+  // The sender's words stay out of the plural message, whose "#" stands for the number.
+  return `${plural(count, ["Refused # time:", "Refused # times:"])} ${sender}`;
+}
+
+/** The total and then one line for each sender, the latest first. */
+function refusedKeysText({ metadata, format }: LabelValues): string | undefined {
+  const plural = pluralFor(format.locale);
+  const count = metadataNumber(metadata, "refusedCount");
+  const lines = metadata?.["refusedKeys"];
+  if (count === undefined || !Array.isArray(lines)) return undefined;
+  const total = plural(count, [
+    "Nocturne refused # request, because the key was wrong, revoked or expired. Set a correct key in the app.",
+    "Nocturne refused # requests, because the key was wrong, revoked or expired. Set a correct key in the app.",
+  ]);
+  return [total, ...lines.map((line) => refusedKeyLine(line, format.locale))]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /**
  * The text of a label that is worded with values from the notification's metadata, or undefined
  * when the label takes none or a value is missing.
@@ -172,6 +214,8 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
     }
     case NotificationLabel.MealMatchSuggested:
       return mealMatchText(values);
+    case NotificationLabel.KeyRefusedSubtitle:
+      return refusedKeysText(values);
     case NotificationLabel.MealMatchSuggestedSubtitle: {
       const meal = metadataText(metadata, "mealName");
       if (!meal) return undefined;

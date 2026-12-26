@@ -57,6 +57,12 @@ public class NotificationsParityTests : ParityTestBase
         await AssertGetParityAsync("/api/v1/adminnotifies");
     }
 
+    [Fact]
+    public async Task GetAdminNotifies_WithNoCredential_ReturnsSameShape()
+    {
+        await AssertAnonymousGetParityAsync("/api/v1/adminnotifies");
+    }
+
     #endregion
 
     #region POST /api/v1/adminnotifies
