@@ -193,7 +193,7 @@ internal sealed class ServedRowChanges(
             return ToldChanges.None;
 
         var model = change.RecordType;
-        var noted = change.Created.Concat(change.Updated).OfType<Note>().Select(note => note.LegacyId).OfType<string>().ToHashSet();
+        var noted = change.Created.Concat(change.Updated).OfType<Note>().Select(note => LegacyIdCase.Stored(note.LegacyId)).OfType<string>().ToHashSet();
         var now = await projection.GetServedRecordsAsync(
             [.. written.Select(id => new StoredTreatmentRow(model, id))], CancellationToken.None);
         var grouped = now.Groups.SelectMany(group => group).Where(written.Contains).ToList();
@@ -219,7 +219,7 @@ internal sealed class ServedRowChanges(
             t.RecordId is not { } lead
             || written.Contains(lead)
             || (t.CarbsRecordId is { } carbs && written.Contains(carbs))
-            || (t.LegacyId is { } key && noted.Contains(key))
+            || (LegacyIdCase.Stored(t.LegacyId) is { } key && noted.Contains(key))
             || now.Calculations[lead].Any(written.Contains);
     }
 

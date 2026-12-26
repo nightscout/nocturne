@@ -90,6 +90,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
                 ScheduledRate = e.ScheduledRate,
                 Origin = TempBasalOriginColumns.OriginOf(e.Origin),
                 OriginEvidence = TempBasalOriginColumns.EvidenceOf(e.OriginEvidence),
+                DataSource = e.DataSource,
                 DeviceId = e.DeviceId,
                 Device = e.Device,
                 App = e.App,

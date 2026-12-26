@@ -97,6 +97,14 @@ export interface BgCheckMarkerDto {
   treatmentId?: string | undefined;
 }
 
+export interface ChartNoteDto {
+  id?: string;
+  time?: number;
+  text?: string;
+  author?: string | undefined;
+  standsAlone?: boolean;
+}
+
 export interface ProfileActivationDto {
   id?: string;
   baseProfileName?: string;
@@ -189,6 +197,7 @@ export interface DashboardChartDataDto {
   carbMarkers?: CarbMarkerDto[];
   deviceEventMarkers?: DeviceEventMarkerDto[];
   bgCheckMarkers?: BgCheckMarkerDto[];
+  notes?: ChartNoteDto[];
   pumpModeSpans?: ChartStateSpanDto[];
   profileSpans?: ChartStateSpanDto[];
   overrideSpans?: ChartStateSpanDto[];

@@ -71,6 +71,8 @@ internal sealed class DistinctTempBasals
     private static Kind KindOf(TempBasal record) => record.Origin switch
     {
         _ when record.Device == StatisticsService.ScheduledBasalFillDevice => Kind.ScheduleFill,
+        // The rest of a record whose start runs at the schedule, so the two are one record
+        _ when record.ContinuesABolus => Kind.Schedule,
         TempBasalOrigin.Scheduled or TempBasalOrigin.Inferred => Kind.Schedule,
         TempBasalOrigin.ExtendedBolus => Kind.ExtendedBolus,
         TempBasalOrigin.Suspended => Kind.NoDelivery,

@@ -6,6 +6,7 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Glucose;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -26,7 +27,7 @@ public class V4CrudUpdateTests
         var stored = Stored(new Note { Text = "old" });
 
         var updated = await UpdateAsync<Note, UpsertNoteRequest, INoteRepository>(
-            repo => new NoteController(repo), stored, new UpsertNoteRequest { Timestamp = T0, Text = "new" });
+            repo => new NoteController(repo, Mock.Of<INoteAuthors>()), stored, new UpsertNoteRequest { Timestamp = T0, Text = "new" });
 
         updated.Text.Should().Be("new");
         KeepsItsOrigin(updated, stored);
