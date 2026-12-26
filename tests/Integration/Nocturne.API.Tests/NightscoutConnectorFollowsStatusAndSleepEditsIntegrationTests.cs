@@ -136,6 +136,32 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
         _statuses.Writes.Should().BeEmpty("a pull is not written back");
     }
 
+    [Fact]
+    public async Task The_newest_device_status_edited_upstream_follows_with_its_extras()
+    {
+        await ImportStatusAsync();
+        var newest = _statuses.Documents[^1].Id;
+        var before = (await PumpAsync(newest))!;
+
+        _statuses.Edit(newest, d =>
+        {
+            d["pump"]!["reservoir"] = 60;
+            d["radioAdapter"]!["hardware"] = "synthetic-2";
+        });
+        await CatchUpAsync(_statuses, SyncDataType.DeviceStatus);
+
+        var after = (await PumpAsync(newest))!;
+        (after.Id, after.Reservoir).Should().Be((before.Id, 60d));
+        var extras = await ExtrasAsync();
+        extras.ExtrasJson.Should().Contain("synthetic-2");
+
+        await CatchUpAsync(_statuses, SyncDataType.DeviceStatus);
+        (await ExtrasAsync()).Id.Should().Be(extras.Id, "a read with no change writes nothing");
+
+        Task<DeviceStatusExtrasEntity> ExtrasAsync() => ReadAsync(db => db.DeviceStatusExtras.AsNoTracking()
+            .SingleAsync(e => e.CorrelationId == before.CorrelationId));
+    }
+
     /// <summary>
     /// A late status is read by the reconcile alone. Its first write is finished once its extras are stored too, and
     /// one that stopped after the snapshots is written again.

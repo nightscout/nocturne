@@ -615,7 +615,7 @@ describe("TreatmentEditDialog", () => {
       await expect.element(page.getByText("Add new insulin")).not.toBeInTheDocument();
       await page.getByRole("button", { name: "Create record" }).click();
 
-      expect(toCreateEntryInput(onSave.mock.calls[0][0]).data).not.toMatchObject({
+      expect(toCreateEntryInput(onSave.mock.calls[0][0], "UTC").data).not.toMatchObject({
         insulinType: "Lantus",
       });
     });
@@ -740,7 +740,7 @@ describe("TreatmentEditDialog", () => {
     await save.click();
 
     const saved = onSave.mock.calls[0][0] as EntryRecord;
-    expect(toCreateEntryInput(saved).data).toMatchObject({
+    expect(toCreateEntryInput(saved, "UTC").data).toMatchObject({
       insulin: 5,
       bolusType: "Dual",
       duration: 120,

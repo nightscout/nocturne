@@ -452,6 +452,51 @@ describe("EntryEditDialog saves", () => {
     });
   });
 
+  it("sends the offset of the page's zone, and the insulins of its day, where the page names one", async () => {
+    // 02:00 on 15 March in Kathmandu, where 14 March is over.
+    const initialMills = Date.parse("2026-03-14T20:15:00Z");
+    pageState.data.reportTimeZone = "Asia/Kathmandu";
+    insulins.current = [
+      { id: "d", name: "Lantus", role: "Basal", isCurrent: false, endDate: "2026-03-14" },
+      {
+        id: "0192f0e4-0000-7000-8000-0000000000e1",
+        name: "Tresiba",
+        role: "Basal",
+        isCurrent: true,
+        startDate: "2026-03-15",
+      },
+    ];
+    try {
+      await render(RecordZone, {
+        component: EntryEditDialog as unknown as Component<Record<string, unknown>>,
+        given: { open: true, entry: null, initialMills, onClose: () => {} },
+        zone: "Asia/Kathmandu",
+      });
+      for (const name of ["BG checks", "Notes", "Device events", "Long-acting injection"]) {
+        await page.getByRole("button", { name: "Add section" }).click();
+        await page.getByRole("menuitem", { name }).click();
+      }
+      await enterMeal();
+      await page.getByLabelText("Glucose").fill("120");
+      await page.getByLabelText("Units (U)").fill("10");
+      await page.getByText("Select insulin...").last().click();
+      await expect.element(page.getByRole("option", { name: /Lantus/ })).not.toBeInTheDocument();
+      await page.getByRole("option", { name: /Tresiba/ }).click();
+      await saveButton().click();
+
+      for (const kind of ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"]) {
+        await vi.waitFor(() => expect(handlers[`${kind}.create`], kind).toHaveBeenCalledOnce());
+        expect(handlers[`${kind}.create`].mock.calls[0][0], kind).toMatchObject({
+          timestamp: "2026-03-14T20:15:00.000Z",
+          utcOffset: 345,
+        });
+      }
+    } finally {
+      delete pageState.data.reportTimeZone;
+      insulins.current = [];
+    }
+  });
+
   it.each([330, undefined])("keeps the offset of a stored record, %s", async (utcOffset) => {
     await render(EntryEditDialog, {
       open: true,

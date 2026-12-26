@@ -2579,11 +2579,13 @@ describe("RealtimeStore backfill", () => {
       doc: { _id: "a", type: "sgv", sgv: 100, mills: NOW + 8 * MINUTE },
     });
     await vi.advanceTimersByTimeAsync(100);
-    readServerClock(Date.now() + 10 * MINUTE, Date.now());
+    const asked = Date.now();
+    readServerClock(asked + 10 * MINUTE, asked);
 
     expect(store.timeSinceReading).toBe("2m ago");
 
-    readServerClock(Date.now(), Date.now());
+    const reset = Date.now();
+    readServerClock(reset, reset);
     store.destroy();
   });
 
