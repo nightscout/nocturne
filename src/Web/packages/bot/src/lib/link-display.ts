@@ -5,7 +5,7 @@ import { getApi, type ResolvedLink } from "./request-context.js";
 
 const logger = createLogger();
 
-type CommandOrigin = Pick<SlashCommandEvent, "adapter" | "channelId" | "user">;
+type CommandOrigin = Pick<SlashCommandEvent, "adapter" | "channel" | "user">;
 
 /**
  * How the linked member who sent a command reads glucose and times. Never throws: the answer goes
@@ -21,7 +21,7 @@ export function linkDisplay(link: ResolvedLink, event: CommandOrigin): Promise<R
  * The adapter is asked, because the SDK leaves `isDM` false on the channel of every command.
  */
 export function audienceDisplay(link: ResolvedLink, event: CommandOrigin): Promise<ReaderDisplay> {
-  return readDisplay(link, event, () => event.adapter.isDM?.(event.channelId) === false);
+  return readDisplay(link, event, () => event.adapter.isDM?.(event.channel.id) === false);
 }
 
 async function readDisplay(

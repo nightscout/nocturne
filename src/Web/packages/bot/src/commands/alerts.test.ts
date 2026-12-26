@@ -62,7 +62,9 @@ function createContext(
 ) {
   const resolve = vi.fn().mockResolvedValue(candidates);
   const ambientAcknowledge = vi.fn().mockResolvedValue(undefined);
-  const getLinkDisplay = vi.fn().mockResolvedValue({ timeZone: "Australia/Adelaide", timeFormat: "24" });
+  const getLinkDisplay = vi
+    .fn()
+    .mockResolvedValue({ timeZone: "Australia/Adelaide", timeFormat: "24" });
   const alertsBySlug = new Map<string, ScopedAlerts>();
 
   const scopedApiFactory = vi.fn((tenantSlug: string) => {
@@ -114,8 +116,7 @@ function createSlashEvent({ inGroup = false } = {}) {
   const postEphemeral = vi.fn().mockResolvedValue(null);
   const event = {
     adapter: { name: "discord", isDM: (id: string) => id === "discord:@me:1" },
-    channelId: inGroup ? "discord:guild:1" : "discord:@me:1",
-    channel: { post, postEphemeral },
+    channel: { id: inGroup ? "discord:guild:1" : "discord:@me:1", post, postEphemeral },
     command: "/alerts",
     text: "",
     user: { userId: "discord-user-1", fullName: "Sam Tester" },

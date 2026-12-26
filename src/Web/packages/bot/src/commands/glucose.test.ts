@@ -85,7 +85,12 @@ describe.each(["/bg", "/glucose"])("%s", (command) => {
       expect(cardFields(await posted(command, getSummary, getLinkDisplay))).toContain(
         "BG: 3.0 mmol/L v"
       );
-      expect(getLinkDisplay).toHaveBeenCalledExactlyOnceWith("link-1", "discord", "chat-user-1", false);
+      expect(getLinkDisplay).toHaveBeenCalledExactlyOnceWith(
+        "link-1",
+        "discord",
+        "chat-user-1",
+        false
+      );
     });
 
     it("answers in mg/dL when their units cannot be read", async () => {

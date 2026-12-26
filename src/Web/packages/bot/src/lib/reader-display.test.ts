@@ -35,7 +35,9 @@ describe("clockTime on a server in another time zone than the site", () => {
     [undefined, "3:05 AM, UTC"],
     ["Not/AZone", "3:05 AM, UTC"],
   ])("writes the time in %s with the zone named", (timeZone, expected) => {
-    expect(plain(clockTime(READ_AT, { timeZone }, { sentAt: new Date(READ_AT), locale: "en-US" }))).toBe(expected);
+    expect(
+      plain(clockTime(READ_AT, { timeZone }, { sentAt: new Date(READ_AT), locale: "en-US" }))
+    ).toBe(expected);
   });
 
   it("follows the zone's summer time", () => {
@@ -83,29 +85,32 @@ describe("clockTime on a server in another time zone than the site", () => {
     ["12", 5 * MINUTE, "10:05 PM, New York time"],
     ["24", 5 * MINUTE, "22:05, New York time"],
     ["24", 24 * 60 * MINUTE, "Jan 14, 22:05, New York time"],
-  ])("writes the alert card's reading on the %s-hour clock, %i ms later", (timeFormat, later, time) => {
-    vi.useFakeTimers({ now: new Date(READ_AT).getTime() + later });
-    onTestFinished(() => void vi.useRealTimers());
-    const card = AlertCard({
-      payload: {
-        severity: "critical",
-        tenantId: "11111111-1111-1111-1111-111111111111",
-        excursionId: "33333333-3333-3333-3333-333333333333",
-        ruleName: "Urgent low",
-        subjectName: "Alex",
-        glucoseValue: 54,
-        readingTimestamp: READ_AT,
-      },
-      recipient: {
-        canSetTherapy: false,
-        canChangeRule: false,
-        hasFullAccess: false,
-        display: readerDisplay({ timeZone: "America/New_York", timeFormat }),
-      },
-    });
+  ])(
+    "writes the alert card's reading on the %s-hour clock, %i ms later",
+    (timeFormat, later, time) => {
+      vi.useFakeTimers({ now: new Date(READ_AT).getTime() + later });
+      onTestFinished(() => void vi.useRealTimers());
+      const card = AlertCard({
+        payload: {
+          severity: "critical",
+          tenantId: "11111111-1111-1111-1111-111111111111",
+          excursionId: "33333333-3333-3333-3333-333333333333",
+          ruleName: "Urgent low",
+          subjectName: "Alex",
+          glucoseValue: 54,
+          readingTimestamp: READ_AT,
+        },
+        recipient: {
+          canSetTherapy: false,
+          canChangeRule: false,
+          hasFullAccess: false,
+          display: readerDisplay({ timeZone: "America/New_York", timeFormat }),
+        },
+      });
 
-    expect(cardFields(card).map(plain)).toEqual([`Time: ${time}`]);
-  });
+      expect(cardFields(card).map(plain)).toEqual([`Time: ${time}`]);
+    }
+  );
 });
 
 describe("readerDisplay", () => {
