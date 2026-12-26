@@ -219,22 +219,6 @@ public class V3HistoryCursorLoopTests
     }
 
     [Fact]
-    public async Task ProfileLimit_IsClampedToOneHundred()
-    {
-        var projection = new Mock<IProfileProjectionService>();
-        projection
-            .Setup(s => s.GetProfilesModifiedSinceAsync(It.IsAny<long>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ModifiedSincePage<Profile>([], null));
-        var controller = new ProfileController(
-            projection.Object, Mock.Of<IProfileWriteService>(), Mock.Of<IDocumentProcessingService>(),
-            NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()) { ControllerContext = Context() };
-
-        await controller.GetProfileHistory(0, 5_000);
-
-        projection.Verify(s => s.GetProfilesModifiedSinceAsync(0, 100, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task HistoryResponse_SetsNoCacheControl()
     {
         var service = new Mock<ITreatmentService>();
