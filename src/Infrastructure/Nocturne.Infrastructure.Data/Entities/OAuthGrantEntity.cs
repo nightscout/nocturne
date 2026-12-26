@@ -55,7 +55,7 @@ public class OAuthGrantEntity : ITenantScoped, IAuditable, IEntityCreated
 
     /// <summary>
     /// The roles <see cref="Scopes"/> were worked out from, as the v2 subjects API was given them; null on
-    /// a grant made any other way. Only shown: a role that changes later leaves the scopes as they are.
+    /// a grant made any other way or before this column existed. Only shown: a role that changes later leaves the scopes as they are.
     /// </summary>
     [Column("role_names")]
     public List<string>? RoleNames { get; set; }

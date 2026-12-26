@@ -44,6 +44,22 @@ public class RoleServiceTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteRole_KeepsABuiltInRoleAndItsAssignments(bool isSystemRole)
+    {
+        var role = new Role { Id = Guid.CreateVersion7(), Name = "readable", IsSystemRole = isSystemRole };
+        var roles = new Mock<IRoleRepository>();
+        roles.Setup(r => r.GetAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync(role);
+        roles.Setup(r => r.DeleteAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        var service = new RoleService(roles.Object, NullLogger<RoleService>.Instance);
+
+        (await service.DeleteRoleAsync(role.Id)).Should().Be(!isSystemRole);
+
+        roles.Verify(r => r.DeleteAsync(role.Id, It.IsAny<CancellationToken>()), isSystemRole ? Times.Never() : Times.Once());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task A_duplicate_name_is_quoted_to_one_short_line(bool onRename)

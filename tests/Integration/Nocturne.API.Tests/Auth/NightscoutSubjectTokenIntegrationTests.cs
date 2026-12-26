@@ -315,7 +315,7 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
     {
         using var client = CreateAuthenticatedClient();
         var response = await client.PostAsJsonAsync(
-            Subjects, new { name = "uploader", roles = new[] { "readable", "status-only" }, notes = "By the bed" });
+            Subjects, new { name = "uploader", roles = new[] { "readable", null, "status-only" }, notes = "By the bed" });
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var created = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
         ShouldShow(created, ["readable", "status-only"], "By the bed");
@@ -339,7 +339,12 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
         var token = Token((await response.Content.ReadFromJsonAsync<JsonNode>())!);
 
         using var bearer = AuthTestHelpers.CreateBearerClient(Fixture, token);
+        object device = new { device = "test", created_at = "2026-01-01T00:00:00Z", uploaderBattery = 50 };
+        object heartRate = new { type = "hr-bpm", timeStamp = 1767225600000, bpm = 70, device = "watch" };
+        var (ownRecord, otherRecord) = role == "activity" ? (heartRate, device) : (device, heartRate);
+        (await bearer.PostAsJsonAsync(own, ownRecord)).IsSuccessStatusCode.Should().BeTrue();
         (await bearer.GetAsync(own)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await bearer.PostAsJsonAsync(other, otherRecord)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await bearer.GetAsync(other)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 

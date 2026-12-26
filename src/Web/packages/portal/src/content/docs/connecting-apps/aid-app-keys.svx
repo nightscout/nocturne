@@ -125,6 +125,8 @@ The answer gives the `name` and the `_id` of each entry. To delete an entry, sen
 curl -X DELETE -H "api-secret: YOUR_KEY" https://nocturne.example.com/api/v2/authorization/subjects/ENTRY_ID
 ```
 
+The answer is `{}`, also when the `_id` is wrong. Read the list again to make sure that the entry is gone.
+
 <Callout type="warning" title="The list shows working tokens">
 
   Any key with **All permissions** can read these tokens again. Do not share the answer.
