@@ -154,7 +154,7 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<IReadOnlyList<Guid>> GetUnacknowledgedExcursionIdsAsync(
+    public virtual async Task<IReadOnlyList<Guid>> GetOpenExcursionIdsAsync(
         string managedBy, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
@@ -162,7 +162,7 @@ public class AlertRepository : IAlertRepository
         return await context.AlertExcursions
             .AsNoTracking()
             .OfCondition(includeTest: true)
-            .Where(e => e.EndedAt == null && e.AcknowledgedAt == null)
+            .Where(e => e.EndedAt == null)
             .Join(
                 context.AlertRules.Where(r => r.ManagedBy == managedBy),
                 e => e.AlertRuleId,
