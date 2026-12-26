@@ -14,11 +14,23 @@ internal sealed class FallbackEnumToStringConverter<TEnum>(TEnum fallback)
         v => Read(v, fallback))
     where TEnum : struct, Enum
 {
-    private static TEnum Read(string value, TEnum fallback)
-    {
-        if (Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
-            return parsed;
+    private static TEnum Read(string value, TEnum fallback) => StoredEnumName.Read<TEnum>(value) ?? fallback;
+}
 
-        return fallback;
-    }
+/// <summary>
+/// As <see cref="FallbackEnumToStringConverter{TEnum}"/>, for a nullable column of an enum with no member that would be
+/// true of an unknown name: it reads as null.
+/// </summary>
+internal sealed class NullFallbackEnumToStringConverter<TEnum>()
+    : ValueConverter<TEnum?, string?>(
+        v => v == null ? null : v.Value.ToString(),
+        v => StoredEnumName.Read<TEnum>(v))
+    where TEnum : struct, Enum;
+
+internal static class StoredEnumName
+{
+    /// <returns>The member <paramref name="value"/> names, or null when this build has none.</returns>
+    public static TEnum? Read<TEnum>(string? value)
+        where TEnum : struct, Enum =>
+        Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) ? parsed : null;
 }

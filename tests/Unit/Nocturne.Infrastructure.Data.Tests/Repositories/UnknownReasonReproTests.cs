@@ -68,6 +68,53 @@ public class UnknownReasonReproTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("ReadOfANewerBuild", null)]
+    [InlineData("99", null)]
+    [InlineData("TempBasals", ConnectorRead.TempBasals)]
+    public void AnUnknownReadLoadsAsNoneAndStaysStored(string stored, ConnectorRead? expected)
+    {
+        Seed("dexcom", ConnectorSyncReason.FetchFailed);
+        using (var db = _db.CreateContext(_tenant))
+            db.Database.ExecuteSqlRaw("UPDATE connector_configurations SET last_error_read = {0}", stored);
+
+        using (var db = _db.CreateContext(_tenant))
+        {
+            var row = db.ConnectorConfigurations.Single(c => c.ConnectorName == "dexcom");
+            (row.LastErrorReason, row.LastErrorRead).Should().Be((ConnectorSyncReason.FetchFailed, expected));
+            row.LastErrorMessage = "changed";
+            db.SaveChanges();
+        }
+
+        using (var db = _db.CreateContext(_tenant))
+            db.Database.SqlQueryRaw<string>("SELECT last_error_read AS \"Value\" FROM connector_configurations")
+                .Single().Should().Be(stored);
+    }
+
+    [Fact]
+    public void AKnownReadRoundTripsAndNoneStaysNull()
+    {
+        Seed("dexcom");
+        using (var db = _db.CreateContext(_tenant))
+        {
+            var row = db.ConnectorConfigurations.Single();
+            row.LastErrorRead.Should().BeNull();
+            row.LastErrorRead = ConnectorRead.TempBasals;
+            db.SaveChanges();
+        }
+
+        using (var db = _db.CreateContext(_tenant))
+        {
+            db.Database.SqlQueryRaw<string>("SELECT last_error_read AS \"Value\" FROM connector_configurations")
+                .Single().Should().Be(nameof(ConnectorRead.TempBasals));
+            db.ConnectorConfigurations.Single(c => c.LastErrorRead == ConnectorRead.TempBasals).LastErrorRead = null;
+            db.SaveChanges();
+        }
+
+        using (var db = _db.CreateContext(_tenant))
+            db.ConnectorConfigurations.Single(c => c.LastErrorRead == null).LastErrorRead.Should().BeNull();
+    }
+
     [Fact]
     public void ANullReasonStaysNull()
     {
