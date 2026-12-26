@@ -2,6 +2,7 @@ using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.LoopAnalysis;
 
@@ -68,23 +69,29 @@ public sealed class EventSeries
     public double? GlucoseAt(long mills) => ReadingAt(mills)?.Mgdl;
 
     /// <summary>The mean reading in <c>[start, end)</c>.</summary>
-    public double? MeanGlucose(long start, long end)
+    public GlucoseFigure? MeanGlucose(long start, long end)
     {
         double sum = 0;
         var count = 0;
+        SensorRangeSide? side = null;
+        var (sameSide, estimate) = (true, false);
         for (var i = FirstReadingFrom(start); i < _readings.Length && _readings[i].Mills < end; i++)
         {
+            var past = _readings[i].OutsideSensorRange;
+            sameSide &= count == 0 || past == side;
+            side = past;
+            estimate |= past is not null;
             sum += _readings[i].Mgdl;
             count++;
         }
-        return count > 0 ? sum / count : null;
+        return count > 0 ? new GlucoseFigure(sum / count, sameSide ? side : null, estimate) : null;
     }
 
     /// <summary>The first reading in <c>[from, to]</c>.</summary>
-    public double? FirstGlucose(long from, long to)
+    public GlucoseSample? FirstReading(long from, long to)
     {
         var i = FirstReadingFrom(from);
-        return i < _readings.Length && _readings[i].Mills <= to ? _readings[i].Mgdl : null;
+        return i < _readings.Length && _readings[i].Mills <= to ? _readings[i] : null;
     }
 
     /// <summary>Index of the first reading at or after <paramref name="mills"/>.</summary>
@@ -174,13 +181,16 @@ public sealed class EventSeries
 /// end, each within <see cref="EventEpisode.ReadingToleranceMs"/>. Start minus end, not start minus
 /// nadir: the nadir is the lowest of many noisy readings, so it is biased low, and the drop with it high.
 /// </summary>
-public readonly record struct GlucoseDrop(double Start, double End)
+public readonly record struct GlucoseDrop(GlucoseSample Start, GlucoseSample End)
 {
-    public double Mgdl => Start - End;
+    public double Mgdl => Start.Mgdl - End.Mgdl;
+
+    /// <summary>Either end is past the sensor's range.</summary>
+    public bool IsEstimate => Start.OutsideSensorRange is not null || End.OutsideSensorRange is not null;
 
     /// <returns>Null where no reading stands for either end.</returns>
     public static GlucoseDrop? Over(EventSeries series, long start, long end) =>
-        series.GlucoseAt(start) is { } first && series.GlucoseAt(end) is { } last
+        series.ReadingAt(start) is { } first && series.ReadingAt(end) is { } last
             ? new GlucoseDrop(first, last)
             : null;
 
@@ -194,8 +204,8 @@ public readonly record struct GlucoseDrop(double Start, double End)
 
 /// <summary>One relative slot of one episode; each value null where its data is missing.</summary>
 public readonly record struct EpisodeSlot(
-    double? GlucoseChange,
-    double? Glucose,
+    (double Mgdl, bool IsEstimate)? GlucoseChange,
+    GlucoseFigure? Glucose,
     double? NetLoopCorrection,
     double? NetInsulinSinceAnchor,
     double? NetLoopCorrectionSinceAnchor,
@@ -253,7 +263,7 @@ public sealed class EventEpisode
     /// <returns>Null when no reading stands for the start glucose.</returns>
     public static EventEpisode? Build(EventAnchor anchor, EventSeries series, EventWindow window, bool isolated)
     {
-        if (StartGlucoseOf(anchor, series) is not { } start)
+        if (StartReadingOf(anchor, series) is not { } start)
             return null;
 
         var slots = new EpisodeSlot[window.SlotCount];
@@ -281,10 +291,10 @@ public sealed class EventEpisode
     /// The glucose an episode starts from (<see cref="EventMetrics.StartGlucose"/>): the reading at
     /// the anchor, or for a sensor start the first reading after its warm-up.
     /// </summary>
-    public static double? StartGlucoseOf(EventAnchor anchor, EventSeries series) =>
+    public static GlucoseSample? StartReadingOf(EventAnchor anchor, EventSeries series) =>
         anchor.Kind == EventAnchorKind.SensorStart
-            ? series.FirstGlucose(anchor.Mills, anchor.Mills + SensorWarmUpMs)
-            : series.GlucoseAt(anchor.Mills);
+            ? series.FirstReading(anchor.Mills, anchor.Mills + SensorWarmUpMs)
+            : series.ReadingAt(anchor.Mills);
 
     private static NetInsulin Sum(NetInsulin a, NetInsulin b) => new(
         a.AlgorithmTemp + b.AlgorithmTemp,
@@ -296,7 +306,7 @@ public sealed class EventEpisode
         a.CoveredMs + b.CoveredMs);
 
     private static EpisodeSlot Slot(
-        long slotStart, long slotEnd, NetInsulin net, NetInsulin? sinceAnchor, double start, EventSeries series)
+        long slotStart, long slotEnd, NetInsulin net, NetInsulin? sinceAnchor, GlucoseSample start, EventSeries series)
     {
         var glucose = series.MeanGlucose(slotStart, slotEnd);
 
@@ -308,7 +318,7 @@ public sealed class EventEpisode
         var iobCob = series.IobCobOver(slotStart, slotEnd);
 
         return new EpisodeSlot(
-            glucose - start,
+            glucose is { } g ? (g.Mgdl - start.Mgdl, g.IsEstimate || start.OutsideSensorRange is not null) : null,
             glucose,
             correction,
             sinceAnchor?.Total,
@@ -317,7 +327,7 @@ public sealed class EventEpisode
             iobCob?.Cob);
     }
 
-    private static EventMetrics Measure(EventAnchor anchor, bool isolated, double start, EventSeries series, EventWindow window)
+    private static EventMetrics Measure(EventAnchor anchor, bool isolated, GlucoseSample start, EventSeries series, EventWindow window)
     {
         var a = anchor.Mills;
         var end = a + window.AfterMs;
@@ -326,15 +336,19 @@ public sealed class EventEpisode
         double? First(long minutes) => minutes * LocalSlotBinning.MinuteMs <= window.AfterMs
             ? series.NetInsulinOver(a, a + minutes * LocalSlotBinning.MinuteMs, coverage)?.Total
             : null;
-        double? GlucoseAfter(long hours) => hours * LocalSlotBinning.HourMs <= window.AfterMs
-            ? series.GlucoseAt(a + hours * LocalSlotBinning.HourMs)
+        GlucoseSample? ReadingAfter(long hours) => hours * LocalSlotBinning.HourMs <= window.AfterMs
+            ? series.ReadingAt(a + hours * LocalSlotBinning.HourMs)
             : null;
+        var (at2Hours, at4Hours) = (ReadingAfter(2), ReadingAfter(4));
 
         var metrics = new EventMetrics
         {
-            StartGlucose = start,
-            GlucoseAt2Hours = GlucoseAfter(2),
-            GlucoseAt4Hours = GlucoseAfter(4),
+            StartGlucose = start.Mgdl,
+            StartOutsideSensorRange = start.OutsideSensorRange,
+            GlucoseAt2Hours = at2Hours?.Mgdl,
+            At2HoursOutsideSensorRange = at2Hours?.OutsideSensorRange,
+            GlucoseAt4Hours = at4Hours?.Mgdl,
+            At4HoursOutsideSensorRange = at4Hours?.OutsideSensorRange,
             TotalInsulin = series.TotalInsulin(a - window.BeforeMs, end, coverage),
             NetInsulin = net,
             IobAtAnchor = series.IobBefore(a),
@@ -347,56 +361,53 @@ public sealed class EventEpisode
 
         if (EventAnchors.ResponseOf(anchor.Kind) == EventResponseKind.Rise)
         {
-            var excursion = Excursion(a, end, start, series);
-            metrics.PeakRise = excursion.Peak - start;
-            metrics.MinutesToPeak = Minutes(a, excursion.PeakAt);
+            var excursion = Excursion(a, end, start.Mgdl, series);
+            metrics.PeakRise = excursion.Peak?.Mgdl - start.Mgdl;
+            metrics.PeakRiseIsEstimate = excursion.Peak is { } peak
+                && (peak.OutsideSensorRange is not null || start.OutsideSensorRange is not null);
+            metrics.MinutesToPeak = Minutes(a, excursion.Peak?.Mills);
             metrics.MinutesBackToStart = Minutes(a, excursion.Back);
         }
         else
         {
-            var excursion = Excursion(a, GlucoseDrop.EndReadingMills(series, end) + 1, start, series);
-            var drop = GlucoseDrop.Over(series, a, end)?.Mgdl;
-            metrics.Drop = drop;
-            metrics.Nadir = excursion.Nadir;
-            metrics.MinutesToNadir = Minutes(a, excursion.NadirAt);
-            metrics.WentBelowRange = excursion.Nadir is { } nadir ? nadir < GlucoseConstants.TargetBottomMgdl : null;
+            var excursion = Excursion(a, GlucoseDrop.EndReadingMills(series, end) + 1, start.Mgdl, series);
+            var drop = GlucoseDrop.Over(series, a, end);
+            metrics.Drop = drop?.Mgdl;
+            metrics.DropIsEstimate = drop is { IsEstimate: true };
+            metrics.Nadir = excursion.Nadir?.Mgdl;
+            metrics.NadirOutsideSensorRange = excursion.Nadir?.OutsideSensorRange;
+            metrics.MinutesToNadir = Minutes(a, excursion.Nadir?.Mills);
+            metrics.WentBelowRange = excursion.Nadir is { } nadir ? nadir.Mgdl < GlucoseConstants.TargetBottomMgdl : null;
             metrics.DropPerUnit = isolated
-                && excursion.Nadir is not < ObservedIsf.LowMgdl
+                && excursion.Nadir?.Mgdl is not < ObservedIsf.LowMgdl
                 && drop is { } d
                 && net >= SettingsEvidenceCalculator.MinimumInsulinUnits
-                    ? d / net
+                    ? d.Mgdl / net
                     : null;
         }
         return metrics;
     }
 
-    private readonly record struct ExcursionFigures(double? Peak, long? PeakAt, double? Nadir, long? NadirAt, long? Back);
+    private readonly record struct ExcursionFigures(GlucoseSample? Peak, GlucoseSample? Nadir, long? Back);
 
     /// <summary>
-    /// The highest and lowest readings after the anchor and when each first came, and when glucose
+    /// The highest and lowest readings after the anchor, of equals a stand-in before a measured one and then the first, and when glucose
     /// was back within <see cref="BackToStartMgdl"/> of the start after its furthest excursion either
     /// way: the anchor itself if it never left, null if it had not come back by <paramref name="end"/>.
     /// </summary>
     private static ExcursionFigures Excursion(long anchor, long end, double start, EventSeries series)
     {
         var readings = series.Readings;
-        double? peak = null, nadir = null;
-        long? peakAt = null, nadirAt = null;
+        GlucoseSample? peak = null, nadir = null;
         var furthest = -1;
         double furthestDistance = 0;
         var first = series.FirstReadingFrom(anchor + 1);
         for (var i = first; i < readings.Count && readings[i].Mills < end; i++)
         {
-            if (peak is null || readings[i].Mgdl > peak)
-            {
-                peak = readings[i].Mgdl;
-                peakAt = readings[i].Mills;
-            }
-            if (nadir is null || readings[i].Mgdl < nadir)
-            {
-                nadir = readings[i].Mgdl;
-                nadirAt = readings[i].Mills;
-            }
+            if (peak is not { } highest || readings[i].Mgdl > highest.Mgdl || WinsTie(readings[i], highest))
+                peak = readings[i];
+            if (nadir is not { } lowest || readings[i].Mgdl < lowest.Mgdl || WinsTie(readings[i], lowest))
+                nadir = readings[i];
             var distance = Math.Abs(readings[i].Mgdl - start);
             if (distance > furthestDistance)
             {
@@ -408,13 +419,16 @@ public sealed class EventEpisode
         if (peak is null)
             return default;
         if (furthestDistance <= BackToStartMgdl)
-            return new(peak, peakAt, nadir, nadirAt, anchor);
+            return new(peak, nadir, anchor);
         for (var i = furthest + 1; i < readings.Count && readings[i].Mills < end; i++)
         {
             if (Math.Abs(readings[i].Mgdl - start) <= BackToStartMgdl)
-                return new(peak, peakAt, nadir, nadirAt, readings[i].Mills);
+                return new(peak, nadir, readings[i].Mills);
         }
-        return new(peak, peakAt, nadir, nadirAt, null);
+        return new(peak, nadir, null);
+
+        static bool WinsTie(GlucoseSample reading, GlucoseSample held) =>
+            reading.Mgdl == held.Mgdl && reading.OutsideSensorRange.WinsTieOver(held.OutsideSensorRange);
     }
 
     private static double? Minutes(long from, long? to) =>

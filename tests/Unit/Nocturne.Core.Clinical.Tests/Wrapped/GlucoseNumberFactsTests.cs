@@ -95,6 +95,9 @@ public class GlucoseNumberFactsTests
         var milestone = Compute(readings, Window(Date(1, 1), Date(3, 31))).Milestone;
 
         milestone.Should().Be(new MilestoneFact(25_000, new DateTime(2026, 3, 28, 19, 15, 0), 150));
+
+        readings.ForEach(r => r.OutsideSensorRange = SensorRangeSide.Above);
+        Compute(readings, Window(Date(1, 1), Date(3, 31))).Milestone!.OutsideSensorRange.Should().Be(SensorRangeSide.Above);
     }
 
     [Fact]

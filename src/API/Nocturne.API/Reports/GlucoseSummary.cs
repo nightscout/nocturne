@@ -130,6 +130,41 @@ internal static class GlucoseSummary
     internal static string WithUnit(double mgdl, SensorRangeSide? side, bool useMmol) =>
         side?.ToShownText() ?? $"{Format(mgdl, useMmol)} {ReportFacts.GlucoseUnit(useMmol)}";
 
+    /// <summary>"140 to 210 mg/dL", or with the unit after each number when an end is LOW or HIGH: "250 mg/dL to HIGH".</summary>
+    internal static ReportText Between(
+        double lowMgdl, SensorRangeSide? lowSide, double highMgdl, SensorRangeSide? highSide, bool useMmol) =>
+        Between(
+            ReportFacts.GlucoseNumber(lowMgdl, useMmol), lowSide,
+            ReportFacts.GlucoseNumber(highMgdl, useMmol), highSide, ReportFacts.GlucoseUnit(useMmol));
+
+    /// <summary>As <see cref="Between(double, SensorRangeSide?, double, SensorRangeSide?, bool)"/>, for numbers already in <paramref name="unit"/>.</summary>
+    internal static ReportText Between(
+        ReportNumber low, SensorRangeSide? lowSide, ReportNumber high, SensorRangeSide? highSide, string unit)
+    {
+        if (lowSide is null && highSide is null)
+            return ReportText.Of($"{low} to {high} {unit}");
+        return ReportText.Of($"{End(low, lowSide)} to {End(high, highSide)}");
+
+        ReportText End(ReportNumber number, SensorRangeSide? side) =>
+            side is { } past ? ReportText.Words(past.ToShownText()) : ReportText.Of($"{number} {unit}");
+    }
+
+    /// <summary>
+    /// Puts the words of the percentiles that are stand-ins into <paramref name="row"/>, for the fields glucoseP5 to
+    /// glucoseP95 (<see cref="ReportField.SensorRangeWordOf"/>).
+    /// </summary>
+    internal static void PutPercentileWords(Dictionary<string, object?> row, GlucosePercentileSides? sides)
+    {
+        void Put(string field, SensorRangeSide? side) => row[ReportField.SensorRangeWordOf(field)] = side?.ToShownText();
+        Put("glucoseP5", sides?.P5);
+        Put("glucoseP10", sides?.P10);
+        Put("glucoseP25", sides?.P25);
+        Put("glucoseP50", sides?.P50);
+        Put("glucoseP75", sides?.P75);
+        Put("glucoseP90", sides?.P90);
+        Put("glucoseP95", sides?.P95);
+    }
+
     internal static string Format(double mgdl, bool useMmol) =>
         ReportFacts.Number(ReportGlucose.Scale(mgdl, useMmol), ReportFacts.GlucoseFormat(useMmol));
 
