@@ -1275,9 +1275,6 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             else
                 await UploadAsync(sent);
 
-            // The event of a meal with no ids of its own brings the carbs a second time.
-            if (write == "send again" && carbsKey is null)
-                await ReloadAsync();
             await HoldsWhatReadsServeAsync();
             HoldsOnce(3, 24);
         }
@@ -2504,6 +2501,41 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         _sent.Should().HaveCount(2).And.Contain(("update", meal)).And.ContainSingle(s => s.Action == "create");
         await HoldsWhatReadsServeAsync();
+    }
+
+    /// <param name="keyed">Whether the rows of the meal hold its id, as those of an upload do and those entered in Nocturne do not.</param>
+    /// <param name="changed">Whether it is sent again with a change of its carbs.</param>
+    /// <param name="mealFirst">Whether it comes before the carbs of the better source.</param>
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
+    public async Task A_meal_sent_again_in_the_batch_whose_carbs_take_its_own_over_loses_them(bool keyed, bool changed, bool mealFirst)
+    {
+        await UploadAsync(Meal(Relay));
+        if (!keyed)
+        {
+            await using var db = await _contexts.CreateAsync();
+            await db.Boluses.ExecuteUpdateAsync(s => s.SetProperty(b => b.LegacyId, (string?)null));
+            await db.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.LegacyId, (string?)null));
+            db.ChangeTracker.Clear();
+        }
+
+        await ReloadAsync();
+        var again = Resent(Meal(Relay), MongoObjectId.FromGuid(Guid.Parse((await ServedAsync()).Single().Id!)));
+        if (changed)
+            again.AbsorptionTime = 180;
+        var better = Dose("Carb Correction", Pump);
+
+        await Service.CreateTreatmentsAsync(mealFirst ? [again, better] : [better, again]);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
     }
 
     /// <summary>The other source's write is stored, linked and sent in full at the step.</summary>

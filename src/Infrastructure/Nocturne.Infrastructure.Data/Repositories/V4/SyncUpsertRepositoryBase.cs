@@ -441,7 +441,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             [], changed, [], origin, ct,
             vacated: split.Vacated,
             hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
-            joined: moves.Joined);
+            joined: moves.Joined,
+            outranked: moves.Hidden);
         await AnnounceShownAsync(moves, split.MateriallyChanged, origin, ct);
         return changed;
     }
