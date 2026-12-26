@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.Connectors.Glooko.Models;
@@ -19,6 +20,11 @@ public class GlookoBatchData
     [JsonPropertyName("suspendBasals")] public GlookoSuspendBasal[]? SuspendBasals { get; set; }
 
     [JsonPropertyName("temporaryBasals")] public GlookoTempBasal[]? TempBasals { get; set; }
+
+    /// <summary>
+    /// The numbers of the foods without a guid as the store settles them, or null to number them by this answer alone.
+    /// </summary>
+    [JsonIgnore] public GlookoFoodNumbers? FoodNumbers { get; set; }
 }
 
 public class GlookoFood : GlookoStampedRecord

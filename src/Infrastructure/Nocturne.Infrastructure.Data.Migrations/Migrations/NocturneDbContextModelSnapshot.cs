@@ -1659,6 +1659,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("last_error_message");
 
+                    b.Property<string>("LastErrorRead")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("last_error_read");
+
+                    b.Property<int?>("LastErrorReadStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_error_read_status");
+
                     b.Property<string>("LastErrorReason")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
