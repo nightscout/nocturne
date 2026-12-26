@@ -15,6 +15,15 @@ public class OperatorWebhookTests
 {
     private const string Url = "https://operator.example/hook";
 
+    public static readonly TheoryData<string> Clients =
+    [
+        OperatorWebhook.AccountLinkClient,
+        OperatorWebhook.SlugValidationClient,
+        OperatorWebhook.UsernameValidationClient,
+        OperatorWebhook.ReferralLinkClient,
+        OperatorWebhook.EmailConfirmedClient,
+    ];
+
     private sealed record Answer(bool IsValid);
 
     private sealed class Handler(Func<CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler
@@ -118,9 +127,7 @@ public class OperatorWebhookTests
     }
 
     [Theory]
-    [InlineData(OperatorWebhook.AccountLinkClient)]
-    [InlineData(OperatorWebhook.SlugValidationClient)]
-    [InlineData(OperatorWebhook.UsernameValidationClient)]
+    [MemberData(nameof(Clients))]
     public void EveryOperatorWebhookClient_IsRegisteredWithTheShortTimeout(string name)
     {
         var config = new ConfigurationBuilder().Build();
@@ -132,9 +139,7 @@ public class OperatorWebhookTests
     }
 
     [Theory]
-    [InlineData(OperatorWebhook.AccountLinkClient)]
-    [InlineData(OperatorWebhook.SlugValidationClient)]
-    [InlineData(OperatorWebhook.UsernameValidationClient)]
+    [MemberData(nameof(Clients))]
     public async Task EveryOperatorWebhookClient_DoesNotFollowARedirect(string name)
     {
         var port = FreePort();
@@ -165,6 +170,7 @@ public class OperatorWebhookTests
         var config = new ConfigurationBuilder().Build();
         using var provider = new ServiceCollection().AddAuthenticationAndIdentity(config).BuildServiceProvider();
         var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(name);
+        client.Timeout = TimeSpan.FromMinutes(2);
 
         var result = await OperatorWebhook.PostAsync(client, $"http://127.0.0.1:{port}/hook", new { slug = "a" }, CancellationToken.None);
 

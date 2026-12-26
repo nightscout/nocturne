@@ -79,7 +79,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         await collection.ChangeAsync(StoredId, Doc("""{"isCharging":true}"""), [], CancellationToken.None);
 
         saved.Should().BeEquivalentTo(before, options => options.Excluding(s => s.IsCharging).Excluding(s => s.Mills));
-        (saved!.IsCharging, saved.HasUploaderKey).Should().Be((true, true));
+        saved!.IsCharging.Should().BeTrue();
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
 
         await collection.ChangeAsync(StoredId, new JsonObject(), ["uploader"], CancellationToken.None);
 
-        (saved!.Uploader, saved.HasUploaderKey).Should().Be(((UploaderStatus?)null, false));
+        saved!.Uploader.Should().BeNull();
     }
 
     [Fact]
@@ -244,10 +244,12 @@ public class DeviceStatusAndProfileSocketCollectionTests
         created.Should().ContainSingle().Which.Device.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_status_with_an_NSCLIENT_ID_no_stored_one_has_is_stored_with_it()
+    [Theory]
+    [InlineData("other")]
+    [InlineData(null)]
+    public async Task A_status_with_an_NSCLIENT_ID_no_stored_one_has_is_stored_with_it(string? storedAtTheTime)
     {
-        var (collection, _, created) = DeviceStatuses(Status(At, nsClientId: "other"));
+        var (collection, _, created) = DeviceStatuses(Status(At, storedAtTheTime));
 
         var answer = await collection.AddAsync(
             Doc($$"""{"created_at":"{{At}}","device":"openaps://phone","NSCLIENT_ID":"n1"}"""), CancellationToken.None);
@@ -265,6 +267,18 @@ public class DeviceStatusAndProfileSocketCollectionTests
 
         answer.Should().ContainSingle().Which.Written.Should().BeFalse();
         created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_added_status_is_looked_up_by_the_id_of_an_upload()
+    {
+        var (collection, service, created) = DeviceStatuses();
+
+        await collection.AddAsync(Doc($$"""{"_id":"5e00000000000000000000a1","created_at":"{{At}}","device":"x"}"""), CancellationToken.None);
+
+        created.Should().ContainSingle();
+        service.Verify(s => s.GetDeviceStatusByUploadedIdAsync("5e00000000000000000000a1", It.IsAny<CancellationToken>()), Times.Once);
+        service.Verify(s => s.GetDeviceStatusByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -4,7 +4,6 @@
   import X from "@lucide/svelte/icons/x";
   import { Button } from "@nocturne/ui/ui/button";
   import { Checkbox } from "@nocturne/ui/ui/checkbox";
-  import { Input } from "@nocturne/ui/ui/input";
   import * as Select from "@nocturne/ui/ui/select";
   import * as ToggleGroup from "@nocturne/ui/ui/toggle-group";
   import {
@@ -17,6 +16,7 @@
   import type { CompareOperator, GroupNode } from "./wire";
   import { defaultLeaf, fromRow, LEAF_KINDS, OPERATORS, toRow, type Row } from "./tree";
   import ConditionEditor from "./ConditionEditor.svelte";
+  import KeptInput from "./KeptInput.svelte";
 
   interface Props {
     group: GroupNode;
@@ -32,14 +32,6 @@
   function setRow(index: number, next: Partial<Row>): void {
     const row = toRow(conditions[index]);
     if (row) conditions[index] = fromRow({ ...row, ...next });
-  }
-
-  function numberFrom(
-    event: Event & { currentTarget: HTMLInputElement },
-    fallback: number
-  ): number {
-    const n = Number(event.currentTarget.value);
-    return Number.isFinite(n) ? n : fallback;
   }
 
   const rateUnit = $derived(units === "mmol" ? "mmol/L a minute" : "mg/dL a minute");
@@ -146,18 +138,14 @@
           {#if row.leaf.type === "threshold"}
             {@const leaf = row.leaf}
             {@render operator(leaf.threshold.operator, (o) => (leaf.threshold.operator = o))}
-            <Input
+            <KeptInput
               type="number"
-              size="xs"
               step={units === "mmol" ? "0.1" : "1"}
               class="w-20 text-right"
-              aria-label="Glucose value"
+              label="Glucose value"
               value={convertToDisplayUnits(leaf.threshold.value, units)}
-              oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-                leaf.threshold.value = convertFromDisplayUnits(
-                  numberFrom(e, convertToDisplayUnits(leaf.threshold.value, units)),
-                  units
-                );
+              onenter={(text) => {
+                leaf.threshold.value = convertFromDisplayUnits(Number(text), units);
               }}
             />
             <span class="text-xs text-muted-foreground">{getUnitLabel(units)}</span>
@@ -167,20 +155,18 @@
               leaf.rate_of_change.operator,
               (o) => (leaf.rate_of_change.operator = o)
             )}
-            <Input
+            <KeptInput
               type="number"
-              size="xs"
               step={units === "mmol" ? "0.01" : "0.1"}
               class="w-20 text-right"
-              aria-label="Rate"
+              label="Rate"
               value={
                 units === "mmol"
                   ? Math.round((leaf.rate_of_change.value / MGDL_PER_MMOL) * 100) / 100
                   : leaf.rate_of_change.value
               }
-              oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-                const n = numberFrom(e, NaN);
-                if (!Number.isFinite(n)) return;
+              onenter={(text) => {
+                const n = Number(text);
                 leaf.rate_of_change.value =
                   units === "mmol" ? Math.round(n * MGDL_PER_MMOL * 10) / 10 : n;
               }}
@@ -190,71 +176,64 @@
           {:else if row.leaf.type === "signal_loss"}
             {@const leaf = row.leaf}
             <span class="text-xs text-muted-foreground">no reading for</span>
-            <Input
+            <KeptInput
               type="number"
-              size="xs"
               min="1"
               class="w-16 text-right"
-              aria-label="Minutes without a reading"
+              label="Minutes without a reading"
               value={leaf.signal_loss.timeout_minutes}
-              oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-                leaf.signal_loss.timeout_minutes = Math.round(
-                  numberFrom(e, leaf.signal_loss.timeout_minutes)
-                );
+              onenter={(text) => {
+                leaf.signal_loss.timeout_minutes = Math.round(Number(text));
               }}
             />
             <span class="text-xs text-muted-foreground">min</span>
           {:else if row.leaf.type === "time_of_day"}
             {@const leaf = row.leaf}
-            <Input
+            <KeptInput
               type="time"
-              size="xs"
               class="w-28"
-              aria-label="From"
+              label="From"
               value={leaf.time_of_day.from}
-              oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-                leaf.time_of_day.from = e.currentTarget.value;
+              onenter={(text) => {
+                leaf.time_of_day.from = text;
               }}
             />
             <span class="text-xs text-muted-foreground">to</span>
-            <Input
+            <KeptInput
               type="time"
-              size="xs"
               class="w-28"
-              aria-label="To"
+              label="To"
               value={leaf.time_of_day.to}
-              oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-                leaf.time_of_day.to = e.currentTarget.value;
+              onenter={(text) => {
+                leaf.time_of_day.to = text;
               }}
             />
           {:else if row.leaf.type === "cob" || row.leaf.type === "iob"}
             {@const payload = row.leaf.type === "cob" ? row.leaf.cob : row.leaf.iob}
             {@render operator(payload.operator, (o) => (payload.operator = o))}
-            <Input
+            <KeptInput
               type="number"
-              size="xs"
               min="0"
               step={row.leaf.type === "cob" ? "1" : "0.1"}
               class="w-20 text-right"
-              aria-label={row.leaf.type === "cob" ? "Grams" : "Units"}
+              label={row.leaf.type === "cob" ? "Grams" : "Units"}
               value={payload.value}
-              oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-                payload.value = numberFrom(e, payload.value);
+              onenter={(text) => {
+                payload.value = Number(text);
               }}
             />
             <span class="text-xs text-muted-foreground">{row.leaf.type === "cob" ? "g" : "U"}</span>
           {:else if row.leaf.type === "time_since_last_carb"}
             {@const payload = row.leaf.time_since_last_carb}
             {@render operator(payload.operator, (o) => (payload.operator = o))}
-            <Input
+            <KeptInput
               type="number"
-              size="xs"
               min="0"
               class="w-16 text-right"
-              aria-label="Minutes since carbs"
+              label="Minutes since carbs"
               value={payload.minutes}
-              oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-                payload.minutes = Math.round(numberFrom(e, payload.minutes));
+              onenter={(text) => {
+                payload.minutes = Math.round(Number(text));
               }}
             />
             <span class="text-xs text-muted-foreground">min ago</span>
@@ -268,17 +247,13 @@
             />
             <span class="text-xs text-muted-foreground">for at least</span>
             {#if row.minutes !== null}
-              <Input
+              <KeptInput
                 type="number"
-                size="xs"
                 min="1"
                 class="w-16 text-right"
-                aria-label="Minutes it must hold"
+                label="Minutes it must hold"
                 value={row.minutes}
-                oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-                  const n = Math.round(numberFrom(e, row.minutes ?? 15));
-                  setRow(index, { minutes: n });
-                }}
+                onenter={(text) => setRow(index, { minutes: Math.round(Number(text)) })}
               />
               <span class="text-xs text-muted-foreground">min</span>
             {/if}

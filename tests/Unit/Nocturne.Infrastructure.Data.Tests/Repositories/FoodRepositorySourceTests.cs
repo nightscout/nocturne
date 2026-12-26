@@ -34,6 +34,18 @@ public class FoodRepositorySourceTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    [Fact]
+    public async Task AFood_IsNewHereOnlyWhenItsFirstCreateAnswersIt()
+    {
+        var food = new Food { Id = "65a1b2c3d4e5f60718293a4b", Name = "Oats", Carbs = 30 };
+
+        (await _foods.CreateFoodAsync([food, food], WriteOrigin.Live)).Should().OnlyContain(f => f.IsNewHere);
+        (await _foods.CreateFoodAsync([food], WriteOrigin.Live)).Single().IsNewHere.Should().BeFalse();
+        (await _foods.UpdateFoodAsync(food.Id, food))!.IsNewHere.Should().BeFalse();
+        await _foods.DeleteFoodAsync(food.Id, WriteOrigin.Live);
+        (await _foods.CreateFoodAsync([food], WriteOrigin.Live)).Single().IsNewHere.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("myfitnesspal-connector")]

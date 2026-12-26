@@ -131,7 +131,7 @@ public class EntryReadServiceFindFilterTests
     [Fact]
     public async Task CountAsync_FindTypeEquality_CountsSingleRepo()
     {
-        _sgRepo.Setup(r => r.CountForEntriesAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+        _sgRepo.Setup(r => r.CountForEntriesAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, GlucoseStreams.CanonicalExcludingEphemeral, It.IsAny<CancellationToken>()))
             .ReturnsAsync(7);
 
         var count = await _sut.CountAsync(find: "find[type]=sgv");
@@ -148,11 +148,13 @@ public class EntryReadServiceFindFilterTests
         _sgRepo.Setup(r => r.GetForEntriesIncludingDeletedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(),
                 It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<GlucoseStreams>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(readings);
+            .ReturnsAsync((DateTime? _, DateTime? to, string? _, int _, int _, bool _, bool _, GlucoseStreams _, CancellationToken _) =>
+                [.. readings.Where(row => !(row.Record.Timestamp > to))]);
         _mgRepo.Setup(r => r.GetIncludingDeletedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<bool>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(meters ?? []);
+            .ReturnsAsync((DateTime? _, DateTime? to, string? _, int _, bool _, CancellationToken _) =>
+                [.. (meters ?? []).Where(row => !(row.Record.Timestamp > to))]);
         _calRepo.Setup(r => r.GetIncludingDeletedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<bool>(),
                 It.IsAny<CancellationToken>()))

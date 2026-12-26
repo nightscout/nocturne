@@ -24,6 +24,7 @@
   } from "#lib/api/generated/services.generated.remote.js";
   import { getMyPermissions } from "#lib/api/generated/myPermissions.generated.remote.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
@@ -53,8 +54,11 @@
   import { accessEndDate } from "#lib/components/members/access-end.js";
   import ConnectorSelectionGrid from "#lib/components/connectors/ConnectorSelectionGrid.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
+  import MyLifeEndingNotice from "#lib/components/connectors/MyLifeEndingNotice.svelte";
   import ConnectorDangerZone from "#lib/components/connectors/ConnectorDangerZone.svelte";
   import HistoryReach from "#lib/components/connectors/HistoryReach.svelte";
+  import { resolve } from "$app/paths";
+  import * as Alert from "#lib/components/ui/alert/index.js";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
 
   interface Props {
@@ -82,6 +86,8 @@
      * users.
      */
     showEnvVarHints?: boolean;
+    /** See the `historyCardId` of the mylife notice. */
+    historyCardId?: string | null;
     /** See the config form's `saveLabel`. */
     saveLabel?: string;
     /** `setup` is the form inside a setup or migration step. See the config form's `variant`. */
@@ -100,6 +106,7 @@
     showCapabilities = false,
     primaryAction = connectorId ? "save-only" : "save-and-finish",
     showEnvVarHints = true,
+    historyCardId,
     saveLabel,
     variant = "settings",
     extras,
@@ -121,6 +128,10 @@
       permissionsQuery.current?.scopes,
       permissionsQuery.current?.refusedAsDemoSubject
     )
+  );
+  const canChangeTherapy = $derived(
+    permissionsQuery.current?.refusedAsDemoSubject !== true &&
+      satisfiesScope(permissionsQuery.current?.scopes ?? [], "therapy.readwrite")
   );
 
   // --- Reactive queries ---
@@ -194,6 +205,7 @@
 
   // CareLink uses a browser-based sign-in (manual-paste OAuth) instead of a stored password.
   const isCareLink = $derived(connectorInfo?.id?.toLowerCase() === "carelink");
+  const isMyLife = $derived(connectorInfo?.id?.toLowerCase() === "mylife");
 
   function onCareLinkConnected(info: {
     server: "EU" | "US";
@@ -453,7 +465,28 @@
         {/if}
       </div>
 
+      {#if isMyLife}
+        <MyLifeEndingNotice {historyCardId} />
+      {/if}
+
       <MessageBanner message={message.current} />
+
+      {#if connectorCapabilities?.noProfileCame}
+        <Alert.Root data-testid="connector-no-profile">
+          <Info class="h-4 w-4" />
+          <Alert.Title>No profile came from {displayName}</Alert.Title>
+          {#if canChangeTherapy}
+            <Alert.Description>
+              <p>
+                Nocturne has no basal rates, carb ratios or targets. You can enter them in
+                <a href={resolve("/(authenticated)/settings/profile")} class="underline">
+                  Profiles
+                </a>.
+              </p>
+            </Alert.Description>
+          {/if}
+        </Alert.Root>
+      {/if}
 
       <!-- Enable/Disable Toggle -->
       {#if showToggle && canSetUp}

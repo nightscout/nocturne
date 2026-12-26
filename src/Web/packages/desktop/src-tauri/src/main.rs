@@ -442,7 +442,7 @@ fn companion_link_status() -> LinkStatus {
 #[tauri::command]
 fn companion_unlink(app: tauri::AppHandle) -> CommandResult<()> {
     auth::clear().map_err(CommandError::new)?;
-    // Unlink definitively withdraws every device actuation: flashes stop and the tray repaints now;
+    // Unlink definitively withdraws every device actuation: flashes stop and the tray clears now;
     // the actuation loop drops its state and registration on its next pass.
     alert_actuation::on_unlink(&app);
     Ok(())
@@ -603,13 +603,22 @@ async fn poll_glucose(client: &reqwest::Client, app: &tauri::AppHandle) {
         Ok(pair) => pair,
         Err(e) => {
             eprintln!("glucose poller: {e}");
+            if matches!(e, auth::TokenError::NotLinked(_)) {
+                tray::update_tray(app, None);
+            }
             return;
         }
     };
     match glucose_poll::poll_once(client, &server, &token).await {
         Ok(current) => {
-            tray::update_tray(app, current.as_ref());
-            let _ = app.emit("glucose-updated", &current);
+            let shown = tray::show_while_linked(
+                current.as_ref(),
+                || auth::server_url().as_ref() == Some(&server),
+                |reading| tray::update_tray(app, reading),
+            );
+            if shown {
+                let _ = app.emit("glucose-updated", &current);
+            }
         }
         Err(e) => eprintln!("glucose poller: {e}"),
     }

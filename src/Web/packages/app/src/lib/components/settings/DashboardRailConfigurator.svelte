@@ -117,7 +117,7 @@
         {@const unavailable = id === RailItemId.Trackers && !trackerPillsEnabled}
         {@const shown = !hidden.includes(id)}
         <div
-          class="flex items-center gap-2 rounded-lg border p-3 transition-all
+          class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border p-3 transition-all
           {drag.dragOverIndex === index ? 'border-primary bg-accent' : 'border-border bg-card'}
           {drag.draggedIndex === index ? 'opacity-50' : ''}"
           draggable="true"
@@ -134,7 +134,7 @@
           <Badge variant="outline" class="h-6 min-w-6 tabular-nums">
             {index + 1}
           </Badge>
-          <div class="flex-1 min-w-0">
+          <div class="min-w-0 grow basis-32">
             <div class="text-sm font-medium {shown && !unavailable ? '' : 'text-muted-foreground'}">
               {LABELS[id]}
             </div>
@@ -142,34 +142,36 @@
               <p class="text-xs text-muted-foreground">The owner turned off tracker pills.</p>
             {/if}
           </div>
-          <Button
-            variant="ghost-muted"
-            size="icon-sm"
-            aria-label={`Move ${LABELS[id]} up`}
-            data-control="up"
-            disabled={index === 0}
-            onclick={() => move(id, index, index - 1)}
-          >
-            <ArrowUp class="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost-muted"
-            size="icon-sm"
-            aria-label={`Move ${LABELS[id]} down`}
-            data-control="down"
-            disabled={index === order.length - 1}
-            onclick={() => move(id, index, index + 1)}
-          >
-            <ArrowDown class="h-4 w-4" />
-          </Button>
-          {#if !unavailable}
-            <Switch
-              checked={shown}
-              aria-label={`Show ${LABELS[id]}`}
-              data-control="show"
-              onCheckedChange={(checked: boolean) => setShown(id, checked)}
-            />
-          {/if}
+          <div class="ml-auto flex items-center gap-2">
+            <Button
+              variant="ghost-muted"
+              size="icon-sm"
+              aria-label={`Move ${LABELS[id]} up`}
+              data-control="up"
+              disabled={index === 0}
+              onclick={() => move(id, index, index - 1)}
+            >
+              <ArrowUp class="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost-muted"
+              size="icon-sm"
+              aria-label={`Move ${LABELS[id]} down`}
+              data-control="down"
+              disabled={index === order.length - 1}
+              onclick={() => move(id, index, index + 1)}
+            >
+              <ArrowDown class="h-4 w-4" />
+            </Button>
+            {#if !unavailable}
+              <Switch
+                checked={shown}
+                aria-label={`Show ${LABELS[id]}`}
+                data-control="show"
+                onCheckedChange={(checked: boolean) => setShown(id, checked)}
+              />
+            {/if}
+          </div>
         </div>
       {/each}
     </div>

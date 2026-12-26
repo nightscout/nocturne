@@ -33,7 +33,9 @@ export function metPointText(point: AlertMetPoint): string | null {
       return withLimit(
         point.offsetMinutes === undefined
           ? `${curve}: ${value}`
-          : `${curve}: ${value} in ${minutesText(point.offsetMinutes)}`,
+          : point.offsetMinutes === 0
+            ? `${curve}: ${value} now`
+            : `${curve}: ${value} in ${minutesText(point.offsetMinutes)}`,
         point
       );
     }

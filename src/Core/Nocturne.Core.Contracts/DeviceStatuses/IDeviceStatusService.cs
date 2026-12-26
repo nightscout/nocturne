@@ -37,6 +37,12 @@ public interface IDeviceStatusService
     Task<DeviceStatus?> GetDeviceStatusByIdAsync(string id, CancellationToken cancellationToken);
 
     /// <summary>
+    /// <see cref="GetDeviceStatusByIdAsync"/> for the id of an upload, which mostly names no status yet. It does not
+    /// find a status by the ObjectId a text id is served as, since that lookup hashes every stored id.
+    /// </summary>
+    Task<DeviceStatus?> GetDeviceStatusByUploadedIdAsync(string id, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Statuses modified after <paramref name="lastModified"/> (Unix milliseconds), for the v3
     /// history endpoint. A deleted status reads with <c>isValid: false</c>.
     /// </summary>
@@ -177,9 +183,18 @@ public interface IDeviceStatusService
     Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(
         Guid afterId, int count, CancellationToken cancellationToken = default);
 
-    /// <summary>Deletes the stored status <paramref name="id"/> names.</summary>
+    /// <summary>
+    /// Deletes the stored status <paramref name="id"/> names, for a person or a client, and the copy of it that
+    /// write-back sent upstream.
+    /// </summary>
     /// <returns>Whether a status was deleted.</returns>
     Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// As <see cref="DeleteDeviceStatusAsync"/>, for a delete that no person asked for, such as a cleanup or a sweep of
+    /// what a source no longer has: it stays here, and upstream keeps its copy.
+    /// </summary>
+    Task<bool> DeleteDeviceStatusHereAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>The deleted snapshots and extras <paramref name="id"/> names, under any key a read by id resolves.</summary>
     Task<IReadOnlyList<StoredTombstone>> GetDeviceStatusTombstonesAsync(string id, CancellationToken cancellationToken = default);
