@@ -60,6 +60,15 @@ public interface IMetadataPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The food entries of <paramref name="source"/> among <paramref name="externalEntryIds"/> that are linked to
+    /// a live carb intake, with the legacy id of that intake, null when it has none. A read that fails throws.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        IReadOnlyCollection<string> externalEntryIds,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The food entries of <paramref name="source"/> stored under <paramref name="externalEntryIds"/>, a deleted one
     /// included. A read that fails throws, as for <see cref="GetStoredFoodEntriesAsync"/>.
     /// </summary>

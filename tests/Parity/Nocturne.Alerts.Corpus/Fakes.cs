@@ -94,7 +94,15 @@ public sealed class InMemoryTrackerRepository : IAlertTrackerRepository
 
     public Task UpsertTrackerStateAsync(AlertTrackerState state, CancellationToken ct = default)
     {
+        state.HeldBackBy = _states.GetValueOrDefault(state.AlertRuleId)?.HeldBackBy ?? [];
         _states[state.AlertRuleId] = state;
+        return Task.CompletedTask;
+    }
+
+    public Task RecordHoldBacksAsync(
+        Guid alertRuleId, IReadOnlyCollection<Guid> heldBackBy, DateTime at, CancellationToken ct = default)
+    {
+        if (_states.TryGetValue(alertRuleId, out var state)) state.HeldBackBy = [.. heldBackBy];
         return Task.CompletedTask;
     }
 
