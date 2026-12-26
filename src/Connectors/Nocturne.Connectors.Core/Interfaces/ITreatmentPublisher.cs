@@ -262,7 +262,7 @@ public interface ITreatmentPublisher
     /// Soft-deletes the records of <paramref name="type"/> that <paramref name="source"/> deleted
     /// (<see cref="ISyncKeyedRepository{T}.WithdrawUneditedAsync"/>), as a system sweep, so a person's change stays and
     /// the source can publish them again. The documents that Nightscout holds from write-back go with them, and so does what
-    /// a pump suspend or resume did to the pump suspensions.
+    /// a pump suspend or resume did to the pump suspensions, but for a suspension a person changed.
     /// </summary>
     /// <param name="type">Boluses, carb intakes, basal injections, BG checks, notes or device events.</param>
     /// <param name="source">The connector data source the records were written under.</param>

@@ -186,7 +186,7 @@ public interface IMetadataPublisher
 
     /// <summary>
     /// Deletes the system events of <paramref name="source"/> under <paramref name="originalIds"/>, because the source
-    /// deleted them. No one can edit one.
+    /// deleted them. No page of the app edits one, and the store keeps no mark of an API client's write.
     /// </summary>
     /// <returns>How many were deleted. A failure of the store is thrown.</returns>
     Task<int> WithdrawSystemEventsAsync(

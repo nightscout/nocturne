@@ -1901,7 +1901,7 @@ public class TreatmentPublisherTests
 
         _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
             It.IsAny<IReadOnlyCollection<IV4Record>>(), It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == row)), Times.Once);
-        _mockTreatmentService.Verify(s => s.SettleDeletedPumpEventsAsync(It.IsAny<IReadOnlyCollection<Guid>>()), Times.Never);
+        _mockTreatmentService.Verify(s => s.SettleWithdrawnPumpEventsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<DateTime?>()), Times.Never);
     }
 
     [Fact]

@@ -78,6 +78,9 @@ internal interface ITreatmentDecomposer
     /// <inheritdoc cref="ITreatmentService.SettleDeletedPumpEventsAsync"/>
     Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 
+    /// <inheritdoc cref="ITreatmentService.SettleWithdrawnPumpEventsAsync"/>
+    Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince);
+
     /// <inheritdoc cref="ITreatmentService.FoldRestoredPumpEventsAsync"/>
     Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 

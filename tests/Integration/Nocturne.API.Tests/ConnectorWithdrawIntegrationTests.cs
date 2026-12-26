@@ -140,6 +140,73 @@ public class ConnectorWithdrawIntegrationTests(ApiIntegrationTestFixture fixture
             (await services.GetRequiredService<IStateSpanRepository>().GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Should().HaveCount(count));
     }
 
+    /// <summary>The other source reports the span itself, so nothing would store it again.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_suspension_that_a_person_edited_or_another_source_reports_outlives_the_suspend(bool edited)
+    {
+        var tenant = await NewTenantAsync();
+        var suspend = Record<DeviceEvent>("suspend", 0, Source);
+        var resume = Record<DeviceEvent>("resume", 30, Source);
+        (suspend.EventType, resume.EventType) = (DeviceEventType.PumpSuspend, DeviceEventType.PumpResume);
+        await PublisherAsync(tenant, async publisher =>
+        {
+            (await publisher.Device.PublishDeviceEventsAsync([suspend, resume], Source, WriteOrigin.Live)).Should().BeTrue();
+            if (!edited)
+                (await publisher.Metadata.PublishStateSpansAsync(
+                    [
+                        new StateSpan
+                        {
+                            OriginalId = "reported", Category = StateSpanCategory.PumpMode, State = nameof(PumpModeState.Suspended),
+                            StartTimestamp = _t0, EndTimestamp = _t0.AddMinutes(30), Source = Other,
+                        },
+                    ], Other, WriteOrigin.Live)).Should().BeTrue();
+        });
+        if (edited)
+            await AsPersonAsync(tenant, async services =>
+            {
+                var spans = services.GetRequiredService<IStateSpanRepository>();
+                var span = (await spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
+                span.EndTimestamp = _t0.AddMinutes(50);
+                (await spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live)).Should().NotBeNull();
+            });
+
+        await PublisherAsync(tenant, async publisher =>
+            (await publisher.Treatments.WithdrawTreatmentsAsync(SyncDataType.DeviceEvents, Source, new HashSet<string> { "suspend" })).Should().Be(1));
+
+        await InScopeAsync(tenant, async services =>
+        {
+            var left = (await services.GetRequiredService<IStateSpanRepository>().GetStateSpansAsync(category: StateSpanCategory.PumpMode))
+                .Should().ContainSingle().Subject;
+            (left.Source, left.EndTimestamp).Should().Be(edited ? (Source, _t0.AddMinutes(50)) : (Other, _t0.AddMinutes(30)));
+        });
+    }
+
+    /// <summary>Two sources report one exercise: the copy that stays is the one reads then serve.</summary>
+    [Fact]
+    public async Task Another_sources_copy_of_a_withdrawn_activity_takes_its_place()
+    {
+        var tenant = await NewTenantAsync();
+        await PublisherAsync(tenant, async publisher =>
+        {
+            (await publisher.Metadata.PublishActivityAsync([Exercise("plain", 0)], Source, WriteOrigin.Live)).Should().BeTrue();
+            (await publisher.Metadata.PublishActivityAsync([Exercise("copy", 0)], Other, WriteOrigin.Live)).Should().BeTrue();
+        });
+        await ServedAsync("plain");
+
+        await PublisherAsync(tenant, async publisher =>
+            (await publisher.Metadata.WithdrawActivitiesAsync(Source, Withdrawn)).Should().Be(1));
+
+        await ServedAsync("copy");
+
+        Task ServedAsync(string id) => InScopeAsync(tenant, async services =>
+        {
+            await using var db = await services.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
+            (await db.StateSpans.Where(s => !s.IsDuplicate).Select(s => s.LegacyId).ToListAsync()).Should().Equal(id);
+        });
+    }
+
     private Activity Exercise(string id, double minutes) => new()
     {
         Id = id,

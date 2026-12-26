@@ -228,15 +228,15 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         ISyncKeyedRepository<TRecord> repository, string source, IReadOnlySet<string> keys, CancellationToken cancellationToken)
         where TRecord : class, IV4Record
     {
+        var auditedSince = await _auditHorizon.CompleteSinceAsync(cancellationToken);
         IReadOnlyList<TRecord> deleted;
         using (PushSystemAudit())
-            deleted = await repository.WithdrawUneditedAsync(
-                source, keys, await _auditHorizon.CompleteSinceAsync(cancellationToken), WriteOrigin.Live, cancellationToken);
+            deleted = await repository.WithdrawUneditedAsync(source, keys, auditedSince, WriteOrigin.Live, cancellationToken);
         if (deleted.Count == 0)
             return 0;
 
         if (deleted.OfType<DeviceEvent>().Select(deviceEvent => deviceEvent.Id).ToList() is { Count: > 0 } events)
-            await _treatmentService.SettleDeletedPumpEventsAsync(events);
+            await _treatmentService.SettleWithdrawnPumpEventsAsync(events, auditedSince);
         await _treatmentService.SendChangedByConnectorAsync([], deleted);
         return deleted.Count;
     }
