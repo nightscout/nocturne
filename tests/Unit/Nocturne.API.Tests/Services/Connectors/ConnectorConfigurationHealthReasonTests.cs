@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -42,6 +43,7 @@ public class ConnectorConfigurationHealthReasonTests : IDisposable
             Mock.Of<ISecretEncryptionService>(),
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
+            Mock.Of<ITenantAccessor>(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],

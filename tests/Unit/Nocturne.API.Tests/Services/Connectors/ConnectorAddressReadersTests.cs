@@ -61,6 +61,7 @@ public class ConnectorAddressReadersTests : IDisposable
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),
             new AuditContext(),
+            Mock.Of<ITenantAccessor>(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],

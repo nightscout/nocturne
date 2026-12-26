@@ -14,6 +14,8 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.API.Tests.Services.Connectors;
 
@@ -36,7 +38,9 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
     private readonly Guid _tenantId = Guid.CreateVersion7();
     private readonly List<(string Connector, Guid Tenant)> _invalidated = [];
     private readonly List<Guid> _nudged = [];
-    private readonly ConnectorConfigurationRepository _configurations;
+    private Action? _onInvalidated;
+    private readonly Mock<ISecretEncryptionService> _encryption = new();
+    private readonly FailingRepository _configurations;
     private readonly ConnectorConfigurationService _service;
 
     public ConnectorConfigurationInvalidationTests()
@@ -52,29 +56,29 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         });
         _dbContext.SaveChanges();
 
-        var encryption = new Mock<ISecretEncryptionService>();
-        encryption.Setup(e => e.IsConfigured).Returns(true);
-        encryption
+        _encryption.Setup(e => e.IsConfigured).Returns(true);
+        _encryption
             .Setup(e => e.EncryptSecrets(It.IsAny<Dictionary<string, string>>()))
             .Returns<Dictionary<string, string>>(d => d);
-        encryption
+        _encryption
             .Setup(e => e.DecryptSecrets(It.IsAny<Dictionary<string, string>>()))
             .Returns<Dictionary<string, string>>(d => d);
 
         var nudge = new ConnectorPollerNudge();
         nudge.Subscribe(CanonicalName, _nudged.Add);
 
-        _configurations = new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System);
+        _configurations = new FailingRepository(_dbContext.AsFactory());
         _service = new ConnectorConfigurationService(
             _configurations,
             new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(_dbContext.AsFactory()),
-            encryption.Object,
+            _encryption.Object,
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
+            SettableTenantAccessor.Resolved(_tenantId),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
-            [new RecordingInvalidator(_invalidated), nudge],
+            [new RecordingInvalidator(_invalidated, () => _onInvalidated?.Invoke()), nudge],
             TimeProvider.System,
             NullLogger<ConnectorConfigurationService>.Instance);
     }
@@ -166,20 +170,135 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteConfigurationAsync_InvalidatesOnlyWhenARowWasDeleted()
+    public async Task DeleteConfigurationAsync_InvalidatesForTheTenant()
     {
-        (await _service.DeleteConfigurationAsync(ConnectorName)).Should().BeFalse();
-        _invalidated.Should().BeEmpty();
-
         await _service.SetActiveAsync(ConnectorName, isActive: true);
         _invalidated.Clear();
 
         (await _service.DeleteConfigurationAsync(ConnectorName)).Should().BeTrue();
         _invalidated.Should().ContainSingle().Which.Should().Be((CanonicalName, _tenantId));
+        (await _service.DeleteConfigurationAsync(ConnectorName)).Should().BeFalse();
     }
 
-    private sealed class RecordingInvalidator(List<(string Connector, Guid Tenant)> sink) : IConnectorCacheInvalidator
+    private Task Write(string write, CancellationToken ct = default) => write switch
     {
-        public void Invalidate(string connectorName, Guid tenantId) => sink.Add((connectorName, tenantId));
+        "save" => _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse("{\"enabled\":true}"), ct: ct),
+        "secrets" => _service.SaveSecretsAsync(
+            ConnectorName, new Dictionary<string, string> { ["password"] = "new" }, modifiedBy: null, saver: null, ct),
+        "active" => _service.SetActiveAsync(ConnectorName, isActive: true, ct: ct),
+        "delete" => _service.DeleteConfigurationAsync(ConnectorName, ct),
+        _ => throw new ArgumentOutOfRangeException(nameof(write)),
+    };
+
+    [Theory]
+    [InlineData("save")]
+    [InlineData("secrets")]
+    [InlineData("active")]
+    [InlineData("delete")]
+    public async Task AWriteThatWasStoredAndStillFailed_InvalidatesForTheTenant(string write)
+    {
+        await _service.SetActiveAsync(ConnectorName, isActive: false);
+        var before = await _configurations.FindAsync(CanonicalName, default);
+        _invalidated.Clear();
+        _configurations.AfterWrite = () => throw new TransientFault();
+
+        var act = () => Write(write);
+
+        await act.Should().ThrowAsync<TransientFault>();
+        (await _configurations.FindAsync(CanonicalName, default)).Should().NotBeEquivalentTo(before, "the write was stored");
+        _invalidated.Should().ContainSingle().Which.Should().Be((CanonicalName, _tenantId));
+    }
+
+    [Theory]
+    [InlineData("save")]
+    [InlineData("secrets")]
+    [InlineData("active")]
+    public async Task AWriteWhoseSignInHoldCannotBeEnded_InvalidatesForTheTenant(string write)
+    {
+        await _service.SetActiveAsync(ConnectorName, isActive: false);
+        await HoldAsync();
+        _invalidated.Clear();
+        _configurations.BeforeRemove = () => throw new TransientFault();
+
+        var act = () => Write(write);
+
+        await act.Should().ThrowAsync<TransientFault>();
+        _invalidated.Should().ContainSingle().Which.Should().Be((CanonicalName, _tenantId));
+    }
+
+    /// <summary>The caches tell the poller to run, which must not find the connector still held.</summary>
+    [Fact]
+    public async Task APersonWhoLeavesOnceTheirWriteIsStored_StillEndsTheSignInHold()
+    {
+        await _service.SetActiveAsync(ConnectorName, isActive: true);
+        await HoldAsync();
+        _invalidated.Clear();
+        using var request = new CancellationTokenSource();
+        _configurations.AfterWrite = request.Cancel;
+
+        bool? heldWhenTold = null;
+        _onInvalidated = () => heldWhenTold = HeldAsync().GetAwaiter().GetResult();
+
+        await Write("secrets", request.Token);
+
+        heldWhenTold.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SecretsThatCannotBeEncrypted_InvalidateNothing()
+    {
+        _encryption.Setup(e => e.IsConfigured).Returns(false);
+
+        var act = () => Write("secrets");
+
+        await act.Should().ThrowAsync<SecretEncryptionNotConfiguredException>();
+        _invalidated.Should().BeEmpty();
+    }
+
+    /// <summary>A store whose write can fail after it was stored, as one that loses the answer to its commit does.</summary>
+    private sealed class FailingRepository(INocturneDbContextFactory contexts)
+        : ConnectorConfigurationRepository(contexts, TimeProvider.System)
+    {
+        public Action? AfterWrite { get; set; }
+
+        public Action? BeforeRemove { get; set; }
+
+        private async Task<T> Stored<T>(Task<T> write)
+        {
+            var written = await write;
+            AfterWrite?.Invoke();
+            return written;
+        }
+
+        public override Task<ConnectorConfigurationRecord> SaveConfigurationAsync(
+            string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy, CancellationToken ct) =>
+            Stored(base.SaveConfigurationAsync(connectorName, configurationJson, encryptedAddressesJson, modifiedBy, ct));
+
+        public override Task<ConnectorConfigurationRecord> SaveSecretsAsync(
+            string connectorName, string secretsJson, string? modifiedBy, CancellationToken ct) =>
+            Stored(base.SaveSecretsAsync(connectorName, secretsJson, modifiedBy, ct));
+
+        public override Task<ConnectorConfigurationRecord> SetActiveAsync(
+            string connectorName, bool isActive, string? modifiedBy, CancellationToken ct) =>
+            Stored(base.SetActiveAsync(connectorName, isActive, modifiedBy, ct));
+
+        public override Task<ConnectorConfigurationRecord?> DeleteAsync(string connectorName, CancellationToken ct) =>
+            Stored(base.DeleteAsync(connectorName, ct));
+
+        public override Task<bool> RemoveVendorStateAsync(string connectorName, string key, CancellationToken ct)
+        {
+            BeforeRemove?.Invoke();
+            ct.ThrowIfCancellationRequested();
+            return base.RemoveVendorStateAsync(connectorName, key, ct);
+        }
+    }
+
+    private sealed class RecordingInvalidator(List<(string Connector, Guid Tenant)> sink, Action told) : IConnectorCacheInvalidator
+    {
+        public void Invalidate(string connectorName, Guid tenantId)
+        {
+            sink.Add((connectorName, tenantId));
+            told();
+        }
     }
 }

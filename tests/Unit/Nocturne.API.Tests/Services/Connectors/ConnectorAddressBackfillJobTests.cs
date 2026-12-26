@@ -227,7 +227,6 @@ public class ConnectorAddressBackfillJobTests : IDisposable
         var toggled = await RowAsync("nightscout");
         toggled.ConfigurationJson.Should().Contain(PathSecret);
         toggled.EncryptedAddressesJson.Should().BeNull();
-        _invalidator.VerifyNoOtherCalls();
 
         _repository.BeforeSeal = null;
         (await RunAsync(new MarkingSecrets())).Should().Be(JobOutcome.Done);
@@ -236,6 +235,19 @@ public class ConnectorAddressBackfillJobTests : IDisposable
         row.ConfigurationJson.Should().NotContain(PathSecret);
         ConnectorEnabledKey.IsEnabled(row.ConfigurationJson).Should().BeTrue();
         SecretMap.Parse(row.EncryptedAddressesJson)["url"].Should().Be(MarkingSecrets.Mark + Url);
+    }
+
+    [Fact]
+    public async Task An_address_that_was_sealed_by_a_write_that_failed_empties_the_caches()
+    {
+        await SeedAsync("nightscout", JsonSerializer.Serialize(new { url = Url }));
+        _repository.AfterSeal = () => throw new TransientFault();
+
+        var run = () => RunAsync(new MarkingSecrets());
+
+        await run.Should().ThrowAsync<TransientFault>();
+        (await RowAsync("nightscout")).ConfigurationJson.Should().NotContain(PathSecret);
+        _invalidator.Verify(i => i.Invalidate("nightscout", _tenant.TenantId), Times.Once);
     }
 
     [Fact]
@@ -286,6 +298,8 @@ public class ConnectorAddressBackfillJobTests : IDisposable
 
         public Func<Task>? BeforeSeal { get; set; }
 
+        public Action? AfterSeal { get; set; }
+
         public override async Task<bool> SealAddressesAsync(
             string connectorName, string readConfigurationJson, string configurationJson, string encryptedAddressesJson,
             CancellationToken ct)
@@ -295,6 +309,7 @@ public class ConnectorAddressBackfillJobTests : IDisposable
             var sealedRow = await base.SealAddressesAsync(connectorName, readConfigurationJson, configurationJson, encryptedAddressesJson, ct);
             if (sealedRow)
                 Seals++;
+            AfterSeal?.Invoke();
             return sealedRow;
         }
     }

@@ -1,6 +1,8 @@
+using System.Data.Common;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -399,6 +401,38 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
         var config = JsonNode.Parse(saved.ConfigurationJson)!.AsObject();
         config["region"]!.GetValue<string>().Should().Be("us");
         config["enabled"]!.GetValue<bool>().Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACallerWhoLeavesOnceTheWriteIsCommittedStillGetsTheRecord(bool toggles)
+    {
+        var tenant = await SeedTenantAsync();
+        await Configurations(tenant).SaveConfigurationAsync("glooko", """{"enabled":true}""", null, null, CancellationToken.None);
+        using var request = new CancellationTokenSource();
+        var configurations = new ConnectorConfigurationRepository(
+            new SuppliedContextFactory(() => TestContexts.Context(
+                database.AppConnectionString, tenant, interceptors: [new CancelAfterWrite(request)])),
+            TimeProvider.System);
+
+        var written = toggles
+            ? await configurations.SetActiveAsync("glooko", false, "owner", request.Token)
+            : await configurations.SaveConfigurationAsync("glooko", """{"region":"eu"}""", null, "owner", request.Token);
+
+        request.IsCancellationRequested.Should().BeTrue();
+        written.ModifiedBy.Should().Be("owner");
+    }
+
+    private sealed class CancelAfterWrite(CancellationTokenSource request) : DbCommandInterceptor
+    {
+        public override ValueTask<int> NonQueryExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (BeforeStatement.UpdateOf("connector_configurations")(command))
+                request.Cancel();
+            return ValueTask.FromResult(result);
+        }
     }
 
     [Fact]

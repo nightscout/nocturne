@@ -20,6 +20,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -79,6 +80,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
         encryption,
         Mock.Of<ISignalRBroadcastService>(),
         new TestAuditActor(),
+        Mock.Of<ITenantAccessor>(),
         new ConfigurationBuilder().Build(),
         Mock.Of<IHostEnvironment>(),
         [],
@@ -418,6 +420,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
+            Mock.Of<ITenantAccessor>(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],

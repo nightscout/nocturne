@@ -13,6 +13,7 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Dexcom.Configurations;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -116,6 +117,7 @@ public class ConnectorConfigurationRequiredFieldTests : IDisposable
         new MarkingSecrets(),
         Mock.Of<ISignalRBroadcastService>(),
         new TestAuditActor(),
+        Mock.Of<ITenantAccessor>(),
         new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
         Mock.Of<IHostEnvironment>(),
         [],
