@@ -5,6 +5,7 @@ using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Reports.Derived;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -209,9 +210,17 @@ public class EventListDatasetTests
     {
         ReportLayerResult Layer(string id, ChartColor? color) => new()
         {
-            Id = id, Title = id, XKind = ReportXKind.Value, Side = ReportAxisSide.None, Mark = ReportMark.Points, Bindings = new ReportLayerBindings { X = "startGlucose", Y = ["peakRise"] },
+            Id = id,
+            Title = id,
+            XKind = ReportXKind.Value,
+            Side = ReportAxisSide.None,
+            Mark = ReportMark.Points,
+            Bindings = new ReportLayerBindings { X = "startGlucose", Y = ["peakRise"] },
             Fields = [new ReportField("peakRise", "Peak rise", ReportFieldKind.Number, "mg/dL", "")],
-            Status = ReportPanelStatus.Ok, Summary = "", Window = new ReportWindow(0, 1), Color = color,
+            Status = ReportPanelStatus.Ok,
+            Summary = "",
+            Window = new ReportWindow(0, 1),
+            Color = color,
         };
 
         var hued = ReportSpecRunner.Hue([Layer("g1", ChartColor.Profile), Layer("g2", ChartColor.Chart3)]);
@@ -315,5 +324,35 @@ public class EventListDatasetTests
         unnamedBindings.Fit.Should().BeNull("the default line is peak rise's, which these points do not draw");
         Layer("""{ "name": "event_outcomes" }""", "points", """, "bindings": { "x": "timeOfDay", "y": ["peakRise"] }""")
             .Errors.Should().BeEmpty("the default line is along the glucose at the event, not along the time of day");
+    }
+
+    private static EventResponseEvent Low(double nadir, SensorRangeSide? side, double drop = 50, bool dropIsEstimate = false) => new()
+    {
+        Metrics = new EventMetrics { Nadir = nadir, NadirOutsideSensorRange = side, Drop = drop, DropIsEstimate = dropIsEstimate },
+    };
+
+    [Fact]
+    public void The_spread_of_a_reading_names_the_side_of_a_stand_in_in_any_unit()
+    {
+        EventResponseEvent[] events = [Low(39, SensorRangeSide.Below), Low(39, SensorRangeSide.Below), Low(60, null), new()];
+
+        var spread = EventOutcomeInfo.Of(EventOutcome.Nadir).Spread(events, useMmol: true)!;
+
+        spread.N.Should().Be(3);
+        spread.OutsideSensorRange!.P50.Should().Be(SensorRangeSide.Below);
+        spread.OutsideSensorRange.P90.Should().BeNull();
+        spread.P90.Should().BeLessThan(4);
+        EventOutcomeInfo.Of(EventOutcome.Nadir).IsEstimate(events[0]).Should().BeTrue();
+        EventOutcomeInfo.Of(EventOutcome.Nadir).IsEstimate(events[2]).Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_spread_of_a_change_is_an_estimate_when_one_event_is()
+    {
+        var drop = EventOutcomeInfo.Of(EventOutcome.Drop);
+
+        drop.Spread([Low(60, null), Low(60, null, dropIsEstimate: true)], useMmol: false)!.PercentilesAreEstimates.Should().BeTrue();
+        drop.Spread([Low(39, SensorRangeSide.Below)], useMmol: false)!.PercentilesAreEstimates.Should().BeFalse();
+        EventOutcomeInfo.Of(EventOutcome.NetInsulin).Spread([Low(60, null)], useMmol: false).Should().BeNull();
     }
 }
