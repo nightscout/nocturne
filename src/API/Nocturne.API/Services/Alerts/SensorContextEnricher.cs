@@ -53,6 +53,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// <summary>Predictions are produced at fixed intervals from "now"; this is the cadence
     /// used by both AID device-status uploads and the oref WASM curve.</summary>
     private const int PredictionIntervalMinutes = 5;
+    private const long MinuteMs = 60_000;
 
     private readonly SensorContextEnricherDependencies _deps;
     private readonly IServiceProvider _serviceProvider;
@@ -138,7 +139,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             var asOf = isReplay
                 ? new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc))
                 : (DateTimeOffset?)null;
-            var (predictions, curves) = await FetchPredictionsAsync(asOf, ct);
+            var (predictions, curves) = await FetchPredictionsAsync(asOf, now, ct);
             enriched = enriched with { Predictions = predictions, PredictionCurves = curves };
         }
 
@@ -250,9 +251,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         var enriched = baseCtx;
 
-        // The target-range entry in effect places the glucose bucket and is the target_low and
-        // target_high a limit can name, so both read one resolution and cannot disagree. With no entry
-        // the bucket falls back to clinical defaults and the targets stay absent. A failed read is not
+        // The target-range entry in effect gives the glucose bucket (BucketOf) and the target_low and
+        // target_high a limit can name, so both read one resolution. A failed read is not
         // "no entry": it leaves the bucket absent too, so only the rules that read them wait.
         var bucketReading = needs.NeedsGlucoseBucket ? enriched.LatestValue : null;
         if (needs.NeedsTargetRange || bucketReading is not null)
@@ -394,25 +394,19 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     private sealed record SpanStart(DateTime? At);
 
     /// <summary>
-    /// The bucket of <paramref name="glucoseMgdl"/> by <paramref name="entry"/>'s boundaries, or with
-    /// no entry by the consensus in-range band and clinical bucket defaults.
+    /// The bucket of <paramref name="glucoseMgdl"/> by <paramref name="entry"/>'s boundaries. The
+    /// consensus in-range band stands in for a range there is none of: no entry, or a single target
+    /// (low and high equal), which is what a pump or loop aims at and not where glucose is low or high.
     /// </summary>
-    private static GlucoseBucket BucketOf(decimal glucoseMgdl, TargetRangeEntry? entry) =>
-        entry is null
-            ? GlucoseBucketResolver.Compute(
-                glucoseMgdl,
-                GlucoseConstants.TargetBottomMgdl.ToDecimal(),
-                GlucoseConstants.TargetTopMgdl.ToDecimal(),
-                null,
-                null,
-                null)
-            : GlucoseBucketResolver.Compute(
-                glucoseMgdl,
-                entry.Low.ToDecimal(),
-                entry.High.ToDecimal(),
-                entry.VeryLow,
-                entry.TightHigh,
-                entry.VeryHigh);
+    private static GlucoseBucket BucketOf(decimal glucoseMgdl, TargetRangeEntry? entry)
+    {
+        var low = GlucoseConstants.TargetBottomMgdl.ToDecimal();
+        var high = GlucoseConstants.TargetTopMgdl.ToDecimal();
+        if (entry is not null && entry.Low.ToDecimal() != entry.High.ToDecimal())
+            (low, high) = (entry.Low.ToDecimal(), entry.High.ToDecimal());
+        return GlucoseBucketResolver.Compute(
+            glucoseMgdl, low, high, entry?.VeryLow, entry?.TightHigh, entry?.VeryHigh);
+    }
 
     /// <summary>
     /// Populates the looping-related facts (APS cycle/enaction/sensitivity, pump status and
@@ -509,15 +503,9 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
         if (needs.NeedsUploaderStatus)
         {
-            var uploader = await _deps.UploaderSnapshots.GetLatestAsync(asOf, ct);
-            if (uploader is not null)
-            {
-                enriched = enriched with
-                {
-                    UploaderBatteryPercent = uploader.Battery.HasValue ? (decimal?)uploader.Battery.Value : null,
-                    HasEverUploaderSnapshot = true,
-                };
-            }
+            var level = await RecentUploaderBattery.ReadAsync(
+                _deps.UploaderSnapshots, now, isReplay ? now : DeviceClockSkew.LatestCredible(now), ct);
+            enriched = enriched with { UploaderBatteryPercent = level, HasEverUploaderSnapshot = level is not null };
         }
 
         if (needs.NeedsTransmitterStatus)
@@ -716,10 +704,10 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
     /// <summary>
     /// The default series the prediction service returns and every named curve it returns, each
-    /// under its name with the offsets the default has always had (engine-semantics.md §4).
+    /// under its name with the same offsets as the default (engine-semantics.md §4).
     /// </summary>
     private async Task<(IReadOnlyList<PredictedGlucosePoint> Default, IReadOnlyDictionary<ForecastCurve, IReadOnlyList<PredictedGlucosePoint>> Curves)>
-        FetchPredictionsAsync(DateTimeOffset? asOf, CancellationToken ct)
+        FetchPredictionsAsync(DateTimeOffset? asOf, DateTime now, CancellationToken ct)
     {
         // Optional dependency — registered conditionally based on PredictionOptions.
         // GetService<> returns null when unavailable (PredictionSource.None or DI not wired).
@@ -745,6 +733,11 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         }
 
         var interval = response.IntervalMinutes > 0 ? response.IntervalMinutes : PredictionIntervalMinutes;
+        // Its device's clock is wrong, so it does not say when any of its points is.
+        if (response.Timestamp.UtcDateTime > DeviceClockSkew.LatestCredible(now))
+            return NoPredictions;
+
+        var startsIn = (int)(response.Timestamp.ToUnixTimeMilliseconds() / MinuteMs - now.ToMills() / MinuteMs);
         var curves = new (ForecastCurve Name, IReadOnlyList<double>? Values)[]
         {
             (ForecastCurve.Iob, response.Predictions.IobOnly),
@@ -757,11 +750,11 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         var named = new Dictionary<ForecastCurve, IReadOnlyList<PredictedGlucosePoint>>();
         foreach (var (name, curve) in curves)
         {
-            if (curve is { Count: > 0 })
-                named[name] = Points(curve, interval);
+            if (curve is not null && Points(curve, startsIn, interval) is { Count: > 0 } ahead)
+                named[name] = ahead;
         }
         var main = response.Predictions.Default;
-        return (main is { Count: > 0 } ? Points(main, interval) : Array.Empty<PredictedGlucosePoint>(), named);
+        return (main is null ? [] : Points(main, startsIn, interval), named);
     }
 
     /// <summary>
@@ -781,18 +774,16 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             .ToArray();
     }
 
-    private static IReadOnlyList<PredictedGlucosePoint> Points(IReadOnlyList<double> curve, int interval)
-    {
-        var points = new List<PredictedGlucosePoint>(curve.Count);
-        for (var i = 0; i < curve.Count; i++)
-        {
-            // Curve index 0 is "now"; first forward step is index 1. Offset minutes are measured
-            // from the current reading; the engine filters by WithinMinutes.
-            var offsetMinutes = (i + 1) * interval;
-            points.Add(new PredictedGlucosePoint(offsetMinutes, curve[i].ToDecimal()));
-        }
-        return points;
-    }
+    /// <summary>
+    /// The points of a curve whose first value is <paramref name="startsIn"/> minutes from now, negative for
+    /// a forecast that started before. A point before the current minute has passed and is left out.
+    /// </summary>
+    private static IReadOnlyList<PredictedGlucosePoint> Points(IReadOnlyList<double> curve, int startsIn, int interval) =>
+    [
+        .. curve
+            .Select((mgdl, i) => new PredictedGlucosePoint(startsIn + i * interval, mgdl.ToDecimal()))
+            .Where(point => point.OffsetMinutes >= 0),
+    ];
 
     private async Task<DateTime?> FetchLatestEventAsync(DeviceEventType eventType, DateTime? asOf, CancellationToken ct)
     {

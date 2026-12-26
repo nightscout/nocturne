@@ -169,16 +169,18 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     }
 
     /// <inheritdoc />
-    public async Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default)
+    public async Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default) =>
+        (await GetExtendedStartedWithinAsync(at - Bolus.MaxExtendedDuration, at, ct))
+        .Where(b => b.Timestamp < at && (at - b.Timestamp).TotalMinutes < b.Duration);
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<Bolus>> GetExtendedStartedWithinAsync(DateTime from, DateTime to, CancellationToken ct = default)
     {
         string?[] extended = [nameof(Core.Models.V4.BolusType.Square), nameof(Core.Models.V4.BolusType.Dual)];
         var entities = await PageAsync(
-            "extended", at - Bolus.MaxExtendedDuration, at, device: null, source: null,
-            int.MaxValue, offset: 0, descending: false, ct,
-            query => query.Where(e => e.Duration > 0 && extended.Contains(e.BolusType)));
-        return entities
-            .Where(e => e.Timestamp < at && (at - e.Timestamp).TotalMinutes < e.Duration)
-            .Select(BolusMapper.ToDomainModel);
+            "extended", from, to, device: null, source: null, int.MaxValue, offset: 0, descending: false, ct,
+            query => query.Where(e => extended.Contains(e.BolusType)));
+        return entities.Select(BolusMapper.ToDomainModel);
     }
 
     /// <inheritdoc />

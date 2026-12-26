@@ -456,19 +456,6 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? asOf, CancellationToken ct = default) =>
         GetLatestByEventTypesAsync([.. eventTypes], patientDeviceId: null, asOf, ct);
 
-    /// <summary>
-    /// Gets the latest device event from a set of event types.
-    /// </summary>
-    /// <param name="eventTypes">The types of device events to search for.</param>
-    /// <param name="patientDeviceId">Optional filter restricting the search to a single registered patient device.</param>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>The latest device event, or null if none found.</returns>
-    public Task<DeviceEvent?> GetLatestByEventTypesAsync(
-        DeviceEventType[] eventTypes,
-        Guid? patientDeviceId = null,
-        CancellationToken ct = default) =>
-        GetLatestByEventTypesAsync(eventTypes, patientDeviceId, asOf: null, ct);
-
     /// <inheritdoc />
     /// <remarks>
     /// Reads the newest survivor of the matching events (<see cref="DuplicateGroupPrimaries.ReadNewestSurvivorAsync"/>), so

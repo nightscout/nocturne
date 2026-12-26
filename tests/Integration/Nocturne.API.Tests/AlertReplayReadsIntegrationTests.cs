@@ -149,7 +149,7 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
                 db.Add(At(new BolusEntity { Insulin = 0.1, BolusKind = nameof(BolusKind.Algorithm), Automatic = true }, at.AddSeconds(50)));
             db.Add(At(new ApsSnapshotEntity { AidAlgorithm = nameof(AidAlgorithm.OpenAps), Enacted = i % 4 == 0, SensitivityRatio = i % 5 == 0 ? 0.9 + i % 4 * 0.1 : null, EventualBg = 90 + i % 60, Iob = at < End.AddHours(-12) ? null : i % 9 * 0.2, Cob = at < End.AddHours(-12) ? null : i % 30, PredictedDefaultJson = "[100,95,90]", PredictedStartTimestamp = at }, at.AddSeconds(20)));
             db.Add(At(new PumpSnapshotEntity { BatteryPercent = 100 - i % 90, Reservoir = i % 60 == 0 ? 180 - i % 120 : null, DataSource = i % 9 == 0 ? "manual" : "loop" }, at.AddSeconds(25)));
-            db.Add(At(new UploaderSnapshotEntity { Battery = i % 6 == 0 ? null : at > End.AddHours(-9) ? 12 : 95 - i % 71, Type = i % 2 == 0 ? "phone" : TransmitterStatus.UploaderType, AdditionalPropertiesJson = $$"""{"transmitter":{"voltagea":{{290 + i % 20}} } }""" }, at.AddSeconds(30)));
+            db.Add(At(new UploaderSnapshotEntity { Device = i % 5 == 0 ? "tablet" : null, Battery = i % 6 == 0 ? null : at > End.AddHours(-9) ? 12 : 95 - i % 71, Type = i % 2 == 0 ? "phone" : TransmitterStatus.UploaderType, AdditionalPropertiesJson = $$"""{"transmitter":{"voltagea":{{290 + i % 20}} } }""" }, at.AddSeconds(30)));
         }
 
         // The carbs of the first day of the window are a day old before the next ones.

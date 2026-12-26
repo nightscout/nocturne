@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.V4;
@@ -46,33 +47,30 @@ public class UploaderSnapshotRepository : SyncUpsertRepositoryBase<UploaderSnaps
         UploaderSnapshotMapper.UpdateEntity(target, source);
 
     /// <inheritdoc />
-    public async Task<UploaderSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default)
+    public async Task<int?> GetWeakestBatteryAsync(DateTime from, DateTime notAfter, CancellationToken ct = default)
     {
-        if (asOf is not { } at || !HistoryReadWindow.Holds(at) || at < HistoryReadWindow.Current!.From)
-            return await ReadLatestAsync(asOf, ct);
+        var asked = new HistoryReadWindow.TimePage(from, notAfter, int.MaxValue, 0, Descending: true);
+        var levels = await HistoryReadWindow.PageAsync(this, "battery levels", asked, l => l.Timestamp, ReadAsync)
+            ?? await ReadAsync(asked);
+        return levels
+            .GroupBy(l => string.IsNullOrEmpty(l.Device) ? null : l.Device)
+            .Select(device => device.OrderByDescending(l => l.Timestamp).ThenBy(l => l.Battery).First().Battery)
+            .Min();
 
-        // The lowest level of all time: the lowest before the window, and those of the window by `at`.
-        var from = HistoryReadWindow.Current.From;
-        var before = await HistoryReadWindow.HeldAsync(this, "latest before the window", () => ReadLatestAsync(from.AddMicroseconds(-1), ct));
-        var lowest = (await PageAsync("all", from, at, device: null, source: null, int.MaxValue, offset: 0, descending: true, ct))
-            .MinBy(s => s.Battery ?? int.MaxValue);
-        return lowest is not null && (before is null || (lowest.Battery ?? int.MaxValue) <= (before.Battery ?? int.MaxValue))
-            ? ToDomain(lowest)
-            : before;
+        async Task<List<BatteryLevel>> ReadAsync(HistoryReadWindow.TimePage page)
+        {
+            await using var ctx = await ContextFactory.CreateAsync(ct);
+            return await ctx.UploaderSnapshots.AsNoTracking()
+                .Where(e => e.Battery != null)
+                .InWindow(page.From, page.To)
+                .InObservationOrder(page.Descending)
+                .Take(page.Limit)
+                .Select(e => new BatteryLevel(e.Device, e.Timestamp, e.Battery))
+                .ToListAsync(ct);
+        }
     }
 
-    private async Task<UploaderSnapshot?> ReadLatestAsync(DateTime? asOf, CancellationToken ct)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.UploaderSnapshots.AsNoTracking();
-        if (asOf.HasValue) query = query.Where(e => e.Timestamp <= asOf.Value);
-        var entity = await query
-            .OrderBy(e => e.Battery == null)        // false (has battery) before true (null) — nulls last
-            .ThenBy(e => e.Battery)                 // lowest battery first
-            .ThenByDescending(e => e.Timestamp)     // tie-break: most recent
-            .FirstOrDefaultAsync(ct);
-        return entity is null ? null : UploaderSnapshotMapper.ToDomainModel(entity);
-    }
+    private sealed record BatteryLevel(string? Device, DateTime Timestamp, int? Battery);
 
     /// <inheritdoc />
     public async Task<UploaderSnapshot?> GetLatestWithUploaderAsync(DateTime from, CancellationToken ct = default)

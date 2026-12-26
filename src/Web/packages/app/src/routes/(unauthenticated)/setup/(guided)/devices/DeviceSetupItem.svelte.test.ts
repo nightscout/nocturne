@@ -27,6 +27,7 @@ vi.mock("#lib/api/generated/setupDevices.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getDevices: () => remoteQuery(() => []),
   getDiscoveredSources: () => remoteQuery(() => []),
+  getPrimaryCgm: () => remoteQuery(() => undefined),
   getInsulins: () => remoteQuery(() => []),
   createDevice: remoteForm(),
   updateDevice: remoteForm(),
