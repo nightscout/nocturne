@@ -118,6 +118,8 @@ public class PredictionDeliveredBasalTests
             Mock.Of<IEntryService>(e =>
                 e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<IEnumerable<Entry>>(PredictionServiceTests.LevelReadings())),
+            Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
+            Mock.Of<IPrimaryCgm>(),
             Mock.Of<ITreatmentService>(t =>
                 t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<IReadOnlyList<Treatment>>(Array.Empty<Treatment>())),
@@ -128,7 +130,7 @@ public class PredictionDeliveredBasalTests
                 == Task.FromResult(_scheduledNow)),
             _sensitivity.Object,
             Mock.Of<ICarbRatioResolver>(),
-            Mock.Of<ITargetRangeResolver>(),
+            PredictionServiceTests.TargetsSet(),
             _therapy.Object,
             Mock.Of<IPatientInsulinRepository>(),
             new FakeTimeProvider(Now),

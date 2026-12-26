@@ -26,6 +26,8 @@ export interface ChartLabels {
   autoBasal: string;
   tempBasal: string;
   extendedBolus: string;
+  /** Said under an insulin on board that holds an extended bolus of which the details are not known. */
+  extendedBolusCountedWhole: string;
   scheduled: string;
   scheduledBasal: string;
   suspended: string;
@@ -46,6 +48,9 @@ export interface ChartLabels {
   fingerstickBg: string;
   /** A fluid intake record's name. */
   fluid: string;
+  note: string;
+  /** A note whose writer is known, e.g. "Note from Anna". */
+  noteFrom: (author: string) => string;
   /** A reading the sensor marked invalid, which no statistic counts. */
   sensorError: string;
   /** The value of a reading lower than the sensor can measure, in place of its number. */
@@ -127,6 +132,7 @@ type ChartLabelFunction =
   | "carbAmount"
   | "fluidAmount"
   | "basalRate"
+  | "noteFrom"
   | "basalInjection"
   | "rangeLimits"
   | "target"
@@ -152,6 +158,7 @@ export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels
     carbAmount,
     fluidAmount,
     basalRate,
+    noteFrom,
     basalInjection,
     rangeLimits,
     target,
@@ -172,6 +179,7 @@ export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels
       carbAmount: carbAmount(FIRST),
       fluidAmount: fluidAmount(FIRST),
       basalRate: basalRate(FIRST),
+      noteFrom: noteFrom(FIRST),
       basalInjection: basalInjection(FIRST, SECOND),
       rangeLimits: rangeLimits(FIRST, SECOND),
       target: target(FIRST),
@@ -205,6 +213,7 @@ export function deserializeChartLabels(data: SerializedChartLabels): ChartLabels
     carbAmount: (grams) => fill(data.templates.carbAmount, grams),
     fluidAmount: (milliliters) => fill(data.templates.fluidAmount, milliliters),
     basalRate: (rate) => fill(data.templates.basalRate, rate),
+    noteFrom: (author) => fill(data.templates.noteFrom, author),
     basalInjection: (units, name) => fill(data.templates.basalInjection, units, name ?? ""),
     rangeLimits: (low, high) => fill(data.templates.rangeLimits, low, high),
     target: (range) => fill(data.templates.target, range),

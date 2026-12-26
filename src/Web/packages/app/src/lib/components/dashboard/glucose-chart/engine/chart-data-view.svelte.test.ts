@@ -89,7 +89,12 @@ describe("createStaticChartView", () => {
           startMills: at(-60),
           endMills: at(30),
           state: "fallback",
-          profileActivation: { baseProfileName: "Weekday", percentage: 110, timeshiftHours: 1 },
+          profileActivation: {
+            baseProfileName: "Weekday@@@@@1700000000000",
+            displayName: "Weekday",
+            percentage: 110,
+            timeshiftHours: 1,
+          },
         },
         { startMills: at(30), state: "Weekend" },
         { startMills: at(-120), endMills: at(-60), state: "Gone" },
@@ -346,6 +351,14 @@ describe("createStaticChartView", () => {
     });
 
     expect(engine.staleBasalData).toBeNull();
+  });
+
+  it("judges the basal of a past window at that window's end, not at now", () => {
+    const dayLater = TO + 24 * 60 * MINUTE;
+    const engine = engineFor({ lastPumpSyncMills: TO - 2 * MINUTE }, undefined, dayLater);
+
+    expect(engine.staleBasalData).toBeNull();
+    expect(engine.finders.isStaleBasalTime(new Date(TO))).toBe(false);
   });
 
   it("reads the pump mode of the latest span when none is active now", () => {

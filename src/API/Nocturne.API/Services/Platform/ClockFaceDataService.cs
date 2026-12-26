@@ -65,7 +65,7 @@ public sealed class ClockFaceDataService(
 
         if (types.Contains("iob") || types.Contains("cob"))
         {
-            var reading = await iobCob.ReadTotalAsync(nowMills, live: true, ct);
+            var reading = await iobCob.ReadFreshTotalAsync(nowMills, ct);
             var onBoard = OnBoardFigures.Of(reading);
             if (types.Contains("iob"))
                 data.Iob = onBoard.Insulin;
@@ -358,7 +358,7 @@ public sealed class ClockFaceDataService(
 
         try
         {
-            var forecast = await predictions.GetPredictionsAsync(profileId: null, asOf: null, ct);
+            var forecast = await predictions.GetPredictionsAsync(cancellationToken: ct);
             await predictions.MarkEstimateAsync(forecast, ct);
             return forecast;
         }

@@ -69,13 +69,14 @@ public class PatientRecordRepository : IPatientRecordRepository
     }
 
     /// <inheritdoc/>
-    public async Task<int?> GetCarbAbsorptionRateAsync(CancellationToken ct = default)
-    {
-        await using var ctx = await _contextFactory.CreateAsync(ct);
-        return await ctx.PatientRecords.AsNoTracking()
-            .Select(r => r.CarbAbsorptionRate)
-            .FirstOrDefaultAsync(ct);
-    }
+    public Task<int?> GetCarbAbsorptionRateAsync(CancellationToken ct = default) =>
+        HistoryReadWindow.HeldAsync(this, "carb absorption rate", async () =>
+        {
+            await using var ctx = await _contextFactory.CreateAsync(ct);
+            return await ctx.PatientRecords.AsNoTracking()
+                .Select(r => r.CarbAbsorptionRate)
+                .FirstOrDefaultAsync(ct);
+        });
 
     /// <inheritdoc/>
     public async Task SetCarbAbsorptionRateAsync(int? gramsPerHour, CancellationToken ct = default)

@@ -3,9 +3,19 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -116,6 +126,181 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         ShouldHaveReplaced(await SendAsync(HttpMethod.Post, collection, document), collection, id);
 
         AmountOf(collection, await ReadAsync($"{collection}/{id}")).Should().Be(2);
+    }
+
+    /// <summary>Treatments whose dose is stored beside a record of their event type, and served as a meal.</summary>
+    public static TheoryData<string, string, bool> TreatmentsWithADose()
+    {
+        var data = new TheoryData<string, string, bool>();
+        foreach (var (eventType, fields) in new[]
+                 {
+                     ("Exercise", "{}"),
+                     ("Temporary Override", "{}"),
+                     ("Temporary Target", """{"targetTop":120,"targetBottom":100,"units":"mg/dl"}"""),
+                     ("OpenAPS Offline", "{}"),
+                     ("BG Check", """{"glucose":120,"glucoseType":"Finger","units":"mg/dl"}"""),
+                     ("Site Change", "{}"),
+                     ("Note", "{}"),
+                     ("Announcement", "{}"),
+                     ("Bolus Wizard", "{}"),
+                     ("Temp Basal", """{"absolute":0.5}"""),
+                     ("Profile Switch", """{"profile":"Day"}"""),
+                 })
+        {
+            data.Add(eventType, fields, true);
+            data.Add(eventType, fields, false);
+        }
+
+        return data;
+    }
+
+    private JsonObject WithADose(string eventType, string fields, bool identified)
+    {
+        var document = JsonNode.Parse(fields)!.AsObject();
+        (document["eventType"], document["insulin"], document["carbs"], document["duration"]) = (eventType, 2.5, 30, 45);
+        (document["notes"], document["date"], document["utcOffset"], document["app"], document["device"]) = ("Run", _at, 0, "it", _device);
+        if (identified)
+            document["identifier"] = _device[3..27];
+        return document;
+    }
+
+    private async Task<(double Insulin, double Carbs, int Treatments)> TotalsAsync()
+    {
+        var served = (await ReadAsync($"treatments?date$eq={_at}")).AsArray();
+        Output.WriteLine(served.ToJsonString());
+        return (served.Sum(t => t!["insulin"]?.GetValue<double>() ?? 0), served.Sum(t => t!["carbs"]?.GetValue<double>() ?? 0), served.Count);
+    }
+
+    [Theory]
+    [MemberData(nameof(TreatmentsWithADose))]
+    public async Task A_treatment_with_a_dose_sent_again_is_the_stored_one(string eventType, string fields, bool identified)
+    {
+        var id = await CreateAsync("treatments", WithADose(eventType, fields, identified));
+        var before = await TotalsAsync();
+
+        ShouldHaveReplaced(await SendAsync(HttpMethod.Post, "treatments", WithADose(eventType, fields, identified)), "treatments", id);
+        (await TotalsAsync()).Should().Be(before);
+
+        // A dose under the id of a stored temp basal stays as it was first stored
+        if (eventType != "Temp Basal")
+        {
+            var changed = WithADose(eventType, fields, identified);
+            (changed["insulin"], changed["carbs"]) = (3, 40);
+            ShouldHaveReplaced(await SendAsync(HttpMethod.Post, "treatments", changed), "treatments", id);
+            (await TotalsAsync()).Should().Be((before.Insulin + 0.5, before.Carbs + 10, before.Treatments));
+        }
+
+        foreach (var path in identified ? new[] { id, _device[3..27] } : [id])
+        {
+            var put = await SendAsync(HttpMethod.Put, $"treatments/{path}", WithADose(eventType, fields, identified));
+            put.Status.Should().Be(HttpStatusCode.OK, put.Body.ToJsonString());
+            (await TotalsAsync()).Should().Be(before);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(true, 20)]
+    [InlineData(false, 0)]
+    [InlineData(false, 20)]
+    public async Task A_treatment_with_a_dose_sent_again_leaves_the_span_of_another_source_shown_for_its_own(bool identified, int secondsApart)
+    {
+        const string Target = "Temporary Target";
+        const string Fields = """{"targetTop":120,"targetBottom":100,"units":"mg/dl"}""";
+        var id = await CreateAsync("treatments", WithADose(Target, Fields, identified));
+        var other = new StateSpanEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Category = nameof(StateSpanCategory.TemporaryTarget),
+            State = nameof(TemporaryTargetState.Active),
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(_at).UtcDateTime.AddSeconds(secondsApart),
+            Source = DataSources.DexcomConnector,
+            LegacyId = $"pump-{_device}",
+            MetadataJson = $$"""{"{{StateSpanMetadataExtensions.UtcOffsetKey}}":0,"targetTop":110,"targetBottom":110}""",
+        };
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var own = await db.StateSpans.Where(s => s.LegacyId != null).Select(s => s.Id).SingleAsync();
+            db.StateSpans.Add(other);
+            await db.SaveChangesAsync();
+            await db.LinkedRecords.Where(link => link.RecordId == own).ExecuteDeleteAsync();
+            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, other.Id, own);
+        }
+
+        (await ReadAsync($"treatments?eventType$eq={Uri.EscapeDataString(Target)}")).AsArray()
+            .Should().ContainSingle().Which!["targetTop"]!.GetValue<double>().Should().Be(110, "the other source's span is the one shown");
+
+        var changed = WithADose(Target, Fields, identified);
+        changed["insulin"] = 3;
+        var answer = await SendAsync(HttpMethod.Post, "treatments", changed);
+
+        answer.Status.Should().Be(HttpStatusCode.OK, answer.Body.ToJsonString());
+        await using var stored = Fixture.CreateDbContext(Fixture.TenantId);
+        (await stored.Boluses.AsNoTracking().SingleAsync()).Insulin.Should().Be(3);
+        answer.Body["identifier"]!.GetValue<string>().Should().Be(id);
+        (await stored.StateSpans.AsNoTracking().SingleAsync(s => s.Id == other.Id)).MetadataJson.Should().Contain("110");
+    }
+
+    [Fact]
+    public async Task A_put_of_a_treatment_whose_dose_was_changed_since_the_client_read_it_is_refused()
+    {
+        await CreateAsync("treatments", WithADose("Exercise", "{}", identified: true));
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await db.Boluses.ExecuteUpdateAsync(set => set
+                .SetProperty(b => b.Insulin, 3d)
+                .SetProperty(b => b.SysUpdatedAt, DateTime.UtcNow.AddMinutes(10)));
+        var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v3/treatments/{_device[3..27]}")
+        {
+            Content = JsonContent.Create(WithADose("Exercise", "{}", identified: true)),
+        };
+        request.Headers.IfUnmodifiedSince = DateTimeOffset.UtcNow.AddMinutes(5);
+
+        (await AuthenticatedClient.SendAsync(request)).StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+
+        (await TotalsAsync()).Insulin.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task A_treatment_whose_insulin_a_person_deleted_is_accepted_again_without_it()
+    {
+        await CreateAsync("treatments", WithADose("Exercise", "{}", identified: true));
+        using (var scope = Fixture.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(
+                new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false));
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            await scope.ServiceProvider.GetRequiredService<IBolusRepository>()
+                .DeleteAsync(await db.Boluses.Select(b => b.Id).SingleAsync(), WriteOrigin.Live);
+        }
+
+        var answer = await SendAsync(HttpMethod.Post, "treatments", WithADose("Exercise", "{}", identified: true));
+
+        answer.Status.Should().Be(HttpStatusCode.OK, answer.Body.ToJsonString());
+        var (insulin, carbs, _) = await TotalsAsync();
+        (insulin, carbs).Should().Be((0, 30));
+    }
+
+    [Theory]
+    [InlineData("Exercise", "Temporary Override")]
+    [InlineData("BG Check", "Site Change")]
+    [InlineData("Note", "Announcement")]
+    public async Task A_change_of_the_event_type_of_a_treatment_with_a_dose_is_refused(string eventType, string another)
+    {
+        var id = await CreateAsync("treatments", WithADose(eventType, "{}", identified: true));
+        var document = WithADose(another, "{}", identified: true);
+        (document["insulin"], document["carbs"]) = (3, 40);
+        var before = await TotalsAsync();
+
+        foreach (var answer in new[]
+                 {
+                     await SendAsync(HttpMethod.Post, "treatments", document),
+                     await SendAsync(HttpMethod.Put, $"treatments/{id}", document),
+                 })
+        {
+            answer.Status.Should().Be(HttpStatusCode.BadRequest);
+            answer.Body["message"]!.GetValue<string>().Should().Be("Field eventType cannot be modified by the client");
+            (await TotalsAsync()).Should().Be(before);
+        }
     }
 
     [Theory]

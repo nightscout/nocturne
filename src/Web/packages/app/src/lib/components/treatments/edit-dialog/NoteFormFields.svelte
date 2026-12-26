@@ -11,9 +11,10 @@
       eventType: string;
       isAnnouncement: boolean;
     };
+    author?: string;
   }
 
-  let { form = $bindable() }: Props = $props();
+  let { form = $bindable(), author }: Props = $props();
 </script>
 
 <div class="space-y-2">
@@ -22,6 +23,9 @@
     Text
   </Label>
   <Textarea id="text" bind:value={form.text} placeholder="Note text..." rows={3} />
+  {#if author}
+    <p class="text-xs text-muted-foreground wrap-anywhere">Note from {author}</p>
+  {/if}
 </div>
 
 <div class="space-y-2">

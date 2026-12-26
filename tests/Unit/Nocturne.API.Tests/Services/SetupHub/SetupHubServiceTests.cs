@@ -69,7 +69,7 @@ public class SetupHubServiceTests : IDisposable
         {
             // Registered out of order on purpose: the key decides the hub order.
             new AboutItem(factory), new SharingItem(factory, new TenantRepository(factory), new TenantMembershipRepository(factory, AccountLinkRoutes.Off), new MemberInviteRepository(factory), new OAuthGrantRepository(factory), TimeProvider.System), new TherapyItem(factory),
-            DevicesItemOver(db), new AlertsItem(factory, new TenantRepository(factory), new AlertRuleRepository(factory, TimeProvider.System)), new ConnectDataItem(factory, new ConnectorConfigurationRepository(factory, time: TimeProvider.System)),
+            DevicesItemOver(db), new AlertsItem(AlertDeliveryChecks.Over(factory)), new ConnectDataItem(factory, new ConnectorConfigurationRepository(factory, time: TimeProvider.System)),
         }, gaps ?? NoGaps());
     }
 
@@ -231,13 +231,15 @@ public class SetupHubServiceTests : IDisposable
         hub.ResolvedCount.Should().Be(5);
     }
 
-    [Fact]
-    public async Task Alerts_IsNotDoneByARule_ATestNobodyConfirmed_OrAConfirmedTestOfADisabledOrManagedRule()
+    [Theory]
+    [InlineData(false, true, null)]
+    [InlineData(true, false, null)]
+    [InlineData(true, true, "tracker:x")]
+    public async Task Alerts_IsNotDoneByARule_ATestNobodyConfirmed_OrAConfirmedTestWhenNoRuleOfTheOwnerIsOn(
+        bool confirmed, bool enabled, string? managedBy)
     {
         _db.AlertRules.Add(new AlertRuleEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, Name = "Rule only" });
-        RuleWithTest(confirmed: false);
-        RuleWithTest(confirmed: true, enabled: false);
-        RuleWithTest(confirmed: true, managedBy: "tracker:x");
+        RuleWithTest(confirmed, enabled, managedBy);
         await _db.SaveChangesAsync();
 
         var hub = await Service.GetAsync(null, CancellationToken.None);

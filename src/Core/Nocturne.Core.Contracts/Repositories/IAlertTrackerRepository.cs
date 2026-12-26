@@ -65,6 +65,16 @@ public interface IAlertTrackerRepository
         DateTime? renotifyFrom,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Records that the alerts of <paramref name="heldBackBy"/>, and no others, hold the rule back from
+    /// <paramref name="at"/> on: starts a hold-back for each new one and ends each that is not named.
+    /// </summary>
+    Task RecordHoldBacksAsync(
+        Guid alertRuleId,
+        IReadOnlyCollection<Guid> heldBackBy,
+        DateTime at,
+        CancellationToken ct = default);
+
     /// <summary>The excursion with <paramref name="excursionId"/>, or <c>null</c> if there is none.</summary>
     Task<AlertExcursion?> GetExcursionAsync(
         Guid excursionId,
@@ -118,7 +128,7 @@ public interface IAlertTrackerRepository
     /// <param name="excursionId">The open excursion.</param>
     /// <param name="read">Its answer as the evaluation read it.</param>
     /// <param name="endedAt">When the evaluation ended it.</param>
-    /// <param name="mutedBy">A mute made after this was made inside the gap, or landed since, and stands.</param>
+    /// <param name="mutedBy">A mute given after this was given inside the gap, or since, and stands.</param>
     /// <param name="renotify">
     /// Whether the alert is sent again. The send is then recorded at <paramref name="endedAt"/> and holds
     /// the excursion's opening owed, so the sweep finishes a run that dies.

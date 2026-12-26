@@ -55,6 +55,9 @@ public enum InAppNotificationType
     [EnumMember(Value = "system.key_ring_unencrypted"), JsonStringEnumMemberName("system.key_ring_unencrypted")]
     SystemKeyRingUnencrypted,
 
+    [EnumMember(Value = "system.database_disk_low"), JsonStringEnumMemberName("system.database_disk_low")]
+    SystemDatabaseDiskLow,
+
     /// <summary>The notice that Nocturne Relay, and every alert sent through it, stops soon. Sent to owners and platform admins.</summary>
     [EnumMember(Value = "system.relay_ending"), JsonStringEnumMemberName("system.relay_ending")]
     SystemRelayEnding,
@@ -123,6 +126,10 @@ public enum InAppNotificationType
 
     [EnumMember(Value = "connector.declaredZoneChanged"), JsonStringEnumMemberName("connector.declaredZoneChanged")]
     ConnectorDeclaredZoneChanged,
+
+    /// <summary>The notice that the source of a connector the site uses shuts down. Sent to owners.</summary>
+    [EnumMember(Value = "connector.sourceEnding"), JsonStringEnumMemberName("connector.sourceEnding")]
+    ConnectorSourceEnding,
 }
 
 public static class InAppNotificationTypeExtensions

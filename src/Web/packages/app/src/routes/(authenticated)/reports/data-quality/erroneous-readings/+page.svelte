@@ -38,6 +38,7 @@
 
   const summary = $derived(resource.current?.summary);
   const readingsIncluded = $derived(resource.current?.readingsIncluded ?? true);
+  const notesIncluded = $derived(resource.current?.notesIncluded ?? true);
 
   // Marking writes a state span, so the server gates it on glucose write.
   const canMark = $derived(
@@ -161,6 +162,13 @@
           : []),
       ]}
     />
+
+    {#if !notesIncluded}
+      <p class="text-sm text-muted-foreground">
+        Trio can also report a sensor problem in a note. This report does not include these notes,
+        because your access does not include treatments.
+      </p>
+    {/if}
 
     {#if canMark}
       <div class="flex flex-wrap items-end gap-x-6 gap-y-2 rounded-lg border p-4 print:hidden">

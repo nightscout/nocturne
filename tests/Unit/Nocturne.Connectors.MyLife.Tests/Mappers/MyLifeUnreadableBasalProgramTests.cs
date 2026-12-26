@@ -76,7 +76,7 @@ public class MyLifeUnreadableBasalProgramTests
         var broken = Readout(2, "Day", Program("Day", "x"));
         MyLifePumpSettingsReadout[] readouts =
         [
-            Readout(3, "Day", Program("Day", "0.3")), broken, Readout(0, "Day", Program("Day", "0.1")), Readout(1, "Day", Program("Day", "0.2")),
+            Readout(3, "Day", Program("Day", "0.3")), broken, Readout(1, "Day", Program("Day", "0.2")), Readout(0, "Day", Program("Day", "0.1")),
         ];
         var unreadable = new List<UnreadableBasalProgram>();
 
@@ -88,7 +88,14 @@ public class MyLifeUnreadableBasalProgramTests
 
     [Fact]
     public void AStoredVersionStaysInUse_WhenItsReadoutIsNotSentAgain() =>
-        Rates(Map([Readout(1, "Day", Program("Day", "x"))], Stored(0, "Day", 0.8)).Last, "Day").Should().Equal(0.8);
+        Map([Readout(1, "Day", Program("Day", "x"))], Stored(0, "Day", 0.8, 0.9)).Last.Store["Day"].Basal!
+            .Select(entry => (entry.Time, entry.TimeAsSeconds, entry.Value))
+            .Should().Equal(("00:00", 0, 0.8), ("01:00", 3600, 0.9));
+
+    [Fact]
+    public void AStoredVersionWithNoEntriesIsPassedOver() =>
+        Rates(Map([Readout(2, "Day", Program("Day", "x"))], Stored(0, "Day", 0.8), Stored(1, "Day")).Last, "Day")
+            .Should().Equal(0.8);
 
     [Fact]
     public void AStoredVersionWithASegmentOfZeroStaysInUse() =>
@@ -120,13 +127,25 @@ public class MyLifeUnreadableBasalProgramTests
     [InlineData(new[] { "0,8", "1,05", "" }, new[] { 8.0, 105 })]
     [InlineData(new[] { "0,8", "1.234,5" }, new[] { 8.0 })]
     [InlineData(new[] { "0,8", "1,05", "" }, new[] { 0.8, 1.05 })]
-    public void WhatWasOnceStoredOfAnUnreadableProgramIsNoVersionOfIt(string[] rates, double[] once)
+    [InlineData(new[] { "0,8", "1.5", "" }, new[] { 8.0, 1.5 })]
+    [InlineData(new[] { "0,8", null }, new[] { 8.0 })]
+    public void WhatWasOnceStoredOfAnUnreadableProgramIsNoVersionOfIt(string?[] rates, double[] once)
     {
         var (last, unreadable) = Map(
             [Readout(1, "Day", Program("Day", rates))], Stored(1, "Day", once), Stored(0, "Day", 0.8));
 
         Rates(last, "Day").Should().Equal(0.8);
         unreadable.Should().Equal(new UnreadableBasalProgram("Day", true));
+    }
+
+    [Fact]
+    public void WhatWasOnceStoredWithoutASegmentInTheMiddleIsNoVersionOfTheProgram()
+    {
+        var once = Stored(1, "Day", 0.5, 0.6);
+        once.Entries[1].TimeAsSeconds = 2 * 3600;
+
+        Rates(Map([Readout(1, "Day", Program("Day", "0.5", "x", "0.6"))], once, Stored(0, "Day", 0.8)).Last, "Day")
+            .Should().Equal(0.8);
     }
 
     [Theory]
@@ -155,6 +174,50 @@ public class MyLifeUnreadableBasalProgramTests
                 ],
                 Stored(5, "Day", 0.1)).Last, "Day")
             .Should().Equal(0.3);
+
+    [Fact]
+    public void ACopyOfAStoredVersionGivesWayToANewerVersion_InWhateverOrderTheRowsAreRead() =>
+        Rates(
+            Map(
+                [Readout(3, "Day", Program("Day", "0.3")), Readout(5, "Day", Program("Day", "x"))],
+                Stored(5, "Day", 0.1, 0.2), Stored(1, "Day", 0.1, 0.2)).Last, "Day")
+            .Should().Equal(0.3);
+
+    [Fact]
+    public void AVersionStoredWholeAfterACopyOfAnOlderOneIsTaken() =>
+        Rates(
+            Map(
+                [
+                    Readout(0, "Day", Program("Day", "0.1")), Readout(1, "Day", Program("Day", "x")), Readout(2, "Day", Program("Day", "x")),
+                ],
+                Stored(0, "Day", 0.1), Stored(1, "Day", 0.1), Stored(2, "Day", 0.8)).Last, "Day")
+            .Should().Equal(0.8);
+
+    [Theory]
+    [InlineData(0, "Night", "pump-1")]
+    [InlineData(3, "Day", "pump-1")]
+    [InlineData(0, "Day", "pump-2")]
+    public void AStoredVersionIsNoCopyOfAnotherProgramALaterReadoutOrAnotherPump(int day, string name, string pump)
+    {
+        var same = Readout(day, name, Program(name, "0.8"));
+        same.DeviceSerialNumber = pump;
+        var broken = Readout(1, "Day", Program("Day", "x"));
+
+        var profile = MyLifePumpSettingsMapper.MapToProfiles([same, broken], [Stored(1, "Day", 0.8)]).Single(p => p.Id == broken.Id);
+
+        Rates(profile, "Day").Should().Equal(0.8);
+    }
+
+    [Theory]
+    [InlineData("pump-2")]
+    [InlineData(null)]
+    public void TheStoredVersionOfAnotherPumpIsNotTaken(string? serialNumber)
+    {
+        var other = Readout(0, "Day", Program("Day", "x"));
+        other.DeviceSerialNumber = serialNumber;
+
+        Rates(Map([other, Readout(1, "Day", Program("Day", "x"))], Stored(0, "Day", 2.5)).Last, "Day").Should().BeEmpty();
+    }
 
     [Fact]
     public void AProgramThatTheNewestReadoutDoesNotHoldIsNotNamed() =>

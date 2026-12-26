@@ -39,6 +39,12 @@ public enum NotificationLabel
     [EnumMember(Value = "key_ring_unencrypted_subtitle"), JsonStringEnumMemberName("key_ring_unencrypted_subtitle")]
     KeyRingUnencryptedSubtitle,
 
+    [EnumMember(Value = "database_disk_low"), JsonStringEnumMemberName("database_disk_low")]
+    DatabaseDiskLow,
+
+    [EnumMember(Value = "database_disk_low_subtitle"), JsonStringEnumMemberName("database_disk_low_subtitle")]
+    DatabaseDiskLowSubtitle,
+
     [EnumMember(Value = "relay_ending"), JsonStringEnumMemberName("relay_ending")]
     RelayEnding,
 
@@ -53,6 +59,15 @@ public enum NotificationLabel
 
     [EnumMember(Value = "open_connectors"), JsonStringEnumMemberName("open_connectors")]
     OpenConnectors,
+
+    [EnumMember(Value = "open_connector"), JsonStringEnumMemberName("open_connector")]
+    OpenConnector,
+
+    [EnumMember(Value = "mylife_cloud_ending"), JsonStringEnumMemberName("mylife_cloud_ending")]
+    MyLifeCloudEnding,
+
+    [EnumMember(Value = "mylife_cloud_ending_subtitle"), JsonStringEnumMemberName("mylife_cloud_ending_subtitle")]
+    MyLifeCloudEndingSubtitle,
 
     [EnumMember(Value = "open_alerts"), JsonStringEnumMemberName("open_alerts")]
     OpenAlerts,
@@ -193,6 +208,12 @@ public enum NotificationLabel
     /// <summary>For the key of another member, who alone can replace it. The web app words it with both names.</summary>
     [EnumMember(Value = "api_key_in_records_member_subtitle"), JsonStringEnumMemberName("api_key_in_records_member_subtitle")]
     ApiKeyInRecordsMemberSubtitle,
+
+    [EnumMember(Value = "rotate_api_key"), JsonStringEnumMemberName("rotate_api_key")]
+    RotateApiKey,
+
+    [EnumMember(Value = "rotate_api_key_subtitle"), JsonStringEnumMemberName("rotate_api_key_subtitle")]
+    RotateApiKeySubtitle,
 
     [EnumMember(Value = "membership_approved"), JsonStringEnumMemberName("membership_approved")]
     MembershipApproved,
