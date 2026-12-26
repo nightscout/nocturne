@@ -692,8 +692,10 @@ internal sealed class EventResponseDataset : ReportDataset<EventResponseParamete
         if (glucose is null || n == 0)
             return "no readings.";
         var sides = glucose.OutsideSensorRange;
-        return $"median {GlucoseSummary.WithUnit(glucose.P50, sides?.P50, useMmol)}, "
-            + $"middle half {GlucoseSummary.Between(glucose.P25, sides?.P25, glucose.P75, sides?.P75, useMmol)}, {n} {(n == 1 ? noun : noun + "s")}.";
+        var middle = About(glucose.PercentilesAreEstimates && sides?.P50 is null);
+        var half = About(glucose.PercentilesAreEstimates && sides?.P25 is null && sides?.P75 is null);
+        return $"median {middle}{GlucoseSummary.WithUnit(glucose.P50, sides?.P50, useMmol)}, "
+            + $"middle half {half}{GlucoseSummary.Between(glucose.P25, sides?.P25, glucose.P75, sides?.P75, useMmol)}, {n} {(n == 1 ? noun : noun + "s")}.";
     }
 
     private static List<IReadOnlyDictionary<string, object?>> SlotRows(
@@ -966,7 +968,7 @@ internal sealed class EventResponseDataset : ReportDataset<EventResponseParamete
             ? "The sensor showed LOW or HIGH in some events, so changes in glucose from them are estimates."
             : null;
 
-    /// <summary>The word before a change that is an estimate.</summary>
+    /// <summary>The word before a figure that is an estimate.</summary>
     internal static string About(bool isEstimate) => isEstimate ? "about " : "";
 
     internal static string WindowSentence(EventResponseDefinition definition) =>

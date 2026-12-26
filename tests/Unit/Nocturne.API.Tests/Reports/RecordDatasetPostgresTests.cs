@@ -552,6 +552,8 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
             Mgdl = mgdl,
             OutsideSensorRange = side,
         };
+        var invalid = Reading(start.AddHours(2).AddMinutes(12), 39, nameof(SensorRangeSide.Below));
+        invalid.Quality = nameof(SensorGlucoseQuality.Invalid);
         var tenant = await TenantAsync(db =>
         {
             db.CompressionLowSuggestions.AddRange(Low(standIn, start), Low(measured, start.AddHours(2)));
@@ -559,6 +561,7 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
                 Reading(start.AddMinutes(10), 39, nameof(SensorRangeSide.Below)),
                 Reading(start.AddHours(2).AddMinutes(-1), 39, nameof(SensorRangeSide.Below)),
                 Reading(start.AddHours(2).AddMinutes(10), 39, null),
+                invalid,
                 Reading(start.AddHours(2).AddMinutes(15), 38, nameof(SensorRangeSide.Below)),
                 Reading(start.AddHours(2).AddMinutes(31), 39, nameof(SensorRangeSide.Below)));
             return Task.CompletedTask;

@@ -57,6 +57,7 @@ public static class SlotSummary
             return null;
         summary.OutsideSensorRange = GlucoseStatistics.PercentileSides(values.Select(v => (v.Mgdl, v.OutsideSensorRange)));
         summary.MeanIsEstimate = values.Any(v => v.IsEstimate);
+        summary.PercentilesAreEstimates = values.Any(v => v.IsEstimate && v.OutsideSensorRange is null);
         return summary;
     }
 
@@ -67,6 +68,20 @@ public static class SlotSummary
             return null;
         summary.MeanIsEstimate = summary.PercentilesAreEstimates = changes.Any(c => c.IsEstimate);
         return summary;
+    }
+
+    /// <summary>
+    /// The spread of one figure over the <paramref name="items"/> that have it: of a reading when it has a
+    /// <paramref name="side"/>, of a change in glucose when it says whether it <paramref name="isEstimate"/>, else of a plain number.
+    /// </summary>
+    public static LoopAnalysisAggregate? OfFigure<T>(
+        IEnumerable<T> items, Func<T, double?> value, Func<T, SensorRangeSide?>? side, Func<T, bool>? isEstimate)
+    {
+        var known = items.Select(item => (Item: item, Value: value(item))).Where(k => k.Value is not null)
+            .Select(k => (k.Item, Value: k.Value!.Value)).ToList();
+        return side is not null ? OfGlucose([.. known.Select(k => GlucoseFigure.Of(k.Value, side(k.Item)))], known.Count)
+            : isEstimate is not null ? OfChanges([.. known.Select(k => (k.Value, isEstimate(k.Item)))])
+            : Of([.. known.Select(k => k.Value)]);
     }
 
     public static LoopAnalysisAggregate? Of(List<double> perDayValues) => Of(perDayValues, perDayValues.Count);

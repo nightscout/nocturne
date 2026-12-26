@@ -393,13 +393,7 @@ public static class EventResponseCalculator
         Func<EventMetrics, SensorRangeSide?>? Side = null,
         Func<EventMetrics, bool>? IsEstimate = null)
     {
-        public LoopAnalysisAggregate? Spread(List<EventMetrics> metrics)
-        {
-            var known = metrics.Where(m => Get(m) is not null).ToList();
-            return Side is not null ? SlotSummary.OfGlucose([.. known.Select(m => GlucoseFigure.Of(Get(m)!.Value, Side(m)))], known.Count)
-                : IsEstimate is not null ? SlotSummary.OfChanges([.. known.Select(m => (Get(m)!.Value, IsEstimate(m)))])
-                : SlotSummary.Of([.. known.Select(m => Get(m)!.Value)]);
-        }
+        public LoopAnalysisAggregate? Spread(List<EventMetrics> metrics) => SlotSummary.OfFigure(metrics, Get, Side, IsEstimate);
     }
 
     /// <summary>Every figure but <see cref="EventMetrics.WentBelowRange"/>, which is counted on the cohort instead.</summary>

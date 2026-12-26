@@ -33,14 +33,10 @@ internal sealed record EventOutcomeInfo(EventOutcome Outcome, string Label, stri
         && (SideOf?.Invoke(e.Metrics) is not null || EstimateOf?.Invoke(e.Metrics) == true);
 
     /// <summary>The spread of the figure over <paramref name="events"/>, in the display unit; null when none has it.</summary>
-    public LoopAnalysisAggregate? Spread(IEnumerable<EventResponseEvent> events, bool useMmol)
-    {
-        var known = events.Where(e => Get(e.Metrics) is not null).ToList();
-        return SideOf is { } side
-                ? SlotSummary.OfGlucose([.. known.Select(e => GlucoseFigure.Of(Value(e, useMmol)!.Value, side(e.Metrics)))], known.Count)
-            : EstimateOf is { } estimate ? SlotSummary.OfChanges([.. known.Select(e => (Value(e, useMmol)!.Value, estimate(e.Metrics)))])
-            : SlotSummary.Of([.. known.Select(e => Value(e, useMmol)!.Value)]);
-    }
+    public LoopAnalysisAggregate? Spread(IEnumerable<EventResponseEvent> events, bool useMmol) => SlotSummary.OfFigure(
+        events, e => Value(e, useMmol),
+        SideOf is { } side ? e => side(e.Metrics) : null,
+        EstimateOf is { } estimate ? e => estimate(e.Metrics) : null);
 
     public string UnitIn(bool useMmol) => IsGlucose ? ReportFacts.GlucoseUnit(useMmol) : Unit;
 
@@ -247,8 +243,8 @@ internal static class EventListDataset
             Sentence = NoTimeZone(run.Report, "Meals & events") ?? sentence,
             Context = ContextLine(run.Report, ReportFacts.Plural(counted, "event"), run.Clock),
             Omitted = run.Report.WithheldSeries.Contains(LoopAnalysisSeries.EventList)
-            ? [.. fields.Where(f => f.Scope == Scope.TreatmentsRead).Select(f => new ReportOmittedField(f.Name, Scope.TreatmentsRead))]
-            : [],
+                ? [.. fields.Where(f => f.Scope == Scope.TreatmentsRead).Select(f => new ReportOmittedField(f.Name, Scope.TreatmentsRead))]
+                : [],
             Window = Window(run.Report),
             Cohorts = run.Cohorts!,
             FieldLabels = Enumerable.Range(1, run.AskedLabels.Count).ToDictionary(EventsField, n => run.AskedLabels[n - 1]),
@@ -345,6 +341,7 @@ internal sealed class EventOutcomesDataset : EventListDataset<EventOutcomesParam
         var x = AxisFields.FirstOrDefault(f => f.Name == request.X);
         var bound = Outcomes.FirstOrDefault(o => request.Fields?.Contains(o.Name) ?? o.Outcome == EventOutcome.PeakRise) ?? Outcomes[0];
         string? fitSentence = null;
+        var fitted = false;
         var facts = new List<ReportFact>();
         if (x is not null)
         {
@@ -359,6 +356,7 @@ internal sealed class EventOutcomesDataset : EventListDataset<EventOutcomesParam
                     row[FitField(outcome)] = line is not null && SourceNumber.Of(row[x.Name]) is { } at ? ScaledRounding.Round(line.At(at), 4) : null;
                 if (outcome == bound)
                 {
+                    fitted = line is not null && r is not null;
                     fitSentence = FitSentence(outcome, x.ResolveUnit(useMmol), line, r, pairs, useMmol, facts);
                     facts = [.. facts.Select(f => f.Of(outcome.Name, x.Name))];
                     lines.Add(fitSentence);
@@ -367,7 +365,7 @@ internal sealed class EventOutcomesDataset : EventListDataset<EventOutcomesParam
         }
 
         var estimates = events.Any(e => bound.IsEstimate(e.Event) || (x?.Name == "startGlucose" && e.Event.Metrics.StartOutsideSensorRange is not null))
-            ? $"The sensor showed LOW or HIGH in some events, so {(x is null ? "some points" : "some points and the line")} are estimates."
+            ? $"The sensor showed LOW or HIGH in some events, so {(fitted ? "some points and the line" : "some points")} are estimates."
             : null;
         if (estimates is not null)
             lines.Add(estimates);

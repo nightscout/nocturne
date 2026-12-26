@@ -575,6 +575,11 @@
                     </dd>
                   </div>
                 </dl>
+                {#if suggestionDetail.suggestion?.lowestOutsideSensorRange}
+                  <p class="-mt-4 mb-6 text-xs text-muted-foreground">
+                    ≈ shows an estimate. The sensor showed LOW, so the drop can be faster.
+                  </p>
+                {/if}
 
                 {#if brushDomain}
                   <SelectedRange

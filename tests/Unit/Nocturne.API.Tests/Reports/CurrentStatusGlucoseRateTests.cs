@@ -4,6 +4,7 @@ using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 
@@ -133,7 +134,8 @@ public class CurrentStatusGlucoseRateTests
         SensorGlucose? latest, SensorGlucose? previous, bool useMmol = false, SensorGlucose? primary = null)
     {
         var canonical = new Mock<ICanonicalGlucoseService>();
-        canonical.Setup(c => c.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(latest);
+        canonical.Setup(c => c.GetLatestUsableAsync(
+            It.IsAny<DateTime>(), DeviceClockSkew.LatestCredible(Now.UtcDateTime), It.IsAny<CancellationToken>())).ReturnsAsync(latest);
         canonical.Setup(c => c.GetPrimaryAsync(Now.UtcDateTime, It.IsAny<CancellationToken>())).ReturnsAsync(primary);
         canonical.Setup(c => c.GetStreamPredecessorAsync(It.IsAny<SensorGlucose>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(previous);

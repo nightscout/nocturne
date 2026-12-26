@@ -455,6 +455,7 @@ public class EventMetrics
     public double? StartGlucose { get; set; }
 
     /// <summary>The side of the sensor's range <see cref="StartGlucose"/> was past, so it is a stand-in; null when it was measured.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SensorRangeSide? StartOutsideSensorRange { get; set; }
 
     /// <summary>
@@ -464,6 +465,7 @@ public class EventMetrics
     public double? PeakRise { get; set; }
 
     /// <summary><see cref="PeakRise"/> starts or ends at a reading past the sensor's range.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PeakRiseIsEstimate { get; set; }
 
     /// <summary>Rise only.</summary>
@@ -473,11 +475,13 @@ public class EventMetrics
     public double? GlucoseAt2Hours { get; set; }
 
     /// <summary>As <see cref="StartOutsideSensorRange"/>, for <see cref="GlucoseAt2Hours"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SensorRangeSide? At2HoursOutsideSensorRange { get; set; }
 
     public double? GlucoseAt4Hours { get; set; }
 
     /// <summary>As <see cref="StartOutsideSensorRange"/>, for <see cref="GlucoseAt4Hours"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SensorRangeSide? At4HoursOutsideSensorRange { get; set; }
 
     /// <summary>
@@ -497,12 +501,14 @@ public class EventMetrics
     /// <summary>
     /// <see cref="Drop"/>, and with it <see cref="DropPerUnit"/>, starts or ends at a reading past the sensor's range.
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DropIsEstimate { get; set; }
 
     /// <summary>The lowest reading after the anchor, up to and including the window's end. Fall only.</summary>
     public double? Nadir { get; set; }
 
     /// <summary>As <see cref="StartOutsideSensorRange"/>, for <see cref="Nadir"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SensorRangeSide? NadirOutsideSensorRange { get; set; }
 
     /// <summary>Fall only.</summary>

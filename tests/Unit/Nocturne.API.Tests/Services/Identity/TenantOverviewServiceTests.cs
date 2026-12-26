@@ -1146,7 +1146,12 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
                             : Task.FromResult(For(accessor.TenantId).Latest ?? latest);
                     });
                 canonical.Setup(s => s.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-                    .Returns(() => Task.FromResult(For(accessor.TenantId).LatestUsable));
+                    .Returns((DateTime _, DateTime notAfter, CancellationToken _) =>
+                    {
+                        var data = For(accessor.TenantId);
+                        var newest = data.Recent is [var first, ..] ? first : data.Latest ?? latest;
+                        return Task.FromResult(newest?.Timestamp == notAfter ? data.LatestUsable : null);
+                    });
                 canonical.Setup(s => s.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .Returns((DateTime since, CancellationToken ct) =>
                     {

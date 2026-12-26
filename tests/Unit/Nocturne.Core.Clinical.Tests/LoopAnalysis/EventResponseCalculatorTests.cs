@@ -916,8 +916,11 @@ public class EventResponseCalculatorTests
         var mixed = slots[minutes.IndexOf(60)];
         mixed.Glucose!.OutsideSensorRange.Should().BeNull();
         mixed.Glucose.MeanIsEstimate.Should().BeTrue();
+        mixed.Glucose.PercentilesAreEstimates.Should().BeTrue();
         mixed.GlucoseChange!.PercentilesAreEstimates.Should().BeTrue();
-        slots[minutes.IndexOf(70)].Glucose!.OutsideSensorRange!.P50.Should().Be(SensorRangeSide.Above);
+        var past = slots[minutes.IndexOf(70)].Glucose!;
+        past.OutsideSensorRange!.P50.Should().Be(SensorRangeSide.Above);
+        past.PercentilesAreEstimates.Should().BeFalse();
     }
 
     [Theory]

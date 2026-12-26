@@ -27,8 +27,8 @@ public class LoopAnalysisAggregate
     public bool MeanIsEstimate { get; set; }
 
     /// <summary>
-    /// For a change in glucose, one of the values is taken from a reading past the sensor's range. The real change is
-    /// larger or smaller, so it can belong elsewhere in the order, and every percentile is an estimate.
+    /// One of the values is a change from a reading past the sensor's range, or an average that counts one. The real
+    /// value is larger or smaller, so it can belong elsewhere in the order, and every percentile is an estimate.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PercentilesAreEstimates { get; set; }

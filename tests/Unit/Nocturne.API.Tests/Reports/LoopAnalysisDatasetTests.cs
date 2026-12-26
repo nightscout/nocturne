@@ -501,6 +501,9 @@ public partial class LoopAnalysisDatasetTests
 
         EventResponseDataset.GlucoseSpread(glucose, 3, "reading", useMmol: false)
             .Should().Be("median HIGH, middle half 250 mg/dL to HIGH, 3 readings.");
+        EventResponseDataset.GlucoseSpread(
+                new LoopAnalysisAggregate { P25 = 250, P50 = 276, P75 = 300, N = 3, PercentilesAreEstimates = true }, 3, "event", useMmol: false)
+            .Should().Be("median about 276 mg/dL, middle half about 250 to 300 mg/dL, 3 events.");
     }
 
     [Fact]

@@ -15,13 +15,14 @@ public static class CompressionLowQueryExtensions
 
     /// <summary>
     /// Each compression low with whether its lowest glucose is a stand-in, by the rule of
-    /// <see cref="SensorRangeSideExtensions.SideAt"/> over the readings of its period.
+    /// <see cref="SensorRangeSideExtensions.SideAt"/> over the trusted readings of its period.
+    /// A suggestion does not name its sensor, so a second sensor that showed LOW with the same value counts too.
     /// </summary>
     public static IQueryable<CompressionLowRead> WithLowestSide(
         this IQueryable<CompressionLowSuggestionEntity> lows, NocturneDbContext db) =>
         lows.Select(s => new CompressionLowRead(
             s,
-            db.SensorGlucose.Any(r =>
+            db.SensorGlucose.Trusted().Any(r =>
                 r.OutsideSensorRange == Below && r.Mgdl == s.LowestGlucose
                 && r.Timestamp >= DateTime.UnixEpoch.AddSeconds(s.StartMills / 1000.0)
                 && r.Timestamp <= DateTime.UnixEpoch.AddSeconds(s.EndMills / 1000.0))));

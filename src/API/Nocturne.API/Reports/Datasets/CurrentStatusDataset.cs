@@ -21,8 +21,8 @@ internal sealed record CurrentStatusParameters : ReportDatasetParameters
 
 /// <summary>
 /// One row as it is now: the hours since the latest canonical reading with a value
-/// (<see cref="ICanonicalGlucoseService.GetLatestUsableAsync"/>), as signal loss and the People overview count them, and, with alerts.read, the hours left on the sensor and the site trackers, from
-/// each running tracker's expected end as the overview condenses it (<see cref="TrackerStatusCondenser.TrackerStatusNow.HoursLeft"/>).
+/// (<see cref="ICanonicalGlucoseService.GetLatestUsableAsync"/>), as signal loss and the People overview count them,
+/// and, with alerts.read, the hours left on the sensor and the site trackers, from each running tracker's expected end as the overview condenses it (<see cref="TrackerStatusCondenser.TrackerStatusNow.HoursLeft"/>).
 /// With treatments.read it also gives the insulin and carbs on board, as the overview reads them
 /// (<see cref="OnBoardFigures"/>); one that is not known is no data. The latest reading's rate of change is the
 /// alert engine's own (<see cref="ReadingTrend"/>). With food.read it gives the hours since the latest fluid record

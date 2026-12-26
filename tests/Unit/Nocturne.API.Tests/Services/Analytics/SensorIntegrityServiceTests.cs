@@ -216,8 +216,9 @@ public class SensorIntegrityServiceTests
         var readings = OscillationThenDescent(Base, source: "dexcom-connector");
         // The same value measured outside the hours after the cluster says nothing about the event.
         readings.Add(new SensorGlucose { Timestamp = Base.AddHours(-1), Mgdl = 55, OutsideSensorRange = SensorRangeSide.Below });
+        readings.Add(new SensorGlucose { Timestamp = Base.AddHours(7.9), Mgdl = 55, OutsideSensorRange = SensorRangeSide.Below });
         if (standInFromEnd is not null)
-            readings.Where(r => r.Mgdl == 55 && r.Timestamp > Base).Last().OutsideSensorRange = SensorRangeSide.Below;
+            readings.Where(r => r.Mgdl == 55 && r.Timestamp > Base && r.Timestamp < Base.AddHours(7)).Last().OutsideSensorRange = SensorRangeSide.Below;
 
         var report = await BuildService(readings, []).AnalyzeAsync(Base.AddHours(-1), Base.AddHours(8), hypoOptions: LowConf);
 
