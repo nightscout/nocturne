@@ -48,7 +48,11 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
 
     private static Bolus Bolus(string key, string? legacyId = null, string source = Source) => new()
     {
-        Timestamp = Noon, DataSource = source, SyncIdentifier = key, LegacyId = legacyId ?? key, Insulin = 10,
+        Timestamp = Noon,
+        DataSource = source,
+        SyncIdentifier = key,
+        LegacyId = legacyId ?? key,
+        Insulin = 10,
     };
 
     private async Task<List<string?>> LiveAsync(Guid tenant)
@@ -175,8 +179,14 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
             if (entryOf is not null)
                 ctx.Add(new ConnectorFoodEntryEntity
                 {
-                    Id = entry, TenantId = tenant, ConnectorSource = entryOf, ExternalEntryId = "entry", ConsumedAt = Noon, Carbs = 30,
-                    Status = ConnectorFoodEntryStatus.Matched, MatchedCarbIntakeId = intake,
+                    Id = entry,
+                    TenantId = tenant,
+                    ConnectorSource = entryOf,
+                    ExternalEntryId = "entry",
+                    ConsumedAt = Noon,
+                    Carbs = 30,
+                    Status = ConnectorFoodEntryStatus.Matched,
+                    MatchedCarbIntakeId = intake,
                 });
             await ctx.SaveChangesAsync();
         }

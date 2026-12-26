@@ -142,7 +142,11 @@ public class ConnectorWithdrawIntegrationTests(ApiIntegrationTestFixture fixture
 
     private Activity Exercise(string id, double minutes) => new()
     {
-        Id = id, Type = "exercise", Name = "Run", Duration = 30, EnteredBy = Source,
+        Id = id,
+        Type = "exercise",
+        Name = "Run",
+        Duration = 30,
+        EnteredBy = Source,
         Mills = new DateTimeOffset(_t0.AddMinutes(minutes)).ToUnixTimeMilliseconds(),
     };
 
@@ -293,7 +297,10 @@ public class ConnectorWithdrawIntegrationTests(ApiIntegrationTestFixture fixture
         var (tenant, elsewhere) = (await NewTenantAsync(), await NewTenantAsync());
         SystemEvent Alarm(string id, string source) => new()
         {
-            OriginalId = id, Source = source, EventType = SystemEventType.Alarm, Category = SystemEventCategory.Pump,
+            OriginalId = id,
+            Source = source,
+            EventType = SystemEventType.Alarm,
+            Category = SystemEventCategory.Pump,
             Mills = new DateTimeOffset(_t0).ToUnixTimeMilliseconds(),
         };
         foreach (var to in new[] { tenant, elsewhere })

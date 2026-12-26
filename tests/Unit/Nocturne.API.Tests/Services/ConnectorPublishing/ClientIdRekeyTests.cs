@@ -140,8 +140,14 @@ public class ClientIdRekeyTests : IDisposable
     {
         var span = new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _context.TenantId, Category = "Override", State = "Active",
-            StartTimestamp = MealAt, Source = Source, LegacyId = TrioId, DeletedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = _context.TenantId,
+            Category = "Override",
+            State = "Active",
+            StartTimestamp = MealAt,
+            Source = Source,
+            LegacyId = TrioId,
+            DeletedAt = DateTime.UtcNow,
         };
         _context.StateSpans.Add(span);
         _context.Entry(span).Property("DeletedByUser").CurrentValue = true;
@@ -199,8 +205,12 @@ public class ClientIdRekeyTests : IDisposable
 
     private static Treatment Equivalent(string objectId, double carbs, DateTime at) => new()
     {
-        Id = objectId, EventType = "Carb Correction", Carbs = carbs, EnteredBy = "Trio",
-        Created_at = at.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"), DataSource = Source,
+        Id = objectId,
+        EventType = "Carb Correction",
+        Carbs = carbs,
+        EnteredBy = "Trio",
+        Created_at = at.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
+        DataSource = Source,
         AdditionalProperties = new() { [TreatmentClientId.Field] = TrioId },
     };
 
@@ -209,8 +219,13 @@ public class ClientIdRekeyTests : IDisposable
     {
         var row = new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _context.TenantId, LegacyId = legacyId, DataSource = source,
-            Carbs = carbs, Timestamp = at, DeletedAt = deletedByUser ? DateTime.UtcNow : null,
+            Id = Guid.CreateVersion7(),
+            TenantId = _context.TenantId,
+            LegacyId = legacyId,
+            DataSource = source,
+            Carbs = carbs,
+            Timestamp = at,
+            DeletedAt = deletedByUser ? DateTime.UtcNow : null,
         };
         _context.CarbIntakes.Add(row);
         if (deletedByUser)
