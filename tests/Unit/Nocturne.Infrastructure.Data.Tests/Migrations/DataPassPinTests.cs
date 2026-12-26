@@ -196,6 +196,7 @@ public class DataPassPinTests
         alert_excursion_mutes: e83d6d8979232463
         alert_excursion_receipts: 7629fa8d5dfe72d5
         alert_excursions: 4e4ee1537c6ea2a7
+        alert_hold_backs: 0c853133cc55c05e
         alert_instances: 67f76ba27be99718
         alert_invites: ce7d4453deb519f6
         alert_rule_channels: 08c6f497793c72cf

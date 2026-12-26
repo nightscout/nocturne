@@ -27,6 +27,7 @@ public class NotificationBellTests
         [InAppNotificationType.SystemRelayEnding] = (AlwaysInBellReason.Safety, false, true),
         [InAppNotificationType.SystemRelayOutage] = (AlwaysInBellReason.Safety, false, true),
         [InAppNotificationType.SystemFallbackFailed] = (AlwaysInBellReason.Safety, false, true),
+        [InAppNotificationType.SystemDatabaseDiskLow] = (AlwaysInBellReason.Safety, false, true),
         [InAppNotificationType.SystemRelayDiscordNotLinked] = (AlwaysInBellReason.Safety, false, true),
 
         [InAppNotificationType.TeamStaffJoined] = (null, false, true),

@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -278,22 +279,10 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             }
         }
 
-        // Treatments — fetch once and project last-carb/last-bolus timestamps.
         if (needs.NeedsTreatments)
         {
-            var treatments = await FetchRecentTreatmentsAsync(now, ct);
-            DateTime? lastCarbAt = null;
-            DateTime? lastBolusAt = null;
-            foreach (var t in treatments)
-            {
-                if (t.Mills <= 0) continue;
-                var at = t.Mills.ToUtcDateTime();
-                if (t.Carbs is > 0 && (lastCarbAt is null || at > lastCarbAt))
-                    lastCarbAt = at;
-                if (t.Insulin is > 0 && (lastBolusAt is null || at > lastBolusAt))
-                    lastBolusAt = at;
-            }
-            enriched = enriched with { LastCarbAt = lastCarbAt, LastBolusAt = lastBolusAt };
+            var last = await ReadLastDosesAsync(now, ct);
+            enriched = enriched with { LastCarbAt = last.CarbAt, LastBolusAt = last.BolusAt };
         }
 
         if (needs.NeedsFluid)
@@ -625,13 +614,32 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// historical window regardless of how many newer treatments the tenant has logged after
     /// <paramref name="now"/>.
     /// </summary>
-    private async Task<List<Treatment>> FetchRecentTreatmentsAsync(DateTime now, CancellationToken ct)
+    private async Task<IReadOnlyList<Treatment>> FetchRecentTreatmentsAsync(DateTime now, CancellationToken ct)
     {
         var nowMills = now.ToMills();
         var cutoffMills = nowMills - (TreatmentLookbackHours * 60L * 60L * 1000L);
 
-        var treatments = await _deps.Treatments.GetTreatmentsByRangeAsync(cutoffMills, nowMills, ct);
-        return treatments.ToList();
+        return HistoryReadWindow.Current is null
+            ? await _deps.Treatments.GetTreatmentsByRangeAsync(cutoffMills, nowMills, ct)
+            : await _deps.Treatments.GetDosesByRangeAsync(cutoffMills, nowMills, ct);
+    }
+
+    private readonly record struct LastDoses(DateTime? CarbAt, DateTime? BolusAt);
+
+    private async Task<LastDoses> ReadLastDosesAsync(DateTime now, CancellationToken ct)
+    {
+        DateTime? lastCarbAt = null;
+        DateTime? lastBolusAt = null;
+        foreach (var t in await FetchRecentTreatmentsAsync(now, ct))
+        {
+            if (t.Mills <= 0) continue;
+            var at = t.Mills.ToUtcDateTime();
+            if (t.Carbs is > 0 && (lastCarbAt is null || at > lastCarbAt))
+                lastCarbAt = at;
+            if (t.Insulin is > 0 && (lastBolusAt is null || at > lastBolusAt))
+                lastBolusAt = at;
+        }
+        return new LastDoses(lastCarbAt, lastBolusAt);
     }
 
     private async Task<IobCobInputs?> ReadIobCobInputsAsync(DateTime now, CancellationToken ct)

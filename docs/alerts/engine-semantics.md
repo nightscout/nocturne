@@ -781,8 +781,14 @@ by an `or` whose every child does, and by a `sustained` whose child does. A leaf
 
 **What a rule alerts on.** An `undirected` rule can still alert on a low: "below 70, or down more than
 30 in 15 minutes". Beside the class the engine lists what the rule has conditions on (`alerts_on`),
-from each leaf not under a `not`: `low` and `high` from a leaf that says where glucose is, `fall` and
-`rise` from one that says how it moves, a `trend` among them. The backend reads this, not the class:
+from each leaf: `low` and `high` from a leaf that says where glucose is, `fall` and `rise` from one that
+says how it moves, a `trend` among them. Under an odd number of `not`s a leaf counts as what it says the
+other way round: "not above 70" is "70 or below" and alerts on a `low`, and "not in range" alerts on both. That side
+does not count where a condition that must hold beside it, on the same quantity (current glucose, the
+same forecast curve, the rate, or the change over the same window), rules it out: "above 180 and not above 250" alerts on
+a `high` only, and "not above 180 and not below 70" on nothing. A lower bound rules a low out from 70 mg/dL
+or a target up, and an upper bound a high from 180 mg/dL or a target down. A window that says every reading in
+it is past a limit bounds the current one too. A forecast condition rules out a side only up to its own horizon. The backend reads this, not the class:
 
 - a rule that alerts on a `low` counts as a low alert, where it warns that no alert is on for lows and
   where it asks an urgent low for a channel off Nocturne Relay;
@@ -2586,6 +2592,26 @@ drops `alert_state` chains whose parents are disabled/deleted — host-side):
 6. `next_change_at` (§5.3) is read from the trees, the context, and the timers and
    tracker as steps 2 to 5 left them.
 
+### 7.1 Held back by another alert
+
+A rule can wait on another alert: "below 70, unless Low is `delivered`". While that alert holds, the body is
+false, as it is while the glucose is fine. So that a host can tell the two apart, an evaluation whose root is
+false names the alerts the rule waits for (`held_back_by`, their ids in order):
+
+- a candidate is the alert of an `alert_state` leaf that is true under an odd number of `not`s, in the body
+  only. A leaf over an alert that could not be read is unknown, and holds nothing back;
+- the body is evaluated once more, at the same instant and with the timers this evaluation left, with every such leaf
+  over a candidate read as false. Where the root is then not true, nothing is reported: the rule waits for
+  more than an alert. That covers a `sustained` around the leaf, whose run has not started;
+- of several candidates, those are named without which the root stays not true. Where releasing those is not
+  enough, each that would complete it is named too: "not A, or not B" names both, and "not A, and (not B or not
+  C)" all three.
+
+It changes nothing: no timer, no transition and no `next_change_at`. The backend records each period in which
+one alert holds a rule back (`alert_hold_backs`), from the evaluation that first names it to the first that does
+not. The alert sweep ends the periods of a rule that is no longer evaluated: one that is off, or that reads a
+rule that is off or deleted.
+
 Evaluation errors in one rule are caught and logged; remaining rules still evaluate. A
 rule whose tree cannot be evaluated (§1.4) is skipped before step 2, so it writes no
 timers and reports no next change.
@@ -2858,8 +2884,9 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - **Output**: the evaluation order; events by instant then evaluation order; the leaf log per
   rule in evaluation order; and, on request, every evaluation instant with each rule evaluated
   there: its `met` (with `unknown` beside it when unknown) and `firing`, whether an excursion is
-  open after it, or `skipped` on a tick. The backend's API keeps `fired`, `suppressed_by_dnd`,
-  `superseded` and `auto_resolved`, so it reports one fire per excursion.
+  open after it, or `skipped` on a tick. The backend's API keeps each opening, `closed` and
+  `auto_resolved`, so it reports one opening and at most one close per excursion, and gives each
+  opening the instant of its close.
 
 **Host side** (`AlertReplayService`; out of the driver's scope):
 
