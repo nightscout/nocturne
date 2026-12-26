@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { page as pageState } from "$app/state";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import {
@@ -885,6 +885,31 @@ describe("PatientInsulinManager", () => {
       await expect.element(page.getByRole("heading", { name: "Edit insulin" })).toBeVisible();
       await expect.element(page.getByLabelText("Brand / name")).toHaveValue("Tresiba");
       await expect.element(page.getByLabelText("Start date")).toHaveValue("2026-01-15");
+    });
+  });
+
+  describe.each(["America/Los_Angeles", "Australia/Adelaide"])("in %s", (timezoneId) => {
+    beforeEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId });
+    });
+    afterEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    });
+
+    it("shows the first and the last day as they were entered", async () => {
+      insulinsCurrent = [
+        {
+          id: "i1",
+          name: "Lantus",
+          insulinCategory: "LongActing",
+          startDate: "2026-11-01",
+          endDate: "2026-12-10",
+        },
+      ];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await expect.element(page.getByText("From Nov 1, 2026")).toBeVisible();
+      await expect.element(page.getByText("Until Dec 10, 2026")).toBeVisible();
     });
   });
 });

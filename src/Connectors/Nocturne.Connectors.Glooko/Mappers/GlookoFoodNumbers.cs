@@ -19,9 +19,17 @@ public sealed record GlookoStoredFood(string? Name, bool HoldsCarbs, bool CarbsD
 /// <param name="CorrectedDate">The instant that is.</param>
 /// <param name="Carbs">The carbs of each food.</param>
 /// <param name="Foods">The foods, each with the name its entry gets.</param>
+/// <param name="Deleted">Those of them Glooko deleted. An answer that has any here holds every food of the time.</param>
 public sealed record GlookoFoodGroup(
-    DateTime FoodDate, DateTime CorrectedDate, double Carbs, IReadOnlyList<(GlookoFood Food, string Name)> Foods)
+    DateTime FoodDate, DateTime CorrectedDate, double Carbs, IReadOnlyList<(GlookoFood Food, string Name)> Foods,
+    IReadOnlyList<(GlookoFood Food, string Name)> Deleted)
 {
+    /// <summary>
+    /// How many free numbers a search for the stored foods passes before it ends. The numbers of foods that were deleted
+    /// before are free again, and a deleted food can be stored above them.
+    /// </summary>
+    public int FreeNumbers => Foods.Count + (Deleted.Count > 0 ? Deleted.Count + 10 : 0);
+
     public string EntryId(int number) => GlookoV4TreatmentMapper.FoodEntryExternalId(null, FoodDate, Carbs, number);
 
     public string CarbIntakeId(int number) => GlookoV4TreatmentMapper.FoodCarbIntakeLegacyId(null, FoodDate, Carbs, number);
@@ -35,6 +43,7 @@ public sealed record GlookoFoodGroup(
 /// A food takes the number whose entry has its name. An answer that holds every food of the time then gives the numbers
 /// that are left to its other foods, because a food that lost its name was renamed or removed at Glooko. An answer that
 /// can be a part says nothing of the stored foods it lacks, so a food that can be one of them is left out and counted.
+/// A deleted food takes a stored number too, its row to remove: the one with its name, else one that no live food took.
 /// </remarks>
 public sealed class GlookoFoodNumbers
 {
@@ -62,7 +71,7 @@ public sealed class GlookoFoodNumbers
         return number is not null;
     }
 
-    /// <param name="stored">What the store has, by number, up to as many free numbers as the group has foods.</param>
+    /// <param name="stored">What the store has, by number, up to <see cref="GlookoFoodGroup.FreeNumbers"/>.</param>
     /// <param name="holdsAll">Whether the answer holds every food of the time.</param>
     /// <param name="storesCarbs">
     /// Whether the run stores carbs. An entry with no name and no carbs then takes those of a food with no name: a save
@@ -70,6 +79,7 @@ public sealed class GlookoFoodNumbers
     /// </param>
     public void Settle(GlookoFoodGroup group, IReadOnlyDictionary<int, GlookoStoredFood> stored, bool holdsAll, bool storesCarbs)
     {
+        holdsAll |= group.Deleted.Count > 0;
         var left = new SortedDictionary<int, GlookoStoredFood>(stored.ToDictionary());
         var next = 0;
         _stored.AddRange(stored.Keys.Select(number => (group.CarbIntakeId(number), group.CorrectedDate)));
@@ -88,6 +98,8 @@ public sealed class GlookoFoodNumbers
             }
         }
 
+        var deleted = group.Deleted.ToLookup(food => food.Name.Length > 0 && Remove(food.Food, row => SameNameAs(food.Name, row)));
+
         // A food without a name first: the entry it completes has none.
         foreach (var (food, name) in rest.OrderBy(food => food.Name.Length > 0).ToList())
         {
@@ -99,6 +111,17 @@ public sealed class GlookoFoodNumbers
             Give(food, number);
             if (number is null)
                 LeftOut++;
+        }
+
+        foreach (var (food, _) in deleted[false])
+            Remove(food, _ => true);
+
+        // A row whose carbs are gone already has nothing left to remove.
+        bool Remove(GlookoFood food, Func<GlookoStoredFood, bool> fits)
+        {
+            var number = Take(row => fits(row) && row is { HoldsCarbs: true, CarbsDeleted: false }) ?? Take(fits);
+            _numbers[food] = number;
+            return number is not null;
         }
 
         int? Take(Func<GlookoStoredFood, bool> fits)

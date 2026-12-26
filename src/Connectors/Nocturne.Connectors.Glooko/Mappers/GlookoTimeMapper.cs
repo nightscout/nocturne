@@ -40,6 +40,10 @@ public class GlookoTimeMapper
     /// <inheritdoc cref="TimezoneTimeline.SecondShowingInZone"/>
     public DateTime? SecondShowingInZone(DateTime rawDate) => _timeline?.SecondShowingInZone(rawDate);
 
+    /// <summary>Whether two basals can have the id of <paramref name="raw"/>: that time came twice, or the pump's <paramref name="clock"/> did.</summary>
+    public bool BasalCameTwice(DateTime raw, DateTime clock) =>
+        SecondShowingInZone(raw) is not null || SecondShowing(clock) is not null;
+
     /// <summary>
     ///     Converts a real UTC timestamp back to Glooko's fake-UTC format
     ///     (local time with Z suffix) for use in API request parameters.

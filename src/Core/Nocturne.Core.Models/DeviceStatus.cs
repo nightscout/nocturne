@@ -149,6 +149,13 @@ public class DeviceStatus : ProcessableDocumentBase
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UploaderStatus? Uploader { get; set; }
 
+    /// <summary>
+    /// The id of the stored row that gives a status that was read its <see cref="Id"/>. The id alone does not name the
+    /// status to a writer: one status's legacy id can be the uuid of another's row.
+    /// </summary>
+    [JsonIgnore]
+    public Guid? AnchorId { get; set; }
+
     [JsonPropertyName("pump")]
     public PumpStatus? Pump { get; set; }
 

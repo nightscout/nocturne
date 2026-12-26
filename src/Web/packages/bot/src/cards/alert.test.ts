@@ -587,7 +587,7 @@ describe("ActiveAlertsCard", () => {
 
   it("renders one row per active excursion, acknowledged ones marked", () => {
     const card = ActiveAlertsCard({
-      timeZone: undefined,
+      clock: {},
       excursions: [
         excursion("e1", "Urgent low"),
         excursion("e2", "High", { acknowledgedAt: new Date().toISOString() }),
@@ -605,17 +605,17 @@ describe("ActiveAlertsCard", () => {
     const until = new Date(Date.now() + 20 * 60_000).toISOString();
     const card = ActiveAlertsCard({
       excursions: [excursion("e1", "Low", { snoozedUntil: until })],
-      timeZone: "Australia/Adelaide",
+      clock: { timeZone: "Australia/Adelaide", hourCycle: "h23" },
     });
 
     expect(cardFields(card)).toEqual([
-      `Low: Snoozed until ${clockTime(until, "Australia/Adelaide")}, started ${ago(12)}`,
+      `Low: Snoozed until ${clockTime(until, { timeZone: "Australia/Adelaide", hourCycle: "h23" })}, started ${ago(12)}`,
     ]);
   });
 
   it("reads an acknowledged excursion as acknowledged even while snoozed", () => {
     const card = ActiveAlertsCard({
-      timeZone: undefined,
+      clock: {},
       excursions: [
         excursion("e1", "Low", {
           acknowledgedAt: new Date().toISOString(),
@@ -629,7 +629,7 @@ describe("ActiveAlertsCard", () => {
 
   it("says so rather than printing a bogus age when the start time is missing", () => {
     const card = ActiveAlertsCard({
-      timeZone: undefined,
+      clock: {},
       excursions: [excursion("e1", "Urgent low", { startedAt: undefined })],
     });
 
