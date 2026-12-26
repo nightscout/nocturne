@@ -224,6 +224,30 @@ public class NightscoutAuthFailureTests
         result.Message.Should().NotContain("API secret");
     }
 
+    /// <summary>The last two are the site's own error, passed on by the proxy in front of it.</summary>
+    [Theory]
+    [InlineData("server", "nginx", "<html>502 Bad Gateway</html>", "text/html")]
+    [InlineData("cf-ray", "abc123", "{}", "application/json")]
+    [InlineData("server", "cloudflare", "{}", "application/json")]
+    public async Task BackgroundSync_WhenAProxyReportsTheSiteDown_DoesNotBlameAFirewall(
+        string header, string value, string body, string mediaType)
+    {
+        var service = NewService(Answering(HttpStatusCode.BadGateway, header, value, body, mediaType));
+
+        var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        result.Message.Should().NotContain("firewall");
+    }
+
+    private static FakeHttpHandler Answering(HttpStatusCode status, string header, string value, string body, string mediaType) =>
+        new(_ =>
+        {
+            var response = new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, mediaType) };
+            response.Headers.Add(header, value);
+            return response;
+        });
+
     private static HttpResponseMessage FromCloudflare(HttpStatusCode status, string body, bool mitigated = false)
     {
         var response = new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "text/html") };

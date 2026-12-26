@@ -124,10 +124,8 @@
   </CardHeader>
   <CardContent class="space-y-4">
     <p class="rounded-lg border p-4 text-sm">
-      The import also adds your heart rate and your steps. If Google Health, xDrip+ or Glooko sent
-      them for the same days, the same steps count two times. Your average heart rate can also be
-      wrong. You cannot select days or data types. If you do not want this, do not import the
-      export.
+      The import also adds your heart rate and your steps. If another source sent them for the same
+      days, Nocturne keeps both, and each day shows one source.
     </p>
     <form
       class="flex flex-wrap items-end gap-3"

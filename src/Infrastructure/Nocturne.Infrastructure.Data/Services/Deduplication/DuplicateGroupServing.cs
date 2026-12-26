@@ -18,8 +18,11 @@ public sealed record ServedRecord<TModel>(TModel Record, Guid RecordId, Guid Id,
     public bool ServedAsAnother => Id != RecordId;
 }
 
-/// <summary>A duplicate group with two or more live <paramref name="Members"/> and its live <paramref name="Primary"/>, one of them.</summary>
-public sealed record LiveDuplicateGroup<TEntity>(TEntity Primary, IReadOnlyList<TEntity> Members);
+/// <summary>
+/// A duplicate group with two or more live <paramref name="Members"/>, its live <paramref name="Primary"/> and the
+/// <paramref name="Identity"/> it is served under, both among them.
+/// </summary>
+public sealed record LiveDuplicateGroup<TEntity>(TEntity Primary, TEntity Identity, IReadOnlyList<TEntity> Members);
 
 /// <summary>
 /// What v1 and v3 served before a delete took records of a duplicate group, or a record linked with no other.
@@ -383,7 +386,7 @@ public static class DuplicateGroupServing
         [
             .. groups.Values.Distinct()
                 .Where(g => g.Primary is not null)
-                .Select(g => new LiveDuplicateGroup<TEntity>(g.Primary!, g.Members)),
+                .Select(g => new LiveDuplicateGroup<TEntity>(g.Primary!, g.Identity, g.Members)),
         ];
     }
 
@@ -493,6 +496,18 @@ public static class DuplicateGroupServing
         }
 
         return null;
+    }
+
+    /// <summary>Which of <paramref name="recordIds"/> share a duplicate group with another record that is live.</summary>
+    public static async Task<IReadOnlySet<Guid>> WithLiveCopiesAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] recordIds, CancellationToken ct)
+    {
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(ctx, recordType, recordIds, ct);
+        var live = await DuplicateGroupPrimaries.LiveIdsAsync(ctx, recordType, [.. links.Select(l => l.RecordId).Distinct()], ct);
+        return links.GroupBy(l => l.CanonicalId)
+            .SelectMany(group => group.Select(l => l.RecordId)
+                .Where(id => recordIds.Contains(id) && group.Any(l => l.RecordId != id && live.Contains(l.RecordId))))
+            .ToHashSet();
     }
 
     /// <summary>

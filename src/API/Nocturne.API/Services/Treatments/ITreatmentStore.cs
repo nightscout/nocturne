@@ -170,6 +170,9 @@ internal interface ITreatmentStore
     /// <returns>What was deleted, or <c>null</c> when nothing is stored under the id.</returns>
     Task<TreatmentDeletion?> DeleteAsync(string id, bool findUpstreamCopies, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IWriteBackSentRecords.GetDeletedSentKeysAsync"/>
+    Task<IReadOnlySet<string>> GetDeletedSentKeysAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.TakeBackTreatmentAsync"/>
     /// <returns>What was deleted, or <c>null</c> when nothing is stored under the id.</returns>
     Task<TreatmentDeletion?> TakeBackAsync(string id, CancellationToken ct = default);
@@ -190,8 +193,8 @@ internal interface ITreatmentStore
 internal abstract record StoredTreatment(Treatment Created)
 {
     /// <summary>
-    /// Whether the create updated a record already stored for the treatment rather than inserting
-    /// one: a client's resend, a connector republish, a span sent again.
+    /// Whether a record was stored for the treatment before the create, whatever the create changed of it: a
+    /// client's resend, a connector republish, a span sent again.
     /// </summary>
     public bool Updated { get; init; }
 
@@ -200,6 +203,9 @@ internal abstract record StoredTreatment(Treatment Created)
 
     /// <summary>The row of the record that names the treatment, or <c>null</c> when none does.</summary>
     public StoredTreatmentRow? NamedBy { get; init; }
+
+    /// <summary>The legacy id of the record that names the treatment.</summary>
+    public string? LegacyId { get; init; }
 
     /// <summary>The records the create left stored for the treatment, but for its state span.</summary>
     public IReadOnlyList<IV4Record> Records { get; init; } = [];
@@ -235,9 +241,10 @@ internal abstract record StoredTreatment(Treatment Created)
 
     /// <summary>
     /// A live treatment the create deleted, being sent under its id with <c>isValid: false</c>;
-    /// <paramref name="Created"/> is it as reads served it before.
+    /// <paramref name="Created"/> is it as reads served it before, and <paramref name="Key"/> the legacy id its records
+    /// were deleted by.
     /// </summary>
-    internal sealed record Deleted(Treatment Created) : StoredTreatment(Created);
+    internal sealed record Deleted(Treatment Created, string? Key) : StoredTreatment(Created);
 }
 
 /// <param name="Served">

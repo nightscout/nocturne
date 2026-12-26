@@ -140,16 +140,22 @@ public interface ITreatmentPublisher
     /// <param name="records">The spans, as the source now reads them.</param>
     /// <param name="source">The source whose rows move.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <param name="keepLengthAt">
-    /// The start of the span that keeps its stored length, so its end moves with its start, because what
-    /// ends it lies beyond the events read.
+    /// <param name="keepLengthOf">
+    /// The legacy ids of the spans that keep their stored length, so their end moves with their start, because
+    /// what ends them is not in the events read.
+    /// </param>
+    /// <param name="movesFrom">
+    /// The start a row must still have to move, by legacy id, for a source that moves its rows at every read. Such a
+    /// row keeps its stored length, whatever <paramref name="keepLengthOf"/> says, and what a person made of it.
+    /// Null moves every row.
     /// </param>
     /// <returns>Whether the store took the moves.</returns>
     Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
         CancellationToken cancellationToken = default,
-        DateTime? keepLengthAt = null);
+        IReadOnlySet<string>? keepLengthOf = null,
+        IReadOnlyDictionary<string, DateTime>? movesFrom = null);
 
     /// <summary>As <see cref="RedateTempBasalsAsync"/>, for bolus calculations and their time.</summary>
     /// <returns>Whether the store took the moves.</returns>
@@ -337,6 +343,12 @@ public interface ITreatmentPublisher
     /// as a system sweep, so the source can publish them again should they reappear.
     /// </summary>
     Task<int> DeleteTreatmentsAsync(
+        string source,
+        IReadOnlySet<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="DeleteTreatmentsAsync"/>, for the temp basals alone.</summary>
+    Task<int> DeleteTempBasalsAsync(
         string source,
         IReadOnlySet<string> legacyIds,
         CancellationToken cancellationToken = default);

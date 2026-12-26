@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { refreshAll } from "$app/navigation";
   import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
   import { FormError, useSubmission, type Submission } from "#lib/forms/index.js";
   import type {
@@ -50,13 +49,16 @@
   import { keepsInsulin, toUpdateRequest } from "./entry-update-request";
   import { missingBolusParts } from "./extended-bolus-parts.svelte";
   import RequestFields from "./RequestFields.svelte";
-  import { unreadableNumbers, type NumberFields } from "./unreadable-numbers";
+  import { numberFields as readNumberFields, type NumberFields } from "./number-fields";
+  import { isEntered, lacksAmount, missingAmountReason, holdReasons } from "./held-save.svelte";
+  import { ownGlucoseUnit } from "./own-glucose-unit";
   import {
     amountOf,
     deleteEntries,
     lockedText,
     mayHaveWorked,
     offerUndo,
+    refreshPage,
     removalText,
     type Deletion,
     type StoredEntry,
@@ -338,8 +340,6 @@
     existingBasalInjection?.id ? updateBasalInjectionForm : createBasalInjectionForm
   );
 
-  const isEntered = (value: unknown) => value != null && value !== "";
-
   // A new bolus or carbs section with no amount is not saved: a blank stored as 0 would record a
   // dose or carbs nobody entered. One that holds something else needs an amount first.
   const bolusBlank = $derived(
@@ -381,50 +381,27 @@
 
   const numberFields = $state<Partial<Record<EntryCategoryId, NumberFields>>>({});
 
-  /** Whether a section takes an amount and has none. */
-  function lacksAmount(key: EntryCategoryId): boolean {
-    switch (key) {
-      case "bolus":
-        return !isEntered(sections.bolus?.insulin);
-      case "carbs":
-        return !isEntered(sections.carbs?.carbs);
-      case "bgCheck":
-        return !isEntered(sections.bgCheck?.glucose);
-      case "basalInjection":
-        return !isEntered(sections.basalInjection?.units);
-      default:
-        return false;
-    }
+  /** Why a section holds the save, or undefined when it does not. */
+  function heldReason(key: EntryCategoryId): string[] | undefined {
+    if (!canWriteEntryKind(key)) return undefined;
+    const reasons = holdReasons(numberFields[key], missingFrom(key));
+    return reasons.length > 0 ? reasons : undefined;
   }
 
-  /** Why a section holds the save, or undefined when it does not. */
-  function heldReason(key: EntryCategoryId): string | string[] | undefined {
-    if (!canWriteEntryKind(key)) return undefined;
-    const labels = numberFields[key]?.unreadable ?? [];
-    if (labels.length > 0) {
-      return labels.map((label) => `Nocturne cannot read the number in ${label}. Enter it again.`);
+  /** What a section still needs before it can be saved. */
+  function missingFrom(key: EntryCategoryId): string | string[] | undefined {
+    const record = recordOf(sections, key);
+    if (!record) return undefined;
+    if (!lacksAmount(record)) {
+      return record.kind === "bolus" ? missingBolusParts(record.data, existingBolus) : undefined;
     }
-    // Every stored record of these kinds has an amount, which a blank would replace with 0.
-    if ((storedRecord(key)?.id || possibleRecords[key]) && lacksAmount(key)) {
-      return "This record is stored with an amount. You cannot save it without one.";
-    }
-    if (key === "bgCheck" && lacksAmount(key)) {
-      return "Enter the glucose for this BG check. You cannot save it without a value.";
-    }
-    if (key === "basalInjection" && lacksAmount(key)) {
-      return "Enter the units for this injection. You cannot save it without an amount.";
-    }
-    if (key === "bolus" && bolusIncomplete) {
-      return "Enter the insulin for this bolus. You cannot save it without an amount.";
-    }
-    if (key === "carbs" && carbsIncomplete) {
+    const stored = !!(storedRecord(key)?.id || possibleRecords[key]);
+    if (!stored && key === "carbs" && carbsIncomplete) {
       return "Enter the carbs for these foods. You cannot save them without an amount.";
     }
-    if (key === "bolus" && sections.bolus && !bolusBlank) {
-      const missing = missingBolusParts(sections.bolus, existingBolus);
-      if (missing.length > 0) return missing;
-    }
-    return undefined;
+    // A new bolus or carbs section that holds nothing at all is left out of the save.
+    if (!stored && (key === "carbs" || (key === "bolus" && !bolusIncomplete))) return undefined;
+    return missingAmountReason(record, stored);
   }
 
   const saveHeld = $derived(activeSectionKeys.some((key) => heldReason(key) !== undefined));
@@ -576,7 +553,7 @@
     if (stored) {
       populateSection(sections, stored);
     } else if (key === "bgCheck") {
-      sections.bgCheck = { glucoseType: GlucoseType.Finger, units: GlucoseUnit.MgDl };
+      sections.bgCheck = { glucoseType: GlucoseType.Finger, units: ownGlucoseUnit() };
     } else if (key === "deviceEvent") {
       sections.deviceEvent = { eventType: DeviceEventType.SiteChange };
     } else {
@@ -609,7 +586,7 @@
   }
 
   /** The kinds whose requests take a correlation id. */
-  const GROUPED_KINDS = ["bolus", "carbs", "basalInjection"] as const;
+  const GROUPED_KINDS = ["bolus", "carbs", "basalInjection", "note"] as const;
 
   /**
    * The correlation id the sections of this dialog share: that of the entry it opened on, else the
@@ -770,21 +747,6 @@
   });
 
   /**
-   * The refresh that SvelteKit runs after each form by itself, which {@link saveSection} turns off.
-   *
-   * It brings the remote queries up to date. The `load` results can be dropped: closing the dialog
-   * also steps the history back, and SvelteKit discards the page data of a refresh that a history
-   * step overtakes.
-   */
-  async function refreshPage() {
-    try {
-      await refreshAll();
-    } catch (err) {
-      console.error("Failed to refresh the page after a save:", err);
-    }
-  }
-
-  /**
    * Opens or closes the dialog. It stays open during a save or a delete: its parent drops the entry
    * when it closes, and a section still to be saved would then create a record instead of updating
    * one.
@@ -795,10 +757,7 @@
     if (next) return;
     onClose();
     if (taken.length === 0) return;
-    offerUndo(taken, () => {
-      realtimeStore?.noteTreatmentWrite();
-      void refreshPage();
-    });
+    offerUndo(taken, realtimeStore);
     taken = [];
   }
 
@@ -1039,6 +998,7 @@
 
 <!-- Hidden note form -->
 {#if sections.note != null}
+  {@const correlationId = correlationIdToSend("note")}
   <form
     bind:this={noteFormRef}
     class="hidden"
@@ -1050,9 +1010,15 @@
       <input {...updateNoteForm.fields.id.as("hidden", existingNote.id)} />
       <RequestFields
         fields={updateNoteForm.fields.request}
-        request={toUpdateRequest.note({ ...sections.note, mills: millsOf("note") })}
+        request={{
+          ...toUpdateRequest.note({ ...sections.note, mills: millsOf("note") }),
+          correlationId,
+        }}
       />
     {:else}
+      {#if correlationId}
+        <input {...createNoteForm.fields.correlationId.as("hidden", correlationId)} />
+      {/if}
       <input {...createNoteForm.fields.timestamp.as("hidden", timestampOf("note"))} />
       <input {...createNoteForm.fields.text.as("hidden", sections.note?.text ?? "")} />
       <input
@@ -1243,7 +1209,7 @@
           <div
             class="space-y-4"
             inert={!canWriteEntryKind(key)}
-            {@attach unreadableNumbers((fields) => (numberFields[key] = fields))}
+            {@attach readNumberFields((fields) => (numberFields[key] = fields))}
           >
             {#if key === "bolus" && sections.bolus != null}
               <BolusSection
@@ -1279,6 +1245,7 @@
             {:else if key === "basalInjection" && sections.basalInjection != null}
               <BasalInjectionSection
                 bind:injection={sections.basalInjection}
+                mills={millsOf("basalInjection")}
                 onRemove={
                   canRemoveSection("basalInjection")
                     ? () => removeSection("basalInjection")

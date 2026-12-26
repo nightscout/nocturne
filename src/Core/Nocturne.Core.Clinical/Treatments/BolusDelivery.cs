@@ -48,6 +48,20 @@ public readonly record struct BolusDelivery(
             delivery.AtStart + delivery.Extended * ranFor / delivery.ExtendedMs, ranFor / 60_000.0);
     }
 
+    /// <summary>
+    /// The units of a square or dual bolus that were given over time: all of a square one, and
+    /// <see cref="Bolus.Insulin"/> less <see cref="Bolus.ImmediateInsulin"/> of a dual one. Null when the split is not
+    /// known, and for any other bolus.
+    /// </summary>
+    public static double? ExtendedUnits(Bolus bolus) => bolus.Insulin - UnitsAtOnce(bolus);
+
+    private static double? UnitsAtOnce(Bolus bolus) => bolus.BolusType switch
+    {
+        BolusType.Square => 0,
+        BolusType.Dual when bolus.ImmediateInsulin is >= 0 and var atStart => atStart,
+        _ => null,
+    };
+
     /// <remarks>
     /// Only <see cref="Bolus.BolusType"/> makes a bolus extended. Nightscout's Combo Bolus has a duration and no
     /// type, and its insulin is the part given at once.
@@ -59,7 +73,7 @@ public readonly record struct BolusDelivery(
         if (insulin <= 0 || bolus.BolusType is not (BolusType.Square or BolusType.Dual))
             return whole;
 
-        if ((bolus.BolusType is BolusType.Square ? 0 : bolus.ImmediateInsulin) is not (>= 0 and var atStart))
+        if (UnitsAtOnce(bolus) is not { } atStart)
             return whole with { ShapeUnknown = true };
 
         var extended = insulin - atStart;
@@ -70,6 +84,17 @@ public readonly record struct BolusDelivery(
 
         return new BolusDelivery(
             bolus.Mills, atStart, extended, Math.Max(1, (long)Math.Round(bolus.Duration.Value * 60_000)), false);
+    }
+
+    /// <summary>
+    /// The units given after <paramref name="after"/> and up to <paramref name="until"/>: the part given at once when the
+    /// bolus started in that time, and the share of the extended part that ran in it.
+    /// </summary>
+    public double UnitsWithin(long after, long until)
+    {
+        var atStart = StartMills > after && StartMills <= until ? AtStart : 0;
+        var ran = Math.Min(EndMills, until) - Math.Max(StartMills, after);
+        return ran > 0 && ExtendedMs > 0 ? atStart + Extended * ran / ExtendedMs : atStart;
     }
 
     /// <summary>
