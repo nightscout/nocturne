@@ -6,7 +6,7 @@ namespace Nocturne.Connectors.Core.Services.ResponseCapture;
 
 /// <summary>
 /// The tenant and connector the current async flow syncs for, which <see cref="ResponseCaptureHandler"/>
-/// reads to decide whether a response is captured.
+/// reads to decide whether a response is captured and <see cref="SourcePaceHandler"/> to pace its requests.
 /// </summary>
 /// <remarks>
 /// Ambient because the handler has no other way to learn it: IHttpClientFactory builds a client's
@@ -14,7 +14,7 @@ namespace Nocturne.Connectors.Core.Services.ResponseCapture;
 /// never sees the scope of the sync it serves. It is entered around a sync only, by
 /// <c>ConnectorBackgroundService</c> and <see cref="ConnectorSyncExecutor{TService,TConfig}"/>, the two
 /// places every sync passes through with its tenant and configuration in hand, and left by disposing
-/// what <see cref="Enter"/> returns. Nothing but the capture reads it.
+/// what <see cref="Enter"/> returns.
 /// </remarks>
 public sealed class ConnectorCall
 {
@@ -32,16 +32,20 @@ public sealed class ConnectorCall
         ConnectorPropertyKey.PatientId,
     ];
 
-    private ConnectorCall(Guid tenantId, string connectorId, IReadOnlyList<string> accountValues)
+    private ConnectorCall(Guid tenantId, string connectorId, bool isScheduled, IReadOnlyList<string> accountValues)
     {
         TenantId = tenantId;
         ConnectorId = connectorId;
+        IsScheduled = isScheduled;
         AccountValues = accountValues;
     }
 
     public Guid TenantId { get; }
 
     public string ConnectorId { get; }
+
+    /// <summary>Whether the scheduler runs the sync, and so brings it back, and no person waits for it.</summary>
+    public bool IsScheduled { get; }
 
     /// <summary>
     /// The account's user name, email and patient id and every secret the configuration holds, as
@@ -61,14 +65,14 @@ public sealed class ConnectorCall
     /// for <paramref name="tenantId"/>, until the returned scope is disposed. A configuration with no
     /// registration, or no tenant, marks nothing.
     /// </summary>
-    public static IDisposable Enter(Guid tenantId, BaseConnectorConfiguration configuration)
+    public static IDisposable Enter(Guid tenantId, BaseConnectorConfiguration configuration, bool scheduled = false)
     {
         var registration = ConnectorRegistrationAttribute.Find(configuration.GetType());
         if (registration is null || tenantId == Guid.Empty)
             return new Exit(Ambient.Value);
 
         var previous = Ambient.Value;
-        Ambient.Value = new ConnectorCall(tenantId, registration.ConnectorId, AccountValuesOf(configuration));
+        Ambient.Value = new ConnectorCall(tenantId, registration.ConnectorId, scheduled, AccountValuesOf(configuration));
         return new Exit(previous);
     }
 

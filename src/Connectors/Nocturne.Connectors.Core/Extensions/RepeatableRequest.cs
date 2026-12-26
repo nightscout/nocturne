@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Http.Resilience;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Infrastructure.Outbound;
 using Polly;
@@ -63,9 +64,16 @@ public static class RepeatableRequest
             IsRepeatable(request)
                 && HasSendsLeft(request!, args.AttemptNumber)
                 && !ConnectorFaults.IsFinalRefusal(args.Outcome.Exception)
-                && HttpClientResiliencePredicates.IsTransient(args.Outcome)
+                && IsTransient(args.Outcome)
         );
     }
+
+    /// <summary>
+    ///     Whether another send may be answered otherwise. A <see cref="SourceFetchException"/> from beneath
+    ///     the handler is <see cref="SourcePaceHandler"/>'s, which ends the sync.
+    /// </summary>
+    internal static bool IsTransient(Outcome<HttpResponseMessage> outcome) =>
+        outcome.Exception is not SourceFetchException && HttpClientResiliencePredicates.IsTransient(outcome);
 
     /// <summary>
     ///     Records on each request that it went through the retry handler. Sits just ahead of the

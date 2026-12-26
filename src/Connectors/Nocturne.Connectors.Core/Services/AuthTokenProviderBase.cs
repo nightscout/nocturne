@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -167,6 +168,12 @@ public abstract class AuthTokenProviderBase<TConfig>(
             _logger.LogError(ex, "Error acquiring token for {ProviderName}", GetType().Name);
             if (RethrowTokenAcquisitionExceptions)
                 throw;
+            if (ConnectorFaults.ReasonOf(ex) is ConnectorSyncReason.RateLimited)
+            {
+                _signInFailure = ConnectorSyncReason.RateLimited;
+                _tokenCache.SetSignInFailure(ConnectorName, tenantId, _signInFailure);
+            }
+
             return null;
         }
         finally
@@ -286,12 +293,16 @@ public abstract class AuthTokenProviderBase<TConfig>(
     /// <summary>
     ///     Records a failed status: 401 is the only answer about the credentials themselves. A 403 also
     ///     comes from a firewall in front of a source, and no vendor is known to answer a wrong password
-    ///     with it. Every other status says the source could not be signed in to, which is not the same
+    ///     with it. A 429 is a limit, which passes. Every other status says the source could not be signed in to, which is not the same
     ///     claim. A refusal stops the scheduled sign-ins (<see cref="ConnectorSignInHold"/>), so a doubtful
     ///     answer must not read as one.
     /// </summary>
-    protected void RecordLoginAnswer(HttpStatusCode status) =>
-        RecordLoginAnswer(status is HttpStatusCode.Unauthorized);
+    protected void RecordLoginAnswer(HttpStatusCode status) => _attemptRefusal = status switch
+    {
+        HttpStatusCode.Unauthorized => ConnectorSyncReason.SignInCredentialsRefused,
+        HttpStatusCode.TooManyRequests => ConnectorSyncReason.RateLimited,
+        _ => null,
+    };
 
     /// <summary>
     ///     Records that the source refused the sign-in, for an acquisition that ends with a null token
@@ -361,6 +372,13 @@ public abstract class AuthTokenProviderBase<TConfig>(
                     EndLoginOnRefusal();
                     return RetryStep<T>.Complete(default);
                 }
+                catch (SourceFetchException ex)
+                {
+                    _logger.LogWarning(
+                        "{OperationName} attempt {Attempt} ended: {Reason}", operationName, attempt + 1, ex.Message);
+                    _signInFailure = ex.Reason;
+                    return RetryStep<T>.Complete(default);
+                }
                 catch (HttpRequestException ex)
                 {
                     // A status is the source's verdict on the request, so a rejected credential
@@ -376,10 +394,11 @@ public abstract class AuthTokenProviderBase<TConfig>(
                         operationName,
                         attempt + 1);
 
+                    if (ex.StatusCode is { } answer)
+                        RecordLoginAnswer(answer);
                     if (shouldRetry)
                         return RetryOrStop();
 
-                    RecordLoginAnswer(ex.StatusCode!.Value);
                     _signInFailure = _attemptRefusal ?? ConnectorSyncReason.SignInUnavailable;
 
                     return RetryStep<T>.Complete(default);
@@ -400,6 +419,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             attempts =>
             {
                 _logger.LogError("{OperationName} failed after {MaxRetries} attempts", operationName, attempts);
+                NameLimit();
                 return null;
             },
             cancellationToken);
@@ -410,7 +430,14 @@ public abstract class AuthTokenProviderBase<TConfig>(
                 return RetryStep<T>.RetryAfterDelay;
 
             _logger.LogError("{OperationName} failed after its retry handler stopped retrying", operationName);
+            NameLimit();
             return RetryStep<T>.Complete(default);
+        }
+
+        void NameLimit()
+        {
+            if (_attemptRefusal is ConnectorSyncReason.RateLimited)
+                _signInFailure = ConnectorSyncReason.RateLimited;
         }
     }
 

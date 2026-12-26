@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Extensions;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -297,7 +298,7 @@ public sealed class GoogleHealthClient(
         }
         logger?.LogWarning("Google Health API error HTTP {StatusCode} for {DataType}: {Code}, {ProviderReason}",
             (int)response.StatusCode, dataType, code, providerReason);
-        return new GoogleHealthException(code, GoogleHealthHttpError.RetryAfter(response, clock.GetUtcNow()), "data_read", dataType, providerReason,
+        return new GoogleHealthException(code, response.RetryAfter(clock.GetUtcNow()), "data_read", dataType, providerReason,
             (int)response.StatusCode);
     }
 

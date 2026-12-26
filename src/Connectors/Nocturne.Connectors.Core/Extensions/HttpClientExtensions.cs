@@ -107,6 +107,11 @@ public static class HttpClientExtensions
                 builder.ConfigureConnectorResilience();
             }
 
+            // Beneath the retry handler, so that each send of it is paced.
+            builder.Services.TryAddSingleton(services => new SourcePace(services.GetRequiredService<TimeProvider>()));
+            builder.AddHttpMessageHandler(services => new SourcePaceHandler(
+                services.GetRequiredService<SourcePace>(), services.GetRequiredService<TimeProvider>()));
+
             return builder;
         }
 
@@ -179,9 +184,7 @@ public static class HttpClientExtensions
                             MinimumThroughput = 5,
                             BreakDuration = TimeSpan.FromSeconds(30),
                             ShouldHandle = args =>
-                                ValueTask.FromResult(
-                                    HttpClientResiliencePredicates.IsTransient(args.Outcome)
-                                )
+                                ValueTask.FromResult(RepeatableRequest.IsTransient(args.Outcome))
                         }
                     );
 
