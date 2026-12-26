@@ -42,7 +42,7 @@ public class DataOverviewServiceDuplicateFlagSqlTests : IDisposable
             .ReturnsAsync("UTC");
 
         _service = new DataOverviewService(
-            new TestNocturneDbContextFactory(_context),
+            DataOverviewReaders.Over(new TestNocturneDbContextFactory(_context)),
             new TenantClockResolver(
                 therapySettings.Object,
                 new CategoryReadContext(),

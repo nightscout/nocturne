@@ -73,6 +73,7 @@ public class HistoryClampLiftAllowlistTests
         // What the copies of one device change did to a tracker, or whether it moved on since, decides what a write does
         // to it, whoever writes. The runs found are taken back, reopened, or given the end of the record that stands.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.GetStartedByAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.FindRunAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.HasDeviceEventAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.HasRunEndedAfterAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.GetDefinitionsCompletedByAsync",

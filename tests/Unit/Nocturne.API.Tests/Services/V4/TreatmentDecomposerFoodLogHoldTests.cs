@@ -9,7 +9,9 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -122,7 +124,7 @@ public class TreatmentDecomposerFoodLogHoldTests : IDisposable
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
         var foods = new TreatmentFoodService(
-            _factory, new TreatmentFoodRepository(_factory), NullLogger<TreatmentFoodService>.Instance);
+            Mock.Of<ICarbIntakeRepository>(), new TreatmentFoodRepository(_factory), Mock.Of<IFoodRepository>(), NullLogger<TreatmentFoodService>.Instance);
         var intake = CarbIntakeMapper.ToDomainModel((await AllRowsAsync()).Single());
         var table = LegacyTreatmentTables.All.Single(t => t.Model == typeof(CarbIntake));
         var projected = table.Project(intake, new CarbFoodIndex(await foods.GetByCarbIntakeIdsAsync([_servedId])));

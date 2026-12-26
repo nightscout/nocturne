@@ -17,7 +17,8 @@ namespace Nocturne.API.Tests.Controllers.V3;
 
 /// <summary>
 /// Nightscout 15.0.9 reads a filter value as a number when <c>parseFloat</c> and <c>isFinite</c> do
-/// (<c>lib/api3/shared/stringTools.js</c>), so <c>1.5</c> is a number and <c>1,5</c> a string on any server.
+/// (<c>lib/api3/shared/stringTools.js</c>), so <c>1.5</c> is a number and <c>1,5</c> a string on any server. Here the value
+/// of a text field stays text.
 /// </summary>
 [Trait("Category", "Unit")]
 public class V3NumberFilterTests
@@ -67,8 +68,8 @@ public class V3NumberFilterTests
     [InlineData("carbs$gt", "1.25", "half,ten")]
     [InlineData("carbs$gt", "9.5", "ten")]
     [InlineData("carbs$lt", "9.5", "half")]
-    [InlineData("carbs$in", "0.5,1.5", "half")]
-    [InlineData("carbs$nin", "0.5,1.5", "ten")]
+    [InlineData("carbs$in", "0.5|1.5", "half")]
+    [InlineData("carbs$nin", "0.5|1.5", "ten")]
     [InlineData("carbs$re", @"^1\.5$", "half")]
     [InlineData("carbs$eq", "1,5", "")]
     [InlineData("carbs$ne", "1,5", "half,ten")]
@@ -94,13 +95,28 @@ public class V3NumberFilterTests
             .Should().Equal(expected.Split(',', StringSplitOptions.RemoveEmptyEntries));
     }
 
+    /// <summary>An id of digits and one <c>e</c> parses as an infinite number, and one of digits as a number that has lost some.</summary>
+    [Theory]
+    [InlineData("_id", "1234567890e1234567890123")]
+    [InlineData("identifier", "123456789012345678901234")]
+    [InlineData("notes", "007")]
+    [InlineData("notes", "NaN")]
+    [InlineData("notes", "true")]
+    [InlineData("notes", "1.50")]
+    public async Task AValueOfATextFieldStaysText(string field, string value)
+    {
+        var find = JsonSerializer.Deserialize<JsonElement>((await FindSentFor(value, field + "$gte"))!);
+
+        find.GetProperty(field).GetProperty("$gte").GetString().Should().Be(value);
+    }
+
     private static async Task<JsonElement> CarbsOperand(string value)
     {
         var find = await FindSentFor(value);
         return JsonSerializer.Deserialize<JsonElement>(find!).GetProperty("carbs").GetProperty("$gte");
     }
 
-    private static async Task<string?> FindSentFor(string value)
+    private static async Task<string?> FindSentFor(string value, string filter = "carbs$gte")
     {
         string? find = null;
         var treatments = new Mock<ITreatmentService>();
@@ -111,7 +127,7 @@ public class V3NumberFilterTests
         var controller = new TreatmentsController(
             Mock.Of<IDocumentProcessingService>(), treatments.Object, NullLogger<TreatmentsController>.Instance)
         {
-            ControllerContext = Context("carbs$gte", value),
+            ControllerContext = Context(filter, value),
         };
 
         await controller.GetTreatments();

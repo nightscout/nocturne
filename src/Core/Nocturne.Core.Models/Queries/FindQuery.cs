@@ -1282,11 +1282,11 @@ public sealed class FindQuery
     {
         // JSON form carries a typed array; querystring form is pipe-separated
         if (cond.JsonValue is { ValueKind: JsonValueKind.Array } array)
-            return array.EnumerateArray().Any(item => ScalarEquals(field, JsonScalarToString(item)));
+            return array.EnumerateArray().Any(item => EqualsOperand(field, cond with { StringValue = JsonScalarToString(item) }));
 
         return cond.StringValue
             .Split('|', StringSplitOptions.RemoveEmptyEntries)
-            .Any(value => ScalarEquals(field, value));
+            .Any(value => EqualsOperand(field, cond with { StringValue = value }));
     }
 
     private static int? Compare(JsonElement field, Condition cond)

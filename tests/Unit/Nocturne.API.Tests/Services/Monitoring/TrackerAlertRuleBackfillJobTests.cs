@@ -37,11 +37,12 @@ public sealed class TrackerAlertRuleBackfillJobTests : IDisposable
     public async Task It_syncs_each_definition_with_an_unlinked_threshold_and_comes_due_a_day_later()
     {
         var unlinked = Seed();
-        var sync = new Mock<ITrackerAlertRuleSyncService>();
+        var sync = SyncWith();
 
         var outcome = await RunAsync(sync.Object);
 
         sync.Verify(s => s.SyncDefinitionAsync(unlinked, It.IsAny<CancellationToken>()), Times.Once);
+        sync.Verify(s => s.GetDeletedDefinitionsWithRulesAsync(It.IsAny<CancellationToken>()), Times.Once);
         sync.VerifyNoOtherCalls();
         outcome.Should().Be(JobOutcome.Resume(null, Now.AddDays(1)));
     }
@@ -51,7 +52,8 @@ public sealed class TrackerAlertRuleBackfillJobTests : IDisposable
     {
         var first = Seed();
         var second = SeedDefinition();
-        var sync = new Mock<ITrackerAlertRuleSyncService>();
+        var gone = Guid.NewGuid();
+        var sync = SyncWith(gone);
         sync.Setup(s => s.SyncDefinitionAsync(first, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("rule write failed"));
 
@@ -59,6 +61,14 @@ public sealed class TrackerAlertRuleBackfillJobTests : IDisposable
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("rule write failed");
         sync.Verify(s => s.SyncDefinitionAsync(second, It.IsAny<CancellationToken>()), Times.Once);
+        sync.Verify(s => s.DeleteRulesForDefinitionAsync(gone, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private static Mock<ITrackerAlertRuleSyncService> SyncWith(params Guid[] deleted)
+    {
+        var sync = new Mock<ITrackerAlertRuleSyncService>();
+        sync.Setup(s => s.GetDeletedDefinitionsWithRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(deleted);
+        return sync;
     }
 
     private async Task<JobOutcome> RunAsync(ITrackerAlertRuleSyncService sync)

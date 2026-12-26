@@ -203,6 +203,8 @@ describe("occurrenceFigures", () => {
     [{ peak: 250 }, "Peak 250 mg/dL"],
     [{ nadir: 39, nadirOutsideSensorRange: Below }, "Lowest LOW"],
     [{ nadir: 60 }, "Lowest 60 mg/dL"],
+    [{ mean: 260 }, "Mean 260 mg/dL"],
+    [{ mean: 260, meanIsEstimate: true }, "Mean ≈260 mg/dL"],
   ])("states the glucose of %o as %s", (occurrence, text) => {
     expect(occurrenceFigures(occurrence)).toEqual([text]);
   });

@@ -1,6 +1,6 @@
 // How the slides write the story's numbers: glucose in the story's unit, times on the story's
 // clock, local dates read without a zone shift.
-import { WrappedUnit, type WrappedStory } from "@nocturne/api-client";
+import { WrappedUnit, type SensorRangeSide, type WrappedStory } from "@nocturne/api-client";
 import { MGDL_PER_MMOL } from "@nocturne/ui/glucose";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import {
@@ -11,6 +11,7 @@ import {
   getUnitLabel,
   prefersHour12,
 } from "#lib/utils/formatting.js";
+import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 
 export const isMgdl = (unit: WrappedUnit | undefined) => unit === WrappedUnit.Mgdl;
 
@@ -22,6 +23,15 @@ export const unitLabel = (unit: WrappedUnit | undefined) => getUnitLabel(appUnit
 /** A mg/dL value in the story's unit, as text: whole mg/dL or mmol/L to 0.1. */
 export const glucoseText = (mgdl: number, unit: WrappedUnit | undefined) =>
   bgText(mgdl, appUnits(unit));
+
+/** A reading as text with its unit, or LOW or HIGH when it was past the range of the sensor. */
+export const readingText = (
+  reading: { mgdl?: number; outsideSensorRange?: SensorRangeSide } | undefined,
+  unit: WrappedUnit | undefined
+) => {
+  const text = shownGlucose(reading?.mgdl ?? 0, reading?.outsideSensorRange, appUnits(unit));
+  return reading?.outsideSensorRange ? text : `${text} ${unitLabel(unit)}`;
+};
 
 /** A mg/dL value as the story's unit shows it, as a number. */
 export const shownOf = (mgdl: number, unit: WrappedUnit | undefined) =>

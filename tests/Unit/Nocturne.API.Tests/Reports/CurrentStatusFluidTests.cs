@@ -130,7 +130,7 @@ public class CurrentStatusFluidTests
     {
         var now = at ?? Now;
         var canonical = new Mock<ICanonicalGlucoseService>();
-        canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>())).ReturnsAsync((SensorGlucose?)null);
+        canonical.Setup(c => c.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync((SensorGlucose?)null);
         var services = new ServiceCollection()
             .AddSingleton(fluid.Object)
             .AddSingleton(canonical.Object)
