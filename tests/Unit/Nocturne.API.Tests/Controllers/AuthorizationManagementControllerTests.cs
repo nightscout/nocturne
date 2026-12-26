@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V2;
 using Nocturne.API.Extensions;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Xunit;
@@ -63,6 +64,18 @@ public class AuthorizationManagementControllerTests
         var returnedSubjects = Assert.IsType<List<Subject>>(okResult.Value);
         Assert.Equal(2, returnedSubjects.Count);
         Assert.Equal("Test Subject 1", returnedSubjects[0].Name);
+    }
+
+    [Fact]
+    public async Task GetAllSubjects_ByACallerWhoseGrantWasRevokedDuringTheRequest_ShowsNoToken()
+    {
+        _controller.HttpContext.PresentRevokedGrant(Guid.CreateVersion7());
+        _mockAuthorizationService.Setup(s => s.GetAllSubjectsAsync(null)).ReturnsAsync([]);
+
+        var result = await _controller.GetAllSubjects();
+
+        Assert.IsType<OkObjectResult>(result.Result);
+        _mockAuthorizationService.Verify(s => s.GetAllSubjectsAsync(null), Times.Once);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Auth;
+using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.TestDoubles;
@@ -24,7 +25,11 @@ internal static class RevokedPresentedGrant
             .Setup(s => s.HasLiveSessionAsync(subjectId, "session", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
+        var subjects = new Mock<ISubjectRepository>();
+        subjects.Setup(s => s.IsDemoSubjectAsync(subjectId, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
         http.RequestServices = new ServiceCollection()
+            .AddSingleton(subjects.Object)
             .AddSingleton(grants.Object)
             .AddSingleton(TimeProvider.System)
             .AddSingleton(new CallerSessionLiveness(sessions.Object, TimeProvider.System))
