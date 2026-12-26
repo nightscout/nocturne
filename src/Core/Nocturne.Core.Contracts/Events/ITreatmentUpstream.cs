@@ -19,5 +19,9 @@ public interface ITreatmentUpstream : IDataEventSink<Treatment>, ITreatmentUpstr
     /// created under <paramref name="absorbedKeys"/>, each the legacy id, or else the uuid, of a record whose content
     /// the treatment now carries or that was deleted from it.
     /// </summary>
-    Task AbsorbAsync(Treatment treatment, IReadOnlyCollection<string> absorbedKeys, CancellationToken ct = default);
+    /// <returns>
+    /// Whether upstream accepted the treatment, or has no document it is to go to
+    /// (<see cref="Treatment.StaysUnderItsId"/>). When false, the absorbed documents are left.
+    /// </returns>
+    Task<bool> AbsorbAsync(Treatment treatment, IReadOnlyCollection<string> absorbedKeys, CancellationToken ct = default);
 }

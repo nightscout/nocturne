@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { toast } from "svelte-sonner";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -33,6 +35,10 @@
   }
 
   let { variant = "dialog" }: Props = $props();
+
+  const canWrite = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "therapy.readwrite")
+  );
 
   const insulinList = new InsulinListState();
   const inlineSubmission = useSubmission();
@@ -91,6 +97,7 @@
     inlineDia = null;
     inlinePeak = null;
     inlineCurve = "";
+    inlineConcentration = null;
   }
 
   function onInlineFormulationChange() {
@@ -165,6 +172,7 @@
     insulinDia = null;
     insulinPeak = null;
     insulinCurve = "";
+    insulinConcentration = null;
   }
 
   function onDialogFormulationChange() {
@@ -389,13 +397,13 @@
       art={syringeArtwork}
       variant="outline"
       title="No insulins added yet"
-      body="Add your first insulin to get started."
+      body={canWrite ? "Add your first insulin to get started." : undefined}
     />
   {:else}
     <div class="space-y-3">
       {#each insulinList.items as insulin (insulin.id)}
-        <div class="flex items-center justify-between rounded-lg border p-3">
-          <div class="space-y-1 min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border p-3">
+          <div class="min-w-0 grow basis-48 space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-medium text-sm">
                 {insulin.name ?? "Unnamed"}
@@ -428,36 +436,40 @@
               {/if}
             </div>
           </div>
-          <div class="flex items-center gap-1 ml-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Edit insulin"
-              onclick={() => openDialog(insulin)}
-            >
-              <Pencil class="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Delete {insulinLabel(insulin)}"
-              onclick={() => askToDelete(insulin)}
-            >
-              <Trash2 class="h-4 w-4 text-destructive" />
-            </Button>
-          </div>
+          {#if canWrite}
+            <div class="ml-auto flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Edit insulin"
+                onclick={() => openDialog(insulin)}
+              >
+                <Pencil class="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Delete {insulinLabel(insulin)}"
+                onclick={() => askToDelete(insulin)}
+              >
+                <Trash2 class="h-4 w-4 text-destructive" />
+              </Button>
+            </div>
+          {/if}
         </div>
       {/each}
     </div>
   {/if}
 
   <!-- Add button for dialog variant -->
-  <div class="pt-2">
-    <Button size="sm" onclick={() => openDialog()}>
-      <Plus class="mr-2 h-4 w-4" />
-      Add insulin
-    </Button>
-  </div>
+  {#if canWrite}
+    <div class="pt-2">
+      <Button size="sm" onclick={() => openDialog()}>
+        <Plus class="mr-2 h-4 w-4" />
+        Add insulin
+      </Button>
+    </div>
+  {/if}
 
   <!-- Insulin Dialog -->
   <Dialog.Root bind:open={dialogOpen}>

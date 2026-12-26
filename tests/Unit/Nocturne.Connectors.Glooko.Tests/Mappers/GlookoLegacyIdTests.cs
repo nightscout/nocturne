@@ -573,7 +573,7 @@ public class GlookoLegacyIdTests
 
         Treatments().MapSsv2CarbsEvents(carbs).Select(c => c.LegacyId)
             .Should().Equal("glooko_carbs_event_c-1", "glooko_c68f2dd9069e53cde078b47d0aaf1404da6965d3");
-        Treatments().MapSsv2ExtendedBoluses(extended).Select(b => b.LegacyId)
+        Treatments().MapSsv2ExtendedBoluses(extended).boluses.Select(b => b.LegacyId)
             .Should().Equal("glooko_extended_bolus_e-1", "glooko_4f4b82c551a0cd3ffd6ae4d5c282ecd723612e54");
     }
 

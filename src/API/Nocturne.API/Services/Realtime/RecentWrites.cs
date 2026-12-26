@@ -9,12 +9,18 @@ internal enum Telling
     /// <summary>In the document asked about.</summary>
     Here,
 
+    /// <summary>In the document asked about, whose create another write is to send, or is sending.</summary>
+    Coming,
+
     /// <summary>In another document, which the asking write sends again without it.</summary>
     Moved,
 
     /// <summary>In another document, which the asking write does not send.</summary>
     Elsewhere,
 }
+
+/// <summary>A document one write deleted while another sent its create, and a row it was sent for.</summary>
+internal readonly record struct CrossedRow(string Document, Guid Row);
 
 /// <summary>
 /// The rows live writes changed in the last minutes, and the treatment document a new or moved one was sent in, by
@@ -24,8 +30,8 @@ internal enum Telling
 /// <remarks>
 /// It is the memory of one process, as SignalR's groups are. A tenant keeps its latest <see cref="NotesPerTenant"/>
 /// notes, one for each time a write notes a row. A legacy upload notes each of its rows twice, with its V4 events and
-/// with its treatment events, so a write that overlaps a live batch of about half that many rows can miss a note. A
-/// backfill sends nothing to a client and is not noted.
+/// with its treatment events, and a temp basal's document once, so a write that overlaps a live batch of about a third of
+/// that many rows can miss a note. A backfill sends nothing to a client and is not noted.
 /// </remarks>
 internal sealed class RecentWrites(TimeProvider clock)
 {
@@ -94,6 +100,7 @@ internal sealed class RecentWrites(TimeProvider clock)
     /// so or it moved there, that is kept in the same step, so of two writers one creates it.
     /// </summary>
     /// <param name="tenant">The tenant of the rows.</param>
+    /// <param name="writer">The asking writer. A create it is to send is not sent until <see cref="Sent"/>.</param>
     /// <param name="since">When the asking write began.</param>
     /// <param name="rows">The copies.</param>
     /// <param name="document">The id of the document the write is to send the record in.</param>
@@ -102,8 +109,10 @@ internal sealed class RecentWrites(TimeProvider clock)
     /// Whether the write creates the document, or deletes the one the record had of its own. A late event of the record
     /// would bring that one back, so its writer must find where the record is now.
     /// </param>
+    /// <param name="recreates">Whether the write deletes the document first, and so creates it whoever did before.</param>
     public Telling Tell(
-        Guid tenant, long since, IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates)
+        Guid tenant, long writer, long since, IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent,
+        bool creates, bool recreates = false)
     {
         lock (_gate)
         {
@@ -111,6 +120,9 @@ internal sealed class RecentWrites(TimeProvider clock)
                 return Telling.Unknown;
 
             var notes = rows.Select(row => held.Rows.GetValueOrDefault(row)).OfType<RowNote>().ToList();
+            if (notes.Any(note => note.Document == document && note.Sender is { } sender && sender != writer))
+                return Telling.Coming;
+
             var told = notes.Where(note => note.ToldAt > since).Select(note => note.Document!).ToHashSet();
             var telling = told.Count == 0 ? Telling.Unknown
                 : told.Contains(document) ? Telling.Here
@@ -120,26 +132,88 @@ internal sealed class RecentWrites(TimeProvider clock)
             {
                 var now = ++_sequence;
                 foreach (var note in notes)
-                    (note.Document, note.ToldAt) = (document, now);
+                    held.Send(note, document, now, writer);
+            }
+            else if (telling == Telling.Here && creates)
+            {
+                // A writer that began since the create, and stored the record in a row of its own, is to find it too.
+                var now = ++_sequence;
+                foreach (var note in notes.Where(note => note.Document is null || note.Document == document))
+                {
+                    if (recreates)
+                        held.Send(note, document, now, writer);
+                    else
+                        (note.Document, note.ToldAt) = (document, now);
+                }
             }
 
             return telling;
         }
     }
 
-    /// <summary>
-    /// Forgets what was told in <paramref name="documents"/>, once clients are told of their delete: a record one held is
-    /// in no document, whichever copy of it is still stored.
-    /// </summary>
-    public void Forget(Guid tenant, IReadOnlySet<string> documents)
+    /// <summary>Notes that the creates <paramref name="writer"/> was to send are sent, or failed.</summary>
+    /// <returns>
+    /// The documents another write deleted meanwhile. Clients can have received the two in either order, so those are
+    /// forgotten, and the writer is to correct them.
+    /// </returns>
+    public IReadOnlyCollection<CrossedRow> Sent(Guid tenant, long writer)
     {
         lock (_gate)
         {
-            if (!_tenants.TryGetValue(tenant, out var held))
-                return;
+            var crossed = new List<CrossedRow>();
+            if (!_tenants.TryGetValue(tenant, out var held) || !held.Sending.Remove(writer, out var sending))
+                return crossed;
 
-            foreach (var note in held.Rows.Values.Where(note => note.Document is { } document && documents.Contains(document)))
-                (note.Document, note.ToldAt) = (null, 0);
+            var now = ++_sequence;
+            foreach (var note in sending.Where(note => note.Sender == writer))
+            {
+                (note.Sender, note.SentAt) = (null, now);
+                if (!note.Crossed)
+                    continue;
+                crossed.Add(new CrossedRow(note.Document!, note.Row));
+                note.Forget();
+            }
+
+            return crossed;
+        }
+    }
+
+    /// <summary>
+    /// Forgets what was told in <paramref name="documents"/>, once <paramref name="writer"/> told clients of their delete:
+    /// a record one held is in no document, whichever copy of it is still stored. A document whose create another write is
+    /// still sending is that write's to correct (<see cref="Sent"/>), so its rows are noted for it.
+    /// </summary>
+    /// <param name="tenant">The tenant of the documents.</param>
+    /// <param name="writer">The writer that sent the delete.</param>
+    /// <param name="began">A number taken before the delete was sent.</param>
+    /// <param name="documents">The documents deleted.</param>
+    /// <returns>
+    /// Those whose create was sent while the delete was. Clients can have received the two in either order, so the writer
+    /// is to delete such a document again before it creates it.
+    /// </returns>
+    public IReadOnlyCollection<CrossedRow> Forget(Guid tenant, long writer, long began, IReadOnlySet<string> documents)
+    {
+        lock (_gate)
+        {
+            var crossed = new List<CrossedRow>();
+            if (!_tenants.TryGetValue(tenant, out var held))
+                return crossed;
+
+            foreach (var (row, note) in held.Rows.Where(row => row.Value.Document is { } document && documents.Contains(document)).ToList())
+            {
+                if (note.Sender is { } sender && sender != writer)
+                {
+                    note.Crossed = true;
+                    held.Note(row, writer, ++_sequence, clock.GetUtcNow());
+                    continue;
+                }
+
+                if (note.SentAt > began)
+                    crossed.Add(new CrossedRow(note.Document!, note.Row));
+                note.Forget();
+            }
+
+            return crossed;
         }
     }
 
@@ -160,10 +234,21 @@ internal sealed class RecentWrites(TimeProvider clock)
 
         public Dictionary<Guid, RowNote> Rows { get; } = [];
 
+        /// <summary>The notes each writer marked with a create it has not sent yet.</summary>
+        public Dictionary<long, List<RowNote>> Sending { get; } = [];
+
+        public void Send(RowNote note, string document, long now, long writer)
+        {
+            (note.Document, note.ToldAt, note.Sender, note.Crossed) = (document, now, writer, false);
+            if (!Sending.TryGetValue(writer, out var sending))
+                Sending[writer] = sending = [];
+            sending.Add(note);
+        }
+
         public void Note(Guid row, long writer, long sequence, DateTimeOffset now)
         {
             if (!Rows.TryGetValue(row, out var note))
-                Rows[row] = note = new RowNote();
+                Rows[row] = note = new RowNote(row);
             note.By(writer, sequence);
             _order.Enqueue((row, sequence, now));
             if (_order.Count > NotesPerTenant)
@@ -184,8 +269,10 @@ internal sealed class RecentWrites(TimeProvider clock)
         }
     }
 
-    private sealed class RowNote
+    private sealed class RowNote(Guid row)
     {
+        public Guid Row => row;
+
         private long _writer;
         private long _lastByAnother;
 
@@ -194,6 +281,17 @@ internal sealed class RecentWrites(TimeProvider clock)
         public string? Document { get; set; }
 
         public long ToldAt { get; set; }
+
+        /// <summary>The writer that is to send the create of <see cref="Document"/>, until it has.</summary>
+        public long? Sender { get; set; }
+
+        /// <summary>When the create of <see cref="Document"/> was sent.</summary>
+        public long SentAt { get; set; }
+
+        /// <summary>Whether another write deleted <see cref="Document"/> before its create was sent.</summary>
+        public bool Crossed { get; set; }
+
+        public void Forget() => (Document, ToldAt, Sender, SentAt, Crossed) = (null, 0, null, 0, false);
 
         public void By(long writer, long sequence)
         {

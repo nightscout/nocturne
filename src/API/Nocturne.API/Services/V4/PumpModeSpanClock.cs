@@ -64,7 +64,8 @@ internal static class PumpModeSpanClock
         public DateTime? SentAt { get; } = SentAt is { } sent ? RecordTime.AtMillisecond(sent) : null;
 
         /// <summary>
-        /// For the end of a suspension that expired, the time of the last status that said suspended, which limits that
+        /// For the end of a suspension that expired, or a resume that does not say when the pump resumed
+        /// (<see cref="PumpSuspensionFold.Confirmed"/>), the time of the last status that said suspended, which limits that
         /// end (<see cref="PumpModeSpanClock"/>). Null for any other transition.
         /// </summary>
         public DateTime? SuspendedAt { get; init; }

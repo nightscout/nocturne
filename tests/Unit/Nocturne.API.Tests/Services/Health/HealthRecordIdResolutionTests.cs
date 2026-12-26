@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.API.Services.Health;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -51,7 +52,7 @@ public class HealthRecordIdResolutionTests
             new HeartRateService(
                 new HeartRateRepository(context.AsFactory(), TimeProvider.System),
                 PassThrough<HeartRate>(),
-                Mock.Of<ISignalRBroadcastService>()),
+                Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources()),
             context);
     }
 
@@ -62,7 +63,7 @@ public class HealthRecordIdResolutionTests
             new StepCountService(
                 new StepCountRepository(context.AsFactory(), TimeProvider.System),
                 PassThrough<StepCount>(),
-                Mock.Of<ISignalRBroadcastService>()),
+                Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources()),
             context);
     }
 
