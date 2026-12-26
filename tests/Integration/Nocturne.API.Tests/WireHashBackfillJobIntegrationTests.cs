@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -21,7 +22,7 @@ using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration;
 
-/// <summary>The <c>wire-hash-backfill</c> job, over rows whose hash columns are emptied as an older version left them.</summary>
+/// <summary>The <c>wire-hash-backfill-v2</c> job, over rows whose hash columns are emptied as an older version left them.</summary>
 [Collection(ApiIntegrationShards.One)]
 [Trait("Category", "Integration")]
 public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
@@ -71,6 +72,42 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
 
         emptied.Should().BeTrue();
         (await ResolvedAsync(tenant, Elsewhere)).Should().BeEquivalentTo(Expected);
+    }
+
+    /// <summary>A treatment erased by an older version left a block of its own id alone, and no row to find that id by.</summary>
+    [Fact]
+    public async Task The_blocks_of_erased_treatments_get_each_id_Nightscout_may_hold_them_under()
+    {
+        const string uuid = "0d4e7c1a-93b2-4f6e-8a57-1c2d3e4f5a6b";
+        var tenant = await TenantAsync();
+        var row = Guid.CreateVersion7();
+        RecreationBlockEntity Block(string table, string kind, string key) => new()
+        {
+            TenantId = tenant.TenantId, RecordTable = table, KeyKind = kind, Key = key, DataSource = "pump", DeletedAt = At,
+        };
+        await using (var scope = Scope(tenant))
+        await using (var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
+        {
+            db.RecreationBlocks.AddRange(
+                Block("boluses", RecreationBlockKind.LegacyId, Hashed), Block("boluses", RecreationBlockKind.LegacyId, ObjectId),
+                Block("boluses", RecreationBlockKind.Id, row.ToString()), Block("carb_intakes", RecreationBlockKind.LegacyId, uuid),
+                Block("sensor_glucose", RecreationBlockKind.LegacyId, Hashed));
+            await db.SaveChangesAsync();
+        }
+
+        await RunToDoneAsync(tenant);
+
+        await using (var scope = Scope(tenant))
+        await using (var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
+        {
+            var blocks = await db.RecreationBlocks.AsNoTracking().Where(b => b.KeyKind == RecreationBlockKind.LegacyId).ToListAsync();
+            blocks.Select(b => $"{b.RecordTable} {b.Key}").Should().BeEquivalentTo(
+                $"boluses {Hashed}", $"boluses {MongoObjectId.HashOf(Hashed)}", $"boluses {ObjectId}",
+                $"boluses {row}", $"boluses {MongoObjectId.FromGuid(row)}",
+                $"carb_intakes {uuid}", $"carb_intakes {MongoObjectId.Coerce(uuid)}", $"carb_intakes {PreBolusSplit.WriteBackCarbsHash(uuid)}",
+                $"sensor_glucose {Hashed}");
+            blocks.Should().OnlyContain(b => b.DataSource == "pump" && b.DeletedAt == At, "a release for a re-import finds them by the source");
+        }
     }
 
     private static readonly string[] Expected =

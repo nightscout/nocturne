@@ -669,7 +669,7 @@ internal class TreatmentService : ITreatmentService
     /// </summary>
     private async Task SendTakenBackAsync(LinkedCopies? copies, Func<V4TreatmentChanges.Row, bool> isTakenBack)
     {
-        if (_meals is null || copies is null || IsFromASource)
+        if (_meals is null || copies is null || NightscoutPull.IsUnderWay)
             return;
 
         var rows = copies.DeletedRows.Where(isTakenBack).ToList();
