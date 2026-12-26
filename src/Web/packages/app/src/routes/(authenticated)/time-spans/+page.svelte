@@ -12,6 +12,7 @@
   import { Toggle } from "#lib/components/ui/toggle/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import DateRangePicker from "#lib/components/ui/date-range-picker.svelte";
   import VersionRibbon from "#lib/components/therapy-timeline/VersionRibbon.svelte";
   import TimelineStage, {
@@ -21,6 +22,7 @@
   import ChangeDetail from "#lib/components/therapy-timeline/ChangeDetail.svelte";
   import { DAY_MS } from "#lib/components/therapy-timeline/timeline-format.js";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import { toggled } from "#lib/utils/collections.js";
   import { endOfDay, resolveDayRange, startOfDay } from "#lib/utils/date-range.js";
   import {
@@ -35,29 +37,33 @@
   const MAX_WINDOW_DAYS = 14;
   const WINDOW_DAYS = [1, 3, 7, 14] as const;
 
-  /** Now, to the five minutes, so the server render and the browser ask for the same window. */
-  const loadedAt = Math.floor(Date.now() / 300_000) * 300_000;
+  const zone = $derived(reportTimeZone());
+  const daysParam = $derived(Number(page.url.searchParams.get("days")));
+  const fromParam = $derived(page.url.searchParams.get("from"));
+  const toParam = $derived(page.url.searchParams.get("to"));
 
   /**
-   * The picker's range: explicit days when the URL names them, else the last `days` of them, else
-   * seven.
+   * The picker's range: the last `days` days, also when the address holds the days a preset meant
+   * when it was selected, else the explicit ones, else the last seven.
+   *
+   * One reading of the clock gives its days and its end, and only a new range takes another. A page
+   * left open past midnight thus keeps its range when something else in the address changes.
    */
-  const dayRange = $derived.by(() => {
-    const params = page.url.searchParams;
-    const days = Number(params.get("days"));
-    return resolveDayRange(
-      { from: params.get("from"), to: params.get("to"), days: days > 0 ? days : undefined },
-      7
-    );
+  const range = $derived.by(() => {
+    // Read for a preset too: selecting it again on another day changes only these.
+    const named = { from: fromParam, to: toParam };
+    const days = resolveDayRange(daysParam > 0 ? { days: daysParam } : named, 7, zone);
+    const from = startOfDay(days.from, zone).getTime();
+    // To the five minutes, so the server render and the browser ask for the same window.
+    const now = Math.floor(Date.now() / 300_000) * 300_000;
+    // A range that ends today stops at now, so the lanes do not end in empty time.
+    return {
+      from,
+      to: Math.max(from + 1, Math.min(endOfDay(days.to, zone).getTime(), now)),
+    };
   });
-  const fromParam = $derived(dayRange.from);
-  const toParam = $derived(dayRange.to);
-
-  const rangeFrom = $derived(startOfDay(fromParam).getTime());
-  // A range that ends today stops at now, so the lanes do not end in empty time.
-  const rangeTo = $derived(
-    Math.max(rangeFrom + 1, Math.min(endOfDay(toParam).getTime(), loadedAt))
-  );
+  const rangeFrom = $derived(range.from);
+  const rangeTo = $derived(range.to);
   const rangeDays = $derived((rangeTo - rangeFrom) / DAY_MS);
 
   const view = useSearchParams(
@@ -164,13 +170,16 @@
     </div>
   </div>
 
-  <DateRangePicker showDaysPresets={true} defaultDays={7} />
+  <div class="space-y-2">
+    <DateRangePicker showDaysPresets={true} defaultDays={7} />
+    <TimeZoneLine />
+  </div>
 
   <Card.Root>
     <Card.Header class="pb-2">
       <Card.Title>Profile versions</Card.Title>
       <Card.Description>
-        {formatMediumDateRange(new Date(rangeFrom), new Date(rangeTo))}{summary
+        {formatMediumDateRange(new Date(rangeFrom), new Date(rangeTo), zone)}{summary
           ? ` · ${summary}`
           : ""}
       </Card.Description>
@@ -269,8 +278,8 @@
 
         {#if mode === "timeline"}
           <p class="text-sm text-muted-foreground tabular-nums">
-            {formatMediumDateTime(new Date(stageWindow[0]))} –
-            {formatMediumDateTime(new Date(stageWindow[1]))}
+            {formatMediumDateTime(stageWindow[0], zone)} –
+            {formatMediumDateTime(stageWindow[1], zone)}
           </p>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div class="flex flex-wrap gap-2">

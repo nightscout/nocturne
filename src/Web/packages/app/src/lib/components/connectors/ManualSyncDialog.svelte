@@ -179,7 +179,8 @@
                       </p>
                       {#if !result.success}
                         <p class="text-xs text-muted-foreground">
-                          {manualSyncRefusals[connectorId] ?? syncReasonText(result.reason)}
+                          {manualSyncRefusals[connectorId] ??
+                            syncReasonText(result.reason, result.sourceEnd)}
                         </p>
                       {/if}
                       <SyncedTotal
@@ -193,7 +194,9 @@
                         dosesUnreadable={result.dosesUnreadable}
                         carbsInExchanges={result.carbsInExchanges}
                         unreadableBasalPrograms={result.unreadableBasalPrograms}
+                        unansweredDays={result.unansweredDays}
                         heldByAnotherSource={result.itemsHeldByAnotherSource}
+                        historyToCome={result.historyToCome}
                         class="text-xs text-muted-foreground"
                       />
                     </div>

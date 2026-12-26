@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  canOpenReport,
   reportCategories,
   visibleReportCategories,
   getSidebarReportItems,
@@ -9,6 +10,8 @@ import {
   type ReportKeywordKey,
   reportSubRouteTitle,
   reportTitle,
+  reportViewer,
+  visibleReportSubRoutes,
   type ReportViewer,
   withEnglishWords,
 } from "./report-navigation.svelte";
@@ -113,6 +116,117 @@ describe("visibleReportCategories", () => {
 
     expect(ids).not.toContain("treatment");
     expect(ids).not.toContain("lifestyle");
+  });
+});
+
+describe("visibleReportSubRoutes", () => {
+  const DATA_QUALITY = "/reports/data-quality";
+  const below = (viewer: ReportViewer) =>
+    visibleReportSubRoutes(DATA_QUALITY, viewer).map((r) => r.href.replace(`${DATA_QUALITY}/`, ""));
+
+  it.each<[string, ReportViewer, string[]]>([
+    [
+      "an owner",
+      { grantedScopes: OWNER, anonymous: false },
+      [
+        "compression-lows",
+        "erroneous-readings",
+        "gaps",
+        "sensor-integrity",
+        "cgm-comparison",
+        "rejected-uploads",
+      ],
+    ],
+    [
+      "an owner limited to 24 hours",
+      { grantedScopes: OWNER, anonymous: false, limitTo24Hours: true },
+      ["compression-lows", "erroneous-readings", "gaps", "sensor-integrity", "cgm-comparison"],
+    ],
+    [
+      "a member without treatments.read",
+      { grantedScopes: VIEWER, anonymous: false },
+      ["compression-lows", "erroneous-readings", "gaps", "sensor-integrity", "cgm-comparison"],
+    ],
+    [
+      "a member without reports.read",
+      { grantedScopes: ["glucose.read", "treatments.read"], anonymous: false },
+      ["compression-lows", "erroneous-readings", "gaps"],
+    ],
+    [
+      "a member without glucose.read",
+      { grantedScopes: ["reports.read"], anonymous: false },
+      ["cgm-comparison"],
+    ],
+    [
+      "a share with glucose and reports",
+      { grantedScopes: ["glucose.read", "reports.read"], anonymous: true },
+      ["compression-lows", "sensor-integrity", "cgm-comparison"],
+    ],
+    [
+      "a glucose-only share",
+      { grantedScopes: ["glucose.read"], anonymous: true },
+      ["compression-lows"],
+    ],
+    ["a viewer whose scopes are unknown", { grantedScopes: [], anonymous: false }, []],
+  ])("offers %s the sub-reports it can load", (_who, viewer, expected) => {
+    expect(below(viewer)).toEqual(expected);
+  });
+
+  it("lists only the pages below the report", () => {
+    const all = { grantedScopes: OWNER, anonymous: false };
+
+    expect(visibleReportSubRoutes("/reports/sleep", all).map((r) => r.title)).toEqual([
+      "Sleep night report",
+    ]);
+    expect(visibleReportSubRoutes("/reports/data", all)).toEqual([]);
+  });
+});
+
+describe("canOpenReport", () => {
+  it("answers for a listed report, a sub-route and a sub-route with a parameter", () => {
+    const viewer = { grantedScopes: VIEWER, anonymous: false };
+
+    expect(canOpenReport("/reports/agp", viewer)).toBe(true);
+    expect(canOpenReport("/reports/battery", viewer)).toBe(false);
+    expect(canOpenReport("/reports/data-quality/cgm-comparison", viewer)).toBe(true);
+    expect(canOpenReport("/reports/data-quality/rejected-uploads", viewer)).toBe(false);
+    expect(canOpenReport("/reports/sleep/2026-10-01", viewer)).toBe(false);
+    expect(
+      canOpenReport("/reports/sleep/2026-10-01", {
+        grantedScopes: ["glucose.read", "sleep.read"],
+        anonymous: false,
+      })
+    ).toBe(true);
+  });
+
+  it("offers a member limited to 24 hours a saved custom report, and not the builder", () => {
+    const member = { grantedScopes: VIEWER, anonymous: false };
+    const limited = { ...member, limitTo24Hours: true };
+
+    for (const path of ["/reports/custom/new", "/reports/custom/abc/edit"]) {
+      expect(canOpenReport(path, member)).toBe(true);
+      expect(canOpenReport(path, limited)).toBe(false);
+      expect(canOpenReport(path, { ...member, anonymous: true })).toBe(false);
+    }
+    expect(canOpenReport("/reports/custom/abc", limited)).toBe(true);
+  });
+
+  it("offers no unknown page, even to an owner", () => {
+    expect(canOpenReport("/reports/unknown", { grantedScopes: OWNER, anonymous: false })).toBe(
+      false
+    );
+  });
+});
+
+describe("reportViewer", () => {
+  it("reads the viewer from the page's data", () => {
+    expect(
+      reportViewer({ effectivePermissions: VIEWER, limitTo24Hours: true, user: { name: "Anna" } })
+    ).toEqual({ grantedScopes: VIEWER, anonymous: false, limitTo24Hours: true });
+  });
+
+  it("takes a page with no person and no grant for an anonymous viewer who holds nothing", () => {
+    expect(reportViewer({ user: null })).toMatchObject({ grantedScopes: [], anonymous: true });
   });
 });
 
@@ -252,6 +366,7 @@ describe("reportSubRouteTitle", () => {
   it.each([
     ["/reports/data-quality/compression-lows", "Compression lows"],
     ["/reports/data-quality/erroneous-readings", "Erroneous readings"],
+    ["/reports/data-quality/gaps", "Gaps and late data"],
     ["/reports/data-quality/sensor-integrity", "Signal integrity"],
     ["/reports/data-quality/cgm-comparison", "CGM comparison"],
     ["/reports/data-quality/rejected-uploads", "Rejected uploads"],

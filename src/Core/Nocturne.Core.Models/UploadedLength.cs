@@ -44,6 +44,27 @@ public static class UploadedLength
             : record;
     }
 
+    /// <summary>
+    /// The fields of <paramref name="record"/>, written over a record that keeps <paramref name="stored"/>, with the
+    /// length the write left out or could not know: none where it took the stored one away, and not the 0 a client
+    /// sends back that was served for a record without one.
+    /// </summary>
+    public static Dictionary<string, object?>? SettleOver(
+        Dictionary<string, object?>? record, IReadOnlyDictionary<string, object?>? stored)
+    {
+        var sent = KeptField.Double(record, StateSpanMetadataExtensions.UploadedDurationKey);
+        if (IsKept(stored))
+            return sent is null && !IsKept(record) ? KeptField.Add(record, StateSpanMetadataExtensions.UploadedDurationKey, 0d) : record;
+
+        if (sent == 0 && ExactOf(record) is null)
+            record!.Remove(StateSpanMetadataExtensions.UploadedDurationKey);
+        return record;
+    }
+
+    /// <summary>Whether <paramref name="record"/> says how long its treatment lasted, also when that is no time.</summary>
+    public static bool IsKept(IReadOnlyDictionary<string, object?>? record) =>
+        KeptField.Value(record, StateSpanMetadataExtensions.UploadedDurationKey) is not null || ExactOf(record) is not null;
+
     /// <summary>Serves what <see cref="KeepOfCarbs"/> kept.</summary>
     public static void RestoreOfCarbs(Treatment treatment, IReadOnlyDictionary<string, object?>? record)
     {
@@ -51,5 +72,6 @@ public static class UploadedLength
         treatment.Duration = KeptField.Double(record, StateSpanMetadataExtensions.UploadedDurationKey)
             ?? treatment.DurationInMilliseconds / 60_000.0;
         treatment.DurationIsUploaded = KeptField.Value(record, StateSpanMetadataExtensions.UploadedDurationKey) is not null;
+        treatment.DurationIsNotKept = !IsKept(record);
     }
 }

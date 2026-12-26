@@ -79,7 +79,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         await collection.ChangeAsync(StoredId, Doc("""{"isCharging":true}"""), [], CancellationToken.None);
 
         saved.Should().BeEquivalentTo(before, options => options.Excluding(s => s.IsCharging).Excluding(s => s.Mills));
-        (saved!.IsCharging, saved.HasUploaderKey).Should().Be((true, true));
+        saved!.IsCharging.Should().BeTrue();
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
 
         await collection.ChangeAsync(StoredId, new JsonObject(), ["uploader"], CancellationToken.None);
 
-        (saved!.Uploader, saved.HasUploaderKey).Should().Be(((UploaderStatus?)null, false));
+        saved!.Uploader.Should().BeNull();
     }
 
     [Fact]
@@ -244,10 +244,12 @@ public class DeviceStatusAndProfileSocketCollectionTests
         created.Should().ContainSingle().Which.Device.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_status_with_an_NSCLIENT_ID_no_stored_one_has_is_stored_with_it()
+    [Theory]
+    [InlineData("other")]
+    [InlineData(null)]
+    public async Task A_status_with_an_NSCLIENT_ID_no_stored_one_has_is_stored_with_it(string? storedAtTheTime)
     {
-        var (collection, _, created) = DeviceStatuses(Status(At, nsClientId: "other"));
+        var (collection, _, created) = DeviceStatuses(Status(At, storedAtTheTime));
 
         var answer = await collection.AddAsync(
             Doc($$"""{"created_at":"{{At}}","device":"openaps://phone","NSCLIENT_ID":"n1"}"""), CancellationToken.None);

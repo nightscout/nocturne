@@ -254,7 +254,7 @@ public static class DataFormatService
 
         foreach (var status in deviceStatuses)
         {
-            var batteryInfo = status.Uploader?.Battery?.ToString() ?? "unknown";
+            var batteryInfo = status.ReportedUploaderBattery?.ToString() ?? "unknown";
             sb.AppendLine(
                 $"Device Status {status.Id}: {status.Device} at {status.CreatedAt} (Battery: {batteryInfo}%)"
             );
@@ -265,12 +265,12 @@ public static class DataFormatService
 
     private static string FormatDeviceStatusAsCsvRow(DeviceStatus status)
     {
-        return $"{EscapeCsvField(status.Id ?? "")},{status.Mills},{EscapeCsvField(status.CreatedAt ?? "")},{EscapeCsvField(status.Device ?? "")},{status.Uploader?.Battery?.ToString() ?? ""},{status.Pump?.Battery?.Percent?.ToString() ?? ""},{EscapeCsvField(status.Pump?.Iob?.Timestamp ?? "")},{status.Pump?.Iob?.BolusIob?.ToString() ?? ""},{status.Pump?.Iob?.BasalIob?.ToString() ?? ""}";
+        return $"{EscapeCsvField(status.Id ?? "")},{status.Mills},{EscapeCsvField(status.CreatedAt ?? "")},{EscapeCsvField(status.Device ?? "")},{status.ReportedUploaderBattery?.ToString() ?? ""},{status.Pump?.Battery?.Percent?.ToString() ?? ""},{EscapeCsvField(status.Pump?.Iob?.Timestamp ?? "")},{status.Pump?.Iob?.BolusIob?.ToString() ?? ""},{status.Pump?.Iob?.BasalIob?.ToString() ?? ""}";
     }
 
     private static string FormatDeviceStatusAsTsvRow(DeviceStatus status)
     {
-        return $"{EscapeTsvField(status.Id ?? "")}\t{status.Mills}\t{EscapeTsvField(status.CreatedAt ?? "")}\t{EscapeTsvField(status.Device ?? "")}\t{status.Uploader?.Battery?.ToString() ?? ""}\t{status.Pump?.Battery?.Percent?.ToString() ?? ""}\t{EscapeTsvField(status.Pump?.Iob?.Timestamp ?? "")}\t{status.Pump?.Iob?.BolusIob?.ToString() ?? ""}\t{status.Pump?.Iob?.BasalIob?.ToString() ?? ""}";
+        return $"{EscapeTsvField(status.Id ?? "")}\t{status.Mills}\t{EscapeTsvField(status.CreatedAt ?? "")}\t{EscapeTsvField(status.Device ?? "")}\t{status.ReportedUploaderBattery?.ToString() ?? ""}\t{status.Pump?.Battery?.Percent?.ToString() ?? ""}\t{EscapeTsvField(status.Pump?.Iob?.Timestamp ?? "")}\t{status.Pump?.Iob?.BolusIob?.ToString() ?? ""}\t{status.Pump?.Iob?.BasalIob?.ToString() ?? ""}";
     }
 
     private static string EscapeCsvField(string field)
