@@ -61,7 +61,7 @@ const enabledShare: ShareState = {
   scopes: ["glucose.read"],
   shareableScopes: SHAREABLE_SCOPES,
   newLinkScopes: ["glucose.read"],
-  linkCreatedAt: "2026-12-01T08:00:00.000Z",
+  linkCreatedAt: "2026-12-01T08:00:00.123456Z",
   lastAccessedAt: null,
   callerAccessEndsAt: null,
 };
@@ -113,10 +113,16 @@ const setShareLinkFullHistory = vi.fn(async () => {
 const setShareLinkScopes = vi.fn(refuseWhenOff);
 
 const NEW_URL = "https://srqpnmkjhgfedcba.share.example.com";
-const newerShare: ShareState = { ...enabledShare, linkCreatedAt: "2026-12-01T09:00:00.000Z" };
-const rotateShareLink = vi.fn(async ({ replace }: { replace: boolean }): Promise<ShareState> => {
-  if (replace) await refuseWhenOff();
+const newerShare: ShareState = { ...enabledShare, linkCreatedAt: "2026-12-01T09:00:00.654321Z" };
+interface RotateRequest {
+  replace: boolean;
+  linkCreatedAt?: string;
+}
+const rotateShareLink = vi.fn(async (request: RotateRequest): Promise<ShareState> => {
+  if (request.replace) await refuseWhenOff();
   else if (madeElsewhere) error(409, "Refused.", { code: "share_link_on" });
+  if (madeElsewhere && request.linkCreatedAt !== madeElsewhere.linkCreatedAt)
+    error(409, "Refused.", { code: "share_link_replaced" });
   share = newerShare;
   return { ...newerShare, url: NEW_URL };
 });
@@ -159,7 +165,7 @@ vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
   getShareLink: () => registerShareQuery(),
   disableShareLink: () => disableShareLink(),
   revealShareLink: () => revealShareLink(),
-  rotateShareLink: (request: { replace: boolean }) => rotateShareLink(request),
+  rotateShareLink: (request: RotateRequest) => rotateShareLink(request),
   setShareLinkFullHistory: () => setShareLinkFullHistory(),
   setShareLinkScopes: () => setShareLinkScopes(),
 }));
@@ -257,7 +263,9 @@ describe("PublicAccessCard", () => {
       .toBeVisible();
     await expect.element(browser.getByTestId("public-access-new-link")).toBeVisible();
     await expect.element(browser.getByTestId("public-access-toggle")).not.toBeChecked();
-    expect(rotateShareLink.mock.calls).toEqual([[{ replace: true }]]);
+    expect(rotateShareLink.mock.calls).toEqual([
+      [{ replace: true, linkCreatedAt: enabledShare.linkCreatedAt }],
+    ]);
   });
 
   it("shows the new link after it regenerates one that is on", async () => {
@@ -266,7 +274,162 @@ describe("PublicAccessCard", () => {
     await regenerate();
 
     await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
-    expect(rotateShareLink.mock.calls).toEqual([[{ replace: true }]]);
+    expect(rotateShareLink.mock.calls).toEqual([
+      [{ replace: true, linkCreatedAt: enabledShare.linkCreatedAt }],
+    ]);
+  });
+
+  it("does not replace a link made in another tab until it shows that link", async () => {
+    await render(PublicAccessCard);
+    replaceElsewhere({ ...newerShare, scopes: ["glucose.read", "treatments.read"] });
+
+    await regenerate();
+
+    await expect
+      .element(browser.getByText("The link was replaced elsewhere, so nothing was changed."))
+      .toBeVisible();
+    await expect.element(browser.getByRole("switch", { name: "Treatments" })).toBeChecked();
+    expect(document.body.textContent).not.toContain(NEW_URL);
+    expect(browser.getByText("Regenerating invalidates").elements()).toHaveLength(0);
+    expect(share).toBe(madeElsewhere);
+
+    await regenerate();
+
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+    expect(browser.getByText("The link was replaced elsewhere").elements()).toHaveLength(0);
+    expect(rotateShareLink.mock.calls).toEqual([
+      [{ replace: true, linkCreatedAt: enabledShare.linkCreatedAt }],
+      [{ replace: true, linkCreatedAt: newerShare.linkCreatedAt }],
+    ]);
+  });
+
+  const REPLACED = "The link was replaced elsewhere, so nothing was changed.";
+
+  it("does not ask for a second confirm when the new link could not be read", async () => {
+    refreshFails = true;
+    await render(PublicAccessCard);
+    replaceElsewhere();
+
+    await regenerate();
+
+    await expect
+      .element(browser.getByText(`${REPLACED} The new link could not be loaded. Reload the page.`))
+      .toBeVisible();
+  });
+
+  it.each([
+    ["a category", { callerMayNotShareScopes: ["treatments.read"] }],
+    ["the history", { callerMayNotAddScopes: true }],
+  ])(
+    "does not ask for a second confirm from a person who may not share %s",
+    async (_what, held) => {
+      await render(PublicAccessCard);
+      replaceElsewhere({ ...newerShare, scopes: ["glucose.read", "treatments.read"], ...held });
+
+      await regenerate();
+
+      await expect.element(browser.getByText(REPLACED, { exact: true })).toBeVisible();
+      await expect.element(browser.getByRole("button", { name: "Regenerate" })).toBeDisabled();
+      expect(browser.getByText("select Regenerate again").elements()).toHaveLength(0);
+    }
+  );
+
+  it("says that public access is off when the link that replaced it was turned off", async () => {
+    rotateShareLink.mockImplementationOnce(async () =>
+      error(409, "Refused.", { code: "share_link_replaced" })
+    );
+    await render(PublicAccessCard);
+    turnedOffElsewhere = true;
+
+    await regenerate();
+
+    await expect
+      .element(browser.getByText("Public access is off, so there is no link to replace."))
+      .toBeVisible();
+    expect(browser.getByText(REPLACED).elements()).toHaveLength(0);
+  });
+
+  it("says that the link was replaced when a try without an answer finds a newer link", async () => {
+    rotateShareLink.mockImplementationOnce(async () => {
+      madeElsewhere = newerShare;
+      throw new Error("The answer was lost.");
+    });
+    await render(PublicAccessCard);
+    await regenerate();
+    await expect
+      .element(
+        browser.getByText(
+          "The link was replaced. To replace the link that is on now, select Regenerate again.",
+          { exact: true }
+        )
+      )
+      .toBeVisible();
+
+    await regenerate();
+
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+  });
+
+  it.each([
+    ["the link is the same", false],
+    ["the link could not be read", true],
+  ])("asks to try again after a try without an answer when %s", async (_state, unreadable) => {
+    rotateShareLink.mockImplementationOnce(async () => {
+      throw new Error("The answer was lost.");
+    });
+    await render(PublicAccessCard);
+    if (unreadable) {
+      refreshFails = true;
+      replaceElsewhere();
+    }
+
+    await regenerate();
+
+    await expect
+      .element(browser.getByText("Could not regenerate the link. Try again."))
+      .toBeVisible();
+  });
+
+  it("does not take the older link for a new one when the read after a refusal failed", async () => {
+    rotateShareLink.mockImplementationOnce(async () => ({ ...newerShare, url: NEW_URL }));
+    await render(PublicAccessCard);
+    await regenerate();
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+    replaceElsewhere({ ...newerShare, linkCreatedAt: "2026-12-01T10:00:00.111222Z" });
+    refreshFails = true;
+
+    await regenerate();
+
+    await expect
+      .element(browser.getByText("The new link could not be loaded. Reload the page."))
+      .toBeVisible();
+  });
+
+  it("closes the question when the card reads another link", async () => {
+    await render(PublicAccessCard);
+    await browser.getByRole("button", { name: "Regenerate" }).click();
+    const question = browser.getByText("Regenerating invalidates the current link immediately.");
+    await expect.element(question).toBeVisible();
+
+    share = newerShare;
+
+    await vi.waitFor(() => expect(question.elements()).toHaveLength(0));
+  });
+
+  it("replaces the link it made itself when the read after it failed", async () => {
+    rotateShareLink.mockImplementationOnce(async () => ({ ...newerShare, url: NEW_URL }));
+    await render(PublicAccessCard);
+    await regenerate();
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+
+    await regenerate();
+
+    await vi.waitFor(() =>
+      expect(rotateShareLink).toHaveBeenLastCalledWith({
+        replace: true,
+        linkCreatedAt: newerShare.linkCreatedAt,
+      })
+    );
   });
 
   it("does not say that it replaces a link when it turns public access on", async () => {

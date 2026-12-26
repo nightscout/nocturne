@@ -8,6 +8,7 @@ interface ShareLink {
   url: string | null;
   fullHistory: boolean;
   scopes: string[];
+  linkCreatedAt: string | null;
 }
 
 interface V1Entry {
@@ -114,6 +115,12 @@ describe("public share link", () => {
     expect((await viewer.get("/api/v1/entries.json?count=1")).status).toBe(200);
 
     expect((await tenant.api.post("/api/v4/share/rotate?replace=false")).status).toBe(409);
+    expect((await viewer.get("/api/v1/entries.json?count=1")).status).toBe(200);
+
+    const shown = (await tenant.api.ok<ShareLink>("GET", "/api/v4/share")).linkCreatedAt!;
+    const replaceShown = `/api/v4/share/rotate?replace=true&linkCreatedAt=${encodeURIComponent(shown)}`;
+    viewer = new ApiClient({ host: new URL((await tenant.api.ok<ShareLink>("POST", replaceShown)).url!).host });
+    expect((await tenant.api.post(replaceShown)).status).toBe(409);
     expect((await viewer.get("/api/v1/entries.json?count=1")).status).toBe(200);
 
     await tenant.api.ok("DELETE", "/api/v4/share");
