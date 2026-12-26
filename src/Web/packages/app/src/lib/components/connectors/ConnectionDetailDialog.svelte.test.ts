@@ -16,6 +16,7 @@ import {
 let deleteArgs: unknown[];
 let deleteImpl: () => Promise<unknown>;
 const keepDeviceCredential = vi.hoisted(() => vi.fn(() => Promise.resolve({ success: true })));
+const revokeDirectGrant = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 const revokeAppGrant = vi.hoisted(() =>
   vi.fn((_grantId: string): Promise<unknown> => Promise.resolve())
 );
@@ -30,7 +31,7 @@ vi.mock("#lib/api/generated/connectedApps.generated.remote.js", () => ({
   revoke: revokeAppGrant,
 }));
 vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
-  revoke: vi.fn(),
+  revoke: revokeDirectGrant,
   keep: keepDeviceCredential,
 }));
 
@@ -435,6 +436,49 @@ describe("ConnectionDetailDialog", () => {
       await expect
         .element(page.getByRole("button", { name: "Keep this connection" }))
         .not.toBeInTheDocument();
+    });
+  });
+
+  describe("a token of the site", () => {
+    const siteGrant = "55555555-5555-5555-5555-555555555555";
+
+    function siteToken(
+      credential: Partial<NonNullable<Connection["credentials"]>[number]>
+    ): Connection {
+      return {
+        ...token,
+        id: `token:${siteGrant}`,
+        name: "LoopFollow",
+        direction: ConnectionDirection.NoRecords,
+        recordCounts: {},
+        canDeleteRecords: false,
+        credentials: [
+          { grantId: siteGrant, label: "LoopFollow", isSiteToken: true, ...credential },
+        ],
+      };
+    }
+
+    it("is shown in full and revoked by a viewer who manages it", async () => {
+      await renderDialog(
+        siteToken({ hasDetails: true, canRevoke: true, scopes: ["glucose.read"] }),
+        SETTINGS
+      );
+
+      await expect.element(page.getByText("Belongs to this site")).toBeVisible();
+      await expect.element(page.getByText("1 permission")).toBeVisible();
+      await page.getByRole("button", { name: "Revoke" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Revoke" }).click();
+
+      await expect.poll(() => revokeDirectGrant.mock.calls).toEqual([[siteGrant]]);
+    });
+
+    it("gives any other viewer its owner alone", async () => {
+      await renderDialog(siteToken({ hasDetails: false, canRevoke: false }), SETTINGS);
+
+      await expect.element(page.getByText("Belongs to this site")).toBeVisible();
+      expect(page.getByText("Belongs to another member").elements()).toHaveLength(0);
+      expect(page.getByText("No permissions").elements()).toHaveLength(0);
+      expect(page.getByRole("button", { name: "Revoke" }).elements()).toHaveLength(0);
     });
   });
 
