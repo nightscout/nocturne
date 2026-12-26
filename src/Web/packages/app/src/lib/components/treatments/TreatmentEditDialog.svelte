@@ -36,6 +36,7 @@
   import WandSparkles from "@lucide/svelte/icons/wand-sparkles";
   import { clockInputMills, clockInputValue } from "#lib/utils/clock-input.js";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
   import { getCatalog } from "#lib/api/generated/insulinCatalogs.generated.remote.js";
   import BolusFormFields from "./edit-dialog/BolusFormFields.svelte";
@@ -510,13 +511,16 @@
             if (!Number.isNaN(at)) editMills = at;
           }}
         />
+        {#if zone.current}
+          <TimeZoneLine />
+        {/if}
       </div>
 
       {#if activeRecord.kind === "bolus"}
         <BolusFormFields
           bind:form={bolusForm}
           {patientInsulins}
-          storedInsulinId={activeRecord.data.insulinContext?.patientInsulinId}
+          storedInsulin={activeRecord.data.insulinContext}
           typeLocked={!isCreate}
           onAddInsulin={() => {
             addInsulinSubmission.clear();
@@ -528,7 +532,7 @@
       {:else if activeRecord.kind === "bgCheck"}
         <BGCheckFormFields bind:form={bgCheckForm} />
       {:else if activeRecord.kind === "note"}
-        <NoteFormFields bind:form={noteForm} />
+        <NoteFormFields bind:form={noteForm} author={activeRecord.data.author} />
       {:else if activeRecord.kind === "deviceEvent"}
         {#if activeRecord.data.isInferred}
           <div

@@ -1,0 +1,166 @@
+---
+title: n8n and other automation tools
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+# n8n and other automation tools
+
+This page shows two [n8n](https://n8n.io) workflows. The first one acts on an alert, and the second one reads the latest glucose.
+Other automation tools can use the same webhook and the same API token.
+
+<Callout type="danger" title="Do not replace your usual alarms">
+
+  An automation can be late or fail, and it does not always tell you. Keep the alarms of your CGM
+  app and of Nocturne on. Do not use a workflow to decide on insulin.
+
+</Callout>
+
+## Act on an alert
+
+This workflow turns a lamp on when an alert starts, and off when the alert ends.
+
+### Set up the webhook in n8n
+
+1. Make a workflow and add a **Webhook** node.
+2. Set **HTTP Method** to **POST**.
+3. Set **Respond** to **Immediately**, so that Nocturne does not wait for the workflow.
+4. Below **Options**, add **Raw Body** and turn it on. The signature check needs the text as it arrived.
+5. Copy the **Production URL**.
+
+By default, Nocturne sends webhooks only to a public address. If your n8n runs on your own network, see
+[Alert webhooks on a private network](/docs/configuration#alert-webhooks-on-a-private-network).
+
+### Add the webhook to an alert rule
+
+1. In Nocturne, open **Alerts** and select a rule.
+2. Add a **Webhook** channel, and paste the production URL.
+3. Type a long random text in **Signing secret**. Without a secret, Nocturne does not sign its messages.
+4. Turn on **Also send a message when the alert ends or is acknowledged**.
+5. Save the rule.
+
+### Check the signature
+
+Anyone who knows the address can send a message to it. The signature shows that a message came from Nocturne.
+[Webhook signature](/docs/alerts/building-rules#webhook-signature) describes how it is made.
+
+Add these nodes after the **Webhook** node, in this order:
+
+1. **Extract from File**, with the operation **Extract From Text File**. It puts the raw text in the `data` field.
+2. **Crypto**, with the action **Hmac**. Make a credential for it, and paste the signing secret in **Hmac Secret**.
+   Set **Type** to **SHA256**, **Property Name** to `signature`, **Encoding** to **HEX**, and **Value** to this expression:
+
+   ```
+   {{ $('Webhook').item.json.headers['x-nocturne-timestamp'] }}.{{ $json.data }}
+   ```
+
+3. **If**, with two conditions that must both be true:
+   - The string `{{ $json.signature }}` is equal to `{{ $('Webhook').item.json.headers['x-nocturne-signature'] }}`.
+   - The number `{{ Math.abs(Date.now() / 1000 - $('Webhook').item.json.headers['x-nocturne-timestamp']) }}` is
+     less than or equal to `300`. This refuses a message that is more than 5 minutes old.
+
+Connect only the **true** output. A message with a wrong signature then stops here.
+
+### Turn the lamp on and off
+
+Use one workflow for each rule. A rule has only one open alert at a time, so the lamp then follows that alert.
+Use a different lamp for each rule. If two rules use one lamp, the end of one alert turns it off while the other alert is
+still open.
+
+Add a **Code** node to the **true** output:
+
+```js
+const { Kind, ExcursionId } = $("Webhook").first().json.body;
+
+// A test alert has no ID and no end, so do not remember it.
+if (Kind === "excursion" && ExcursionId === "00000000-0000-0000-0000-000000000000") {
+  return [{ json: { lampOn: true } }];
+}
+
+const memory = $getWorkflowStaticData("global");
+if (Kind === "excursion") {
+  // A repeat can arrive after the message that the alert ended.
+  if (ExcursionId === memory.ended) return [];
+  memory.open = ExcursionId;
+  return [{ json: { lampOn: true } }];
+}
+if (Kind === "resolved") {
+  memory.ended = ExcursionId;
+  // This is the end of an earlier alert. A new alert is open.
+  if (memory.open && memory.open !== ExcursionId) return [];
+  return [{ json: { lampOn: false } }];
+}
+return [];
+```
+
+The code reads `Kind` first. Only `excursion` is an alert. Nocturne also sends notices about a rule, and can add new kinds
+later. The code ignores each kind that it does not know.
+
+`ExcursionId` is the same in the alert and in the message that the alert ended. The code uses it to match the two. n8n keeps
+this memory only for a published workflow, not for a test run in the editor.
+
+Then add the node that controls your lamp, and use `{{ $json.lampOn }}` in it. Publish the workflow.
+
+Nocturne sends the message that an alert ended only one time. If n8n does not get it, the lamp stays on until you turn it off
+or until the next alert of the rule ends. A test of the rule also leaves the lamp on.
+
+To send the glucose in a text message, use `{{ $('Webhook').item.json.body.GlucoseText }}`. It has the unit in it, for example
+`3.4 mmol/L`, in the units of the member who added the webhook. A test alert has no glucose, so the field is absent.
+[Webhook messages](/docs/alerts/building-rules#webhook-messages) lists all fields.
+
+## Read the latest glucose
+
+### Make a token
+
+1. In Nocturne, open **Settings**, then **Connectors & apps**.
+2. In the **Connections** card, select **Add a connection**.
+3. Select **An app on your phone or computer**.
+   If Nocturne does not show this choice, go to the next step.
+4. Below **Set up manually**, select **Create API token**.
+5. Enter a label, for example `n8n`.
+6. Set **All health data** to **No access**. The dialog opens with more access than this workflow needs.
+7. Set **Blood glucose** to **Read**. Leave all other rows at **No access**.
+8. Select **Create token**, and copy the token. Nocturne shows it one time.
+
+The token does not expire. A person who has it can read your glucose until you revoke it. To revoke it, open
+**Connectors & apps**, select the connection, and revoke its access.
+
+### Read the value in n8n
+
+1. Add a **Schedule Trigger** node that runs every 5 minutes.
+2. Add an **HTTP Request** node with the method **GET** and this address. Use the address of your own site:
+
+   ```
+   https://nocturne.example.com/api/v4/glucose/sensor/trusted?limit=1
+   ```
+
+3. Set **Authentication** to **Generic Credential Type**, and **Generic Auth Type** to **Bearer Auth**.
+4. Make a credential, and paste the token in it. Do not type the token in the workflow, because an exported workflow
+   then contains it.
+5. Add a **Code** node:
+
+```js
+const reading = $input.first().json.data[0];
+if (!reading) return [];
+
+const minutesOld = (Date.now() - reading.mills) / 60000;
+if (minutesOld > 15) return [];
+
+let glucose = `${reading.mgdl.toFixed(0)} mg/dL`;
+// For mmol/L, use this line instead:
+// let glucose = `${reading.mmol.toFixed(1)} mmol/L`;
+if (reading.outsideSensorRange === "Below") glucose = "LOW";
+if (reading.outsideSensorRange === "Above") glucose = "HIGH";
+
+return [{ json: { glucose, time: reading.timestamp } }];
+```
+
+The list leaves out readings that are marked invalid. It is empty when there is no reading, and the workflow then stops.
+It also stops when the reading is more than 15 minutes old, so you never see an old value as the current one.
+
+When `outsideSensorRange` is set, glucose was past what the sensor can measure. The number is then not a measurement, and the
+code shows LOW or HIGH in its place.
+
+For other data, see the [API reference](/scalar). Give the token only the rows that the call needs.

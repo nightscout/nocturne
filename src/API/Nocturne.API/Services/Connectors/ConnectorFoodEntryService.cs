@@ -103,6 +103,20 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
     ) => _entries.GetStoredEntriesAsync(connectorSource, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    ) => _entries.GetLinkedCarbIntakesAsync(connectorSource, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, string?>> GetTakenIdsAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    ) => _entries.GetTakenIdsAsync(connectorSource, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<ConnectorFoodEntry>> GetByExternalIdsAsync(
         string connectorSource,
         IReadOnlyCollection<string> externalEntryIds,

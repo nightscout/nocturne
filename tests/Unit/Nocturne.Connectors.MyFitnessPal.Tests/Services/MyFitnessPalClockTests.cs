@@ -47,7 +47,7 @@ public class MyFitnessPalClockTests
             ("before-window", "2026-07-12"),
             ("lookback-day", "2026-07-14"),
             ("later-today", "2026-07-20"),
-            ("beyond-headroom", "2026-07-22"),
+            ("more-than-a-day-ahead", "2026-07-21"),
         ]);
 
         await fixture.Service.SyncDataAsync(

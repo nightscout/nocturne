@@ -127,6 +127,14 @@ public class ConnectorConfigurationEntity : ITenantScoped, ISystemTimestamped
     [Column("last_error_reason")]
     public ConnectorSyncReason? LastErrorReason { get; set; }
 
+    /// <summary>What was read when the most recent sync failed, stored as the wire name of the read.</summary>
+    [Column("last_error_read")]
+    public ConnectorRead? LastErrorRead { get; set; }
+
+    /// <summary>The status number the source answered <see cref="LastErrorRead"/> with, if it answered.</summary>
+    [Column("last_error_read_status")]
+    public int? LastErrorReadStatus { get; set; }
+
     /// <summary>
     /// When the error occurred
     /// </summary>

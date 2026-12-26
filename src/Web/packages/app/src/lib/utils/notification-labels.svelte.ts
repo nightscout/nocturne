@@ -16,7 +16,8 @@ import { metadataNumber, metadataText } from "./notification-metadata.js";
 // subtitle, and action labels (the backend has no copy layer; per project
 // convention strings live on the frontend). This maps those keys to human text.
 // Any value not in the map is returned unchanged, so notifications that already
-// carry human-readable text render as-is.
+// carry human-readable text render as-is. The desktop app shows a shorter text
+// of its own: see DeviceNotificationText in the API.
 const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.CompressionLowDetected]: "Compression low detected",
   [NotificationLabel.CompressionLowDetectedSubtitle]:
@@ -97,6 +98,9 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.MuteForMe]: "Mute for me",
   [NotificationLabel.Accept]: "Accept",
   [NotificationLabel.ManageKeys]: "Manage keys",
+  [NotificationLabel.RotateApiKey]: "Rotate your API key",
+  [NotificationLabel.RotateApiKeySubtitle]:
+    "Your API key has full access. Create a key for each device, and give each key only the access that it needs.",
   [NotificationLabel.MembershipApproved]: "Your membership request was approved",
   [NotificationLabel.MembershipDenied]: "Your membership request was denied",
   [NotificationLabel.DeclaredZoneChangedSubtitle]:
@@ -237,7 +241,7 @@ export function resolveNotificationLabel(
 
 /**
  * Whether the notification comes from outside Nocturne: its title, body and link label are the
- * sender's own text, shown as written even when they look like a label.
+ * sender's own text.
  */
 export function isExternalNotice(notification: InAppNotificationDto): boolean {
   return (
@@ -246,13 +250,36 @@ export function isExternalNotice(notification: InAppNotificationDto): boolean {
   );
 }
 
+/**
+ * Whether the title is text a person wrote, the name of an alert rule or what a sender outside
+ * Nocturne sent: shown as written even when it looks like a label.
+ */
+function titleIsAPersonsWords(notification: InAppNotificationDto): boolean {
+  return (
+    isExternalNotice(notification) ||
+    notification.type === InAppNotificationType.AlertFiring ||
+    notification.type === InAppNotificationType.AlertUnevaluable ||
+    notification.type === InAppNotificationType.AlertHeld
+  );
+}
+
+/** As {@link titleIsAPersonsWords}, for the subtitle: a request to join has the requester's message. */
+function subtitleIsAPersonsWords(notification: InAppNotificationDto): boolean {
+  return (
+    isExternalNotice(notification) ||
+    notification.type === InAppNotificationType.MembershipRequested
+  );
+}
+
 /** The title a reader sees, with its values in the reader's `format`. */
 export function notificationTitle(notification: InAppNotificationDto, format: ChartFormat): string {
-  if (isExternalNotice(notification)) return notification.title ?? "";
-  return (
-    resolveNotificationLabel(notification.title, [], { metadata: notification.metadata, format }) ||
-    "Notification"
-  );
+  const title = titleIsAPersonsWords(notification)
+    ? notification.title
+    : resolveNotificationLabel(notification.title, [], {
+        metadata: notification.metadata,
+        format,
+      });
+  return title || "Notification";
 }
 
 /**
@@ -264,7 +291,7 @@ export function notificationSubtitle(
   format: ChartFormat,
   granted?: readonly string[]
 ): string {
-  if (isExternalNotice(notification)) return notification.subtitle ?? "";
+  if (subtitleIsAPersonsWords(notification)) return notification.subtitle ?? "";
   return resolveNotificationLabel(notification.subtitle, granted, {
     metadata: notification.metadata,
     format,

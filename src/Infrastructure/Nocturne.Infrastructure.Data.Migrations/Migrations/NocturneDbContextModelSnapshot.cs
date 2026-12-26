@@ -220,6 +220,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("receipt_confirmed");
 
+                    b.Property<DateTime?>("ResolvedToldAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_told_at");
+
                     b.Property<int>("RetryCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -748,6 +752,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(1536)")
                         .HasColumnName("secret");
 
+                    b.Property<bool>("SendsFollowUps")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sends_follow_ups");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
                         .HasColumnName("sort_order");
@@ -1233,12 +1241,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("display_name");
 
-                    b.Property<string>("DisplayUnit")
-                        .IsRequired()
-                        .HasMaxLength(8)
-                        .HasColumnType("character varying(8)")
-                        .HasColumnName("display_unit");
-
                     b.Property<bool>("IsDefault")
                         .HasColumnType("boolean")
                         .HasColumnName("is_default");
@@ -1658,6 +1660,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("last_error_message");
+
+                    b.Property<string>("LastErrorRead")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("last_error_read");
+
+                    b.Property<int?>("LastErrorReadStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_error_read_status");
 
                     b.Property<string>("LastErrorReason")
                         .HasMaxLength(64)
@@ -11105,6 +11116,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("correlation_id");
 
+                    b.Property<Guid?>("CreatedBySubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_subject_id");
+
                     b.Property<string>("DataSource")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -11772,6 +11787,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("ActiveProfileName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("active_profile_name");
+
                     b.Property<string>("AdditionalPropertiesJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("additional_properties");
@@ -11834,6 +11854,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("iob");
 
+                    b.Property<DateTime?>("LastPumpContactAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_pump_contact_at");
+
                     b.Property<string>("LegacyId")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
@@ -11871,6 +11895,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("reservoir_display");
+
+                    b.Property<double?>("ScheduledBasalRate")
+                        .HasColumnType("double precision")
+                        .HasColumnName("scheduled_basal_rate");
 
                     b.Property<bool?>("Suspended")
                         .HasColumnType("boolean")
