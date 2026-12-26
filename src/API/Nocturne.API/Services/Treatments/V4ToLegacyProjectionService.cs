@@ -1197,9 +1197,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <summary>
-    /// The treatments of one <paramref name="slice"/> of a <paramref name="window"/>, <paramref name="rows"/>, as a read of the whole window serves them:
-    /// with the bolus and the carbs of each of their correlations that are in the window but not in the slice. A
-    /// treatment that starts outside the slice comes with them, for the caller to leave out.
+    /// The treatments of one <paramref name="slice"/> of a <paramref name="window"/>, <paramref name="rows"/>, as a read
+    /// of the whole window serves them: with the bolus and the carbs of each of their correlations that are in the window
+    /// but not in the slice. A treatment that starts outside the slice comes with them, for the caller to leave out.
     /// </summary>
     private async Task<List<Treatment>> AssembleSliceAsync(
         NocturneDbContext db, List<FetchedRecord> rows, (DateTime? From, DateTime? To) slice,

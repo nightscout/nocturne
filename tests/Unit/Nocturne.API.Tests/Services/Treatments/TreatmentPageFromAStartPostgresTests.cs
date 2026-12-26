@@ -324,18 +324,20 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
         "a bolus whose carbs and their other record are before the start",
         "carbs that move past the window, with a bolus before the start",
         "carbs whose bolus is before the start and hidden too",
+        "a dose whose other record is before the window",
+        "a dose whose other record is after the window",
     ];
 
     /// <summary>
     /// Seeds a group whose primary is flagged, so reads reach it only through the other record, which is not. A page
     /// of 300 starts about a day before the newest dose.
     /// </summary>
-    /// <returns>The end of the window to read.</returns>
-    private async Task<DateTime?> HidePrimaryAsync(Guid tenant, string flagged)
+    /// <returns>The window to read.</returns>
+    private async Task<(DateTime? From, DateTime? To)> HidePrimaryAsync(Guid tenant, string flagged)
     {
         var (inside, before) = (Newest.AddHours(-2).AddSeconds(30), Newest.AddDays(-3).AddSeconds(30));
         var (apart, meal) = (Guid.CreateVersion7(), Guid.CreateVersion7());
-        DateTime? to = null;
+        DateTime? from = null, to = null;
         object? partner = null;
         switch (flagged)
         {
@@ -372,6 +374,16 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
                 await GroupAsync(tenant, RecordType.Bolus,
                     (BolusRow(tenant, "partner-first", before), false), (BolusRow(tenant, "partner", before, meal), true));
                 break;
+            case "a dose whose other record is before the window":
+                from = before.AddMinutes(1);
+                await GroupAsync(tenant, RecordType.Bolus,
+                    (BolusRow(tenant, "first", before), false), (BolusRow(tenant, "primary", inside), true));
+                break;
+            case "a dose whose other record is after the window":
+                to = inside.AddMinutes(1);
+                await GroupAsync(tenant, RecordType.Bolus,
+                    (BolusRow(tenant, "first", inside.AddMinutes(2)), false), (BolusRow(tenant, "primary", inside), true));
+                break;
             default:
                 to = inside.AddMinutes(1);
                 partner = BolusRow(tenant, "partner", before, meal);
@@ -387,7 +399,7 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             await db.SaveChangesAsync();
         }
 
-        return to;
+        return (from, to);
     }
 
     [Theory]
@@ -396,12 +408,12 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
     {
         var tenant = await TenantAsync();
         await SeedAsync(tenant, doses: 1500);
-        var to = await HidePrimaryAsync(tenant, flagged);
+        var (from, to) = await HidePrimaryAsync(tenant, flagged);
         var notes = new NotePages();
 
-        var page = await ReadAsync(Projection(tenant, notes), 300, 300, to: to);
+        var page = await ReadAsync(Projection(tenant, notes), 300, 300, from, to);
 
-        page.Should().HaveCount(300).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 300, to: to));
+        page.Should().HaveCount(300).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 300, from, to));
         notes.Bounded.Should().Equal(true);
     }
 
@@ -411,18 +423,18 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
     {
         var tenant = await TenantAsync();
         await SeedAsync(tenant, doses: 300);
-        var to = await HidePrimaryAsync(tenant, flagged);
+        var (from, to) = await HidePrimaryAsync(tenant, flagged);
         var projection = Projection(tenant);
         projection.CountPageSize = 40;
         var counted = new List<string>();
 
-        var count = await projection.CountMatchingTreatmentsAsync(null, to, includeDeleted: false, treatment =>
+        var count = await projection.CountMatchingTreatmentsAsync(from, to, includeDeleted: false, treatment =>
         {
             counted.Add(JsonSerializer.Serialize(treatment));
             return true;
         });
 
-        counted.Should().BeEquivalentTo(await ReadAsync(Projection(tenant), int.MaxValue, int.MaxValue, to: to));
+        counted.Should().BeEquivalentTo(await ReadAsync(Projection(tenant), int.MaxValue, int.MaxValue, from, to));
         count.Should().Be(counted.Count);
     }
 
