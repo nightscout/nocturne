@@ -201,9 +201,13 @@ public class Food
 
     /// <summary>
     /// Whether a field <see cref="ExtensionData"/> holds under <paramref name="name"/> is stored: not a credential,
-    /// which every reader of the food would see, and not <c>identifier</c>, which each reader takes from the record.
+    /// which every reader of the food would see, not <c>identifier</c>, which each reader takes from the record, and
+    /// not a name of the food's own in another case, which a write that ignores case would read as that field.
     /// </summary>
-    public static bool KeepsField(string name) => name is not ("secret" or "token" or "identifier");
+    public static bool KeepsField(string name) => !ReservedFields.Contains(name);
+
+    private static readonly IReadOnlySet<string> ReservedFields =
+        WireFields.Concat(["identifier", "secret", "token"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>

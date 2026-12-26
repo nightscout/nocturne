@@ -107,7 +107,6 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     }
 
     /// <inheritdoc />
-    /// <remarks>A document is dated by the row its document-level fields are served from: the default's, else the newest.</remarks>
     public async Task<IReadOnlyList<ProfileDocumentDate>> GetDocumentDatesAsync(CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -126,11 +125,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         [
             .. rows.GroupBy(row => row.Key, StringComparer.Ordinal).Select(document =>
             {
-                var head = document
-                    .OrderByDescending(row => row.IsDefault)
-                    .ThenByDescending(row => row.Timestamp)
-                    .ThenBy(row => row.ProfileName, StringComparer.Ordinal)
-                    .First();
+                var head = TherapySettings.HeadFirst(document, row => (row.IsDefault, row.Timestamp, row.ProfileName)).First();
                 var start = head.Timestamp.ToMills();
                 return new ProfileDocumentDate(
                     document.Key,

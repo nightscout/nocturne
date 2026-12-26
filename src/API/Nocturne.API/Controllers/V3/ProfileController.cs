@@ -123,7 +123,7 @@ public class ProfileController : BaseV3Controller<Profile>
         }
 
         // Newest first from the start, which is how the read knows the document that serves the remote-control fields.
-        return Page(
+        var page = Page(
             await _projectionService.GetProfilesAsync(int.MaxValue, skip: 0, descending: true, ct),
             profile =>
             {
@@ -132,6 +132,9 @@ public class ProfileController : BaseV3Controller<Profile>
                 return document;
             },
             profile => (StartOf(profile), profile.Id!));
+        if (find.HasAbandonedRegex)
+            _logger.LogWarning("A profile $re filter ran out of its time budget; matches may be incomplete");
+        return page;
 
         List<TRecord> Page<TRecord>(
             IEnumerable<TRecord> records, Func<TRecord, JsonObject> documentOf, Func<TRecord, (long Start, string Id)> rankOf)

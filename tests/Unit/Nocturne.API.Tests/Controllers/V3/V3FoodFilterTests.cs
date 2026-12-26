@@ -32,7 +32,7 @@ public class V3FoodFilterTests
         {
             Id = "5f8d0c1e8a7b4c3d9e5f0003", Name = "lunch", Type = "quickpick", Category = "a,b", Carbs = 99, Fat = 2, Hidden = true,
             CreatedAt = "2026-02-01T00:00:00.000Z",
-            ExtensionData = new() { ["app"] = JsonSerializer.SerializeToElement("AAPS") },
+            ExtensionData = new() { ["app"] = JsonSerializer.SerializeToElement("AAPS"), ["device"] = JsonSerializer.SerializeToElement("012") },
         },
     ];
 
@@ -67,6 +67,8 @@ public class V3FoodFilterTests
     [InlineData("hidden$eq=true", "lunch")]
     [InlineData("app$eq=AAPS", "lunch")]
     [InlineData("app$ne=AAPS", "007,apple")]
+    [InlineData("device$eq=012", "lunch")]
+    [InlineData("device$eq=1234567890e1234567890123", "")]
     [InlineData("name$eq=007", "007")]
     [InlineData("name$eq='007'", "007")]
     [InlineData("name$eq=7", "")]

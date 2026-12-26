@@ -23,6 +23,8 @@ describe("newFoodFrom", () => {
     created_at: "2026-01-01T00:00:00Z",
     srvCreated: 1767225600000,
     srvModified: 1767225600000,
+    app: "AAPS",
+    isReadOnly: true,
   };
 
   it("keeps what the food is and contains", () => {
@@ -53,6 +55,8 @@ describe("newFoodFrom", () => {
       "created_at",
       "srvCreated",
       "srvModified",
+      "app",
+      "isReadOnly",
     ]) {
       expect(copy).not.toHaveProperty(field);
     }

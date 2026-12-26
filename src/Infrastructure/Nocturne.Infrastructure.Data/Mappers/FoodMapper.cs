@@ -112,8 +112,7 @@ public static class FoodMapper
 
     /// <summary>
     /// The additional properties with the time <paramref name="food"/> was dated and its
-    /// <see cref="Food.ExtensionData"/>. A food that states one of them not, as an edit in Nocturne does not, leaves
-    /// the one stored.
+    /// <see cref="Food.ExtensionData"/>. What <paramref name="food"/> leaves null stays as stored.
     /// </summary>
     private static string? WithUploadedFields(string? stored, Food food)
     {

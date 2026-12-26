@@ -211,7 +211,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
     private static readonly HashSet<string> DateFields = ["date", "srvModified", "srvCreated", "created_at"];
 
-    /// <summary>The top-level fields of a document that hold text, by wire name: the ids and every string of the record.</summary>
+    /// <summary>The top-level fields of a document that hold text, by wire name: the ids, the names of the uploader and every string of the record.</summary>
     /// <remarks>
     /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 (<c>lib/api3/shared/stringTools.js</c>) reads a value as a number or a
     /// boolean whatever field it is for, so there a food named <c>007</c> is found only by a value in quotes. Here the
@@ -219,7 +219,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// </remarks>
     private static readonly HashSet<string> TextFields =
     [
-        "_id", "identifier",
+        "_id", "identifier", "app", "device",
         .. DocumentOptions.GetTypeInfo(typeof(T)).Properties.Where(p => p.PropertyType == typeof(string)).Select(p => p.Name),
     ];
 
@@ -779,12 +779,12 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
     /// <summary>
     /// The sent immutable text fields as Nightscout 15.0.9 compares them, which purifies the body before it
-    /// checks it (<c>lib/api3/shared/writePurifier.js</c>): through the sanitize rule the write applies, in the
-    /// collections whose write stores the sanitized text.
+    /// checks it (<c>lib/api3/shared/writePurifier.js</c>): through the sanitize rule the write applies. A settings
+    /// write stores the text as sent.
     /// </summary>
     private void Purify(V3Collection collection, JsonObject sent)
     {
-        if (collection is not (V3Collection.Treatments or V3Collection.Entries or V3Collection.DeviceStatus))
+        if (collection == V3Collection.Settings)
             return;
 
         var text = new JsonObject();
@@ -811,7 +811,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     {
         try
         {
-            return text.Deserialize<T>(DocumentOptions) is IProcessableDocument and T probe ? probe : null;
+            return text.Deserialize<T>(DocumentOptions);
         }
         catch (JsonException)
         {
@@ -1110,10 +1110,12 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
     /// <summary>
     /// The time of the request's <c>Last-Modified</c> header in Unix milliseconds, cut to the whole second as an HTTP
-    /// date is, or null when the header is missing or gives none.
+    /// date is, or null when the header is missing or gives none that a stored time can have.
     /// </summary>
     private long? HeaderCursor() =>
-        V3UploadTime.Read(Request.Headers.LastModified.ToString()) is { } time ? time.Mills - time.Mills % 1000 : null;
+        V3UploadTime.Read(Request.Headers.LastModified.ToString()) is { } time
+        && time.Mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+            ? time.Mills - time.Mills % 1000 : null;
 
     /// <summary>
     /// A V3 history read of a collection whose service returns the records alone: the cursor is the

@@ -5,6 +5,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -148,14 +149,34 @@ public class V3SearchAndHistoryIntegrationTests(ApiIntegrationTestFixture fixtur
     }
 
     /// <summary>
-    /// A document is dated by the row of its default store, whichever of its rows the database reads first, and the
-    /// dates the search reads are those of the documents it serves.
+    /// The dates the search reads are those of the documents it serves, also of one whose stores no longer start
+    /// together.
     /// </summary>
     [Fact]
     public async Task The_dates_a_search_reads_are_those_of_the_documents_served()
     {
         await CreateProfileAsync(First, Noon, Noon.AddDays(5));
         await CreateProfileAsync(Second, Noon.AddDays(1), date: null);
+        var twoStores = await AuthenticatedClient.PostAsJsonAsync("/api/v1/profile", new Dictionary<string, object?>
+        {
+            ["_id"] = Third,
+            ["defaultProfile"] = "Day",
+            ["startDate"] = Iso(Noon.AddDays(3)),
+            ["store"] = new { Day = new { dia = 5, units = "mg/dl" }, Night = new { dia = 5, units = "mg/dl" } },
+        });
+        twoStores.StatusCode.Should().Be(HttpStatusCode.OK, await twoStores.Content.ReadAsStringAsync());
+        await WithTenantScopeAsync(async services =>
+        {
+            var rows = services.GetRequiredService<ITherapySettingsRepository>();
+            foreach (var stored in await rows.GetDocumentRowsAsync(Third))
+            {
+                stored.IsDefault = stored.ProfileName == "Day";
+                stored.Timestamp = stored.Timestamp.AddDays(stored.IsDefault ? 0 : 1);
+                await rows.UpdateAsync(stored.Id, stored);
+            }
+
+            return true;
+        });
         var row = await AuthenticatedClient.PostAsJsonAsync(
             "/api/v4/profile/settings", new { timestamp = Iso(Noon.AddDays(2)), profileName = "Alone", dia = 4 });
         row.StatusCode.Should().Be(HttpStatusCode.Created, await row.Content.ReadAsStringAsync());
@@ -167,7 +188,8 @@ public class V3SearchAndHistoryIntegrationTests(ApiIntegrationTestFixture fixtur
         });
 
         dates.Select(d => (d.Id, d.Date, d.Start)).Should().BeEquivalentTo(profiles.Select(p => (p.Id!, p.Date ?? p.Mills, p.Mills)));
-        dates.Should().HaveCount(3);
+        dates.Should().HaveCount(4);
+        dates.Single(d => d.Id == Third).Start.Should().Be(Noon.AddDays(3).ToUnixTimeMilliseconds());
     }
 
     private static readonly string[] Collections = ["entries", "treatments", "devicestatus", "profile", "food", "settings"];
@@ -223,7 +245,7 @@ public class V3SearchAndHistoryIntegrationTests(ApiIntegrationTestFixture fixtur
     [MemberData(nameof(AllCollections))]
     public async Task History_without_a_readable_header_is_refused(string collection)
     {
-        foreach (var header in new[] { null, "yesterday", "Fri, 31 Dec 1999 23:59:59 GMT" })
+        foreach (var header in new[] { null, "yesterday", "Fri, 31 Dec 1999 23:59:59 GMT", "253402300800000" })
         {
             var response = await HistoryAsync(collection, header);
 

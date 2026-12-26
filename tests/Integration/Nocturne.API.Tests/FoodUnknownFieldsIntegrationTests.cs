@@ -100,6 +100,27 @@ public class FoodUnknownFieldsIntegrationTests(ApiIntegrationTestFixture fixture
     }
 
     [Fact]
+    public async Task AFoodRestatedWithMarkupInItsDeviceIsNotAChange()
+    {
+        var food = Food("""{ "app": "it", "device": "<unknown> kitchen" }""");
+        food["identifier"] = Id;
+        await SendAsync(HttpMethod.Post, "/api/v3/food", food, HttpStatusCode.Created);
+
+        await SendAsync(HttpMethod.Post, "/api/v3/food", food, HttpStatusCode.OK);
+        await SendAsync(HttpMethod.Put, $"/api/v3/food/{Id}", food, HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task APatchThatNamesAFieldInAnotherCaseStoresNoSecondOne()
+    {
+        await CreateAsync("v3");
+
+        await SendAsync(HttpMethod.Patch, $"/api/v3/food/{Id}", new JsonObject { ["Carbs"] = 5 }, HttpStatusCode.OK);
+
+        (await V3Async()).ContainsKey("Carbs").Should().BeFalse();
+    }
+
+    [Fact]
     public async Task APatchMergesTheFieldsItNames()
     {
         await CreateAsync("v3");
