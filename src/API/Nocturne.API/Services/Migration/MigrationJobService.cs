@@ -3202,7 +3202,7 @@ internal class MigrationJob
 
             // Nightscout takes the first role of a name, and can hold two.
             foreach (var role in roles.Where(role => !string.IsNullOrWhiteSpace(role.Name)))
-                rolePermissions.TryAdd(role.Name!, role.Permissions ?? []);
+                rolePermissions.TryAdd(role.Name!, role.PermissionList());
         }
 
         var existingHashes = (await grants.GetTokenHashesAsync(ct)).ToHashSet(StringComparer.Ordinal);
@@ -3406,6 +3406,19 @@ internal class MigrationJob
     private record NightscoutRole
     {
         public string? Name { get; init; }
-        public List<string> Permissions { get; init; } = [];
+        public System.Text.Json.JsonElement Permissions { get; init; }
+
+        /// <summary>Nightscout stores what a client sent and honors one permission as text as well as a list.</summary>
+        public List<string> PermissionList() => Permissions.ValueKind switch
+        {
+            System.Text.Json.JsonValueKind.String => [Permissions.GetString()!],
+            System.Text.Json.JsonValueKind.Array =>
+            [
+                .. Permissions.EnumerateArray()
+                    .Where(p => p.ValueKind is System.Text.Json.JsonValueKind.String)
+                    .Select(p => p.GetString()!),
+            ],
+            _ => [],
+        };
     }
 }

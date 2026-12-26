@@ -125,6 +125,21 @@ public class MigrationTokenRoleTests
     }
 
     [Fact]
+    public async Task A_role_whose_permission_is_text_counts_and_one_with_none_blocks_no_other()
+    {
+        await using var provider = BuildProvider(Source(() => Json(HttpStatusCode.OK, """
+            [{"name":"logger","permissions":"api:entries:read"},{"name":"readable"},{"name":"admin","permissions":null}]
+            """)));
+
+        var run = await RunAsync(provider, "subjects");
+
+        run.CollectionProgress["subjects"].FailureCause.Should().BeNull();
+        var tokens = await TokensAsync(provider);
+        tokens.Keys.Should().BeEquivalentTo(["Custom", "Mixed"]);
+        tokens.Values.Should().AllSatisfy(scopes => scopes.Should().Equal(Scope.GlucoseRead));
+    }
+
+    [Fact]
     public async Task A_source_with_no_tokens_needs_no_roles()
     {
         await using var provider = BuildProvider(
