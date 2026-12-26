@@ -120,17 +120,30 @@ public class SharedSourceSyncTests
         world.Share.Asked.Count(a => a.Person == 1 && a.Refused).Should().BeLessThan(40, "it asks less and less often");
     }
 
-    /// <summary>Accounts that are limited half of the time look most like an address that is.</summary>
-    [Fact]
-    public async Task AccountsRefusedNowAndThen_LeaveEveryoneATurnInTenMinutes()
+    /// <summary>
+    /// Accounts that are limited half of the time look most like an address that is. Everyone else still gets
+    /// each reading at most a short hold later than without the pace.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 10, null)]
+    [InlineData(4, 10, null)]
+    [InlineData(8, 15, 300)]
+    public async Task AccountsRefusedNowAndThen_SlowTheOthersByNoMoreThanAShortHold(
+        int limited, int cycleMinutes, int? retryAfterSeconds)
     {
-        var world = new World(Connections, limit: null);
-        world.Share.AnswerFirst = (person, now) =>
-            person <= 4 && (now.Minute / 3 + person) % 2 == 0 ? ShareStandIn.TooMany(null) : null;
+        async Task<TimeSpan> LongestWaitAsync(bool paced)
+        {
+            var world = new World(Connections, limit: null, paced);
+            world.Share.AnswerFirst = (person, now) =>
+                person <= limited && ((now - Start).TotalMinutes + person * 2) % cycleMinutes < cycleMinutes / 2.0
+                    ? ShareStandIn.TooMany(retryAfterSeconds is { } wait ? TimeSpan.FromSeconds(wait) : null)
+                    : null;
+            await world.RunAsync(Simulated);
+            return world.LongestWait(limited);
+        }
 
-        await world.RunAsync(Simulated);
-
-        world.LongestWait(limited: 4).Should().BeLessThan(TimeSpan.FromMinutes(10));
+        (await LongestWaitAsync(paced: true)).Should()
+            .BeLessThan(await LongestWaitAsync(paced: false) + TimeSpan.FromSeconds(90));
     }
 
     /// <summary>

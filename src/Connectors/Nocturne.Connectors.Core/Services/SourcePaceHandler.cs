@@ -22,17 +22,17 @@ internal sealed class SourcePaceHandler(SourcePace pace, TimeProvider clock) : D
 
         var connection = new SourceConnection(call.TenantId, call.ConnectorId);
         call.EndsOnLimit = pace.Asking(connection, uri.Authority) && call.IsScheduled;
+        call.IsLimited = false;
 
         var askedAt = clock.GetUtcNow();
         var response = await base.SendAsync(request, cancellationToken);
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
             call.IsLimited = call.EndsOnLimit;
-            pace.Refused(connection, askedAt, response.RetryAfter(clock.GetUtcNow()));
+            pace.Refused(connection, askedAt, response.RetryAfter(clock.GetUtcNow()), call.IsScheduled);
         }
         else
         {
-            call.IsLimited = false;
             pace.Answered(connection, askedAt);
         }
 

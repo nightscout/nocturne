@@ -21,10 +21,11 @@ public readonly record struct SourceConnection(Guid TenantId, string ConnectorId
 ///     its waiting and a header that asks for too much would cost it readings.
 ///     </para>
 ///     <para>
-///     A refusal does not say whether the limit is the address's or the account's. Only the first of a
-///     connection's limited syncs in a row speaks for the address, and only with one of another tenant within
-///     <see cref="EaseAfter"/> does it spread the slots. An account that stays limited so waits by itself,
-///     longer with each sync, and neither holds the others nor counts further.
+///     A refusal does not say whether the limit is the address's or the account's. A tenant speaks for the
+///     address with the first of its limited syncs in a row, once in <see cref="EaseAfter"/> at most, which
+///     holds the others for a short time. The slots spread
+///     only when enough tenants spoke that the limit is taken for the address's, so a few accounts that are
+///     limited, always or now and then, wait by themselves, longer with each limited sync in a row.
 ///     </para>
 ///     <para>
 ///     Only the start of a scheduled sync waits. One that a real-time listener asks for takes the next free
@@ -54,7 +55,10 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
     /// </summary>
     internal static readonly TimeSpan OpenRound = TimeSpan.FromSeconds(30);
 
-    /// <summary>How long after its last refusal a limited address is given twice the requests again.</summary>
+    /// <summary>
+    ///     How long after its last refusal a limited address is given twice the requests again, and how long a
+    ///     tenant's refusal counts for the address.
+    /// </summary>
     internal static readonly TimeSpan EaseAfter = TimeSpan.FromMinutes(10);
 
     internal static readonly TimeSpan FirstHold = TimeSpan.FromSeconds(15);
@@ -62,7 +66,7 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
     internal static readonly TimeSpan MaxAddressHold = TimeSpan.FromMinutes(2);
 
     /// <summary>How long one connection's <c>Retry-After</c> can hold the others while it may be its account's.</summary>
-    internal static readonly TimeSpan MaxUnprovenHold = TimeSpan.FromMinutes(1);
+    internal static readonly TimeSpan MaxUnprovenHold = TimeSpan.FromSeconds(30);
 
     /// <summary>
     ///     The longest <c>Retry-After</c> that is followed, as long as the scheduler's own longest wait after
@@ -72,7 +76,7 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
 
     /// <summary>
     ///     How long after its last request a connection still counts as one of its address: the longest sync
-    ///     interval a tenant can set.
+    ///     interval of most connectors. One that syncs less often counts only for this long after its sync.
     /// </summary>
     internal static readonly TimeSpan CountedFor = TimeSpan.FromHours(1);
 
@@ -115,13 +119,15 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
     }
 
     /// <summary>
-    ///     Records a 429 to a request sent at <paramref name="askedAt"/>. A sync counts once, however many
-    ///     of its requests were refused.
+    ///     Records a 429 to a request sent at <paramref name="askedAt"/>. A scheduled sync counts once, however
+    ///     many of its requests were refused. One that is not <paramref name="scheduled"/> tells of the address
+    ///     only: it tries again by itself, and the scheduled syncs of its connection go on as they were.
     /// </summary>
-    internal void Refused(SourceConnection connection, DateTimeOffset askedAt, TimeSpan? retryAfter)
+    internal void Refused(
+        SourceConnection connection, DateTimeOffset askedAt, TimeSpan? retryAfter, bool scheduled = true)
     {
         if (_addressOf.TryGetValue(connection, out var address))
-            address.Refused(connection, askedAt, clock.GetUtcNow(), retryAfter);
+            address.Refused(connection, askedAt, clock.GetUtcNow(), retryAfter, scheduled);
     }
 
     /// <summary>
@@ -152,7 +158,8 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
 
     /// <summary>
     ///     Forgets the connection: its new settings can name another account or address, which owes nothing to
-    ///     the holds of the old one.
+    ///     the holds of the old one. That its tenant spoke for the address stays, or saving again and again
+    ///     would hold the others for good.
     /// </summary>
     public void Invalidate(string connectorName, Guid tenantId)
     {
@@ -168,6 +175,9 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
 
         private DateTimeOffset _heldUntil;
         private DateTimeOffset _refusedAt;
+
+        /// <summary>When each tenant last spoke for the address.</summary>
+        private readonly Dictionary<Guid, DateTimeOffset> _spokeAt = [];
 
         /// <summary>Refusals in a row that count against the address, and the tenants with one since its last answer.</summary>
         private int _refusals;
@@ -187,9 +197,8 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
             public DateTimeOffset HeldUntil;
             public DateTimeOffset? Turn;
 
-            /// <summary>The limited syncs in a row, the first of them at <see cref="FirstLimitedAt"/>.</summary>
+            /// <summary>The limited syncs in a row.</summary>
             public int LimitedSyncs;
-            public DateTimeOffset? FirstLimitedAt;
             public bool LimitedNow;
         }
 
@@ -232,36 +241,38 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
             }
         }
 
-        public void Refused(SourceConnection key, DateTimeOffset askedAt, DateTimeOffset now, TimeSpan? retryAfter)
+        public void Refused(SourceConnection key, DateTimeOffset askedAt, DateTimeOffset now, TimeSpan? retryAfter, bool scheduled)
         {
             lock (_gate)
             {
-                if (!_connections.TryGetValue(key, out var connection) || !IsShared(now) || connection.LimitedNow)
+                if (!_connections.TryGetValue(key, out var connection) || !IsShared(now))
                     return;
 
-                connection.LimitedNow = true;
-                connection.LimitedSyncs++;
-                var speaksForAddress = connection.LimitedSyncs == 1;
-                var ofAddress = false;
-                if (speaksForAddress)
+                var counts = scheduled && !connection.LimitedNow;
+                if (counts)
                 {
-                    // Requests sent before an earlier refusal arrived met the same limit, not a further one.
-                    var isNew = askedAt >= _refusedAt;
-                    _refusedAt = now;
-                    _refusedInARow.Add(key.TenantId);
-                    connection.FirstLimitedAt = now;
-                    ofAddress = _connections
-                        .Where(c => c.Value.FirstLimitedAt is { } at && now - at <= EaseAfter)
-                        .Select(c => c.Key.TenantId)
-                        .Distinct()
-                        .Count() > 1;
-                    if (ofAddress && isNew)
-                    {
-                        _refusals++;
-                        _spread = SpreadAt(now) > 0 ? 1 : 0.5;
-                        _limitedAt = now;
-                    }
+                    connection.LimitedNow = true;
+                    connection.LimitedSyncs++;
                 }
+
+                foreach (var tenant in _spokeAt.Where(t => now - t.Value > EaseAfter).Select(t => t.Key).ToList())
+                    _spokeAt.Remove(tenant);
+                _refusedInARow.Add(key.TenantId);
+                var speaks = (!scheduled || connection.LimitedSyncs == 1) && _spokeAt.TryAdd(key.TenantId, now);
+                if (!speaks && !counts)
+                    return;
+
+                // Requests sent before an earlier refusal arrived met the same limit, not a further one.
+                var ofAddress = speaks && IsOfAddress(now);
+                if (ofAddress && askedAt >= _refusedAt)
+                {
+                    _refusals++;
+                    _spread = SpreadAt(now) > 0 ? 1 : 0.5;
+                    _limitedAt = now;
+                }
+
+                if (speaks)
+                    _refusedAt = now;
 
                 var backoff = Jittered(ofAddress
                     ? Doubled(_refusals, MaxAddressHold)
@@ -270,13 +281,17 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
                 var own = retryAfter is { } asked && asked > TimeSpan.Zero
                     ? TimeBounds.Shorter(connection.LimitedSyncs > 1 ? TimeBounds.Longer(asked, backoff) : asked, MaxRetryAfter)
                     : backoff;
-                connection.HeldUntil = TimeBounds.Later(connection.HeldUntil, now + own);
-                if (speaksForAddress)
-                    _heldUntil = TimeBounds.Later(
-                        _heldUntil,
-                        now + TimeBounds.Shorter(own, _refusedInARow.Count > 1 ? Interval : MaxUnprovenHold));
+                if (counts)
+                {
+                    connection.HeldUntil = TimeBounds.Later(connection.HeldUntil, now + own);
+                    connection.Turn ??= now;
+                }
 
-                LayTurns(connection, now);
+                if (speaks)
+                    _heldUntil = TimeBounds.Later(
+                        _heldUntil, now + TimeBounds.Shorter(own, ofAddress ? Interval : MaxUnprovenHold));
+
+                LayTurns(now);
             }
         }
 
@@ -337,6 +352,17 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
                 return _connections.TryGetValue(key, out var connection) && connection.LimitedNow ? connection.Turn : null;
         }
 
+        /// <summary>
+        ///     Whether the refusals are the address's: a quarter of its tenants spoke lately, or three were
+        ///     refused with no answer to anyone in between. Of two tenants, both are needed and enough.
+        /// </summary>
+        private bool IsOfAddress(DateTimeOffset now)
+        {
+            var tenants = Counted(now).Select(c => c.Key.TenantId).Distinct().Count();
+            return _spokeAt.Count >= Math.Max(2, (tenants + 3) / 4)
+                   || _refusedInARow.Count >= Math.Min(3, tenants);
+        }
+
         private IEnumerable<KeyValuePair<SourceConnection, Connection>> Counted(DateTimeOffset now) =>
             _connections.Where(c => now - c.Value.SeenAt <= CountedFor);
 
@@ -380,9 +406,8 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
         ///     Lays the turns again behind the hold, the connection whose last sync that worked is the oldest
         ///     first, so that one refused at its turn does not go to the end of the line.
         /// </summary>
-        private void LayTurns(Connection refused, DateTimeOffset now)
+        private void LayTurns(DateTimeOffset now)
         {
-            refused.Turn ??= now;
             var waiting = _connections.Values.Where(c => c.Turn is not null).OrderBy(c => c.WorkedAt).ToList();
             var taken = new HashSet<long>();
             foreach (var connection in waiting)

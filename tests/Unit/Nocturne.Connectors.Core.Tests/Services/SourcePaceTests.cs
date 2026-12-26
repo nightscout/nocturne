@@ -84,7 +84,7 @@ public class SourcePaceTests
     }
 
     [Fact]
-    public void ALongRetryAfterOfOneConnection_HoldsTheOthersForAMinuteAtMost_AndItselfForAQuarterAtMost()
+    public void ALongRetryAfterOfOneConnection_HoldsTheOthersForHalfAMinuteAtMost_AndItselfForAQuarterAtMost()
     {
         Answer(1, 2);
 
@@ -161,6 +161,63 @@ public class SourcePaceTests
         _pace.NotBefore(Person(3)).Should().BeOnOrAfter(Now.AddMinutes(3));
     }
 
+    /// <summary>A few of many are the accounts' own limits; a quarter of them, or three in a row, the address's.</summary>
+    [Theory]
+    [InlineData(12, 2, true, false)]
+    [InlineData(12, 3, true, true)]
+    [InlineData(40, 9, true, false)]
+    [InlineData(40, 10, true, true)]
+    [InlineData(40, 2, false, false)]
+    [InlineData(40, 3, false, true)]
+    public void OnlyRefusalsOfMany_OrInARow_SpreadTheSlots(int tenants, int refused, bool othersAnswered, bool spread)
+    {
+        Answer([.. Enumerable.Range(1, tenants)]);
+        for (var id = 1; id <= refused; id++)
+        {
+            Refuse(id);
+            if (othersAnswered)
+                _pace.Answered(Person(tenants), Now);
+        }
+
+        _clock.Advance(SourcePace.MaxAddressHold);
+        var wanted = Now.AddMinutes(1);
+        var first = _pace.NextTurn(Person(tenants), wanted);
+        var second = _pace.NextTurn(Person(tenants - 1), wanted);
+
+        (second - first).Should().Be(spread ? SourcePace.Interval / (2 * tenants) : SourcePace.OpenRound / tenants);
+    }
+
+    /// <summary>Whoever saves settings and syncs by hand over and over must not hold everyone else.</summary>
+    [Fact]
+    public void ATenantThatSavesAndSyncsAgainAndAgain_HoldsTheOthersOnce()
+    {
+        Answer(1, 2, 3, 4, 5);
+        var heldSyncs = 0;
+        for (var i = 0; i < 20; i++)
+        {
+            _pace.Invalidate("dexcom", Person(1).TenantId);
+            _pace.Asking(Person(1), Address);
+            _pace.Refused(Person(1), Now, TimeSpan.FromMinutes(1), scheduled: false);
+            _clock.Advance(TimeSpan.FromSeconds(20));
+            if (_pace.NotBefore(Person(2)) is not null)
+                heldSyncs++;
+        }
+
+        heldSyncs.Should().Be(1);
+    }
+
+    [Fact]
+    public void ALimitedSyncByHand_DoesNotPutOffTheScheduledOnes()
+    {
+        Answer(1, 2);
+        _pace.Asking(Person(1), Address);
+        _pace.Refused(Person(1), Now, TimeSpan.FromMinutes(14), scheduled: false);
+        _clock.Advance(SourcePace.MaxUnprovenHold);
+
+        _pace.RetryAt(Person(1)).Should().BeNull();
+        _pace.NotBefore(Person(1)).Should().BeNull();
+    }
+
     [Fact]
     public void TwoConnectionsOfOneTenant_DoNotSpeakForTheAddress()
     {
@@ -182,6 +239,7 @@ public class SourcePaceTests
         Refuse(1);
         Refuse(2);
         Refuse(3);
+        Refuse(4);
         _clock.Advance(SourcePace.MaxAddressHold);
 
         Gap().Should().Be(SourcePace.Interval / 10);

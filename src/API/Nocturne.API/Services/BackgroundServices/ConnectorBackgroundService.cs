@@ -777,7 +777,13 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             }
 
             if (!shuttingDown && retryAt is { } thrownTurn)
+            {
+                Logger.LogWarning(
+                    ex,
+                    "{ConnectorName} sync for tenant {TenantSlug} failed after a limit of its source; it syncs at its next turn",
+                    ConnectorName, tenantSlug);
                 return JobOutcome.Resume(null, thrownTurn);
+            }
 
             throw;
         }
