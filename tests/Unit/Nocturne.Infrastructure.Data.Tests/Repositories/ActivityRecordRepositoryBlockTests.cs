@@ -132,6 +132,77 @@ public class ActivityRecordRepositoryBlockTests : IDisposable
         (await _context.HeartRates.IncludingDeleted().SingleAsync()).DeletedAt.Should().NotBeNull();
     }
 
+    private static readonly Guid SessionId = Guid.Parse("0198a000-0000-7000-8000-0000000000e1");
+
+    private async Task DeleteSleepAsync(string source, bool purged, bool byUser = true)
+    {
+        if (purged)
+        {
+            foreach (var (kind, key) in new[] { (RecreationBlockKind.OriginalId, ActivityId), (RecreationBlockKind.Id, SessionId.ToString()) })
+                _context.RecreationBlocks.Add(new RecreationBlockEntity
+                {
+                    TenantId = TenantId, RecordTable = Table<SleepSessionEntity>(), KeyKind = kind, Key = key, DataSource = source, DeletedAt = At,
+                });
+        }
+        else
+        {
+            var session = Session(source, SessionId);
+            session.DeletedAt = At;
+            _context.Add(session);
+            _context.Entry(session).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = byUser;
+        }
+
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
+    private static SleepSessionEntity Session(string source, Guid id) => new()
+    {
+        Id = id, TenantId = TenantId, OriginalId = ActivityId, Source = source, Type = "Overnight", DetectionMethod = "Auto",
+        StartTime = At, EndTime = At.AddHours(8),
+    };
+
+    public static TheoryData<string, bool, bool> DeletedSleep => new()
+    {
+        { "Manual", false, true }, { "Manual", true, true }, { "Oura", false, false }, { "Oura", true, false },
+    };
+
+    [Theory]
+    [MemberData(nameof(DeletedSleep))]
+    public async Task ADeletedSleepSession_HoldsAnActivityOnlyWhenAnActivityStoredIt_AndHoldsSleepAlways(
+        string source, bool purged, bool holdsAnActivity)
+    {
+        await DeleteSleepAsync(source, purged);
+
+        foreach (var id in new[] { ActivityId, SessionId.ToString() })
+        {
+            (await _activity.IsDeletedByUserAsync(id)).Should().Be(holdsAnActivity);
+            (await _activity.IsSleepDeletedByUserAsync(id)).Should().BeTrue();
+        }
+
+        (await _activity.IsSleepDeletedByUserAsync("b0000000000000000000000b")).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Manual", false)]
+    [InlineData("Garmin", true)]
+    public async Task ALiveSessionAnActivityStored_LetsSleepBeSavedOverADeletedRingNight(string live, bool refused)
+    {
+        await DeleteSleepAsync("Oura", purged: false);
+        _context.Add(Session(live, Guid.CreateVersion7()));
+        await _context.SaveChangesAsync();
+
+        (await _activity.IsSleepDeletedByUserAsync(ActivityId)).Should().Be(refused);
+    }
+
+    [Fact]
+    public async Task ASleepSessionTheSystemDeleted_HoldsNoSleep()
+    {
+        await DeleteSleepAsync("Oura", purged: false, byUser: false);
+
+        (await _activity.IsSleepDeletedByUserAsync(ActivityId)).Should().BeFalse();
+    }
+
     [Fact]
     public async Task ABlockOfAnotherTable_HoldsNothing()
     {

@@ -43,7 +43,13 @@
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { formatDateTimeCompact, formatList, bgLabel, bgText } from "#lib/utils/formatting.js";
+  import {
+    formatDateTimeCompact,
+    formatInsulinDisplay,
+    formatList,
+    bgLabel,
+    bgText,
+  } from "#lib/utils/formatting.js";
   import { LOG_CATEGORIES } from "#lib/constants/entry-categories.js";
   import DataTableToolbar from "./DataTableToolbar.svelte";
   import DataTablePagination from "./DataTablePagination.svelte";
@@ -119,6 +125,10 @@
     return unit ? `${formatted}${unit}` : formatted;
   }
 
+  function formatUnits(units: number | undefined): string {
+    return units == null ? "\u2014" : `${formatInsulinDisplay(units)}U`;
+  }
+
   function formatMills(mills: number | undefined): string {
     if (!mills) return "\u2014";
     return formatDateTimeCompact(new Date(mills).toISOString());
@@ -128,7 +138,7 @@
   function getPrimaryValue(record: LogRecord): string {
     switch (record.kind) {
       case "bolus":
-        return formatNumber(record.data.insulin, "U");
+        return formatUnits(record.data.insulin);
       case "carbs":
         return formatNumber(record.data.carbs, "g");
       case "bgCheck":
@@ -142,7 +152,7 @@
       case "deviceEvent":
         return record.data.eventType ? getDeviceEventTypeLabel(record.data.eventType) : "\u2014";
       case "basalInjection":
-        return formatNumber(record.data.units, "U");
+        return formatUnits(record.data.units);
       case "override":
       case "temporaryTarget":
         return spanName(record.data);

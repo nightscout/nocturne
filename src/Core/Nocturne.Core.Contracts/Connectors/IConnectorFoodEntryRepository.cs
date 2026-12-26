@@ -17,6 +17,16 @@ public interface IConnectorFoodEntryRepository
         DateTimeOffset to,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// The entries with carbs unknown or 0 g from <paramref name="from"/> to <paramref name="to"/>, both
+    /// inclusive, that no meal shows: pending, dismissed, or matched with unknown carbs to a carb intake that is
+    /// gone or that the food was unlinked from. Oldest first.
+    /// </summary>
+    Task<IReadOnlyList<ConnectorFoodEntry>> GetUnlinkedWithoutCarbsAsync(
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken ct = default);
+
     Task<IReadOnlyList<ConnectorFoodEntry>> GetByIdsAsync(
         IEnumerable<Guid> ids,
         CancellationToken ct = default);
@@ -34,7 +44,7 @@ public interface IConnectorFoodEntryRepository
 
     /// <summary>
     /// Links a pending food entry to a carb intake: claims the entry and writes
-    /// <paramref name="treatmentFood"/>, whose id must be set, in one transaction, so two accepts racing
+    /// <paramref name="treatmentFood"/>, whose id is that of the entry, in one transaction, so two accepts racing
     /// for one entry write one row and only the winner reports <see cref="AcceptMatchOutcome.Linked"/>.
     /// </summary>
     /// <remarks>
@@ -53,12 +63,14 @@ public interface IConnectorFoodEntryRepository
     /// </summary>
     /// <remarks>
     /// An import with no connector source or no external entry id is skipped. A food is matched on
-    /// connector source and external id. A food the user deleted stays deleted and its entries are not
+    /// connector source and external id. A food with unknown carbs is not stored: it names its entry, which is
+    /// linked to the food when an earlier import stored it. A food the user deleted stays deleted and its entries are not
     /// linked to it; one a system sweep deleted is restored on its own row. Foods are published as written
     /// (<see cref="Events.IRecordChangePublisher"/>) after the commit when an existing one changed, since a
     /// legacy treatment is served with the name of its food. Imports of one connector source and trimmed
     /// external entry id are one entry, written from the first of them; the others, and the food they
-    /// carry, are ignored.
+    /// carry, are ignored. When the carbs of a matched entry become known, its food line takes them, unless a
+    /// person gave the line carbs first.
     /// </remarks>
     Task<ConnectorFoodEntryUpsert> UpsertAsync(
         IReadOnlyList<ConnectorFoodEntryImport> imports,
@@ -130,7 +142,8 @@ public interface IConnectorFoodEntryRepository
 
     /// <summary>
     /// Counts the entries of <paramref name="connectorSource"/> that are not withdrawn, consumed from
-    /// <paramref name="since"/> on or all of them when it is null. Null when there are none.
+    /// <paramref name="since"/> on or all of them when it is null. Null when there are none. A diary holds meals
+    /// planned for later, which are in the count alone: one is neither from the last 24 hours nor the latest, which is null when there are no others.
     /// </summary>
     Task<ConnectorFoodEntryStats?> DescribeSourceAsync(
         string connectorSource, DateTime? since, DateTime last24Hours, CancellationToken ct = default);
@@ -138,10 +151,19 @@ public interface IConnectorFoodEntryRepository
     /// <summary>
     /// Erases every entry of <paramref name="connectorSource"/>. With <paramref name="keepOut"/> each
     /// leaves a block that stops a resync re-creating it; without, the source's blocks are released too.
-    /// Returns the number erased.
     /// </summary>
-    Task<int> PurgeSourceAsync(string connectorSource, bool keepOut, CancellationToken ct = default);
+    /// <remarks>
+    /// The food line of a matched entry stays, since the person's meal has it. When the meal is still there, the entry
+    /// leaves a withdrawn row with its ids, time and carbs, which names the carb intake. <see cref="UpsertAsync"/> matches
+    /// the entry to it again when the source reports the entry as it was, so the person is not asked for it twice.
+    /// </remarks>
+    Task<ConnectorFoodEntryPurge> PurgeSourceAsync(string connectorSource, bool keepOut, CancellationToken ct = default);
 }
+
+/// <summary>What a purge of a source's entries erased.</summary>
+/// <param name="Count">How many entries, without those already withdrawn.</param>
+/// <param name="Pending">The entries that waited for a match, which can have a suggestion.</param>
+public sealed record ConnectorFoodEntryPurge(int Count, IReadOnlyList<Guid> Pending);
 
 /// <summary>What a re-correction needs to know of an entry already stored.</summary>
 /// <param name="MealName">Its meal name, empty when it has none.</param>
@@ -149,4 +171,4 @@ public interface IConnectorFoodEntryRepository
 public sealed record StoredFoodEntry(string MealName, DateTimeOffset ConsumedAt);
 
 /// <summary>How many entries a source holds, and the span of their consumed times.</summary>
-public sealed record ConnectorFoodEntryStats(long Count, int CountLast24Hours, DateTime Latest, DateTime Oldest);
+public sealed record ConnectorFoodEntryStats(long Count, int CountLast24Hours, DateTime? Latest, DateTime Oldest);

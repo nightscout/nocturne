@@ -1,6 +1,7 @@
 <script lang="ts">
   import { randomUUID } from "#lib/utils/index.js";
   import { formatClock, formatInsulinDisplay, formatLocale } from "#lib/utils/formatting.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import { BolusType } from "#lib/api/index.js";
   import type { MealEvent, Bolus, PatientInsulin } from "#lib/api/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -10,6 +11,8 @@
   import { missingBolusParts } from "#lib/components/entries/extended-bolus-parts.svelte.js";
   import RequestFields from "#lib/components/entries/RequestFields.svelte";
   import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
+  import { missingAmountReason, holdReasons } from "#lib/components/entries/held-save.svelte.js";
+  import { numberFields, type NumberFields } from "#lib/components/entries/number-fields.js";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
   import {
     create as createBolusForm,
@@ -56,7 +59,6 @@
     automatic: boolean;
     insulinType: string;
     patientInsulinId: string | undefined;
-    isBasalInsulin: boolean;
   }
 
   let editForm = $state<BolusEditForm>({
@@ -69,7 +71,6 @@
     automatic: false,
     insulinType: "",
     patientInsulinId: undefined,
-    isBasalInsulin: false,
   });
 
   // Form element refs for programmatic submission
@@ -99,6 +100,7 @@
       ? new Date(meal.timestamp).toLocaleString(formatLocale(), {
           dateStyle: "medium",
           timeStyle: "short",
+          timeZone: reportTimeZone(),
         })
       : ""
   );
@@ -116,7 +118,6 @@
         automatic: bolus.automatic ?? false,
         insulinType: bolus.insulinType ?? "",
         patientInsulinId: bolus.insulinContext?.patientInsulinId ?? undefined,
-        isBasalInsulin: false,
       };
     } else {
       newBolusId = randomUUID();
@@ -131,7 +132,6 @@
         automatic: false,
         insulinType: "",
         patientInsulinId: undefined,
-        isBasalInsulin: false,
       };
     }
     mode = "edit";
@@ -143,11 +143,21 @@
     deletingBolusId = null;
   }
 
-  /** What an extended bolus still needs. Empty when the save is not held. */
-  const missingParts = $derived(missingBolusParts(editForm, editingBolus ?? undefined));
+  let fieldState = $state<NumberFields>();
+
+  /** Why the save is held. Empty when it is not. */
+  const heldReasons = $derived(
+    holdReasons(
+      fieldState,
+      missingAmountReason(
+        { kind: "bolus", data: { insulin: editForm.insulin ?? undefined } },
+        editingBolus !== null
+      ) ?? missingBolusParts(editForm, editingBolus ?? undefined)
+    )
+  );
 
   function handleSave() {
-    if (!meal || !formRef || missingParts.length > 0) return;
+    if (!meal || !formRef || heldReasons.length > 0) return;
     isSaving = true;
     formRef.requestSubmit();
   }
@@ -166,7 +176,7 @@
 
   function formatBolusTime(mills: number | undefined): string {
     if (!mills) return "";
-    return formatClock(mills);
+    return formatClock(mills, { timeZone: reportTimeZone() });
   }
 </script>
 
@@ -195,7 +205,7 @@
         fields={updateBolusForm.fields.request}
         request={toUpdateRequest.bolus({
           ...editingBolus,
-          insulin: editForm.insulin ?? 0,
+          insulin: editForm.insulin ?? undefined,
           programmed: editForm.programmed,
           delivered: editForm.delivered,
           duration: editForm.duration,
@@ -214,7 +224,9 @@
           new Date(meal.carbIntakes?.[0]?.mills ?? Date.now()).toISOString()
         )}
       />
-      <input {...createBolusForm.fields.insulin.as("hidden", editForm.insulin ?? 0)} />
+      {#if editForm.insulin != null}
+        <input {...createBolusForm.fields.insulin.as("hidden", editForm.insulin)} />
+      {/if}
       <input {...createBolusForm.fields.kind.as("hidden", "Manual")} />
       <input {...createBolusForm.fields.automatic.as("hidden", editForm.automatic)} />
       {#if editForm.bolusType}
@@ -359,14 +371,20 @@
         </p>
       {/if}
     {:else}
-      <div class="space-y-4">
-        <BolusFormFields bind:form={editForm} {patientInsulins} typeLocked={editingBolus != null} />
-        <FormError issues={missingParts} />
+      <div class="space-y-4" {@attach numberFields((fields) => (fieldState = fields))}>
+        <BolusFormFields
+          bind:form={editForm}
+          {patientInsulins}
+          storedInsulinId={editingBolus?.insulinContext?.patientInsulinId}
+          typeLocked={editingBolus != null}
+        />
+        <!-- An alert is announced each time it appears, so it waits until the field is left. -->
+        <FormError issues={fieldState?.typing ? undefined : heldReasons} />
       </div>
 
       <div class="flex justify-end gap-2 pt-4">
         <Button variant="outline" onclick={returnToList} disabled={isSaving}>Cancel</Button>
-        <Button onclick={handleSave} disabled={isSaving || missingParts.length > 0}>
+        <Button onclick={handleSave} disabled={isSaving || heldReasons.length > 0}>
           {isSaving ? "Saving..." : "Save"}
         </Button>
       </div>

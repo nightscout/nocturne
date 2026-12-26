@@ -16,6 +16,16 @@ internal static class WriteBackSendAcceptedQuery
         rows.Where(e => e.WriteBackSentFingerprint != null
             && !e.WriteBackSentFingerprint.StartsWith(WriteBackFingerprint.NoSendAccepted));
 
+    /// <summary><see cref="IWriteBackSentRecords.GetDeletedSentKeysAsync"/> over one table, whatever live row holds the keys.</summary>
+    public static async Task<IEnumerable<string>> DeletedSentKeysAsync<T>(
+        this IQueryable<T> rows, Guid[] rowIds, CancellationToken ct)
+        where T : class, IWriteBackSent =>
+        await rows.IncludingDeleted().AsNoTracking().WhereSendAccepted()
+            .Where(e => rowIds.Contains(e.Id) && e.DeletedAt != null && e.LegacyId != ""
+                && EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty))
+            .Select(e => e.LegacyId ?? e.Id.ToString())
+            .ToListAsync(ct);
+
     /// <summary><see cref="IWriteBackSentKeys.GetSentKeysAsync"/> over one table whose rows are named by their legacy id.</summary>
     public static async Task<IEnumerable<string>> SentKeysAsync<T>(
         this IQueryable<T> rows, IReadOnlyCollection<string> ids, CancellationToken ct)
@@ -48,8 +58,8 @@ internal static class WriteBackSendAcceptedQuery
         [.. ids.Select(id => Guid.TryParse(id, out var row) ? row : (Guid?)null).OfType<Guid>()];
 }
 
-/// <summary>A live row of a record write-back sends, that send, and what the row stores of earlier ones.</summary>
-internal sealed record SentRow(Guid Id, WriteBackSentRecord Sent, string? Stored);
+/// <summary>A row of a record write-back sends, that send, and what the row stores of earlier ones.</summary>
+internal sealed record SentRow(Guid Id, WriteBackSentRecord Sent, string? Stored, string? Key = null);
 
 /// <summary>
 /// One stamp of what write-back sent onto the rows of its records (<see cref="IWriteBackSends"/>), over
@@ -62,6 +72,8 @@ internal sealed class WriteBackSentStamp
 
     private readonly Func<string?, WriteBackSentRecord, DateTimeOffset, string?> _next;
     private readonly DateTimeOffset _now;
+    private readonly HashSet<Guid> _rows = [];
+    private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
 
     private WriteBackSentStamp(
         IReadOnlyList<WriteBackSentRecord> records,
@@ -84,6 +96,20 @@ internal sealed class WriteBackSentStamp
     public Dictionary<string, WriteBackSentRecord> ByLegacyId { get; } = new(StringComparer.Ordinal);
 
     public Dictionary<Guid, WriteBackSentRecord> ByRow { get; } = [];
+
+    /// <summary>The records of which neither the own row nor one under their legacy id is among those written so far, by the own row's id.</summary>
+    public IReadOnlyDictionary<Guid, WriteBackSentRecord> WithoutTheirRow()
+    {
+        var left = new Dictionary<Guid, WriteBackSentRecord>();
+        foreach (var record in ByLegacyId.Values.Concat(ByRow.Values))
+        {
+            if (record.RecordId is { } id && !_rows.Contains(id)
+                && (record.LegacyId is not { Length: > 0 } key || !_keys.Contains(LegacyIdCase.Stored(key)!)))
+                left[id] = record;
+        }
+
+        return left;
+    }
 
     /// <summary>
     /// The record that names a row by <paramref name="legacyId"/>. A row's legacy id is read under
@@ -161,9 +187,31 @@ internal sealed class WriteBackSentStamp
             .Where(e => (e.LegacyId != null && ids.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
             .Select(e => new { e.Id, e.LegacyId, e.WriteBackSentFingerprint })
             .ToListAsync(ct);
+        // A delete that commits after the read above keeps the stamp.
         await WriteAsync(
-            rows,
-            found.Select(r => new SentRow(r.Id, ByRow.GetValueOrDefault(r.Id) ?? NamedBy(r.LegacyId)!, r.WriteBackSentFingerprint)),
+            rows.IncludingDeleted(),
+            found.Select(r => new SentRow(r.Id, ByRow.GetValueOrDefault(r.Id) ?? NamedBy(r.LegacyId)!, r.WriteBackSentFingerprint, r.LegacyId)),
+            ct);
+    }
+
+    /// <summary>
+    /// Stamps the deleted rows among <paramref name="rows"/> of the records <see cref="WithoutTheirRow"/> names, each only
+    /// while it holds the legacy id its record was sent under, or was sent under none.
+    /// </summary>
+    public async Task WriteDeletedAsync<T>(
+        IQueryable<T> rows, IReadOnlyDictionary<Guid, WriteBackSentRecord> records, CancellationToken ct)
+        where T : class, IWriteBackSent
+    {
+        Guid[] ids = [.. records.Keys];
+        var stored = rows.IncludingDeleted();
+        var found = await stored.AsNoTracking()
+            .Where(e => ids.Contains(e.Id) && e.DeletedAt != null)
+            .Select(e => new { e.Id, e.LegacyId, e.WriteBackSentFingerprint })
+            .ToListAsync(ct);
+        await WriteAsync(
+            stored,
+            found.Where(r => records[r.Id].LegacyId is not { Length: > 0 } sentUnder || LegacyIdCase.Stored(sentUnder) == LegacyIdCase.Stored(r.LegacyId))
+                .Select(r => new SentRow(r.Id, records[r.Id], r.WriteBackSentFingerprint)),
             ct);
     }
 
@@ -194,6 +242,9 @@ internal sealed class WriteBackSentStamp
         var stamped = new Dictionary<Guid, string>();
         foreach (var row in sent)
         {
+            _rows.Add(row.Id);
+            if (row.Key is not null)
+                _keys.Add(row.Key);
             if (_next(row.Stored, row.Sent, _now) is { } value && value != row.Stored)
                 stamped[row.Id] = value;
         }

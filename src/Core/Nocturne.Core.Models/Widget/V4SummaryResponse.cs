@@ -9,11 +9,26 @@ namespace Nocturne.Core.Models.Widget;
 public class V4SummaryResponse
 {
     /// <summary>
-    /// Current (most recent) glucose reading.
+    /// Current glucose reading: the newest one, or the primary CGM's while <see cref="CurrentHoldsUntilMills"/> is set.
     /// Null if no recent reading is available.
     /// </summary>
     [JsonPropertyName("current")]
     public V4GlucoseReading? Current { get; set; }
+
+    /// <summary>
+    /// Set while a CGM is named the primary and sends: <see cref="Current"/> is that CGM's reading, and stays the current
+    /// one until it sends another or until this time, although another CGM may have a newer reading. In milliseconds
+    /// since Unix epoch.
+    /// </summary>
+    [JsonPropertyName("currentHoldsUntilMills")]
+    public long? CurrentHoldsUntilMills { get; set; }
+
+    /// <summary>
+    /// What needs a person's eye about the primary CGM: it sends no usable readings, or it ended and another CGM is in
+    /// use. Null otherwise, when the read failed, on a public share, and when the caller may not read glucose.
+    /// </summary>
+    [JsonPropertyName("primaryCgm")]
+    public V4PrimaryCgmNotice? PrimaryCgm { get; set; }
 
     /// <summary>
     /// Historical glucose readings for trend display.

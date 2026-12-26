@@ -52,7 +52,7 @@
       <Button size="sm" variant="outline" href="/settings/account#recovery-email">
         Recovery email settings
       </Button>
-      <Button size="sm" variant="ghost" aria-label="Dismiss" onclick={dismiss}>
+      <Button size="icon-sm" variant="ghost" aria-label="Dismiss" onclick={dismiss}>
         <X class="h-3 w-3" />
       </Button>
     </div>

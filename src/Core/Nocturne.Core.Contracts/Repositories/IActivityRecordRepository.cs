@@ -10,10 +10,9 @@ namespace Nocturne.Core.Contracts.Repositories;
 public interface IActivityRecordRepository
 {
     /// <summary>
-    /// Writes both tables in one save. A record whose id or sync key only a user tombstone holds is not
-    /// written; of several with one primary key or one sync key the last wins; a record whose row is
-    /// stored updates it, reviving a system-swept tombstone in place, and is unchanged when that changes
-    /// nothing; the rest are inserted. Each record carries the batch index it is reported under.
+    /// Writes both tables in one save, each record to the row
+    /// <see cref="IHealthSeriesRepository{T}.UpsertAsync"/> would write it to. One that changes nothing of its
+    /// row is unchanged. Each record carries the batch index it is reported under.
     /// </summary>
     Task<ActivitySeriesWrites> WriteHealthSeriesAsync(
         IReadOnlyList<(int Index, HeartRate Record)> heartRates,
@@ -22,9 +21,17 @@ public interface IActivityRecordRepository
 
     /// <summary>
     /// Whether the user deleted the activity stored under <paramref name="id"/>, by its legacy id or
-    /// the primary key it derives, as a state span, sleep session, heart rate or step count.
+    /// the primary key it derives, as a state span, sleep session, heart rate or step count. A sleep session
+    /// counts only when an activity stored it, as for <see cref="IDecomposedActivityKeys"/>.
     /// </summary>
     Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether <paramref name="id"/> names a sleep session of any source that the user deleted, and no live
+    /// session an activity stored. A save of sleep under it would bring back, as an activity's, the night the
+    /// user deleted from a wearable.
+    /// </summary>
+    Task<bool> IsSleepDeletedByUserAsync(string id, CancellationToken ct = default);
 
     /// <summary>
     /// Soft-deletes the heart rate and the step count stored under <paramref name="legacyId"/> or the
@@ -38,7 +45,7 @@ public interface IActivityRecordRepository
 public sealed record ActivitySeriesWrites(ActivitySeriesWrite<HeartRate> HeartRateWrites, ActivitySeriesWrite<StepCount> StepCountWrites);
 
 /// <summary>One table's records by batch index, each as stored after the save.</summary>
-/// <param name="DeletedByUser">The indexes of the records a user tombstone held, in batch order.</param>
+/// <param name="DeletedByUser">The indexes of the records not written because the user deleted them, in batch order.</param>
 /// <param name="Created">The records inserted.</param>
 /// <param name="Updated">The records that changed a stored row, a system-swept tombstone revived included.</param>
 /// <param name="Unchanged">The records whose stored row already held the same.</param>

@@ -383,6 +383,23 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
+    public async Task<SensorGlucose?> GetLatestUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var query = ctx.SensorGlucose.AsNoTracking()
+            .WithUsableValue()
+            .Where(e => e.PatientDeviceId == patientDeviceId && e.Timestamp >= from && e.Timestamp <= to);
+        query = source is null ? WithoutEphemeral(query) : query.Where(e => e.DataSource == source);
+        var entity = await query
+            .OrderByDescending(e => e.Timestamp)
+            .ThenBy(e => e.IsDuplicate)
+            .ThenByDescending(e => e.Id)
+            .FirstOrDefaultAsync(ct);
+        return entity is null ? null : SensorGlucoseMapper.ToDomainModel(entity);
+    }
+
+    /// <inheritdoc />
     public async Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -394,6 +411,19 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await TrustedCanonical(ctx, from, to).Select(e => e.Timestamp).ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DateTime>> GetHeldTimesAsync(
+        string source, DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.SensorGlucose.IncludingDeleted().AsNoTracking()
+            .WhereBlocksRecreation()
+            .InWindow(from, to)
+            .Where(e => e.DataSource == source)
+            .Select(e => e.Timestamp)
+            .ToListAsync(ct);
     }
 
     private IQueryable<SensorGlucoseEntity> TrustedCanonical(NocturneDbContext ctx, DateTime? from, DateTime? to) =>
@@ -497,10 +527,13 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 ? query.CanonicalOrDeliveredAsDeleted()
                 : query.Where(Canonical);
         if (streams == GlucoseStreams.CanonicalExcludingEphemeral)
-            query = query.Where(e => e.DataSource == null
-                || (e.DataSource != DataSources.DemoService && e.DataSource != DataSources.Testing));
+            query = WithoutEphemeral(query);
         return query;
     }
+
+    private static IQueryable<SensorGlucoseEntity> WithoutEphemeral(IQueryable<SensorGlucoseEntity> query) =>
+        query.Where(e => e.DataSource == null
+            || (e.DataSource != DataSources.DemoService && e.DataSource != DataSources.Testing));
 
     /// <inheritdoc />
     public override async Task<SyncUpsert<SensorGlucose>> UpsertAsync(

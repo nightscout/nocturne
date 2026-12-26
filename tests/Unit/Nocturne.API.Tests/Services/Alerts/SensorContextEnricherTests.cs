@@ -302,7 +302,7 @@ public partial class SensorContextEnricherTests
     }
 
     /// <summary>
-    /// A forecast without a main curve, an uploader that reports no battery and a tenant with no profile
+    /// A forecast without a main curve, an uploader with no recent battery level and a tenant with no profile
     /// activation leave their own fact absent. None of them fails the pass, which every rule shares.
     /// </summary>
     [Fact]
@@ -311,11 +311,10 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = null, IobOnly = [100] },
             });
-        _uploaderSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UploaderSnapshot { Timestamp = Now.AddMinutes(-2), Battery = null });
         _profileActivations.Setup(r => r.GetAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ResolvedProfileActivation?)null);
         AlertRuleSnapshot[] rules =
@@ -332,8 +331,31 @@ public partial class SensorContextEnricherTests
         enriched.Predictions.Should().BeEmpty();
         enriched.PredictionCurves.Keys.Should().Equal(ForecastCurve.Iob);
         enriched.UploaderBatteryPercent.Should().BeNull();
-        enriched.HasEverUploaderSnapshot.Should().BeTrue();
+        enriched.HasEverUploaderSnapshot.Should().BeFalse();
         enriched.ActiveStateSpans.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Only the last 30 minutes count. Live, a level a fast phone clock dates slightly ahead still does; a
+    /// replay tick knows nothing dated after it.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 5)]
+    [InlineData(true, 0)]
+    public async Task The_uploader_battery_is_read_from_the_last_30_minutes(bool replay, int minutesAhead)
+    {
+        var at = replay ? Now.AddDays(-3) : Now;
+        _uploaderSnapshotRepository
+            .Setup(r => r.GetWeakestBatteryAsync(at.AddMinutes(-30), at.AddMinutes(minutesAhead), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(15);
+        AlertRuleSnapshot[] rules = [MakeRule(AlertConditionType.UploaderBattery, """{"schema_version":2,"operator":"<","value":20}""")];
+
+        var enriched = replay
+            ? await BuildEnricher().EnrichAsOfAsync(BaseContext(), rules, at, CancellationToken.None)
+            : await BuildEnricher().EnrichAsync(BaseContext(), rules, CancellationToken.None);
+
+        enriched.UploaderBatteryPercent.Should().Be(15m);
+        enriched.HasEverUploaderSnapshot.Should().BeTrue();
     }
 
     /// <summary>
@@ -354,7 +376,7 @@ public partial class SensorContextEnricherTests
         _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult { Cob = 10 });
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new GlucosePredictionResponse { IntervalMinutes = 5, Predictions = new PredictionCurves { Default = [100] } });
+            .ReturnsAsync(new GlucosePredictionResponse { Timestamp = replay ? tick : Now, IntervalMinutes = 5, Predictions = new PredictionCurves { Default = [100] } });
         AlertRuleSnapshot[] rules =
         [
             MakeRule(AlertConditionType.Iob, """{"schema_version":2,"operator":">","value":2}"""),
@@ -675,6 +697,7 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = new List<double> { 110, 120, 130 } }
             });
@@ -682,10 +705,7 @@ public partial class SensorContextEnricherTests
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
-        enriched.Predictions.Should().HaveCount(3);
-        enriched.Predictions[0].OffsetMinutes.Should().Be(5);
-        enriched.Predictions[0].Mgdl.Should().Be(110m);
-        enriched.Predictions[2].OffsetMinutes.Should().Be(15);
+        enriched.Predictions.Select(p => (p.OffsetMinutes, p.Mgdl)).Should().Equal((0, 110m), (5, 120m), (10, 130m));
     }
 
     [Fact]
@@ -694,6 +714,7 @@ public partial class SensorContextEnricherTests
         // Replay path: the tick instant must reach the prediction service so it can re-run
         // the pipeline anchored at that historical moment. EnrichAsync (live) leaves asOf
         // null; EnrichAsOfAsync passes the tick as a non-null UTC DateTimeOffset.
+        var tick = new DateTime(2026, 3, 22, 10, 0, 0, DateTimeKind.Utc);
         var enricher = BuildEnricher();
         DateTimeOffset? capturedAsOf = null;
         _predictionService.Setup(p => p.GetPredictionsAsync(
@@ -703,11 +724,11 @@ public partial class SensorContextEnricherTests
             .Callback<string?, DateTimeOffset?, CancellationToken>((_, asOf, _) => capturedAsOf = asOf)
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = tick,
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = new List<double> { 100 } },
             });
         var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
-        var tick = new DateTime(2026, 3, 22, 10, 0, 0, DateTimeKind.Utc);
 
         var enriched = await enricher.EnrichAsOfAsync(
             BaseContext(), new[] { rule }, tick, CancellationToken.None);
@@ -2234,7 +2255,7 @@ public partial class SensorContextEnricherTests
         _apsSnapshotRepository.Verify(r => r.GetLatestSensitivityRatioAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _pumpSnapshotRepository.Verify(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _tempBasalRepository.VerifyNoOtherCalls();
-        _uploaderSnapshotRepository.Verify(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _uploaderSnapshotRepository.Verify(r => r.GetWeakestBatteryAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
         _stateSpanService.Verify(s => s.GetActiveAtAsync(
             It.IsAny<StateSpanCategory>(), It.IsAny<string?>(),
             It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -2550,6 +2571,55 @@ public partial class SensorContextEnricherTests
         enriched.GlucoseBucket.Should().Be(Nocturne.Core.Models.Alerts.GlucoseBucket.Low);
     }
 
+    /// <summary>A single target is what a pump or loop aims at, so it leaves the bucket the clinical in-range band.</summary>
+    [Theory]
+    [InlineData(109, Nocturne.Core.Models.Alerts.GlucoseBucket.TightRange)]
+    [InlineData(70, Nocturne.Core.Models.Alerts.GlucoseBucket.TightRange)]
+    [InlineData(69, Nocturne.Core.Models.Alerts.GlucoseBucket.Low)]
+    [InlineData(141, Nocturne.Core.Models.Alerts.GlucoseBucket.InRange)]
+    [InlineData(180, Nocturne.Core.Models.Alerts.GlucoseBucket.InRange)]
+    [InlineData(181, Nocturne.Core.Models.Alerts.GlucoseBucket.High)]
+    public async Task A_single_target_leaves_the_bucket_its_clinical_band_and_is_both_targets(int reading, Nocturne.Core.Models.Alerts.GlucoseBucket bucket)
+    {
+        var enriched = await EnrichWithTargetAsync(new() { TimeAsSeconds = 0, Low = 110, High = 110 }, reading);
+
+        enriched.GlucoseBucket.Should().Be(bucket);
+        enriched.TargetLow.Should().Be(110m);
+        enriched.TargetHigh.Should().Be(110m);
+    }
+
+    [Theory]
+    [InlineData(59, Nocturne.Core.Models.Alerts.GlucoseBucket.VeryLow)]
+    [InlineData(155, Nocturne.Core.Models.Alerts.GlucoseBucket.InRange)]
+    [InlineData(150, Nocturne.Core.Models.Alerts.GlucoseBucket.TightRange)]
+    [InlineData(255, Nocturne.Core.Models.Alerts.GlucoseBucket.High)]
+    [InlineData(261, Nocturne.Core.Models.Alerts.GlucoseBucket.VeryHigh)]
+    public async Task A_single_target_keeps_the_other_bounds_of_its_entry(int reading, Nocturne.Core.Models.Alerts.GlucoseBucket bucket)
+    {
+        var enriched = await EnrichWithTargetAsync(
+            new() { TimeAsSeconds = 0, Low = 110, High = 110, VeryLow = 60, TightHigh = 150, VeryHigh = 260 }, reading);
+
+        enriched.GlucoseBucket.Should().Be(bucket);
+    }
+
+    [Theory]
+    [InlineData(99, Nocturne.Core.Models.Alerts.GlucoseBucket.Low)]
+    [InlineData(100, Nocturne.Core.Models.Alerts.GlucoseBucket.TightRange)]
+    [InlineData(141, Nocturne.Core.Models.Alerts.GlucoseBucket.High)]
+    public async Task A_narrow_range_still_places_the_bucket(int reading, Nocturne.Core.Models.Alerts.GlucoseBucket bucket)
+    {
+        var enriched = await EnrichWithTargetAsync(new() { TimeAsSeconds = 0, Low = 100, High = 110 }, reading);
+
+        enriched.GlucoseBucket.Should().Be(bucket);
+    }
+
+    private Task<SensorContext> EnrichWithTargetAsync(TargetRangeEntry entry, int reading)
+    {
+        _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot { Targets = [entry] });
+        return BuildEnricher().EnrichAsOfAsync(
+            BaseContext() with { LatestValue = reading }, TargetAndBucketRules(), NoonUtc, CancellationToken.None);
+    }
+
     [Fact]
     public async Task A_rule_that_names_no_target_reads_no_target()
     {
@@ -2743,6 +2813,7 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves
                 {
@@ -2756,10 +2827,10 @@ public partial class SensorContextEnricherTests
 
         var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [ForecastRule], CancellationToken.None);
 
-        Points(enriched.Predictions).Should().Equal((5, 110m), (10, 120m), (15, 130m));
+        Points(enriched.Predictions).Should().Equal((0, 110m), (5, 120m), (10, 130m));
         enriched.PredictionCurves.Keys.Should().BeEquivalentTo([ForecastCurve.Iob, ForecastCurve.Cob]);
-        Points(enriched.PredictionCurves[ForecastCurve.Iob]).Should().Equal((5, 110m), (10, 100m));
-        Points(enriched.PredictionCurves[ForecastCurve.Cob]).Should().Equal((5, 140m));
+        Points(enriched.PredictionCurves[ForecastCurve.Iob]).Should().Equal((0, 110m), (5, 100m));
+        Points(enriched.PredictionCurves[ForecastCurve.Cob]).Should().Equal((0, 140m));
     }
 
     private Task<SensorContext> EnrichFromSnapshot(ApsSnapshot snapshot)
@@ -2776,7 +2847,7 @@ public partial class SensorContextEnricherTests
 
     private ApsSnapshot Snapshot(AidAlgorithm algorithm) => new()
     {
-        Timestamp = _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(-2),
+        Timestamp = _timeProvider.GetUtcNow().UtcDateTime,
         AidAlgorithm = algorithm,
     };
 
@@ -2796,12 +2867,39 @@ public partial class SensorContextEnricherTests
 
         var enriched = await EnrichFromSnapshot(snapshot);
 
-        Points(enriched.Predictions).Should().Equal((5, 100m), (10, 95m));
+        Points(enriched.Predictions).Should().Equal((0, 100m), (5, 95m));
         enriched.PredictionCurves.Keys.Should().BeEquivalentTo(
             [ForecastCurve.Iob, ForecastCurve.Cob, ForecastCurve.Uam, ForecastCurve.Zt]);
-        Points(enriched.PredictionCurves[ForecastCurve.Cob]).Should().Equal((5, 110m), (10, 120m), (15, 130m));
-        Points(enriched.PredictionCurves[ForecastCurve.Zt]).Should().Equal((5, 90m), (10, 80m), (15, 80m));
-        Points(enriched.PredictionCurves[ForecastCurve.Iob]).Should().Equal((5, 100m), (10, 95m));
+        Points(enriched.PredictionCurves[ForecastCurve.Cob]).Should().Equal((0, 110m), (5, 120m), (10, 130m));
+        Points(enriched.PredictionCurves[ForecastCurve.Zt]).Should().Equal((0, 90m), (5, 80m), (10, 80m));
+        Points(enriched.PredictionCurves[ForecastCurve.Iob]).Should().Equal((0, 100m), (5, 95m));
+    }
+
+    /// <summary>
+    /// Offsets count from the current minute, whatever the age of the forecast, and a point that has
+    /// passed is left out: a 66 the loop forecast for 20 minutes ago is not a low now.
+    /// </summary>
+    [Theory]
+    [InlineData(-20 * 60, new[] { 0, 5 })]
+    [InlineData(-21 * 60, new[] { 4 })]
+    [InlineData(-59, new[] { 0, 5, 10, 15, 20, 25 })]
+    [InlineData(3 * 60, new[] { 3, 8, 13, 18, 23, 28 })]
+    [InlineData(-26 * 60, new int[0])]
+    [InlineData(5 * 60, new[] { 5, 10, 15, 20, 25, 30 })]
+    [InlineData(5 * 60 + 1, new int[0])]
+    public async Task A_forecast_is_read_from_the_current_minute_on(int startsInSeconds, int[] offsets)
+    {
+        var now = new DateTimeOffset(2026, 3, 22, 12, 0, 59, TimeSpan.Zero);
+        _timeProvider.SetUtcNow(now);
+        var snapshot = Snapshot(AidAlgorithm.Loop);
+        snapshot.PredictedStartTimestamp = now.UtcDateTime.AddSeconds(startsInSeconds);
+        snapshot.PredictedDefaultJson = "[66,70,80,90,100,110]";
+
+        var enriched = await EnrichFromSnapshot(snapshot);
+
+        enriched.Predictions.Select(p => p.OffsetMinutes).Should().Equal(offsets);
+        if (offsets.Length > 0)
+            enriched.Predictions[^1].Mgdl.Should().Be(110m);
     }
 
     private static readonly double[] TrimmedIob = Enumerable.Range(0, 24).Select(i => 118.0 - i).ToArray();
@@ -2824,7 +2922,7 @@ public partial class SensorContextEnricherTests
     {
         var command = System.Text.Json.JsonSerializer.Deserialize<OpenApsSuggested>($$"""
             {
-              "timestamp": "2026-03-22T11:58:00Z",
+              "timestamp": "2026-03-22T12:00:00Z",
               "bg": 120,
               "eventualBG": 74,
               "reason": "COB: 30, Dev: -12, BGI: -2.1, ISF: 50, CR: 10, minPredBG 62, minGuardBG 62, IOBpredBG 95, COBpredBG 74, UAMpredBG 95",
@@ -2846,7 +2944,7 @@ public partial class SensorContextEnricherTests
     }
 
     private static IReadOnlyList<(int Offset, decimal Mgdl)> Offsets(double[] curve) =>
-        curve.Select((v, i) => ((i + 1) * 5, v.ToDecimal())).ToList();
+        curve.Select((v, i) => (i * 5, v.ToDecimal())).ToList();
 
     /// <summary>
     /// The default is never extended, and an IOB, COB or UAM curve shorter than a trimmed one can be
@@ -2858,6 +2956,7 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Algorithm = AidAlgorithm.AndroidAps,
                 Predictions = new PredictionCurves
@@ -2872,7 +2971,7 @@ public partial class SensorContextEnricherTests
 
         var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [ForecastRule], CancellationToken.None);
 
-        Points(enriched.Predictions).Should().Equal((5, 100m), (10, 95m));
+        Points(enriched.Predictions).Should().Equal((0, 100m), (5, 95m));
         enriched.PredictionCurves[ForecastCurve.Iob].Should().HaveCount(2);
         enriched.PredictionCurves[ForecastCurve.Uam].Should().HaveCount(3);
         enriched.PredictionCurves[ForecastCurve.Zt].Should().HaveCount(24);
@@ -2893,6 +2992,7 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Algorithm = AidAlgorithm.Trio,
                 Predictions = new PredictionCurves
@@ -2920,6 +3020,7 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Algorithm = algorithm,
                 Predictions = new PredictionCurves { Default = [100], Cob = [.. TrimmedCob], ZeroTemp = [90, 88] },
@@ -2940,7 +3041,7 @@ public partial class SensorContextEnricherTests
 
         var enriched = await EnrichFromSnapshot(snapshot);
 
-        Points(enriched.Predictions).Should().Equal((5, 100m), (10, 95m));
+        Points(enriched.Predictions).Should().Equal((0, 100m), (5, 95m));
         enriched.PredictionCurves.Keys.Should().BeEquivalentTo([ForecastCurve.Iob, ForecastCurve.Cob]);
     }
 
@@ -2953,7 +3054,7 @@ public partial class SensorContextEnricherTests
 
         var enriched = await EnrichFromSnapshot(snapshot);
 
-        Points(enriched.Predictions).Should().Equal((5, 120m), (10, 118m), (15, 116m));
+        Points(enriched.Predictions).Should().Equal((0, 120m), (5, 118m), (10, 116m));
         enriched.PredictionCurves.Should().BeEmpty();
     }
 

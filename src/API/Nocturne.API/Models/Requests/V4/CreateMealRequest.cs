@@ -23,12 +23,12 @@ public class CreateMealRequest : IV4RecordHeader
     /// <summary>
     /// Total insulin amount in units for the meal bolus.
     /// </summary>
-    public double Insulin { get; set; }
+    public required double Insulin { get; set; }
 
     /// <summary>
     /// Amount of carbohydrates consumed in grams.
     /// </summary>
-    public double Carbs { get; set; }
+    public required double Carbs { get; set; }
 
     /// <summary>
     /// Bolus delivery pattern (normal, square wave, dual wave, etc.).
