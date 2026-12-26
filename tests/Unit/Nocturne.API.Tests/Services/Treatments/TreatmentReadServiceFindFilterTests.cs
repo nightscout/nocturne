@@ -36,11 +36,13 @@ public class TreatmentReadServiceFindFilterTests
     private void SetupProjection(params Treatment[] treatments)
     {
         _projection.SetupWindowRead(treatments, range => !range.IncludeDeleted);
+        _projection.SetupMatchingCount(treatments, includeDeleted: false);
     }
 
     private void SetupProjectionIncludingDeleted(params Treatment[] treatments)
     {
         _projection.SetupWindowRead(treatments, range => range.IncludeDeleted);
+        _projection.SetupMatchingCount(treatments, includeDeleted: true);
     }
 
     [Fact]

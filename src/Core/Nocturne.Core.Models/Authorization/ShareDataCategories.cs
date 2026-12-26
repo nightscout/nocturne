@@ -172,11 +172,13 @@ public static class ShareDataCategories
         {
             ["state_spans"] = "end_timestamp",
             ["profile_activations"] = "end_timestamp",
+            ["aid_configurations"] = "end_timestamp",
             ["sleep_sessions"] = "end_time",
             ["tracker_instances"] = "completed_at",
             ["site_placements"] = "removed_at",
             ["in_app_notifications"] = "archived_at",
             ["dnd_windows"] = "ends_at",
+            ["alert_hold_backs"] = "ended_at",
             // A published year in review is a span that runs until it is deleted or expires, so a clamped holder of
             // sharing.manage still sees, and can delete, every link that works. No share reads it; the public page
             // reads it by link id as no reader.

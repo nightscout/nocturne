@@ -144,6 +144,27 @@ public class PumpSuspensionDeliveryTests
             .Should().Equal((1, 3, 0, TempBasalOrigin.Suspended), (3, 4, 0, TempBasalOrigin.Suspended));
     }
 
+    /// <summary>The third starts after the second ended but before the first did, and a temp basal covers part of both.</summary>
+    [Fact]
+    public void ASuspensionInsideALongerOne_DoesNotGiveItsTimeToTheNext()
+    {
+        Shape(Clip([Temp(6, 7, 0.5, TempBasalOrigin.Manual)], Span(1, 8), Span(2, 3), Span(5, 10))).Should().Equal(
+            (1, 6, 0, TempBasalOrigin.Suspended),
+            (6, 7, 0.5, TempBasalOrigin.Manual),
+            (7, 8, 0, TempBasalOrigin.Suspended),
+            (8, 10, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void TwoSourcesOfOneOpenTempOfUnknownRate_CountItOnce()
+    {
+        var mirrored = Open(1, rate: null);
+        mirrored.Device = "mirror";
+
+        Shape(Clip([Open(1, rate: null), mirrored, Temp(0, 1, 0.7, TempBasalOrigin.Manual)])).Should().Equal(
+            (0, 1, 0.7, TempBasalOrigin.Manual), (1, 24, null, TempBasalOrigin.Manual));
+    }
+
     [Fact]
     public void ASuspensionOutsideTheWindow_DeliversNothingInIt()
     {

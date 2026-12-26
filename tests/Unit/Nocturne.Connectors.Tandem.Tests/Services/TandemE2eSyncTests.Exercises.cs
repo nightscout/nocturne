@@ -448,12 +448,12 @@ public partial class TandemE2eSyncTests
     [InlineData(false)]
     public async Task A_run_that_reads_only_what_it_was_asked_for_follows_no_exercise(bool range)
     {
-        var fixture = new Fixture();
+        var fixture = new Fixture(only: [range ? SyncDataType.StateSpans : SyncDataType.Boluses]);
         fixture.Publisher.OpenStateSpans["tandem_usermode_1100"] = Utc(2026, 5, 1, 14, 0, 0);
 
         await fixture.RunAsync(range
-            ? new SyncRequest { From = Utc(2026, 5, 14, 0, 0, 0), To = Utc(2026, 5, 15, 0, 0, 0), DataTypes = [SyncDataType.StateSpans] }
-            : new SyncRequest { DataTypes = [SyncDataType.Boluses] });
+            ? new SyncRequest { From = Utc(2026, 5, 14, 0, 0, 0), To = Utc(2026, 5, 15, 0, 0, 0) }
+            : null);
 
         fixture.Publisher.OpenStateSpanReads.Should().BeEmpty();
     }
@@ -799,8 +799,9 @@ public partial class TandemE2eSyncTests
         store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         (await new Fixture(
             PumperUpTo("2026-05-16T03:00:00", first: "2026-04-01T00:00:00"), PumpLogsOf([.. before, .. middle]),
-            clock: At(5, 16, 8), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null)
-            .RunAsync(followsExercises ? null : new SyncRequest { DataTypes = [SyncDataType.Boluses] })).Success.Should().BeTrue();
+            clock: At(5, 16, 8), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null,
+            only: followsExercises ? null : [SyncDataType.Boluses])
+            .RunAsync()).Success.Should().BeTrue();
 
         VendorOf(store)[PositionKey].Deserialize<TandemPosition>()
             .Should().Be(new TandemPosition(0, 1200, Utc(2026, 5, 16, 7, 0, 0), [running]));
@@ -841,8 +842,9 @@ public partial class TandemE2eSyncTests
         store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         (await new Fixture(
             PumperUpTo("2026-05-16T01:30:00", first: "2026-04-01T00:00:00"), PumpLogsOf([.. before, .. after]),
-            clock: At(5, 16, 6), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null)
-            .RunAsync(followsExercises ? null : new SyncRequest { DataTypes = [SyncDataType.Boluses] })).Success.Should().BeTrue();
+            clock: At(5, 16, 6), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null,
+            only: followsExercises ? null : [SyncDataType.Boluses])
+            .RunAsync()).Success.Should().BeTrue();
 
         StoredExercises(store).Should().BeEmpty();
         VendorOf(store)[PositionKey].Deserialize<TandemPosition>().Should().Be(new TandemPosition(
@@ -885,8 +887,9 @@ public partial class TandemE2eSyncTests
         store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         (await new Fixture(
             PumperUpTo("2026-05-16T03:00:00", first: "2026-04-01T00:00:00"), PumpLogsOf([.. before, .. middle]),
-            clock: At(5, 16, 8), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null)
-            .RunAsync(followsExercises ? null : new SyncRequest { DataTypes = [SyncDataType.Boluses] })).Success.Should().BeTrue();
+            clock: At(5, 16, 8), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null,
+            only: followsExercises ? null : [SyncDataType.Boluses])
+            .RunAsync()).Success.Should().BeTrue();
 
         VendorOf(store)[PositionKey].Deserialize<TandemPosition>()
             .Should().Be(new TandemPosition(0, 1200, Utc(2026, 5, 16, 7, 0, 0), [first, second]));
@@ -1107,6 +1110,49 @@ public partial class TandemE2eSyncTests
         again.Publisher.StateSpans.Select(span => (span.OriginalId, span.StartTimestamp, span.EndTimestamp)).Should().Equal(
             (OpenExerciseId, Utc(2026, 5, 15, 13, 0, 0), (DateTime?)Utc(2026, 5, 15, 14, 0, 0)))
             .And.Equal((mainRead.OriginalId, mainRead.StartTimestamp, mainRead.EndTimestamp));
+    }
+
+    /// <summary>
+    /// An exercise a pump in New York logged with its clock a day and an hour ahead, set right that night by its
+    /// time and then its date, after which the pump logged only glucose, the newest of it in a new sequence group
+    /// under a number between those of the set and of the event that follows it.
+    /// </summary>
+    private static string ExerciseBeforeATimeAndADateSetInALaterSequenceGroup()
+    {
+        var logs = new TandemPumpLogJson("e2e-device-assignment-id", sequenceGroup: 7);
+        var next = new TandemPumpLogJson("e2e-device-assignment-id", sequenceGroup: 8);
+        return TandemPumpLogJson.PumpLogs(
+            [
+                logs.Event(229, 1100, "2026-05-16T10:00:00", """{"requestedAction": 3}"""),
+                logs.Event(229, 1200, "2026-05-16T11:00:00", """{"requestedAction": 4}"""),
+                logs.Cgm(1400, "2026-05-15T23:00:00", "2026-05-15T23:00:00", 120),
+                next.Cgm(1350, "2026-05-20T09:00:00", "2026-05-20T09:00:00", 130),
+            ],
+            [
+                logs.Event(13, 1300, "2026-05-16T23:30:00", """{"timePrior": 84600000, "timeAfter": 81000000}"""),
+                logs.Event(14, 1301, "2026-05-16T22:31:00", """{"datePrior": 6710, "dateAfter": 6709}"""),
+            ]);
+    }
+
+    [Fact]
+    public async Task The_read_again_dates_an_exercise_through_a_time_and_a_date_set_of_its_sequence_group_as_the_main_read_does()
+    {
+        const string exerciseId = "tandem_usermode_7-1100";
+        Fixture Resuming(DateTime from) => new(
+            PumperUpTo("2026-05-20T10:00:00"), ExerciseBeforeATimeAndADateSetInALaterSequenceGroup(),
+            latestEntry: from, latestTreatment: from, clock: At(5, 20, 15), timeZoneId: "America/New_York");
+
+        var main = Resuming(Utc(2026, 5, 14, 0, 0, 0));
+        (await main.RunAsync()).Success.Should().BeTrue();
+
+        var again = Resuming(Utc(2026, 5, 20, 12, 0, 0));
+        again.Publisher.OpenStateSpans[exerciseId] = Utc(2026, 5, 15, 13, 0, 0);
+        (await again.RunAsync()).Success.Should().BeTrue();
+
+        PumpLogReads(again).Should().Contain(read => read.Contains(UserModeOnly));
+        foreach (var read in new[] { main, again })
+            read.Publisher.StateSpans.Select(span => (span.OriginalId, span.StartTimestamp, span.EndTimestamp)).Should().Equal(
+                (exerciseId, Utc(2026, 5, 15, 13, 0, 0), (DateTime?)Utc(2026, 5, 15, 14, 0, 0)));
     }
 
     /// <summary>

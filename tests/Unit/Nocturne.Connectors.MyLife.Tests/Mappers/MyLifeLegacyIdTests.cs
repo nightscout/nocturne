@@ -42,6 +42,16 @@ public class MyLifeLegacyIdTests
     }
 
     [Fact]
+    public void TreatmentWithAnIndexOnTheDevice()
+    {
+        var ev = Event(MyLifeEventType.BolusNormal, "2", """{"AmountOfBolus":2}""");
+        ev.IndexOnDevice = 17;
+
+        new MyLifeEventProcessor().MapRecords([ev], false)
+            .Boluses.Single().LegacyId.Should().Be("mylife_treatment_ef8e5033f3c8d1f32beb271224190f30786dbe9c");
+    }
+
+    [Fact]
     public void SiteChange()
     {
         var result = new MyLifeEventProcessor().MapRecords(
@@ -52,16 +62,18 @@ public class MyLifeLegacyIdTests
             "mylife_treatment_acd4ece366be2da0e3c3a018f484aafd24553734-sitechange");
     }
 
-    [Fact]
-    public void ProfileActivation()
+    [Theory]
+    [InlineData("SN-1", "mylife_active_profile_SN-1_1784000000000")]
+    [InlineData(null, "mylife_active_profile_unknown_1784000000000")]
+    public void ProfileActivation(string? serialNumber, string expected)
     {
         var readout = new MyLifePumpSettingsReadout
         {
-            Id = "r1", UploadDateTime = At, ActiveBasalProgramName = "Morning", DeviceSerialNumber = "SN-1",
+            Id = "r1", UploadDateTime = At, ActiveBasalProgramName = "Morning", DeviceSerialNumber = serialNumber,
         };
 
         MyLifePumpSettingsMapper.MapToProfileActivations([readout])
-            .Single().SyncIdentifier.Should().Be("mylife_active_profile_SN-1_1784000000000");
+            .Single().SyncIdentifier.Should().Be(expected);
     }
 
     [Fact]

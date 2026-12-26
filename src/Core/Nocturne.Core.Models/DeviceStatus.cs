@@ -12,7 +12,8 @@ namespace Nocturne.Core.Models;
 /// and contain nested status objects for the specific systems they manage.
 /// <see cref="UploaderBattery"/> is the flattened battery some uploaders send beside, or instead of,
 /// <see cref="UploaderStatus.Battery"/>. It is held apart from <see cref="Uploader"/>, so the order of the
-/// two keys in a body does not matter.
+/// two keys in a body does not matter, and each is served only when it was sent: a client that writes back
+/// what it read must not add a key. <see cref="ReportedUploaderBattery"/> is the battery of either.
 /// Unknown top-level keys (e.g. AAPS <c>configuration</c>) are captured in <see cref="ExtensionData"/>.
 /// </remarks>
 /// <seealso cref="ProcessableDocumentBase"/>
@@ -113,46 +114,40 @@ public class DeviceStatus : ProcessableDocumentBase
     public override int? UtcOffset { get; set; } = 0;
 
     /// <summary>
-    /// Uploader battery level in the Nightscout flattened format. Reads as the nested
-    /// <see cref="UploaderStatus.Battery"/> when the status carries no flattened value.
+    /// Uploader battery level in the Nightscout flattened format.
     /// </summary>
     [JsonPropertyName("uploaderBattery")]
     [JsonConverter(typeof(FlexibleNullableIntConverter))]
-    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    public int? UploaderBattery
-    {
-        get => _uploaderBattery ?? Uploader?.Battery;
-        set => _uploaderBattery = value;
-    }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? UploaderBattery { get; set; }
 
-    private int? _uploaderBattery;
+    /// <summary>
+    /// The uploader's battery: of a status with both, Nightscout's <c>dataloader.js</c> takes the flattened one.
+    /// </summary>
+    [JsonIgnore]
+    public int? ReportedUploaderBattery => UploaderBattery ?? Uploader?.Battery;
 
     [JsonPropertyName("device")]
     public string Device { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The top-level charging value, which some uploaders send beside, or instead of,
+    /// <see cref="UploaderStatus.IsCharging"/>. Each is served only where it was sent, so an edit of one key is not
+    /// undone by a key the client never sent.
+    /// </summary>
     [JsonPropertyName("isCharging")]
     public bool? IsCharging { get; set; }
 
-    [JsonPropertyName("uploader")]
-    [JsonConverter(typeof(UploaderStatusConverter))]
-    public UploaderStatus? Uploader
-    {
-        get => _uploader;
-        set
-        {
-            _uploader = value;
-            HasUploaderKey = true;
-        }
-    }
-
-    private UploaderStatus? _uploader;
+    /// <summary>Whether the uploader charges: of a status with both values, the top-level one, which Nightscout reads.</summary>
+    public bool? ReportedCharging() => IsCharging ?? Uploader?.IsCharging;
 
     /// <summary>
-    /// Whether the status was given an <c>uploader</c> key, as opposed to only the top-level
-    /// <c>uploaderBattery</c>.
+    /// Null only when the status has no <c>uploader</c> key; one sent as null is <see cref="UploaderStatus.SentAsNull"/>.
     /// </summary>
-    [JsonIgnore]
-    public bool HasUploaderKey { get; private set; }
+    [JsonPropertyName("uploader")]
+    [JsonConverter(typeof(UploaderStatusConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UploaderStatus? Uploader { get; set; }
 
     [JsonPropertyName("pump")]
     public PumpStatus? Pump { get; set; }
@@ -202,6 +197,20 @@ public class DeviceStatus : ProcessableDocumentBase
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    /// <summary>
+    /// Rewrites a flattened <see cref="UploaderBattery"/> into the <c>uploader</c>, as Nightscout's
+    /// <c>dataloader.js</c> does for the statuses its plugins, its socket and <c>/api/v2/ddata</c> read. The v1 and v3
+    /// reads serve the status as it was sent. Nightscout drops the uploader's own <c>isCharging</c> here. It is kept for
+    /// the charging mark (<see cref="ReportedCharging"/>).
+    /// </summary>
+    public void LoadUploaderBattery()
+    {
+        if (UploaderBattery is not { } battery)
+            return;
+        Uploader = new UploaderStatus { Battery = battery, IsCharging = Uploader?.IsCharging };
+        UploaderBattery = null;
+    }
 }
 
 public class UploaderStatus
@@ -239,6 +248,13 @@ public class UploaderStatus
     /// </summary>
     [JsonIgnore]
     public bool SentAsName { get; set; }
+
+    /// <summary>
+    /// Whether the status was sent with <c>"uploader": null</c>, which Nightscout stores and reads as the status's
+    /// uploader.
+    /// </summary>
+    [JsonIgnore]
+    public bool SentAsNull { get; set; }
 
     /// <summary>
     /// Keys the uploader sends beyond the typed ones, e.g. the readings xDrip+ reports for a
@@ -463,6 +479,7 @@ public class OpenApsSuggested
     public double? Rate { get; set; }
 
     [JsonPropertyName("predBGs")]
+    [JsonConverter(typeof(OpenApsPredBGsConverter))]
     public OpenApsPredBGs? PredBGs { get; set; }
 
     [JsonPropertyName("COB")]
@@ -552,6 +569,10 @@ public class OpenApsPredBGs
     [JsonPropertyName("UAM")]
     public List<double?>? UAM { get; set; }
 
+    /// <summary>The one curve of an old OpenAPS, which sent <c>predBGs</c> as a plain array. No other curve is set beside it.</summary>
+    [JsonIgnore]
+    public List<double?>? Values { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
@@ -581,6 +602,23 @@ public class OpenApsIobData
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+/// <summary>Reads and writes <c>predBGs</c> as the object of curves, or as the array of <see cref="OpenApsPredBGs.Values"/>.</summary>
+public class OpenApsPredBGsConverter : JsonConverter<OpenApsPredBGs?>
+{
+    public override OpenApsPredBGs? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.StartArray
+            ? new OpenApsPredBGs { Values = JsonSerializer.Deserialize<List<double?>>(ref reader, options) }
+            : JsonSerializer.Deserialize<OpenApsPredBGs>(ref reader, options);
+
+    public override void Write(Utf8JsonWriter writer, OpenApsPredBGs? value, JsonSerializerOptions options)
+    {
+        if (value?.Values is { } values)
+            JsonSerializer.Serialize(writer, values, options);
+        else
+            JsonSerializer.Serialize(writer, value, options);
+    }
 }
 
 /// <summary>

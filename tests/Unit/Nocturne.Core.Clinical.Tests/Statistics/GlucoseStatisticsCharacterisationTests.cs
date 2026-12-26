@@ -122,14 +122,13 @@ public class GlucoseStatisticsCharacterisationTests
         result.Should().NotBeNull();
         Metrics(result!).Should().HaveCount(MetricCount)
             .And.NotContain(metric => double.IsNaN(metric.Value));
-        result!.LabilityIndex.Should().Be(0);
-        result.AverageDailyRiskRange.Should().Be(0);
-        result.MeanTotalDailyChange.Should().Be(0);
-        result.TimeInFluctuation.Should().Be(0);
-
-        // No pair of entries survives the 15-minute gap test, so the ideal distance is zero and
-        // GVI reports its floor rather than dividing by it.
-        result.GlycemicVariabilityIndex.Should().Be(1.0);
+        result!.LabilityIndex.Should().BeNull();
+        result.AverageDailyRiskRange.Should().BeNull();
+        result.ContinuousOverlappingNetGlycemicAction.Should().BeNull();
+        result.MeanTotalDailyChange.Should().BeNull();
+        result.TimeInFluctuation.Should().BeNull();
+        result.GlycemicVariabilityIndex.Should().BeNull();
+        result.PatientGlycemicStatus.Should().BeNull();
     }
 
     /// <summary>
@@ -161,17 +160,17 @@ public class GlucoseStatisticsCharacterisationTests
     }
 
     [Fact]
-    public void CalculateMage_PinsZeroWhenNoExcursionExceedsTheStandardDeviation()
+    public void CalculateMage_PinsNullWhenNoExcursionExceedsTheStandardDeviation()
     {
-        _service.CalculateMAGE([100d, 100d, 100d, 100d]).Should().Be(0);
+        _service.CalculateMAGE([100d, 100d, 100d, 100d]).Should().BeNull();
     }
 
     [Theory]
     [InlineData(new[] { 100d, 120d })]
     [InlineData(new double[] { })]
-    public void CalculateMage_PinsZeroBelowThreeReadings(double[] values)
+    public void CalculateMage_PinsNullBelowThreeReadings(double[] values)
     {
-        _service.CalculateMAGE(values).Should().Be(0);
+        _service.CalculateMAGE(values).Should().BeNull();
     }
 
     /// <summary>
@@ -288,9 +287,9 @@ public class GlucoseStatisticsCharacterisationTests
     }
 
     [Fact]
-    public void CalculateAdrr_PinsZeroWithoutAReading()
+    public void CalculateAdrr_PinsNullWithoutAReading()
     {
-        _service.CalculateADRR([], PlusTen).Should().Be(0);
+        _service.CalculateADRR([], PlusTen).Should().BeNull();
     }
 
     private static double Risk(double mgdl) =>

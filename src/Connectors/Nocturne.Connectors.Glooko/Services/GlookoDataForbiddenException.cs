@@ -8,5 +8,7 @@ namespace Nocturne.Connectors.Glooko.Services;
 /// </summary>
 public sealed class GlookoDataForbiddenException : GlookoSessionRejectedException
 {
+    public override int? Status => 403;
+
     public GlookoDataForbiddenException(string message) : base(message) { }
 }

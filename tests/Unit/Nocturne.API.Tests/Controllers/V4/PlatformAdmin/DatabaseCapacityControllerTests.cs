@@ -17,6 +17,8 @@ public class DatabaseCapacityControllerTests
 {
     private const long Mib = 1024 * 1024;
 
+    private readonly Mock<IDatabaseDisk> _disk = new();
+
     [Fact]
     public void IsGatedOnThePlatformAdminRole_LikeTheTenantController()
     {
@@ -46,7 +48,7 @@ public class DatabaseCapacityControllerTests
             .Setup(x => x.EstimateAsync(small.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DbStats { DataSize = 80 * Mib, IndexSize = 20 * Mib });
         var controller = new DatabaseCapacityController(
-            tenants.Object, storeSize.Object, Options.Create(new DbSizeOptions { MaxMiB = 2000 }), new MemoryCache(new MemoryCacheOptions()));
+            tenants.Object, storeSize.Object, _disk.Object, Options.Create(new DbSizeOptions { MaxMiB = 2000 }), new MemoryCache(new MemoryCacheOptions()));
 
         var result = await controller.Get(CancellationToken.None);
 
@@ -60,6 +62,7 @@ public class DatabaseCapacityControllerTests
         capacity.AverageTenantBytes.Should().Be(450 * Mib);
         capacity.BudgetBytes.Should().Be(2000 * Mib);
         capacity.UsedPercent.Should().Be(50);
+        capacity.Disk.Should().BeNull("no directory on the database's disk is named, so the budget is all there is");
         capacity.Tenants.Should().BeEquivalentTo(new[]
         {
             new TenantStoreSizeDto(big.Id, "big", "Big", 600 * Mib, 200 * Mib),
@@ -77,7 +80,7 @@ public class DatabaseCapacityControllerTests
             .Setup(x => x.ReadDatabaseSizeAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DatabaseSize(10 * Mib, 2 * Mib));
         var controller = new DatabaseCapacityController(
-            tenants.Object, storeSize.Object, Options.Create(new DbSizeOptions()), new MemoryCache(new MemoryCacheOptions()));
+            tenants.Object, storeSize.Object, _disk.Object, Options.Create(new DbSizeOptions()), new MemoryCache(new MemoryCacheOptions()));
 
         var capacity = (DatabaseCapacityDto)((OkObjectResult)await controller.Get(CancellationToken.None)).Value!;
 
@@ -96,11 +99,30 @@ public class DatabaseCapacityControllerTests
             .Setup(x => x.ReadDatabaseSizeAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DatabaseSize(10 * Mib, 2 * Mib));
         var controller = new DatabaseCapacityController(
-            tenants.Object, storeSize.Object, Options.Create(new DbSizeOptions()), new MemoryCache(new MemoryCacheOptions()));
+            tenants.Object, storeSize.Object, _disk.Object, Options.Create(new DbSizeOptions()), new MemoryCache(new MemoryCacheOptions()));
 
         await controller.Get(CancellationToken.None);
         await controller.Get(CancellationToken.None);
 
         storeSize.Verify(x => x.ReadDatabaseSizeAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Get_ReportsTheUsedAndFreeSpaceOfTheDatabasesDisk_WhenItIsKnown()
+    {
+        var tenants = new Mock<ITenantService>();
+        tenants.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var storeSize = new Mock<IStoreSizeReader>();
+        storeSize
+            .Setup(x => x.ReadDatabaseSizeAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DatabaseSize(1000 * Mib, 2 * Mib));
+        _disk.Setup(d => d.Read()).Returns(new DiskSpace(TotalBytes: 1000 * Mib, UsedBytes: 760 * Mib, FreeBytes: 190 * Mib));
+        var controller = new DatabaseCapacityController(
+            tenants.Object, storeSize.Object, _disk.Object, Options.Create(new DbSizeOptions { MaxMiB = 2000 }), new MemoryCache(new MemoryCacheOptions()));
+
+        var capacity = (DatabaseCapacityDto)((OkObjectResult)await controller.Get(CancellationToken.None)).Value!;
+
+        capacity.Disk.Should().Be(new DatabaseDiskDto(1000 * Mib, 760 * Mib, 190 * Mib, UsedPercent: 80));
+        capacity.UsedPercent.Should().Be(50, "the budget stays what it was");
     }
 }

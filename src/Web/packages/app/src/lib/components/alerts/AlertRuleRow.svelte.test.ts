@@ -156,6 +156,41 @@ describe("AlertRuleRow hold", () => {
   });
 });
 
+describe("AlertRuleRow held back", () => {
+  const showHeldBack = (heldBackBy: AlertRuleResponse["heldBackBy"]) =>
+    render(AlertRuleRow, {
+      rule: { ...rule([]), heldBackBy } as AlertRuleResponse,
+      canManage: true,
+      isToggling: false,
+      isDeleting: false,
+      isTesting: false,
+      onSetEnabled: () => {},
+      onOpen: () => {},
+      onDelete: () => {},
+      onTestFire: () => {},
+    });
+
+  it("names each alert that holds the rule back, and since when", async () => {
+    await page.viewport(1280, 900);
+    await showHeldBack([
+      { alertRuleId: "a", name: "Urgent low", since: "2026-01-05T12:05:00Z" },
+      { alertRuleId: "b", name: "Fast fall", since: "2026-01-05T12:10:00Z" },
+    ]);
+
+    await expect.element(page.getByText("Held back", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/^Held back by "Urgent low" since /)).toBeVisible();
+    await expect.element(page.getByText(/^Held back by "Fast fall" since /)).toBeVisible();
+  });
+
+  it("says nothing for a rule that no alert holds back", async () => {
+    await page.viewport(1280, 900);
+    await showHeldBack([]);
+
+    await expect.element(page.getByRole("button", { name: "Low", exact: true })).toBeVisible();
+    expect(page.getByText(/Held back/).elements()).toHaveLength(0);
+  });
+});
+
 describe("AlertRuleRow stored repeat issue", () => {
   const issues = [
     {

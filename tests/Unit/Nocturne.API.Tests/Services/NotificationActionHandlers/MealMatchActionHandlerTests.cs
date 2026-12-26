@@ -29,7 +29,7 @@ public class MealMatchActionHandlerTests
         ["foodEntryCarbs"] = JsonDocument.Parse("12.5").RootElement.Clone(),
     };
 
-    private void FoodEntryHas(Guid id, decimal carbs) =>
+    private void FoodEntryHas(Guid id, decimal? carbs) =>
         _foodEntries
             .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectorFoodEntry { Id = id, Carbs = carbs });
@@ -45,7 +45,7 @@ public class MealMatchActionHandlerTests
     private void VerifyNothingLinked() =>
         _linker.Verify(
             l => l.LinkAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
             Times.Never);
 
     [Theory]
@@ -64,6 +64,19 @@ public class MealMatchActionHandlerTests
         var result = await Accept(foodEntryId.ToString(), Suggestion(carbIntakeId));
 
         result.Should().Be(NotificationActionResult.Completed);
+    }
+
+    [Fact]
+    public async Task Accept_ofAFoodWithUnknownCarbsLeavesTheAmountToTheLinker()
+    {
+        var foodEntryId = Guid.NewGuid();
+        var carbIntakeId = Guid.NewGuid();
+        FoodEntryHas(foodEntryId, carbs: null);
+        _linker
+            .Setup(l => l.LinkAsync(foodEntryId, carbIntakeId, null, 0, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AcceptMatchOutcome.Linked);
+
+        (await Accept(foodEntryId.ToString(), Suggestion(carbIntakeId))).Should().Be(NotificationActionResult.Completed);
     }
 
     [Theory]
@@ -96,7 +109,7 @@ public class MealMatchActionHandlerTests
         AnyFoodEntryExists();
         _linker
             .Setup(l => l.LinkAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AcceptMatchOutcome.NotFound);
 
         var result = await Accept(Guid.NewGuid().ToString(), Suggestion(Guid.NewGuid()));
@@ -111,7 +124,7 @@ public class MealMatchActionHandlerTests
         AnyFoodEntryExists();
         _linker
             .Setup(l => l.LinkAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AcceptMatchOutcome.AlreadyResolved);
 
         var result = await Accept(Guid.NewGuid().ToString(), Suggestion(Guid.NewGuid()));

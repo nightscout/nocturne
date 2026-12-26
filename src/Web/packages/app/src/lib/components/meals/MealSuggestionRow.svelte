@@ -33,19 +33,23 @@
   }
 </script>
 
-<div class="flex items-center justify-between gap-4">
-  <div class="flex items-center gap-3 min-w-0">
+<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+  <div class="flex min-w-0 grow basis-48 items-center gap-3">
     <Sparkles class="h-4 w-4 text-primary shrink-0" />
     <div class="min-w-0">
       <span class="font-medium truncate">
         {suggestion.foodName ?? suggestion.mealName ?? "Food entry"}
       </span>
       <span class="text-sm text-muted-foreground ml-2">
-        {suggestion.carbs}g carbs · {wholePercent((suggestion.matchScore ?? 0) * 100)} match
+        {#if suggestion.carbs == null}
+          Carbs unknown · matched by time only
+        {:else}
+          {suggestion.carbs}g carbs · {wholePercent((suggestion.matchScore ?? 0) * 100)} match
+        {/if}
       </span>
     </div>
   </div>
-  <div class="flex items-center gap-2 shrink-0">
+  <div class="ml-auto flex shrink-0 items-center gap-2">
     <Button
       type="button"
       variant="ghost"

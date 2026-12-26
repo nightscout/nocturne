@@ -543,6 +543,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
         ConnectorSyncReason? lastErrorReason = null,
+        ConnectorFailedRead? lastErrorRead = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken cancellationToken = default
@@ -558,6 +559,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                 lastSuccessfulSync,
                 lastErrorMessage,
                 lastErrorReason,
+                lastErrorRead,
                 lastErrorAt,
                 isHealthy,
                 cancellationToken
@@ -793,6 +795,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             isHealthy: false,
             lastErrorMessage: errorMessage,
             lastErrorReason: signInFailure ?? result.Reason ?? ConnectorSyncReason.Failed,
+            lastErrorRead: signInFailure is null ? result.FailedRead : null,
             lastErrorAt: UtcNow,
             cancellationToken: stoppingToken);
 
