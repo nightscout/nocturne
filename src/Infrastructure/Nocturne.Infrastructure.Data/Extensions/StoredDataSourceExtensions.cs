@@ -51,6 +51,13 @@ public static class StoredDataSourceExtensions
         || (!DataSources.NamesOneUploader(stored) && DataSources.NamesOneUploader(uploaded));
 
     /// <summary>
+    /// The sync key <paramref name="stored"/> holds after <see cref="UpsertKeepingSyncKey(ISourcedEntity, Action)"/>
+    /// has written <paramref name="uploaded"/> onto it.
+    /// </summary>
+    internal static string? SyncKeyOnceUpserted(this ISyncDedupable stored, ISyncDedupable uploaded) =>
+        UpsertClaims(stored.DataSource, uploaded.DataSource) ? uploaded.SyncKey() : stored.SyncKey();
+
+    /// <summary>
     /// The sync key a part added to a stored record takes from its siblings, or <see langword="null"/> when it
     /// keeps the upload's own: the key of the first stored sibling that names a source, unless the upload claims
     /// it (<see cref="UpsertClaims"/>), which is the key that sibling ends with after the upsert. An
