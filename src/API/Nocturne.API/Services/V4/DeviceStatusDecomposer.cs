@@ -96,7 +96,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// leaves it deleted too, and the new version, already stored, is still announced.
     /// </para>
     /// </remarks>
-    public async Task<V4Models.DecompositionResult?> ReplaceAsync(
+    public async Task<DeviceStatusDecomposition?> ReplaceAsync(
         string storedId, DeviceStatus ds, WriteOrigin origin, CancellationToken ct = default)
     {
         if (await LoadStoredGroupAsync(storedId, ct) is not { } group)
@@ -489,7 +489,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 continue;
 
             timeline.Remove(span.Id!);
-            if ((await _stateSpanService.WithdrawStateSpanAsync(span.Id!, origin, ct)).Count > 0)
+            if ((await _stateSpanService.WithdrawStateSpanAsync(span.Id!, StateSpanCategory.Override, origin, ct)).Count > 0)
                 withdrawn.Add(span);
         }
 
@@ -1149,7 +1149,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         await FoldOverridesAsync(batch, spans, result, result.SpanOwners, ct);
         await _pumpModes.FoldAsync(result.StoredRecords.OfType<V4Models.PumpSnapshot>(), spans, result.SpanOwners, ct);
-        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
+        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct, kept: (span, category) =>
+        {
+            if (result.SpanOwners.TryGetValue(span, out var owner) && batch.FirstOrDefault(s => s.CorrelationId == owner) is { } status)
+                result.KeepSpan(status.Status, category);
+        });
         return result;
     }
 
@@ -1505,13 +1509,37 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var stored = result.StoredRecords.OfType<V4Models.IV4Record>().ToLookup(r => r.CorrelationId);
 
         var deleted = await ReadDeletedOverridesAsync(observing, spans, ct);
+        var keys = observing.ToDictionary(s => s, s => s.LegacyId ?? GroupKey(stored[s.CorrelationId]));
+        var moved = await ReadMovedKeysAsync([.. observing.Where(s => s.Status.Override!.Active == true).Select(s => keys[s]).OfType<string>()], spans, ct);
 
         foreach (var status in observing)
         {
-            var key = status.LegacyId ?? GroupKey(stored[status.CorrelationId]);
-            foreach (var span in FoldOverride(status, key, spans, marks, deleted))
+            var key = keys[status];
+            foreach (var span in FoldOverride(status, key, spans, marks, deleted, moved))
                 owners[span] = status.CorrelationId;
         }
+    }
+
+    /// <summary>
+    /// Those of <paramref name="keys"/> whose live span a person moved to another category. No other span can take the
+    /// key, so the override of that status is left to the store, which keeps the moved span or writes over it.
+    /// </summary>
+    private async Task<IReadOnlySet<string>> ReadMovedKeysAsync(
+        IReadOnlyCollection<string> keys, SpanState spans, CancellationToken ct)
+    {
+        var moved = new HashSet<string>(StringComparer.Ordinal);
+        if (keys.Count + spans[StateSpanCategory.Override].Count < 2 || keys.Count == 0)
+            return moved;
+
+        var held = spans[StateSpanCategory.Override].Select(s => s.OriginalId).ToHashSet(StringComparer.Ordinal);
+        var taken = await _stateSpanService.GetTakenKeysAsync([.. keys.Where(key => !held.Contains(LegacyIdCase.Stored(key)))], ct);
+        foreach (var key in keys.Where(key => taken.Contains(LegacyIdCase.Stored(key)!)))
+        {
+            if (await _stateSpanService.GetStateSpanByIdAsync(key, ct) is { Category: not StateSpanCategory.Override })
+                moved.Add(key);
+        }
+
+        return moved;
     }
 
     private const int SentOverridePage = 500;
@@ -1664,7 +1692,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <returns>The spans the observation opened or changed.</returns>
     private List<StateSpan> FoldOverride(
         BatchStatus status, string? key, SpanState spans, IReadOnlyList<V4Models.ApsSnapshotMark> marks,
-        IReadOnlyList<DeletedOverride> deleted)
+        IReadOnlyList<DeletedOverride> deleted, IReadOnlySet<string> moved)
     {
         var (ds, _, _, at) = status;
         var device = ds.Device;
@@ -1747,6 +1775,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         if (next is not null
             && contraryAt is null
+            && !(key is not null && moved.Contains(key))
             && Unchanged(next)
             && !(opened.EndTimestamp < next.StartTimestamp))
         {

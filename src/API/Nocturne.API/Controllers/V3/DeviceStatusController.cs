@@ -198,6 +198,8 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         foreach (var deviceStatus in recordsList)
             ProcessDeviceStatusForCreation(deviceStatus);
 
+        using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
+
         // A create with isValid: false is not a duplicate of the status its id names: it deletes it, when the
         // write names it (InvalidUploads in Services/V4).
         if (existing is { Id: { } existingId } && single!.IsValid != false)
@@ -315,6 +317,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             deviceStatus.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
         }
 
+        using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
         if (await _deviceStatuses.ReplaceDeviceStatusAsync(id, deviceStatus, cancellationToken) is not null)
             return V3Replaced();
 
@@ -410,6 +413,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         JsonMergePatch.ApplyClientPatch(stored, patchData);
         _documentProcessingService.SanitizeNamed(stored, JsonMergePatch.NamesOf(patchData));
 
+        using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
         return await _deviceStatuses.ReplaceDeviceStatusAsync(id, stored, cancellationToken) is null
             ? await DeviceStatusMissingAsync(id, cancellationToken)
             : V3Patched();

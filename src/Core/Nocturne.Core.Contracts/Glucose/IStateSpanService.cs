@@ -172,6 +172,7 @@ public interface IStateSpanService
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.WithdrawStateSpanAsync"/>
     Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
         string id,
+        StateSpanCategory category,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 

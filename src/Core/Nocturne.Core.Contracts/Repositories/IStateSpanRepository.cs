@@ -277,11 +277,14 @@ public interface IStateSpanRepository
     /// <summary>
     /// Deletes a state span by ID because the record that reported it is gone. A copy that reads hide behind
     /// another record's span goes alone, since that record still reports the span shown; any other span goes
-    /// as <see cref="DeleteStateSpanAsync(string, WriteOrigin, CancellationToken)"/> deletes it.
+    /// as <see cref="DeleteStateSpanAsync(string, WriteOrigin, CancellationToken)"/> deletes it. A span that a person
+    /// moved out of <paramref name="category"/>, which the record reported, stays, and so does a copy of another
+    /// category.
     /// </summary>
     /// <returns>The spans deleted, the requested one first; empty if not found.</returns>
     Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
         string id,
+        StateSpanCategory category,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
@@ -428,6 +431,7 @@ public interface IStateSpanRepository
     /// does, each given what its replaced row held (<see cref="CarryPumpModeSpansAsync"/>) and dated
     /// <see cref="StateSpan.CreatedAt"/>, the arrival the fold gave it. A span opened under a key that has a live span
     /// keeps the metadata of that span, save the keys the fold sets: a fold run again opens an open suspension again.
+    /// One a person moved to another category is left as it is.
     /// </summary>
     /// <param name="changed">The stored spans the fold changed.</param>
     /// <param name="opened">The spans the fold opened.</param>

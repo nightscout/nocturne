@@ -224,6 +224,96 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task A_withdrawn_override_that_a_person_moved_stays(bool whileItRuns)
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        if (!whileItRuns)
+        {
+            await using var db = Context(tenant);
+            await db.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set.SetProperty(s => s.Category, nameof(StateSpanCategory.DataExclusion)));
+        }
+
+        (await (whileItRuns ? MovingFirst(tenant, id) : Repository(tenant)).WithdrawStateSpanAsync("jogging", StateSpanCategory.Override, WriteOrigin.Live))
+            .Should().BeEmpty();
+
+        await ShouldBeLeftAloneAsync(tenant);
+    }
+
+    [Fact]
+    public async Task A_withdrawn_override_goes_with_its_copies_and_leaves_the_one_a_person_moved()
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        StateSpanEntity Copy(string legacyId, StateSpanCategory category) => new()
+        {
+            Id = Guid.CreateVersion7(), TenantId = tenant, Category = category.ToString(), State = "Custom", Source = legacyId,
+            LegacyId = legacyId, StartTimestamp = Start, EndTimestamp = Start.AddHours(1), CreatedAt = Start, UpdatedAt = Start,
+        };
+        var same = Copy("same", StateSpanCategory.Override);
+        var moved = Copy("moved", StateSpanCategory.DataExclusion);
+        await using (var db = Context(tenant))
+        {
+            db.StateSpans.AddRange(same, moved);
+            await db.SaveChangesAsync();
+            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, id, same.Id, moved.Id);
+        }
+
+        (await Repository(tenant).WithdrawStateSpanAsync("jogging", StateSpanCategory.Override, WriteOrigin.Live))
+            .Select(s => s.OriginalId).Should().Equal("jogging", "same");
+
+        await using var after = Context(tenant);
+        (await after.StateSpans.AsNoTracking().Select(s => new { s.LegacyId, s.IsDuplicate }).ToListAsync())
+            .Should().Equal(new { LegacyId = (string?)"moved", IsDuplicate = false });
+    }
+
+    [Fact]
+    public async Task A_rebuild_of_the_pump_modes_leaves_a_span_a_person_made_a_data_exclusion()
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        var key = PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid());
+        await using (var db = Context(tenant))
+            await db.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set
+                .SetProperty(s => s.Category, nameof(StateSpanCategory.DataExclusion)).SetProperty(s => s.LegacyId, key));
+        StateSpan Suspension(string originalId, int startMinutes) => new()
+        {
+            OriginalId = originalId,
+            Category = StateSpanCategory.PumpMode,
+            State = nameof(PumpModeState.Suspended),
+            StartTimestamp = Start.AddMinutes(startMinutes),
+        };
+        var other = PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid());
+
+        await Repository(tenant).WriteRefoldedPumpModeSpansAsync([], [Suspension(key, 0), Suspension(other, 60)], WriteOrigin.Backfill);
+
+        var row = await RowAsync(tenant, key);
+        (row.Category, row.State, row.EndTimestamp).Should().Be((nameof(StateSpanCategory.DataExclusion), "Custom", Start.AddSeconds(1)));
+        (await RowAsync(tenant, other)).Category.Should().Be(nameof(StateSpanCategory.PumpMode));
+    }
+
+    /// <summary>A status makes an override, and a treatment a pump mode, without the scope of what they make.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_fold_writes_its_own_category_without_its_scope_unless_a_person_moves_the_span(bool moved)
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        var repository = moved ? MovingFirst(tenant, id) : Repository(tenant);
+        var sent = Exercise("jogging", 5);
+        sent.Category = StateSpanCategory.Override;
+
+        IReadOnlyList<StateSpanUpsert> written;
+        using (UploadSpanLimit.Open(new HashSet<StateSpanCategory> { StateSpanCategory.PumpMode }))
+            written = await repository.BulkUpsertAsync([sent], WriteOrigin.Live);
+
+        written.Should().ContainSingle().Which.Kept.Should().Be(moved ? StateSpanCategory.DataExclusion : null);
+        if (moved)
+            await ShouldBeLeftAloneAsync(tenant);
+        else
+            (await RowAsync(tenant, "jogging")).StartTimestamp.Should().Be(Start.AddMinutes(5));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task An_upload_leaves_a_span_that_was_moved_while_it_ran_and_stores_the_others(bool activities)
     {
         var (tenant, id) = await SeedCutOverrideAsync();

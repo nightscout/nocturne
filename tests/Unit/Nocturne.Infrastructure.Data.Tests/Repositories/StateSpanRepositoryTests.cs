@@ -3850,7 +3850,7 @@ public class StateSpanRepositoryTests : IDisposable
         else
             await LinkAsync();
 
-        var withdrawn = await repository.WithdrawStateSpanAsync(hidden.ToString(), WriteOrigin.Live);
+        var withdrawn = await repository.WithdrawStateSpanAsync(hidden.ToString(), StateSpanCategory.Override, WriteOrigin.Live);
 
         withdrawn.Should().ContainSingle().Which.OriginalId.Should().Be("ov-hidden");
         var change = changes.Announced.Should().ContainSingle().Subject;
@@ -3956,7 +3956,7 @@ public class StateSpanRepositoryTests : IDisposable
         await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 20, "ov-own", endHour: 22), WriteOrigin.Live);
         var (relay, own) = (await RowIdAsync("ov-relayed"), await RowIdAsync("ov-own"));
         await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, relay, own);
-        await _repository.WithdrawStateSpanAsync("ov-own", WriteOrigin.Live);
+        await _repository.WithdrawStateSpanAsync("ov-own", StateSpanCategory.Override, WriteOrigin.Live);
         var (repository, changes) = AnnouncingRepository();
 
         await repository.RestoreAsync(own, WriteOrigin.Live);
@@ -3980,7 +3980,7 @@ public class StateSpanRepositoryTests : IDisposable
         await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 20, "ov-own", endHour: 22), WriteOrigin.Live);
         var (relay, own) = (await RowIdAsync("ov-relayed"), await RowIdAsync("ov-own"));
         await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, relay, own);
-        await _repository.WithdrawStateSpanAsync("ov-own", WriteOrigin.Live);
+        await _repository.WithdrawStateSpanAsync("ov-own", StateSpanCategory.Override, WriteOrigin.Live);
         await _repository.DeleteStateSpanAsync("ov-relayed", WriteOrigin.Live);
         var (repository, changes) = AnnouncingRepository();
 

@@ -111,6 +111,8 @@ public class HistoryClampLiftAllowlistTests
         // The category a span and its copies are stored in when they are written, hidden copies included, only decides
         // whether the write goes on.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.LockToWriteAsync",
+        // Reads which copies of a withdrawn span are in its category, so one the clamp hides is not deleted unseen; answers nothing.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.WithdrawStateSpanAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentTables.cs: DecomposedTreatmentTables.LockSpansAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SystemEventRepository.cs: SystemEventRepository.HiddenRowsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SystemEventRepository.cs: SystemEventRepository.SaveBatchAsync",
