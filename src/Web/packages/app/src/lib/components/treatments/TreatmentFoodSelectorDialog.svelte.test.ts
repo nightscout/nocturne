@@ -145,6 +145,24 @@ describe("TreatmentFoodSelectorDialog", () => {
     expect(onSubmit.mock.calls.map(([request]) => request.isRepeat)).toEqual([false, true, false]);
   });
 
+  it("saves a food as new without a 0 of the carbs that it was only shown with", async () => {
+    const unknown = { ...toast, carbs: 0, fat: 2 };
+    recentFoods = [unknown];
+    allFoods = [unknown];
+    createFood.mockResolvedValueOnce({ ...unknown, _id: "f2", name: "Rye" });
+    const onSubmit = await renderDialog();
+    await page.getByRole("option", { name: /Toast/ }).click();
+
+    await page.getByLabelText(/^Name/).fill("Rye");
+    await page.getByRole("button", { name: "Save as new" }).click();
+
+    await expect.poll(() => onSubmit.mock.calls.length).toBe(1);
+    const [sent] = createFood.mock.lastCall!;
+    expect(sent).toMatchObject({ name: "Rye", portion: 1, fat: 2 });
+    expect(sent).not.toHaveProperty("carbs");
+    createFood.mockClear();
+  });
+
   it("logs carbs without saving a food, with the search text as the note", async () => {
     const onSubmit = await renderDialog();
 

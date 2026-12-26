@@ -37,9 +37,9 @@ const COPIED_FIELDS = [
 
 /**
  * A food to create from another, without the source's identity, visibility or quickpick list, and
- * without the fields of the app that uploaded it. The API reads a 0 in the carbs or the portion of a
- * new food as typed, so one that `source`, the food before the edit, already showed is left out: it
- * can stand for an amount nobody knows.
+ * without the fields of the app that uploaded it. The API reads a 0 in the carbs or the portion of
+ * a new food as typed, so one that `source`, the food before the edit, already showed is left out:
+ * it can stand for an amount nobody knows.
  */
 export function newFoodFrom(food: Food, source?: Food | null): Food {
   const untyped = (field: (typeof COPIED_FIELDS)[number]) =>
