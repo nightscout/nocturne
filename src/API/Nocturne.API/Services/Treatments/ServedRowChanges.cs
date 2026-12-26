@@ -15,7 +15,8 @@ namespace Nocturne.API.Services.Treatments;
 /// Tells v1 and v3 clients what a delete or restore that names stored rows, not one treatment, changed of the
 /// treatments reads serve: a time range, a v4 delete or restore. A row need not be a treatment of its own. It
 /// can be a copy another source's record is served in place of, half of a meal, or a treatment's Note, so what clients
-/// hold is read before the write and again after it, and the difference is sent.
+/// hold is read before the write and again after it, and the difference is sent. What writes that overlap sent meanwhile
+/// is kept in <see cref="HeldTreatments"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -51,8 +52,8 @@ internal sealed class ServedRowChanges(
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Gates = new();
 
     /// <summary>
-    /// How long a write waits for the one before it, which can be waiting for an upstream. It then goes on: a delete is
-    /// worth more than the order of its events.
+    /// How long a write waits for the one before it, which can be waiting for an upstream. It then goes on, and compares
+    /// with what that one sends (<see cref="HeldTreatments"/>).
     /// </summary>
     private static readonly TimeSpan TurnWithin = TimeSpan.FromSeconds(10);
 

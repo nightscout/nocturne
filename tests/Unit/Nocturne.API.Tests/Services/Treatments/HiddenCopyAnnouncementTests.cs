@@ -3670,6 +3670,26 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    /// <summary>The meal is read back with its bolus, and the carbs the delete left are found on their own after it.</summary>
+    [Theory]
+    [InlineData(nameof(WriteStep.BeforeTheEvent))]
+    [InlineData(nameof(WriteStep.AfterTheReadBack))]
+    public async Task Carbs_sent_again_while_the_bolus_of_their_meal_is_deleted_are_held_once(string step)
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id;
+        await UploadAsync(meal);
+        Guid bolus;
+        await using (var db = _db.CreateContext(TenantId))
+            bolus = await db.Boluses.Select(b => b.Id).SingleAsync();
+
+        await OverlapAsync(
+            Overlap.DeleteInWrite, bolus, writer => writer.CreateTreatmentsAsync([Resent(Meal(Pump), key, carbs: 34)]), Enum.Parse<WriteStep>(step));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(insulin: 0, carbs: 34);
+    }
+
     private async Task OverlapAsync(
         Overlap overlap, Guid bolus, Func<ITreatmentService, Task> write, WriteStep step = WriteStep.BeforeTheSend)
     {
