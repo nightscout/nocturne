@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Serializers;
@@ -35,10 +37,8 @@ public static class UnreadDoseFields
         return fields;
     }
 
-    private static readonly HashSet<string> DoseFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "insulin", "amount", "carbs", "absolute", "percent", "rate", "duration", "durationInMilliseconds",
-    };
+    private static readonly string[] DoseFields =
+        ["insulin", "amount", "carbs", "absolute", "percent", "rate", "duration", "durationInMilliseconds"];
 
     /// <summary>
     /// Keeps the dose fields of <paramref name="document"/>, which <paramref name="treatment"/> was read from or changed
@@ -49,11 +49,35 @@ public static class UnreadDoseFields
         Dictionary<string, JsonElement>? sent = null;
         foreach (var property in document.EnumerateObject())
         {
-            if (DoseFields.Contains(property.Name) && IsGiven(property.Value) && !IsRead(property.Value))
+            if (IsDoseField(property) && IsNoNumber(property.Value))
                 (sent ??= new(StringComparer.Ordinal))[property.Name] = property.Value.Clone();
         }
 
         treatment.UnreadDosesAsSent = sent;
+    }
+
+    /// <remarks>By its raw name, since the name of another field may hold half a surrogate pair, which cannot be read.</remarks>
+    private static bool IsDoseField(JsonProperty property)
+    {
+        foreach (var field in DoseFields)
+        {
+            if (Ascii.EqualsIgnoreCase(JsonMarshal.GetRawUtf8PropertyName(property), field))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsNoNumber(JsonElement value)
+    {
+        try
+        {
+            return IsGiven(value) && !IsRead(value);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return true;
+        }
     }
 
     /// <summary>Whether a temp basal read with no rate and no percent was sent one, or the insulin to work it out from, that is no number.</summary>

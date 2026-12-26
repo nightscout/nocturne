@@ -9,6 +9,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.Uploads;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -98,6 +99,31 @@ public class RejectedUploadRecorderTests
 
         JsonDocument.Parse(_kept.Single().Payload).RootElement.GetProperty("insulin").GetString()
             .Should().StartWith("2\uFFFD5").And.HaveLength(RejectedUploadRecorder.MaxStringLength + 1);
+    }
+
+    [Fact]
+    public async Task A_refused_patch_shows_the_length_it_sent()
+    {
+        var processing = new Mock<IDocumentProcessingService>();
+        var stored = new Treatment { Id = "t-1", EventType = "Temp Basal", Mills = 1_790_000_000_000, Absolute = 0.8, Duration = 30 };
+        TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse("""{"duration":"45 min"}""").RootElement, processing.Object);
+
+        await _recorder.RecordTreatmentsAsync([Refused(stored)]);
+
+        var payload = JsonDocument.Parse(_kept.Single().Payload).RootElement;
+        payload.GetProperty("duration").GetString().Should().Be("45 min");
+        payload.GetProperty("absolute").GetDouble().Should().Be(0.8);
+    }
+
+    [Fact]
+    public async Task Half_a_surrogate_pair_in_a_name_or_a_dose_does_not_refuse_the_document()
+    {
+        var treatment = new Treatment { Id = "t-1", EventType = "Temp Basal" };
+        UnreadDoseFields.KeepSent(treatment, JsonDocument.Parse("""{"x\ud800":1,"rate":"0,8\ud800"}""").RootElement);
+
+        await _recorder.RecordTreatmentsAsync([Refused(treatment)]);
+
+        JsonDocument.Parse(_kept.Single().Payload).RootElement.GetProperty("rate").GetString().Should().Be("0,8\uFFFD");
     }
 
     [Fact]

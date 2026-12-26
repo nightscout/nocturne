@@ -283,7 +283,6 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
     [InlineData("v3")]
     [InlineData("v3 bulk")]
     [InlineData("v3 replace")]
-    [InlineData("v3 patch")]
     [InlineData("socket")]
     [InlineData("socket update")]
     public async Task A_length_that_cannot_be_read_is_shown_to_the_owner_as_it_was_sent_by_every_client(string client)
@@ -291,13 +290,20 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
         const string sent = "30 min 7";
         var body = new JsonObject
         {
-            ["identifier"] = Id, ["_id"] = Id, ["eventType"] = "Temp Basal", ["absolute"] = 1.5, ["duration"] = sent,
-            ["date"] = Recent.ToUnixTimeMilliseconds(), ["created_at"] = RecentText, ["utcOffset"] = 0, ["app"] = "synthetic",
+            ["identifier"] = Id,
+            ["_id"] = Id,
+            ["eventType"] = "Temp Basal",
+            ["absolute"] = 1.5,
+            ["duration"] = sent,
+            ["date"] = Recent.ToUnixTimeMilliseconds(),
+            ["created_at"] = RecentText,
+            ["utcOffset"] = 0,
+            ["app"] = "synthetic",
         };
         var change = new JsonObject { ["duration"] = sent };
         var stored = body.DeepClone().AsObject();
         stored.Remove("duration");
-        if (client is "v3 replace" or "v3 patch" or "socket update")
+        if (client is "v3 replace" or "socket update")
         {
             await PostAsync("treatments", stored);
             (await RejectedAsync()).Should().BeEmpty();
@@ -308,7 +314,6 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
             "v3" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", body),
             "v3 bulk" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments/bulk", new JsonArray(body)),
             "v3 replace" => await AuthenticatedClient.PutAsJsonAsync($"/api/v3/treatments/{Id}", body),
-            "v3 patch" => await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{Id}", change),
             _ => null,
         };
         if (response is not null)
