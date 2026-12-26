@@ -188,15 +188,17 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
         (await QueryAsync(Token(created))).Should().Be(HttpStatusCode.OK);
     }
 
-    [Fact]
-    public async Task ASubjectMadeWithoutASecretHasOneTokenThatNoSentSecretGives()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASubjectMadeWithoutASecretHasOneTokenThatNoSentSecretGives(bool session)
     {
         await using var conn = await OpenPostgresAsync();
-        var (subject, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Session Owner");
+        var (subject, credential) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Bearer Owner");
         await AuthTestHelpers.SeedApiSecretGrantAsync(conn, Fixture.TenantId, Fixture.OwnerSubjectId, HashedSecret);
-        // The session signs in, and the secret beside it does not.
+        // The bearer credential signs in, and the secret beside it does not.
         using var client = AuthTestHelpers.CreateAuthenticatedSubjectClient(
-            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subject), HashedSecret);
+            Fixture, session ? await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subject) : credential, HashedSecret);
 
         var created = await PostAsync(client);
 
