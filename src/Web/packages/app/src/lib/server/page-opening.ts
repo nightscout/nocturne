@@ -31,6 +31,7 @@ import {
   getHourlyPatterns,
   getInsulinDeliveryStatistics,
   getRangeAnalytics,
+  getTimeInRangeTrend,
   getWeekdayAverages,
 } from "#lib/api/generated/statistics.generated.remote.js";
 import { getPatientTimeZone } from "#lib/api/report-range.js";
@@ -39,6 +40,7 @@ import {
   getDailyBasalBolusReport,
   getDataQualityReport,
   getErroneousReadingsReport,
+  getGlucoseGapsReport,
   getHourlyDeliveryReport,
   getInsulinDeliveryReport,
   getReadingCount,
@@ -64,6 +66,7 @@ import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
 import { enumValue } from "#lib/components/ui/enum-value.js";
 import type { DateRangeInput } from "#lib/hooks/date-params.svelte.js";
 import type { ReportWindow } from "#lib/hooks/report-range-read.js";
+import { resolveTrendChoice } from "#lib/reports/trend-choice.js";
 import { withinLimit } from "#lib/server/document-limit.js";
 import { pulseUntil } from "#lib/server/document-pulse.js";
 import { openingKey, type PageOpening } from "#lib/reports/opening.js";
@@ -116,8 +119,14 @@ const ACTOGRAM: ReportReads = {
 
 /** The reads of the reports that cover no picked range. */
 const REPORTS_WITHOUT_RANGE: Partial<
-  Record<RouteId, (send: Send, params: { date?: string }) => void>
+  Record<RouteId, (send: Send, params: { date?: string }, search: URLSearchParams) => void>
 > = {
+  "/(authenticated)/reports/trends": (send, _, search) =>
+    send(
+      "getTimeInRangeTrend",
+      getTimeInRangeTrend,
+      resolveTrendChoice(search.get("period"), search.get("by"))
+    ),
   "/(authenticated)/reports/year-overview": (send) => {
     send("getAvailableYears", () => getAvailableYears(), {});
     send("getYearSummary", getYearSummary, { year: new Date().getFullYear() });
@@ -273,6 +282,10 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
     defaultDays: 14,
     range: (send, input) => send("getErroneousReadingsReport", getErroneousReadingsReport, input),
   },
+  "/(authenticated)/reports/data-quality/gaps": {
+    defaultDays: 14,
+    range: (send, input) => send("getGlucoseGapsReport", getGlucoseGapsReport, input),
+  },
   "/(authenticated)/reports/data-quality/sensor-integrity": {
     defaultDays: 14,
     range: (send, input) => send("getDataQualityReport", getDataQualityReport, input),
@@ -324,7 +337,7 @@ export async function startPageOpening(
   const servedAt = Date.now();
   const readWithoutRange = REPORTS_WITHOUT_RANGE[routeId];
   if (readWithoutRange) {
-    readWithoutRange(send, params);
+    readWithoutRange(send, params, search);
   } else {
     const report = REPORTS[routeId];
     if (!report || !satisfiesAllScopes(locals.effectivePermissions ?? [], report.scopes ?? [])) {

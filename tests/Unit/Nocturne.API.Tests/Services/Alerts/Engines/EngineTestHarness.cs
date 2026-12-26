@@ -130,6 +130,7 @@ internal static class EngineTestHarness
                 .Select(kv => new ExpectedLeaf(kv.Key, kv.Value ?? false, kv.Value is null ? true : null))
                 .ToList(),
             MetBy = ExpectedMetPoint.From(evaluation.MetBy),
+            HeldBackBy = state is { HeldBackBy: { Count: > 0 } heldBackBy } ? [.. heldBackBy] : null,
             Transition = CorpusWire.TransitionWire(evaluation.Transition.Type),
             CloseReason = evaluation.Transition.CloseReason is { } reason ? CorpusWire.CloseReasonWire(reason) : null,
             Silent = evaluation.Transition.Type == ExcursionTransitionType.ExcursionOpened

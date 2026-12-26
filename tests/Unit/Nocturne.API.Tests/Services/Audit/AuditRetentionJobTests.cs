@@ -6,9 +6,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Tests.Services.Jobs;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Tests.Services.Audit;
@@ -63,6 +65,8 @@ public class AuditRetentionJobTests
             new ConfigurationBuilder().AddInMemoryCollection(settings ?? []).Build(), purgeFails);
         await using var services = new ServiceCollection()
             .AddSingleton<INocturneDbContextFactory>(TestDbContextFactory.ForOptions(InMemoryOptions, tenantId))
+            .AddSingleton(TimeProvider.System)
+            .AddScoped<IAuditConfigStore, AuditConfigRepository>()
             .BuildServiceProvider();
 
         var started = DateTimeOffset.UtcNow;

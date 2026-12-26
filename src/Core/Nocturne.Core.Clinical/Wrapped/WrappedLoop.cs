@@ -35,10 +35,11 @@ public static class WrappedInsulin
     /// temps of at most <see cref="NetInsulinAboveSchedule.MaxInferredGapMs"/> is taken to run the rate the temp before it
     /// replaced, as an inferred stretch, which belongs to the person: Loop Analysis infers the same gaps from the schedule.
     /// </summary>
-    /// <param name="until">Where a temp with no end stops: the end of the window.</param>
-    /// <param name="suspensions">Read as no delivery wherever no temp basal covers them; none when null.</param>
+    /// <param name="boluses">An extended one gives its insulin over its duration (<see cref="NetInsulinAboveSchedule.Given"/>).</param>
+    /// <param name="until">Where a temp with no end and an extended bolus stop: the end of the window.</param>
+    /// <param name="suspensions">As for <see cref="StatisticsService.ClipOverlappingTempBasals"/>; none when null.</param>
     public static NetInsulinAboveSchedule Build(
-        IEnumerable<TempBasal> tempBasals, IEnumerable<InsulinDose> doses, long until, PumpSuspensions? suspensions = null)
+        IEnumerable<TempBasal> tempBasals, IReadOnlyCollection<Bolus> boluses, long until, PumpSuspensions? suspensions = null)
     {
         var clipped = StatisticsService.ClipOverlappingTempBasals(tempBasals, suspensions ?? PumpSuspensions.None, until)
             .Where(t => t.EndMills > t.StartMills)
@@ -66,7 +67,8 @@ public static class WrappedInsulin
             if (previous?.EndMills is not { } last || end > last)
                 previous = temp;
         }
-        return new NetInsulinAboveSchedule(delivered, scheduled, doses);
+        return new NetInsulinAboveSchedule(
+            delivered, scheduled, boluses.Select(InsulinDose.Of), boluses.SelectMany(b => InsulinDose.GivenBy(b, until)));
     }
 }
 
@@ -107,7 +109,7 @@ public static class WrappedLoop
     /// </summary>
     /// <param name="insulin">From <see cref="WrappedInsulin.Build"/>; corroborates a rise.</param>
     public static WrappedLoopResult? Loop(
-        IEnumerable<TempBasal> tempBasals, NetInsulinAboveSchedule insulin, IEnumerable<GlucoseSample> glucose,
+        IReadOnlyCollection<TempBasal> tempBasals, NetInsulinAboveSchedule insulin, IEnumerable<GlucoseSample> glucose,
         IReadOnlyList<CarbEvent> carbs, long from, long to)
     {
         var changes = AlgorithmTempStarts(tempBasals, from, to).Count
@@ -120,9 +122,9 @@ public static class WrappedLoop
     }
 
     /// <summary>
-    /// The insulin delivered each local hour, the loop's being the algorithm's temps and automatic boluses and the
-    /// person's everything else: their boluses, their temps and the schedule. Null when the loop delivered nothing, or
-    /// the night or the day hours had no insulin.
+    /// The insulin delivered each local hour, an extended bolus in the hours it was given in, the loop's being the
+    /// algorithm's temps and automatic boluses and the person's everything else: their boluses, their temps and the
+    /// schedule. Null when the loop delivered nothing, or the night or the day hours had no insulin.
     /// </summary>
     /// <param name="insulin">From <see cref="WrappedInsulin.Build"/>.</param>
     public static WrappedSharedWorkResult? SharedWork(NetInsulinAboveSchedule insulin, TimeZoneInfo zone, long from, long to)
@@ -146,7 +148,7 @@ public static class WrappedLoop
                     loop[local.Hour] += units;
             });
         }
-        foreach (var dose in insulin.Doses.Where(d => d.Mills >= from && d.Mills < to))
+        foreach (var dose in insulin.Given.Where(d => d.Mills >= from && d.Mills < to))
         {
             var hour = LocalSlotBinning.LocalTime(dose.Mills, zone).Hour;
             total[hour] += dose.Units;
@@ -173,7 +175,7 @@ public static class WrappedLoop
     /// with a change qualifies.
     /// </summary>
     public static WrappedBusyNightResult? BusyNight(
-        IEnumerable<TempBasal> tempBasals, IEnumerable<InsulinDose> doses, IEnumerable<GlucoseSample> glucose,
+        IReadOnlyCollection<TempBasal> tempBasals, IEnumerable<InsulinDose> doses, IEnumerable<GlucoseSample> glucose,
         TimeZoneInfo zone, long from, long to)
     {
         var readings = WrappedTherapyMath.Readings(glucose);
@@ -221,19 +223,34 @@ public static class WrappedLoop
     /// leave them out), not that the schedule ran; what the schedule fill stands in for is then not known.
     /// </summary>
     public static bool AlgorithmTempsMissing(IEnumerable<TempBasal> tempBasals, IEnumerable<InsulinDose> doses, long from, long to) =>
-        doses.Any(d => d.Automatic && d.Mills >= from && d.Mills < to) && AlgorithmTempStarts(tempBasals, from, to).Count == 0;
+        doses.Any(d => d.Automatic && d.Mills >= from && d.Mills < to)
+        && !tempBasals.Any(t => IsAlgorithmTemp(t) && t.StartMills >= from && t.StartMills < to);
 
     /// <summary>
-    /// The algorithm's temp basal records starting in <c>[from, to)</c>, once per start, each with whether it gave more
-    /// than the rate it replaced: above <see cref="TempBasal.ScheduledRate"/> where both are known, else a positive
-    /// <see cref="TempBasal.Percent"/>.
+    /// The algorithm's temp basals starting in <c>[from, to)</c>, each once however many devices reported it
+    /// (<see cref="DistinctTempBasals"/>), at the start of its first copy, with whether a copy gave more than the rate it
+    /// replaced: above <see cref="TempBasal.ScheduledRate"/> where both are known, else a positive
+    /// <see cref="TempBasal.Percent"/>. Records that start together, as a cancel and the temp after it, are one change,
+    /// also where their copies do not start together.
     /// </summary>
-    internal static List<(long Mills, bool Up)> AlgorithmTempStarts(IEnumerable<TempBasal> tempBasals, long from, long to) =>
-    [
-        .. tempBasals.Where(t => t.Origin == TempBasalOrigin.Algorithm && t.StartMills >= from && t.StartMills < to)
-            .GroupBy(t => t.StartMills)
-            .Select(g => g.First())
-            .OrderBy(t => t.StartMills)
-            .Select(t => (t.StartMills, t.Rate is { } rate && t.ScheduledRate is { } scheduled ? rate > scheduled : t.Percent > 0)),
-    ];
+    internal static List<(long Mills, bool Up)> AlgorithmTempStarts(IReadOnlyCollection<TempBasal> tempBasals, long from, long to)
+    {
+        var startOf = new Dictionary<(string Stream, long Start), long>();
+        var changes = new Dictionary<long, bool>();
+        foreach (var copies in new DistinctTempBasals(tempBasals).Of(tempBasals.Where(IsAlgorithmTemp))
+            .OrderBy(copies => copies.Min(t => t.StartMills)))
+        {
+            var records = copies.Select(t => (StatisticsService.TempBasalStreamKey(t), t.StartMills)).ToList();
+            var start = records.Min(record => startOf.GetValueOrDefault(record, record.StartMills));
+            foreach (var record in records)
+                startOf.TryAdd(record, start);
+            changes[start] = changes.GetValueOrDefault(start) || copies.Any(GaveMore);
+        }
+        return [.. changes.Where(c => c.Key >= from && c.Key < to).OrderBy(c => c.Key).Select(c => (c.Key, c.Value))];
+    }
+
+    private static bool IsAlgorithmTemp(TempBasal temp) => temp.Origin == TempBasalOrigin.Algorithm;
+
+    private static bool GaveMore(TempBasal temp) =>
+        temp.Rate is { } rate && temp.ScheduledRate is { } scheduled ? rate > scheduled : temp.Percent > 0;
 }

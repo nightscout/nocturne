@@ -93,6 +93,10 @@ public class GlookoProfileMapperActivationTests
         spans[2].StartTimestamp.Should().Be(new DateTime(2026, 4, 3, 10, 0, 0, DateTimeKind.Utc));
         spans[2].EndTimestamp.Should().BeNull();
         spans[2].BaseProfileName.Should().Be("A");
+
+        // The database refuses a time that is not marked as UTC, and Be does not compare the mark.
+        spans.Select(s => s.StartTimestamp.Kind).Should().OnlyContain(kind => kind == DateTimeKind.Utc);
+        spans[0].EndTimestamp!.Value.Kind.Should().Be(DateTimeKind.Utc);
     }
 
     [Fact]
@@ -126,13 +130,13 @@ public class GlookoProfileMapperActivationTests
                 ("2026-04-01T10:00:00Z", "A"),
                 ("2026-04-02T10:00:00Z", null),
                 ("2026-04-03T10:00:00Z", ""),
+                ("2026-04-04T10:00:00Z", "B"),
             ])
         );
 
         var spans = _mapper.TransformDeviceSettingsToProfileActivations(response);
 
-        spans.Should().HaveCount(1);
-        spans[0].BaseProfileName.Should().Be("A");
+        spans.Select(s => s.BaseProfileName).Should().Equal("A", "B");
         spans[0].EndTimestamp.Should().Be(new DateTime(2026, 4, 2, 10, 0, 0, DateTimeKind.Utc),
             because: "the next snapshot's timestamp ends the prior activation even when its program is null");
     }

@@ -19,7 +19,7 @@ public class UpsertStepCountRequest
     /// <summary>
     /// Step count metric value for the measurement period.
     /// </summary>
-    public int Metric { get; set; }
+    public required int Metric { get; set; }
 
     /// <summary>
     /// An opaque device number, stored as sent, such as 585775070. Its bits are not read as flags except on

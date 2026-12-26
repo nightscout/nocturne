@@ -46,10 +46,10 @@ internal static class WriteBackWrites
 
     /// <summary>
     /// The properties of a sendable entity that name the upstream copy of a row: the legacy id and the
-    /// Nightscout id, and the two fingerprints write-back finds a sent or pulled document by.
+    /// Nightscout id, the two fingerprints write-back finds a sent or pulled document by, and the id one was sent under.
     /// </summary>
     private static readonly string[] IdentityPropertyNames =
-        ["LegacyId", "OriginalId", "UpstreamFingerprint", "WriteBackSentFingerprint"];
+        ["LegacyId", "OriginalId", "UpstreamFingerprint", "WriteBackSentFingerprint", "WriteBackSentId"];
 
     public static SendableModel Sendable { get; } = ReadModel();
 
@@ -63,6 +63,7 @@ internal static class WriteBackWrites
         var sendable = context.Model.GetEntityTypes()
             .Where(e => e.ClrType.IsAssignableTo(typeof(Nocturne.Infrastructure.Data.Entities.IWriteBackTracked))
                 || e.ClrType.IsAssignableTo(typeof(Nocturne.Infrastructure.Data.Entities.IWriteBackFingerprinted))
+                || e.ClrType.IsAssignableTo(typeof(Nocturne.Infrastructure.Data.Entities.IWriteBackSentId))
                 || documents.Contains(e.ClrType))
             .ToList();
 

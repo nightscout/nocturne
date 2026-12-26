@@ -1350,7 +1350,7 @@ pub enum Extreme {
 }
 
 /// The series a `predicted` leaf reads.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CurveSelection<'a> {
     One(ForecastCurve),
     /// The pointwise extreme of the listed series, in the order listed.

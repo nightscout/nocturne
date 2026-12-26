@@ -48,6 +48,25 @@ public class ServedRecordsTests
         (await ServedRecords.StillServedAsync(copy, CancellationToken.None)).Should().BeTrue();
     }
 
+    /// <summary>A copy can be older than one name and newer than another, so the answer for one name is none for the other.</summary>
+    [Fact]
+    public async Task One_record_asked_for_by_two_older_names_is_two_questions()
+    {
+        var record = Carbs();
+        OutdatedCopy By(string name) => new(record.LegacyId, record.RecordId, record.At, name, _ => true, record.Meal);
+        var asked = new List<string?>();
+        using var scope = ServedRecords.Open((question, _) =>
+        {
+            asked.Add(question.AskedAs);
+            return Task.FromResult(question.AskedAs == "oldest");
+        });
+
+        foreach (var (name, served) in new[] { ("older", false), ("oldest", true), ("older", false) })
+            (await ServedRecords.StillServedAsync(By(name), CancellationToken.None)).Should().Be(served);
+
+        asked.Should().Equal("older", "oldest");
+    }
+
     [Fact]
     public void A_source_can_be_asked_only_while_the_scope_is_open()
     {

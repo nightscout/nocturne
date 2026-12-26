@@ -394,17 +394,24 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
             return new Dictionary<string, IReadOnlyList<TherapySettings>>();
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var forms = Core.Models.LegacyIdCase.LookupForms(ids);
-        var rows = await DocumentRows(ctx).Where(d => forms.Contains(d.DocumentId)).ToListAsync(ct);
-        var byStored = rows.ToLookup(d => Core.Models.LegacyIdCase.Stored(d.DocumentId)!, StringComparer.Ordinal);
+        var byStored = await RowsOfDocumentsAsync(ctx.TherapySettings, ids, ct);
         return ids
             .Select(id => Core.Models.LegacyIdCase.Stored(id)!)
             .Distinct(StringComparer.Ordinal)
             .Where(byStored.Contains)
             .ToDictionary(
                 id => id,
-                id => (IReadOnlyList<TherapySettings>)byStored[id].Select(d => TherapySettingsMapper.ToDomainModel(d.Row)).ToList(),
+                id => (IReadOnlyList<TherapySettings>)byStored[id].Select(TherapySettingsMapper.ToDomainModel).ToList(),
                 StringComparer.Ordinal);
+    }
+
+    /// <summary>Those of <paramref name="rows"/> that the documents of <paramref name="ids"/> hold, by document id under <see cref="Core.Models.LegacyIdCase.Stored"/>.</summary>
+    internal static async Task<ILookup<string, TherapySettingsEntity>> RowsOfDocumentsAsync(
+        IQueryable<TherapySettingsEntity> rows, IEnumerable<string> ids, CancellationToken ct)
+    {
+        var forms = Core.Models.LegacyIdCase.LookupForms(ids);
+        return (await DocumentRows(rows).Where(d => forms.Contains(d.DocumentId)).ToListAsync(ct))
+            .ToLookup(d => Core.Models.LegacyIdCase.Stored(d.DocumentId)!, d => d.Row, StringComparer.Ordinal);
     }
 
     /// <inheritdoc />
@@ -445,6 +452,8 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     public async Task<bool> SetDefaultAsync(Guid? id, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        // Kept across attempts: a replay of a commit whose reply was lost finds nothing left to change.
+        var changed = false;
         var set = await ctx.ExecuteInTransactionAsync(
             async token =>
             {
@@ -464,11 +473,12 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
                     return false;
                 foreach (var entity in affected)
                     entity.IsDefault = entity.Id == id;
-                await ctx.SaveChangesAsync(token);
+                changed |= await ctx.SaveChangesAsync(token) > 0;
                 return true;
             },
             ct: ct);
-        if (set)
+        // A connector claims the default on every sync, mostly for the row that holds it already.
+        if (changed)
             await ReportWrittenAsync();
         return set;
     }

@@ -47,7 +47,7 @@ public class NightscoutConnectorInstaller()
         IServiceCollection services,
         NightscoutConnectorConfiguration config)
     {
-        services.TryAddSingleton<NightscoutLookups>();
+        services.TryAddSingleton<RecordLookups>();
 
         void RegisterWriteBackClient<TSink>() where TSink : class =>
             ConfigureClient(services.AddHttpClient<TSink>(), config);
@@ -62,6 +62,9 @@ public class NightscoutConnectorInstaller()
         services.AddTransient<ITreatmentUpstream>(sp => sp.GetRequiredService<NightscoutTreatmentWriteBackSink>());
         services.AddTransient<IUpstreamDeletion<Activity>>(sp => sp.GetRequiredService<NightscoutActivityWriteBackSink>());
         services.AddTransient<IUpstreamDeletion<Entry>>(sp => sp.GetRequiredService<NightscoutEntryWriteBackSink>());
+        services.AddTransient<IUpstreamDeletion<DeviceStatus>>(sp => sp.GetRequiredService<NightscoutDeviceStatusWriteBackSink>());
+        services.AddTransient<IUpstreamDeletion<Food>>(sp => sp.GetRequiredService<NightscoutFoodWriteBackSink>());
+        services.AddTransient<IUpstreamDeletion<Profile>>(sp => sp.GetRequiredService<NightscoutProfileWriteBackSink>());
 
         ConfigureClient(services.AddHttpClient(RealtimeHttpClientName), config);
     }
