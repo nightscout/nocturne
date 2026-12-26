@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -309,6 +310,11 @@ public interface ITreatmentPublisher
     /// The live carb intakes held under one of <paramref name="legacyIds"/>, by legacy id.
     /// </summary>
     Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(
+        IReadOnlyCollection<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="IFingerprintedLegacyKeys.GetHeldLegacyIdsAsync"/>
+    Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(
         IReadOnlyCollection<string> legacyIds,
         CancellationToken cancellationToken = default);
 

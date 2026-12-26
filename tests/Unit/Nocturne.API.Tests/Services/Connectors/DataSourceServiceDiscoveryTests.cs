@@ -74,6 +74,7 @@ public class DataSourceServiceDiscoveryTests : IDisposable
         _sensorGlucose.Object,
         _meterGlucose.Object,
         _calibrations.Object,
+        Mock.Of<ITherapySettingsRepository>(),
         Mock.Of<IRemoteControlRegistrationPurge>(),
         new AuditContext(),
         _connectorConfig.Object,

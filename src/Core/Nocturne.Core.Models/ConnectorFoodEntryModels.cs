@@ -256,6 +256,27 @@ public class ConnectorFoodEntryImport
     public bool IsRecorrection { get; set; }
 
     /// <summary>
+    /// Whether the run that imports the entry stores its carbs too, and links the two afterwards. The entry then raises
+    /// no match suggestion: before its own carbs are there, the nearest meal is another one.
+    /// </summary>
+    [JsonIgnore]
+    public bool BringsItsCarbs { get; set; }
+
+    /// <summary>
+    /// An id that entries of several meals shared, which this one can be stored under. A row found there takes
+    /// <see cref="ExternalEntryId"/> in place, when it is of the meal of this entry and that id is free.
+    /// </summary>
+    [JsonIgnore]
+    public string? FormerExternalEntryId { get; set; }
+
+    /// <summary>
+    /// The legacy id of the carb intake the source stores the carbs of the entry in, which tells the meal of a row under
+    /// <see cref="FormerExternalEntryId"/>. Nothing reads it without one.
+    /// </summary>
+    [JsonIgnore]
+    public string? CarbIntakeLegacyId { get; set; }
+
+    /// <summary>
     /// Whether the entry is older than a scheduled run reads, and is read again after a delete. Stored as new, it
     /// waits for a match and raises no suggestion of its own: the suggestions of years would push out today's.
     /// </summary>

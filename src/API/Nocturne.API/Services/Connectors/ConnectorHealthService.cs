@@ -113,6 +113,7 @@ public class ConnectorHealthService(
                 LastSuccessfulSync = dbConfig.LastSuccessfulSync,
                 LastErrorMessage = dbConfig.LastErrorMessage,
                 LastErrorReason = dbConfig.LastErrorReason,
+                LastErrorRead = dbConfig.LastErrorRead,
                 LastErrorAt = dbConfig.LastErrorAt,
                 IsHealthy = dbConfig.IsHealthy
             };
@@ -172,6 +173,7 @@ public class ConnectorHealthService(
             HasDatabaseConfig = hasDatabaseConfig,
             HasSecrets = hasSecrets,
             StateReason = healthState?.LastErrorReason,
+            StateRead = healthState?.LastErrorRead,
             SourceEnd = healthState?.LastErrorReason is not null || status == ConnectionStatus.Error
                 ? ConnectorSourceEnds.Behind(connector.Id, healthState?.LastErrorReason, timeProvider.GetUtcNow())
                 : null,

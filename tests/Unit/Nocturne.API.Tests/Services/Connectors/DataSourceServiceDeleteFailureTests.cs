@@ -127,6 +127,7 @@ public class DataSourceServiceDeleteFailureTests : IDisposable
             _sensorGlucose.Object,
             Mock.Of<IMeterGlucoseRepository>(),
             Mock.Of<ICalibrationRepository>(),
+            Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<IRemoteControlRegistrationPurge>(),
             audit,
             Mock.Of<IConnectorConfigurationService>(),

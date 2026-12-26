@@ -85,6 +85,7 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
             new DemoDataPurgeRepository(_context.AsFactory(), _clock, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
             PurgingTreatments.Service, _configurations,
             Mock.Of<ISensorGlucoseRepository>(), Mock.Of<IMeterGlucoseRepository>(), Mock.Of<ICalibrationRepository>(),
+            Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<IRemoteControlRegistrationPurge>(), audit, Mock.Of<IConnectorConfigurationService>(),
             ProfileActivationTestDeps.Writer(_context), [],
             [

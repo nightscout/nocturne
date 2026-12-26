@@ -331,12 +331,12 @@ public class EversenseConnectorService
                     continue;
                 }
 
-                failure = RequestFailure;
+                failure = RequestFailure.Reason;
             }
             // The retry loop throws once its attempts are spent.
             catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
             {
-                failure = ConnectorFaults.ReasonOf(ex) ?? RequestFailure;
+                failure = ConnectorFaults.ReasonOf(ex) ?? RequestFailure.Reason;
             }
 
             failures = failure == ConnectorSyncReason.RateLimited ? FailedWindowLimit : failures + 1;
