@@ -10,12 +10,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// link of the record type it was in, which moves no group twice.
     /// </summary>
     /// <remarks>
-    /// The lease is taken off, so a run an older version still has cannot write its cursor onto the row.
+    /// The lease is taken off, so a run an older version still has cannot write its cursor onto the row. A row that already has the new name
+    /// comes from a version enrolling it again after the other direction ran, and the renamed one holds the true state.
     /// </remarks>
     [NotOverlapSafe("Renames the job_ledger rows of the retired duplicate-relay-primary-repick-v2 job. An older version still serving registers that job and enrols its rows again, and they stay due after it stops, so the change to existing rows is not overlap-safe.")]
     public partial class WalkRelayPrimariesByRecord : Migration
     {
         private static string Rename(string from, string to) => $"""
+            DELETE FROM job_ledger WHERE job = '{to}';
             UPDATE job_ledger SET job = '{to}', cursor = cursor - 'id', lease_holder = NULL, lease_until = NULL
             WHERE job = '{from}';
             """;

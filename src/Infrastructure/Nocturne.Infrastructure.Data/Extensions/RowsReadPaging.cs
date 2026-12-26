@@ -18,10 +18,6 @@ internal static class RowsReadPaging
     /// the tenant holds, bounds to after <see cref="RowsReadPage{TKey}.Next"/> of the page before, and does not filter by
     /// anything that index does not hold.
     /// </summary>
-    /// <param name="rows">The rows from the position on.</param>
-    /// <param name="size">Rows read.</param>
-    /// <param name="read">Each row's key and whether it is one searched for.</param>
-    /// <param name="ct">Cancellation token.</param>
     public static async Task<RowsReadPage<TKey>> ReadPageAsync<TEntity, TKey>(
         this IOrderedQueryable<TEntity> rows, int size, Expression<Func<TEntity, RowRead<TKey>>> read, CancellationToken ct)
         where TKey : struct
