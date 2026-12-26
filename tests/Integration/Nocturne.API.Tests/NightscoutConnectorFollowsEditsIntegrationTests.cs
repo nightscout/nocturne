@@ -376,12 +376,13 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     private const string HashedKey = "pump-history-42";
 
     /// <summary>
-    /// A treatment of three hours ago stored under <see cref="HashedKey"/>, which its document names only by the hash
+    /// A treatment of three hours ago stored under <paramref name="key"/>, which its document names only by the hash
     /// write-back sends. A key that is not an ObjectId is looked up only beside a treatment that has another such key,
     /// so the recent carbs carry one.
     /// </summary>
     /// <returns>The document's <c>_id</c>.</returns>
-    private async Task<string> StoreUnderHashedKeyAsync(string eventType, double? carbs, string? syncIdentifier = null)
+    private async Task<string> StoreUnderHashedKeyAsync(
+        string eventType, double? carbs, string? syncIdentifier = null, string key = HashedKey)
     {
         const string source = "nightscout-connector";
         var at = DateTimeOffset.UtcNow.AddHours(-3);
@@ -389,7 +390,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         {
             var stored = new Treatment
             {
-                Id = HashedKey,
+                Id = key,
                 EventType = eventType,
                 Insulin = 2,
                 Carbs = carbs,
@@ -411,28 +412,46 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             if (syncIdentifier is not null)
                 t["syncIdentifier"] = syncIdentifier;
             t["enteredBy"] = "Loop";
-            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+            t["identifier"] = MongoObjectId.Coerce(key);
         });
         _upstream.Edit(AddRecentCarbs(), t => t["id"] = Guid.NewGuid().ToString());
         await ImportAsync();
         return id;
     }
 
+    /// <summary>The hash of the last key looks like the start of a uuid.</summary>
     [Theory]
-    [InlineData(-40)]
-    [InlineData(40)]
-    public async Task A_bolus_its_document_names_by_a_hash_is_stored_once_after_a_move(int hours)
+    [InlineData(-40, HashedKey)]
+    [InlineData(40, HashedKey)]
+    [InlineData(-40, "pump-history-55")]
+    public async Task A_bolus_its_document_names_by_a_hash_is_stored_once_after_a_move(int hours, string key)
     {
-        var id = await StoreUnderHashedKeyAsync("Correction Bolus", carbs: null);
+        var id = await StoreUnderHashedKeyAsync("Correction Bolus", carbs: null, key: key);
         var before = (await BolusesAsync()).Should().ContainSingle().Subject;
-        before.LegacyId.Should().Be(HashedKey);
+        before.LegacyId.Should().Be(key);
 
         _upstream.Edit(id, t => MoveBy(t, TimeSpan.FromHours(hours)));
         for (var sync = 0; sync < 2; sync++)
         {
             await CatchUpAsync();
-            (await BolusesAsync()).Should().Equal((HashedKey, before.At.AddHours(hours)));
+            (await BolusesAsync()).Should().Equal((key, before.At.AddHours(hours)));
         }
+    }
+
+    [Fact]
+    public async Task Another_moved_treatment_of_the_same_read_does_not_keep_a_hash_from_moving_its_row()
+    {
+        var other = AddRecentCarbs();
+        var id = await StoreUnderHashedKeyAsync("Correction Bolus", carbs: null);
+        var bolus = (await BolusesAsync()).Should().ContainSingle().Subject;
+        var carbs = (await DosesAsync(other)).Carbs.Should().ContainSingle().Subject;
+
+        _upstream.Edit(other, t => MoveBy(t, TimeSpan.FromDays(-10)));
+        _upstream.Edit(id, t => MoveBy(t, TimeSpan.FromHours(-40)));
+        await CatchUpAsync();
+
+        (await BolusesAsync()).Should().Equal((HashedKey, bolus.At.AddHours(-40)));
+        (await DosesAsync(other)).Carbs.Should().Equal(carbs with { At = carbs.At.AddDays(-10) });
     }
 
     [Fact]
