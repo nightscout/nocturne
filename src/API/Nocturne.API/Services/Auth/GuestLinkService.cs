@@ -237,7 +237,6 @@ public class GuestLinkService : IGuestLinkService
 
         await _grantRevocation.StageAsync(unit, grant, Now(), ct);
         await unit.CommitAsync(token => unit.Context.SaveChangesAsync(token), ct);
-        _grantRevocation.EvictSessions([grant]);
 
         _logger.LogInformation(
             "Guest link {GrantId} revoked by {RequestingSubjectId}", grantId, requestingSubjectId);
@@ -270,9 +269,14 @@ public class GuestLinkService : IGuestLinkService
             return false;
         }
 
-        await _grants.DismissAsync(grant.Id, now, ct);
-
-        _sessionCache.Evict(grant.TenantId, grant.Id);
+        try
+        {
+            await _grants.DismissAsync(grant.Id, now, ct);
+        }
+        finally
+        {
+            _sessionCache.Evict(grant.TenantId, grant.Id);
+        }
 
         _logger.LogInformation("Guest link {GrantId} dismissed by {RequestingSubjectId}", grantId, requestingSubjectId);
         return true;

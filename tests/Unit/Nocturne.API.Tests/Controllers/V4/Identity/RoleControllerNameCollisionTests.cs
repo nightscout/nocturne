@@ -23,7 +23,7 @@ public sealed class RoleControllerNameCollisionTests
     {
         _roles
             .Setup(s => s.GetRoleHoldersAsync(It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RoleHolders([], [], [], new HashSet<Guid>()));
+            .ReturnsAsync(new RoleHolders([], [], new HashSet<Guid>()));
         _roles
             .Setup(s => s.GetRoleByIdAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
@@ -84,7 +84,7 @@ public sealed class RoleControllerNameCollisionTests
             .ReturnsAsync(refusal);
 
         var result = await BuildController()
-            .UpdateRole(roleId, new UpdateRoleRequest("Day Shift", null, ["glucose.read"]), TestPublicAccessCache.Create(), CancellationToken.None);
+            .UpdateRole(roleId, new UpdateRoleRequest("Day Shift", null, ["glucose.read"]), CancellationToken.None);
 
         ShouldBeConflictProblem(result, refusal);
     }
@@ -117,7 +117,7 @@ public sealed class RoleControllerNameCollisionTests
             .StoreOn(controller.HttpContext);
 
         var result = await controller
-            .UpdateRole(roleId, new UpdateRoleRequest("Nights", null, ["glucose.read"]), TestPublicAccessCache.Create(), CancellationToken.None);
+            .UpdateRole(roleId, new UpdateRoleRequest("Nights", null, ["glucose.read"]), CancellationToken.None);
 
         ShouldBeConflictProblem(result, refusal);
     }
@@ -143,7 +143,7 @@ public sealed class RoleControllerNameCollisionTests
             .Setup(s => s.DeleteRoleAsync(_tenantId, roleId, It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
 
-        var result = await BuildController().DeleteRole(roleId, TestPublicAccessCache.Create(), CancellationToken.None);
+        var result = await BuildController().DeleteRole(roleId, CancellationToken.None);
 
         result.ShouldBeProblem(StatusCodes.Status400BadRequest, code, detail).Title.Should().Be(code);
     }
@@ -175,7 +175,7 @@ public sealed class RoleControllerNameCollisionTests
         new RequestMembership(person, _tenantId, null).StoreOn(controller.HttpContext);
 
         await controller.UpdateRole(
-            roleId, new UpdateRoleRequest("Nights", null, []), TestPublicAccessCache.Create(), CancellationToken.None);
+            roleId, new UpdateRoleRequest("Nights", null, []), CancellationToken.None);
 
         _roles.Verify(
             s => s.UpdateRoleAsync(
@@ -212,7 +212,7 @@ public sealed class RoleControllerNameCollisionTests
             .ReturnsAsync((SaveRoleResult?)null);
 
         var result = await BuildController()
-            .UpdateRole(Guid.CreateVersion7(), new UpdateRoleRequest("x", null, ["glucose.read"]), TestPublicAccessCache.Create(), CancellationToken.None);
+            .UpdateRole(Guid.CreateVersion7(), new UpdateRoleRequest("x", null, ["glucose.read"]), CancellationToken.None);
 
         result.Should().BeOfType<NotFoundResult>();
     }

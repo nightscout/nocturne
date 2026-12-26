@@ -26,8 +26,7 @@ namespace Nocturne.API.Services.Identity;
 /// only once the stop goes ahead, in <see cref="FinishAsync"/>, where the guest links are revoked before
 /// the cap, which respects a revocation already staged on the unit. The public links
 /// are revoked there too, by the link service's own revoke (<see cref="WrappedLinkService.StageRevokeAsync"/>),
-/// which deletes their routes and images at once and so cannot be taken back; their routes are evicted
-/// with the sessions (<see cref="GrantRevocationService.StageRouteEviction"/>).
+/// which deletes their routes and images at once and so cannot be taken back.
 /// </remarks>
 internal sealed class MadeByStop
 {
@@ -63,10 +62,9 @@ internal sealed class MadeByStop
     /// <summary>
     /// Stages and saves on <paramref name="unit"/>, inside its commit, the whole stop of what
     /// <paramref name="subjectId"/> made on <paramref name="tenantId"/>, device credentials and alert
-    /// channels included, and returns the grants it revoked or capped for
-    /// <see cref="GrantRevocationService.EvictSessions"/> once the unit commits.
+    /// channels included.
     /// </summary>
-    public static async Task<IReadOnlyList<OAuthGrantRecord>> StopAsync(
+    public static async Task StopAsync(
         DbUnitOfWork unit,
         GrantRevocationService grantRevocation,
         Guid tenantId,
@@ -76,9 +74,8 @@ internal sealed class MadeByStop
     {
         var stop = await StageAsync(unit, tenantId, subjectId, now, ct);
         var chatLinks = await ChatLinks.OfMemberInTenant(unit.Context, tenantId, subjectId).ToListAsync(ct);
-        var revoked = await stop.FinishAsync(grantRevocation, [], chatLinks, capAt: now, ct);
+        await stop.FinishAsync(grantRevocation, [], chatLinks, capAt: now, ct);
         await unit.Context.SaveChangesAsync(ct);
-        return revoked;
     }
 
     /// <summary>
@@ -117,11 +114,7 @@ internal sealed class MadeByStop
     /// (<see cref="MemberCreations.StopTypedDestinationsLinkedToAsync"/>), since every caller takes them away.
     /// Saves nothing but the public links' routes and images and the alert invites, which go at once.
     /// </summary>
-    /// <returns>
-    /// The grants it revoked and the grants the cap lowered, for
-    /// <see cref="GrantRevocationService.EvictSessions"/> once the unit commits.
-    /// </returns>
-    public async Task<IReadOnlyList<OAuthGrantRecord>> FinishAsync(
+    public async Task FinishAsync(
         GrantRevocationService grantRevocation,
         IReadOnlyCollection<OAuthGrantRecord> alsoRevoke,
         IReadOnlyCollection<ChatIdentityDirectoryEntry> chatLinks,
@@ -133,11 +126,8 @@ internal sealed class MadeByStop
         await RevokeWrappedLinksAsync(grantRevocation, ct);
         await MemberCreations.StopTypedDestinationsLinkedToAsync(_unit.Context, chatLinks, _now, ct);
         await new AlertInviteRepository(_unit).DeleteLiveMadeByAsync(_subjectId, _now, ct);
-        var capped = capAt is { } end
-            ? await MemberCreations.CapAsync(_unit, _subjectId, end, _now, ct)
-            : MemberCreationsCap.None;
-        grantRevocation.StageRouteEviction(capped.RouteHashes);
-        return [.. revoked, .. capped.Grants];
+        if (capAt is { } end)
+            grantRevocation.EvictAtEnd(_unit, await MemberCreations.CapAsync(_unit, _subjectId, end, _now, ct));
     }
 
     private async Task RevokeWrappedLinksAsync(GrantRevocationService grantRevocation, CancellationToken ct)
@@ -147,7 +137,7 @@ internal sealed class MadeByStop
 
         var links = await _unit.Context.WrappedLinks.Where(l => _wrappedLinks.Contains(l.Id)).ToListAsync(ct);
         foreach (var link in links)
-            grantRevocation.StageRouteEviction(await WrappedLinkService.StageRevokeAsync(_unit.Context, link, by: null, _now, ct));
+            grantRevocation.EvictRoutesAtEnd(_unit, await WrappedLinkService.StageRevokeAsync(_unit.Context, link, by: null, _now, ct));
     }
 
     private static List<AuthAuditLogEntity> AddedAuditRows(NocturneDbContext context) =>

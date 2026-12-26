@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.Extensions.Caching.Memory;
 using Nocturne.API.Services.ClientDevices;
 using Nocturne.API.Services.Wrapped;
@@ -17,36 +16,20 @@ namespace Nocturne.API.Services.Auth;
 /// platform-admin caller's tenant pin decides which grant the consequences apply to. It stages
 /// the grants, their tokens and their devices and saves nothing: the owner commits the unit, so
 /// a token cannot outlive its grant or die before it, and whatever else the owner staged lands
-/// with them. The guest session cache is evicted by the owner after the commit, through
-/// <see cref="EvictSessions"/>, so a session is never dropped for a revoke that did not land.
-/// <para>
-/// Every path that removes a member's access hands it to <see cref="Identity.MadeByStop"/> and evicts
-/// through it after the commit, so the public year-in-review routes that stop revokes with the member's
-/// links are evicted the same way: staged with <see cref="StageRouteEviction"/>, dropped by
-/// <see cref="EvictSessions"/>. A staged route whose revoke did not land is dropped by the next eviction
-/// of the scope, which costs the public read one lookup and serves nothing it would not.
-/// </para>
+/// with them. It registers the eviction of each grant's cached guest session on the unit
+/// (<see cref="DbUnitOfWork.EvictAtEnd"/>); a caller that caps grants or removes public year-in-review
+/// routes itself registers those with <see cref="EvictAtEnd(DbUnitOfWork, MemberCreationsCap)"/> and
+/// <see cref="EvictRoutesAtEnd"/>.
 /// </remarks>
 public sealed class GrantRevocationService
 {
     private readonly GuestSessionCacheService _guestSessionCache;
     private readonly IMemoryCache _cache;
-    private readonly ConcurrentQueue<string> _revokedRoutes = new();
 
     public GrantRevocationService(GuestSessionCacheService guestSessionCache, IMemoryCache cache)
     {
         _guestSessionCache = guestSessionCache;
         _cache = cache;
-    }
-
-    /// <summary>
-    /// Holds the hashes of public year-in-review routes a staged revoke removed, for <see cref="EvictSessions"/>
-    /// to evict once the owner commits.
-    /// </summary>
-    public void StageRouteEviction(IEnumerable<string> tokenHashes)
-    {
-        foreach (var hash in tokenHashes)
-            _revokedRoutes.Enqueue(hash);
     }
 
     /// <summary>
@@ -62,8 +45,7 @@ public sealed class GrantRevocationService
 
     /// <summary>
     /// Stages on <paramref name="unit"/> the revocation of every one of <paramref name="grants"/>
-    /// with their refresh tokens and device registrations. The owner commits the unit, then calls
-    /// <see cref="EvictSessions"/>.
+    /// with their refresh tokens and device registrations, and the eviction of their cached guest sessions.
     /// </summary>
     /// <param name="unit">The caller's unit of work, on the grants' tenant.</param>
     /// <param name="grants">The grants to revoke.</param>
@@ -76,6 +58,7 @@ public sealed class GrantRevocationService
         CancellationToken ct = default)
     {
         var grantIds = grants.Select(g => g.Id).ToList();
+        EvictAtEnd(unit, grants);
 
         await new OAuthGrantRepository(unit).RevokeAsync(grantIds, now, ct);
 
@@ -92,22 +75,37 @@ public sealed class GrantRevocationService
     }
 
     /// <summary>
-    /// Drops the cached guest sessions of <paramref name="grants"/>, once their revocation has
-    /// committed. The cached session is what makes a revoked link stop resolving before its
-    /// 30-second TTL, so it is evicted on every revoke path, not only the ones that enter
-    /// <see cref="GuestLinkService"/>.
+    /// Registers on <paramref name="unit"/> the eviction of the cached guest sessions of <paramref name="grants"/>, which
+    /// it revokes, caps or deletes. The cached session is what makes such a link stop resolving before its 30-second TTL.
     /// </summary>
-    /// <remarks>Also evicts the routes staged with <see cref="StageRouteEviction"/>.</remarks>
-    public void EvictSessions(IEnumerable<OAuthGrantRecord> grants)
+    public void EvictAtEnd(DbUnitOfWork unit, IReadOnlyCollection<OAuthGrantRecord> grants)
     {
         foreach (var grant in grants)
-        {
-            _guestSessionCache.Evict(grant.TenantId, grant.Id);
-        }
-
-        while (_revokedRoutes.TryDequeue(out var hash))
-            WrappedPublicReader.Evict(_cache, hash);
+            unit.EvictAtEnd(() => _guestSessionCache.Evict(grant.TenantId, grant.Id));
     }
+
+    /// <summary>
+    /// Registers on <paramref name="unit"/> the eviction of what <paramref name="cap"/> lowered: guest sessions and
+    /// public year-in-review routes.
+    /// </summary>
+    public void EvictAtEnd(DbUnitOfWork unit, MemberCreationsCap cap)
+    {
+        EvictAtEnd(unit, cap.Grants);
+        EvictRoutesAtEnd(unit, cap.RouteHashes);
+    }
+
+    /// <summary>Registers on <paramref name="unit"/> the eviction of the public year-in-review routes it removes or caps.</summary>
+    public void EvictRoutesAtEnd(DbUnitOfWork unit, IReadOnlyCollection<string> tokenHashes)
+    {
+        foreach (var hash in tokenHashes)
+            unit.EvictAtEnd(() => WrappedPublicReader.Evict(_cache, hash));
+    }
+
+    /// <summary>
+    /// Drops the cached permissions of the tenant's public share, which a change of a role or of a member can change.
+    /// Whether the share holds the role is not asked: it can gain it until the change commits.
+    /// </summary>
+    public void EvictPublicAccess(Guid tenantId) => PublicAccessCacheService.Evict(_cache, tenantId);
 }
 
 /// <summary>What a revocation changed, for the caller's audit line.</summary>

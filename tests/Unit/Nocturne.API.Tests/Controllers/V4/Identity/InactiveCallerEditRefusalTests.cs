@@ -55,14 +55,13 @@ public sealed class InactiveCallerEditRefusalTests
     {
         var controller = Members();
         var id = Guid.CreateVersion7();
-        var cache = TestPublicAccessCache.Create();
 
         IActionResult[] results =
         [
-            await controller.UpdateMember(id, new UpdateMemberRequest { ClearAccessEnd = true }, cache, TimeProvider.System, default),
-            await controller.SetMemberRoles(id, new SetMemberRolesRequest([Guid.CreateVersion7()]), cache, default),
-            await controller.SetMemberPermissions(id, new SetMemberPermissionsRequest([Scope.FullAccess]), cache, default),
-            await controller.SetMemberLimitTo24Hours(id, new SetMemberLimitTo24HoursRequest(false), cache, default),
+            await controller.UpdateMember(id, new UpdateMemberRequest { ClearAccessEnd = true }, TimeProvider.System, default),
+            await controller.SetMemberRoles(id, new SetMemberRolesRequest([Guid.CreateVersion7()]), default),
+            await controller.SetMemberPermissions(id, new SetMemberPermissionsRequest([Scope.FullAccess]), default),
+            await controller.SetMemberLimitTo24Hours(id, new SetMemberLimitTo24HoursRequest(false), default),
             await controller.SetMemberAccessEnd(id, new SetMemberAccessEndRequest(null), TimeProvider.System, default),
             await controller.RemoveMember(id, default),
             await controller.StopTeamAccess(id, null!, default),
@@ -80,8 +79,8 @@ public sealed class InactiveCallerEditRefusalTests
         var controller = new RoleController(_roles.Object, _accessor) { ControllerContext = InactiveCaller() };
 
         var result = await controller.UpdateRole(
-            Guid.CreateVersion7(), new UpdateRoleRequest("Role", null, [Scope.FullAccess]), TestPublicAccessCache.Create(), default);
-        var deletion = await controller.DeleteRole(Guid.CreateVersion7(), TestPublicAccessCache.Create(), default);
+            Guid.CreateVersion7(), new UpdateRoleRequest("Role", null, [Scope.FullAccess]), default);
+        var deletion = await controller.DeleteRole(Guid.CreateVersion7(), default);
 
         result.Should().BeOfType<ChallengeResult>();
         deletion.Should().BeOfType<ChallengeResult>();

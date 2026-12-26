@@ -43,7 +43,8 @@ public class AuditControllerTests : IDisposable
 
     private AuditController CreateController(
         IReadOnlySet<string>? scopes = null,
-        Dictionary<string, string?>? settings = null)
+        Dictionary<string, string?>? settings = null,
+        IAuditConfigStore? store = null)
     {
         var factoryMock = new Mock<IDbContextFactory<NocturneDbContext>>();
         factoryMock
@@ -59,7 +60,7 @@ public class AuditControllerTests : IDisposable
 
         var controller = new AuditController(
             new AuditLogReader(contexts),
-            new AuditConfigRepository(contexts, time: TimeProvider.System),
+            store ?? new AuditConfigRepository(contexts, time: TimeProvider.System),
             _tenantAccessor,
             _configCache.Object,
             configuration);
@@ -623,6 +624,26 @@ public class AuditControllerTests : IDisposable
         await using var db2 = _db.CreateContext();
         var count = await db2.TenantAuditConfig.CountAsync(c => c.TenantId == TenantId);
         count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task UpdateConfig_InvalidatesCache_WhenTheSaveThrows()
+    {
+        var controller = CreateController(Scopes(Scope.AuditManage), store: new SavesAndThrows());
+
+        var update = () => controller.UpdateAuditConfig(new AuditConfigDto { ReadAuditEnabled = true }, CancellationToken.None);
+
+        await update.Should().ThrowAsync<IOException>();
+        _configCache.Verify(c => c.Invalidate(TenantId), Times.Once);
+    }
+
+    private sealed class SavesAndThrows : IAuditConfigStore
+    {
+        public Task<TenantAuditConfig> GetAsync(CancellationToken ct = default) => Task.FromResult(TenantAuditConfig.Unset);
+
+        public Task<int?> GetSoftDeleteRetentionDaysAsync(CancellationToken ct = default) => Task.FromResult<int?>(null);
+
+        public Task<TenantAuditConfig> SaveAsync(TenantAuditConfig config, CancellationToken ct = default) => throw new IOException();
     }
 
     [Fact]

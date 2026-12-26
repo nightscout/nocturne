@@ -19,6 +19,7 @@ using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Wrapped;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
@@ -89,9 +90,12 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
 
     private INocturneDbContextFactory Contexts() => _db.CreateContext().AsFactory();
 
-    private WrappedLinkService Service() => new(
+    private INocturneDbContextFactory Contexts(FirstTransactionFault fault) => new SuppliedContextFactory(
+        () => new NocturneDbContext(TransactionFaultOptions.RetryingSqlite(_db.Connection, fault)) { TenantId = Tenant });
+
+    private WrappedLinkService Service(FirstTransactionFault? fault = null) => new(
         _wrapped.Object,
-        Contexts(),
+        fault is null ? Contexts() : Contexts(fault),
         new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System),
         SettableTenantAccessor.Resolved(Tenant, slug: "test"),
         new ShareTokenGenerator(),
@@ -132,10 +136,10 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
 
     private static string TokenOf(WrappedLinkDto link) => link.Url!.Split('/')[^1];
 
-    private async Task PurgeAsync()
+    private async Task PurgeAsync(FirstTransactionFault? fault = null)
     {
         var services = new ServiceCollection()
-            .AddSingleton(Contexts())
+            .AddSingleton(fault is null ? Contexts() : Contexts(fault))
             .AddSingleton<IMemoryCache>(_cache)
             .BuildServiceProvider();
         await new WrappedLinkPurgeJob(NullLogger<WrappedLinkPurgeJob>.Instance).RunAsync(
@@ -294,6 +298,27 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         second.Created.Should().BeTrue();
         (await Reader().ReadAsync(TokenOf(first), CancellationToken.None)).Should().BeNull();
         (await Reader().ReadAsync(TokenOf(second.Link!), CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARouteWhoseRemovalLandedAndThrewIsNoLongerCached(bool purges)
+    {
+        var link = (await CreateStoryAsync()).Link!;
+        (await Reader().ReadAsync(TokenOf(link), CancellationToken.None)).Should().NotBeNull();
+        _cache.Count.Should().Be(1, "the read cached the route");
+        var fault = TransactionFaultOptions.LandedCommitThrows();
+        if (purges)
+            _time.SetUtcNow(new DateTimeOffset(ExpiresAtUtc.AddDays(1)));
+
+        var remove = purges
+            ? () => PurgeAsync(fault)
+            : (Func<Task>)(() => Service(fault).DeleteAsync(link.Id, _subject, CancellationToken.None));
+
+        await remove.Should().ThrowAsync<IOException>();
+        fault.Fired.Should().BeTrue();
+        _cache.Count.Should().Be(0);
     }
 
     [Fact]

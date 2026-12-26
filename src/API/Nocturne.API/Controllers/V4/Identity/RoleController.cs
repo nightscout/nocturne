@@ -133,7 +133,6 @@ public class RoleController : ControllerBase
     public async Task<IActionResult> UpdateRole(
         Guid id,
         [FromBody] UpdateRoleRequest request,
-        [FromServices] PublicAccessCacheService publicAccessCache,
         CancellationToken ct)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
@@ -169,7 +168,7 @@ public class RoleController : ControllerBase
         catch (CallerAccessLoweredException lowered)
         {
             return await this.JudgeAgainAsync(
-                lowered, Scope.RolesManage, () => UpdateRole(id, request, publicAccessCache, ct));
+                lowered, Scope.RolesManage, () => UpdateRole(id, request, ct));
         }
 
         if (result == null)
@@ -177,9 +176,6 @@ public class RoleController : ControllerBase
 
         if (!result.Ok)
             return SaveProblem(result.Refusal);
-
-        if (holders.HeldByPublic.Contains(id))
-            publicAccessCache.Evict(_tenantAccessor.TenantId);
 
         return Ok(result.Role);
     }
@@ -196,8 +192,7 @@ public class RoleController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> DeleteRole(
-        Guid id, [FromServices] PublicAccessCacheService publicAccessCache, CancellationToken ct)
+    public async Task<IActionResult> DeleteRole(Guid id, CancellationToken ct)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
@@ -220,14 +215,11 @@ public class RoleController : ControllerBase
         }
         catch (CallerAccessLoweredException lowered)
         {
-            return await this.JudgeAgainAsync(lowered, Scope.RolesManage, () => DeleteRole(id, publicAccessCache, ct));
+            return await this.JudgeAgainAsync(lowered, Scope.RolesManage, () => DeleteRole(id, ct));
         }
 
         if (!result.Ok)
             return RefusalProblem(result.Refusal, StatusCodes.Status400BadRequest);
-
-        if (holders.HeldByPublic.Contains(id))
-            publicAccessCache.Evict(_tenantAccessor.TenantId);
 
         return NoContent();
     }
