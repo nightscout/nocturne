@@ -492,6 +492,42 @@ public class GlookoV3AccountSyncTests
         result.ItemsUnreadable.Should().Be(unreadable);
     }
 
+    /// <summary>The first meal is kept as a food with unknown carbs. The second has nothing else to show it.</summary>
+    [Fact]
+    public async Task A_meal_with_no_known_carbs_is_counted_only_when_no_food_of_it_is_stored()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Graph] = """{"series":{}}""";
+        account.Answers[Histories] = """
+            {"histories":[
+              {"type":"meals","guid":"a","item":{"guid":"a","timestamp":"2026-07-20T12:00:00.000Z","carbs":null,"foods":[{"guid":"f","name":"Rice"}]}},
+              {"type":"meals","guid":"b","item":{"guid":"b","timestamp":"2026-07-20T15:00:00.000Z","carbs":null}}]}
+            """;
+
+        var result = await account.SyncAsync(SyncDataType.CarbIntake, SyncDataType.Food);
+
+        account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which.Carbs.Should().BeNull();
+        result.ItemsUnreadable.Should().Be(1);
+    }
+
+    /// <summary>
+    /// The carbs of the bolus stand for the meal, in this sync or, when the store does not say what it holds, in the
+    /// next. A match suggestion would name another meal.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_food_of_a_meal_that_is_stored_as_the_carbs_of_a_bolus_brings_its_carbs(bool storeFails)
+    {
+        var account = Account("Australia/Brisbane");
+        account.CarbRangeFails = storeFails;
+        account.Answers[Histories] = Meals.Replace("T12:00", "T08:05").Replace("60", "45");
+
+        await account.SyncAsync(SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.Food);
+
+        account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which.BringsItsCarbs.Should().BeTrue();
+    }
+
     [Fact]
     public async Task A_food_with_no_carbs_in_it_is_imported_when_it_is_the_only_one()
     {

@@ -60,6 +60,9 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     /// <summary>How many minutes after noon the graph draws the lunch.</summary>
     private int _pointsAt;
 
+    /// <summary>The legacy id of the carbs that each food entry is linked to.</summary>
+    private Dictionary<string, string?> _linked = [];
+
     /// <summary>What the graph draws beside the lunch.</summary>
     private string _otherSeries = "";
 
@@ -70,6 +73,9 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
         publisher.SetupGet(p => p.IsAvailable).Returns(true);
         publisher.SetupGet(p => p.Treatments).Returns(_store.Publisher);
         publisher.SetupGet(p => p.State).Returns(new InMemoryConnectorStateStore());
+        publisher.Setup(p => p.Metadata.GetLinkedCarbIntakesAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), Source, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _linked);
         var clock = new FakeTimeProvider(new DateTimeOffset(Noon.AddHours(6)));
         _service = new GlookoConnectorService(
             new HttpClient(new FakeHttpHandler(Answer)),
@@ -171,6 +177,21 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
 
         (await LiveAsync()).Should().Equal(("glooko_v3meal_m1", Noon, 60));
         await FoodsShouldBeOnTheMealAsync();
+    }
+
+    /// <summary>The graph row is the meal itself. Carbs of another source that a person linked the food to are not.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_meal_whose_food_is_linked_to_its_own_graph_carbs_still_takes_their_place(bool ownGraph)
+    {
+        if (ownGraph)
+            await StoreAsync(Row(GraphId(Noon), Noon));
+        _linked = new() { ["f1"] = ownGraph ? GraphId(Noon) : "of-the-pump" };
+
+        await SyncAsync(Lunch.Replace("\"carbs\":60", "\"carbs\":60,\"foods\":[{\"guid\":\"f1\",\"name\":\"Rice\",\"carbs\":60}]"));
+
+        (await LiveAsync()).Select(row => row.Id).Should().Equal(ownGraph ? ["glooko_v3meal_m1"] : []);
     }
 
     [Theory]

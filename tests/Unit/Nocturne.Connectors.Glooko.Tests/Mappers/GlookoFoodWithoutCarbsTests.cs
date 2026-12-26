@@ -79,6 +79,23 @@ public class GlookoFoodWithoutCarbsTests
         IdOf(null, 30).Should().Be(IdOf(20, 30));
     }
 
+    /// <summary>The key of a meal with no guid holds its carbs, which the graph can give when the total is missing.</summary>
+    [Fact]
+    public void A_food_of_a_meal_with_no_guid_names_the_id_it_had_before_the_graph_gave_the_carbs()
+    {
+        var histories = JsonSerializer.Deserialize<GlookoV3HistoriesResponse>(
+            """{"histories":[{"type":"meals","item":{"timestamp":"2026-01-10T08:00:00Z","foods":[{"name":"Jam"}]}}]}""")!;
+        var graph = JsonSerializer.Deserialize<GlookoV3GraphResponse>(
+            $$$"""{"series":{"carbAll":[{"x":{{{DateTimeOffset.Parse("2026-01-10T08:00:00Z").ToUnixTimeSeconds()}}},"yOrig":40}]}}""")!;
+
+        var before = _mapper.MapV3HistoryMealsToConnectorEntries(histories).Single();
+        var now = _mapper.MapV3HistoryMealsToConnectorEntries(histories, graphData: graph).Single();
+
+        before.Entry.UnmeasuredEntryIds.Should().BeEmpty();
+        now.Entry.ExternalEntryId.Should().NotBe(before.Entry.ExternalEntryId);
+        now.Entry.UnmeasuredEntryIds.Should().Equal(before.Entry.ExternalEntryId);
+    }
+
     [Theory]
     [InlineData("not a time")]
     [InlineData("")]

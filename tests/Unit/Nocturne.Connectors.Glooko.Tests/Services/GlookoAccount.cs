@@ -155,6 +155,9 @@ internal sealed class GlookoAccount
     /// <summary>Whether the store cannot say which carb intakes it holds.</summary>
     public bool CarbLookupFails { get; set; }
 
+    /// <summary>Whether the store cannot list the carbs it holds between two times.</summary>
+    public bool CarbRangeFails { get; set; }
+
     public Mock<IMealMatchLinker> Linker { get; } = new();
 
     public List<(object Record, WriteOrigin? Origin)> Published { get; } = [];
@@ -310,6 +313,9 @@ internal sealed class GlookoAccount
                         { Id = Guid.CreateVersion7(), ExternalEntryId = food.ExternalEntryId, Carbs = food.Carbs, Status = status })]
                     : []);
             }
+
+            if (_account.CarbRangeFails && returned == typeof(Task<IReadOnlyList<CarbIntake>>))
+                return Task.FromException<IReadOnlyList<CarbIntake>>(new ConnectorStoreUnavailableException("down", new TimeoutException()));
 
             if (method.Name == nameof(ITreatmentPublisher.CorrectTempBasalsAsync))
             {

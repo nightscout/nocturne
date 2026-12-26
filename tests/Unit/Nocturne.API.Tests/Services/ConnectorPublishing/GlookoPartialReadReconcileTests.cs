@@ -447,21 +447,21 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
         (await BasalsAsync()).Should().Equal((94, 1, 3600), (95, 1, 7200));
     }
 
-    /// <summary>The range ends at hour 72, and Glooko may cut off there what it sends of a basal that runs on.</summary>
+    /// <summary>The V3 read goes to hour 96.5, and Glooko may cut off there what it sends of a basal that runs on.</summary>
     [Theory]
     [InlineData(0)]
     [InlineData(789)]
-    public async Task A_basal_that_reaches_the_end_of_the_range_keeps_its_stored_length(int milliseconds)
+    public async Task A_basal_that_reaches_the_end_of_the_read_keeps_its_stored_length(int milliseconds)
     {
         _end = _end.AddMilliseconds(milliseconds);
         _sent = (1, 7200);
-        _feeds[GlookoConstants.ScheduledBasalsPath] = [94, 95];
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [94.5, 95.5];
         await SyncAsync(Api.V3, ranged: true);
 
         _sent = (1, 3600);
         await SyncAsync(Api.V3, ranged: true);
 
-        (await BasalsAsync()).Should().Equal((94, 1, 3600), (95, 1, 7200));
+        (await BasalsAsync()).Should().Equal((94.5, 1, 3600), (95.5, 1, 7200));
     }
 
     /// <remarks>
