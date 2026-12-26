@@ -1360,7 +1360,7 @@ internal sealed class LegacyTreatmentStore(
             }
 
             // The key finds the dose of an upload first, which reads may show another source's copy of.
-            if (await Store.ReadAsync(Id, ct) is { } named)
+            if (!upsertKeys.Contains(Id) && await Store.ReadAsync(Id, ct) is { } named)
                 return named;
 
             throw ReadBackFailed(Id);
