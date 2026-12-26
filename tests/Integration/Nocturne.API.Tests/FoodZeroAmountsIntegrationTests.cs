@@ -46,16 +46,19 @@ public class FoodZeroAmountsIntegrationTests(ApiIntegrationTestFixture fixture, 
             JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v3/food/history/0"))!["result"]!.AsArray().Single(),
         ];
         foreach (var served in reads)
-            string.Join(' ', served!.AsObject().Where(field => Amounts.Contains(field.Key))
-                .OrderBy(field => Array.IndexOf(Amounts, field.Key)).Select(field => $"{field.Key}={field.Value!.ToJsonString()}"))
-                .Should().Be(expected);
+            Stated(served!.AsObject()).Should().Be(expected);
     }
+
+    private static string Stated(JsonObject served) =>
+        string.Join(' ', served.Where(field => Amounts.Contains(field.Key))
+            .OrderBy(field => Array.IndexOf(Amounts, field.Key)).Select(field => $"{field.Key}={field.Value!.ToJsonString()}"));
 
     [Theory]
     [InlineData("v1", """{"carbs":0,"fat":0,"protein":0,"energy":0,"portion":0}""", "portion=0 carbs=0 fat=0 protein=0 energy=0")]
     [InlineData("v3", """{"carbs":0,"fat":0,"protein":0,"energy":0,"portion":0}""", "portion=0 carbs=0 fat=0 protein=0 energy=0")]
     [InlineData("v1", """{"portion":100,"fat":0}""", "portion=100 fat=0")]
     [InlineData("v3", """{"portion":100}""", "portion=100")]
+    [InlineData("v1", """{"portion":"0","carbs":null,"fat":"","protein":" "}""", "portion=0")]
     public async Task AnUploadIsServedWithTheZerosItSent(string version, string amounts, string expected)
     {
         await SendAsync(HttpMethod.Post, $"/api/{version}/food", Food(amounts));
@@ -101,6 +104,20 @@ public class FoodZeroAmountsIntegrationTests(ApiIntegrationTestFixture fixture, 
         await SendAsync(HttpMethod.Put, $"/api/v4/foods/{Id}", edited);
 
         await ShouldServeAsync("portion=100 carbs=0 fat=0");
+    }
+
+    /// <summary>The food form asks for the carbs and the portion, and fills in 0 for the rest.</summary>
+    [Theory]
+    [InlineData("""{"carbs":0,"portion":0,"fat":0,"protein":0,"energy":0}""", "portion=0 carbs=0")]
+    [InlineData("""{"portion":100,"fat":3}""", "portion=100 fat=3")]
+    public async Task AFoodMadeInNocturneIsServedWithTheZerosAPersonTyped(string amounts, string expected)
+    {
+        var food = Food(amounts);
+        food.Remove("_id");
+        await SendAsync(HttpMethod.Post, "/api/v4/foods", food);
+
+        var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/food"))!.AsArray().Single()!.AsObject();
+        Stated(served).Should().Be(expected);
     }
 
     [Fact]

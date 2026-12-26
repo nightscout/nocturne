@@ -82,7 +82,7 @@ public class Food
     public double Portion
     {
         get => _portion ?? 0;
-        set => _portion = value;
+        set => _portion = FoodAmounts.Stated(value);
     }
 
     /// <summary>
@@ -92,7 +92,7 @@ public class Food
     public double Carbs
     {
         get => _carbs ?? 0;
-        set => _carbs = value;
+        set => _carbs = FoodAmounts.Stated(value);
     }
 
     /// <summary>
@@ -102,7 +102,7 @@ public class Food
     public double Fat
     {
         get => _fat ?? 0;
-        set => _fat = value;
+        set => _fat = FoodAmounts.Stated(value);
     }
 
     /// <summary>
@@ -112,7 +112,7 @@ public class Food
     public double Protein
     {
         get => _protein ?? 0;
-        set => _protein = value;
+        set => _protein = FoodAmounts.Stated(value);
     }
 
     /// <summary>
@@ -122,7 +122,7 @@ public class Food
     public double Energy
     {
         get => _energy ?? 0;
-        set => _energy = value;
+        set => _energy = FoodAmounts.Stated(value);
     }
 
     /// <summary>
@@ -290,7 +290,7 @@ public class QuickPickFood
     public double Portion
     {
         get => _portion ?? 0;
-        set => _portion = value;
+        set => _portion = FoodAmounts.Stated(value);
     }
 
     /// <summary>
@@ -300,7 +300,7 @@ public class QuickPickFood
     public double Carbs
     {
         get => _carbs ?? 0;
-        set => _carbs = value;
+        set => _carbs = FoodAmounts.Stated(value);
     }
 
     [JsonPropertyName("unit")]

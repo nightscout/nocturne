@@ -184,16 +184,16 @@ public static class FoodMapper
     }
 
     /// <summary>
-    /// Every amount of <paramref name="food"/> and of the foods in a quickpick, each under a path that names it. The
-    /// path of a quickpick's food has its place and its name, so another food put in that place is not taken for it.
+    /// Every amount of <paramref name="food"/> and of the foods in a quickpick, each under a path that names it. A
+    /// quickpick's food is named by its name and which food of that name it is, so it is the same one after a move.
     /// </summary>
     private static IEnumerable<(string Path, double? Value, Action Forget)> AmountsOf(Food food) =>
         Food.Amounts
             .Select(amount => (amount.Name, amount.Get(food), (Action)(() => amount.Set(food, null))))
-            .Concat((food.Foods ?? []).SelectMany((item, index) => item is null
-                ? []
-                : QuickPickFood.Amounts.Select(amount =>
-                    ($"foods[{index}].{amount.Name}:{item.Name}", amount.Get(item), (Action)(() => amount.Set(item, null))))));
+            .Concat((food.Foods ?? []).Where(item => item is not null)
+                .GroupBy(item => (item.Name ?? "").Trim(), StringComparer.Ordinal)
+                .SelectMany(same => same.SelectMany((item, index) => QuickPickFood.Amounts.Select(amount =>
+                    ($"foods.{amount.Name}[{index}]:{same.Key}", amount.Get(item), (Action)(() => amount.Set(item, null)))))));
 
     private static long? LongOf(JsonObject? properties, string key) =>
         properties?[key] is JsonValue value && value.TryGetValue(out long number) ? number : null;

@@ -225,8 +225,22 @@ public class FoodService : IFoodService
             throw new FoodNameRequiredException();
         }
 
+        if (string.IsNullOrEmpty(food.Id))
+            StateTypedZeros(food);
+
         var created = await PersistCreatedAsync([food], cancellationToken);
         return created.First();
+    }
+
+    /// <summary>
+    /// Takes a new food as a whole document, less the zeros the food form fills in. The form has a person type the carbs
+    /// and the portion, and starts every other amount at 0.
+    /// </summary>
+    private static void StateTypedZeros(Food food)
+    {
+        foreach (var amount in Food.Amounts.Where(a => a.Name is not ("carbs" or "portion") && a.Get(food) == 0))
+            amount.Set(food, null);
+        food.AsWholeDocument();
     }
 
     /// <inheritdoc />

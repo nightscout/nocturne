@@ -217,9 +217,10 @@ public class FoodMapperTests
     [Trait("Category", "Unit")]
     [InlineData("""[{"name":"A","carbs":0,"portion":0}]""", "A.carbs=0")]
     [InlineData("""[{"name":"B","carbs":0,"portion":0}]""", "")]
-    public void AnEditOfAQuickpickKeepsTheZerosOfAFoodThatStaysInItsPlace(string foods, string stated)
+    [InlineData("""[{"name":"B","carbs":0},{"name":"A","carbs":0},{"name":"A","carbs":0}]""", "A.carbs=0")]
+    public void AnEditOfAQuickpickKeepsTheZerosOfTheFoodsThatStay(string foods, string stated)
     {
-        var entity = FoodMapper.ToEntity(Document("""{"name":"Pick","type":"quickpick","foods":[{"name":"A","carbs":0}]}"""));
+        var entity = FoodMapper.ToEntity(Document("""{"name":"Pick","type":"quickpick","foods":[{"name":"A ","carbs":0}]}"""));
 
         FoodMapper.UpdateEntity(entity, Edit($$"""{"name":"Pick","type":"quickpick","foods":{{foods}}}"""));
 
