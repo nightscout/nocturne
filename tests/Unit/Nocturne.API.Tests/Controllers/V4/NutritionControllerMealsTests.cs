@@ -85,7 +85,6 @@ public class NutritionControllerMealsTests : IDisposable
             carbIntakeRepo ?? _carbIntakeRepo,
             bolusRepo ?? _bolusRepo,
             _foodServiceMock.Object,
-            Mock.Of<IFoodRepository>(),
             Mock.Of<IMealReadService>());
         controller.ControllerContext = new ControllerContext
         {

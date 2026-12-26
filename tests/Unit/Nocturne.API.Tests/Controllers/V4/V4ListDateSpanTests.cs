@@ -117,7 +117,6 @@ public class V4ListDateSpanTests
             Mock.Of<ICarbIntakeRepository>(),
             Mock.Of<IBolusRepository>(),
             Mock.Of<ITreatmentFoodService>(),
-            Mock.Of<IFoodRepository>(),
             mealRead.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },

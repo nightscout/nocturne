@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Treatments;
@@ -21,17 +22,20 @@ public class NutritionControllerTests
 {
     private readonly Mock<ICarbIntakeRepository> _repoMock = new();
     private readonly Mock<IBolusRepository> _bolusRepoMock = new();
-    private readonly Mock<ITreatmentFoodService> _foodServiceMock = new();
+    private readonly Mock<ITreatmentFoodRepository> _linesMock = new();
     private readonly Mock<IFoodRepository> _foodRepoMock = new();
     private readonly Mock<IMealReadService> _mealReadMock = new();
+
+    public NutritionControllerTests() =>
+        _linesMock.Setup(f => f.GetByCarbIntakeIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
 
     private NutritionController CreateController()
     {
         var controller = new NutritionController(
             _repoMock.Object,
             _bolusRepoMock.Object,
-            _foodServiceMock.Object,
-            _foodRepoMock.Object,
+            new TreatmentFoodService(
+                _repoMock.Object, _linesMock.Object, _foodRepoMock.Object, NullLogger<TreatmentFoodService>.Instance),
             _mealReadMock.Object);
         controller.ControllerContext = new ControllerContext
         {
@@ -77,7 +81,7 @@ public class NutritionControllerTests
             Guid.NewGuid(), new CarbIntakeFoodRequest { Carbs = 10m });
 
         result.Result.Should().BeOfType<NotFoundResult>();
-        _foodServiceMock.Verify(f => f.AddAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()), Times.Never);
+        _linesMock.Verify(f => f.CreateAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -93,7 +97,7 @@ public class NutritionControllerTests
             carbId, new CarbIntakeFoodRequest { FoodId = "missing", Portions = 1m });
 
         result.Result.Should().BeOfType<BadRequestResult>();
-        _foodServiceMock.Verify(f => f.AddAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()), Times.Never);
+        _linesMock.Verify(f => f.CreateAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]
@@ -108,8 +112,8 @@ public class NutritionControllerTests
             .Setup(f => f.GetCatalogFoodAsync(foodId.ToString(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CatalogFoodPortion(foodId, 12.5));
         TreatmentFood? added = null;
-        _foodServiceMock
-            .Setup(f => f.AddAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()))
+        _linesMock
+            .Setup(f => f.CreateAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()))
             .Callback<TreatmentFood, CancellationToken>((e, _) => added = e)
             .ReturnsAsync((TreatmentFood e, CancellationToken _) => e);
 
@@ -128,8 +132,8 @@ public class NutritionControllerTests
         var carbId = Guid.NewGuid();
         _repoMock.Setup(r => r.GetByIdAsync(carbId, It.IsAny<CancellationToken>())).ReturnsAsync(new CarbIntake { Id = carbId });
         TreatmentFood? added = null;
-        _foodServiceMock
-            .Setup(f => f.AddAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()))
+        _linesMock
+            .Setup(f => f.CreateAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()))
             .Callback<TreatmentFood, CancellationToken>((e, _) => added = e)
             .ReturnsAsync((TreatmentFood e, CancellationToken _) => e);
 
@@ -150,14 +154,15 @@ public class NutritionControllerTests
         var foodId = Guid.NewGuid();
         var entryId = Guid.NewGuid();
         var existing = new TreatmentFood { Id = entryId, CarbIntakeId = carbId, FoodId = foodId, Portions = 1m, Carbs = 10m, TimeOffsetMinutes = 30 };
-        _foodServiceMock
+        _repoMock.Setup(r => r.GetByIdAsync(carbId, It.IsAny<CancellationToken>())).ReturnsAsync(new CarbIntake { Id = carbId });
+        _linesMock
             .Setup(f => f.GetByCarbIntakeIdAsync(carbId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TreatmentFoodBreakdown { CarbIntakeId = carbId, Foods = [existing] });
+            .ReturnsAsync([existing]);
         _foodRepoMock
             .Setup(f => f.GetCatalogFoodAsync(foodId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CatalogFoodPortion(foodId, 10.0));
         TreatmentFood? updated = null;
-        _foodServiceMock
+        _linesMock
             .Setup(f => f.UpdateAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()))
             .Callback<TreatmentFood, CancellationToken>((e, _) => updated = e)
             .ReturnsAsync((TreatmentFood e, CancellationToken _) => e);
@@ -186,11 +191,12 @@ public class NutritionControllerTests
             CarbsUnknown = true,
             Note = "soup",
         };
-        _foodServiceMock
+        _repoMock.Setup(r => r.GetByIdAsync(carbId, It.IsAny<CancellationToken>())).ReturnsAsync(new CarbIntake { Id = carbId });
+        _linesMock
             .Setup(f => f.GetByCarbIntakeIdAsync(carbId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TreatmentFoodBreakdown { CarbIntakeId = carbId, Foods = [existing] });
+            .ReturnsAsync([existing]);
         TreatmentFood? updated = null;
-        _foodServiceMock
+        _linesMock
             .Setup(f => f.UpdateAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()))
             .Callback<TreatmentFood, CancellationToken>((e, _) => updated = e)
             .ReturnsAsync((TreatmentFood e, CancellationToken _) => e);

@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis.CSharp;
 using Nocturne.API.Extensions;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -10,38 +11,38 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <summary>
 /// A concept whose persistence module is in Infrastructure.Data is reached from the web host
 /// through its contract only. For each concept in <see cref="Concepts"/> this checks three things:
-/// no file in the API project contains one of its entity type names or one of its
-/// <c>DbSet</c>s as a member access (<c>.AlertRules</c>), doc comments and comments included; no
+/// no file in the API project contains one of its entity type names, doc comments and comments
+/// included, or uses one of its <c>DbSet</c>s of <see cref="NocturneDbContext"/>; no
 /// constructor, method, field or property of the API assembly carries one of its entity types;
 /// and every listed entity is a type Infrastructure.Data declares. Each slice of #2129 adds its
 /// concept as it lands.
 /// </summary>
 /// <remarks>
-/// The text scan does not see an entity reached through a navigation property, so a host member
+/// The file scan does not see an entity reached through a navigation property, so a host member
 /// that holds one that way is caught only by the reflection half, and a query that goes through a
 /// navigation is not caught at all: a subject read as <c>TenantMember.Subject</c> is a membership
 /// read, and a tenant read as <c>MemberInvite.Tenant</c> off a
 /// table outside every concept is not seen either. An <see cref="Exemption"/> names a file that may still use the
 /// concept's <c>DbSet</c>s or types, with the reason; a later slice or follow-up deletes it. One
 /// that <see cref="Exemption.CoversMembers"/> also exempts, for its own concept only, the members
-/// of the type the file is named after and of the types nested in it, which is where a local the
+/// of the type the file is named after, or of its <c>TypeName</c>, and of the types nested in it, which is where a local the
 /// file holds across an <c>await</c> ends up.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
 public class HostPersistenceGuardTests
 {
-    private sealed record Exemption(string File, string Reason, bool CoversMembers = false);
+    private sealed record Exemption(string File, string Reason, bool CoversMembers = false, string? TypeName = null)
+    {
+        public string TypeName { get; } = TypeName ?? Path.GetFileNameWithoutExtension(File);
+    }
 
     private sealed record Concept(string Name, string[] Entities, string[] DbSets, Exemption[] Exemptions)
     {
-        public IEnumerable<Regex> Patterns =>
-            Entities.Select(NamePattern).Concat(DbSets.Select(DbSetPattern));
-
         public bool Exempts(string path) => Exemptions.Any(e => e.File == path);
 
         public bool Exempts(Type type) => Exemptions.Any(e =>
-            e.CoversMembers && Path.GetFileNameWithoutExtension(e.File) == Outermost(type).Name);
+            e.CoversMembers && e.TypeName == Outermost(type).Name);
 
         private static Type Outermost(Type type) => type.DeclaringType is { } outer ? Outermost(outer) : type;
     }
@@ -71,8 +72,6 @@ public class HostPersistenceGuardTests
                 new("src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs",
                     "dev-only whole-schema snapshot export and restore of a tenant's OAuth clients alongside every other table",
                     CoversMembers: true),
-                new("src/API/Nocturne.API/Validators/Admin/DevSnapshotDtoValidator.cs",
-                    "validates the snapshot body's OAuthClients list, which shares the DbSet's name"),
             ]),
         new("subjects and credentials (#3102)",
             ["SubjectEntity", "PasskeyCredentialEntity", "RecoveryCodeEntity", "TotpCredentialEntity",
@@ -83,25 +82,18 @@ public class HostPersistenceGuardTests
                 new("src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs",
                     "dev-only whole-schema snapshot export and restore of a tenant's subjects and passkeys alongside every other table",
                     CoversMembers: true),
-                new("src/API/Nocturne.API/Validators/Admin/DevSnapshotDtoValidator.cs",
-                    "validates the snapshot body's Subjects and PasskeyCredentials lists, which share the DbSets' names"),
                 new("src/API/Nocturne.API/Services/Alerts/AlertReceiptService.cs",
                     "static helper over the alert read's own context that names the members who saw an alarm from their subject rows"),
             ]),
         new("tenants and memberships (#3102)",
             ["TenantEntity", "TenantMemberEntity", "TenantRoleEntity", "TenantMemberRoleEntity", "TenantMemberReasonEntity",
                 "TenantMemberReasonRoleEntity", "MembershipRequestEntity", "OidcProviderEntity", "RoleEntity", "TenantDemoConfigEntity"],
-            // Roles is not listed: ".Roles" is also a member of AuthContext, the Nightscout Subject, the
-            // token claims and TenantMemberDto, so the global role catalogue is guarded by its entity type
-            // alone, and a bare "db.Roles" query that names no RoleEntity is the one shape the scan misses.
             ["Tenants", "TenantMembers", "TenantRoles", "TenantMemberRoles", "TenantMemberReasons", "TenantMemberReasonRoles",
-                "MembershipRequests", "OidcProviders", "TenantDemoConfigs"],
+                "MembershipRequests", "OidcProviders", "Roles", "TenantDemoConfigs"],
             [
                 new("src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs",
                     "dev-only whole-schema snapshot export and restore of a tenant, its roles and memberships alongside every other table",
                     CoversMembers: true),
-                new("src/API/Nocturne.API/Validators/Admin/DevSnapshotDtoValidator.cs",
-                    "validates the snapshot body's Tenants list, which shares the DbSet's name"),
             ]),
         new("connector configuration (#3103)",
             ["ConnectorConfigurationEntity", "ConnectorResetJobEntity"],
@@ -110,8 +102,6 @@ public class HostPersistenceGuardTests
                 new("src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs",
                     "dev-only whole-schema snapshot export and restore of a tenant's connector configurations alongside every other table",
                     CoversMembers: true),
-                new("src/API/Nocturne.API/Validators/Admin/DevSnapshotDtoValidator.cs",
-                    "validates the snapshot body's ConnectorConfigurations list, which shares the DbSet's name"),
             ]),
         new("data sources (#3103)",
             ["DataSourceMetadataEntity"],
@@ -127,8 +117,6 @@ public class HostPersistenceGuardTests
             [
                 new("src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs",
                     "seeds sample body weights straight into the table alongside every other seeded series"),
-                new("src/API/Nocturne.API/Authorization/ActogramReadScopeGuard.cs",
-                    "clears the actogram response's HeartRates and StepCounts, which share the DbSets' names"),
             ]),
         new("audit logs (#3351)",
             ["MutationAuditLogEntity", "ReadAccessLogEntity"],
@@ -151,12 +139,7 @@ public class HostPersistenceGuardTests
         new("sleep sessions (#3348)",
             ["SleepSessionEntity", "SleepStageEntity", "SleepBiometricSampleEntity"],
             ["SleepSessions", "SleepStages", "SleepBiometricSamples"],
-            [
-                new("src/API/Nocturne.API/Services/ChartData/Stages/DtoMappingStage.cs",
-                    "reads the chart context's SleepSessions, which shares the DbSet's name"),
-                new("src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs",
-                    "reports the seeder's SleepSessions count, which shares the DbSet's name"),
-            ]),
+            []),
         new("DND windows and tenant alert settings (#3304)",
             ["DndWindowEntity", "TenantAlertSettingsEntity"],
             ["DndWindows", "TenantAlertSettings"],
@@ -191,6 +174,46 @@ public class HostPersistenceGuardTests
                 new("src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs",
                     "seeds the sample patient straight into the table alongside every other seeded record"),
             ]),
+        new("glucose readings (#3377)",
+            ["SensorGlucoseEntity", "MeterGlucoseEntity"],
+            ["SensorGlucose", "MeterGlucose"],
+            [
+                new("src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs",
+                    "dev-only count of a seeded tenant's records and their latest times"),
+                new("src/API/Nocturne.API/Reports/ReportSignalAvailability.cs",
+                    "asks each table a report signal is read from whether it holds a record in a period",
+                    CoversMembers: true, TypeName: "ReportDataSources"),
+                new("src/API/Nocturne.API/Services/Entries/EntryReadService.cs",
+                    "names the table of a withheld reading in the tombstone it reports"),
+                new("src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs",
+                    "seeds sample readings straight into the table alongside every other seeded series"),
+                new("src/API/Nocturne.API/Services/SetupHub/DeviceSetupService.cs",
+                    "reads the device label of the newest reading with the context that reads the devices"),
+                new("src/API/Nocturne.API/Services/SetupHub/Items/ConnectDataItem.cs",
+                    "asks whether any reading is stored"),
+            ]),
+        new("boluses and carb intakes (#3377)",
+            ["BolusEntity", "CarbIntakeEntity"],
+            ["Boluses", "CarbIntakes"],
+            [
+                new("src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs",
+                    "dev-only count of a seeded tenant's records"),
+                new("src/API/Nocturne.API/Reports/ReportSignalAvailability.cs",
+                    "asks each table a report signal is read from whether it holds a record in a period"),
+                new("src/API/Nocturne.API/Services/BackgroundServices/AapsIcfgInsulinRepairJob.cs",
+                    "one-time repair of the insulin of stored boluses, in a batch per tenant"),
+                new("src/API/Nocturne.API/Services/Realtime/StoredRecordCorrections.cs",
+                    "pairs each record type with its table to read the stored rows a correction announces"),
+                new("src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs",
+                    "seeds sample carbs straight into the table alongside every other seeded series"),
+                new("src/API/Nocturne.API/Services/SetupHub/TherapySettingGapReader.cs",
+                    "asks whether recent insulin and carbs are stored"),
+                new("src/API/Nocturne.API/Services/Treatments/LegacyTreatmentTables.cs",
+                    "queries of the served treatments over the eight record tables, not yet behind a contract"),
+                new("src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs",
+                    "delete and key paths over the eight record tables, not yet behind a contract",
+                    CoversMembers: true),
+            ]),
     ];
 
     private const string Host = "src/API/Nocturne.API";
@@ -201,15 +224,13 @@ public class HostPersistenceGuardTests
     [Fact]
     public void NoHostFileNamesAnEntityOrDbSetOfAConcept()
     {
-        var namers = RepoSources.Under(Host)
+        var uses = MemberUses.Of(RepoSources.Under(Host).AsParallel().AsOrdered()
             .SelectMany(file => Concepts
                 .Where(concept => !concept.Exempts(file.Path))
-                .SelectMany(concept => concept.Patterns)
-                .Where(pattern => pattern.IsMatch(file.Text))
-                .Select(pattern => $"{file.Path}({pattern})"))
-            .ToList();
+                .Select(concept => UsesOf(concept, RepoCompilation.Api, file))));
 
-        namers.Should().BeEmpty("the host reaches a ported concept's rows through its repository contract, not its entities or DbSets");
+        uses.Unbound.Should().BeEmpty("a use the scan cannot bind proves nothing");
+        uses.Members.Should().BeEmpty("the host reaches a ported concept's rows through its repository contract, not its entities or DbSets");
     }
 
     [Fact]
@@ -247,14 +268,15 @@ public class HostPersistenceGuardTests
     [Fact]
     public void EveryExemptFileExistsAndUsesItsConcept()
     {
-        var root = RepoTree.Root;
+        var files = RepoSources.Under(Host).ToDictionary(file => file.Path, StringComparer.Ordinal);
         var exemptions = Concepts.SelectMany(c => c.Exemptions.Select(e => (Concept: c, Exemption: e))).ToList();
 
         exemptions.Should().NotBeEmpty();
         foreach (var (concept, exemption) in exemptions)
         {
-            var text = File.ReadAllText(Path.Combine(root, exemption.File));
-            concept.Patterns.Should().Contain(pattern => pattern.IsMatch(text), $"{exemption.File} is exempt from {concept.Name} but uses none of it");
+            files.Should().ContainKey(exemption.File);
+            UsesOf(concept, RepoCompilation.Api, files[exemption.File]).Members
+                .Should().NotBeEmpty($"{exemption.File} is exempt from {concept.Name} but uses none of it");
         }
     }
 
@@ -280,18 +302,48 @@ public class HostPersistenceGuardTests
     }
 
     [Theory]
-    [InlineData("var rule = new AlertRuleEntity();", true)]
-    [InlineData("/// <see cref=\"AlertRuleEntity.AllowThroughDnd\"/>", true)]
-    [InlineData("var rule = new AlertRuleEntityBuilder();", false)]
-    [InlineData("await db.AlertRules.Where(r => r.Id == id).ExecuteDeleteAsync(ct);", true)]
-    [InlineData("var rules = alerts.AlertRulesController;", false)]
-    [InlineData("var rules = await _alerts.GetRulesAsync(tenant, ct); // AlertRules", false)]
-    public void FindsAWholeNameOrAMemberAccessOnly(string text, bool expected) =>
-        Concepts[0].Patterns.Any(pattern => pattern.IsMatch(text)).Should().Be(expected);
+    [InlineData("class C { object M() => new AlertRuleEntity(); }", true)]
+    [InlineData("/// <see cref=\"AlertRuleEntity.AllowThroughDnd\"/>\nclass C { }", true)]
+    [InlineData("class C { object M() => new AlertRuleEntityBuilder(); } class AlertRuleEntityBuilder { }", false)]
+    [InlineData("class C { object M(NocturneDbContext db) => db.AlertRules.Count(); }", true)]
+    [InlineData("class C { object? M(NocturneDbContext? db) => db?.AlertRules; }", true)]
+    [InlineData("class C { object M(Lease lease) => lease.Context.AlertRules; }", true)]
+    [InlineData("class C { object M(Page page) => page.AlertRules; } class Page { public int AlertRules; }", false)]
+    [InlineData("class C { void M() { } } // AlertRules", false)]
+    public void FindsAnEntityNameAndADbSetOfTheContextOnly(string source, bool expected)
+    {
+        var file = new SourceFile("f.cs", source);
+        var uses = UsesOf(Concepts[0], RepoCompilation.BesideTheApi(file, Support), file);
+
+        uses.Unbound.Should().BeEmpty();
+        uses.Members.Any().Should().Be(expected);
+    }
+
+    [Fact]
+    public void ReportsADbSetNameItCannotBind()
+    {
+        var file = new SourceFile("f.cs", "class C { object M() => Missing.AlertRules; }");
+
+        UsesOf(Concepts[0], RepoCompilation.BesideTheApi(file, Support), file).Unbound.Should().NotBeEmpty();
+    }
+
+    private const string Support = """
+        global using Nocturne.Infrastructure.Data;
+        global using Nocturne.Infrastructure.Data.Entities;
+        class Lease { public NocturneDbContext Context = null!; }
+        """;
+
+    /// <summary>Where <paramref name="file"/> spells an entity of <paramref name="concept"/> or uses one of its <c>DbSet</c>s.</summary>
+    private static MemberUses UsesOf(Concept concept, CSharpCompilation compilation, SourceFile file)
+    {
+        var sets = compilation.MembersUsing(file, concept.DbSets, symbol => symbol.IsMember(typeof(NocturneDbContext), symbol.Name));
+        return sets with
+        {
+            Members = [.. sets.Members, .. concept.Entities.Where(entity => NamePattern(entity).IsMatch(file.Text)).Select(entity => $"{file.Path}({entity})")],
+        };
+    }
 
     private static Regex NamePattern(string entity) => new($@"\b{Regex.Escape(entity)}\b", RegexOptions.CultureInvariant);
-
-    private static Regex DbSetPattern(string dbSet) => new($@"\.{Regex.Escape(dbSet)}\b", RegexOptions.CultureInvariant);
 
     /// <summary>The entity names a type names, directly or as a generic or element type.</summary>
     private static IEnumerable<string> EntitiesIn(Type type)
