@@ -4,13 +4,13 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Services.ChartData;
 
 /// <summary>
-/// The upper limit of a basal axis: the higher of <see cref="HighestDelivered"/> and the scheduled rates drawn with
-/// the delivered ones, and 0 for a series with none. The chart adds headroom.
+/// The upper limit of a basal axis: the highest rate drawn, by the rule of <see cref="HighestDelivered"/>, or the highest
+/// scheduled rate drawn with it when that is higher, and 0 for a series with none. The chart adds headroom.
 /// </summary>
 internal static class BasalAxis
 {
     public static double MaxRate(IReadOnlyCollection<BasalPoint> series) =>
-        Math.Max(HighestDelivered(series) ?? 0, series.Max(b => b.ScheduledRate) ?? 0);
+        Math.Max(Highest(series.Select(b => (b.Drawn?.Rate ?? b.Rate, b.IsMomentary))) ?? 0, series.Max(b => b.ScheduledRate) ?? 0);
 
     /// <summary>
     /// The highest delivered rate, a momentary one (<see cref="TempBasal.IsMomentary"/>) only when no other is above

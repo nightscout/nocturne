@@ -40,9 +40,29 @@ export interface BasalPointDto {
   scheduledRate?: number | undefined;
   /** The part of `rate` above `scheduledRate` that is an extended bolus, drawn in `fillColor`. */
   extendedBolusRate?: number | undefined;
+  drawn?: CountedBolusDrawingDto | undefined;
   origin?: BasalDeliveryOrigin;
   fillColor?: ChartColor;
   strokeColor?: ChartColor;
+}
+
+/**
+ * How basal delivery is drawn where a bolus of another source counts a part of it: each member in
+ * place of the one of its name.
+ */
+export interface CountedBolusDrawingDto {
+  rate?: number;
+  extendedBolusRate?: number;
+  origin?: BasalDeliveryOrigin;
+  fillColor?: ChartColor;
+  strokeColor?: ChartColor;
+  countedByBolus?: CountedByBolusDto | undefined;
+}
+
+export interface CountedByBolusDto {
+  treatmentId?: string;
+  time?: number;
+  insulin?: number;
 }
 
 export interface GlucosePointDto {
@@ -61,6 +81,8 @@ export interface BolusMarkerDto {
   bolusType?: BolusType2;
   isOverride?: boolean;
   dataSource?: string | undefined;
+  /** The basal area shows when the extended part of this bolus was given. */
+  extendedPartInBasal?: boolean;
 }
 
 export interface CarbMarkerDto {
@@ -152,6 +174,7 @@ export interface BasalDeliverySpanDto {
   source?: string | undefined;
   fillColor?: ChartColor;
   strokeColor?: ChartColor;
+  drawn?: CountedBolusDrawingDto | undefined;
 }
 
 export interface SystemEventMarkerDto {
