@@ -27,6 +27,7 @@
         totalCount: day.totalCount ?? 0,
         filteredCount: Object.values(counts).reduce((sum, count) => sum + count, 0),
         averageGlucoseMgdl: day.averageGlucoseMgdl ?? null,
+        outsideSensorRange: day.outsideSensorRange,
         totalBolusUnits: day.totalBolusUnits ?? null,
         totalBasalUnits: day.totalBasalUnits ?? null,
         basalScheduleMissingHours: day.basalScheduleMissingHours ?? 0,

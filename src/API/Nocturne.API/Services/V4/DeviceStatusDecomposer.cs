@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -45,6 +46,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private readonly IDeviceService _deviceService;
     private readonly IAuditContext _auditContext;
     private readonly ILoopClosedLoopStamper _closedLoop;
+    private readonly AidConfigurationRecorder _configurations;
     private readonly PumpModeFolder _pumpModes;
     private readonly TimeProvider _time;
 
@@ -64,6 +66,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         IDeviceService deviceService,
         IAuditContext auditContext,
         ILoopClosedLoopStamper closedLoop,
+        AidConfigurationRecorder configurations,
         TimeProvider timeProvider,
         ILogger<DeviceStatusDecomposer> logger)
         : base(logger)
@@ -77,6 +80,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         _deviceService = deviceService;
         _auditContext = auditContext;
         _closedLoop = closedLoop;
+        _configurations = configurations;
         _pumpModes = new PumpModeFolder(pumpRepo, stateSpanService);
         _time = timeProvider;
     }
@@ -1152,7 +1156,16 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         await FoldOverridesAsync(batch, spans, result, result.SpanOwners, ct);
         await _pumpModes.FoldAsync(result.StoredRecords.OfType<V4Models.PumpSnapshot>(), spans, result.SpanOwners, ct);
         await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
+        await RecordConfigurationsAsync();
         return result;
+
+        // Of the extras stored, as those of a status deleted here before are withheld. The result can hold earlier batches.
+        Task RecordConfigurationsAsync()
+        {
+            var groups = models.Select(m => m.Extras?.CorrelationId).OfType<Guid>().ToHashSet();
+            return _configurations.RecordAsync(
+                result.StoredRecords.OfType<V4Models.DeviceStatusExtras>().Where(e => groups.Contains(e.CorrelationId)), ct);
+        }
     }
 
     /// <summary>

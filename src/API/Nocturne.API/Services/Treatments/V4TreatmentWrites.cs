@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Nocturne.API.Attributes;
+using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -35,19 +36,30 @@ namespace Nocturne.API.Services.Treatments;
 /// here, whoever gave the other: the meal goes as the half a person or an app added. Once a connector's half went
 /// upstream, because someone changed it, it stays in its document.
 /// </para>
+/// <para>
+/// A write of <see cref="TreatmentService"/> does not wait for the gate. What another write changes during the send
+/// (<see cref="OverlappingWrites"/>) is sent again, and a record a person deleted then goes as one the action deleted.
+/// </para>
 /// </remarks>
 internal sealed class V4TreatmentWrites(
     ITreatmentStore store,
     LegacyTreatmentRepositories repositories,
     IWriteBackSentRecords sentRecords,
     ITenantAccessor tenant,
-    ITreatmentUpstream? upstream = null)
+    ITreatmentUpstream? upstream = null,
+    OverlappingWrites? overlapping = null)
 {
     /// <summary>
     /// Held from the read of what was written until it is sent, one action at a time per tenant: the last send is then
     /// of a read made after every write before it. In-process, so two API processes can still cross.
     /// </summary>
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Gates = new();
+
+    /// <summary>
+    /// The V4 actions that wait for the gate, each with its tenant. Each reads and sends what it wrote once it has it. One
+    /// that sends only what upstream holds (<see cref="V4TreatmentChanges.OnlySent"/>) may leave a row out, so it is not here.
+    /// </summary>
+    private static readonly ConcurrentDictionary<V4TreatmentChanges, Guid> Waiting = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>A treatment to send, with the rows it carries the content of and the keys of the documents it takes the place of.</summary>
     private sealed record Part(Treatment Treatment, IReadOnlyList<Row> Rows, params string[] Absorbs)
@@ -68,11 +80,14 @@ internal sealed class V4TreatmentWrites(
             return;
 
         var gate = Gates.GetOrAdd(tenant.TenantId, _ => new SemaphoreSlim(1, 1));
+        if (changes is { Touched: null, OnlySent: false })
+            Waiting[changes] = tenant.TenantId;
         await gate.WaitAsync();
+        Waiting.TryRemove(changes, out _);
         try
         {
             if (await upstream.IsReadyAsync(CancellationToken.None))
-                await SendKeptAsync(upstream, changes, CancellationToken.None);
+                await SendSettledAsync(upstream, changes, CancellationToken.None);
         }
         finally
         {
@@ -80,7 +95,54 @@ internal sealed class V4TreatmentWrites(
         }
     }
 
-    private async Task SendKeptAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
+    private async Task SendSettledAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
+    {
+        // A repository notes no record that only moved to another meal. A v1 or v3 write has noted its rows itself.
+        if (changes.Touched is null)
+            overlapping?.Note([.. changes.Written.Keys]);
+        var since = overlapping?.Begin() ?? 0;
+        var sent = new Dictionary<Guid, Outgoing>();
+        IReadOnlyCollection<Guid> moved = [];
+        do
+        {
+            foreach (var id in moved)
+            {
+                // What is left of a document goes again, whoever took the rest out of it.
+                foreach (var row in sent[id].Rows)
+                    changes.Written.TryAdd(row.Id, row);
+                if ((await sentRecords.GetDeletedSentKeysAsync([id], ct)).Count > 0)
+                    changes.Deleted[id] = sent[id].Rows.First(row => row.Id == id);
+            }
+
+            foreach (var document in await SendKeptAsync(to, changes, ct))
+            {
+                foreach (var row in document.Rows)
+                    sent[row.Id] = document;
+            }
+
+            // What was created is there now.
+            changes.Created.Clear();
+            moved = await NotLeftToAWaitingActionAsync(overlapping?.TakeMoved(sent.Keys, ref since) ?? [], sent, ct);
+        } while (moved.Count > 0);
+    }
+
+    /// <summary>
+    /// <paramref name="moved"/> without the rows a waiting action sends itself: those it deleted, and those it wrote that
+    /// are still served. It drops one that a third write deleted since, so that one is not left to it.
+    /// </summary>
+    private async Task<IReadOnlyCollection<Guid>> NotLeftToAWaitingActionAsync(
+        IReadOnlyCollection<Guid> moved, IReadOnlyDictionary<Guid, Outgoing> sent, CancellationToken ct)
+    {
+        var waiting = Waiting.Where(action => action.Value == tenant.TenantId).Select(action => action.Key).ToList();
+        var own = moved.Where(id => !waiting.Any(action => action.Deleted.ContainsKey(id))).ToList();
+        List<Row> written = [.. own.Where(id => waiting.Any(action => action.Written.ContainsKey(id))).Select(id => sent[id].Rows.First(row => row.Id == id))];
+        var served = await ServedAsync(written, ct);
+        var left = written.Zip(served).Where(row => row.Second is not null).Select(row => row.First.Id).ToHashSet();
+        return [.. own.Where(id => !left.Contains(id))];
+    }
+
+    /// <returns>The documents sent.</returns>
+    private async Task<List<Outgoing>> SendKeptAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
     {
         await ReadAgainAsync(changes, ct);
         if (changes.OnlySent)
@@ -92,7 +154,7 @@ internal sealed class V4TreatmentWrites(
             foreach (var id in changes.Deleted.Keys.Where(id => !sentDeleted.Contains(id)))
                 changes.Deleted.TryRemove(id, out _);
             if (changes.Written.IsEmpty && changes.Deleted.IsEmpty)
-                return;
+                return [];
         }
 
         var rows = await WithSiblingsAsync(changes, ct);
@@ -137,6 +199,8 @@ internal sealed class V4TreatmentWrites(
             await to.DeleteUpstreamAsync(
                 new Treatment { LegacyId = row.Key, RecordId = row.Id, Mills = row.Mills, DataSource = row.DataSource }, [row.Key], ct);
         }
+
+        return outgoing;
     }
 
     /// <summary>

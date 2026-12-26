@@ -36,14 +36,14 @@ public class DuplicateGroupReadPlanTests(RlsCompletenessFixture fx)
     [Fact]
     public Task The_latest_change_of_the_kinds_reads_the_links_once_per_query() =>
         EachQueryReadsTheLinksOnceAsync(async (repository, _, _) =>
-            (await repository.GetLatestByEventTypesAsync([DeviceEventType.ReservoirChange])).Should().NotBeNull());
+            (await repository.GetLatestByEventTypesAsync([DeviceEventType.ReservoirChange], null, null)).Should().NotBeNull());
 
     [Fact]
     public Task The_latest_change_sends_only_the_ids_of_the_newest_group() =>
         EachQueryReadsTheLinksOnceAsync(async (repository, _, group) =>
         {
             (await repository.GetLatestOfAnyTypeAsync([DeviceEventType.ReservoirChange], null))!.Id.Should().Be(group.Primary);
-            (await repository.GetLatestByEventTypesAsync([DeviceEventType.ReservoirChange]))!.Id.Should().Be(group.Primary);
+            (await repository.GetLatestByEventTypesAsync([DeviceEventType.ReservoirChange], null, null))!.Id.Should().Be(group.Primary);
         }, mostValuesSent: 2);
 
     [Fact]

@@ -145,7 +145,7 @@ public class TreatmentPublisherRedateTests
 
         var redated = await _publisher.RedateTempBasalsAsync(
             [Span("open", Noon.AddHours(-5), Noon.AddHours(-4)), Span("closed", Noon.AddHours(-6), Noon.AddHours(-5))],
-            Source, keepLengthAt: Noon.AddHours(-5));
+            Source, keepLengthOf: new HashSet<string> { "open" });
 
         redated.Should().BeTrue();
         _writtenSpans.Select(b => (b.Id, b.StartTimestamp, b.EndTimestamp)).Should().BeEquivalentTo(
