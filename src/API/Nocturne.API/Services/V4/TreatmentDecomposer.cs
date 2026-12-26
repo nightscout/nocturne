@@ -4881,8 +4881,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 bolus.Kind = V4Models.BolusKind.Algorithm;
                 bolus.Automatic = true;
             }
-            if (edit)
-                KeepStoredDelivery(bolus, treatment, StoredUnder(stored.Of<V4Models.Bolus>(), id));
+            if (edit && StoredUnder(stored.Of<V4Models.Bolus>(), id) is { } edited)
+            {
+                KeepStoredDelivery(bolus, treatment, edited);
+                bolus.PumpRecordId = UploadedPumpFields.RecordIdAfterEdit(treatment, edited.AdditionalProperties, edited.PumpRecordId);
+            }
             BolusUploadedFields.MarkTakenAway(bolus, StoredUnder(stored.Of<V4Models.Bolus>(), id));
             Attributed(bolus, stored.Of<V4Models.Bolus>(), (m, d) => m.DeviceId = d);
             TakeStoredOrAddedKey(bolus);
@@ -4979,6 +4982,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var storedTempBasal = StoredUnder(stored.Of<V4Models.TempBasal>(), id);
             tempBasal = Added(Attributed(Mapped(() => MapToTempBasal(treatment, correlationId, storedTempBasal)), stored.Of<V4Models.TempBasal>(), (m, d) => m.DeviceId = d));
             SettleAgainstStored(tempBasal, treatment, storedTempBasal);
+            if (edit && storedTempBasal is not null)
+                tempBasal.PumpRecordId = UploadedPumpFields.RecordIdAfterEdit(
+                    treatment, storedTempBasal.AdditionalProperties, storedTempBasal.PumpRecordId);
         }
 
         var activation = c.Writes<V4Models.ProfileActivation>()
