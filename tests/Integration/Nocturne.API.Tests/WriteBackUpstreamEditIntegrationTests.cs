@@ -50,7 +50,7 @@ namespace Nocturne.API.Tests.Integration;
 /// upstream deletes the record. An import of the same Nightscout matches each copy the same way, and removes
 /// nothing: what an edit left out is the next pull's to remove.
 /// </summary>
-[Collection(ApiIntegrationShards.Seven)]
+[Collection(ApiIntegrationShards.One)]
 [Trait("Category", "Integration")]
 public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
