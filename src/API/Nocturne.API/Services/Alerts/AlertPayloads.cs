@@ -100,6 +100,20 @@ internal static class AlertPayloads
                 HeldFacts = facts,
             };
 
+    /// <summary>
+    /// What became of an alert already sent, without its kind and time: as <see cref="Unevaluable"/>, no
+    /// glucose value or trend.
+    /// </summary>
+    public static AlertPayload FollowUp(
+        AlertRuleSnapshot rule,
+        Guid tenantId,
+        Guid excursionId,
+        Guid instanceId,
+        TenantAlertContext? tenant,
+        int activeExcursionCount,
+        DateTime now) =>
+        Unevaluable(rule.Name, rule.ConditionType, rule.Severity, tenantId, excursionId, instanceId, tenant, activeExcursionCount, now);
+
     private static string SubjectNameOf(TenantAlertContext? tenant) => tenant?.AlertSubjectName ?? "Unknown";
 
     public static AlertPayload Test(

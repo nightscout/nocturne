@@ -46,6 +46,7 @@ vi.mock("#lib/stores/alert-notifications.svelte.js", () => ({
 }));
 
 import {
+  AlertsProblemCause,
   AlertChannelState,
   AlertRouting,
   AlertThresholdSource,
@@ -82,7 +83,9 @@ function status(overrides: Partial<AlertSetupStatus> = {}): AlertSetupStatus {
 const sentTest: AlertSetupTest = {
   instanceId: "0199aaaa-0000-7000-8000-000000000001",
   ruleName: "Urgent low",
-  deliveries: [{ channelType: ChannelType.InApp, status: "delivered" }],
+  deliveries: [
+    { id: "delivery-1", channelType: ChannelType.InApp, status: "delivered", destination: "owner" },
+  ],
 };
 
 const self = { kind: "self" } as const;
@@ -132,6 +135,23 @@ describe("alerts guided page", () => {
     await expect
       .element(page.getByRole("switch", { name: "No readings for 20 minutes" }))
       .toBeChecked();
+  });
+
+  it.each([
+    { units: "mg/dl", unitLabel: "mg/dL" },
+    { units: "mmol", unitLabel: "mmol/L" },
+  ])("says which side of each level alerts, in $unitLabel", async ({ units, unitLabel }) => {
+    await render(AlertSetup, { status: status({ glucoseUnits: units }), voice: self });
+
+    for (const [kind, side] of [
+      [StarterAlertKind.UrgentLow, "Below"],
+      [StarterAlertKind.Low, "Below"],
+      [StarterAlertKind.High, "Above"],
+    ]) {
+      const row = page.getByTestId(`starter-rule-${kind}`);
+      await expect.element(row.getByText(side)).toBeVisible();
+      await expect.element(row.getByText(unitLabel)).toBeVisible();
+    }
   });
 
   it("says the thresholds came from Nightscout when they did, and shows them", async () => {
@@ -185,7 +205,7 @@ describe("alerts guided page", () => {
       .element(page.getByRole("spinbutton", { name: "Low threshold", exact: true }))
       .not.toBeInTheDocument();
 
-    await page.getByRole("button", { name: "Send a test alert" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
 
     expect(api.save).toHaveBeenCalled();
     const sent = api.save.mock.calls[0][0].rules.find(
@@ -224,7 +244,7 @@ describe("alerts guided page", () => {
 
     expect(api.confirm).toHaveBeenCalledWith({
       instanceId: sentTest.instanceId,
-      request: { acknowledgedOpenPageOnly: true },
+      request: { acknowledgedOpenPageOnly: true, arrived: ["delivery-1"] },
     });
     await expect.element(page.getByTestId("alerts-verified")).toBeVisible();
   });
@@ -314,6 +334,26 @@ describe("alerts guided page", () => {
       .toMatchTextContent("Alerts about Sam's glucose come to you, including overnight.");
   });
 
+  it("lets a caregiver whose channel works while Nocturne is closed finish", async () => {
+    const working = status({
+      saved: true,
+      routing: AlertRouting.ToYouAsCaregiver,
+      toThisDevice: false,
+      needsDeliveryWhileClosed: true,
+      deliversWhileClosed: true,
+    });
+    api.save.mockResolvedValue(working);
+    api.confirm.mockResolvedValue({ ...working, verified: true });
+    await render(AlertSetup, { status: working, voice: { kind: "named", name: "Sam" } });
+
+    await page.getByRole("button", { name: "Send a test alert" }).click();
+    await expect.element(page.getByText("Did it arrive?")).toBeVisible();
+    await expect.element(page.getByTestId("alerts-needs-closed-channel")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Yes" }).click();
+
+    await expect.element(page.getByTestId("alerts-verified")).toBeVisible();
+  });
+
   it("leaves a helper's alerts to the person they hand over to", async () => {
     await render(AlertSetup, {
       status: status({ routing: AlertRouting.LeftForRecipient }),
@@ -374,14 +414,17 @@ describe("alerts guided page", () => {
       pageState.data = { effectivePermissions: ["*"] } as unknown as typeof pageState.data;
     });
 
-    it("says that a channel stopped, and does not call the alerts set up", async () => {
-      render(AlertSetup, { status: { ...savedTo(stopped()), verified: true }, voice: self });
+    it.each([true, false])(
+      "calls the alerts set up when the server does, also beside a stopped channel: %s",
+      async (verified) => {
+        render(AlertSetup, { status: { ...savedTo(stopped()), verified }, voice: self });
 
-      await expect
-        .element(channelState())
-        .toHaveTextContent(`This channel stopped on ${formatMediumDate(STOPPED_ON)}.`);
-      await expect.element(page.getByTestId("alerts-verified")).not.toBeInTheDocument();
-    });
+        await expect
+          .element(channelState())
+          .toHaveTextContent(`This channel stopped on ${formatMediumDate(STOPPED_ON)}.`);
+        expect(page.getByTestId("alerts-verified").elements()).toHaveLength(verified ? 1 : 0);
+      }
+    );
 
     it("says that a direct message has no recipient, and not that the platform is not linked", async () => {
       render(AlertSetup, {
@@ -560,6 +603,14 @@ describe("alerts guided page", () => {
     });
 
     it("does not ask to accept alerts on an open page only when the channel does not send", async () => {
+      const failed = {
+        ...sentTest,
+        deliveries: [
+          { id: "delivery-1", channelType: ChannelType.DiscordChannel, status: "failed" },
+        ],
+      };
+      api.send.mockResolvedValue(failed);
+      api.test = failed;
       api.save.mockResolvedValue(savedTo(stopped()));
       render(AlertSetup, { status: savedTo(stopped()), voice: self });
 
@@ -569,6 +620,159 @@ describe("alerts guided page", () => {
       expect(
         page.getByLabelText(/I understand these alerts only show while Nocturne is open/).elements()
       ).toHaveLength(0);
+      await expect.element(page.getByRole("button", { name: "Yes" })).toBeDisabled();
+    });
+  });
+
+  describe("a test that went to several channels", () => {
+    const twoChannels: AlertSetupTest = {
+      ...sentTest,
+      deliveries: [
+        {
+          id: "d-here",
+          channelType: ChannelType.InApp,
+          status: "delivered",
+          destination: "owner",
+          deliversWhileClosed: false,
+        },
+        {
+          id: "d-mail",
+          channelType: ChannelType.ResendEmail,
+          status: "delivered",
+          destination: "one@example.invalid",
+          deliversWhileClosed: true,
+        },
+        {
+          id: "d-failed",
+          channelType: ChannelType.ResendEmail,
+          status: "failed",
+          destination: "two@example.invalid",
+          deliversWhileClosed: true,
+        },
+      ],
+    };
+    const mail = () => page.getByRole("checkbox", { name: /one@example\.invalid/ });
+    const thisDevice = () => page.getByRole("checkbox", { name: /This device/ });
+    const confirm = () => page.getByRole("button", { name: "Confirm" });
+
+    beforeEach(() => {
+      api.send.mockResolvedValue(twoChannels);
+      api.test = twoChannels;
+    });
+
+    async function sendFrom(over: Partial<AlertSetupStatus>) {
+      const saved = status({
+        saved: true,
+        toThisDevice: false,
+        deliversWhileClosed: true,
+        ...over,
+      });
+      api.save.mockResolvedValue(saved);
+      render(AlertSetup, { status: saved, voice: self });
+      await page.getByRole("button", { name: "Send a test alert" }).click();
+      await expect.element(page.getByText("Where did it arrive?")).toBeVisible();
+    }
+
+    it("counts only the channels that the owner selects, and says which one failed", async () => {
+      await sendFrom({});
+      const failed = page.getByRole("checkbox", { name: /two@example\.invalid/ });
+      await expect.element(failed).toBeDisabled();
+      await expect.element(failed).toHaveAccessibleName(/Nocturne could not send it\./);
+      await expect.element(confirm()).toBeDisabled();
+
+      await mail().click();
+      await confirm().click();
+
+      expect(api.confirm).toHaveBeenCalledWith({
+        instanceId: sentTest.instanceId,
+        request: { acknowledgedOpenPageOnly: false, arrived: ["d-mail"] },
+      });
+      await expect.element(page.getByTestId("alerts-verified")).toBeVisible();
+    });
+
+    it("saves only what was changed, so a test leaves the channels of each rule as they are", async () => {
+      await sendFrom({});
+      expect(api.save).not.toHaveBeenCalled();
+
+      await page.getByRole("button", { name: "It did not arrive" }).click();
+      await urgentLowSwitch().click();
+      await page.getByRole("button", { name: "Send another test" }).click();
+      await vi.waitFor(() => expect(api.save).toHaveBeenCalledOnce());
+    });
+
+    it("says why the setup is not complete when the test does not finish it", async () => {
+      api.confirm.mockImplementation(() =>
+        status({
+          saved: true,
+          verified: false,
+          problem: { cause: AlertsProblemCause.NotTested, notSent: false, ruleName: "High" },
+        })
+      );
+      await sendFrom({});
+      await mail().click();
+      await confirm().click();
+
+      await expect
+        .element(page.getByTestId("alerts-partly-verified"))
+        .toMatchTextContent(/High: Send a test alert/);
+      expect(page.getByTestId("alerts-verified").elements()).toHaveLength(0);
+    });
+
+    it("confirms the whole test when an older API names no deliveries", async () => {
+      const unnamed = {
+        ...sentTest,
+        deliveries: [
+          { channelType: ChannelType.TelegramDm, status: "delivered" },
+          { channelType: ChannelType.ResendEmail, status: "delivered" },
+        ],
+      };
+      api.send.mockResolvedValue(unnamed);
+      api.test = unnamed;
+      const saved = status({ saved: true, toThisDevice: false, deliversWhileClosed: true });
+      render(AlertSetup, { status: saved, voice: self });
+      await page.getByRole("button", { name: "Send a test alert" }).click();
+      await page.getByRole("button", { name: "Yes" }).click();
+
+      expect(api.confirm).toHaveBeenCalledWith({
+        instanceId: sentTest.instanceId,
+        request: { acknowledgedOpenPageOnly: false, arrived: undefined },
+      });
+    });
+
+    it("asks to accept alerts on an open page only when they arrived nowhere else", async () => {
+      await sendFrom({});
+
+      await thisDevice().click();
+      const accept = page.getByLabelText(/I understand these alerts only show/);
+      await expect.element(accept).toBeVisible();
+      await expect.element(confirm()).toBeDisabled();
+
+      await mail().click();
+      await expect.element(accept).not.toBeInTheDocument();
+      await expect.element(confirm()).toBeEnabled();
+    });
+
+    it("lets a caregiver confirm a channel of another alert than the first", async () => {
+      await sendFrom({
+        routing: AlertRouting.ToYouAsCaregiver,
+        needsDeliveryWhileClosed: true,
+        deliversWhileClosed: false,
+      });
+      expect(page.getByTestId("alerts-needs-closed-channel").elements()).toHaveLength(0);
+
+      await mail().click();
+      await expect.element(confirm()).toBeEnabled();
+    });
+
+    it("needs a caregiver's test to arrive where it works while Nocturne is closed", async () => {
+      await sendFrom({ routing: AlertRouting.ToYouAsCaregiver, needsDeliveryWhileClosed: true });
+
+      await thisDevice().click();
+      await expect.element(page.getByTestId("alerts-needs-closed-channel")).toBeVisible();
+      await expect.element(confirm()).toBeDisabled();
+
+      await mail().click();
+      await expect.element(confirm()).toBeEnabled();
     });
   });
 });

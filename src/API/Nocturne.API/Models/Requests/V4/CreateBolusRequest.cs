@@ -59,7 +59,7 @@ public class CreateBolusRequest : IBulkUpsertRequest, IRepeatableCreateRequest
     /// <summary>
     /// Total insulin amount in units.
     /// </summary>
-    public double Insulin { get; set; }
+    public required double Insulin { get; set; }
 
     /// <summary>
     /// Programmed insulin amount in units (may differ from delivered for interrupted boluses).

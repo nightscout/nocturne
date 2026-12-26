@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { estimated } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import { Chart, Svg, Axis, Circle, Line, Polygon, Points, Tooltip } from "layerchart";
   import { scaleLinear } from "d3-scale";
   import { GRIZone, type GlycemicRiskIndex, type GriTimelinePeriod } from "@nocturne/api-client";
@@ -330,10 +332,14 @@
                       <div class="flex justify-between gap-4">
                         <span class="text-muted-foreground">Avg glucose</span>
                         <span class="font-medium tabular-nums">
-                          {bgText(d.averageGlucoseMgdl, glucoseUnits.current)}
+                          {estimated(
+                            bgText(d.averageGlucoseMgdl, glucoseUnits.current),
+                            !!d.outsideSensorRange
+                          )}
                           {getUnitLabel(glucoseUnits.current)}
                         </span>
                       </div>
+                      <SensorRangeNote share={d.outsideSensorRange} class="max-w-56" />
                     {/if}
 
                     {#if d.totalDailyDose != null}

@@ -60,6 +60,8 @@ public class GlookoV4TreatmentMapperSsv2InsulinEventTests
     [InlineData("long_acting")]
     [InlineData("intermediate")]
     [InlineData("basal")]
+    [InlineData("Long_Acting")]
+    [InlineData(" basal ")]
     public void LongActingTypes_MapToBasalInjection(string insulinType)
     {
         var (basals, boluses) = _mapper.MapSsv2InsulinEvents([Event(22, insulinType)]);

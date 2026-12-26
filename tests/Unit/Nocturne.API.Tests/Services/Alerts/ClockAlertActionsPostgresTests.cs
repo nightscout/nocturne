@@ -78,6 +78,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
             _broadcast.Object,
             Mock.Of<ITenantMemberService>(MockBehavior.Strict),
             Mock.Of<IEngineAlarmRelay>(),
+            AlertReceipts.Over(contexts, _time),
             Lifecycles.Engine(_time),
             _ackLog,
             _time);
@@ -247,6 +248,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
         response.Select(e => (e.Kind, e.ActorKind, e.ActorName)).Should().Equal(
             (AlertTimelineEntryKind.Snoozed, AlertActorKind.Clock, FaceName),
             (AlertTimelineEntryKind.Acknowledged, AlertActorKind.Clock, FaceName));
+        receipts[excursion].Should().BeEmpty("no member is behind a clock face");
         JsonSerializer.Serialize(response).Should().NotContain(face.Id.ToString());
         _ackLog.Text.Concat(_snoozeLog.Text).Should().NotContain(t => t.Contains(face.Id.ToString()))
             .And.Contain(t => t.Contains(FaceName));

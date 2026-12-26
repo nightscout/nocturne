@@ -163,6 +163,30 @@ public class DataOverviewServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ADayAndAMonth_SayHowMuchOfTheirTimeWasPastTheSensorsRange()
+    {
+        var start = new DateTime(2024, 6, 15, 0, 0, 0, DateTimeKind.Utc);
+        for (var i = 0; i < 80; i++)
+            _dbContext.SensorGlucose.Add(new SensorGlucoseEntity
+            {
+                Id = Guid.NewGuid(),
+                Timestamp = start.AddMinutes(5 * i),
+                Mgdl = i < 20 ? 401 : i < 28 ? 39 : 120,
+                OutsideSensorRange = i < 20 ? "Above" : i < 28 ? "Below" : null,
+            });
+        for (var i = 0; i < 80; i++)
+            _dbContext.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.NewGuid(), Timestamp = start.AddMonths(1).AddMinutes(5 * i), Mgdl = 120 });
+        await _dbContext.SaveChangesAsync();
+        var service = _service;
+
+        var days = (await service.GetDailySummaryAsync(2024)).Days;
+        var months = (await service.GetGriTimelineAsync(2024)).Periods;
+
+        days.Select(d => d.OutsideSensorRange).Should().Equal(new SensorRangeShare(10, 25), null);
+        months.Select(m => m.OutsideSensorRange).Should().Equal(new SensorRangeShare(10, 25), null);
+    }
+
+    [Fact]
     public async Task YearSummary_DoesNotReuseRecordsAcrossRequests()
     {
         var timestamp = new DateTime(2024, 1, 1, 12, 0, 0, DateTimeKind.Utc);
@@ -242,6 +266,35 @@ public class DataOverviewServiceTests : IDisposable
 
         result.Periods.Single().TotalDailyDose.Should().Be(expected, "the 1 U of 15 June counts once that day is over");
         result.Periods.Single().BasalScheduleMissingHours.Should().Be(missingHours, "one hour of the days that are over has a schedule");
+    }
+
+    [Theory]
+    [InlineData("Manual")]
+    [InlineData("Algorithm")]
+    public async Task ARunningExtendedBolus_CountsInTheDayWithWhatItHasGiven(string kind)
+    {
+        SeedGriReadings(2024, 6);
+        _dbContext.Boluses.Add(new BolusEntity
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = new DateTime(2024, 6, 15, 23, 0, 0, DateTimeKind.Utc),
+            Insulin = 6,
+            ImmediateInsulin = 2,
+            Duration = 240,
+            BolusType = "Dual",
+            BolusKind = kind,
+        });
+        await _dbContext.SaveChangesAsync();
+
+        async Task<double?> DayAsync(string now) =>
+            (await ServiceWithBasalSchedule(time: At(now)).GetDailySummaryAsync(2024)).Days.Single(d => d.TotalBolusUnits is not null).TotalBolusUnits;
+        (await DayAsync("2024-06-15T23:30:00Z")).Should().Be(2.5);
+        (await DayAsync("2024-06-16T01:00:00Z")).Should().Be(4);
+        (await DayAsync("2024-06-16T03:00:00Z")).Should().Be(6);
+
+        async Task<double> MonthAsync(string now) =>
+            (await ServiceWithBasalSchedule(time: At(now)).GetGriTimelineAsync(2024)).Periods.Single().TotalDailyDose!.Value * 15;
+        ((await MonthAsync("2024-06-16T03:00:00Z")) - (await MonthAsync("2024-06-16T01:00:00Z"))).Should().BeApproximately(2, 0.15);
     }
 
     [Fact]
@@ -1863,7 +1916,12 @@ public class DataOverviewServiceTests : IDisposable
         _dbContext.Boluses.Add(new BolusEntity { Id = Guid.NewGuid(), Timestamp = noon, Insulin = 4 });
         _dbContext.TempBasals.Add(new TempBasalEntity
         {
-            Id = Guid.NewGuid(), Timestamp = noon, EndTimestamp = noon.AddHours(1), Rate = 3, ScheduledRate = 1, Origin = "ExtendedBolus",
+            Id = Guid.NewGuid(),
+            Timestamp = noon,
+            EndTimestamp = noon.AddHours(1),
+            Rate = 3,
+            ScheduledRate = 1,
+            Origin = "ExtendedBolus",
         });
         await _dbContext.SaveChangesAsync();
 
@@ -1901,13 +1959,19 @@ public class DataOverviewServiceTests : IDisposable
         _dbContext.TempBasals.AddRange(
             new TempBasalEntity
             {
-                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 5, 31, 12, 0, 0, DateTimeKind.Utc),
-                EndTimestamp = new DateTime(2024, 5, 31, 13, 0, 0, DateTimeKind.Utc), Rate = 1, Origin = "Manual",
+                Id = Guid.NewGuid(),
+                Timestamp = new DateTime(2024, 5, 31, 12, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 5, 31, 13, 0, 0, DateTimeKind.Utc),
+                Rate = 1,
+                Origin = "Manual",
             },
             new TempBasalEntity
             {
-                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 20, 8, 0, 0, DateTimeKind.Utc),
-                EndTimestamp = new DateTime(2024, 6, 20, 9, 0, 0, DateTimeKind.Utc), Rate = null, Origin = "Manual",
+                Id = Guid.NewGuid(),
+                Timestamp = new DateTime(2024, 6, 20, 8, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 6, 20, 9, 0, 0, DateTimeKind.Utc),
+                Rate = null,
+                Origin = "Manual",
             });
         await _dbContext.SaveChangesAsync();
 

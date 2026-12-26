@@ -49,4 +49,26 @@ public interface INoteRepository : ILegacyKeyedRepository<Note>, ISyncKeyedRepos
         Guid correlationId,
         CancellationToken ct = default
     );
+
+    /// <summary>
+    /// The newest notes with a text in the window, bounds inclusive, newest first, each with whether it stands alone.
+    /// </summary>
+    Task<IReadOnlyList<ChartNote>> GetForChartAsync(DateTime from, DateTime to, int limit, CancellationToken ct = default);
+
+    /// <summary>
+    /// The notes whose text holds each word of <paramref name="text"/>, in any case and order, newest first. All notes
+    /// with a text when it is blank.
+    /// </summary>
+    Task<IReadOnlyList<Note>> SearchAsync(string? text, int limit, int offset, CancellationToken ct = default);
+
+    /// <summary>How many notes <see cref="SearchAsync"/> finds.</summary>
+    Task<int> CountSearchAsync(string? text, CancellationToken ct = default);
 }
+
+/// <summary>A note of the chart.</summary>
+/// <param name="Note">The note.</param>
+/// <param name="StandsAlone">
+/// Whether nothing else on the chart was entered or uploaded with it: no dose, BG check, device event, temp basal,
+/// state span or profile switch.
+/// </param>
+public sealed record ChartNote(Note Note, bool StandsAlone);

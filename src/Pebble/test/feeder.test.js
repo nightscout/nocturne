@@ -5,6 +5,7 @@ const { Feeder, Phase, Notice, displayUrl } = require('../src/pkjs/feeder');
 const { NocturneClient } = require('../src/pkjs/nocturne');
 const { NetworkError } = require('../src/pkjs/http');
 const { SettingKey, UnitsSetting } = require('../src/pkjs/settings');
+const { GlucoseUnit } = require('../src/pkjs/models');
 const { Key, Source } = require('../src/pkjs/wire');
 const { memoryStore, scriptedServer, manualTimers, recordingOutbox, settle } = require('./fakes');
 
@@ -128,6 +129,66 @@ test('a refresh while a read is under way starts no second read', async () => {
   feeder.refresh();
   await settle();
   assert.equal(server.requests.filter((r) => r.route === 'GET /api/v4/summary').length, 2);
+});
+
+test('a refresh between a settings save and the restart asks the server for nothing', async () => {
+  const saves = [
+    [{}, SERVER],
+    [{ [SettingKey.SignOut]: true }, SERVER],
+    [{}, 'https://old.nocturne.run']
+  ];
+  for (const [change, previousServer] of saves) {
+    const requests = async (refreshes) => {
+      const { feeder, server } = setup({ settings: Object.assign({}, configured, change), store: signedIn });
+      feeder.start();
+      await settle();
+      const before = server.requests.length;
+      const saved = feeder.settingsSaved(previousServer);
+      if (refreshes) feeder.refresh();
+      await saved;
+      await settle();
+      return server.requests.slice(before).map((r) => r.route);
+    };
+    assert.deepEqual(await requests(true), await requests(false));
+  }
+});
+
+test('a refresh between a sign-out and the restart does not show the old sign-in code', async () => {
+  const { feeder, outbox, store } = setup({ settings: configured });
+  feeder.start();
+  await settle();
+  store.set('clay-settings', Object.assign({}, configured, { [SettingKey.ServerUrl]: 'other.nocturne.run' }));
+  const before = outbox.sent.length;
+  const saved = feeder.settingsSaved(SERVER);
+  feeder.refresh();
+  assert.deepEqual(outbox.sent.slice(before), [{ [Key.Forget]: Source.Nocturne }]);
+  await saved;
+});
+
+test('an answer without units shows no reading in a guessed unit', async () => {
+  const { feeder, outbox, timers, store } = setup({
+    settings: configured,
+    store: signedIn,
+    routes: Object.assign({}, routes, { 'GET /api/v1/status': [{ status: 200, json: null }, { status: 200, json: { settings: { units: 'mmol' } } }] })
+  });
+  feeder.start();
+  await settle();
+  assert.deepEqual(outbox.sent, [{ [Key.Notice]: Notice.Unreachable }]);
+  assert.equal(store.get('nocturne.units'), null);
+
+  await timers.runAll();
+  assert.equal(outbox.sent[1][Key.ValueText], '6.5');
+});
+
+test('an answer without units keeps the unit read before', async () => {
+  const { feeder, outbox } = setup({
+    settings: configured,
+    store: Object.assign({ 'nocturne.units': { server: SERVER, unit: GlucoseUnit.Mmol, at: 0 } }, signedIn),
+    routes: Object.assign({}, routes, { 'GET /api/v1/status': { status: 200, json: null } })
+  });
+  feeder.start();
+  await settle();
+  assert.equal(outbox.sent[0][Key.ValueText], '6.5');
 });
 
 test('every reading repeats the clear of the sign-in code', async () => {

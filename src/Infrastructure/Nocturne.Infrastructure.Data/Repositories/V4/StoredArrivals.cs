@@ -6,6 +6,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
 /// <summary>Pages stored records in the order the server stored them (<see cref="IPumpSnapshotRepository.GetArrivalsAsync"/>).</summary>
+/// <remarks>The update stamp is bounded beside the insert stamp for the reason <see cref="Services.Deduplication.LinkedRecordTypes.MissedOf{TEntity}"/> gives.</remarks>
 internal static class StoredArrivals
 {
     public static async Task<IReadOnlyList<StoredArrival>> ReadAsync<TEntity>(
@@ -14,7 +15,7 @@ internal static class StoredArrivals
         where TEntity : V4TimeSeriesEntityBase
     {
         if (storedAfter is { } after)
-            rows = rows.Where(e => e.SysCreatedAt > after);
+            rows = rows.Where(e => e.SysCreatedAt > after && e.SysUpdatedAt > after);
 
         var first = await Ordered(rows).Take(count).Select(project).ToListAsync(ct);
         if (first.Count < count)

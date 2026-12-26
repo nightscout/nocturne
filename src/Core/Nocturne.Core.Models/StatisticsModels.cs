@@ -54,6 +54,12 @@ public class BasicGlucoseStats
 public class GlucosePercentiles
 {
     /// <summary>
+    /// Which of these are stand-ins and not measurements, so they read LOW or HIGH; null when none is.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GlucosePercentileSides? OutsideSensorRange { get; set; }
+
+    /// <summary>
     /// 5th percentile
     /// </summary>
     public double P5 { get; set; }
@@ -102,22 +108,23 @@ public class GlycemicVariability
     public double StandardDeviation { get; set; }
 
     /// <summary>
-    /// Average of all glycemic excursions (except excursion having value less than 1 SD from mean glucose) in a 24 h time period; Captures short-term, within-day variability
+    /// Average of all glycemic excursions (except excursion having value less than 1 SD from mean glucose) in a 24 h time period; Captures short-term, within-day variability. Null for fewer than three readings or when no excursion counts.
     /// </summary>
-    public double MeanAmplitudeGlycemicExcursions { get; set; }
+    public double? MeanAmplitudeGlycemicExcursions { get; set; }
 
     /// <summary>
-    /// Standard deviation of the differences between readings two hours apart; Captures short-term, within-day variability
+    /// Standard deviation of the differences between readings two hours apart; Captures short-term, within-day variability. Null for fewer than two such pairs of readings.
     /// </summary>
-    public double ContinuousOverlappingNetGlycemicAction { get; set; }
+    public double? ContinuousOverlappingNetGlycemicAction { get; set; }
 
-    /// <summary>Null when the tenant has no timezone to bound the days in.</summary>
+    /// <summary>Null when the tenant has no timezone to bound the days in, or no reading has a time.</summary>
     public double? AverageDailyRiskRange { get; set; }
 
     /// <summary>Why <see cref="AverageDailyRiskRange"/> is null; null when a zone was applied.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }
 
-    public double LabilityIndex { get; set; }
+    /// <summary>Null for fewer than two readings with a time.</summary>
+    public double? LabilityIndex { get; set; }
 
     public double JIndex { get; set; }
 
@@ -132,14 +139,14 @@ public class GlycemicVariability
     public double LowBloodGlucoseIndex { get; set; }
 
     /// <summary>
-    /// Glycemic Variability Index - measures glucose line distance traveled; 1.0-1.2 low, 1.2-1.5 modest, greater than 1.5 high variability
+    /// Glycemic Variability Index - measures glucose line distance traveled; 1.0-1.2 low, 1.2-1.5 modest, greater than 1.5 high variability. Null when no two neighboring readings are within 15 minutes.
     /// </summary>
-    public double GlycemicVariabilityIndex { get; set; }
+    public double? GlycemicVariabilityIndex { get; set; }
 
     /// <summary>
-    /// Patient Glycemic Status - combines GVI, mean glucose, and time in range; less than or equal to 35 excellent (non-diabetic), 35-100 good, 100-150 poor, greater than 150 very poor
+    /// Patient Glycemic Status - combines GVI, mean glucose, and time in range; less than or equal to 35 excellent (non-diabetic), 35-100 good, 100-150 poor, greater than 150 very poor. Null without a <see cref="GlycemicVariabilityIndex"/>.
     /// </summary>
-    public double PatientGlycemicStatus { get; set; }
+    public double? PatientGlycemicStatus { get; set; }
 
     /// <summary>
     /// Estimated A1C from average glucose
@@ -175,14 +182,14 @@ public class GlycemicVariability
     public GlucoseManagementIndicator? Gmi { get; set; }
 
     /// <summary>
-    /// Mean total daily glucose change in mg/dL - sum of absolute glucose changes divided by number of days
+    /// Mean total daily glucose change in mg/dL - sum of absolute glucose changes divided by number of days. Null when the readings span less than 22 hours.
     /// </summary>
-    public double MeanTotalDailyChange { get; set; }
+    public double? MeanTotalDailyChange { get; set; }
 
     /// <summary>
-    /// Percentage of readings where glucose changed more than 15 mg/dL within 5-6 minutes
+    /// Percentage of the steps between readings at most 6 minutes apart where glucose changed more than 15 mg/dL. Null without such a step.
     /// </summary>
-    public double TimeInFluctuation { get; set; }
+    public double? TimeInFluctuation { get; set; }
 }
 
 public class GlycemicThresholds
@@ -269,11 +276,38 @@ public class TimeInRangeMetrics
 }
 
 /// <summary>
+/// The side of the sensor's range each figure of a <see cref="GlucosePercentiles"/> was past
+/// (<see cref="V4.SensorRangeSide"/>). A figure has one only when every reading it is taken from was past that side.
+/// </summary>
+public sealed record GlucosePercentileSides
+{
+    public SensorRangeSide? P5 { get; init; }
+
+    public SensorRangeSide? P10 { get; init; }
+
+    public SensorRangeSide? P25 { get; init; }
+
+    /// <summary>The side of the median.</summary>
+    public SensorRangeSide? P50 { get; init; }
+
+    public SensorRangeSide? P75 { get; init; }
+
+    public SensorRangeSide? P90 { get; init; }
+
+    public SensorRangeSide? P95 { get; init; }
+}
+
+/// <summary>
 /// The share of covered time with readings past the sensor's range (<see cref="V4.SensorRangeSide"/>).
 /// </summary>
 /// <param name="BelowPercent">Percent of the covered time the sensor showed LOW.</param>
 /// <param name="AbovePercent">Percent of the covered time the sensor showed HIGH.</param>
-public sealed record SensorRangeShare(double BelowPercent, double AbovePercent);
+public sealed record SensorRangeShare(double BelowPercent, double AbovePercent)
+{
+    /// <summary>The share of two amounts out of a whole, or null when both are zero.</summary>
+    public static SensorRangeShare? Of(double below, double above, double whole) =>
+        below + above > 0 && whole > 0 ? new(below / whole * 100, above / whole * 100) : null;
+}
 
 /// <summary>
 /// Detailed statistics for each glucose range
@@ -916,6 +950,9 @@ public class AveragedStats : BasicGlucoseStats
     /// Time in each consensus band for this hour
     /// </summary>
     public ExtendedTimeInRangePercentages TimeInRange { get; set; } = new();
+
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 }
 
 /// <summary>
@@ -1031,6 +1068,9 @@ public class HourlyPatterns
     /// <summary>All 24 hours in order, midnight first.</summary>
     public List<HourlyPattern> Hours { get; set; } = [];
 
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
+
     /// <summary>
     /// Up to three ranked hours with the most time in range, best first. Empty when no hour at the
     /// top stands out: the top hours tie one another past the list's end, or none is at least
@@ -1115,6 +1155,9 @@ public class WeekdayAveragesResponse
 {
     /// <summary>The populated slots in time-of-day order.</summary>
     public List<WeekdayGlucoseSlot> Slots { get; set; } = [];
+
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 
     /// <summary>Why <see cref="Slots"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }

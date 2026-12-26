@@ -456,19 +456,6 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? asOf, CancellationToken ct = default) =>
         GetLatestByEventTypesAsync([.. eventTypes], patientDeviceId: null, asOf, ct);
 
-    /// <summary>
-    /// Gets the latest device event from a set of event types.
-    /// </summary>
-    /// <param name="eventTypes">The types of device events to search for.</param>
-    /// <param name="patientDeviceId">Optional filter restricting the search to a single registered patient device.</param>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>The latest device event, or null if none found.</returns>
-    public Task<DeviceEvent?> GetLatestByEventTypesAsync(
-        DeviceEventType[] eventTypes,
-        Guid? patientDeviceId = null,
-        CancellationToken ct = default) =>
-        GetLatestByEventTypesAsync(eventTypes, patientDeviceId, asOf: null, ct);
-
     /// <inheritdoc />
     /// <remarks>
     /// Reads the newest survivor of the matching events (<see cref="DuplicateGroupPrimaries.ReadNewestSurvivorAsync"/>), so
@@ -480,7 +467,20 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         DeviceEventType[] eventTypes,
         Guid? patientDeviceId,
         DateTime? asOf,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        asOf is not { } at
+            ? await ReadLatestByEventTypesAsync(eventTypes, patientDeviceId, null, ct)
+            : await HistoryReadWindow.BetweenChangesAsync(
+                this, ("latest", string.Join(',', eventTypes), patientDeviceId), [at],
+                async (from, to) =>
+                {
+                    await using var ctx = await ContextFactory.CreateAsync(ct);
+                    return await ctx.DeviceEvents.AsNoTracking().InWindow(from, to).Select(e => e.Timestamp).ToListAsync(ct);
+                },
+                () => ReadLatestByEventTypesAsync(eventTypes, patientDeviceId, at, ct));
+
+    private async Task<DeviceEvent?> ReadLatestByEventTypesAsync(
+        DeviceEventType[] eventTypes, Guid? patientDeviceId, DateTime? asOf, CancellationToken ct)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         await ctx.HoldConnectionOpenAsync(ct);
