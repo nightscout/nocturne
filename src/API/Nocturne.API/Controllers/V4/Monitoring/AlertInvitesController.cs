@@ -2,7 +2,6 @@ using System.Diagnostics;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
@@ -57,7 +56,6 @@ public class AlertInvitesController : ControllerBase
     [HttpPost]
     [Authorize]
     [RequireScope(Scope.AlertsReadWrite)]
-    [RemoteCommand]
     [ProducesResponseType(typeof(AlertInviteResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -111,7 +109,6 @@ public class AlertInvitesController : ControllerBase
     [HttpPost("{token}/redeem")]
     [Authorize]
     [RequireScope(Scope.AlertsReadWrite)]
-    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status410Gone)]
@@ -127,7 +124,6 @@ public class AlertInvitesController : ControllerBase
     [HttpDelete("{id:guid}")]
     [Authorize]
     [RequireScope(Scope.AlertsReadWrite)]
-    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

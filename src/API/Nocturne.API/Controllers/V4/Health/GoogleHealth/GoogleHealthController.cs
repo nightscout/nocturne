@@ -46,7 +46,7 @@ public class GoogleHealthController(
         Run(() => service.StartAsync(
             Subject, SubdomainParser.Extract(Request.Host.Host, baseDomain.Value.BaseDomain), ct));
 
-    [HttpPost("complete"), RemoteCommand(Invalidates = [nameof(GetGoogleHealth)])]
+    [HttpPost("complete")]
     [ProducesResponseType(typeof(GoogleHealthStatus), 200)]
     public Task<ActionResult<GoogleHealthStatus>> CompleteGoogleHealth(GoogleHealthCallback input, CancellationToken ct) =>
         RunThenStatus(() => service.CompleteAsync(input, Subject, ct), ct);
