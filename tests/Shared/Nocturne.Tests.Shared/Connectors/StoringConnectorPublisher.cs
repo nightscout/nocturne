@@ -330,12 +330,15 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     public Task<int> CorrectTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult(0);
 
-    public Task<int> WithdrawDosesAsync(SyncDataType type, string source, IReadOnlySet<string> keys, CancellationToken cancellationToken = default)
+    public Task<int> WithdrawTreatmentsAsync(SyncDataType type, string source, IReadOnlySet<string> keys, CancellationToken cancellationToken = default)
     {
         var record = type switch
         {
             SyncDataType.Boluses => nameof(Bolus),
             SyncDataType.CarbIntake => nameof(CarbIntake),
+            SyncDataType.ManualBG => nameof(BGCheck),
+            SyncDataType.Notes => nameof(Note),
+            SyncDataType.DeviceEvents => nameof(DeviceEvent),
             _ => nameof(BasalInjection),
         };
         return Remove(key => key.Type == record && keys.Contains(KeyOf(_stored[key]) ?? key.Key));
@@ -527,6 +530,11 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 .ToDictionary(held => held.Key.Key, held => ((StateSpan)held.Value).StartTimestamp));
     }
 
+    public Task<int> WithdrawActivitiesAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(Activity) && ids.Contains(key.Key));
+    public Task<int> WithdrawBodyWeightsAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(BodyWeight) && ids.Contains(key.Key));
+    public Task<int> WithdrawStepCountsAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(StepCount) && ids.Contains(key.Key));
+    public Task<int> WithdrawHeartRatesAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(HeartRate) && ids.Contains(key.Key));
+    public Task<int> WithdrawSystemEventsAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(SystemEvent) && ids.Contains(key.Key));
     public Task<int> WithdrawStateSpansAsync(string source, IReadOnlySet<string> originalIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(StateSpan) && originalIds.Contains(key.Key));
 
     public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)

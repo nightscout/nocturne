@@ -111,11 +111,13 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
     /// Their sync identifiers. A row with none is matched by its legacy id. One with a sync identifier is not: after
     /// <see cref="ReplaceChangedAsync"/> its legacy id is that of another record.
     /// </param>
+    /// <param name="auditedSince">As for <see cref="ILegacyKeyedRepository{TRecord}.GetNewestCopiedAsync"/>.</param>
     /// <param name="origin">How the delete is announced.</param>
     /// <param name="ct">Stops the write.</param>
     /// <returns>The deleted rows.</returns>
     Task<IReadOnlyList<T>> WithdrawUneditedAsync(
-        string dataSource, IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken ct = default);
+        string dataSource, IReadOnlyCollection<string> keys, DateTime? auditedSince, WriteOrigin origin,
+        CancellationToken ct = default);
 }
 
 /// <summary>A row the reader may not see that <paramref name="Sent"/> would be written onto.</summary>

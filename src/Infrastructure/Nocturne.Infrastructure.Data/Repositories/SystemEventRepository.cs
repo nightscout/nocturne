@@ -270,6 +270,21 @@ public class SystemEventRepository : ISystemEventRepository
         return result > 0;
     }
 
+    /// <inheritdoc />
+    public async Task<int> DeleteFromSourceAsync(
+        string source,
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (originalIds.Count == 0)
+            return 0;
+
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.SystemEvents
+            .Where(e => e.Source == source && originalIds.Contains(e.OriginalId!))
+            .ExecuteDeleteAsync(cancellationToken);
+    }
+
     /// <summary>
     /// Delete all system events with the specified data source
     /// </summary>

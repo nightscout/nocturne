@@ -29,12 +29,8 @@ public class GlookoNoteMapper(string connectorSource, GlookoTimeMapper timeMappe
             {
                 if (note.SoftDeleted || string.IsNullOrWhiteSpace(note.Value)) continue;
 
-                var rawTimestamp = _timeMapper.GetRawGlookoDate(note.Timestamp ?? string.Empty, null);
-                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
-
-                var legacyId = !string.IsNullOrEmpty(note.Guid)
-                    ? LegacyIds.Of("note", note.Guid)
-                    : LegacyIds.Hashed("ssv2_note", rawTimestamp.Ticks, note.Value);
+                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(RawTime(note));
+                var legacyId = IdOf(note);
 
                 results.Add(new Note
                 {
@@ -56,4 +52,17 @@ public class GlookoNoteMapper(string connectorSource, GlookoTimeMapper timeMappe
 
         return results;
     }
+
+    /// <summary>The ids of the notes that Glooko deleted.</summary>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoSsv2Note> notes) => GlookoDeletions.RowIds(notes, IdOf);
+
+    /// <inheritdoc cref="GlookoDeletions.UnsettledFrom{T}"/>
+    public DateTime? UnsettledFrom(IEnumerable<GlookoSsv2Note?> notes) => GlookoDeletions.UnsettledFrom(notes, RawTime);
+
+    private DateTime RawTime(GlookoSsv2Note note) => _timeMapper.GetRawGlookoDate(note.Timestamp ?? string.Empty, null);
+
+    private string IdOf(GlookoSsv2Note note) =>
+        !string.IsNullOrEmpty(note.Guid)
+            ? LegacyIds.Of("note", note.Guid)
+            : LegacyIds.Hashed("ssv2_note", RawTime(note).Ticks, note.Value);
 }

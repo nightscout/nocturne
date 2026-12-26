@@ -64,10 +64,11 @@ public interface IHealthSeriesRepository<T>
 
     /// <summary>
     /// Soft-deletes the live records of <paramref name="ids"/> that <paramref name="source"/> wrote, as
-    /// a system delete that a later sync may re-create. Returns the number deleted.
+    /// a system delete that a later sync may re-create. They are deleted at <paramref name="deletedAt"/>, or now when it
+    /// is null. Returns the number deleted.
     /// </summary>
     Task<int> RetireAsync(
-        string source, IReadOnlyCollection<Guid> ids, DateTime deletedAt, CancellationToken ct = default);
+        string source, IReadOnlyCollection<Guid> ids, DateTime? deletedAt, CancellationToken ct = default);
 }
 
 /// <summary>A stored record and the key its source identifies it by.</summary>

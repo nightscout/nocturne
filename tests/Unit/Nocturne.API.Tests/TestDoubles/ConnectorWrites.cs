@@ -12,10 +12,16 @@ internal static class ConnectorWrites
     {
         service.Setup(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<bool>>>())).Returns((Func<Task<bool>> delete) => delete());
         service.Setup(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<int>>>())).Returns((Func<Task<int>> delete) => delete());
+        Withdrawing<CarbIntake>();
+        Withdrawing<Note>();
         Changing<Bolus>();
         Changing<CarbIntake>();
         Changing<TempBasal>();
         return service;
+
+        void Withdrawing<T>() where T : class, IV4Record =>
+            service.Setup(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyList<T>>>>()))
+                .Returns((Func<Task<IReadOnlyList<T>>> delete) => delete());
 
         void Changing<T>() where T : class, IV4Record =>
             service.Setup(s => s.ChangingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<IReadOnlyList<T>>>>()))

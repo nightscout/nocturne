@@ -641,6 +641,7 @@ public class RecentTreatmentRepublishTests : IDisposable
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
+            TestAuditHorizon.NeverPurged(),
             audit,
             _tally,
             new SettableTenantAccessor(),
