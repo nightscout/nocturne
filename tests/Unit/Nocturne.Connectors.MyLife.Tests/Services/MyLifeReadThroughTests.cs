@@ -193,7 +193,8 @@ public class MyLifeReadThroughTests
     public async Task A_full_read_with_a_month_that_could_not_be_read_is_not_taken_as_read()
     {
         _source.UnreadableMonth = "202604";
-        await _service.SyncDataAsync(_config, CancellationToken.None);
+        (await _service.SyncDataAsync(_config, CancellationToken.None)).Success.Should().BeFalse();
+        _source.UnreadableMonth = null;
 
         (await FirstMonthAskedAsync()).Should().Be("202512");
     }

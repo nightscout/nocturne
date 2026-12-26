@@ -28,6 +28,24 @@ describe("getActogramData", () => {
     ]);
   });
 
+  it("keeps the side of the sensor's range that a reading was past", async () => {
+    getActogram.mockResolvedValueOnce({
+      glucose: [{ time: 1, sgv: 39, outsideSensorRange: "Below" }],
+    });
+
+    expect((await getActogramData({ from: 0, to: 1 })).glucoseData).toEqual([
+      expect.objectContaining({ mills: 1, outsideSensorRange: "Below" }),
+    ]);
+  });
+
+  it("passes on the days whose steps came as one total", async () => {
+    getActogram.mockResolvedValueOnce({ daysWithUntimedSteps: ["2025-01-10"] });
+
+    expect((await getActogramData({ from: 0, to: 1 })).daysWithUntimedSteps).toEqual([
+      "2025-01-10",
+    ]);
+  });
+
   it("carries null, not undefined, when there are no readings", async () => {
     getActogram.mockResolvedValueOnce({});
 

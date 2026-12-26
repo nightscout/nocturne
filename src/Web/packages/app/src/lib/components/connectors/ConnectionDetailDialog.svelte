@@ -292,6 +292,9 @@
           {#if connection.direction === ConnectionDirection.Fetches}
             <ConnectionTime label="Last sync" at={connection.lastSyncAt} fallback="Never" />
           {/if}
+          {#if connection.lastPumpUploadAt}
+            <ConnectionTime label="Last upload from the pump" at={connection.lastPumpUploadAt} />
+          {/if}
           {#if connection.timeZone}
             <span>
               Time zone
@@ -340,7 +343,7 @@
             {#if connection.status === ConnectionStatus.Error}
               <p class="flex items-start gap-2 text-sm text-destructive">
                 <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                {syncReasonText(connection.errorReason)}
+                {syncReasonText(connection.errorReason, connection.sourceEnd, connection.errorRead)}
               </p>
             {/if}
             {#if connection.clientUri}

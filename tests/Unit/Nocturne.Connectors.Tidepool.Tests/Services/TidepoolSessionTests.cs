@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Core.Models.Connectors;
 using Xunit;
@@ -70,6 +71,19 @@ public class TidepoolSessionTests
 
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
+    }
+
+    [Fact]
+    public async Task ASignInThatNamesNoUser_IsASignInProblem_AndAsksForNoData()
+    {
+        var tidepool = new FakeTidepool { LoginBody = "{}" };
+        var (service, config) = Build(tidepool, Config());
+
+        var result = await GlucoseSync(service, config);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        tidepool.DataPaths.Should().BeEmpty();
     }
 
     [Fact]
@@ -151,6 +165,8 @@ public class TidepoolSessionTests
         /// <summary>The user ids a live session may read.</summary>
         internal string[] Readable { get; init; } = [AccountUserId];
 
+        internal string LoginBody { get; init; } = $$"""{"userid":"{{AccountUserId}}"}""";
+
         internal int Logins { get; private set; }
         internal List<string> DataPaths { get; } = [];
 
@@ -168,7 +184,7 @@ public class TidepoolSessionTests
 
                 Logins++;
                 _live = $"session-{Logins}";
-                var login = Json($$"""{"userid":"{{AccountUserId}}"}""", HttpStatusCode.OK);
+                var login = Json(LoginBody, HttpStatusCode.OK);
                 login.Headers.Add(TidepoolConstants.Headers.SessionToken, _live);
                 return Task.FromResult(login);
             }

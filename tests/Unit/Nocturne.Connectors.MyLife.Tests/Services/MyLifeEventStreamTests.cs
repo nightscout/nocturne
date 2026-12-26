@@ -21,52 +21,44 @@ public class MyLifeEventStreamTests
         string since, string until, params string[] months)
     {
         var service = new MonthService();
-        var sync = new MyLifeSyncService(
-            new MyLifeSoapClient(new HttpClient(service), NullLogger<MyLifeSoapClient>.Instance),
-            NullLogger<MyLifeSyncService>.Instance);
 
-        var batches = new List<MyLifeMonthBatch>();
-        await foreach (var batch in sync.FetchEventsPerMonthAsync(
-            "https://example.com", "token", "patient-1", Utc(since), Utc(until), CancellationToken.None))
-            batches.Add(batch);
+        var batches = await ReadAsync(service, since, until);
 
         service.Asked.Should().Equal(months);
         batches.Select(b => b.Month).Should().Equal(months);
         batches.SelectMany(b => b.Events.Select(e => e.EventId)).Should().Equal(months.SelectMany(m => new[] { $"{m}-a", $"{m}-b" }));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AMonthWhoseAnswerIsNoArchive_IsNamedAsUnreadable(bool faults)
+    [Fact]
+    public async Task AFileWithNothingInItDoesNotEndTheArchive()
     {
-        var sync = new MyLifeSyncService(
-            new MyLifeSoapClient(new HttpClient(new MonthService { NoArchive = "202602", Faults = faults }), NullLogger<MyLifeSoapClient>.Instance),
-            NullLogger<MyLifeSyncService>.Instance);
+        var service = new MonthService { FirstFile = "null" };
 
-        var batches = new List<MyLifeMonthBatch>();
-        await foreach (var batch in sync.FetchEventsPerMonthAsync(
-            "https://example.com", "token", "patient-1", Utc("2026-01-10"), Utc("2026-03-10"), CancellationToken.None))
-            batches.Add(batch);
+        var batches = await ReadAsync(service, "2026-01-10", "2026-03-10");
 
-        batches.Where(batch => batch.Unreadable is not null).Select(batch => batch.Month).Should().Equal("202602");
-        batches.Select(batch => batch.Events.Count).Should().Equal(2, 0, 2);
+        batches.SelectMany(b => b.Events.Select(e => e.EventId)).Should().Equal("202601-b", "202602-b", "202603-b");
     }
 
-    /// <summary>An answer without a result is how a month with nothing in it can look.</summary>
     [Fact]
-    public async Task AMonthWithoutAResult_IsNotUnreadable()
+    public async Task ThePumpSettingsAreReadFromTheirArchive()
     {
-        var sync = new MyLifeSyncService(
-            new MyLifeSoapClient(new HttpClient(new SoapStubHandler(loginSucceeds: true)), NullLogger<MyLifeSoapClient>.Instance),
-            NullLogger<MyLifeSyncService>.Instance);
+        var readouts = await SyncOf(new MonthService())
+            .FetchPumpSettingsAsync("https://example.com", "token", "patient-1", CancellationToken.None);
 
+        readouts.Select(r => r.Id).Should().Equal("readout-1");
+    }
+
+    private static MyLifeSyncService SyncOf(MonthService service) => new(
+        new MyLifeSoapClient(new HttpClient(service), NullLogger<MyLifeSoapClient>.Instance),
+        NullLogger<MyLifeSyncService>.Instance);
+
+    private static async Task<List<MyLifeMonthBatch>> ReadAsync(MonthService service, string since, string until)
+    {
         var batches = new List<MyLifeMonthBatch>();
-        await foreach (var batch in sync.FetchEventsPerMonthAsync(
-            "https://example.com", "token", "patient-1", Utc("2026-01-10"), Utc("2026-03-10"), CancellationToken.None))
+        await foreach (var batch in SyncOf(service).FetchEventsPerMonthAsync(
+            "https://example.com", "token", "patient-1", Utc(since), Utc(until), CancellationToken.None))
             batches.Add(batch);
-
-        batches.Should().NotContain(batch => batch.Unreadable != null || batch.Events.Count > 0);
+        return batches;
     }
 
     private static DateTime Utc(string day) => DateTime.SpecifyKind(DateTime.Parse(day, CultureInfo.InvariantCulture), DateTimeKind.Utc);
@@ -78,25 +70,25 @@ public class MyLifeEventStreamTests
 
         public List<string?> Asked { get; } = [];
 
-        /// <summary>The month answered with something that is no archive, or null.</summary>
-        public string? NoArchive { get; init; }
-
-        /// <summary>Whether that answer is a fault instead.</summary>
-        public bool Faults { get; init; }
+        /// <summary>What the first file of each month holds, or null for one event.</summary>
+        public string? FirstFile { get; init; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = XDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            if (body.Descendants(Service + "SyncPumpSettings").Any())
+                return Answer($"<SyncPumpSettingsResult>{MyLifeArchives.Encrypted("null", """[{"Id":"readout-1"}]""")}</SyncPumpSettingsResult>");
+
             var month = body.Descendants(Service + "month").SingleOrDefault()?.Value;
             Asked.Add(month);
-            var archive = month == NoArchive ? MyLifeArchives.EncryptedBytes("no archive"u8.ToArray()) : MyLifeArchives.Encrypted($$"""[{"EventId":"{{month}}-a"}]""", $$"""[{"EventId":"{{month}}-b"}]""");
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(
-                    month == NoArchive && Faults
-                        ? "<Envelope><Body><Fault/></Body></Envelope>"
-                        : $"<Envelope><Body><SyncEventsResult>{archive}</SyncEventsResult></Body></Envelope>", Encoding.UTF8, "text/xml"),
-            };
+
+            var archive = MyLifeArchives.Encrypted(FirstFile ?? $$"""[{"EventId":"{{month}}-a"}]""", $$"""[{"EventId":"{{month}}-b"}]""");
+            return Answer($"<SyncEventsResult>{archive}</SyncEventsResult>");
         }
+
+        private static HttpResponseMessage Answer(string result) => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent($"<Envelope><Body>{result}</Body></Envelope>", Encoding.UTF8, "text/xml"),
+        };
     }
 }

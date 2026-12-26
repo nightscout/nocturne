@@ -30,7 +30,8 @@ public interface ISourceOwnedDataReader
     /// The rows of every table a connection is listed by, from <paramref name="windowStart"/> on,
     /// one bucket per table, writer and pair of origin handles. With <paramref name="shownOnly"/>, only
     /// the rows a read shows: none that deduplication marked a copy of another, and of sensor glucose only the
-    /// canonical stream's readings.
+    /// canonical stream's readings. Steps and heart rate that another source's day hides
+    /// (<see cref="Health.HealthSourceOrder"/>) still count.
     /// </summary>
     Task<IReadOnlyList<WriterBucket>> WriterBucketsAsync(
         DateTime windowStart, DateTime last24Hours, bool shownOnly, CancellationToken ct);

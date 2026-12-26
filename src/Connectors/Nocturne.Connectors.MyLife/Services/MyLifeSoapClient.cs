@@ -111,7 +111,6 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
         return result;
     }
 
-    /// <exception cref="InvalidDataException">The answer is no SOAP envelope, or is a fault.</exception>
     public async Task<string?> SyncEventsAsync(
         string serviceUrl,
         string patientId,
@@ -131,38 +130,8 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
             "</s:Body>" +
             "</s:Envelope>";
 
-        var url = CombineUrl(serviceUrl, MyLifeConstants.ServicePaths.SyncService);
-
-        var response = await PostSoapAsync(
-            url,
-            MyLifeConstants.SoapActions.SyncEvents,
-            body,
-            cancellationToken
-        );
-
-        if (string.IsNullOrWhiteSpace(response)) return null;
-
-        ThrowIfUnreadable(response);
-        return ExtractSoapResult(response, "SyncEventsResult");
-    }
-
-    private static void ThrowIfUnreadable(string xml)
-    {
-        XElement? envelope;
-        try
-        {
-            envelope = XDocument.Parse(xml).Root;
-        }
-        catch (XmlException ex)
-        {
-            throw new InvalidDataException($"it is not XML (line {ex.LineNumber}, position {ex.LinePosition})");
-        }
-
-        if (envelope?.Name.LocalName != "Envelope")
-            throw new InvalidDataException("it is not a SOAP envelope");
-
-        if (envelope.Elements().Elements().Any(element => element.Name.LocalName == "Fault"))
-            throw new InvalidDataException("it is a SOAP fault");
+        return await PostSyncAsync(
+            serviceUrl, MyLifeConstants.SoapActions.SyncEvents, body, "SyncEventsResult", cancellationToken);
     }
 
     public async Task<string?> SyncPumpSettingsAsync(
@@ -182,18 +151,8 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
             "</s:Body>" +
             "</s:Envelope>";
 
-        var url = CombineUrl(serviceUrl, MyLifeConstants.ServicePaths.SyncService);
-
-        var response = await PostSoapAsync(
-            url,
-            MyLifeConstants.SoapActions.SyncPumpSettings,
-            body,
-            cancellationToken
-        );
-
-        if (string.IsNullOrWhiteSpace(response)) return null;
-
-        return ExtractSoapResult(response, "SyncPumpSettingsResult");
+        return await PostSyncAsync(
+            serviceUrl, MyLifeConstants.SoapActions.SyncPumpSettings, body, "SyncPumpSettingsResult", cancellationToken);
     }
 
     private async Task<string> PostSoapAsync(
@@ -201,6 +160,15 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
         string action,
         string body,
         CancellationToken cancellationToken)
+    {
+        var response = await SendSoapAsync(url, action, body, cancellationToken);
+        var content = await response.Content.ReadAsStringAsync(cancellationToken);
+        ThrowIfFailed(response, action);
+        return content;
+    }
+
+    private async Task<HttpResponseMessage> SendSoapAsync(
+        string url, string action, string body, CancellationToken cancellationToken)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
         {
@@ -213,10 +181,12 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
         request.Headers.Add("SOAPAction", action);
         request.Content = new StringContent(body, Encoding.UTF8, "text/xml");
 
-        var response = await httpClient.SendAsync(request, cancellationToken);
-        var content = await response.Content.ReadAsStringAsync(cancellationToken);
+        return await httpClient.SendAsync(request, cancellationToken);
+    }
 
-        if (response.IsSuccessStatusCode) return content;
+    private void ThrowIfFailed(HttpResponseMessage response, string action)
+    {
+        if (response.IsSuccessStatusCode) return;
 
         logger.LogWarning("MyLife SOAP request failed {StatusCode}", response.StatusCode);
 
@@ -242,6 +212,51 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
             logger.LogWarning(ex, "Failed to parse SOAP XML response for element {ElementName}", elementName);
             return null;
         }
+    }
+
+    /// <returns>The text of the result element, or null when mylife holds nothing to send.</returns>
+    /// <exception cref="InvalidDataException">The answer is no SOAP envelope, or is a SOAP fault.</exception>
+    private async Task<string?> PostSyncAsync(
+        string serviceUrl, string action, string body, string resultElement, CancellationToken cancellationToken)
+    {
+        var response = await SendSoapAsync(
+            CombineUrl(serviceUrl, MyLifeConstants.ServicePaths.SyncService), action, body, cancellationToken);
+        ThrowIfFailed(response, action);
+
+        string content;
+        try
+        {
+            content = await response.Content.ReadAsStringAsync(cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // How HttpContent refuses to read text in a charset .NET does not know.
+            throw new InvalidDataException("its charset is not known", ex);
+        }
+
+        return string.IsNullOrWhiteSpace(content) ? null : ReadSoapResult(content, resultElement);
+    }
+
+    private static string? ReadSoapResult(string xml, string elementName)
+    {
+        XElement? envelope;
+        try
+        {
+            envelope = XDocument.Parse(xml).Root;
+        }
+        catch (XmlException ex)
+        {
+            // The message of the inner exception would quote names out of the answer, and it is logged.
+            throw new InvalidDataException($"it is not XML (line {ex.LineNumber}, position {ex.LinePosition})");
+        }
+
+        if (envelope?.Name.LocalName != "Envelope")
+            throw new InvalidDataException("it is not a SOAP envelope");
+
+        if (envelope.Elements().Elements().Any(element => element.Name.LocalName == "Fault"))
+            throw new InvalidDataException("it is a SOAP fault");
+
+        return envelope.Descendants().FirstOrDefault(element => element.Name.LocalName == elementName)?.Value;
     }
 
     private static string CombineUrl(string serviceUrl, string path)

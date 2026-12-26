@@ -15,6 +15,17 @@ const IMPORT = `import ${COMPONENT} from '#lib/components/docs/CodeBlock.svelte'
 /** A `<script>` that is not the module script. */
 const INSTANCE_SCRIPT = /^<script(?![^>]*\b(?:context\s*=\s*["']module["']|module\b))[^>]*>/;
 
+/**
+ * The text as a JavaScript template literal on one line. It is not a string literal, because
+ * `rehypeReaderSite` puts the reader's domain into it.
+ *
+ * @param {string} text
+ */
+function templateLiteral(text) {
+  const body = JSON.stringify(text).slice(1, -1).replaceAll("`", "\\`").replaceAll("${", "\\${");
+  return "`" + body + "`";
+}
+
 export function remarkCodeBlocks() {
   /** @param {MdastNode} tree */
   return (tree) => {
@@ -24,8 +35,7 @@ export function remarkCodeBlocks() {
       for (const child of node.children ?? []) {
         if (child.type === "code") {
           child.type = "html";
-          // A JSON string is a JavaScript string literal, which Svelte reads inside the braces.
-          child.value = `<${COMPONENT} code={${JSON.stringify(child.value ?? "")}} />`;
+          child.value = `<${COMPONENT} code={${templateLiteral(child.value ?? "")}} />`;
           found = true;
         } else {
           visit(child);

@@ -26,6 +26,19 @@ public record SensorContext
     public SensorRangeSide? LatestOutsideSensorRange { get; init; }
 
     /// <summary>
+    /// Whether <see cref="LatestValue"/> stands in for LOW. Null without a value, so a replay fact keeps its last state
+    /// as that of the value does.
+    /// </summary>
+    [ReplayFact("latest_glucose_is_below_sensor_range", Scope.GlucoseRead, decimals: 0)]
+    public bool? LatestIsBelowSensorRange => LatestIsPast(SensorRangeSide.Below);
+
+    /// <summary><see cref="LatestIsBelowSensorRange"/> for HIGH.</summary>
+    [ReplayFact("latest_glucose_is_above_sensor_range", Scope.GlucoseRead, decimals: 0)]
+    public bool? LatestIsAboveSensorRange => LatestIsPast(SensorRangeSide.Above);
+
+    private bool? LatestIsPast(SensorRangeSide side) => LatestValue is null ? null : LatestOutsideSensorRange == side;
+
+    /// <summary>
     /// Timestamp of the most recent glucose reading.
     /// </summary>
     public required DateTime? LatestTimestamp { get; init; }
@@ -183,7 +196,10 @@ public record SensorContext
     [ReplayFact("temp_basal_rate", Scope.TreatmentsRead, decimals: 2)]
     public decimal? TempBasalRate => ActiveTempBasal?.Rate;
 
-    /// <summary>Latest uploader (phone) battery level in percent, when available.</summary>
+    /// <summary>
+    /// The lowest of the newest battery level (percent) of each uploader (phone) that reported one within
+    /// <see cref="Battery.UploaderBatterySelection.RecentWindowMinutes"/>, null when none did.
+    /// </summary>
     [ReplayFact("uploader_battery_percent", Scope.DevicesRead, decimals: 0)]
     public decimal? UploaderBatteryPercent { get; init; }
 
@@ -270,7 +286,7 @@ public record SensorContext
     /// <summary>True when the tenant has at least one PumpSnapshot recorded.</summary>
     public bool HasEverPumpSnapshot { get; init; }
 
-    /// <summary>True when the tenant has at least one UploaderSnapshot recorded.</summary>
+    /// <summary>True when <see cref="UploaderBatteryPercent"/> has a level; the engine reads no level without it.</summary>
     public bool HasEverUploaderSnapshot { get; init; }
 
     /// <summary>True when the tenant has at least one ApsSnapshot with a non-null sensitivity ratio.</summary>
@@ -279,16 +295,14 @@ public record SensorContext
     // ----- Phase 2 leaves -----
 
     /// <summary>
-    /// Coarse glucose bucket derived from the active TargetRangeEntry boundaries and
-    /// <see cref="LatestValue"/>, or from clinical defaults when the profile has no target range.
+    /// Coarse glucose bucket of <see cref="LatestValue"/>, placed as docs/alerts/engine-semantics.md §4 says.
     /// Null when no glucose reading is available or the target range could not be read, where a
     /// <c>glucose_bucket</c> condition is unknown.
     /// </summary>
     public GlucoseBucket? GlucoseBucket { get; init; }
 
     /// <summary>
-    /// The low end of the profile's target range in effect at the evaluation instant, in mg/dL: the
-    /// entry <see cref="GlucoseBucket"/> is placed with. Null when the profile has no target range,
+    /// The low end of the profile's target range in effect at the evaluation instant, in mg/dL. Null when the profile has no target range,
     /// where the bucket falls back to its defaults and this never does
     /// (docs/alerts/engine-semantics.md §4).
     /// </summary>
@@ -447,9 +461,9 @@ public sealed record SpansRead(DateTime At, DateTime? NewestStart);
 public sealed record ActiveTrackerReference(DateTime ReferenceAt, DateTime? RecordedAt, bool IsScheduled = false);
 
 /// <summary>
-/// A single predicted glucose value at a future offset from "now".
+/// A single predicted glucose value.
 /// </summary>
-/// <param name="OffsetMinutes">Minutes ahead of the most recent reading.</param>
+/// <param name="OffsetMinutes">Minutes from now; 0 is the current minute.</param>
 /// <param name="Mgdl">Predicted glucose in mg/dL.</param>
 public record PredictedGlucosePoint(int OffsetMinutes, decimal Mgdl);
 
@@ -1039,8 +1053,14 @@ public class AlertTrackerState
 /// <param name="WatchedUntil">The engine's start of the gap, as it last returned it; null before it returned one.</param>
 /// <param name="SnoozedUntil">The excursion's snooze, lapsed or not; null without one.</param>
 /// <param name="SilencedSince">Since when a rule that supersedes its rule has silenced it; null while none does.</param>
+/// <param name="GivenAt">
+/// When the person gave an acknowledgement for everyone that arrived later, or null. Null as well without
+/// <paramref name="WatchedUntil"/>: the engine then measures the gap from the answer, and an earlier instant would
+/// make a gap of the answer's own delay.
+/// </param>
 public sealed record ExcursionAnswer(
-    DateTime At, bool ForEveryone, DateTime? WatchedUntil, DateTime? SnoozedUntil, DateTime? SilencedSince);
+    DateTime At, bool ForEveryone, DateTime? WatchedUntil, DateTime? SnoozedUntil, DateTime? SilencedSince,
+    DateTime? GivenAt = null);
 
 /// <summary>
 /// A composable alert rule with condition tree and hysteresis settings.
@@ -1207,6 +1227,14 @@ public record AlertPayload
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SensorRangeSide? OutsideSensorRange { get; init; }
 
+    /// <summary>
+    /// <see cref="GlucoseValue"/> as text with its unit (<see cref="V4.GlucoseUnits.ToText"/>), or LOW or HIGH when
+    /// <see cref="OutsideSensorRange"/> is set. Only a webhook gets it, in the units its channel is read in; absent
+    /// on every other channel and without a value.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? GlucoseText { get; init; }
+
     /// <summary>Glucose trend direction string (e.g., "Flat", "SingleUp").</summary>
     public required string? Trend { get; init; }
 
@@ -1250,4 +1278,23 @@ public record AlertPayload
     /// <summary>Why the alert was sent again; absent on the opening's send.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Alerts.AlertRenotifyCause? Cause { get; init; }
+
+    /// <summary>On a <see cref="Alerts.AlertPayloadKind.Resolved"/> message, when the alert ended; absent on every other kind.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? ResolvedAt { get; init; }
+
+    /// <summary>On a <see cref="Alerts.AlertPayloadKind.Resolved"/> message, why the alert ended, when that is stored.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Alerts.ExcursionCloseReason? Reason { get; init; }
+
+    /// <summary>On an <see cref="Alerts.AlertPayloadKind.Acknowledged"/> message, when the alert was acknowledged; absent on every other kind.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? AcknowledgedAt { get; init; }
+
+    /// <summary>
+    /// On an <see cref="Alerts.AlertPayloadKind.Acknowledged"/> message, who acknowledged the alert, as
+    /// <c>alert_acknowledged</c> names them: usually a name, but it can be an id or the name of a clock.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedBy { get; init; }
 }

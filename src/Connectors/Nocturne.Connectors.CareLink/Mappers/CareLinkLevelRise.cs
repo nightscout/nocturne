@@ -31,8 +31,6 @@ public sealed class CareLinkLevelRise
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<CareLinkConnectorConfiguration>();
 
-    private const string GuardianFamily = "Guardian";
-
     /// <summary>
     /// The smallest reservoir rise read as a change. An assumption, not a measurement: no captured
     /// payload shows how far the level of one reservoir can drift upward between uploads.
@@ -160,7 +158,7 @@ public sealed class CareLinkLevelRise
     /// </summary>
     public CareLinkLevelReading? Read(CareLinkData data)
     {
-        if (data.MedicalDeviceFamily?.Contains(GuardianFamily, StringComparison.OrdinalIgnoreCase) == true)
+        if (data.IsGuardian)
             return null;
 
         if (_readLevel(data) is not { } level
