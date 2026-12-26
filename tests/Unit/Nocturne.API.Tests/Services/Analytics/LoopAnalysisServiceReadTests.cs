@@ -336,8 +336,8 @@ public class LoopAnalysisServiceReadTests
         _dia = settingsDia;
 
         (await HoursWithIob(From, null, ownDia, 2)).Should().Equal(Enumerable.Range(2, 10));
-        (await HoursWithIob(From, From, ownDia, 2, 9)).Should().Equal(
-            Enumerable.Range(10, 9), "a dose just before the edge acts for 10 hours after it");
+        (await HoursWithIob(From, From, ownDia, 2, 14)).Should().Equal(
+            [22, 23], "an extended bolus just before the edge runs for up to 12 hours after it and acts for 10 more");
     }
 
     [Fact]
@@ -345,7 +345,7 @@ public class LoopAnalysisServiceReadTests
     {
         _diaBeforeFrom = 20;
 
-        (await HoursWithIob(From.AddDays(-1), From, null, 2, 9)).Should().Equal(Enumerable.Range(8, 9));
+        (await HoursWithIob(From.AddDays(-1), From, null, 12, 18)).Should().Equal(Enumerable.Range(17, 7));
     }
 
     /// <summary>The hours of the day at which the daily profile has an insulin on board, after a bolus at each of <paramref name="doseHours"/>.</summary>

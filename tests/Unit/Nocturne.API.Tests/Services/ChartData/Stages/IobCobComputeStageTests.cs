@@ -670,7 +670,7 @@ public class IobCobComputeStageTests
             .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns(new IobResult());
 
-        var (iobSeries, _, minIob, maxIob, _, _) = _stage.BuildIobCobSeries(
+        var (iobSeries, _, minIob, maxIob, _, _, _) = _stage.BuildIobCobSeries(
             boluses, [], start, start + 5 * minute, start + 5 * minute, 5, [], PumpSuspensions.None, timeline, [], [], []);
 
         iobSeries.Select(p => p.Value).Should().Equal(0.0, null);
