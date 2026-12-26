@@ -45,7 +45,7 @@ public class LibreConnectorService(
     private LibreUserConnection? _selectedConnection;
 
     /// <summary>Why the last connections lookup failed; null when it was answered.</summary>
-    private ConnectorSyncReason? _connectionsFailure;
+    private FetchFailure? _connectionsFailure;
 
     /// <summary>
     ///     Why the last connections lookup named nobody to read, and the detail for the log; null when it chose
@@ -248,7 +248,7 @@ public class LibreConnectorService(
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Failed to load LibreLinkUp connections: {StatusCode}", response.StatusCode);
-                _connectionsFailure = ConnectorFaults.ReasonOf(response.StatusCode);
+                _connectionsFailure = FetchFailure.Of(response.StatusCode);
                 _connectionsRefusedSession = response.StatusCode == HttpStatusCode.Unauthorized;
                 return;
             }
@@ -268,7 +268,7 @@ public class LibreConnectorService(
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
-            _connectionsFailure = ConnectorFaults.ReasonOf(ex);
+            _connectionsFailure = FetchFailure.Of(ex);
             if (!TrackIfRefused(ex, "The connections lookup"))
                 _logger.LogError(ex, "Error loading LibreLinkUp connections");
         }

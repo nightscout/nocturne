@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.ChartData;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Services.Analytics;
@@ -12,6 +13,8 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -38,7 +41,7 @@ public class AnalyticsQueryBoundsTests
     public async Task ChartDataIntervalMinutes_OutOfRange_IsRefusedNamingTheParameter(int interval)
     {
         var service = new Mock<IChartDataService>(MockBehavior.Strict);
-        using var host = ControllerPipelineHost.For(new ChartDataController(service.Object));
+        using var host = ControllerPipelineHost.For(new ChartDataController(service.Object, Mock.Of<IChartNotes>()));
 
         var response = await host.GetTestClient().GetAsync(
             $"/api/v4/chartdata/dashboard?startTime={Start}&endTime={Start + 3_600_000}&intervalMinutes={interval}");
@@ -57,7 +60,7 @@ public class AnalyticsQueryBoundsTests
             .Setup(s => s.GetDashboardChartDataAsync(
                 It.IsAny<long>(), It.IsAny<long>(), interval, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DashboardChartData());
-        using var host = ControllerPipelineHost.For(new ChartDataController(service.Object));
+        using var host = ControllerPipelineHost.For(new ChartDataController(service.Object, Mock.Of<IChartNotes>()));
 
         var response = await host.GetTestClient().GetAsync(
             $"/api/v4/chartdata/dashboard?startTime={Start}&endTime={Start + 3_600_000}&intervalMinutes={interval}");
@@ -122,7 +125,9 @@ public class AnalyticsQueryBoundsTests
                 .AddSingleton(StateSpans(repositories))
                 .BuildServiceProvider()),
             new StatisticsService(TimeProvider.System),
-            InsulinDeliveryReaders.Over());
+            InsulinDeliveryReaders.Over(),
+            new Mock<IDeletedTreatmentsReader>(repositories).Object,
+            Mock.Of<ITenantAccessor>(), Mock.Of<ITenantMembershipRepository>(), Mock.Of<ISubjectRepository>());
 
     [Theory]
     [InlineData(TreatmentLogController.MinDayCount - 1)]

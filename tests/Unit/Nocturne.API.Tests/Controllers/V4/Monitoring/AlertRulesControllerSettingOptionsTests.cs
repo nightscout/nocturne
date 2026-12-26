@@ -37,6 +37,7 @@ public class AlertRulesControllerSettingOptionsTests
             new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(factory),
             new AlertRuleRepository(factory, TimeProvider.System),
+            new DndWindowRepository(factory, TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),

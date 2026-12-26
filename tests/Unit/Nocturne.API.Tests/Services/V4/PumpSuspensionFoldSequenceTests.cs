@@ -251,6 +251,31 @@ public class PumpSuspensionFoldSequenceTests
         Text(await pump.SuspensionsAsync()).Should().Be(expected);
     }
 
+    /// <summary>
+    /// A person deletes the span of a suspend, which is then sent again with a time inside a span that was moved past the
+    /// deleted one. It ends nothing. When its span is not deleted, or another suspend comes with it, the moved one gives its
+    /// time up.
+    /// </summary>
+    [Theory]
+    [InlineData("S0", 60, null, "50-80")]
+    [InlineData("S0", 60, "S70", "50-50 70-80")]
+    [InlineData(null, 60, null, "50-50 60-80")]
+    public async Task ASuspendWhoseSpanWasDeleted_MovedIntoAMovedSpan_LeavesItsTime(
+        string? deleted, int movedTo, string? beside, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+        await pump.ArriveAsync(150, "S0 R50");
+        await pump.ArriveAsync(160, "S40 R80");
+        if (deleted is not null)
+            await pump.DeleteAsync(deleted);
+
+        await pump.EditAsync(170, "S0", movedTo);
+        if (beside is not null)
+            await pump.ArriveAsync(180, beside);
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
     /// <summary>A moved span a person ended keeps its time, whichever record contradicts it.</summary>
     [Theory]
     [InlineData(75, "R40", "0-40 60-75")]
@@ -403,6 +428,19 @@ public class PumpSuspensionFoldSequenceTests
 
         Text(spans).Should().Be("10-open");
     }
+
+    /// <summary>
+    /// A treatment suspends the pump 39 hours after the last status that said so. No status says that it was suspended
+    /// from a day after the first, so the status's suspension ends there, and the treatment's runs on.
+    /// </summary>
+    [Theory]
+    [InlineData("360 s360 | 2700 S2700 | 3600 r3600", "360-1800 2700-3600")]
+    [InlineData("360 s360 | 2700 S2700 | 3000 u3000 | 3600 r3600", "360-1800 2700-3000")]
+    [InlineData("360 s360 | 2700 S2700 | 3600 r3600 | 3601 r3600", "360-1800 2700-3600")]
+    [InlineData("360 s360 | 600 S600 | 3600 r3600", "360-600 600-2040")]
+    [InlineData("360 s360 | 2700 S2700 | 2710 R2705 | 3600 r3600", "360-1800 2700-2705")]
+    public async Task ATreatmentsSuspendAfterASilence_LeavesTheSilentTimeUnsuspended(string arrivals, string expected) =>
+        Text(await SpansOfAsync(arrivals)).Should().Be(expected);
 
     private static async Task<IReadOnlyList<(int Start, int? End)>> SpansOfAsync(string arrivals)
     {

@@ -296,6 +296,46 @@ public class AlertsController : ControllerBase
     }
 
     /// <summary>
+    /// The periods in which another alert held a rule back (docs/alerts/engine-semantics.md §7.1), the newest
+    /// first, with those that still last. Paged as <see cref="GetAlertHistory"/> is.
+    /// </summary>
+    [HttpGet("hold-backs")]
+    [DenyNoAccountViewer]
+    [RequireScope(Scope.AlertsRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(AlertHoldBackHistoryResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AlertHoldBackHistoryResponse>> GetHoldBacks(
+        [FromServices] IAlertRepository alerts,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] Guid? alertRuleId = null,
+        CancellationToken ct = default)
+    {
+        pageSize = V4ReadLimits.ClampPageSize(pageSize);
+        page = V4ReadLimits.ClampPageNumber(page, pageSize);
+
+        var (items, totalCount) = await alerts.GetHoldBackPeriodsAsync(alertRuleId, (page - 1) * pageSize, pageSize, ct);
+
+        return Ok(new AlertHoldBackHistoryResponse
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount,
+            TotalPages = (int)Math.Ceiling((double)totalCount / pageSize),
+            Items = items.Select(h => new AlertHoldBackResponse
+            {
+                Id = h.Id,
+                AlertRuleId = h.AlertRuleId,
+                RuleName = h.RuleName,
+                HeldBackById = h.HeldBackById,
+                HeldBackByName = h.HeldBackByName,
+                StartedAt = h.StartedAt,
+                EndedAt = h.EndedAt,
+            }).ToList(),
+        });
+    }
+
+    /// <summary>
     /// The sends of each excursion that went to a fallback channel because a channel on Nocturne
     /// Relay did not deliver, oldest first. Channel types only: a destination is not read here.
     /// </summary>
@@ -375,7 +415,8 @@ public class AlertsController : ControllerBase
 
     /// <summary>
     /// Acknowledge every open alert for everyone, which stops its escalation. With <c>givenAt</c>, an alert
-    /// that opened after that time is left open, because nobody has answered it.
+    /// that opened after that time is left open, because nobody has answered it. So is an alert whose earlier
+    /// acknowledgement or mute a long gap in the data ended after that time.
     /// </summary>
     [HttpPost("acknowledge")]
     [Authorize]
@@ -383,28 +424,21 @@ public class AlertsController : ControllerBase
     [RemoteCommand(Invalidates = ["GetActiveAlerts"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> Acknowledge(
-        [FromBody] AcknowledgeRequest request,
-        [FromServices] AlertReceiptService receipts, CancellationToken ct)
+        [FromBody] AcknowledgeRequest request, CancellationToken ct)
     {
-        var answered = await _acknowledgementService.AcknowledgeAllAsync(
+        await _acknowledgementService.AcknowledgeAllAsync(
             _tenantAccessor.TenantId,
             User.ResolveAcknowledger(request.AcknowledgedBy),
             ct,
             request.Origin());
-
-        // As for one excursion: acknowledging an alarm is also seeing it.
-        if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
-        {
-            foreach (var excursionId in answered)
-                await receipts.RecordAsync(excursionId, member, ct);
-        }
 
         return NoContent();
     }
 
     /// <summary>
     /// Acknowledge a single alert excursion. A caller with <c>alerts.readwrite</c> acknowledges it
-    /// for everyone; anyone else mutes it for themselves. The response says which applied.
+    /// for everyone; anyone else mutes it for themselves. The response says which applied, or that a
+    /// <c>givenAt</c> from before a long gap in the data left the alert open.
     /// Returns 404 when the excursion does not exist for the current tenant. Also accepts
     /// <c>device.notify</c>, which a registered client device and every member holding a permission
     /// has, but not a guest link.
@@ -425,8 +459,7 @@ public class AlertsController : ControllerBase
     [ProducesResponseType(typeof(AcknowledgeExcursionResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AcknowledgeExcursionResponse>> AcknowledgeExcursion(
-        Guid excursionId, [FromBody] AcknowledgeRequest request,
-        [FromServices] AlertReceiptService receipts, CancellationToken ct)
+        Guid excursionId, [FromBody] AcknowledgeRequest request, CancellationToken ct)
     {
         var tenantId = _tenantAccessor.TenantId;
 
@@ -450,10 +483,6 @@ public class AlertsController : ControllerBase
             broadcast: true,
             ct,
             request.Origin());
-
-        // Acknowledging is also seeing it, so the receipts list everyone who did either.
-        if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
-            await receipts.RecordAsync(excursionId, member, ct);
 
         return Ok(new AcknowledgeExcursionResponse { Outcome = outcome });
     }
@@ -781,6 +810,31 @@ public class HistoryExcursionResponse
     public List<AlertFallbackResponse> Fallbacks { get; set; } = [];
 }
 
+public class AlertHoldBackHistoryResponse
+{
+    public int Page { get; set; }
+    public int PageSize { get; set; }
+    public int TotalCount { get; set; }
+    public int TotalPages { get; set; }
+    public List<AlertHoldBackResponse> Items { get; set; } = [];
+}
+
+/// <summary>A period in which one alert held a rule back.</summary>
+public class AlertHoldBackResponse
+{
+    public Guid Id { get; set; }
+    public Guid AlertRuleId { get; set; }
+    public string RuleName { get; set; } = string.Empty;
+
+    /// <summary>The rule whose alert held it back, which can be deleted since.</summary>
+    public Guid HeldBackById { get; set; }
+    public string HeldBackByName { get; set; } = string.Empty;
+    public DateTime StartedAt { get; set; }
+
+    /// <summary>Null while it lasts.</summary>
+    public DateTime? EndedAt { get; set; }
+}
+
 /// <summary>A send to a fallback channel, for an alert a channel on Nocturne Relay did not deliver.</summary>
 public class AlertFallbackResponse
 {
@@ -838,7 +892,9 @@ public class AcknowledgeExcursionResponse
 {
     /// <summary>
     /// <c>acknowledged</c> when escalation stopped for everyone, <c>muted</c> when it stopped for
-    /// the caller only, <c>closed</c> when the excursion had already ended.
+    /// the caller only, <c>closed</c> when the excursion had already ended, <c>sent_again</c> when nothing
+    /// changed because the acknowledgement was given before a long gap in the data ended an earlier one: the
+    /// alert is open and needs a new answer.
     /// </summary>
     public AlertAcknowledgementOutcome Outcome { get; set; }
 }

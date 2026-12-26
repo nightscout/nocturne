@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.Models;
 
@@ -38,7 +39,8 @@ public sealed class TandemSourceApiClient(HttpClient httpClient, ILogger logger)
     /// callers page longer ranges. When <paramref name="eventIdsFilter"/> is null the full history
     /// log is requested. The filter is sent under the query key <c>eventCodes</c>, mirroring the
     /// Tandem Source web app; the endpoint ignores the filter server-side and returns every event
-    /// regardless, so filtering is client-side.
+    /// regardless, so filtering is client-side. A window is sent once: the caller asks for a failed one again
+    /// when the others had their turn.
     /// </summary>
     public async Task<TandemPumpLogsResponse?> GetPumpLogsAsync(
         TandemConstants.RegionUrls region, string accessToken, string pumperId,
@@ -57,17 +59,19 @@ public sealed class TandemSourceApiClient(HttpClient httpClient, ILogger logger)
         var endpoint = $"api/reports/bff/pump-logs/{deviceAssignmentId}?" +
             string.Join("&", query.Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value)}"));
 
-        var json = await GetStringAsync(region, accessToken, endpoint, cancellationToken);
+        var json = await GetStringAsync(region, accessToken, endpoint, cancellationToken, maxSends: 1);
 
         return JsonSerializer.Deserialize<TandemPumpLogsResponse>(json);
     }
 
     private async Task<string> GetStringAsync(
         TandemConstants.RegionUrls region, string accessToken, string endpoint,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int? maxSends = null)
     {
         var url = region.SourceUrl + endpoint;
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (maxSends is { } sends)
+            request.MarkRepeatable(sends);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         // The WAF enforces same-origin: Origin/Referer must match the Source host, else HTTP 403.
         request.Headers.TryAddWithoutValidation("Origin", region.SourceUrl.TrimEnd('/'));

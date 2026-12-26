@@ -78,7 +78,7 @@
                   <Button
                     {...props}
                     variant="ghost-destructive"
-                    size="touch-sm"
+                    size="sm"
                     aria-label={`Remove ${manager.displayName}`}
                     disabled={removingId !== null}
                   >

@@ -76,6 +76,9 @@ internal static class LegacyTreatmentRepositoryMockExtensions
                     found.AddRange(await boluses.Object.GetByCorrelationIdAsync(id, ct) ?? []);
                 return found.AsEnumerable();
             });
+        boluses.Setup(r => r.GetCorrelatedAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IEnumerable<Guid> ids, CancellationToken ct) =>
+                (await boluses.Object.GetByCorrelationIdsAsync(ids, ct)).Select(r => new CorrelatedRecord<Bolus>(r, IsCopy: false)));
         carbs.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .Returns(async (IEnumerable<Guid> ids, CancellationToken ct) =>
             {
@@ -84,13 +87,17 @@ internal static class LegacyTreatmentRepositoryMockExtensions
                     found.AddRange(await carbs.Object.GetByCorrelationIdAsync(id, ct) ?? []);
                 return found.AsEnumerable();
             });
+        carbs.Setup(r => r.GetCorrelatedAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IEnumerable<Guid> ids, CancellationToken ct) =>
+                (await carbs.Object.GetByCorrelationIdsAsync(ids, ct)).Select(r => new CorrelatedRecord<CarbIntake>(r, IsCopy: false)));
     }
 
-    /// <summary>No record a client names is served for a duplicate group (<see cref="IV4ToLegacyProjectionService.GetServedPrimaryIdsAsync"/>).</summary>
+    /// <summary>No record a client names is served for a duplicate group (<see cref="IV4ToLegacyProjectionService.GetServedGroupsAsync"/>).</summary>
     public static Mock<IV4ToLegacyProjectionService> AnswersNoDuplicateGroups(this Mock<IV4ToLegacyProjectionService> mock)
     {
-        mock.Setup(p => p.GetServedPrimaryIdsAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<Guid, Guid>());
+        mock.Setup(p => p.GetServedGroupsAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, ServedGroup>());
+        mock.Setup(p => p.GetUploadsAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         return mock;
     }
 

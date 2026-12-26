@@ -56,7 +56,8 @@ The period you choose stays in place when you open another report. To go back
 to the default period of the report, open the date range and select **Reset**.
 
 Some reports have their own period controls, so they do not show the date
-range: [Comparison](/docs/reports/comparison),
+range: [Trends](/docs/reports/trends),
+[Comparison](/docs/reports/comparison),
 [Year overview](/docs/reports/year-overview),
 [Day in review](/docs/reports/day-in-review),
 [Estimated HbA1c](/docs/reports/ehba1c) and
@@ -64,10 +65,15 @@ range: [Comparison](/docs/reports/comparison),
 
 ## Print a report
 
-Open the menu at the top right of a report and select **Print**, or press
-Ctrl+P (Cmd+P on a Mac). The
-app loads the complete report before it prints. The printed page shows the
-report name and the period.
+Open the menu at the top right of a report and select **Print or save
+PDF**, or press Ctrl+P (Cmd+P on a Mac). The app loads the complete report
+before it prints. To get a PDF file, select the option to save as PDF in the
+print window of your browser. The printed page shows the report name and the
+period.
+
+[Readings](/docs/reports/readings) and
+[Year overview](/docs/reports/year-overview) print in landscape format, because
+their charts are wide.
 
 ## Which report to use
 
@@ -88,6 +94,8 @@ report name and the period.
 - **[Week to week](/docs/reports/week-to-week)**: how does each day of the week
   compare?
 - **[Comparison](/docs/reports/comparison)**: what changed between two periods?
+- **[Trends](/docs/reports/trends)**: how does my time in range change from
+  week to week or from month to month?
 - **[Year overview](/docs/reports/year-overview)**: how did my whole year go?
 - **[Estimated HbA1c](/docs/reports/ehba1c)**: what would a lab HbA1c test
   read, and how has it changed?

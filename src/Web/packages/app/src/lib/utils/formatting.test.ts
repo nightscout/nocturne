@@ -38,6 +38,7 @@ const {
   convertToDisplayUnits,
   convertFromDisplayUnits,
   formatGlucoseDelta,
+  formatMediumDay,
   displayGlucoseText,
   glucoseTooltipText,
   percentFigure,
@@ -337,6 +338,11 @@ describe("Glucose conversion", () => {
   });
 
   describe("formatGlucoseRange", () => {
+    it("writes a single target as one value", () => {
+      expect(formatGlucoseRange(110, 110, "mg/dl")).toBe("110 mg/dL");
+      expect(formatGlucoseRange(110, 110, "mmol")).toBe("6.1 mmol/L");
+    });
+
     it("formats range in mg/dL", () => {
       expect(formatGlucoseRange(70, 180, "mg/dl")).toBe("70–180 mg/dL");
     });
@@ -912,4 +918,19 @@ describe("shared relative time (@nocturne/ui)", () => {
       new Date(at).toLocaleDateString("de-DE")
     );
   });
+});
+
+describe("formatMediumDay", () => {
+  it.each(["Pacific/Pago_Pago", "America/Los_Angeles", "Europe/Berlin", "Pacific/Kiritimati"])(
+    "is the written day in %s",
+    (zone) => {
+      vi.stubEnv("TZ", zone);
+      try {
+        expect(formatMediumDay("2026-12-10")).toBe("Dec 10, 2026");
+        expect(formatMediumDay("2027-01-01T00:00:00")).toBe("Jan 1, 2027");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
 });

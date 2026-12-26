@@ -74,9 +74,10 @@ public class IobController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        var calculationTime = time ?? _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-
-        var reading = await _iobCobReader.ReadTotalAsync(calculationTime, live: time is null, cancellationToken);
+        var reading = time is { } at
+            ? await _iobCobReader.ReadTotalAsync(at, live: false, cancellationToken)
+            : await _iobCobReader.ReadFreshTotalAsync(
+                _timeProvider.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
 
         return Ok(Shown(reading.Iob));
     }
@@ -101,12 +102,12 @@ public class IobController : ControllerBase
     {
         var calculationTime = time ?? _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
 
-        var (boluses, tempBasals, _, suspensions) = await _iobCobReader.ReadInputsAsync(calculationTime, cancellationToken);
+        var inputs = await _iobCobReader.ReadInputsAsync(calculationTime, cancellationToken);
 
         var iobResult = await _iobCalculator.CalculateFromTreatmentsAsync(
-            boluses, tempBasals, suspensions, calculationTime, cancellationToken);
+            inputs.Boluses, inputs.TempBasals, inputs.Suspensions, calculationTime, cancellationToken);
 
-        return Ok(Shown(iobResult));
+        return Ok(Shown(inputs.Whole(iobResult)));
     }
 
     /// <summary>

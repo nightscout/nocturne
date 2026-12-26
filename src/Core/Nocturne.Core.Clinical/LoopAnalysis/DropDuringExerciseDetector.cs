@@ -1,4 +1,5 @@
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.LoopAnalysis;
 
@@ -50,8 +51,8 @@ public static class DropDuringExerciseDetector
                 continue;
 
             var occurrence = c.Occurrence(drop.From.Mills);
-            occurrence.StartGlucose = SlotSummary.Round(drop.From.Mgdl);
-            occurrence.Drop = SlotSummary.Round(drop.From.Mgdl - drop.To.Mgdl);
+            occurrence.SetStart(drop.From);
+            occurrence.Drop = OccurrenceGlucose.Change(drop.To, drop.From);
             occurrence.Minutes = SlotSummary.Round((drop.To.Mills - drop.From.Mills) / (double)LocalSlotBinning.MinuteMs);
             occurrence.Iob = c.IobAt(drop.From.Mills) is { } iob ? SlotSummary.Round(iob) : null;
             found.Add(new Found(drop.From.Mills, occurrence));
@@ -90,7 +91,7 @@ public static class DropDuringExerciseDetector
         return (checkedSessions, notChecked);
     }
 
-    /// <summary>The pair of readings at most <see cref="DropWithinMs"/> apart with the largest fall; the earliest of equals.</summary>
+    /// <summary>The pair of readings at most <see cref="DropWithinMs"/> apart with the largest fall; of equals a stand-in before a measured one, then the earliest.</summary>
     private static (GlucoseSample From, GlucoseSample To)? LargestDrop(List<GlucoseSample> readings)
     {
         (GlucoseSample From, GlucoseSample To)? best = null;
@@ -100,7 +101,7 @@ public static class DropDuringExerciseDetector
             for (var j = i + 1; j < readings.Count && readings[j].Mills - readings[i].Mills <= DropWithinMs; j++)
             {
                 var fall = readings[i].Mgdl - readings[j].Mgdl;
-                if (fall > largest)
+                if (fall > largest || (fall > 0 && fall == largest && best is { } held && WinsTie((readings[i], readings[j]), held)))
                 {
                     largest = fall;
                     best = (readings[i], readings[j]);
@@ -108,5 +109,11 @@ public static class DropDuringExerciseDetector
             }
         }
         return best;
+
+        static bool WinsTie((GlucoseSample From, GlucoseSample To) pair, (GlucoseSample From, GlucoseSample To) held) =>
+            Wins(pair, held) && !Wins(held, pair);
+
+        static bool Wins((GlucoseSample From, GlucoseSample To) a, (GlucoseSample From, GlucoseSample To) b) =>
+            a.From.OutsideSensorRange.WinsTieOver(b.From.OutsideSensorRange) || a.To.OutsideSensorRange.WinsTieOver(b.To.OutsideSensorRange);
     }
 }

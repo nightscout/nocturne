@@ -285,9 +285,9 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     [InlineData("0 S0 | 72 D72", "0-24")]
     [InlineData("72 S0 D72", "0-24")]
     [InlineData("0 S0 | 5 U5 | 30 D30", "0-5")]
-    [InlineData("0 S0 | 15 S15 | 30 S30 | 31 D31", "0-31")]
+    [InlineData("0 S0 | 15 S15 | 30 S30 | 31 D31", "0-30")]
     [InlineData("0 S0 | 15 S15 | 30 S30 | 60 D60", "0-30")]
-    [InlineData("0 S0 | 20 S20 | 40 S40 | 41 D41", "0-41")]
+    [InlineData("0 S0 | 20 S20 | 40 S40 | 41 D41", "0-40")]
     [InlineData("0 S0 | 40 S40", "0-24 40-open")]
     [InlineData("0 S0 | 40 S40 | 41 D41", "0-24 40-41")]
     [InlineData("41 S0 S40 D41", "0-24 40-41")]
@@ -302,7 +302,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     [InlineData("0 S0 | 72 D72 | 73 D10", "0-10")]
     [InlineData("0 S0 | 72 D72 | 73 U10", "0-10")]
     [InlineData("0 S0 | 72 D72 | 73 D1 | 74 S5", "0-1 5-29")]
-    [InlineData("0 S0 | 3 S3 | 5 U5 | 28 U28 | 29 D10", "0-5 5-10")]
+    [InlineData("0 S0 | 3 S3 | 5 U5 | 28 U28 | 29 D10", "0-5")]
     public async Task AStatusDatedInTheSilence_ArrivingAfterTheSuspensionExpired_MovesItsEnd(string uploads, string expected) =>
         await LeavesAsync(uploads, expected);
 
@@ -332,7 +332,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         { "0 S0 | 3 U3 | 26 D26 | 26:30 S2 | 30 U7 D30", "0-3" },
         { "0 S0 | 15 S15 | 30 S30 | 60 D60 | 60:10 S30", "0-30" },
         { $"{SuspendedAtForty} | 41 {Said('S', 11, 39)}", "0-10 11-40 40-open" },
-        { $"{SuspendedAtForty} | {Each(Said('S', 11, 39), 41)}", "0-10 11-35 36-40 40-open" },
+        { $"{SuspendedAtForty} | {Each(Said('S', 11, 39), 41)}", "0-10 11-24 25-40 40-open" },
     };
 
     [Theory]
@@ -342,17 +342,17 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
 
     public static TheoryData<string, string> DeliveringStatusesAfterLateSuspendedOnes() => new()
     {
-        { $"{ExpiredAtTen} | 26:30 S5 D26", "0-10 10-26" },
-        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27", "0-10 11-27" },
-        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D27", "0-10 11-27" },
+        { $"{ExpiredAtTen} | 26:30 S5 D26", "0-10" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27", "0-10 11-26" },
+        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D27", "0-10 11-26" },
         { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D7:30", "0-7.5 8-10 11-open" },
         { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D7:30", "0-7.5 8-10 11-open" },
-        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27 | 28 D7:30", "0-7.5 8-10 11-27" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27 | 28 D7:30", "0-7.5 8-10 11-26" },
         { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 6)} D7 {Said('S', 8, 26)}", "0-7 8-10 11-open" },
         { $"{ExpiredAtTen} | {Each($"{Said('S', 1, 6)} D7 {Said('S', 8, 26)}")}", "0-7 8-open" },
         { $"{ExpiredAtTen} | {Each(Said('D', 7, 26))}", "0-7" },
         { $"{ExpiredAtTen} | {Each($"S23 {NewestFirst(Said('D', 12, 22))}")}", "0-10 23-open" },
-        { "0 S0 | 10 U10 | 30 D30 | 31 S20", "0-10 20-30" },
+        { "0 S0 | 10 U10 | 30 D30 | 31 S20", "0-10 20-24" },
     };
 
     [Theory]
@@ -373,7 +373,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 5:07 U5:07@4:45 | 29:10 D29:10", "0-4.83")]
     [InlineData("0 S0 | 5 S5 | 5:07 U5:07@4:45 | 29:10 U29:10 | 29:20 U5:05@4:50", "0-4.75")]
     [InlineData("0 S0 | 5 S5 | 5:05 U5:05@6 | 29:10 D29:10", "0-5.08")]
-    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S12", "0-4.83 12-29.17")]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S12", "0-4.83 12-24")]
     [InlineData("0 S0 | 10 U10@9:50 | 30 D30 | 30:10 S9:55", "0-9.83")]
     [InlineData("0 S0 | 10 U10@9:50 | 12 U12@9:50 | 30 D30 | 30:10 S11", "0-9.83")]
     [InlineData("0 S0 | 10 U10@9:50 | 25 U25 | 26 D26 | 31 U31@9:50 | 40 D40 | 41 S30", "0-9.83 30-40")]
@@ -584,13 +584,43 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         await SendAgainAsync(uploads);
     }
 
+    /// <summary>
+    /// A delivering status within a quarter of an hour of the last suspended one says when the pump resumed. After a
+    /// longer gap it ends the suspension no later than an expiry would, and the end is marked as one.
+    /// </summary>
+    [Theory]
+    [InlineData("0 S0 | 0:15 D0:15", "0-0.25", false)]
+    [InlineData("0 S0 | 0:16 D0:16", "0-0.27", true)]
+    [InlineData("0 S0 | 6 D6", "0-6", true)]
+    [InlineData("0 S0 | 5:55 S5:55 | 6 D6", "0-6", false)]
+    [InlineData("0 S0 | 20 S20 | 44 D44", "0-24", true)]
+    [InlineData("0 S0 | 20 S20 | 30 S30 | 44 D44", "0-30", true)]
+    [InlineData("0 S0 | 20 S20 | 40 S40 | 40:10 D40:10", "0-40.17", false)]
+    // The suspended status that shows when the pump was still suspended arrives after the delivering one.
+    [InlineData("0 S0 | 6 D6 | 6:05 S5:55", "0-6", false)]
+    [InlineData("0 S0 | 6 D6 | 6:05 S3", "0-6", true)]
+    // What a late delivering status leaves of the suspension keeps its limit when the later statuses are sent again.
+    [InlineData("0 S0 | 5 S5 | 28 S28 | 50 D50 | 50:05 D4", "0-4 5-28", true)]
+    [InlineData("0 S0 | 5 S5 | 28 S28 | 59 D59 | 59:05 D0:10", "0-0.17 5-28", false)]
+    // Neither opens a second suspension past the end of the expired one.
+    [InlineData("0 S0 | 1 U1 | 24:05 U24:05 | 24:10 D23:30", "0-1", true)]
+    [InlineData("0 S0 | 10 U10 | 25 U25 | 25:10 S5 | 26 D26", "0-10", true)]
+    [InlineData("0 S0 | 10 U10 | 25 U25 | 25:10 S5 D26", "0-10", true)]
+    public async Task ADeliveringStatusAfterAGap_MovesNoEndPastTheOneReadersUsed(string uploads, string expected, bool marked)
+    {
+        await LeavesAsync(uploads, expected);
+
+        (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
+            .First(s => s.EndTimestamp != s.StartTimestamp).EndedByExpiry().Should().Be(marked);
+    }
+
     /// <summary>Only an end that no status gave is marked: readers of insulin delivery treat it as an open one.</summary>
     [Theory]
     [InlineData("0 S0 | 72 D72", true)]
     [InlineData("0 S0 | 72 U72", true)]
     [InlineData("0 S0 | 40 S40", true)]
-    [InlineData("0 S0 | 23 D23", false)]
-    [InlineData("0 S0 | 72 D72 | 73 D10", false)]
+    [InlineData("0 S0 | 23 D23", true)]
+    [InlineData("0 S0 | 72 D72 | 73 D10", true)]
     [InlineData("0 S0 | 72 D72 | 73 U10", true)]
     public async Task TheEndOfAnExpiredSuspension_IsMarked(string uploads, bool marked)
     {
@@ -600,10 +630,22 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
             .First().EndedByExpiry().Should().Be(marked);
     }
 
+    /// <summary>The late suspended status that the cut opens is hours older than the delivering one stored after it.</summary>
+    [Theory]
+    [InlineData("0 S0 | 27 D27 | 28 S24 | 29 D1", "0-1 24-27")]
+    [InlineData("0 S0 | 10 U10@9:50 | 26 D26 | 27 S9:55 | 28 D3", "0-3 9.92-26")]
+    public async Task ASuspendedStatusThatACutOpens_EndsAtAMarkedEndAfterAGap(string uploads, string expected)
+    {
+        await LeavesAsync(uploads, expected);
+
+        (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
+            .Last(s => s.EndTimestamp != s.StartTimestamp).EndedByExpiry().Should().BeTrue();
+    }
+
     [Fact]
     public async Task WhatALateDeliveringStatusLeavesOfAnExpiredSuspension_IsMarkedWhereItKeepsTheEnd()
     {
-        await FoldAsync("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D1");
+        await FoldAsync("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D0:10");
 
         (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
             .Select(s => (s.StartTimestamp, s.EndedByExpiry())).Should().Equal((At(0), false), (At(5 * Hour), true));
@@ -680,6 +722,115 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         _spanCalls.Count(c => c.Name == nameof(IStateSpanService.GetStateSpansAroundPastClampAsync)
             && Equals(c.Args![0], StateSpanCategory.PumpMode)).Should().Be(8, "one for each upload");
     }
+
+    /// <summary>
+    /// A suspended status that arrives late, or a pump clock that is wrong, leaves the time that the same statuses give in
+    /// the order they were sent.
+    /// </summary>
+    [Theory]
+    // The pump clock of the status that ends it is ahead, and that status arrived first.
+    [InlineData("0 D0 | 42:10 D42:10@42:25 | 43 S24:10", "24.17-42.17")]
+    [InlineData("0 D0 | 42:10 U42:10@42:25 | 60 D60 | 61 S24:10", "24.17-42.17")]
+    // The pump clock of the delivering status is behind, so the suspended one sent before it is dated after the end.
+    [InlineData("0 S0 | 10 D10@9:50 | 10:05 S9:55 | 11 D3", "0-3 9.92-10")]
+    [InlineData("0 S0 | 10 D10@9:50 | 10:05 S9:55 | 11 D3 | 20 D20", "0-3 9.92-10")]
+    // An hour behind in every status.
+    [InlineData("30:10 S30:10@29:10 | 60 U60@59 | 60:05 D60:05@59:05 | 61 U54@53", "29.17-53")]
+    // Frozen when the first suspension ended.
+    [InlineData("3 S3 | 18 S18 | 21 U21@7:44 | 51:10 S51:10 | 74 D69 | 75 D15:05", "3-7.73 18-21 51.17-69")]
+    // Exactly a day after the start of the one before.
+    [InlineData("0 S0 | 1 S0:55@0 | 45 D45@44 | 46 S0:05@0 S0:30@0 D0:35@0 S25@24", "0-24 0-24 24-44")]
+    public async Task ALateOrWronglyClockedStatus_SuspendsNoTimeThatTheStatusesInOrderDoNot(string uploads, string expected) =>
+        await LeavesAsync(uploads, expected);
+
+    public static TheoryData<string> LateRuns()
+    {
+        var data = new TheoryData<string>();
+        foreach (var history in new[] { "S0 S20 S25 D50", "S0 S20 S25 D40", "S0 S20 S25 U50", "S0 S12 S30 D60" })
+        {
+            foreach (var order in Permutations(history.Split(' ')))
+            {
+                var arrives = -1;
+                data.Add(string.Join(" | ", order.Select(status =>
+                {
+                    arrives = Math.Max(arrives + 1, SentAt(status));
+                    return $"{Time(arrives)} {status}";
+                })));
+            }
+        }
+
+        return data;
+    }
+
+    /// <summary>
+    /// The suspended statuses are one run with no day between two of them, so in every order of arrival they suspend no time
+    /// past the end they have in order, but for the quarter of an hour that a late one counts for.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LateRuns))]
+    public async Task ARunOfSuspendedStatuses_InEveryOrderOfArrival_RunsNoLongerThanInOrder(string uploads)
+    {
+        await FoldAsync(uploads);
+
+        var last = uploads.Split(' ').Where(s => s[0] == 'S').Max(SentAt);
+        var spans = await SuspensionsAsync();
+        spans.Should().OnlyContain(s => s.End != null && s.End <= At(last).Add(PumpSuspensions.Confirmed));
+        Joined(spans)[0].Should().Match<(DateTime Start, DateTime? End)>(s => s.Start == T && s.End >= At(24 * Hour));
+        await SendAgainAsync(uploads);
+        var live = Text(await SuspensionsAsync());
+        Text(await RebuiltAsync()).Should().Be(live);
+    }
+
+    /// <summary>
+    /// AAPS says suspended by the text of its running mode. Its late status at 20 joins the one at 25 to the run from 0, as one
+    /// with the flag does.
+    /// </summary>
+    [Fact]
+    public async Task ALateStatusWhoseTextSaysSuspended_JoinsTheRun()
+    {
+        static DeviceStatus Texted(int hour) => Sent(hour * Hour, "openaps://aaps",
+            new PumpStatus { Status = new PumpStatusDetails { Status = Nocturne.Core.Models.V4.PumpSnapshotSuspension.SuspendedTexts[0] } });
+        await UploadAsync(0, Texted(0));
+        await FoldAsync("40 D40");
+        await UploadAsync(41 * Hour, Texted(25));
+
+        await UploadAsync(42 * Hour, Texted(20));
+
+        Text(await SuspensionsAsync()).Should().Be("0-24 25-25.25");
+    }
+
+    /// <summary>
+    /// The suspension at 9:55 was stored open, though the status at 10 that says when the pump resumed is stored. The next
+    /// one that repeats it ends the suspension there, not at its own time.
+    /// </summary>
+    [Fact]
+    public async Task ARepeatedDeliveringStatus_EndsAStoredOpenSuspensionWhereTheFirstOneSaysThePumpResumed()
+    {
+        await FoldAsync("0 S0 | 10 D10@9:50 | 10:05 S9:55 | 11 D3");
+        await _context.StateSpans.Where(s => s.StartTimestamp == At(9 * Hour + 55))
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.EndTimestamp, (DateTime?)null).SetProperty(s => s.MetadataJson, (string?)null));
+        _context.ChangeTracker.Clear();
+
+        await FoldAsync("20 D20");
+
+        Text(await SuspensionsAsync()).Should().Be("0-3 9.92-10");
+    }
+
+    /// <summary>
+    /// A late suspended status continues the suspension that expired, unless a day passed between two of its statuses. What
+    /// it opens past the end of that one runs no longer than a day after the first of them, or to the last of them, and for a
+    /// quarter of an hour when both have passed.
+    /// </summary>
+    [Theory]
+    [InlineData("0 S0 | 20 S20 | 50 D50 | 51 S25", "0-24 25-25.25")]
+    [InlineData("0 S0 | 20 S20 | 45 U45 | 46 S25 | 47 D47", "0-24 25-25.25")]
+    [InlineData("0 S0 | 10 U10 | 25 U25 | 25:10 S12 | 40 D40", "0-10 12-24")]
+    [InlineData("0 S0 | 72 D72 | 73 S20 S40 S60", "0-24 40-60")]
+    [InlineData("0 S0 | 10 U10 | 34:30 D34:30 | 50 S5 | 51 S26 | 52 S12", "0-10 12-26 26-26.25")]
+    [InlineData("0 S0 | 20 S20 | 72 D72 | 73 S24:05 | 73:01 S24:10 | 73:02 S24:20 | 73:03 S24:25", "0-24 24.08-24.33 24.42-24.67")]
+    [InlineData("0 S0 | 72 D72 | 73 S20 | 74 S40 | 75 S60", "0-24 40-40.25 60-60.25")]
+    public async Task ASuspendedStatusArrivingAfterTheSuspensionExpired_RunsNoLongerThanThatOneWould(string uploads, string expected) =>
+        await LeavesAsync(uploads, expected);
 
     private async Task LeavesAsync(string uploads, string expected)
     {
