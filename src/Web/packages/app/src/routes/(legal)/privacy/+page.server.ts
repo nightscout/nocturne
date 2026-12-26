@@ -8,7 +8,8 @@ import { getUsageTracking } from "#lib/api/generated/usageTrackings.generated.re
 export const load: PageServerLoad = async () => {
   try {
     return { usageTrackingOn: (await getUsageTracking()).on ?? null };
-  } catch {
+  } catch (err) {
+    console.error("Failed to read whether usage tracking is on:", err);
     return { usageTrackingOn: null };
   }
 };
