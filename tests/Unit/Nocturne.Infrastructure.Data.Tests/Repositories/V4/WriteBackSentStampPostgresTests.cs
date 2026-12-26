@@ -852,6 +852,18 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
             goes ? [new DeletedDocument(shown.Id, source == "app" ? Own("unreported") : Original("unreported"), false)] : Array.Empty<DeletedDocument>());
     }
 
+    /// <summary>Carbs entered in Nocturne can hold an empty legacy id. They count as sent, and name no document.</summary>
+    [Fact]
+    public async Task A_sent_row_with_an_empty_legacy_id_is_sent_and_names_no_document()
+    {
+        var row = BolusFrom("app", "");
+        await StoreAsync(row);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetSentRowsAsync([row.Id])).Should().Equal(row.Id);
+        await DeleteAsync(row);
+        (await DeletedAsync(row)).Should().BeEmpty();
+    }
+
     /// <summary>What the clamp hides decides here, and none of it is answered to the reader.</summary>
     [Theory]
     [InlineData(false)]

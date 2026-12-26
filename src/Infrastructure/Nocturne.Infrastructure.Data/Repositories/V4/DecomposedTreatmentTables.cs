@@ -501,7 +501,7 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override Task<List<KeptSend>> KeptSendsAsync(
         NocturneDbContext db, Guid[] rowIds, bool deleted, bool? byPerson, CancellationToken ct)
         => rowsOf(db).IncludingDeleted()
-            .Where(e => rowIds.Contains(e.Id) && (e.DeletedAt != null) == deleted && e.LegacyId != ""
+            .Where(e => rowIds.Contains(e.Id) && (e.DeletedAt != null) == deleted
                 && (byPerson == null || EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) == byPerson))
             .KeptSendsAsync(e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), ct);
 

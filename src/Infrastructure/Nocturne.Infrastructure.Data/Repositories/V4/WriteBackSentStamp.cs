@@ -57,6 +57,9 @@ internal sealed record KeptSend(Guid Id, string? LegacyId, string? Source, strin
 {
     public string Key => LegacyId ?? Id.ToString();
 
+    /// <summary>Whether <see cref="Key"/> names a document: an empty legacy id is that of carbs sent in their bolus's.</summary>
+    public bool NamesADocument => Key.Length > 0;
+
     /// <summary>
     /// Whether upstream held the record's document before Nocturne had the record, because the Nightscout connector pulled
     /// it or a migration imported it.

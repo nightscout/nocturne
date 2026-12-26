@@ -681,7 +681,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             :
             [
                 .. (await KeptSendsAsync(db, beside, deleted: true, byPerson: null, ct))
-                    .Where(send => !send.HeldBefore && WriteBackFingerprint.OwnSendAccepted(send.Kept)),
+                    .Where(send => send.NamesADocument && !send.HeldBefore && WriteBackFingerprint.OwnSendAccepted(send.Kept)),
             ];
     }
 
@@ -782,7 +782,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         // A person's delete takes the copies a history clamp hides from them too, of which they are told nothing.
         var gone = links.Where(l => !reported.Contains(l.CanonicalId)).ToList();
         Guid[] withCopies = [.. ids.Union(gone.Select(l => l.RecordId))];
-        var byPerson = (await KeptSendsAsync(db, withCopies, deleted: true, byPerson: true, ct)).Where(IsReportedByNone).ToList();
+        var byPerson = (await KeptSendsAsync(db, withCopies, deleted: true, byPerson: true, ct)).Where(IsToGo).ToList();
         var originals = byPerson.Where(send => send.HeldBefore && WriteBackFingerprint.OwnSendAccepted(send.Kept)).ToList();
         var documents = new List<(Guid Row, SentDocument Document)>();
         foreach (var send in byPerson)
@@ -798,7 +798,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         }
 
         documents.AddRange((await KeptSendsAsync(db, ids, deleted: true, byPerson: false, ct))
-            .Where(send => !DataSources.IsNightscoutConnector(send.Source) && IsReportedByNone(send))
+            .Where(send => !DataSources.IsNightscoutConnector(send.Source) && IsToGo(send))
             .Select(send => (send.Id, new SentDocument(send.Key, IsNocturnes: true))));
         documents.AddRange((await StayedBesideAsync(db, ids, gone, ct)).Select(send => (AskedRowOf(send), send.Document)));
         if (documents.Count == 0)
@@ -807,7 +807,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         var held = await HeldLiveAsync(db, [.. documents.Select(d => d.Document.Id).Distinct()], ct);
         return [.. documents.Distinct().Select(d => new DeletedDocument(d.Row, d.Document, held.Contains(d.Document.Id)))];
 
-        bool IsReportedByNone(KeptSend send) => !groups[send.Id].Any(reported.Contains);
+        bool IsToGo(KeptSend send) => send.NamesADocument && !groups[send.Id].Any(reported.Contains);
         Guid AskedRowOf(KeptSend send) => ids.Contains(send.Id) ? send.Id : ids.First(id => groups[id].Intersect(groups[send.Id]).Any());
     }
 
