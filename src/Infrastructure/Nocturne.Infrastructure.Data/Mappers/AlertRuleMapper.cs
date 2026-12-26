@@ -24,7 +24,8 @@ public static class AlertRuleMapper
         r.ManagedBy,
         r.ReviewReason,
         r.Channels.OrderBy(c => c.SortOrder).Select(ToSnapshot).ToList(),
-        UnreadableValuesOf(r));
+        UnreadableValuesOf(r),
+        r.StarterKind);
 
     /// <summary>The rule as evaluated, with the <see cref="Readable(AlertRuleSeverity)"/> stand-ins.</summary>
     public static AlertRuleSnapshot ToSnapshot(AlertRuleEntity r) => new(
@@ -36,7 +37,7 @@ public static class AlertRuleMapper
     public static AlertRuleChannelSnapshot ToSnapshot(AlertRuleChannelEntity c) => new(
         c.Id, c.AlertRuleId, c.ChannelType,
         c.Destination, c.DestinationLabel, c.SortOrder, c.Metadata, c.Secret,
-        c.AddedBySubjectId, c.StopsAt, c.RecipientSubjectId, c.FromLevel);
+        c.AddedBySubjectId, c.StopsAt, c.RecipientSubjectId, c.FromLevel, c.SendsFollowUps);
 
     /// <summary>
     /// False when the rule holds a condition type, severity or scope class no member has. Such a

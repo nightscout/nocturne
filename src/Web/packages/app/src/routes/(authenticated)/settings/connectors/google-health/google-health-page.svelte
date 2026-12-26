@@ -12,6 +12,7 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
+  import HealthSourceNote from "#lib/components/connectors/HealthSourceNote.svelte";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog/confirm-dialog.svelte";
   import {
     Card,
@@ -473,6 +474,7 @@
               {/each}
             </div>
           {/if}
+          <HealthSourceNote dataSource="google-health-connector" />
           {#if selected.includes("nutrition-log")}
             <div class="space-y-2 rounded-lg border p-4">
               <div class="flex items-center justify-between gap-4">

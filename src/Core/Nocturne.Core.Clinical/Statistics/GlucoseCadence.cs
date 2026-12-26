@@ -45,7 +45,7 @@ internal static class GlucoseCadence
     /// spacing, so a longer interval is a dropout, and dropouts next to each other must not set
     /// the cadence that would excuse them.
     /// </summary>
-    private const double MaxCadenceEvidenceMinutes = MaxCadenceMinutes + 2;
+    internal const double MaxCadenceEvidenceMinutes = MaxCadenceMinutes + 2;
 
     /// <summary>
     /// The shortest interval that counts as evidence of a cadence: three quarters of the fastest

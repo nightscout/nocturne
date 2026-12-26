@@ -12,7 +12,7 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
   import { platformName } from "@nocturne/bot/platform-names";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import {
     getLinks,
     setDefault,
@@ -122,7 +122,14 @@
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-3">
-      {#if links.length === 0}
+      {#if linksQuery.current === undefined && linksQuery.error}
+        <ReadFailed
+          compact
+          message="Could not load the chat accounts. Reload the page to try again."
+        />
+      {:else if linksQuery.current === undefined}
+        <ReadPending />
+      {:else if links.length === 0}
         <EmptyState
           art="chat-bubble"
           title="No chat accounts linked yet"
@@ -172,8 +179,8 @@
                 </div>
               </div>
             {:else}
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2 min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <div class="flex min-w-0 grow basis-48 items-center gap-2">
                   <div class="size-8 shrink-0 overflow-hidden rounded-md bg-muted">
                     <AppLogo icon={link.platform} />
                   </div>
@@ -215,7 +222,7 @@
                   </div>
                 </div>
                 {#if link.isOwnedByCaller}
-                  <div class="flex gap-1 shrink-0">
+                  <div class="ml-auto flex shrink-0 gap-1">
                     {#if !link.isDefault}
                       <Button
                         size="icon"

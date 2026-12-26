@@ -87,21 +87,15 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         return entities.Select(PatientDeviceMapper.ToDomainModel);
     }
 
-    /// <summary>
-    /// Gets patient devices that were active within a date range.
-    /// </summary>
-    /// <param name="from">The start of the date range.</param>
-    /// <param name="to">The end of the date range.</param>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>A collection of patient devices active in the range.</returns>
+    /// <inheritdoc />
     public async Task<IEnumerable<PatientDevice>> GetByDateRangeAsync(
         DateTime from,
         DateTime to,
         CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var fromDate = DateOnly.FromDateTime(from);
-        var toDate = DateOnly.FromDateTime(to);
+        var fromDate = ShiftDay(from, -1);
+        var toDate = ShiftDay(to, 1);
 
         var entities = await ctx.PatientDevices
             .AsNoTracking()
@@ -114,6 +108,11 @@ public class PatientDeviceRepository : IPatientDeviceRepository
 
         return entities.Select(PatientDeviceMapper.ToDomainModel);
     }
+
+    /// <summary>The UTC day of <paramref name="utc"/> moved by <paramref name="days"/>, within the days a date can hold.</summary>
+    private static DateOnly ShiftDay(DateTime utc, int days) =>
+        DateOnly.FromDayNumber(Math.Clamp(
+            DateOnly.FromDateTime(utc).DayNumber + days, DateOnly.MinValue.DayNumber, DateOnly.MaxValue.DayNumber));
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<PatientDevice>> GetByDeviceIdsAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken ct = default)
@@ -233,6 +232,79 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         if (changed.Count > 0)
             await SaveAsync(ctx, changed.Any(d => IsCgm(d.DeviceCategory)), ct);
         return changed;
+    }
+
+    /// <inheritdoc />
+    public async Task<NamedPrimaryCgm?> GetNamedPrimaryAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var entity = await ctx.PatientDevices.IncludingDeleted().AsNoTracking()
+            .Where(e => e.IsPrimary)
+            .OrderBy(e => e.Id)
+            .FirstOrDefaultAsync(ct);
+        return entity is null
+            ? null
+            : new NamedPrimaryCgm(PatientDeviceMapper.ToDomainModel(entity), entity.DeletedAt is not null);
+    }
+
+    /// <inheritdoc />
+    public async Task NamePrimaryAsync(Guid? id, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        await ctx.ExecuteInTransactionAsync(async token =>
+        {
+            var devices = await LockedForPrimaryAsync(ctx, token);
+            if (id is not null && !devices.Any(e => e.Id == id && e.DeletedAt is null))
+                throw new KeyNotFoundException($"PatientDevice {id} not found");
+
+            foreach (var device in devices)
+                device.IsPrimary = device.Id == id;
+            await SaveFirstAsync(ctx, devices, id, token);
+        }, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<PatientDevice?> MoveFirstAsync(Guid id, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        return await ctx.ExecuteInTransactionAsync(async token =>
+        {
+            var moved = await SaveFirstAsync(ctx, await LockedForPrimaryAsync(ctx, token), id, token);
+            return moved is null ? null : PatientDeviceMapper.ToDomainModel(moved);
+        }, ct: ct);
+    }
+
+    private const int PrimaryLockClass = 0x5043_474D;
+
+    /// <summary>
+    /// Every device of the tenant, deleted ones included, under a lock that keeps two requests from each naming a
+    /// primary the other does not see.
+    /// </summary>
+    private static async Task<List<PatientDeviceEntity>> LockedForPrimaryAsync(NocturneDbContext ctx, CancellationToken ct)
+    {
+        ctx.ChangeTracker.Clear();
+        await ctx.LockForTransactionAsync(PrimaryLockClass, ctx.TenantId, ct);
+        return await ctx.PatientDevices.IncludingDeleted().ToListAsync(ct);
+    }
+
+    /// <summary>Saves <paramref name="devices"/> with <paramref name="first"/> ranked before every other CGM.</summary>
+    /// <returns>The device whose rank changed, or null.</returns>
+    private static async Task<PatientDeviceEntity?> SaveFirstAsync(
+        NocturneDbContext ctx, List<PatientDeviceEntity> devices, Guid? first, CancellationToken ct)
+    {
+        var leader = devices.Where(e => IsCgm(e.DeviceCategory)).AsQueryable().InPriorityOrder(EntityPriorityKeys).FirstOrDefault();
+        var named = devices.FirstOrDefault(e => e.Id == first);
+        var passes = named is not null && leader?.Id != first;
+        // A leader with no rank would lose its place to the next CGM a connector adds.
+        var ranked = passes || named is { Rank: null };
+        if (ranked)
+            named!.Rank = devices.Min(e => e.Rank) - 1 ?? 0;
+
+        await ctx.SaveChangesAsync(ct);
+        if (passes)
+            // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+            await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, ct);
+        return ranked ? named : null;
     }
 
     /// <inheritdoc />

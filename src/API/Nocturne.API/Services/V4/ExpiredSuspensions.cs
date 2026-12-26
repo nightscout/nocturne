@@ -20,8 +20,9 @@ namespace Nocturne.API.Services.V4;
 /// <para>The suspension starts at the time of the status, not at the end. No status says what the pump did between, and one
 /// that says delivering can still arrive: to withhold basal the pump delivered puts insulin on board too low, the unsafe
 /// direction (<see cref="PumpSuspensions.Until"/>).</para>
-/// <para>It is a suspension like any other: while it is open, readers hold it for a day after its start, and it expires as
-/// the first did.</para>
+/// <para>While it is open, readers hold it for a day after its start, as any other. A record that ends it without saying
+/// when the pump resumed counts that day from the first of the statuses in a row
+/// (<see cref="PumpModeSpanClock.Transition.SuspendedSince"/>), as it would had they all arrived in order.</para>
 /// <para>A person's correction holds. An end a person set is no expiry's, and none opens when a person deleted, or edited
 /// and ended, a suspension that a record after the end opened, whether that record is before or after the status.</para>
 /// </remarks>
@@ -131,8 +132,8 @@ internal sealed class ExpiredSuspensions(
 
     /// <remarks>
     /// The end is the time of the first silent status after the last that said suspended, or the limit
-    /// <see cref="PumpModeSpanClock.Transition.Limit"/> gives: the time of that last one, or a day after the start of the
-    /// suspension. All are found by their time, not as the status after another, since one stored later can lie between. The
+    /// <see cref="PumpModeSpanClock.Transition.Limit"/> gives: the time of that last one, a day after the start of the
+    /// suspension, or <see cref="PumpSuspensions.Confirmed"/> after a late one. All are found by their time, not as the status after another, since one stored later can lie between. The
     /// start is that of the span, or of the status that opened the one it was cut from. A pump clock further from its
     /// source's than <see cref="PumpSuspensionFold.Expiry"/> hides the status, and the end then stays. So
     /// does one that a status that says gave by a clock that is behind.
@@ -149,14 +150,17 @@ internal sealed class ExpiredSuspensions(
             end - (2 * PumpSuspensionFold.Expiry), end + PumpSuspensionFold.Expiry, storedBy, ct))
         {
             var transition = PumpModeFolder.TransitionOf(snapshot);
-            if (snapshot.Suspended is null && transition.Ended(span, opener) && !PumpModeSpanClock.SentBefore(transition, opener))
+            if (snapshot.SaysSuspended() is null && transition.Ended(span, opener) && !PumpModeSpanClock.SentBefore(transition, opener))
                 given = new(given?.By ?? transition, snapshot.Timestamp);
-            if (snapshot.Suspended != true)
+            if (snapshot.SaysSuspended() != true)
                 continue;
             if (PumpModeFolder.SuspendedAt(transition) == end)
                 atLimit = new(limit, snapshot.Timestamp);
-            else if (transition.At < span.StartTimestamp && transition.At + PumpSuspensionFold.Expiry == end)
+            else if ((transition.At < span.StartTimestamp && transition.At + PumpSuspensionFold.Expiry == end)
+                || (span.EndedByExpiry() && snapshot.Timestamp + PumpSuspensionFold.Expiry == end))
                 atLimit ??= new(limit, end);
+            else if (span.EndedByExpiry() && PumpModeFolder.SuspendedAt(transition) + PumpSuspensions.Confirmed == end)
+                atLimit ??= new(limit, snapshot.Timestamp);
         }
 
         return given ?? atLimit;

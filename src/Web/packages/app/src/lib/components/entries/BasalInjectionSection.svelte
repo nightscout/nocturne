@@ -11,13 +11,18 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
   import { insulinCategoryLabels } from "#lib/components/patient/labels.svelte.js";
+  import { basalInsulinsInUse } from "#lib/components/patient/insulins-in-use.js";
 
   interface Props {
     injection: Partial<BasalInjection>;
+    /** The time of the injection, which decides the insulins to choose from. */
+    mills: number;
+    /** The offset the injection is sent with, which places its day as the API does. */
+    utcOffset: number | undefined;
     onRemove?: () => void;
   }
 
-  let { injection = $bindable(), onRemove }: Props = $props();
+  let { injection = $bindable(), mills, utcOffset, onRemove }: Props = $props();
 
   // Long-acting injections reference a configured PatientInsulin (Basal/Both
   // role). The hidden form submits insulinContext.patientInsulinId; the server
@@ -25,14 +30,16 @@
   const insulinsResource = patientRemote.getInsulins();
   let patientInsulins: PatientInsulin[] = $derived(insulinsResource.current ?? []);
 
-  let eligibleInsulins = $derived(
-    patientInsulins.filter(
-      (i) => i.isCurrent && (i.role === InsulinRole.Basal || i.role === InsulinRole.Both)
-    )
-  );
+  let eligibleInsulins = $derived(basalInsulinsInUse(patientInsulins, mills, utcOffset));
 
   let selectedId = $derived(injection.insulinContext?.patientInsulinId);
   let selectedInsulin = $derived(eligibleInsulins.find((i) => i.id === selectedId));
+  let linkedName = $derived(
+    selectedId
+      ? (patientInsulins.find((i) => i.id === selectedId)?.name ??
+          injection.insulinContext?.insulinName)
+      : undefined
+  );
   let isPremix = $derived(selectedInsulin?.role === InsulinRole.Both);
   let isHighDose = $derived(typeof injection.units === "number" && injection.units > 100);
 
@@ -75,7 +82,7 @@
     <Label>Basal insulin</Label>
     <Select.Root type="single" value={selectedId ?? ""} onValueChange={handleInsulinSelect}>
       <Select.Trigger>
-        {selectedInsulin?.name ?? "Select insulin..."}
+        {linkedName ?? "Select insulin..."}
       </Select.Trigger>
       <Select.Content>
         {#each eligibleInsulins as insulin (insulin.id)}
@@ -91,6 +98,11 @@
         {/each}
       </Select.Content>
     </Select.Root>
+    {#if insulinsResource.current && linkedName && !selectedInsulin}
+      <p class="text-xs text-muted-foreground">
+        This insulin is not one of your basal insulins for this day.
+      </p>
+    {/if}
     {#if isPremix}
       <div class="flex items-start gap-1.5 text-xs text-warning">
         <AlertTriangle class="h-3.5 w-3.5 mt-0.5 shrink-0" />

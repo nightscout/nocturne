@@ -63,7 +63,7 @@ The v4 collections send records in the shape of the v4 API. Each event has a `re
 
 - Call `Authorize` and `Subscribe` after each connect, and again after each reconnect.
 - On the alerts hub and the alarms hub, call `Subscribe` to start to receive events.
-- On the alerts hub, `AcknowledgeAll` takes the body of `POST /api/v4/alerts/acknowledge`: `{ acknowledgedBy, app, givenAt }`. Send `app` so that another app can tell who sent the answer. Send `givenAt` when the person gave the answer before you could send it. An alert that opened after `givenAt` stays open. `Acknowledge` takes only a name, and answers every open alert.
+- On the alerts hub, `AcknowledgeAll` takes the body of `POST /api/v4/alerts/acknowledge`: `{ acknowledgedBy, app, givenAt }`. Send `app` so that another app can tell who sent the answer. Send `givenAt` when the person gave the answer before you could send it. An alert that opened after `givenAt` stays open. An alert also stays open if a long gap in the data ended an earlier answer to it after `givenAt`. `Acknowledge` takes only a name, and answers every open alert.
 - An acknowledgement on the Home Assistant hub has the app `home_assistant`.
 - On the Home Assistant hub, `alert_dispatch` has a `kind` field: `excursion`, or `unevaluable` for a notice that a rule cannot run until it is edited. Such a notice has no glucose value, and only an instance that is a channel of the rule gets it. The alerts hub does not send notices.
 - A legacy Nightscout client that uses Socket.IO does not connect to the hubs. The web app of the instance runs a bridge that gives such a client the Socket.IO events it expects.

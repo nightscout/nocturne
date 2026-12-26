@@ -17,5 +17,29 @@ internal static class BasalAxis
     /// zero; null when no rate is known.
     /// </summary>
     public static double? HighestDelivered(IReadOnlyCollection<BasalPoint> series) =>
-        series.Where(b => !b.IsMomentary).Max(b => b.Rate) is > 0 and var held ? held : series.Max(b => b.Rate);
+        Highest(series.Select(b => (b.Rate, b.IsMomentary)));
+
+    /// <summary>
+    /// <see cref="HighestDelivered"/> of <paramref name="rates"/> when a momentary one is above it; null when every
+    /// rate fits an axis.
+    /// </summary>
+    public static double? CutAbove(IEnumerable<(double? Rate, bool IsMomentary)> rates)
+    {
+        var all = rates.ToList();
+        return Highest(all) is { } highest && all.Max(r => r.Rate) > highest ? highest : null;
+    }
+
+    private static double? Highest(IEnumerable<(double? Rate, bool IsMomentary)> rates)
+    {
+        double? held = null, any = null;
+        foreach (var (rate, momentary) in rates)
+        {
+            if (rate is not { } value)
+                continue;
+            any = Math.Max(any ?? value, value);
+            if (!momentary)
+                held = Math.Max(held ?? value, value);
+        }
+        return held > 0 ? held : any;
+    }
 }

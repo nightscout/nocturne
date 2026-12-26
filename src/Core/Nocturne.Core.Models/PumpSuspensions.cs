@@ -12,6 +12,18 @@ public sealed class PumpSuspensions
 {
     private static readonly long MaxOpenMills = (long)TempBasal.MaxDuration.TotalMilliseconds;
 
+    /// <summary>
+    /// How far apart two statuses that say suspended may be for the pump to have been suspended between them, and how old
+    /// the last one may be for a status that says delivering to tell when the pump resumed.
+    /// </summary>
+    /// <remarks>
+    /// A loop sends a pump status every five minutes, so one can be lost and the next can come late. A longer limit would
+    /// withhold more basal that nobody knows was not delivered, up to its length. With an app that sends less often, a
+    /// suspension ends at the first delivery in it, which can be hours too early: the direction <see cref="Until"/> calls
+    /// the safe one.
+    /// </remarks>
+    public static readonly TimeSpan Confirmed = TimeSpan.FromMinutes(15);
+
     /// <summary>One suspension, and whether its end is one it expired at (<see cref="StateSpanMetadataExtensions.EndedByExpiry"/>).</summary>
     private readonly record struct Suspension(Guid Id, long Start, long? End, bool Expired);
 
@@ -69,28 +81,34 @@ public sealed class PumpSuspensions
 
     /// <summary>
     /// These suspensions, each one still open or expired ended at the first delivery in its
-    /// <see cref="ResumeWindows"/> window: a temp basal at a rate above zero that is not
-    /// <see cref="TempBasalOrigin.Suspended"/>, or a bolus. A pump that delivers has resumed, though its resume
-    /// record may never arrive. Any other closed suspension keeps its end.
+    /// <see cref="ResumeWindows"/> window (<see cref="DeliveriesIn"/>) that <paramref name="statuses"/> do not contradict:
+    /// the last one that says before it and the first after it both say suspended, at most <see cref="Confirmed"/> apart.
+    /// A pump that delivers has resumed, though its resume record may never arrive. Any other closed suspension keeps its
+    /// end.
     /// </summary>
     /// <remarks>
     /// <para>A bolus of any kind counts, one given with a pen too, since the record does not always tell them apart:
     /// reading a resume too early errs towards more insulin on board, the safe direction <see cref="Until"/> names. A
     /// basal injection is another kind of record and ends none.</para>
-    /// <para>A suspension that expired has an end no record gave, so a delivery says more than that end does. With the
-    /// same reading before and after it expires, the status that ends it does not lower insulin on board. It is decided
-    /// at each read, so a delivery that arrives after the end counts too.</para>
+    /// <para>A delivery the statuses contradict was a pen's, or its record is wrong: the pump was still suspended, so to
+    /// end the suspension there would lower insulin on board later, when a status says that the pump resumed.</para>
+    /// <para>An app that cannot reach the pump sends its last reading again, which says nothing of a delivery since. So a
+    /// status that says suspended counts from when the pump was read: what its pump clock reads, less the error of that
+    /// clock, which is the least that the statuses of the device within <see cref="Confirmed"/> of the delivery were sent
+    /// after their clocks.</para>
+    /// <para>No record says when the pump resumed from a suspension that expired, so a delivery says more than its end
+    /// does. With the same reading before and after it expires, the status that ends it does not lower insulin on board.
+    /// It is decided at each read, so a delivery that arrives after the end counts too.</para>
     /// </remarks>
-    public PumpSuspensions ResumedBy(IEnumerable<TempBasal> tempBasals, IEnumerable<Bolus> boluses)
+    public PumpSuspensions ResumedBy(
+        IEnumerable<TempBasal> tempBasals, IEnumerable<Bolus> boluses, IEnumerable<PumpSnapshot> statuses)
     {
-        long[] deliveries =
+        Reading[] readings =
         [
-            .. tempBasals
-                .Where(tb => tb.Rate > 0 && tb.Origin != TempBasalOrigin.Suspended)
-                .Select(tb => tb.StartMills)
-                .Concat(boluses.Select(b => b.Mills))
-                .Order(),
+            .. statuses.Select(s => new Reading(s.Mills, RecordTime.ParseUploaded(s.Clock)?.ToMills(), s.SaysSuspended(), s.Device))
+                .OrderBy(r => r.Sent),
         ];
+        long[] deliveries = [.. DeliveriesIn(tempBasals, boluses).Where(at => !SuspendedAround(readings, at))];
         return new([.. _spans.Select(Resumed)], _recorded);
 
         Suspension Resumed(Suspension s)
@@ -100,6 +118,50 @@ public sealed class PumpSuspensions
             var delivered = FirstAfter(deliveries, s.Start);
             return s with { End = delivered < ResumableUntil(s) ? delivered : StopOf(s.Start, s.End) };
         }
+    }
+
+    /// <summary>
+    /// When insulin was delivered, in order: the start of each temp basal at a rate above zero that is not
+    /// <see cref="TempBasalOrigin.Suspended"/>, and each bolus.
+    /// </summary>
+    public static IEnumerable<long> DeliveriesIn(IEnumerable<TempBasal> tempBasals, IEnumerable<Bolus> boluses) =>
+        tempBasals
+            .Where(tb => tb.Rate > 0 && tb.Origin != TempBasalOrigin.Suspended)
+            .Select(tb => tb.StartMills)
+            .Concat(boluses.Select(b => b.Mills))
+            .Order();
+
+    /// <summary>What a status says, when it was sent and what its pump clock reads.</summary>
+    private readonly record struct Reading(long Sent, long? Clock, bool? Suspended, string? Device);
+
+    private static bool SuspendedAround(Reading[] readings, long at)
+    {
+        var confirmed = (long)Confirmed.TotalMilliseconds;
+        var (low, high) = (0, readings.Length);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (readings[middle].Sent < at - confirmed)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+
+        var around = readings.Skip(low).TakeWhile(r => r.Sent <= at + confirmed)
+            .GroupBy(r => r.Device)
+            .SelectMany(device =>
+            {
+                var error = device.Min(r => r.Sent - r.Clock) ?? 0;
+                return device.Where(r => r.Suspended is not null)
+                    .Select(r => (At: r.Suspended == true && r.Clock is { } clock ? clock + error : r.Sent, Suspended: r.Suspended == true));
+            })
+            .GroupBy(r => r.At)
+            .Select(same => (At: same.Key, Suspended: same.All(r => r.Suspended)))
+            .OrderBy(r => r.At)
+            .ToArray();
+        var after = Array.FindIndex(around, r => r.At > at);
+        return after > 0 && around[after].Suspended && around[after - 1].Suspended
+            && around[after].At - around[after - 1].At <= confirmed;
     }
 
     private static bool IsResumable(Suspension s) => s.End is null || (s.Expired && s.End > s.Start);

@@ -50,6 +50,7 @@ public class PebbleController : ControllerBase
     /// How far back the battery is read: the day of device statuses Nightscout loads.
     /// </summary>
     private static readonly TimeSpan UploaderWindow = TimeSpan.FromDays(1);
+    private static readonly TimeSpan CalibrationWindow = TimeSpan.FromDays(2);
 
     /// <summary>
     /// Largest <c>count</c> honoured: 24 hours of readings at 5 minute intervals.
@@ -130,8 +131,16 @@ public class PebbleController : ControllerBase
             var entriesTask = _entryService.QueryEntriesAsync(
                 new EntryQuery { Type = "sgv", Count = Math.Max(readings, DeltaReadings), ToMills = latestCredible },
                 cancellationToken);
+            // NIGHTSCOUT-COMPAT: a calibration in the window Nightscout loads turns on cals and the raw counts, where
+            // Nightscout also asks for rawbg in the site's ENABLE list.
             var calsTask = _entryService.QueryEntriesAsync(
-                new EntryQuery { Type = "cal", Count = readings, ToMills = latestCredible },
+                new EntryQuery
+                {
+                    Type = "cal",
+                    Count = readings,
+                    FromMills = (_time.GetUtcNow() - CalibrationWindow).ToUnixTimeMilliseconds(),
+                    ToMills = latestCredible,
+                },
                 cancellationToken);
             var iobCobTask = ReadIobCobAsync(cancellationToken);
             var batteryTask = ReadBatteryAsync(cancellationToken);
@@ -154,10 +163,19 @@ public class PebbleController : ControllerBase
                 var bg = new PebbleBg
                 {
                     Sgv = FormatGlucose(entry.GlucoseMgdl(), useMmol),
-                    Trend = entry.Trend ?? DirectionExtensions.ParseToTrendNumber(entry.Direction),
-                    Direction = entry.Direction ?? "NONE",
+                    // Nightscout's pebble.js has no number for a triple arrow.
+                    Trend = entry.DirectionEnum is Direction.TripleUp or Direction.TripleDown
+                        ? (int)GlucoseTrend.NotComputable
+                        : entry.Trend ?? (int)GlucoseTrend.NotComputable,
+                    Direction = entry.Direction,
                     Datetime = entry.Mills
                 };
+                if (cals.Length > 0)
+                {
+                    bg.Filtered = entry.Filtered;
+                    bg.Unfiltered = entry.Unfiltered;
+                    bg.Noise = entry.Noise;
+                }
 
                 // Add extra data to first entry (legacy compatibility)
                 if (i == 0)
@@ -170,6 +188,7 @@ public class PebbleController : ControllerBase
 
                     bg.Battery = battery;
                     // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>. An unknown COB (no carb ratio or no carbs/hr) is left out where Nightscout sends 0.
+                    // With no treatments loaded and no device IOB, Nightscout sends the number 0; here it is the text "0".
                     bg.Iob = iobCob?.Iob.Display;
                     bg.Cob = iobCob?.Cob?.Display;
 
@@ -229,8 +248,8 @@ public class PebbleController : ControllerBase
     {
         try
         {
-            return await _iobCobReader.ReadTotalAsync(
-                _time.GetUtcNow().ToUnixTimeMilliseconds(), live: true, cancellationToken);
+            return await _iobCobReader.ReadFreshTotalAsync(
+                _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -307,7 +326,9 @@ public class PebbleController : ControllerBase
         {
             return LegacyMmol.FormatMgdl(mgdl);
         }
-        return mgdl.ToString("F0", CultureInfo.InvariantCulture);
+        // NIGHTSCOUT-COMPAT: Nightscout writes the reading as it was sent. One a connector converted from mmol/L is
+        // stored with every decimal of the product, which no watch face has room for.
+        return ScaledRounding.Round(mgdl, 1, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture);
     }
 }
 
@@ -327,7 +348,7 @@ public class PebbleResponse
     public List<PebbleBg> Bgs { get; set; } = new();
 
     /// <summary>
-    /// Calibration readings array
+    /// Calibration readings array, of the last two days
     /// </summary>
     public List<PebbleCal> Cals { get; set; } = new();
 }
@@ -359,14 +380,34 @@ public class PebbleBg
     public int Trend { get; set; }
 
     /// <summary>
-    /// Direction string (Flat, SingleUp, etc.)
+    /// Direction as it was uploaded (Flat, SingleUp, etc.); left out for a reading without one
     /// </summary>
-    public string Direction { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Direction { get; set; }
 
     /// <summary>
     /// Timestamp in milliseconds since epoch
     /// </summary>
     public long Datetime { get; set; }
+
+    /// <summary>
+    /// Filtered raw sensor count. Like <see cref="Unfiltered"/> and <see cref="Noise"/>, sent only with a
+    /// calibration of the last two days
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Filtered { get; set; }
+
+    /// <summary>
+    /// Unfiltered raw sensor count
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Unfiltered { get; set; }
+
+    /// <summary>
+    /// Noise level the sensor or uploader reported
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Noise { get; set; }
 
     /// <summary>
     /// Delta from <see cref="DirectionService.CalculateDelta"/>; a JSON number in mg/dL and a

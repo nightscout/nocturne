@@ -75,11 +75,11 @@ public class DeviceStatusV3DocumentTests
     }
 
     [Fact]
-    public void Document_keeps_uploaderBattery_and_leaves_isValid_out_until_set()
+    public void Document_leaves_uploaderBattery_and_isValid_out_until_set()
     {
         var unset = V3DeviceStatusController.ToDocument(
             new DeviceStatus { Id = StoredId, Device = "d" });
-        unset.ContainsKey("uploaderBattery").Should().BeTrue();
+        unset.ContainsKey("uploaderBattery").Should().BeFalse();
         unset.ContainsKey("isValid").Should().BeFalse();
 
         var set = V3DeviceStatusController.ToDocument(

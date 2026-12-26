@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -41,14 +42,22 @@ public static class PersonEdits
             nameof(Bolus.Kind),
             e => (e.Automatic, e.BolusKind),
             (e, v) => (e.Automatic, e.BolusKind) = v,
-            (before, after) => IsAlgorithm(before) != IsAlgorithm(after)),
+            (before, after) => IsAlgorithm(before) != IsAlgorithm(after)) with
+        {
+            Properties = [nameof(BolusEntity.Automatic), nameof(BolusEntity.BolusKind)],
+        },
         Of<BolusEntity, double?>(nameof(Bolus.Duration), e => e.Duration, (e, v) => e.Duration = v),
+        Of<BolusEntity, double?>(
+            nameof(Bolus.ImmediateInsulin), e => e.ImmediateInsulin, (e, v) => e.ImmediateInsulin = v, UnlessLeftOut),
         Of<BolusEntity, (string? Type, string? Context)>(
             nameof(Bolus.InsulinType),
             e => (e.InsulinType, e.InsulinContextJson),
             (e, v) => (e.InsulinType, e.InsulinContextJson) = v,
             IsAnotherInsulin,
-            IsAnotherInsulin),
+            IsAnotherInsulin) with
+        {
+            Properties = [nameof(BolusEntity.InsulinType), nameof(BolusEntity.InsulinContextJson)],
+        },
         Of<BolusEntity, double?>(nameof(Bolus.Unabsorbed), e => e.Unabsorbed, (e, v) => e.Unabsorbed = v, UnlessLeftOut),
     ];
 
@@ -69,7 +78,10 @@ public static class PersonEdits
             nameof(BGCheck.Glucose),
             e => (e.Glucose, e.Units),
             (e, v) => (e.Glucose, e.Units) = v,
-            (before, after) => before.Glucose != after.Glucose || IsMmol(before.Units) != IsMmol(after.Units)),
+            (before, after) => before.Glucose != after.Glucose || IsMmol(before.Units) != IsMmol(after.Units)) with
+        {
+            Properties = [nameof(BGCheckEntity.Glucose), nameof(BGCheckEntity.Units)],
+        },
         Of<BGCheckEntity, string?>(
             nameof(BGCheck.GlucoseType), e => e.GlucoseType, (e, v) => e.GlucoseType = v,
             (before, after) => UnlessLeftOut(before ?? nameof(GlucoseType.Finger), after)),
@@ -114,6 +126,37 @@ public static class PersonEdits
         return written;
     }
 
+    /// <summary>
+    /// Writes onto <paramref name="kept"/> the fields a person changed on <paramref name="copy"/>, a second row of the
+    /// same record, and marks them there. A field a person changed on both keeps the value of <paramref name="kept"/>
+    /// when <paramref name="keptIsLater"/> says so of the properties it is stored in.
+    /// </summary>
+    internal static void Take(object kept, object copy, Func<IReadOnlyList<string>, bool> keptIsLater)
+    {
+        switch (kept, copy)
+        {
+            case (BolusEntity row, BolusEntity from): Take(row, from, BolusFields, keptIsLater); break;
+            case (CarbIntakeEntity row, CarbIntakeEntity from): Take(row, from, CarbIntakeFields, keptIsLater); break;
+            case (BGCheckEntity row, BGCheckEntity from): Take(row, from, BGCheckFields, keptIsLater); break;
+            case (DeviceEventEntity row, DeviceEventEntity from): Take(row, from, DeviceEventFields, keptIsLater); break;
+            default: throw new ArgumentException($"{kept.GetType().Name} and {copy.GetType().Name} keep no edits of one record.", nameof(kept));
+        }
+    }
+
+    private static void Take<T>(T kept, T copy, Field<T>[] fields, Func<IReadOnlyList<string>, bool> keptIsLater)
+        where T : IPersonEditedEntity
+    {
+        var own = kept.EditedFields ?? [];
+        var edited = copy.EditedFields ?? [];
+        var taken = fields.Where(f => edited.Contains(f.Name) && !(own.Contains(f.Name) && keptIsLater(f.Properties))).ToList();
+        if (taken.Count == 0)
+            return;
+
+        foreach (var field in taken)
+            field.Copy(copy, kept);
+        kept.EditedFields = [.. own.Union(taken.Select(f => f.Name)).Order(StringComparer.Ordinal)];
+    }
+
     private static void Write<T>(T row, Field<T>[] fields, IAuditContext? writer, Action write)
         where T : IPersonEditedEntity
     {
@@ -155,6 +198,31 @@ public static class PersonEdits
     internal static Expression<Func<T, bool>> IsMoved<T>(bool moved) where T : class =>
         row => (("," + (string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) + ",")
             .Contains("," + nameof(V4RecordBase.Timestamp) + ",")) == moved;
+
+    /// <summary>The credentials whose write <see cref="AuditContextExtensions.IsPerson"/> can take for a person's, as the audit log keeps them.</summary>
+    internal static readonly string[] PersonAuthTypes =
+        [.. Enum.GetValues<AuthType>().Where(AuditContextExtensions.IsPersonCredential).Select(type => type.ToString())];
+
+    /// <summary>
+    /// The rows that hold a person's edit, or the others. A table that marks no edited fields is read from the audit log,
+    /// and a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
+    /// holds all that was done to it.
+    /// </summary>
+    internal static IQueryable<T> WhereEdited<T>(
+        this IQueryable<T> rows, NocturneDbContext context, bool edited, DateTime? auditedSince)
+        where T : class, IIdentified, ISystemTimestamped
+    {
+        if (typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T)))
+            return rows.Where(row => ((string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) != null) == edited);
+
+        var type = MutationAuditInterceptor.EntityName(typeof(T));
+        var since = auditedSince ?? DateTime.MinValue.ToUniversalTime();
+        return rows.Where(row =>
+            ((row.SysCreatedAt < since && row.SysUpdatedAt > row.SysCreatedAt)
+                || context.MutationAuditLog.Any(a =>
+                    a.EntityType == type && a.EntityId == row.Id && a.Action == "update"
+                    && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!))) == edited);
+    }
 
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(
@@ -203,10 +271,17 @@ public static class PersonEdits
             bool Differs() => differs?.Invoke(before, read(row)) ?? !EqualityComparer<TValue>.Default.Equals(before, read(row));
             return new HeldValue(
                 edited is null ? Differs : () => edited(before, read(row)), Differs, () => write(row, before));
-        });
+        }, (from, to) => write(to, read(from)));
 
-    /// <summary>A field a person can change; <c>Hold</c> takes its value from a row before a write.</summary>
-    private sealed record Field<T>(string Name, Func<T, HeldValue> Hold);
+    /// <summary>
+    /// A field a person can change; <c>Hold</c> takes its value from a row before a write, and <c>Copy</c> writes the
+    /// value of its first row onto its second.
+    /// </summary>
+    private sealed record Field<T>(string Name, Func<T, HeldValue> Hold, Action<T, T> Copy)
+    {
+        /// <summary>The properties of the row the field is stored in, which the audit log names.</summary>
+        public IReadOnlyList<string> Properties { get; init; } = [Name];
+    }
 
     /// <param name="Edited">Whether what the row holds now is an edit of the held value, had a person written it.</param>
     /// <param name="Differs">Whether the row holds anything else than the held value now.</param>

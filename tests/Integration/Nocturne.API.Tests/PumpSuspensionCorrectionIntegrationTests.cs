@@ -339,6 +339,47 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
             .Which.Should().Contain(StateSpanMetadataExtensions.ExpiredEndKey);
     }
 
+    /// <summary>The delivering status is hours after the last suspended one, so it does not say when the pump resumed.</summary>
+    [Theory]
+    [InlineData(10, 10, false)]
+    [InlineData(300, 300, true)]
+    public async Task Deleting_a_resume_marks_the_end_a_status_gives_after_a_gap(int delivering, int end, bool marked)
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        var resume = PumpEvent("Pump Resume", At(7));
+        await SendAsync(resume);
+        await SendAsync(Status(At(delivering), suspended: false));
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(end))]);
+        var metadata = (await SpansAsync("coalesce(metadata::text, '')", read => read.GetString(0))).Should().ContainSingle().Subject;
+        metadata.Contains(StateSpanMetadataExtensions.ExpiredEndKey, StringComparison.Ordinal).Should().Be(marked);
+    }
+
+    /// <summary>
+    /// The suspended status at 12 arrived after the suspension from 0 expired, and is of the same run, so what it opened ends
+    /// a day after 0 once no resume ends it, as it does with no resume at all.
+    /// </summary>
+    [Fact]
+    public async Task Deleting_a_resume_ends_a_late_suspension_a_day_after_the_first_status_of_its_run()
+    {
+        const int hour = 60;
+        await SendAsync(Status(At(0), suspended: true));
+        await SendAsync(Status(At(10 * hour), suspended: null));
+        await SendAsync(Status(At(25 * hour), suspended: null));
+        await SendAsync(Status(At(12 * hour), suspended: true));
+        var resume = PumpEvent("Pump Resume", At(13 * hour));
+        await SendAsync(resume);
+        await SendAsync(Status(At((34 * hour) + 30), suspended: false));
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal(
+            [(At(0), (DateTime?)At(10 * hour)), (At(12 * hour), (DateTime?)At(24 * hour))]);
+    }
+
     /// <summary>No status says that the pump delivers after the silence: the next opens a suspension, or does not say.</summary>
     [Theory]
     [InlineData(true)]
@@ -551,9 +592,10 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
     }
 
     [Theory]
-    [InlineData("Pump Suspend")]
-    [InlineData("Pump Resume")]
-    public async Task Restoring_a_deleted_event_brings_back_what_it_did(string eventType)
+    [InlineData("Pump Suspend", false)]
+    [InlineData("Pump Resume", false)]
+    [InlineData("Pump Suspend", true)]
+    public async Task Restoring_a_deleted_event_brings_back_what_it_did(string eventType, bool inBulk)
     {
         await SendAsync(PumpEvent("Pump Suspend", At(0)));
         await SendAsync(PumpEvent("Pump Resume", At(10)));
@@ -564,7 +606,9 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         (await AuthenticatedClient.DeleteAsync($"/api/v4/observations/device-events/{id}")).EnsureSuccessStatusCode();
         (await SuspensionsAsync()).Should().Equal(eventType == "Pump Suspend" ? [] : [(At(0), (DateTime?)null)]);
 
-        (await AuthenticatedClient.PostAsync($"/api/v4/observations/device-events/{id}/restore", null)).EnsureSuccessStatusCode();
+        (inBulk
+            ? await AuthenticatedClient.PostAsJsonAsync("/api/v4/observations/device-events/restore", new[] { id })
+            : await AuthenticatedClient.PostAsync($"/api/v4/observations/device-events/{id}/restore", null)).EnsureSuccessStatusCode();
 
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
     }

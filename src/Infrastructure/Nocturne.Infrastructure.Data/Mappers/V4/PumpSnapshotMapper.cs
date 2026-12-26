@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 
@@ -15,6 +16,7 @@ public static class PumpSnapshotMapper
     /// <returns>A new instance of PumpSnapshotEntity.</returns>
     public static PumpSnapshotEntity ToEntity(PumpSnapshot model)
     {
+        var aaps = PumpStoredColumns.AapsReportOf(model.AdditionalProperties);
         return new PumpSnapshotEntity
         {
             SyncIdentifier = model.SyncIdentifier,
@@ -33,6 +35,9 @@ public static class PumpSnapshotMapper
             PatientDeviceId = model.PatientDeviceId,
             Iob = model.Iob,
             BolusIob = model.BolusIob,
+            ScheduledBasalRate = aaps.ScheduledBasalRate,
+            ActiveProfileName = aaps.ActiveProfileName,
+            LastPumpContactAt = aaps.LastContactAt,
         }.WithHeaderFrom(model);
     }
 
@@ -88,5 +93,9 @@ public static class PumpSnapshotMapper
         entity.PatientDeviceId = model.PatientDeviceId;
         entity.Iob = model.Iob;
         entity.BolusIob = model.BolusIob;
+        var aaps = PumpStoredColumns.AapsReportOf(model.AdditionalProperties);
+        entity.ScheduledBasalRate = aaps.ScheduledBasalRate;
+        entity.ActiveProfileName = aaps.ActiveProfileName;
+        entity.LastPumpContactAt = aaps.LastContactAt;
     }
 }

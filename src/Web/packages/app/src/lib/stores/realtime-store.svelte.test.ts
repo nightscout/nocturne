@@ -54,11 +54,75 @@ describe("RealtimeStore currentEntry", () => {
     expect(seen).toEqual([{ ...newest, served: { delta: -3 } }]);
     cleanup();
   });
+
+  it("is the reading the server holds, over a newer one of another CGM, until it lets go", () => {
+    const store = new RealtimeStore({
+      url: "",
+      reconnectAttempts: 0,
+      reconnectDelay: 0,
+      maxReconnectDelay: 0,
+      pingTimeout: 0,
+      pingInterval: 0,
+    });
+    const primary = { _id: "a", type: "sgv", mills: 1000, sgv: 66, direction: "Flat" };
+    const other = { _id: "b", type: "sgv", mills: 2000, sgv: 84 };
+    const held = { type: "sgv", mills: 1000, sgv: 66, served: {}, heldUntil: store.now + 60_000 };
+    store.entries = [other];
+    store.heldReading = held;
+    expect(store.currentEntry).toEqual(held);
+
+    store.entries = [other, primary];
+    expect(store.currentEntry).toEqual(primary);
+    expect(store.currentBG).toBe(66);
+    expect(store.newestReadings).toBe("2000:84,1000:66");
+
+    const hiddenCopy = { ...held, mills: 2500 };
+    store.heldReading = hiddenCopy;
+    expect(store.currentEntry).toEqual(hiddenCopy);
+
+    store.now = held.heldUntil + 1;
+    expect(store.currentEntry).toEqual(other);
+  });
 });
 
 describe("RealtimeStore recentEntries", () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("lists nothing older than 24 hours in a page that stays open", () => {
+    vi.useFakeTimers();
+    const start = Date.parse("2026-01-01T12:00:00Z");
+    vi.setSystemTime(start);
+    const store = new RealtimeStore({
+      url: "",
+      reconnectAttempts: 0,
+      reconnectDelay: 0,
+      maxReconnectDelay: 0,
+      pingTimeout: 0,
+      pingInterval: 0,
+    });
+    const hour = 3_600_000;
+    const records = (kind: string) => [
+      { id: `${kind} at 14:00`, mills: start + 2 * hour },
+      { id: `${kind} at 11:00`, mills: start - hour },
+    ];
+    store.boluses = records("bolus").map((record) => ({ ...record, insulin: 1 }));
+    store.carbIntakes = records("carbs").map((record) => ({ ...record, carbs: 20 }));
+    const listed = () => store.recentEntries.map((entry) => entry.data.id).sort();
+    expect(listed()).toEqual([
+      "bolus at 11:00",
+      "bolus at 14:00",
+      "carbs at 11:00",
+      "carbs at 14:00",
+    ]);
+
+    vi.setSystemTime(start + 24 * hour);
+    store.now = Date.now();
+    flushSync();
+
+    expect(listed()).toEqual(["bolus at 14:00", "carbs at 14:00"]);
+    store.destroy();
   });
 
   it("recomputes once a minute, not on every clock tick", () => {
