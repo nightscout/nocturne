@@ -47,6 +47,7 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
     private readonly Mock<IMealMatchingService> _matching = new();
     private readonly GlookoConnectorService _service;
     private readonly ConnectorFoodEntryRepository _entries;
+    private readonly MealMatchLinker _linker;
     private object[] _foods = [];
     private object[] _meals = [];
     private bool _foodsLastPage = true;
@@ -68,6 +69,8 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
             contexts, Mock.Of<IDuplicateLinker>(), new Nocturne.API.Services.Audit.AuditContext { IsSystem = true },
             NullLogger<CarbIntakeRepository>.Instance, _store.Changes);
 
+        _linker = new MealMatchLinker(_entries, carbs, NullLogger<MealMatchLinker>.Instance);
+
         var publisher = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisher.SetupGet(p => p.IsAvailable).Returns(true);
         publisher.SetupGet(p => p.Treatments).Returns(Breakable<ITreatmentPublisher>.Over(_store.Publisher, _down));
@@ -81,7 +84,7 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
             new SignedIn(),
             new FakeTimeProvider(new DateTimeOffset(Noon.AddDays(1))),
             publisher.Object,
-            mealMatchLinker: new MealMatchLinker(_entries, carbs, NullLogger<MealMatchLinker>.Instance),
+            mealMatchLinker: _linker,
             endpointPause: TimeSpan.Zero);
     }
 
@@ -114,7 +117,7 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
         _ => FakeHttpHandler.Json("""{"lastPage":true}"""),
     };
 
-    private static object Food(string? name, double carbs = 30, double protein = 0, string? guid = null, int hour = 12) => new
+    private static object Food(string? name, double? carbs = 30, double protein = 0, string? guid = null, int hour = 12) => new
     {
         timestamp = $"2026-12-03T{hour:00}:00:00Z",
         pumpTimestamp = $"2026-12-03T{hour:00}:00:00Z",
@@ -124,7 +127,7 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
         guid,
     };
 
-    private static object Meal(int hour, double carbs, params object[] foods) => new
+    private static object Meal(int hour, double? carbs, params object[] foods) => new
     {
         timestamp = $"2026-12-03T{hour:00}:00:00Z",
         carbs,
@@ -132,7 +135,7 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
         foods,
     };
 
-    private static object MealFood(string name, double carbs, string? guid = null) => new { name, carbs, guid };
+    private static object MealFood(string name, double? carbs, string? guid = null) => new { name, carbs, guid };
 
     private Task<SyncResult> CursorAsync(params object[] foods) => SyncAsync(ssv2: true, null, foods);
 
@@ -458,6 +461,57 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
         await SyncAsync(ssv2: true, [SyncDataType.Food], [Food("Corn", carbs: 8)]);
         _matching.Verify(m => m.ProcessNewFoodEntriesAsync(
             It.IsAny<string>(), It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_food_linked_while_its_carbs_were_unknown_adds_none_once_they_are_sent()
+    {
+        await CursorAsync(Food("Toast", guid: "toast"), Food("Bread"), Food("Rice", carbs: null));
+        _matching.Verify(m => m.ProcessNewFoodEntriesAsync(
+            It.IsAny<string>(), It.Is<IEnumerable<Guid>>(ids => ids.Count() == 1), It.IsAny<CancellationToken>()), Times.Once);
+        var (rice, toast) = await LinkToCarbsOfAsync("Rice", "Toast");
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            var result = await CursorAsync(Food("Rice"));
+
+            result.FoodsNotToldApart.Should().Be(0);
+            (await CarbsOfTheDayAsync()).Should().Be(60);
+            var entries = await EntriesAsync();
+            entries.Should().HaveCount(3);
+            var entry = entries.Single(e => e.FoodName == "Rice");
+            (entry.Id, entry.Carbs, entry.MatchedCarbIntakeId).Should().Be((rice, 30m, toast));
+        }
+    }
+
+    [Fact]
+    public async Task A_food_linked_while_its_meal_had_no_id_and_no_total_adds_no_carbs_once_the_total_is_sent()
+    {
+        var dinner = Meal(19, 25, MealFood("Toast", 25));
+        await MealsAsync(dinner, Meal(8, null, MealFood("Jam", null)));
+        var (jam, toast) = await LinkToCarbsOfAsync("Jam", "Toast");
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await MealsAsync(dinner, Meal(8, 20, MealFood("Jam", 20)));
+
+            (await CarbsOfTheDayAsync()).Should().Be(25);
+            var entries = await EntriesAsync();
+            entries.Should().HaveCount(2);
+            var entry = entries.Single(e => e.FoodName == "Jam");
+            (entry.Id, entry.Carbs, entry.MatchedCarbIntakeId).Should().Be((jam, 20m, toast));
+        }
+    }
+
+    /// <summary>Links a food to the carbs of another one, as a person does.</summary>
+    private async Task<(Guid Entry, Guid? CarbIntake)> LinkToCarbsOfAsync(string food, string other)
+    {
+        var entries = await EntriesAsync();
+        var entry = entries.Single(e => e.FoodName == food);
+        var carbIntake = entries.Single(e => e.FoodName == other).MatchedCarbIntakeId!.Value;
+        (await _linker.LinkAsync(entry.Id, carbIntake, carbs: null, timeOffsetMinutes: 0)).Should().Be(AcceptMatchOutcome.Linked);
+        _store.Context.ChangeTracker.Clear();
+        return (entry.Id, carbIntake);
     }
 
     [Fact]
