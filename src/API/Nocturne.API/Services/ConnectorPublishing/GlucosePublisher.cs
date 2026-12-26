@@ -188,10 +188,10 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
     {
         using (PushSystemAudit())
         {
-            return await _withdrawn.DeletingAsync(source, legacyIds, async () =>
-                await _sensorGlucoseRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
-                + await _meterGlucoseRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
-                + await _calibrationRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken));
+            return await InPartsAsync(legacyIds, ids => _withdrawn.DeletingAsync(source, ids, async () =>
+                await _sensorGlucoseRepository.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, cancellationToken)
+                + await _meterGlucoseRepository.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, cancellationToken)
+                + await _calibrationRepository.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, cancellationToken)));
         }
     }
 

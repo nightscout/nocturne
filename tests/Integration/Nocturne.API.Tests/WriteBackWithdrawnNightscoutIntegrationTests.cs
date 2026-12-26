@@ -208,6 +208,86 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await HeldAsync()).Should().BeEquivalentTo([(ofThePump, 0d), (2d, 0d)]);
     }
 
+    /// <summary>
+    /// The app sends the pump's dose under a new id, so it is the same dose. Its document takes the place of the one that
+    /// stayed. It goes with the last report of the dose.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADoseSentUnderANewIdWhileADocumentStayed_IsInNightscoutOnce(bool correctedMeanwhile)
+    {
+        await UploadAsync("v1 POST", RecordOf("Correction Bolus"));
+        await ReportFromPumpAsync("Correction Bolus");
+        await TakeBackAsync("v1 POST", RecordOf("Correction Bolus", isValid: false));
+        var units = correctedMeanwhile ? 3d : 2d;
+        if (correctedMeanwhile)
+        {
+            _upstream.Refuses = _ => true;
+            (await CorrectByPumpAsync("bolus", 2, 3)).Should().Be(1);
+            _upstream.Refuses = null;
+        }
+
+        var again = RecordOf("Correction Bolus");
+        again["_id"] = again["identifier"] = MongoObjectId.NewObjectId();
+        again["insulin"] = units;
+        await UploadAsync("v1 POST", again);
+
+        (await StoredAsync(Treatments)).Select(DoseOf).Should().Equal((units, 0d));
+        (await HeldAsync()).Should().Equal((units, 0d));
+        await DeleteTheOneStoredAsync(Treatments);
+        (await HeldAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Another app reports the dose the pump corrected, before Nightscout answers again. The pump then takes its report
+    /// back, and what is left is the dose of that app.
+    /// </summary>
+    [Fact]
+    public async Task ADoseAPumpWithdrawsAfterALostCorrection_LeavesTheOtherAppsAlone()
+    {
+        await UploadAsync("v1 POST", RecordOf("Correction Bolus"));
+        await ReportFromPumpAsync("Correction Bolus");
+        var other = RecordOf("Correction Bolus");
+        other["_id"] = other["identifier"] = MongoObjectId.NewObjectId();
+        other["insulin"] = 3;
+        await UploadAsync("v1 POST", other);
+        await TakeBackAsync("v1 POST", RecordOf("Correction Bolus", isValid: false));
+        _upstream.Refuses = _ => true;
+        (await CorrectByPumpAsync("bolus", 2, 3)).Should().Be(1);
+        _upstream.Refuses = null;
+        (await StoredAsync(Treatments)).Should().ContainSingle();
+
+        (await PublishingAsync(p => p.Treatments.DeleteBolusesAsync(Pump, new HashSet<string> { "pump-copy" }))).Should().Be(1);
+
+        (await HeldAsync()).Should().Equal((3, 0));
+        (await StoredAsync(Treatments)).Select(DoseOf).Should().Equal((3d, 0d));
+    }
+
+    /// <summary>A delete too large to announce row by row takes the documents of its rows along too.</summary>
+    [Fact]
+    public async Task ManyDosesDeletedAtOnce_LeaveNightscout()
+    {
+        const int count = 510;
+        (await PublishingAsync(p => p.Treatments.PublishBolusesAsync(
+            Enumerable.Range(1, count).Select(i => new Bolus { Timestamp = _at.UtcDateTime.AddMinutes(-3 * i), Insulin = 1, LegacyId = $"many-{i}", DataSource = Pump, Device = Pump }),
+            Pump, WriteOrigin.Backfill))).Should().BeTrue();
+        await ReportFromPumpAsync("Correction Bolus");
+        await V4Async(HttpMethod.Put, $"{Boluses}/{(await BolusIdAsync("pump-copy"))}", BolusOf(3));
+        (await HeldAsync()).Should().Equal((3, 0));
+
+        (await PublishingAsync(p => p.Treatments.DeleteBolusesAsync(
+            Pump, Enumerable.Range(1, count).Select(i => $"many-{i}").Append("pump-copy").ToHashSet()))).Should().Be(count + 1);
+
+        (await HeldAsync()).Should().BeEmpty();
+    }
+
+    private async Task<Guid> BolusIdAsync(string legacyId)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return await db.Boluses.Where(b => b.LegacyId == legacyId).Select(b => b.Id).SingleAsync();
+    }
+
     /// <summary>The pump's dose is sent and the removal of the app's document is refused. The next change of the dose removes it.</summary>
     [Fact]
     public async Task ADocumentThatNightscoutDoesNotRemove_GoesWithTheNextChangeOfTheDose()

@@ -787,6 +787,27 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         (await DeletedAsync(pump)).Should().BeEmpty();
     }
 
+    /// <summary>The pump's dose is corrected onto that of another app, which upstream holds. The document it had left is of neither.</summary>
+    [Theory]
+    [InlineData(Sent, true)]
+    [InlineData(WriteBackFingerprint.OnlyCarried + Sent, false)]
+    [InlineData(null, false)]
+    public async Task A_document_left_behind_goes_with_its_row_when_the_copy_that_stays_has_its_own(string? keptByOther, bool goes)
+    {
+        var app = BolusFrom("app", "app-1");
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        var other = BolusFrom("other-app", "other-1", keptByOther);
+        await StoreAsync(app, pump, other);
+        await LinkAsync("bolus", app, pump);
+        await DeleteAsync(app, byPerson: false);
+        await LeaveAsync(pump);
+        await LinkAsync("bolus", other, pump);
+
+        await DeleteAsync(pump, byPerson: false);
+
+        (await DeletedAsync(pump)).Select(d => d.Document).Should().Equal(goes ? [Own("app-1")] : []);
+    }
+
     /// <summary>The app's document stays that of the copy left in the group, and two that leave together are not both written onto it.</summary>
     [Theory]
     [InlineData(false)]

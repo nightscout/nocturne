@@ -147,16 +147,30 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
             standsWithoutCheck: _ => false,
             ct: ct);
         if (deleted.Count > 0)
-            await ReportSweptAsync(await HeldUpstreamAsync(ctx, [.. deleted], ct));
+            await ReportSweptAsync(await HeldUpstreamAsync(ctx, [.. deleted]));
         return deleted.Count;
     }
 
     /// <summary>
     /// Those of the deleted <paramref name="ids"/> that upstream may hold a document for: one it accepted a send of, and one
     /// that another record shares a duplicate group with, whose document can have stayed for it. A sweep can delete a
-    /// whole history, so no other row is read.
+    /// whole history, so no other row is read. None when the read fails: the delete has committed, and is reported whatever
+    /// becomes of this, which is uncancellable for the same reason.
     /// </summary>
-    private async Task<IReadOnlyList<TempBasal>> HeldUpstreamAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct)
+    private async Task<IReadOnlyList<TempBasal>> HeldUpstreamAsync(NocturneDbContext ctx, Guid[] ids)
+    {
+        try
+        {
+            return await ReadHeldUpstreamAsync(ctx, ids, CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogWarning(ex, "Whether {Count} swept temp basals have a copy upstream could not be read", ids.Length);
+            return [];
+        }
+    }
+
+    private async Task<IReadOnlyList<TempBasal>> ReadHeldUpstreamAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct)
     {
         var rows = ctx.TempBasals.IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id));
         var held = await ctx.LookUpPlannedForAsync(
@@ -168,7 +182,9 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         Guid[] read = [.. held.Intersect(ids)];
         return read.Length == 0
             ? []
-            : [.. (await rows.Where(e => read.Contains(e.Id)).ToListAsync(ct)).Select(ToDomain)];
+            : [.. (await ctx.LookUpPlannedForAsync(
+                read.Length,
+                token => ctx.TempBasals.IncludingDeleted().AsNoTracking().Where(e => read.Contains(e.Id)).ToListAsync(token), ct)).Select(ToDomain)];
     }
 
     /// <inheritdoc />

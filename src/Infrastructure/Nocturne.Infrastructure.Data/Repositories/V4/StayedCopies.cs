@@ -11,6 +11,9 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// (<see cref="IKeepsStayedCopies"/>). Without them the next edit of the row is sent beside such a document, and upstream
 /// counts the dose twice.
 /// </summary>
+/// <remarks>
+/// A copy is found while its deleted row is kept, which the cleanup of deleted rows ends, as one still in the group is. After that its document, if upstream still has it, is not known here any more.
+/// </remarks>
 internal static class StayedCopies
 {
     /// <summary>
@@ -68,22 +71,25 @@ internal static class StayedCopies
     public static async Task<IReadOnlyList<GroupLink>> LinksAsync(
         NocturneDbContext db, Guid[] ids, IReadOnlyList<GroupLink> links, CancellationToken ct) =>
         [
-            .. await LinksInAsync(db.Boluses, RecordType.Bolus, ids, links, ct),
-            .. await LinksInAsync(db.CarbIntakes, RecordType.CarbIntake, ids, links, ct),
+            .. await LinksInAsync(db, db.Boluses, RecordType.Bolus, ids, links, ct),
+            .. await LinksInAsync(db, db.CarbIntakes, RecordType.CarbIntake, ids, links, ct),
         ];
 
     private static async Task<IReadOnlyList<GroupLink>> LinksInAsync<T>(
-        IQueryable<T> rows, RecordType recordType, Guid[] ids, IReadOnlyList<GroupLink> links, CancellationToken ct)
+        NocturneDbContext db, IQueryable<T> rows, RecordType recordType, Guid[] ids, IReadOnlyList<GroupLink> links, CancellationToken ct)
         where T : class, IKeepsStayedCopies
     {
         var key = RecordTypeKeys.Key(recordType);
         var groupsOf = links.Where(link => link.RecordType == key).ToLookup(link => link.RecordId, link => link.CanonicalId);
         Guid[] read = [.. ids.Union(groupsOf.Select(row => row.Key))];
         var stored = rows.IncludingDeleted().AsNoTracking();
-        var keeping = await stored
-            .Where(e => read.Contains(e.Id) && e.StayedCopyIds != null)
-            .Select(e => new { e.Id, e.StayedCopyIds })
-            .ToListAsync(ct);
+        var keeping = await db.LookUpPlannedForAsync(
+            read.Length,
+            token => stored
+                .Where(e => read.Contains(e.Id) && e.StayedCopyIds != null)
+                .Select(e => new { e.Id, e.StayedCopyIds })
+                .ToListAsync(token),
+            ct);
         if (keeping.Count == 0)
             return [];
 

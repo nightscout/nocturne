@@ -95,7 +95,8 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// since a row stored before that was kept may only have been carried, so both originals stay.</item>
     /// <item>A row the system deleted, as it does for an app or a connector that takes a record back, gives its document. The original of a pulled one stays: its source took it back itself.</item>
     /// <item>With the last live copy of a record go the documents that had stayed for it
-    /// (<see cref="GetHeldCopyKeyAsync"/>).</item>
+    /// (<see cref="GetHeldCopyKeyAsync"/>). One of a copy the record left behind (<see cref="GetStayedDocumentsAsync"/>)
+    /// goes too when the live copy that is left has a document of its own.</item>
     /// </list>
     /// </summary>
     /// <remarks>Read past the history clamp of the caller, who is told nothing of it.</remarks>

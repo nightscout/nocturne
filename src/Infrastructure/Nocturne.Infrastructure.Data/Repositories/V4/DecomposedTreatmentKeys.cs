@@ -662,16 +662,6 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         [.. V4RecordTables.Deduplicated.Select(t => t.RecordType).Where(type => type != RecordType.SensorGlucose)];
 
     /// <summary>
-    /// The links of the duplicate groups of <paramref name="ids"/>, in which a deleted copy that a row left behind
-    /// (<see cref="StayedCopies"/>) still counts as one of its group.
-    /// </summary>
-    private static async Task<List<GroupLink>> GroupLinksAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
-    {
-        var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);
-        return [.. links, .. await StayedCopies.LinksAsync(db, ids, links, ct)];
-    }
-
-    /// <summary>
     /// Those of the rows in <paramref name="links"/> that are live reports of their record. An event Nocturne inferred beside
     /// one is none: it outlives a person's delete of that, and never goes upstream.
     /// </summary>
@@ -813,7 +803,9 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         if (asOneDocument && await AnyLiveAsync(db, ids, ct))
             return [];
 
-        var links = await GroupLinksAsync(db, ids, ct);
+        var linked = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);
+        var left = await StayedCopies.LinksAsync(db, ids, linked, ct);
+        List<GroupLink> links = [.. linked, .. left];
         var groups = links.ToLookup(l => l.RecordId, l => l.CanonicalId);
         var live = await LiveAmongAsync(db, links, ct);
         var reported = links.Where(l => live.Contains(l.RecordId)).Select(l => l.CanonicalId).ToHashSet();
@@ -840,6 +832,14 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             .Where(send => !DataSources.IsNightscoutConnector(send.Source) && IsToGo(send))
             .Select(send => (send.Id, new SentDocument(send.Key, IsNocturnes: true))));
         documents.AddRange((await StayedBesideAsync(db, ids, gone, ct)).Select(send => (AskedRowOf(send), send.Document)));
+        if (left.Any(l => reported.Contains(l.CanonicalId)))
+        {
+            var ofTheirOwn = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, ct))
+                .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).SelectMany(send => groups[send.Id]).ToHashSet();
+            List<GroupLink> beside = [.. left.Where(l => reported.Contains(l.CanonicalId) && ofTheirOwn.Contains(l.CanonicalId))];
+            documents.AddRange((await StayedBesideAsync(db, ids, beside, ct)).Select(send => (AskedRowOf(send), send.Document)));
+        }
+
         if (documents.Count == 0)
             return [];
 
@@ -868,7 +868,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             return new HashSet<Guid>();
 
         await using var db = await contexts.CreateAsync(ct);
-        var links = await GroupLinksAsync(db, [.. rowIds], ct);
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [.. rowIds], ct);
         var live = await LiveAmongAsync(db, links, ct);
         return links.GroupBy(l => l.CanonicalId, l => l.RecordId)
             .SelectMany(group => group.Where(id => rowIds.Contains(id) && group.Any(other => other != id && live.Contains(other))))

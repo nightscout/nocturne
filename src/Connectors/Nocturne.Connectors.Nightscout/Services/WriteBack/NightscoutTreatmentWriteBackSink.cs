@@ -108,6 +108,24 @@ public class NightscoutTreatmentWriteBackSink(
             ? held.Any(copy => !IsWritten(copy, key))
             : null;
 
+    /// <remarks>
+    /// A record that upstream already has a document of is sent as an edit: a new one can join the dose an app took back
+    /// while its document stayed.
+    /// </remarks>
+    public override async Task OnCreatedAsync(IReadOnlyList<Treatment> items, CancellationToken ct = default)
+    {
+        if (NightscoutPull.IsUnderWay || items.Count == 0 || await ResolveIfReadyAsync(ct) is null)
+            return;
+
+        var held = await sentRecords.GetSentRowsAsync([.. items.SelectMany(RowsOf).Distinct()], ct);
+        await OnCreatedAsync(items, item => RowsOf(item).Any(held.Contains), ct);
+    }
+
+    public override Task OnCreatedAsync(Treatment item, CancellationToken ct = default) => OnCreatedAsync([item], ct);
+
+    private static IEnumerable<Guid> RowsOf(Treatment treatment) =>
+        (treatment.CarriedRows ?? []).Concat(new[] { treatment.RecordId, treatment.CarbsRecordId }.OfType<Guid>());
+
     public override async Task OnUpdatedAsync(Treatment item, CancellationToken ct = default)
     {
         if (!NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is { } config)
@@ -146,7 +164,7 @@ public class NightscoutTreatmentWriteBackSink(
     private async Task<bool> WriteAbsorbingAsync(
         NightscoutConnectorConfiguration config, Treatment treatment, IReadOnlyCollection<SentDocument> absorbed, CancellationToken ct)
     {
-        Guid[] rows = [.. (treatment.CarriedRows ?? []).Concat(new[] { treatment.RecordId, treatment.CarbsRecordId }.OfType<Guid>()).Distinct()];
+        Guid[] rows = [.. RowsOf(treatment).Distinct()];
         if (rows.Length > 0 && !treatment.StaysUnderItsId)
             absorbed = [.. absorbed.Union((await sentRecords.GetStayedDocumentsAsync(rows, ct)).Values.SelectMany(stayed => stayed))];
 

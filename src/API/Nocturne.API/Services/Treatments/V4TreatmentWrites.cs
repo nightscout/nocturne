@@ -174,7 +174,10 @@ internal sealed class V4TreatmentWrites(
         var whole = Parts(rows, await ServedAsync(rows, ct));
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
         var outgoing = await ToWriteAsync(OnePerKey(parts), rows, changes, ct);
+        List<Row> takenBack = changes.AreTakenBack ? [.. changes.Deleted.Values] : [];
         var kept = changes.AreTakenBack ? await KeepReportedAsync(rows, changes, ct) : [];
+        var stillReported = takenBack
+            .Where(r => !changes.Deleted.ContainsKey(r.Id) && !DataSources.IsNightscoutConnector(r.DataSource)).ToDictionary(r => r.Id);
         foreach (var document in outgoing)
         {
             document.Absorbs.UnionWith(document.Rows.SelectMany(r => StayedFor(r.Id))
@@ -195,7 +198,13 @@ internal sealed class V4TreatmentWrites(
             break;
         }
 
-        var absorbedByNone = await AbsorbDeletedAsync(outgoing, rows, connectors, unsure, changes, ct);
+        // Of a record another source still reports, only what it had left behind goes.
+        List<(Row Row, SentDocument Document)> absorbedByNone =
+        [
+            .. await AbsorbDeletedAsync(outgoing, rows, connectors, unsure, changes, ct),
+            .. (await sentRecords.GetDeletedDocumentsAsync(stillReported.Keys, ct: ct))
+                .Where(gone => !gone.HeldLive).Select(gone => (stillReported[gone.Row], gone.Document)),
+        ];
 
         // A v1 or v3 write can store new rows for a treatment upstream holds as another kind, so it looks for the document.
         var created = changes.Touched is not null
