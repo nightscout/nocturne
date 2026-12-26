@@ -532,6 +532,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Write<V4Models.CarbIntake>();
         }
 
+        if (treatment.HasDoseBeside)
+        {
+            Write<V4Models.Bolus>(hasInsulin);
+            Write<V4Models.CarbIntake>(hasNutrition);
+        }
+
         // Fallback: for unrecognized event types, produce records based on what data is present
         if (writes.Count == 0 && !delegateToStateSpan)
         {
