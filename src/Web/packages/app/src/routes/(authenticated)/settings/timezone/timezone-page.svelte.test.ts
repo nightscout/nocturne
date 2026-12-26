@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
 import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
+import { UpsertTimezoneEntryRequestSchema } from "@nocturne/api-client/schemas";
 import { pendingQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { RecorrectOutcomeKind } from "#lib/api/index.js";
 import { formatDateTime, formatMediumDate } from "#lib/utils/formatting.js";
@@ -18,6 +19,8 @@ const state = vi.hoisted(() => ({
   query: undefined as unknown,
   unread: undefined as unknown,
   timeline: [] as { id: string; timezone: string; effectiveFrom: string }[],
+  question: null as { entryId: string; isGuess: boolean; choices: string[] } | null,
+  upsert: vi.fn(),
 }));
 
 vi.mock("#lib/api/generated/timezoneTimelines.generated.remote.js", async () => {
@@ -26,7 +29,11 @@ vi.mock("#lib/api/generated/timezoneTimelines.generated.remote.js", async () => 
     getTimeline: () => state.unread ?? remoteQuery(() => state.timeline),
     getConnectors: () =>
       (state.query as (() => unknown) | undefined)?.() ?? remoteQuery(() => state.connectors),
-    upsert: remoteCommand(() => ({})),
+    getQuestion: () => remoteQuery(() => ({ question: state.question })),
+    upsert: remoteCommand((arg) => {
+      UpsertTimezoneEntryRequestSchema.parse(arg);
+      return state.upsert(arg);
+    }),
     remove: remoteCommand(() => undefined),
     recorrect: remoteCommand((arg) => {
       state.recorrect(arg);
@@ -48,6 +55,8 @@ describe("timezone history page", () => {
     state.connectors = [];
     state.outcomes = [];
     state.query = undefined;
+    state.question = null;
+    state.upsert.mockReset().mockReturnValue({});
     state.recorrect.mockClear();
   });
 
@@ -85,6 +94,66 @@ describe("timezone history page", () => {
     expect(page.getByRole("button").elements()).toHaveLength(0);
     expect(page.getByLabelText(/Arrived/).elements()).toHaveLength(0);
     expect(page.getByText(/Add an entry when/).elements()).toHaveLength(0);
+  });
+
+  describe("with a question about the first entry", () => {
+    const id = "0198c0de-0000-7000-8000-000000000001";
+    const origin = { id, timezone: "Australia/Sydney", effectiveFrom: "0001-01-01T00:00:00" };
+    const choices = ["Australia/Sydney", "Australia/Brisbane"];
+
+    beforeEach(() => {
+      state.timeline = [origin];
+    });
+
+    it.each([
+      ["Keep Australia/Sydney", "Australia/Sydney"],
+      ["Use Australia/Brisbane", "Australia/Brisbane"],
+    ])("asks for the zone of a guess, and %s saves the same entry", async (name, zone) => {
+      state.question = { entryId: id, isGuess: true, choices };
+      await render(Page);
+      await expect.element(page.getByText("Is Australia/Sydney correct?")).toBeVisible();
+      await page.getByRole("button", { name }).click();
+
+      expect(state.upsert.mock.calls).toEqual([
+        [{ id, effectiveFrom: "0001-01-01T00:00:00Z", timezone: zone }],
+      ]);
+    });
+
+    it("names both zones when the settings differ, and lets a person who moved keep the stored one", async () => {
+      state.question = { entryId: id, isGuess: false, choices };
+      await render(Page);
+
+      await expect
+        .element(page.getByText(/the timezone in your settings is\s+Australia\/Brisbane/))
+        .toBeVisible();
+      await expect.element(page.getByText(/If you moved, keep\s+Australia\/Sydney/)).toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Use Australia/Brisbane" }))
+        .toBeVisible();
+      await page.getByRole("button", { name: "Keep Australia/Sydney" }).click();
+
+      expect(state.upsert.mock.calls[0]?.[0]).toMatchObject({ id, timezone: "Australia/Sydney" });
+    });
+
+    it("says when the zone could not be saved", async () => {
+      state.question = { entryId: id, isGuess: true, choices };
+      state.upsert.mockRejectedValue(new Error("down"));
+      await render(Page);
+      await page.getByRole("button", { name: "Use Australia/Brisbane" }).click();
+
+      await expect.element(page.getByRole("alert")).toBeVisible();
+    });
+
+    it("does not ask a reader who cannot change it", async () => {
+      pageState.data = { effectivePermissions: ["therapy.read"] };
+      state.question = { entryId: id, isGuess: true, choices };
+      await render(Page);
+
+      await expect
+        .element(page.getByText("You can see this page but not change it."))
+        .toBeVisible();
+      expect(page.getByTestId("timezone-question").elements()).toHaveLength(0);
+    });
   });
 
   it("offers a writer the delete, the add and the re-import", async () => {

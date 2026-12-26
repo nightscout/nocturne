@@ -107,6 +107,22 @@ public static class TimeZoneHelper
     }
 
     /// <summary>
+    /// The IANA id of the place a timezone id names, or null when it names no zone, or UTC or a fixed offset
+    /// (<c>Etc/*</c>). A browser that hides its zone gives UTC, and a pump's fixed offset is right for half a year,
+    /// so neither says where a person lives.
+    /// </summary>
+    public static string? ToPlaceIanaIdOrNull(string? timezoneId) =>
+        ToIanaIdOrNull(timezoneId) is { } id && id.Contains('/') && !id.StartsWith("Etc/", StringComparison.Ordinal)
+            ? id
+            : null;
+
+    /// <summary>Whether the clocks of two zones show the same time through the year after <paramref name="fromMills"/>.</summary>
+    public static bool SameClock(TimeZoneInfo first, TimeZoneInfo second, long fromMills) =>
+        Enumerable.Range(0, 366)
+            .Select(day => fromMills + day * TimeSpan.MillisecondsPerDay)
+            .All(mills => OffsetMills(first, mills) == OffsetMills(second, mills));
+
+    /// <summary>
     /// Canonicalizes the casing of an <c>Etc/*</c> timezone ID (e.g. <c>ETC/GMT-2</c> → <c>Etc/GMT-2</c>).
     /// Etc zone names after the prefix are all-uppercase tokens (<c>GMT</c>, <c>GMT-2</c>, <c>UTC</c>,
     /// <c>UCT</c>, <c>GMT0</c>), so uppercasing the remainder yields the canonical IANA form for the

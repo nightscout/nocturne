@@ -77,6 +77,37 @@ public class TimezoneTimelineServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AGuessedOrigin_KeepsTheOtherZone_UntilAnUpdateConfirmsOne()
+    {
+        (await _service.EnsureGuessedOriginAsync("Australia/Sydney", "Australia/Brisbane")).Should().BeTrue();
+        (await _service.EnsureGuessedOriginAsync("Australia/Adelaide", "Australia/Darwin")).Should().BeFalse();
+        var guess = (await _service.GetTimelineAsync()).Single();
+        guess.Timezone.Should().Be("Australia/Sydney");
+        guess.AlternativeTimezone.Should().Be("Australia/Brisbane");
+        guess.ConfirmedAt.Should().BeNull();
+
+        await _service.UpsertAsync(new TimezoneTimelineEntry
+        {
+            EffectiveFrom = new DateTime(2026, 3, 1),
+            Timezone = "Asia/Tokyo",
+        });
+        var withTrip = await _service.GetTimelineAsync();
+        withTrip[0].AlternativeTimezone.Should().Be("Australia/Brisbane");
+        withTrip[1].ConfirmedAt.Should().BeNull("a source can add an entry too");
+
+        await _service.UpsertAsync(new TimezoneTimelineEntry
+        {
+            Id = guess.Id,
+            EffectiveFrom = guess.EffectiveFrom,
+            Timezone = "Australia/Sydney",
+            ConfirmedAt = _clock.GetUtcNow().UtcDateTime,
+        });
+        var confirmed = (await _service.GetTimelineAsync())[0];
+        confirmed.AlternativeTimezone.Should().BeNull();
+        confirmed.ConfirmedAt.Should().Be(_clock.GetUtcNow().UtcDateTime);
+    }
+
+    [Fact]
     public async Task UpsertingAnExistingEntry_MovesItsCurrentZoneAndStampsUpdatedAtOnly()
     {
         await _service.EnsureOriginAsync("America/New_York");

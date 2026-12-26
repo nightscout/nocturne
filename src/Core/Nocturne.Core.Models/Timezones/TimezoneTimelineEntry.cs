@@ -28,6 +28,18 @@ public class TimezoneTimelineEntry
     /// <summary>IANA timezone id (e.g. <c>"Australia/Sydney"</c>). Windows ids are also accepted.</summary>
     public string Timezone { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The other zone the person can as well be in, when a source could not tell the two apart and
+    /// <see cref="Timezone"/> is a guess. Null once a person confirmed one.
+    /// </summary>
+    public string? AlternativeTimezone { get; set; }
+
+    /// <summary>
+    /// When a person saved the entry (UTC). Null for one a source stored, and for one a person added before this was
+    /// recorded.
+    /// </summary>
+    public DateTime? ConfirmedAt { get; set; }
+
     public DateTime? CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }

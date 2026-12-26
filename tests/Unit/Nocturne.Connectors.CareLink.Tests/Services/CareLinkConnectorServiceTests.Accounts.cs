@@ -1,12 +1,15 @@
 using System.Net;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.CareLink.Configurations;
+using Nocturne.Connectors.CareLink.Services;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.CareLink.Tests.Services;
@@ -33,12 +36,13 @@ public partial class CareLinkConnectorServiceTests
         .On(PeriodicEndpoint, _ => FakeHttpHandler.Json(OneReading));
 
     private static async Task<(ServiceFixture Fixture, SyncResult Result)> SyncGlucoseAsync(
-        FakeHttpHandler service, string server = "EU", string? patientId = null)
+        FakeHttpHandler service, string server = "EU", string? patientId = null,
+        ILogger<CareLinkConnectorService>? logger = null)
     {
         var fixture = new ServiceFixture(
             new CareLinkFakeHandler(),
             new CareLinkConnectorConfiguration { Username = "user@example.com", Server = server, PatientId = patientId },
-            withPublisher: true, serviceHandler: service);
+            withPublisher: true, serviceHandler: service, logger: logger);
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
         return (fixture, result);
@@ -46,6 +50,23 @@ public partial class CareLinkConnectorServiceTests
 
     private static Dictionary<string, string> BodyOf(FakeHttpHandler service, string url) =>
         JsonSerializer.Deserialize<Dictionary<string, string>>(service.Requests.Single(r => r.Url.Contains(url)).Body)!;
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheAccountFollowsSeveral_SaysSo_AndNamesNobodyInTheErrorOrTheLog()
+    {
+        var logger = new ListLogger<CareLinkConnectorService>();
+        var service = WithPeriodicData(Account("CARE_PARTNER"))
+            .On(CareLinkConstants.Endpoints.LinkedPatients, _ => FakeHttpHandler.Json(
+                """[{ "username": "followed-a" }, { "username": "followed-b" }]"""));
+
+        var (fixture, result) = await SyncGlucoseAsync(service, logger: logger);
+
+        fixture.PublishedGlucose.Should().BeEmpty();
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.CareLinkFollowsSeveral);
+        logger.Errors.Should().Contain(message => message.Contains("2 linked patients"));
+        result.Errors.Concat(logger.Text).Should().NotContain(text => text.Contains("followed-"));
+    }
 
     [Theory]
     [InlineData("EU", "carelink.minimed.eu")]
@@ -73,7 +94,9 @@ public partial class CareLinkConnectorServiceTests
         fixture.PublishedGlucose.Should().ContainSingle().Which.Mgdl.Should().Be(120);
         BodyOf(service, PeriodicEndpoint).Should().Equal(new Dictionary<string, string>
         {
-            ["username"] = "user@example.com", ["role"] = "patient", ["patientId"] = "own-id",
+            ["username"] = "user@example.com",
+            ["role"] = "patient",
+            ["patientId"] = "own-id",
         });
     }
 
@@ -161,7 +184,9 @@ public partial class CareLinkConnectorServiceTests
         fixture.PublishedGlucose.Should().ContainSingle();
         BodyOf(service, PeriodicEndpoint).Should().Equal(new Dictionary<string, string>
         {
-            ["username"] = "user@example.com", ["role"] = "carepartner", ["patientId"] = "patient-2",
+            ["username"] = "user@example.com",
+            ["role"] = "carepartner",
+            ["patientId"] = "patient-2",
         });
     }
 
@@ -175,7 +200,9 @@ public partial class CareLinkConnectorServiceTests
         fixture.PublishedGlucose.Should().ContainSingle();
         BodyOf(service, "/display/data").Should().Equal(new Dictionary<string, string>
         {
-            ["username"] = "user@example.com", ["role"] = "carepartner", ["patientId"] = "patient-2",
+            ["username"] = "user@example.com",
+            ["role"] = "carepartner",
+            ["patientId"] = "patient-2",
         });
     }
 

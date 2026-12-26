@@ -130,8 +130,8 @@ public class CareLinkAuthTokenProvider(
         var result = await ExecuteWithRetryAsync(
             async attempt =>
             {
-                _logger.LogInformation("Performing CareLink credential login for {Username} (attempt {Attempt}/{Max})",
-                    config.Username, attempt + 1, maxRetries);
+                _logger.LogInformation("Performing CareLink credential login (attempt {Attempt}/{Max})",
+                    attempt + 1, maxRetries);
 
                 using var authFlow = CreateAuthFlow();
                 try

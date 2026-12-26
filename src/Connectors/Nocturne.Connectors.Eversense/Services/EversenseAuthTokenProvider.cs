@@ -37,8 +37,7 @@ public class EversenseAuthTokenProvider(
             async attempt =>
             {
                 _logger.LogInformation(
-                    "Authenticating with Eversense Now for account: {Username} (attempt {Attempt}/{MaxRetries})",
-                    config.Username,
+                    "Authenticating with Eversense Now (attempt {Attempt}/{MaxRetries})",
                     attempt + 1,
                     maxRetries);
 

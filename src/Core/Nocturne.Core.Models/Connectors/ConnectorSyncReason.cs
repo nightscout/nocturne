@@ -154,6 +154,9 @@ public enum ConnectorSyncReason
     /// </summary>
     GlookoOtherPatient,
 
+    /// <summary>The care partner account follows several people, and no patient ID is configured.</summary>
+    CareLinkFollowsSeveral,
+
     /// <summary>The account signed in, but follows nobody in Eversense NOW, so there is no one to read.</summary>
     EversenseFollowsNobody,
 

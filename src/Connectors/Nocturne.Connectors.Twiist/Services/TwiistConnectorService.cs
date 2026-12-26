@@ -271,9 +271,8 @@ public class TwiistConnectorService
                 "Connected to Twiist, but no shared patient id was returned. Confirm data sharing is active in the Twiist app, then sync again.");
 
         // More than one followed patient: we can't pick automatically.
-        var names = string.Join(", ", withId.Select(o => o.PwdNickname ?? o.PwdId));
         return (null, ConnectorSyncReason.TwiistFollowsSeveral,
-            $"This Twiist account follows multiple people ({names}). Following more than one person isn't supported yet.");
+            $"This Twiist account follows {withId.Count} people. Following more than one person isn't supported yet.");
     }
 
     private async Task<List<TwiistOverview>?> FetchOverviewsAsync(

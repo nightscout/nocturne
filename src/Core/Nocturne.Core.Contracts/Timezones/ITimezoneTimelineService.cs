@@ -37,7 +37,18 @@ public interface ITimezoneTimelineService
     /// <returns>True if an origin entry was created.</returns>
     Task<bool> EnsureOriginAsync(string ianaTimezone, CancellationToken cancellationToken = default);
 
-    /// <summary>Creates or updates a timeline entry for the current tenant.</summary>
+    /// <summary>
+    /// <see cref="EnsureOriginAsync"/> for a source that cannot tell two zones apart: the origin is
+    /// <paramref name="ianaTimezone"/>, and <see cref="TimezoneTimelineEntry.AlternativeTimezone"/> keeps the other until a
+    /// person confirms one.
+    /// </summary>
+    /// <returns>True if an origin entry was created.</returns>
+    Task<bool> EnsureGuessedOriginAsync(string ianaTimezone, string alternativeTimezone, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Creates or updates a timeline entry for the current tenant. The caller sets
+    /// <see cref="TimezoneTimelineEntry.ConfirmedAt"/> when a person decided it.
+    /// </summary>
     Task<TimezoneTimelineEntry> UpsertAsync(TimezoneTimelineEntry entry, CancellationToken cancellationToken = default);
 
     /// <summary>Deletes a timeline entry by id. Returns false if no such entry exists for the tenant.</summary>

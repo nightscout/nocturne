@@ -32,6 +32,10 @@
   const timelineQuery = tz.getTimeline();
   const entries = $derived<TimezoneTimelineEntry[]>(timelineQuery.current ?? []);
 
+  const questionQuery = tz.getQuestion();
+  const question = $derived(questionQuery.current?.question);
+  const askedEntry = $derived(entries.find((entry) => entry.id === question?.entryId));
+
   const connectorsQuery = tz.getConnectors();
   const connectors = $derived(connectorsQuery.current ?? []);
   const connectorNames = $derived(
@@ -50,6 +54,8 @@
   );
 
   let saving = $state(false);
+  let answering = $state(false);
+  let answerError = $state<string | null>(null);
   let errorMessage = $state<string | null>(null);
 
   let pendingDelete = $state<TimezoneTimelineEntry | null>(null);
@@ -114,6 +120,23 @@
     }
   }
 
+  async function answer(timezone: string) {
+    if (!askedEntry) return;
+    answering = true;
+    answerError = null;
+    try {
+      await tz.upsert({
+        id: askedEntry.id,
+        effectiveFrom: toWallClockIso(String(askedEntry.effectiveFrom).replace("Z", "")),
+        timezone,
+      });
+    } catch (e) {
+      answerError = describeSubmitError(e, "Could not save the timezone.");
+    } finally {
+      answering = false;
+    }
+  }
+
   async function confirmDelete() {
     const entry = pendingDelete;
     pendingDelete = null;
@@ -158,6 +181,39 @@
 
   {#if !canWrite}
     <CannotChangeNote of="page" />
+  {:else if question && askedEntry}
+    <Card.Root data-testid="timezone-question">
+      <Card.Header>
+        <Card.Title>Is {askedEntry.timezone} correct?</Card.Title>
+      </Card.Header>
+      <Card.Content class="space-y-4">
+        <p class="text-muted-foreground text-sm">
+          {#if question.isGuess}
+            Your data did not show which of these timezones is yours. Until you choose one, Nocturne
+            uses {askedEntry.timezone}.
+          {:else}
+            This history starts with {askedEntry.timezone}, but the timezone in your settings is
+            {question.choices?.[1]}.
+          {/if}
+          The clocks in these timezones are not the same all year.
+        </p>
+        <p class="text-muted-foreground text-sm">
+          Your choice applies from the beginning of the history. If you moved, keep
+          {askedEntry.timezone}
+          and add a location change below.
+        </p>
+        <div class="flex flex-wrap gap-2">
+          {#each question.choices ?? [] as zone (zone)}
+            <Button variant="outline" onclick={() => answer(zone)} disabled={answering}>
+              {zone === askedEntry.timezone ? `Keep ${zone}` : `Use ${zone}`}
+            </Button>
+          {/each}
+        </div>
+        {#if answerError}
+          <p role="alert" class="text-destructive text-sm">{answerError}</p>
+        {/if}
+      </Card.Content>
+    </Card.Root>
   {/if}
 
   <Card.Root>

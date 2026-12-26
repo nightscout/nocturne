@@ -84,8 +84,7 @@ public class MyFitnessPalAuthTokenProvider(
         if (!string.IsNullOrWhiteSpace(config.RefreshToken))
         {
             _logger.LogInformation(
-                "Refreshing MyFitnessPal token for account {Username} (attempt {Attempt})",
-                config.Username,
+                "Refreshing MyFitnessPal token (attempt {Attempt})",
                 attempt + 1);
 
             var (refreshed, _) = await PostTokenRequestAsync(
@@ -113,8 +112,7 @@ public class MyFitnessPalAuthTokenProvider(
         }
 
         _logger.LogInformation(
-            "Authenticating with MyFitnessPal for account {Username} (attempt {Attempt})",
-            config.Username,
+            "Authenticating with MyFitnessPal (attempt {Attempt})",
             attempt + 1);
 
         return await PostTokenRequestAsync(

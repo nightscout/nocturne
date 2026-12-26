@@ -45,8 +45,7 @@ public class LibreLinkAuthTokenProvider(
             async attempt =>
             {
                 _logger.LogInformation(
-                    "Authenticating with LibreLinkUp for user: {Username} (attempt {Attempt}/{MaxRetries})",
-                    config.Username,
+                    "Authenticating with LibreLinkUp (attempt {Attempt}/{MaxRetries})",
                     attempt + 1,
                     maxRetries);
 
