@@ -238,6 +238,39 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
         (await IdsAsync(deleted: false)).Should().HaveCount(4);
     }
 
+    /// <remarks>In the V2 case the short feed keeps the window from being reconciled, so only the id removes the span.</remarks>
+    [Theory]
+    [InlineData(Api.V2)]
+    [InlineData(Api.Ssv2)]
+    public async Task A_span_Glooko_sends_as_deleted_is_removed_when_the_batch_deletes_no_other(Api api)
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 11, 12];
+        await SyncAsync(api, ranged: api == Api.V2);
+
+        _failing.Add(GlookoConstants.TemporaryBasalsPath);
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [12];
+        _unreadable[GlookoConstants.ScheduledBasalsPath] =
+            new { timestamp = Wall(11), rate = 1, duration = 600, softDeleted = true };
+        await SyncAsync(api, ranged: api == Api.V2);
+
+        (await IdsAsync(deleted: true)).Should().Equal(Id(GlookoTempBasalId.V2Scheduled, 11));
+        (await IdsAsync(deleted: false)).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_new_span_at_the_start_of_a_deleted_one_takes_its_place()
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 11];
+        await SyncAsync(Api.Ssv2, ranged: false);
+
+        _unreadable[GlookoConstants.ScheduledBasalsPath] =
+            new { timestamp = Wall(11), rate = 3, duration = 600, softDeleted = true };
+        (await SyncAsync(Api.Ssv2, ranged: false)).Success.Should().BeTrue();
+
+        (await IdsAsync(deleted: true)).Should().Equal(Id(GlookoTempBasalId.V2Scheduled, 11));
+        (await IdsAsync(deleted: false)).Should().HaveCount(2).And.Contain(Id(GlookoTempBasalId.V2Scheduled, 11));
+    }
+
     /// <remarks>
     ///     A ranged cursor read asks from a day before the range, so hours -36 and -40 are before what it asked for.
     ///     Glooko sends the span at -40 again, and the stored one at -36 between it and the window is not read.

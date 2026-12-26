@@ -48,6 +48,9 @@ public class GriTimelinePeriod
     [JsonPropertyName("averageGlucoseMgdl")]
     public double? AverageGlucoseMgdl { get; set; }
 
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
+
     /// <summary>Insulin per day over the month's local days that are over; null when none is, or none has insulin.</summary>
     [JsonPropertyName("totalDailyDose")]
     public double? TotalDailyDose { get; set; }
@@ -144,6 +147,12 @@ public class EHbA1cPoint
     [JsonPropertyName("weightedAverageGlucoseMgdl")]
     public double WeightedAverageGlucoseMgdl { get; set; }
 
+    /// <summary>
+    /// The share of the window's readings, not of its time, that were past the sensor's range, so the figures are only
+    /// an estimate; null when none was.
+    /// </summary>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
+
     [JsonPropertyName("readingCount")]
     public int ReadingCount { get; set; }
 
@@ -161,6 +170,9 @@ public class DailySummaryDay
 
     [JsonPropertyName("averageGlucoseMgdl")]
     public double? AverageGlucoseMgdl { get; set; }
+
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 
     [JsonPropertyName("totalBolusUnits")]
     public double? TotalBolusUnits { get; set; }

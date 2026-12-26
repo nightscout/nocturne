@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { BolusType, DataSourceKind, DeviceEventType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
+import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 
 const toastError = vi.hoisted(() => vi.fn());
 type ToastOptions = { action: { label: string; onClick: () => Promise<void> } };
@@ -143,9 +144,10 @@ vi.mock("#lib/api/generated/basalInjections.generated.remote.js", async (importO
     ),
   };
 });
+const insulins = vi.hoisted(() => ({ current: [] as unknown[] }));
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return { getInsulins: () => remoteQuery(() => []) };
+  return { getInsulins: () => remoteQuery(() => insulins.current) };
 });
 
 // Closing the dialog steps browser history back, which in the test runner leaves the test page.
@@ -1393,6 +1395,23 @@ describe("EntryEditDialog saves", () => {
       await expect.element(save).toBeDisabled();
     });
 
+    it("holds the save of a number out of range, but not of a stored one that nobody touched", async () => {
+      const entry: EntryRecord = {
+        kind: "bolus",
+        data: { id: id(1), insulin: 2, unabsorbed: -0.3 },
+      };
+      await render(EntryEditDialog, { open: true, entry, onClose: () => {} });
+      const save = page.getByRole("button", { name: "Save changes" });
+      await page.getByRole("button", { name: "Advanced" }).click();
+      await expect.element(page.getByLabelText("Unabsorbed (U)")).toHaveValue(-0.3);
+      await expect.element(save).toBeEnabled();
+
+      await page.getByLabelText("Insulin (U)").fill("-2");
+      await userEvent.tab();
+      await expect.element(page.getByText("Enter 0 or more in Insulin (U).")).toBeVisible();
+      await expect.element(save).toBeDisabled();
+    });
+
     it("no longer holds the save once its field is gone", async () => {
       await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
@@ -1455,6 +1474,38 @@ describe("EntryEditDialog saves", () => {
       expect(received("bolus.update")).toMatchObject({ request: { insulin: 3 } });
       expect(received("bolus.update")).not.toHaveProperty("request.duration");
     });
+  });
+
+  it("offers for an injection the insulins of its own day", async () => {
+    insulins.current = [
+      { id: id(8), name: "Lantus", role: "Basal", isCurrent: false, endDate: "2026-03-10" },
+    ];
+    try {
+      const data = { id: id(6), units: 10, mills: Date.parse("2026-03-10T12:00:00Z") };
+      const entry: EntryRecord = { kind: "basalInjection", data };
+      await render(EntryEditDialog, { open: true, entry, onClose: () => {} });
+
+      await page.getByText("Select insulin...").click();
+      await expect.element(page.getByRole("option", { name: "Lantus" })).toBeVisible();
+    } finally {
+      insulins.current = [];
+    }
+  });
+
+  it("starts a new BG check in the unit the person reads", async () => {
+    glucoseUnits.current = "mmol";
+    try {
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+      await addSection("BG check");
+      await page.getByLabelText("Glucose").fill("5.5");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bgCheck.create")).toMatchObject({ glucose: 5.5, units: "Mmol" });
+    } finally {
+      glucoseUnits.current = "mg/dl";
+    }
   });
 
   describe("the parts of an extended bolus", () => {
@@ -1895,10 +1946,22 @@ describe("EntryEditDialog saves", () => {
       await expect.element(stored).toBeVisible();
       await expect.element(save).toBeDisabled();
 
-      await amount.fill("0");
+      // The API takes an injection only above 0.
+      const least = row.entry.kind === "basalInjection" ? 0.5 : 0;
+      if (least > 0) {
+        await amount.fill("0");
+        await userEvent.tab();
+        await expect
+          .element(page.getByText("Enter more than 0 units for this injection."))
+          .toBeVisible();
+        await expect.element(save).toBeDisabled();
+      }
+      await amount.fill(String(least));
       await save.click();
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received(`${row.entry.kind}.update`)).toMatchObject({ request: { [row.field]: 0 } });
+      expect(received(`${row.entry.kind}.update`)).toMatchObject({
+        request: { [row.field]: least },
+      });
     });
 
     it.each([
@@ -1923,7 +1986,7 @@ describe("EntryEditDialog saves", () => {
       await expect.element(page.getByText(reason)).toBeVisible();
       await expect.element(saveButton()).toBeDisabled();
 
-      await page.getByLabelText(label, { exact: true }).fill("0");
+      await page.getByLabelText(label, { exact: true }).fill("1");
       await saveButton().click();
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(handlers[handler]).toHaveBeenCalledOnce();

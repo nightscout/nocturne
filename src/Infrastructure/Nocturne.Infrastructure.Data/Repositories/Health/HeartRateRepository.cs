@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -38,14 +40,14 @@ public sealed class HeartRateRepository
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<HeartRate>> GetMinuteAveragesAsync(
-        DateTime from, DateTime to, CancellationToken ct = default)
+        DateTime from, DateTime to, HiddenSourceSpans hidden, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
         var rangeStart = from;
         var rangeEnd = to;
         var buckets = await (
-            from row in db.HeartRates.AsNoTracking()
+            from row in db.HeartRates.AsNoTracking().ExceptHidden(hidden)
             where row.Timestamp >= rangeStart && row.Timestamp < rangeEnd
             let utcTimestamp = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(row.Timestamp, "UTC")
             group row by new

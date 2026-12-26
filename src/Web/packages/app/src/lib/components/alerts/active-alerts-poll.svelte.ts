@@ -23,3 +23,17 @@ export function pollActiveAlerts(): void {
     return () => clearInterval(timer);
   });
 }
+
+/**
+ * Goes on with the reads of {@link pollActiveAlerts} in a hidden tab while `alarmUp`, so an alarm
+ * that sounds there stops when it is answered elsewhere or ends.
+ */
+export function pollHiddenWhile(alarmUp: () => boolean): void {
+  $effect(() => {
+    if (!alarmUp()) return;
+    const timer = setInterval(() => {
+      if (document.hidden) void getActiveAlerts().refresh();
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  });
+}

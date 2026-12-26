@@ -47,6 +47,39 @@ public class TimezoneTimelineTests
         timeline.ToUtc(FakeUtc(2026, 3, 9, 7, 0)).Kind.Should().Be(DateTimeKind.Utc);
     }
 
+    [Theory]
+    [InlineData("America/New_York", 1, 0, 6, 0)]
+    [InlineData("America/New_York", 1, 59, 6, 59)]
+    [InlineData("America/New_York", 0, 59, null, null)]
+    [InlineData("America/New_York", 2, 0, null, null)]
+    [InlineData("UTC", 1, 0, null, null)]
+    public void SecondShowing_IsTheLaterInstantOfATimeTheClocksShowedTwice(string zone, int hour, int minute, int? utcHour, int? utcMinute)
+    {
+        var second = new TimezoneTimeline([Origin(zone)]).SecondShowing(FakeUtc(2026, 11, 1, hour, minute));
+
+        second.Should().Be(utcHour is { } h ? Utc(2026, 11, 1, h, utcMinute!.Value) : null);
+        (second?.Kind ?? DateTimeKind.Utc).Should().Be(DateTimeKind.Utc);
+    }
+
+    [Fact]
+    public void SecondShowing_IsReadInTheZoneOfItsTime()
+    {
+        var timeline = new TimezoneTimeline([Origin("America/New_York"), Entry("America/Chicago", new DateTime(2026, 10, 1))]);
+
+        timeline.SecondShowing(FakeUtc(2026, 11, 1, 1)).Should().Be(Utc(2026, 11, 1, 7));
+        timeline.SecondShowing(FakeUtc(2025, 11, 2, 1)).Should().Be(Utc(2025, 11, 2, 6));
+    }
+
+    [Fact]
+    public void SecondShowing_IsNothingWithoutAZoneOrOnADeviceClock()
+    {
+        new TimezoneTimeline([], -4).SecondShowing(FakeUtc(2026, 11, 1, 1)).Should().BeNull();
+        new TimezoneTimeline(
+                [Origin("America/New_York")],
+                deviceClockSegments: [new DeviceClockSegment { FromUtc = Utc(2026, 10, 1, 0), ToUtc = Utc(2026, 12, 1, 0), OffsetMinutes = -240 }])
+            .SecondShowing(FakeUtc(2026, 11, 1, 1)).Should().BeNull();
+    }
+
     // ── Travel (the Spain trip) ──────────────────────────────────────────────
 
     [Fact]

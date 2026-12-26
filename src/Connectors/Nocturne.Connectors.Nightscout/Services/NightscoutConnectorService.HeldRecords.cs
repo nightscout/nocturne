@@ -108,7 +108,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// <summary>
     ///     Whether a find by an id write-back sends the record under serves it at any time. Releases differ in the
     ///     shapes of id a find takes, so one that fails decides nothing. Each is tried once, and the first that fails
-    ///     ends them (but see <c>FindHoldingAsync</c>). With <paramref name="allowance"/> used up none is sent, which decides nothing either.
+    ///     ends them (but see <c>FindHoldingAsync</c>). With <paramref name="allowance"/> used up none is sent, which
+    ///     decides nothing either. The answer is then the question's own (<see cref="StoredRecord.HeldWhenNotSearched"/>).
     /// </summary>
     private async Task<bool> FindMovedRecordAsync(
         StoredRecord record, RecordFindAllowance allowance, CancellationToken cancellationToken)
@@ -116,7 +117,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         if (allowance.Left <= TimeSpan.Zero)
         {
             allowance.SkipRecord();
-            return false;
+            return record.HeldWhenNotSearched;
         }
 
         var id = record.LegacyId;
@@ -161,7 +162,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 "[{ConnectorSource}] A find of a stored record by id failed; the read by time found none", ConnectorSource);
         }
 
-        return leftOut;
+        return leftOut || record.HeldWhenNotSearched;
 
         // A meal of many boluses can be in more documents than CopiesPerId, so a full answer that lacks the record is
         // asked for whole. While that is not answered, or full again, the record can have been left out and is held.
@@ -193,10 +194,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             return Holding.Held;
 
         return served.Documents
-            .Where(t => keys.Any(key => Names(t, key)
+            .Where(t => record.IsAbout(t) && keys.Any(key => Names(t, key)
                 || string.Equals(t.Id, key, StringComparison.OrdinalIgnoreCase)
                 || t.Id == MongoObjectId.Coerce(key)))
-            .Select(t => t.IsValid != false && record.IsHeldBy(t) ? Holding.Held : Holding.Gone)
+            .Select(t => record.IsHeldBy(t) ? Holding.Held : Holding.Gone)
             .Aggregate(Holding.None, Stronger);
     }
 
