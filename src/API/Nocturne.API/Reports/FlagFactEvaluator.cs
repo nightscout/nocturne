@@ -100,7 +100,7 @@ internal sealed record FlagJudgement(
 /// The reads the People overview already made for a person, which the current status facts and the pump's device
 /// status facts are judged on.
 /// </summary>
-/// <param name="Latest">The newest glucose reading; null where there is none.</param>
+/// <param name="Latest">The newest glucose reading with a value; null where there is none.</param>
 /// <param name="ActiveTrackers">The running trackers; null where the caller may not read them.</param>
 /// <param name="Pump">The newest pump snapshot; null where there is none or the caller may not read it.</param>
 /// <param name="OnBoard">Insulin and carbs on board now; null where the caller may not read treatments.</param>

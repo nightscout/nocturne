@@ -99,7 +99,10 @@ public class GlookoConnectorServiceResyncTests
             .Should().BeEquivalentTo(store.Stored.Where(s => s.Key.Type == nameof(TempBasal)).Select(s => s.Key.Key));
     }
 
-    /// <remarks>The V2 bolus is deleted at Glooko, and the V3 one has only a programmed amount.</remarks>
+    /// <remarks>
+    /// The V2 bolus is deleted at Glooko, and the V3 one has only a programmed amount. Pen basals are off, which is
+    /// no reason to leave a bolus at its old hour.
+    /// </remarks>
     [Theory]
     [InlineData(true, false)]
     [InlineData(true, true)]
@@ -112,10 +115,11 @@ public class GlookoConnectorServiceResyncTests
             v2BolusInsulin: "2.5,\"softDeleted\":true",
             v3BolusAmounts: "\"programmedUnits\":6.0"));
         store.RefusesRedate = records => refused && records.OfType<Bolus>().Any();
+        var config = GlookoSyncHarness.Config(useV3Api);
+        config.SyncBasalInjections = false;
 
         var result = await service.SyncDataAsync(
-            SyncRequest.Recorrection(DateTime.UtcNow.AddDays(-3), DateTime.UtcNow),
-            GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
+            SyncRequest.Recorrection(DateTime.UtcNow.AddDays(-3), DateTime.UtcNow), config, CancellationToken.None);
 
         result.Success.Should().Be(!refused);
         store.Redated[nameof(Bolus)].Should().ContainSingle();

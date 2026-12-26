@@ -41,6 +41,8 @@ public class HistoryClampLiftPremiseTests
     [
         // rejected_uploads is unclamped, and its upsert runs as a plain query.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/RejectedUploadRepository.cs",
+        // connector_unread_records is unclamped, and its upsert runs as a plain command.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/UnreadRecordRepository.cs",
         // owner_notices and instance_key_check are platform tables no policy covers, and their
         // inserts do nothing on conflict.
         "src/API/Nocturne.API/Services/Notifications/OwnerNoticeLedger.cs",

@@ -164,6 +164,7 @@ public class ConnectorHealthEnabledStateTests
             dataSources.Object,
             connectorConfig.Object,
             [],
+            NoUnreadRecords.Instance,
             Mock.Of<ITenantAccessor>(),
             NullLogger<ConnectorHealthService>.Instance,
             TimeProvider.System);

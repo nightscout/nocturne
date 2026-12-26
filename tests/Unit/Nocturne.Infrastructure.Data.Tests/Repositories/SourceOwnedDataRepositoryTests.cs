@@ -470,6 +470,41 @@ public class SourceOwnedDataRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task TheReleaseLetsTheSourceSendItsDeletedFoodsAgain()
+    {
+        await using (var seed = Context())
+        {
+            foreach (var (name, source) in new[] { ("mine", Source), ("theirs", Other) })
+            {
+                var food = new FoodEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, Name = name, ExternalSource = source, DeletedAt = Now };
+                seed.Foods.Add(food);
+                seed.Entry(food).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+                seed.RecreationBlocks.Add(new RecreationBlockEntity
+                {
+                    TenantId = _tenant,
+                    RecordTable = "foods",
+                    KeyKind = RecreationBlockKind.OriginalId,
+                    Key = name,
+                    DataSource = source,
+                    DeletedAt = Now,
+                });
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        await Repository().AllowReimportAsync(RecordSelector.ForSource(Source), CancellationToken.None);
+
+        await using var db = Context();
+        var foods = await db.Foods.IgnoreQueryFilters()
+            .Select(f => new { f.Name, f.DeletedAt, ByUser = EF.Property<bool>(f, NocturneDbContext.DeletedByUserProperty) })
+            .ToListAsync();
+        foods.Should().HaveCount(2).And.OnlyContain(f => f.DeletedAt != null && f.ByUser == (f.Name == "theirs"));
+        (await db.RecreationBlocks.Select(b => b.Key).ToListAsync()).Should().Equal("theirs");
+        _reports.Should().ContainSingle().Which.Should().BeEquivalentTo([typeof(Food)]);
+    }
+
+    [Fact]
     public async Task ThePurgeReportsTheModelOfEveryTableItDeletedFromInOneCall()
     {
         SeedBolus(Source, null, Now, "mine");

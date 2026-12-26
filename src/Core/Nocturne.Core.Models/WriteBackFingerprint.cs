@@ -188,6 +188,19 @@ public static class WriteBackFingerprint
         stored is not null && !stored.StartsWith(NoSendAccepted, StringComparison.Ordinal);
 
     /// <summary>
+    /// Leads what a row stores when upstream accepted sends that carried the row's content in the document of another
+    /// record alone (<see cref="Accepted"/>), so upstream may hold a document of the row's own that no send wrote.
+    /// </summary>
+    public const string OnlyCarried = "^";
+
+    /// <summary>
+    /// Whether upstream accepted a send that wrote the document of the row's own key. A row stored before
+    /// <see cref="OnlyCarried"/> was kept reads so in either case.
+    /// </summary>
+    public static bool OwnSendAccepted(string? stored) =>
+        SendAccepted(stored) && !stored!.StartsWith(OnlyCarried, StringComparison.Ordinal);
+
+    /// <summary>
     /// Stands among the documents of a send for the half of its record that was not sent, so the send reads as one of
     /// two halves (<see cref="Sends"/>) and a pull does not take the other half out for want of it.
     /// </summary>
@@ -209,7 +222,8 @@ public static class WriteBackFingerprint
     /// (<see cref="Sends"/>); then the earlier sends, each with the time another took its place, newest
     /// first; then, once an earlier send was let go before its time, the time until which every pulled
     /// document reads as an echo. It leads with <see cref="NoSendAccepted"/> until upstream accepts a
-    /// send, and an applied upstream edit leaves that mark as it was. Every fingerprint in it is of a
+    /// send, and with <see cref="OnlyCarried"/> until it accepts one of the row's own document; an applied
+    /// upstream edit leaves either mark as it was. Every fingerprint in it is of a
     /// document Nocturne sent or began sending, or of the upstream edit the pull already applied, so a
     /// pulled document that matches one is always an echo: applying it could only revert or remove what
     /// Nocturne holds on the strength of what Nocturne itself sent.
@@ -229,10 +243,12 @@ public static class WriteBackFingerprint
     /// then each send begun after it. The confirmed send and those begun before this one become
     /// earlier sends, which a pull that read them before this send can still bring back. A row that
     /// stores nothing takes the upstream documents the send took the place of (<paramref name="replaced"/>,
-    /// as <see cref="Replaced"/> lists them) as earlier sends.
+    /// as <see cref="Replaced"/> lists them) as earlier sends. A send that only <paramref name="carried"/> the row's
+    /// content in another record's document says nothing of the row's own.
     /// </summary>
-    public static string Accepted(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced = null) =>
-        Confirmed(stored, documents, now, replaced, accepted: true);
+    public static string Accepted(
+        string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced = null, bool carried = false) =>
+        Confirmed(stored, documents, now, replaced, accepted: true, carried && !OwnSendAccepted(stored));
 
     /// <summary>
     /// What a row stores once a pull has applied an edit made upstream, as <paramref name="documents"/>: as
@@ -241,16 +257,28 @@ public static class WriteBackFingerprint
     /// in another table when it changed the record's kind, stores nothing of its own and takes the record's.
     /// </summary>
     public static string Applied(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, bool recordAccepted) =>
-        Confirmed(stored, documents, now, replaced: null, accepted: recordAccepted);
+        Confirmed(stored, documents, now, replaced: null, accepted: recordAccepted, SendAccepted(stored) && !OwnSendAccepted(stored));
 
-    private static string Confirmed(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced, bool accepted)
+    /// <summary>
+    /// What a row stores once upstream no longer holds its document, because a delete of it was answered: no send, and
+    /// what upstream may have held as earlier sends, so a pull that read the document before reads it as an echo, and one
+    /// that finds it there again later reads a new document.
+    /// </summary>
+    public static string Removed(string stored, DateTimeOffset now)
+    {
+        var history = SendHistory.Parse(stored, now);
+        return (history with { Current = [], Accepted = false, Carried = false }).Supersede(history.Current, kept: "", now).Format();
+    }
+
+    private static string Confirmed(
+        string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced, bool accepted, bool carried)
     {
         var send = Stored(documents);
         var history = SendHistory.Parse(stored ?? Sending(null, documents, now, replaced), now);
         var at = history.Current.LastIndexOf(send);
         var superseded = history.Current.Take(Math.Max(at, 1));
         var after = history.Current.Skip(Math.Max(at, 0) + 1);
-        return (history with { Current = [send, .. after], Accepted = accepted || SendAccepted(stored) })
+        return (history with { Current = [send, .. after], Accepted = accepted || SendAccepted(stored), Carried = carried })
             .Supersede(superseded, send, now).Format();
     }
 
@@ -321,7 +349,9 @@ public static class WriteBackFingerprint
     /// <param name="Earlier">Sends another took the place of, newest first, with the Unix second it did.</param>
     /// <param name="LostUntil">The Unix second until which an earlier send let go could still come back.</param>
     /// <param name="Accepted">Whether upstream accepted any send (<see cref="SendAccepted"/>).</param>
-    private sealed record SendHistory(List<string> Current, List<(long At, string Send)> Earlier, long? LostUntil, bool Accepted)
+    /// <param name="Carried">Whether each it accepted was another record's document (<see cref="OnlyCarried"/>).</param>
+    private sealed record SendHistory(
+        List<string> Current, List<(long At, string Send)> Earlier, long? LostUntil, bool Accepted, bool Carried)
     {
         private static readonly long Life = (long)EarlierSendLife.TotalSeconds;
 
@@ -334,7 +364,8 @@ public static class WriteBackFingerprint
         public static SendHistory Parse(string? stored, DateTimeOffset? now)
         {
             var accepted = !(stored ?? "").StartsWith(NoSendAccepted, StringComparison.Ordinal);
-            var parts = (accepted ? stored ?? "" : stored![NoSendAccepted.Length..]).Split(PartSeparator);
+            var carried = (stored ?? "").StartsWith(OnlyCarried, StringComparison.Ordinal);
+            var parts = (accepted && !carried ? stored ?? "" : stored![1..]).Split(PartSeparator);
             List<string> current = [.. parts[0].Split(SendSeparator, StringSplitOptions.RemoveEmptyEntries)];
             var time = now?.ToUnixTimeSeconds();
 
@@ -370,7 +401,7 @@ public static class WriteBackFingerprint
             if (unreadable)
                 lostUntil = Math.Max(lostUntil ?? 0, (time ?? 0) + Life);
 
-            return new SendHistory(current, earlier, lostUntil, accepted);
+            return new SendHistory(current, earlier, lostUntil, accepted, carried);
         }
 
         /// <summary>Whether a send it keeps, current or earlier, went as the document of <paramref name="fingerprint"/>.</summary>
@@ -404,7 +435,7 @@ public static class WriteBackFingerprint
 
         public string Format()
         {
-            var value = (Accepted ? "" : NoSendAccepted) + string.Join(SendSeparator, Current);
+            var value = (!Accepted ? NoSendAccepted : Carried ? OnlyCarried : "") + string.Join(SendSeparator, Current);
             if (Earlier.Count == 0 && LostUntil is null)
                 return value;
 

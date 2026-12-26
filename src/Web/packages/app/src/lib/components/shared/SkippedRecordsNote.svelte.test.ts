@@ -34,6 +34,22 @@ describe("SkippedRecordsNote", () => {
     expect(page.getByRole("link").elements()).toHaveLength(0);
   });
 
+  it("says which basal program is active, and what the pump can run", async () => {
+    await render(SkippedRecordsNote, {
+      unreadableBasalPrograms: [
+        { name: "Weekday", keepsEarlierVersion: true, isActive: true },
+        { name: "Sick", keepsEarlierVersion: false, isActive: true },
+      ],
+    });
+
+    await expect
+      .element(page.getByText('active basal program "Weekday" and did not update it.'))
+      .toMatchTextContent("stays in use, and the pump possibly runs other rates.");
+    await expect
+      .element(page.getByText('active basal program "Sick" and has no earlier version of it.'))
+      .toMatchTextContent("There is no basal rate for this program.");
+  });
+
   it("names each basal program it could not read, and says what is in use", async () => {
     await render(SkippedRecordsNote, {
       unreadableBasalPrograms: [
@@ -195,7 +211,7 @@ describe("SkippedRecordsNote", () => {
     await expect
       .element(
         page.getByText(
-          "1 dose was not added or updated because Nocturne could not read the amount. If Nocturne already has an amount for it, that amount does not change."
+          "1 dose was not added or updated because Nocturne could not read the amount or the time. If Nocturne already has an amount for it, that amount does not change."
         )
       )
       .toBeVisible();
@@ -204,9 +220,39 @@ describe("SkippedRecordsNote", () => {
     await expect
       .element(
         page.getByText(
-          "3 doses were not added or updated because Nocturne could not read the amounts. If Nocturne already has an amount for a dose, that amount does not change."
+          "3 doses were not added or updated because Nocturne could not read the amounts or the times. If Nocturne already has an amount for a dose, that amount does not change."
         )
       )
+      .toBeVisible();
+  });
+
+  it("writes one food that cannot be told apart in the singular, and several in the plural", async () => {
+    const { rerender } = await render(SkippedRecordsNote, { foodsNotToldApart: 1 });
+    await expect
+      .element(
+        page.getByText(
+          "1 food was not added because Nocturne cannot tell it apart from a food with the same time and carbs."
+        )
+      )
+      .toBeVisible();
+
+    await rerender({ foodsNotToldApart: 2 });
+    await expect
+      .element(
+        page.getByText(
+          "2 foods were not added because Nocturne cannot tell them apart from foods with the same time and carbs."
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("names the days the source did not answer for", async () => {
+    await render(SkippedRecordsNote, {
+      unansweredDays: [{ from: "2026-03-29", through: "2026-04-25" }],
+    });
+
+    await expect
+      .element(page.getByText(/did not send the data for\s+Mar 29\s–\sApr 25, 2026\. Records can/))
       .toBeVisible();
   });
 

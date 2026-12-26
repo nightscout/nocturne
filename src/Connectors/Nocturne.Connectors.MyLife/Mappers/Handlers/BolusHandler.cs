@@ -1,11 +1,15 @@
 using System.Text.Json;
+using Nocturne.Connectors.Core.Models;
 using System.Text.RegularExpressions;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.Connectors.MyLife.Mappers.Handlers;
 
@@ -102,6 +106,22 @@ internal sealed partial class BolusHandler : IMyLifeHandler
         && amount >= 0
             ? amount
             : null;
+
+    /// <remarks>Not under <see cref="MyLifeMapperHelpers.BuildEventKey"/>, which holds the amount as mylife sent it.</remarks>
+    internal static FeedRecord ServedRecordOf(MyLifeEvent ev) => new(
+        UnreadRecord.KeyOf("bolus", ev.EventTypeId, ev.EventDateTime),
+        MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime).ToUtcDateTime(),
+        IsUnread: !ev.Deleted && AmountOf(ev) is null);
+
+    /// <summary>
+    /// The boluses mylife marks as deleted, of any age, which are no longer missing. One it replaced by a live event of
+    /// the same type and time is not here, since that event decides.
+    /// </summary>
+    internal static IEnumerable<FeedRecord> DeletedRecordsOf(IReadOnlyCollection<MyLifeEvent> events)
+    {
+        var live = events.Where(ev => !ev.Deleted && IsBolus(ev)).Select(ev => ServedRecordOf(ev).Key).ToHashSet(StringComparer.Ordinal);
+        return events.Where(ev => ev.Deleted && IsBolus(ev)).Select(ServedRecordOf).Where(record => !live.Contains(record.Key));
+    }
 
     /// <summary>The fields of a bolus event that the handler reads.</summary>
     private static readonly HashSet<string> ReadFields =

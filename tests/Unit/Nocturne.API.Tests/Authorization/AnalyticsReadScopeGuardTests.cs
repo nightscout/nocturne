@@ -1,3 +1,5 @@
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.API.Services.ChartData;
 using Nocturne.API.Tests.Infrastructure;
 using System.Reflection;
 using Microsoft.AspNetCore.Http;
@@ -66,6 +68,7 @@ public partial class AnalyticsReadScopeGuardTests
         BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 1 }],
         CarbMarkers = [new CarbMarkerDto { Time = 1, Carbs = 30 }],
         BasalInjectionMarkers = [new BasalInjectionMarkerDto { Id = "i", Time = 1 }],
+        Notes = [new ChartNoteDto { Id = "n" }],
         TempBasalSpans = [new ChartStateSpanDto { Id = "tb" }],
         BasalDeliverySpans = [new BasalDeliverySpanDto { Id = "bd" }],
         LastPumpSyncMills = 1,
@@ -117,6 +120,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.BolusMarkers.Should().BeEmpty();
         data.CarbMarkers.Should().BeEmpty();
         data.BasalInjectionMarkers.Should().BeEmpty();
+        data.Notes.Should().BeEmpty();
         data.TempBasalSpans.Should().BeEmpty();
         data.BasalDeliverySpans.Should().BeEmpty();
         data.OverrideSpans.Should().BeEmpty();
@@ -349,7 +353,7 @@ public partial class AnalyticsReadScopeGuardTests
                 It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OneRecordPerCategory());
 
-        var controller = new ChartDataController(service.Object)
+        var controller = new ChartDataController(service.Object, Mock.Of<IChartNotes>())
         {
             ControllerContext = ContextWith(Granted(Scope.GlucoseRead)),
         };
@@ -524,9 +528,9 @@ public partial class AnalyticsReadScopeGuardTests
         var reader = new IobCobReader(
             iob.Object, cob.Object, boluses.Object, tempBasals.Object, carbs.Object, timelines.Object, MockBasalSegments.None().Object, stateSpans,
             Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-            TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance);
+            TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
         var controller = new RetrospectiveController(
-            entries.Object, tempBasals.Object, boluses.Object, MockBasalSegments.None().Object, stateSpans, reader, reader, TimeProvider.System,
+            entries.Object, tempBasals.Object, boluses.Object, Mock.Of<IPumpSnapshotRepository>(), MockBasalSegments.None().Object, stateSpans, reader, reader, new CategoryReadContext(), TimeProvider.System,
             NullLogger<RetrospectiveController>.Instance)
         {
             ControllerContext = ContextWith(Granted(Scope.GlucoseRead)),
@@ -630,7 +634,7 @@ public partial class AnalyticsReadScopeGuardTests
         var predictions = new Mock<IPredictionService>();
         predictions
             .Setup(s => s.GetPredictionsAsync(
-                It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Forecast());
 
         var configuration = new ConfigurationBuilder()
@@ -1477,7 +1481,12 @@ public partial class AnalyticsReadScopeGuardTests
 
         return new MultiPeriodStatistics
         {
-            LastDay = Period(1), Last3Days = Period(3), LastWeek = Period(7), Last14Days = Period(14), LastMonth = Period(30), Last90Days = Period(90),
+            LastDay = Period(1),
+            Last3Days = Period(3),
+            LastWeek = Period(7),
+            Last14Days = Period(14),
+            LastMonth = Period(30),
+            Last90Days = Period(90),
         };
     }
 
@@ -2684,5 +2693,22 @@ public partial class AnalyticsReadScopeGuardTests
             It.Is<LoopAnalysisFilter>(f => f.From == LoopAnalysisNow.AddHours(-24) && !f.Masks.ExcludeOpenLoop),
             It.IsAny<TimeZoneInfo>(),
             It.IsAny<CancellationToken>()));
+    }
+
+    [Theory]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.DevicesRead }, true, "Dexcom G7")]
+    [InlineData(new[] { Scope.GlucoseRead }, true, null)]
+    [InlineData(new[] { Scope.DevicesRead }, false, null)]
+    public void WidgetSummary_NamesThePrimaryCgmOnlyToAReaderOfDevices(string[] scopes, bool told, string? name)
+    {
+        var summary = Summary();
+        summary.CurrentHoldsUntilMills = 1;
+        summary.PrimaryCgm = new V4PrimaryCgmNotice { State = PrimaryCgmState.NotSending, Name = "Dexcom G7" };
+
+        var data = WidgetSummaryReadScopeGuard.Redact(summary, Granted(scopes));
+
+        (data.PrimaryCgm is not null).Should().Be(told);
+        data.PrimaryCgm?.Name.Should().Be(name);
+        (data.CurrentHoldsUntilMills is not null).Should().Be(told);
     }
 }

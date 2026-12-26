@@ -109,15 +109,16 @@ public class GlookoUnknownDoseTests
     }
 
     [Theory]
-    [InlineData(Delivered)]
-    [InlineData(Automatic)]
-    [InlineData(Injection)]
-    public void The_row_of_a_v3_bolus_with_only_a_programmed_amount_is_named_by_the_id_it_was_stored_under(string series)
+    [InlineData(Delivered, "6.0")]
+    [InlineData(Automatic, "0.5")]
+    [InlineData(Injection, "6.0")]
+    public void The_row_of_a_v3_bolus_with_only_a_programmed_amount_is_named_by_the_id_it_was_stored_under(
+        string series, string units)
     {
         var unknown = Graph(series,
-            """{"x":1782000000,"y":4.0,"data":{"programmedUnits":6.0,"carbsInput":30}}""");
+            $$$"""{"x":1782000000,"y":4.0,"data":{"programmedUnits":{{{units}}},"carbsInput":30}}""");
         var asStored = Graph(series,
-            """{"x":1782000000,"y":4.0,"data":{"deliveredUnits":6.0,"carbsInput":30}}""");
+            $$$"""{"x":1782000000,"y":4.0,"data":{"deliveredUnits":{{{units}}},"carbsInput":30}}""");
 
         var row = _mapper.LeftOutRows(unknown).Should().ContainSingle().Subject;
 
@@ -138,16 +139,18 @@ public class GlookoUnknownDoseTests
         _mapper.LeftOutRows(Graph(Delivered, point)).Should().BeEmpty();
     }
 
-    [Fact]
-    public void The_rows_of_a_v2_bolus_deleted_at_Glooko_are_named_by_the_ids_they_were_stored_under()
+    [Theory]
+    [InlineData(4, 30)]
+    [InlineData(0.5, 1)]
+    public void The_rows_of_a_v2_bolus_deleted_at_Glooko_are_named_by_the_ids_they_were_stored_under(double units, double grams)
     {
-        static GlookoBatchData Batch(bool deleted) => new()
+        GlookoBatchData Batch(bool deleted) => new()
         {
             NormalBoluses =
             [
                 new GlookoBolus
                 {
-                    Timestamp = "2026-06-20T12:00:00.000Z", InsulinDelivered = 4, CarbsInput = 30, SoftDeleted = deleted,
+                    Timestamp = "2026-06-20T12:00:00.000Z", InsulinDelivered = units, CarbsInput = grams, SoftDeleted = deleted,
                 },
             ],
         };
@@ -301,10 +304,10 @@ public class GlookoUnknownDoseTests
         boluses.Should().BeEmpty();
         carbs.Should().ContainSingle().Which.LegacyId
             .Should().Be(_mapper.MapBatchData(zero).carbs.Single().LegacyId);
-        GlookoV4TreatmentMapper.BolusesWithoutDose(absent).Should().Be(1);
-        GlookoV4TreatmentMapper.BolusesWithoutDose(zero).Should().Be(0);
+        _mapper.DoseRecords(absent).Count(d => d.IsUnread).Should().Be(1);
+        _mapper.DoseRecords(zero).Count(d => d.IsUnread).Should().Be(0);
         _mapper.MapBatchData(others).boluses.Should().BeEmpty();
-        GlookoV4TreatmentMapper.BolusesWithoutDose(others).Should().Be(2);
+        _mapper.DoseRecords(others).Count(d => d.IsUnread).Should().Be(2);
     }
 
     [Theory]
@@ -328,8 +331,8 @@ public class GlookoUnknownDoseTests
 
         basals.Select(b => b.Units).Should().Equal(units);
         boluses.Select(b => b.Insulin).Should().Equal(units);
-        GlookoV4TreatmentMapper.DosesWithoutAmount(graph.Series!.GkInsulinBasal).Should().Be(counted);
-        GlookoV4TreatmentMapper.DosesWithoutAmount(graph.Series.GkInsulinBolus).Should().Be(counted);
+        _mapper.DoseRecords("basal", graph.Series!.GkInsulinBasal).Count(d => d.IsUnread).Should().Be(counted);
+        _mapper.DoseRecords("bolus", graph.Series.GkInsulinBolus).Count(d => d.IsUnread).Should().Be(counted);
     }
 
     [Theory]
@@ -349,7 +352,20 @@ public class GlookoUnknownDoseTests
 
         basals.Select(b => b.Units).Should().Equal(units);
         boluses.Select(b => b.Insulin).Should().Equal(units);
-        GlookoV4TreatmentMapper.DosesWithoutAmount(doses).Should().Be(counted);
+        _mapper.DoseRecords("pen", doses).Count(d => d.IsUnread).Should().Be(counted);
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData(",\"softDeleted\":true", false)]
+    public void A_dose_with_an_amount_and_no_readable_time_is_left_out_and_counted(string fields, bool counted)
+    {
+        var doses = JsonSerializer.Deserialize<GlookoInjectionInsulin[]>(
+            $"[{{\"timestamp\":\"someday\",\"guid\":\"a\",\"insulinDelivered\":3{fields}}}]")!;
+
+        _mapper.MapSsv2InjectionInsulin(doses, []).basalInjections.Should().BeEmpty();
+        var dose = _mapper.DoseRecords("pen", doses).Should().ContainSingle().Subject;
+        (dose.IsUnread, dose.At).Should().Be((counted, null));
     }
 
     [Fact]
@@ -369,7 +385,9 @@ public class GlookoUnknownDoseTests
 
         basals.Should().BeEmpty();
         boluses.Should().BeEmpty();
-        GlookoV4TreatmentMapper.DosesWithoutAmount(events).Should().Be((1, 2));
+        var logged = _mapper.DoseRecords(events);
+        logged.Basals.Count(d => d.IsUnread).Should().Be(1);
+        logged.Boluses.Count(d => d.IsUnread).Should().Be(2);
     }
 
     [Theory]
@@ -382,14 +400,16 @@ public class GlookoUnknownDoseTests
     [InlineData(",\"initialDelivery\":0,\"extendedDelivery\":0", 0, null)]
     [InlineData(",\"extendedDelivery\":2.5", 0, 2.5)]
     [InlineData(",\"insulinDelivered\":3,\"initialDelivery\":1,\"extendedDelivery\":4", 0, 3.0)]
+    [InlineData(",\"insulinDelivered\":0.8,\"initialDelivery\":0.5,\"extendedDelivery\":1.5", 0, 0.8)]
+    [InlineData(",\"extendedDelivery\":0", 1, null)]
     public void An_extended_bolus_with_no_amount_is_left_out_and_counted(string fields, int counted, double? stored)
     {
         var extended = JsonSerializer.Deserialize<GlookoExtendedBolus[]>(
             $"[{{\"timestamp\":\"2026-06-20T12:00:00.000Z\",\"guid\":\"a\"{fields}}},null]")!;
         double[] units = stored is { } known ? [known] : [];
 
-        _mapper.MapSsv2ExtendedBoluses(extended).Select(b => b.Insulin).Should().Equal(units);
-        GlookoV4TreatmentMapper.DosesWithoutAmount(extended).Should().Be(counted);
+        _mapper.MapSsv2ExtendedBoluses(extended).boluses.Select(b => b.Insulin).Should().Equal(units);
+        _mapper.DoseRecords(extended).Count(d => d.IsUnread).Should().Be(counted);
     }
 
     [Fact]

@@ -263,7 +263,23 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         IReadOnlySet<Guid> definitionIds,
         DateTime at,
         CancellationToken cancellationToken = default
-    )
+    ) =>
+        await HistoryReadWindow.BetweenChangesAsync(
+            this, ("references", string.Join(',', definitionIds.Order())), [at],
+            async (from, to) =>
+            {
+                await using var lease = await OpenAsync(cancellationToken);
+                var runs = await lease.Context.TrackerInstances.AsNoTracking()
+                    .Where(i => definitionIds.Contains(i.DefinitionId))
+                    .OverlapsWindow(i => i.StartedAt, i => i.CompletedAt, from, to)
+                    .Select(i => new { i.StartedAt, i.CompletedAt })
+                    .ToListAsync(cancellationToken);
+                return [.. runs.Select(r => r.StartedAt), .. runs.Select(r => r.CompletedAt).OfType<DateTime>()];
+            },
+            () => ReadActiveReferencesAsync(definitionIds, at, cancellationToken));
+
+    private async Task<Dictionary<Guid, ActiveTrackerReference>> ReadActiveReferencesAsync(
+        IReadOnlySet<Guid> definitionIds, DateTime at, CancellationToken cancellationToken)
     {
         await using var lease = await OpenAsync(cancellationToken);
         var db = lease.Context;
@@ -375,6 +391,14 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     {
         await using var lease = await OpenAsync(cancellationToken);
         return await InstanceByIdAsync(lease.Context, id, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public virtual async Task<TrackerInstance?> FindRunAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        var db = lease.Context;
+        return await db.WriteWithHistoryClampLiftedAsync(token => InstanceByIdAsync(db, id, token), cancellationToken);
     }
 
     private static async Task<TrackerInstance?> InstanceByIdAsync(
@@ -565,10 +589,13 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
             return [];
 
         var ids = startTreatmentIds.ToList();
-        return ToDomain(await Runs(lease.Context)
-            .Where(i => i.StartTreatmentId != null && ids.Contains(i.StartTreatmentId))
-            .OrderByDescending(i => i.StartedAt)
-            .ToListAsync(cancellationToken));
+        var db = lease.Context;
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token => ToDomain(await Runs(db)
+                .Where(i => i.StartTreatmentId != null && ids.Contains(i.StartTreatmentId))
+                .OrderByDescending(i => i.StartedAt)
+                .ToListAsync(token)),
+            cancellationToken);
     }
 
     /// <inheritdoc />
@@ -583,6 +610,17 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     }
 
     /// <inheritdoc />
+    public virtual async Task<IReadOnlyList<Guid>> GetDeviceEventGroupAsync(
+        Guid eventId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        return await DuplicateGroupPrimaries.GroupMatesAsync(
+            lease.Context, RecordType.DeviceEvent, [eventId], cancellationToken);
+    }
+
+    /// <inheritdoc />
     public virtual async Task<bool> HasDeviceEventAsync(
         IReadOnlyCollection<Guid> ids,
         string dataSource,
@@ -592,8 +630,10 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     {
         await using var lease = await OpenAsync(cancellationToken);
         Guid[] own = [.. ids];
-        return await lease.Context.DeviceEvents.AnyAsync(
-            e => own.Contains(e.Id) && e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier,
+        var db = lease.Context;
+        return await db.WriteWithHistoryClampLiftedAsync(
+            token => db.DeviceEvents.AnyAsync(
+                e => own.Contains(e.Id) && e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier, token),
             cancellationToken);
     }
 
@@ -637,12 +677,14 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     )
     {
         await using var lease = await OpenAsync(cancellationToken);
-        return await lease.Context.TrackerInstances.AnyAsync(
-            i => i.CompletedAt > at
-                && (i.DefinitionId == definitionId
-                    || (startTreatmentId != null && i.StartTreatmentId == startTreatmentId)),
-            cancellationToken
-        );
+        var db = lease.Context;
+        return await db.WriteWithHistoryClampLiftedAsync(
+            token => db.TrackerInstances.AnyAsync(
+                i => i.CompletedAt > at
+                    && (i.DefinitionId == definitionId
+                        || (startTreatmentId != null && i.StartTreatmentId == startTreatmentId)),
+                token),
+            cancellationToken);
     }
 
     /// <inheritdoc />
@@ -655,29 +697,36 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     {
         await using var lease = await OpenAsync(cancellationToken);
         var db = lease.Context;
+
+        // Lifted, or a clamped member's start would leave the ended run of its copy in the history, and a run that ended
+        // before the window would stay ended by a start that is gone. The runs it gives back are running, which the
+        // clamp shows.
+        var revert = await db.WriteWithHistoryClampLiftedAsync(
+            token => RevertStartAsync(db, definitionId, startTreatmentId, completedAt, token), cancellationToken);
+        if (revert is not null)
+            await lease.WroteAsync(_changes, typeof(TrackerInstance));
+        return revert;
+    }
+
+    private static async Task<TrackerStartRevert?> RevertStartAsync(
+        NocturneDbContext db, Guid definitionId, string startTreatmentId, DateTime? completedAt, CancellationToken ct)
+    {
         var removed = await Runs(db).FirstOrDefaultAsync(
-            i => i.DefinitionId == definitionId && i.StartTreatmentId == startTreatmentId && i.CompletedAt == completedAt,
-            cancellationToken
-        );
+            i => i.DefinitionId == definitionId && i.StartTreatmentId == startTreatmentId && i.CompletedAt == completedAt, ct);
         if (removed == null)
             return null;
 
-        var run = await db.TrackerInstances.FirstOrDefaultAsync(i => i.Id == removed.Id, cancellationToken);
-        if (run is null || run.CompletedAt != completedAt || await AsRead(db, run).ExecuteDeleteAsync(cancellationToken) == 0)
+        var run = await db.TrackerInstances.FirstOrDefaultAsync(i => i.Id == removed.Id, ct);
+        if (run is null || run.CompletedAt != completedAt || await AsRead(db, run).ExecuteDeleteAsync(ct) == 0)
             return null;
         var entry = db.Entry(run);
         entry.State = EntityState.Deleted;
-        await db.AuditAppliedAsync(entry, cancellationToken);
+        await db.AuditAppliedAsync(entry, ct);
 
-        // Lifted, or a run that ended before a clamped member's window would stay ended by a start that is gone. The
-        // runs it gives back are running, which the clamp shows.
-        var reopened = await db.WriteWithHistoryClampLiftedAsync(
-            token => ReopenAsync(
-                db,
-                db.TrackerInstances.Where(i => i.DefinitionId == definitionId && i.CompleteTreatmentId == startTreatmentId),
-                token),
-            cancellationToken);
-        await lease.WroteAsync(_changes, typeof(TrackerInstance));
+        var reopened = await ReopenAsync(
+            db,
+            db.TrackerInstances.Where(i => i.DefinitionId == definitionId && i.CompleteTreatmentId == startTreatmentId),
+            ct);
         return new TrackerStartRevert(TrackerMapper.ToDomain(removed), reopened);
     }
 
@@ -692,11 +741,64 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
 
         await using var lease = await OpenAsync(cancellationToken);
         var ids = completeTreatmentIds.ToList();
-        return await lease.Context.TrackerInstances
-            .Where(i => i.CompleteTreatmentId != null && ids.Contains(i.CompleteTreatmentId))
-            .Select(i => i.DefinitionId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var db = lease.Context;
+        return await db.WriteWithHistoryClampLiftedAsync(
+            token => db.TrackerInstances
+                .Where(i => i.CompleteTreatmentId != null && ids.Contains(i.CompleteTreatmentId))
+                .Select(i => i.DefinitionId)
+                .Distinct()
+                .ToListAsync(token),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public virtual async Task<IReadOnlyList<string>> GetCompletersAsync(
+        IReadOnlyCollection<string> completeTreatmentIds,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (completeTreatmentIds.Count == 0)
+            return [];
+
+        await using var lease = await OpenAsync(cancellationToken);
+        var ids = completeTreatmentIds.ToList();
+        var db = lease.Context;
+        return await db.WriteWithHistoryClampLiftedAsync(
+            token => db.TrackerInstances
+                .Where(i => i.CompleteTreatmentId != null && ids.Contains(i.CompleteTreatmentId))
+                .Select(i => i.CompleteTreatmentId!)
+                .Distinct()
+                .ToListAsync(token),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public virtual async Task<TrackerInstance?> MoveEndAsync(
+        TrackerInstance ended,
+        DateTime completedAt,
+        CompletionReason reason,
+        string completeTreatmentId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        var db = lease.Context;
+        var end = new RunEnd(completedAt, reason, ended.CompletionNotes, completeTreatmentId);
+        var moved = await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+                await db.TrackerInstances.FirstOrDefaultAsync(
+                    i => i.Id == ended.Id && i.DefinitionId == ended.DefinitionId && i.CompletedAt == ended.CompletedAt
+                        && i.CompleteTreatmentId == ended.CompleteTreatmentId && i.StartedAt < completedAt
+                        && !db.TrackerInstances.Any(later => later.DefinitionId == i.DefinitionId && later.Id != i.Id
+                            && later.StartedAt > i.StartedAt && later.StartedAt < completedAt),
+                    token) is { } run
+                && await SetEndAsync(db, run, end, token)
+                    ? await InstanceByIdAsync(db, run.Id, token)
+                    : null,
+            cancellationToken);
+        if (moved is not null)
+            await lease.WroteAsync(_changes, typeof(TrackerInstance));
+        return moved;
     }
 
     /// <inheritdoc />
@@ -723,7 +825,8 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
             .Where(i => !db.TrackerInstances.Any(
                 later => later.DefinitionId == definitionId && later.Id != i.Id
                     && (later.StartedAt > i.StartedAt || later.CompletedAt == null)));
-        var reopened = await ReopenAsync(db, ended, cancellationToken);
+        var reopened = await db.WriteWithHistoryClampLiftedAsync(
+            token => ReopenAsync(db, ended, token), cancellationToken);
         if (reopened.Count > 0)
             await lease.WroteAsync(_changes, typeof(TrackerInstance));
         return reopened;

@@ -14,7 +14,6 @@ using Nocturne.API.Services.Treatments;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -85,7 +84,6 @@ public class NutritionControllerMealsTests : IDisposable
             carbIntakeRepo ?? _carbIntakeRepo,
             bolusRepo ?? _bolusRepo,
             _foodServiceMock.Object,
-            Mock.Of<IFoodRepository>(),
             Mock.Of<IMealReadService>());
         controller.ControllerContext = new ControllerContext
         {

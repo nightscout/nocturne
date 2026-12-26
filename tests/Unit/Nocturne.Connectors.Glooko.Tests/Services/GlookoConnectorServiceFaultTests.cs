@@ -170,7 +170,14 @@ public class GlookoConnectorServiceFaultTests
     private static RecordingGlookoConnectorService ProfileBlockService(Exception failure)
     {
         var publisher = new Mock<IConnectorPublisher>();
-        publisher.SetupGet(p => p.IsAvailable).Throws(failure);
+        var startsRun = true;
+        publisher.SetupGet(p => p.IsAvailable).Returns(() =>
+        {
+            if (!startsRun)
+                throw failure;
+            startsRun = false;
+            return true;
+        });
         return GlookoSyncHarness.Service(new GlookoEndpointHandler(), publisher: publisher.Object);
     }
 

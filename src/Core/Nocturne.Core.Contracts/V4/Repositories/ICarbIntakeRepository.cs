@@ -53,6 +53,13 @@ public interface ICarbIntakeRepository
     Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
+    /// Soft-deletes <paramref name="row"/> of <paramref name="dataSource"/> when it is live, still holds the carbs it was
+    /// read with, has not got its first edit of a person since and has no food line. A copy another source reported becomes its group's primary.
+    /// </summary>
+    /// <returns>Whether it was deleted.</returns>
+    Task<bool> DeleteUnchangedAsync(string dataSource, CarbIntake row, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
     /// Retrieve the timestamp of the most recently stored <see cref="CarbIntake"/> whose time no person changed, optionally
     /// scoped to a data source.
     /// </summary>
@@ -76,6 +83,12 @@ public interface ICarbIntakeRepository
 
     /// <summary>Every <see cref="CarbIntake"/> sharing one of <paramref name="correlationIds"/>, in one query.</summary>
     Task<IEnumerable<CarbIntake>> GetByCorrelationIdsAsync(
+        IEnumerable<Guid> correlationIds,
+        CancellationToken ct = default
+    );
+
+    /// <summary><see cref="GetByCorrelationIdsAsync"/>, with whether each record is a hidden copy.</summary>
+    Task<IEnumerable<CorrelatedRecord<CarbIntake>>> GetCorrelatedAsync(
         IEnumerable<Guid> correlationIds,
         CancellationToken ct = default
     );
@@ -192,7 +205,7 @@ public interface ICarbIntakeRepository
 public sealed record KeyedCarbs(string LegacyId, DateTime Timestamp, double Carbs);
 
 /// <summary>
-/// A stored carb intake, whether the caller's history clamp hides it, and the grant that wrote it, which is null for a
-/// connector, a background job and a signed-in person.
+/// A stored carb intake, whether the caller's history clamp hides it, the grant that wrote it, which is null for a
+/// connector, a background job and a signed-in person, and whether reads show another source's copy in its place.
 /// </summary>
-public sealed record StoredCarbIntake(CarbIntake Record, bool Hidden, Guid? WriterGrantId = null);
+public sealed record StoredCarbIntake(CarbIntake Record, bool Hidden, Guid? WriterGrantId = null, bool IsCopy = false);

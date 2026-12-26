@@ -54,6 +54,23 @@ public interface ITreatmentService
     Task<Treatment?> GetTreatmentToEditAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <see cref="GetTreatmentToEditAsync"/> for a write that changes only the fields it names and stores the rest as read:
+    /// a dose sent as an exercise, a fingerstick or another event is stored as more than one record, and this has the
+    /// fields of all of them, under the event type that was sent.
+    /// </summary>
+    Task<Treatment?> GetWholeTreatmentToEditAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The upload <paramref name="dose"/> is a part of, as a treatment of <paramref name="eventType"/>, or null when it
+    /// stored no record of that type. A treatment that holds a dose and is an exercise, an override or a fingerstick
+    /// too is stored as more than one record under one legacy id, and that id reads the dose alone, under the dose's
+    /// own type. The answer has the id the create was answered with, that of its own state span or else of the dose. A
+    /// span's was modified when either last was.
+    /// </summary>
+    Task<Treatment?> GetUploadBesideDoseAsync(
+        Treatment dose, string eventType, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The upload <paramref name="id"/> names, or null: the values its app sent, under the id of its own record, also where
     /// <see cref="GetTreatmentByIdAsync"/> serves another source's copy of the dose under the id. A repeated upload is
     /// checked against it, replaces it (<see cref="ReplaceTreatmentAsync"/>) and is answered with its id.
@@ -82,6 +99,13 @@ public interface ITreatmentService
 
     /// <summary>Treatments matching <paramref name="query"/>, in the order it asks for.</summary>
     Task<IEnumerable<Treatment>> QueryTreatmentsAsync(TreatmentQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The treatments of <see cref="GetTreatmentsByRangeAsync"/> that insulin or carbs were recorded for, as it gives
+    /// them but for what a dose does not say: their notes, foods, id and stamps are not read. A temp basal is not one of
+    /// them. In no order. A caller that asks as of many instants shares the answers, so it may not change one.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns treatments whose <see cref="Treatment.Mills"/> falls within
@@ -238,19 +262,29 @@ public interface ITreatmentService
     /// including the state spans those treatments served as and the profile rows of a Profile Switch,
     /// leaving every other source's rows under those ids alone. A deleted row that was a dedup
     /// group's primary hands the flag to a surviving member, so another source's copy of the
-    /// event stays visible.
+    /// event stays visible. Nightscout loses the documents of what is deleted, as <see cref="DeletingByConnectorAsync"/> says.
     /// </summary>
     /// <returns>Total number of v4 records deleted across all tables.</returns>
     Task<int> DeleteFromSourceAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Sends <paramref name="changed"/>, stored records a connector changed in place, onto the documents Nightscout holds
-    /// of them, each half of a meal onto its own, and takes <paramref name="deleted"/>, those it deleted, out of theirs.
-    /// A record that was never sent is left alone: Nightscout has no copy of it to correct. A failed send is logged and
-    /// not thrown.
+    /// Runs <paramref name="change"/>, in which a connector changes stored records in place, and sends what it changed onto
+    /// the documents Nightscout holds of them, each half of a meal onto its own. A record that was never sent is left
+    /// alone, but for one whose app took its own report back: the record takes the place of the document that stayed for
+    /// it. A failed send is logged and not thrown.
     /// </summary>
-    Task SendChangedByConnectorAsync(IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted);
+    /// <param name="rows">Reads the ids of the records it may change.</param>
+    /// <param name="change">Changes them, and returns those it changed.</param>
+    Task<IReadOnlyList<T>> ChangingByConnectorAsync<T>(
+        Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<IReadOnlyList<T>>> change) where T : class, IV4Record;
+
+    /// <summary>
+    /// Runs <paramref name="delete"/>, in which a connector deletes stored records its source no longer has, and takes the
+    /// documents write-back sent of them out of Nightscout, also when it fails part way: a retry does not find what it had
+    /// deleted. A document stays while another source reports its record. A failed send is logged and not thrown.
+    /// </summary>
+    Task<T> DeletingByConnectorAsync<T>(Func<Task<T>> delete);
 
     /// <summary>
     /// Moves <paramref name="source"/>'s records stored under a treatment's client id
@@ -362,7 +396,7 @@ public interface ITreatmentService
     /// <summary>
     /// <see cref="DeleteTreatmentAsync"/> for a person who deleted the treatment in the app that uploaded it, which the app
     /// sends as a change to <c>isValid: false</c>. When another source reported the same dose, only the app's own record
-    /// goes, and the other is served.
+    /// goes, and the other is served, and Nightscout keeps the document of the dose.
     /// </summary>
     /// <returns>Whether anything was stored under the id.</returns>
     Task<bool> TakeBackTreatmentAsync(string id, CancellationToken cancellationToken = default);

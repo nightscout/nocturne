@@ -7,6 +7,7 @@
   } from "#lib/api/index.js";
   import { plural } from "#lib/utils/plural.js";
   import { bgLabel, bgText } from "#lib/utils/formatting.js";
+  import { percentileText } from "./aggregate-text.js";
   import CohortDot from "./CohortDot.svelte";
   import { cohortLabel, formatMetric, metricDefinitions } from "./event-labels.svelte";
 
@@ -27,6 +28,11 @@
   const rows = $derived(
     metricDefinitions(backToStartMgdl).filter((m) =>
       [...primary, ...(comparison ?? [])].some((r) => r.metrics?.[m.key] != null)
+    )
+  );
+  const estimates = $derived(
+    [...primary, ...(comparison ?? [])].some((r) =>
+      rows.some((m) => r.metrics?.[m.key]?.percentilesAreEstimates)
     )
   );
   const falls = $derived(primary.some((r) => r.response === EventResponseKind.Fall));
@@ -75,11 +81,12 @@
             {@const value = result(primary, cohort.cohort)?.metrics?.[metric.key]}
             {@const compared = result(comparison, cohort.cohort)?.metrics?.[metric.key]}
             {@const events = result(primary, cohort.cohort)?.events ?? 0}
+            {@const format = (v: number) => formatMetric(metric.kind, v)}
             <td class="px-3 py-2 text-right {value?.sparse ? 'text-muted-foreground' : ''}">
               {#if value}
-                <span class="font-medium">{formatMetric(metric.kind, value.p50)}</span>
+                <span class="font-medium">{percentileText(value, "p50", format)}</span>
                 <span class="block text-xs text-muted-foreground">
-                  {formatMetric(metric.kind, value.p25)} to {formatMetric(metric.kind, value.p75)},
+                  {percentileText(value, "p25", format)} to {percentileText(value, "p75", format)},
                   n {value.n}
                 </span>
               {:else}
@@ -98,7 +105,7 @@
               {/if}
               {#if comparison}
                 <span class="block text-xs text-muted-foreground">
-                  Compared {compared ? formatMetric(metric.kind, compared.p50) : "–"}
+                  Compared {compared ? percentileText(compared, "p50", format) : "–"}
                 </span>
               {/if}
             </td>
@@ -141,6 +148,12 @@
     too few events to show a pattern. These figures are observations of what occurred, not settings
     to change.
   </p>
+  {#if estimates}
+    <p>
+      ≈ shows an estimate. The sensor showed LOW or HIGH at the start or the end of some of the
+      changes.
+    </p>
+  {/if}
   {#if falls}
     <p>
       The drop is the start glucose minus the glucose at the end of the window. Drop per unit shows

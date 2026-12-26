@@ -150,8 +150,12 @@ public sealed record StoredAt(Guid Id, DateTime At);
 /// which no longer describes the record once a live row of it is sent again.
 /// </param>
 /// <param name="Row">The row, or null from a lookup that does not name it.</param>
+/// <param name="Swept">
+/// Whether the system deleted the row, as it does when a connector or an app takes the record back. Such a row holds
+/// nothing against a new record, so it says only that upstream may still hold what was sent of the old one.
+/// </param>
 public sealed record WriteBackSendable(
-    string LegacyId, string? DataSource, string? SentFingerprint, bool Live = true, StoredAt? Row = null);
+    string LegacyId, string? DataSource, string? SentFingerprint, bool Live = true, StoredAt? Row = null, bool Swept = false);
 
 /// <summary>
 /// A V4 repository addressable by the legacy MongoDB <c>_id</c> its records were decomposed from.
@@ -280,7 +284,10 @@ public interface ILegacyKeyedRepository<TRecord>
     /// from before that was kept, one written live whose <see cref="IV4Record.DataSource"/> is not
     /// <paramref name="skippedSource"/>. A record only ever written by an import (a Nightscout migration,
     /// a connector's initial backfill) was never offered to write-back. A live record governs over
-    /// the user's deletion of the same id, and the latest of several deletions governs over the rest.
+    /// the user's deletion of the same id, and the latest of several deletions governs over the rest. An id that no record
+    /// holds is among them too while a row the system deleted keeps what was sent of it
+    /// (<see cref="WriteBackSendable.Swept"/>), but not a row of <paramref name="skippedSource"/>: upstream had that
+    /// record itself, and serves it again when it is there again.
     /// </summary>
     Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default);
@@ -336,15 +343,14 @@ public interface ILegacyKeyedRepository<TRecord>
         IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
-    /// The legacy ids, live or deleted, of the records timed within <paramref name="from"/> and
-    /// <paramref name="to"/> that are neither ObjectIds nor uuids and whose hash
-    /// (<see cref="MongoObjectId.Coerce"/>) is one of <paramref name="ids"/>, each paired with it.
+    /// The legacy ids, live or deleted, whose hash (<see cref="MongoObjectId.HashOf"/>) is one of <paramref name="ids"/>, each paired with it.
     /// </summary>
     /// <remarks>
     /// Treatment write-back sends such a legacy id upstream as that hash, as <c>_id</c> and
-    /// <c>identifier</c> alike, so the copy a pull brings back names the record by the hash alone.
-    /// The hash does not reverse, so the candidates are the legacy ids of the window, hashed here;
-    /// a pulled copy carries its record's time, which bounds the window.
+    /// <c>identifier</c> alike, so the copy a pull brings back names the record by the hash alone. The hash is stored
+    /// beside the key, so the record is found whatever time its copy was moved to. A record stored before the hash was
+    /// kept is found only when it is timed within <paramref name="from"/> and <paramref name="to"/>, until its hash is
+    /// filled in. Only the tables a treatment is stored in keep one; a record of any other table is always found by its time.
     /// </remarks>
     Task<IEnumerable<WireLegacyId>> ResolveHashedLegacyIdsAsync(
         IReadOnlyCollection<string> ids, DateTime from, DateTime to, CancellationToken ct = default);
@@ -402,9 +408,9 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <param name="notAfter">The newest time read, or null for no bound.</param>
     /// <param name="limit">The most records read.</param>
     /// <param name="auditedSince">
-    /// The earliest time from which the mutation audit log is complete, or null when it is never purged. In a table that
-    /// marks no edited fields a record changed since it was stored, and stored before that, reads as edited: the log can
-    /// no longer tell.
+    /// The earliest time from which the mutation audit log is complete, or null when it is never purged. In a table
+    /// that has no marks, or whose marks do not name every edit (<see cref="IPartlyMarkedEdits"/>), a record changed since
+    /// it was stored, and stored before that, reads as edited: the log can no longer tell.
     /// </param>
     /// <param name="ct">Cancels the read.</param>
     Task<IReadOnlyList<CopiedRecord>> GetNewestCopiedAsync(

@@ -5,7 +5,12 @@ import { resetLocalTimeZone } from "@internationalized/date";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page as appPage } from "$app/state";
 import { openingKey } from "#lib/reports/opening.js";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import {
+  pendingQuery,
+  remoteCommand,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
 
 const createLab = vi.hoisted(() => vi.fn(() => undefined));
 const asked = vi.hoisted(() => vi.fn<(query: string, arg?: unknown) => void>());
@@ -78,11 +83,12 @@ vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", () => ({
 }));
 
 const createdLabResults: typeof labResults = [];
+let unread: unknown;
 
 vi.mock("#lib/api/generated/labHbA1cs.generated.remote.js", () => ({
   getAll: () => {
     asked("labs");
-    return remoteQuery(() => [...labResults, ...createdLabResults]);
+    return unread ?? remoteQuery(() => [...labResults, ...createdLabResults]);
   },
   create: remoteCommand(createLab),
   remove: remoteCommand(() => undefined),
@@ -114,6 +120,21 @@ it("holds a print until it can say what each year leaves out", async () => {
 
   expect(excluded.asked).toEqual(["2025-01-01T00:00:00.000Z"]);
   await expect.element(page.getByText("2025: 1h 30m")).toBeVisible();
+});
+
+it("marks the estimates that rest on readings past the range of the sensor", async () => {
+  applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
+  Object.assign(timelinePoints[0], { outsideSensorRange: { belowPercent: 0, abovePercent: 9 } });
+  onTestFinished(() => {
+    Object.assign(timelinePoints[0], { outsideSensorRange: undefined });
+  });
+  await render(EHbA1cPage, {});
+
+  // The lowest estimate is of the first day; the latest and highest one is of the last.
+  await expect.element(page.getByText(/≈5\.90%/)).toBeVisible();
+  await expect.element(page.getByText(/6\.30%/).first()).toBeVisible();
+  await expect.element(page.getByText(/≈6\.30%/)).not.toBeInTheDocument();
+  await expect.element(page.getByTestId("sensor-range-note")).not.toBeInTheDocument();
 });
 
 describe("eHbA1c chart tooltips", () => {
@@ -452,4 +473,29 @@ describe("lab result day", () => {
         .toContainEqual(expect.stringContaining(longDate(2025, 1, 4)));
     }
   );
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(EHbA1cPage, {});
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText("No lab results added yet").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(EHbA1cPage, {});
+
+    await expect.element(page.getByTestId("ehba1c-line")).toBeVisible();
+    await expect
+      .element(page.getByText("Could not load the lab results. Reload the page to try again."))
+      .toBeVisible();
+    expect(page.getByText("No lab results added yet").elements()).toHaveLength(0);
+  });
 });

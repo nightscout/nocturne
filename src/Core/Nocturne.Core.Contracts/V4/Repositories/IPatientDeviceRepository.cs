@@ -17,7 +17,11 @@ public interface IPatientDeviceRepository
     /// <summary>Returns only the patient's currently active devices.</summary>
     Task<IEnumerable<PatientDevice>> GetCurrentAsync(CancellationToken ct = default);
 
-    /// <summary>Returns devices that were active during the specified date range.</summary>
+    /// <summary>
+    /// Every device that can have been in use between two UTC instants. A device's dates are local days, which
+    /// this port cannot place, so the read reaches a day further on either side: a device whose last day was the
+    /// day before is returned too, and the caller narrows by the local day where that matters.
+    /// </summary>
     Task<IEnumerable<PatientDevice>> GetByDateRangeAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>The patient devices linked to any of <paramref name="deviceIds"/>, latest start first.</summary>
@@ -52,4 +56,27 @@ public interface IPatientDeviceRepository
     /// </summary>
     /// <returns>The devices whose rank changed.</returns>
     Task<IEnumerable<PatientDevice>> ReorderAsync(IReadOnlyList<(Guid Id, int Rank)> ranks, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The CGM a person named the primary, or null. The name stays on a device that has since ended or been deleted,
+    /// until a person answers which CGM follows it, so a caller asks whether the device is in use before it acts on it.
+    /// </summary>
+    Task<NamedPrimaryCgm?> GetNamedPrimaryAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Names <paramref name="id"/> the primary in place of any other and moves it before every other CGM
+    /// (<see cref="MoveFirstAsync"/>), or with null names none and moves nothing.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">No live device has <paramref name="id"/>.</exception>
+    Task NamePrimaryAsync(Guid? id, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// Ranks <paramref name="id"/> before every other CGM, deleted ones included, so a restored one does not pass it.
+    /// The other devices keep their ranks.
+    /// </summary>
+    /// <returns>The device when its rank changed, or null when it was first already.</returns>
+    Task<PatientDevice?> MoveFirstAsync(Guid id, WriteOrigin origin, CancellationToken ct = default);
 }
+
+/// <summary>The device a person named the primary CGM, and whether it was deleted since.</summary>
+public sealed record NamedPrimaryCgm(PatientDevice Device, bool IsDeleted);

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.Connectors.Glooko.Models;
 
@@ -95,7 +96,7 @@ public class GlookoPumpEvent
 public class GlookoEgv
 {
     /// <summary>
-    ///     Local display wall-clock (fake-UTC, like every other Glooko timestamp). This is the reading's
+    ///     Local display wall-clock (fake-UTC, unlike <see cref="IGlookoStamped"/>). This is the reading's
     ///     clinical time; <see cref="SystemTime"/> is the sensor's own clock and is not timezone-corrected.
     /// </summary>
     [JsonPropertyName("displayTime")] public string? DisplayTime { get; set; }
@@ -145,7 +146,7 @@ public class GlookoInjectionBasalPage : GlookoSsv2Page
 ///     "Tresiba®U100"), resolved against the insulin catalog for DIA/peak. The SSV2 counterpart to the
 ///     v3 graph's <c>gkInsulinBolus</c>/<c>gkInsulinBasal</c> series.
 /// </summary>
-public class GlookoInjectionInsulin
+public class GlookoInjectionInsulin : IGlookoDeletable
 {
     [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
 
@@ -158,6 +159,8 @@ public class GlookoInjectionInsulin
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 }
 
 /// <summary>A page of <c>/api/v2/pumps/alarms</c> (pump alarms → system events).</summary>
@@ -197,7 +200,7 @@ public class GlookoCarbsEventPage : GlookoSsv2Page
 ///     A standalone carb entry logged in the Glooko/CGM app, not attached to a bolus. <see cref="CgmCarbs"/>
 ///     is the carb amount in grams. The SSV2 counterpart to the v3 graph's <c>carbAll</c> series.
 /// </summary>
-public class GlookoSsv2CarbsEvent
+public class GlookoSsv2CarbsEvent : IGlookoDeletable
 {
     [JsonPropertyName("displayTime")] public string? DisplayTime { get; set; }
 
@@ -206,11 +209,15 @@ public class GlookoSsv2CarbsEvent
     [JsonPropertyName("timestamp")] public string? Timestamp { get; set; }
 
     // Wire field is "carbs" (camelCase feed), grams. (Property kept as CgmCarbs for back-compat.)
-    [JsonPropertyName("carbs")] public double CgmCarbs { get; set; }
+    [JsonPropertyName("carbs")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double CgmCarbs { get; set; }
 
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 }
 
 /// <summary>A page of <c>/api/v2/cgm/insulin_events</c> (app-logged MDI insulin doses → Bolus/BasalInjection).</summary>
@@ -226,7 +233,7 @@ public class GlookoInsulinEventPage : GlookoSsv2Page
 ///     long-acting BasalInjection) selects the target. Uses <see cref="DisplayTime"/> (falling back to
 ///     <see cref="EventTime"/>).
 /// </summary>
-public class GlookoSsv2InsulinEvent
+public class GlookoSsv2InsulinEvent : IGlookoDeletable
 {
     [JsonPropertyName("insulin")] public double? Insulin { get; set; }
 
@@ -239,6 +246,8 @@ public class GlookoSsv2InsulinEvent
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("soft_deleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 
     [JsonPropertyName("insulin_pen_guid")] public string? InsulinPenGuid { get; set; }
 }
@@ -253,7 +262,7 @@ public class GlookoNotePage : GlookoSsv2Page
 ///     A free-text note logged in the Glooko app, mapped to <see cref="Nocturne.Core.Models.V4.Note"/>.
 ///     camelCase. <see cref="Value"/> is the note text, <see cref="Timestamp"/> the time.
 /// </summary>
-public class GlookoSsv2Note
+public class GlookoSsv2Note : GlookoStampedRecord
 {
     [JsonPropertyName("timestamp")] public string? Timestamp { get; set; }
 
@@ -277,7 +286,7 @@ public class GlookoExercisePage : GlookoSsv2Page
 ///     camelCase. <see cref="Duration"/> is in <b>seconds</b> (normalized to minutes on mapping);
 ///     <see cref="Intensity"/> is numeric (0–100); <see cref="Name"/> is the activity name.
 /// </summary>
-public class GlookoSsv2Exercise
+public class GlookoSsv2Exercise : GlookoStampedRecord
 {
     [JsonPropertyName("name")] public string? Name { get; set; }
 
@@ -336,7 +345,7 @@ public class GlookoExtendedBolusPage : GlookoSsv2Page
 ///     <see cref="InitialDelivery"/> (immediate units) + <see cref="ExtendedDelivery"/> (units over
 ///     <see cref="ExtendedBolusDuration"/>). Net-new — the v3 graph has no extended-bolus series.
 /// </summary>
-public class GlookoExtendedBolus
+public class GlookoExtendedBolus : IGlookoDeletable
 {
     [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
 
@@ -353,13 +362,19 @@ public class GlookoExtendedBolus
     ///     as the feed is empty on the available test account; confirm against a pump that delivers
     ///     extended boluses (the alternative Glooko convention is seconds).
     /// </summary>
-    [JsonPropertyName("extendedBolusDuration")] public double ExtendedBolusDuration { get; set; }
+    [JsonPropertyName("extendedBolusDuration")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double ExtendedBolusDuration { get; set; }
 
-    [JsonPropertyName("carbsInput")] public double CarbsInput { get; set; }
+    [JsonPropertyName("carbsInput")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double CarbsInput { get; set; }
 
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
 }
 
 /// <summary>A page of <c>/api/v2/pumps/settings</c> (pump basal/bolus program snapshots → Profiles).</summary>
@@ -375,8 +390,17 @@ public class GlookoSsv2PumpSettingsPage : GlookoSsv2Page
 ///     <see cref="ActiveInsulinTime"/> is DIA in seconds; segment times are seconds-of-day; ISF/target
 ///     glucose values are mg/dL × 100 (see the individual segment models).
 /// </summary>
-public class GlookoSsv2PumpSettings
+public class GlookoSsv2PumpSettings : IGlookoStamped
 {
+    [JsonPropertyName("sync_timestamp"), JsonConverter(typeof(StringOrMissingConverter))]
+    public string? SyncTimestamp { get; set; }
+
+    [JsonPropertyName("updated_at"), JsonConverter(typeof(StringOrMissingConverter))]
+    public string? UpdatedAt { get; set; }
+
+    [JsonPropertyName("created_at"), JsonConverter(typeof(StringOrMissingConverter))]
+    public string? CreatedAt { get; set; }
+
     [JsonPropertyName("pump_timestamp")] public string? PumpTimestamp { get; set; }
 
     [JsonPropertyName("pump_guid")] public string? PumpGuid { get; set; }
@@ -455,7 +479,7 @@ public class GlookoSsv2IsfSegment : GlookoSsv2Segment
 
 /// <summary>
 ///     A target-BG segment. <see cref="TargetBg"/>/<see cref="TargetBgLow"/>/<see cref="TargetBgHigh"/> are
-///     mg/dL × 100; low/high may be null, in which case the single <see cref="TargetBg"/> is used for both.
+///     mg/dL × 100; low/high may be null or 0, in which case the single <see cref="TargetBg"/> is used for both.
 /// </summary>
 public class GlookoSsv2TargetBgSegment : GlookoSsv2Segment
 {
@@ -498,7 +522,7 @@ public class GlookoSsv2Device
     /// <summary>Glooko's reference device id (e.g. <c>CAMDIAB_CAMAPS_FX</c>); a coarse catalog hint.</summary>
     [JsonPropertyName("referenceDeviceId")] public string? ReferenceDeviceId { get; set; }
 
-    /// <summary>Most recent time this device uploaded data (fake-UTC, like every Glooko timestamp).</summary>
+    /// <summary>Most recent time this device uploaded data (fake-UTC, unlike <see cref="IGlookoStamped"/>).</summary>
     [JsonPropertyName("lastSyncTimestamp")] public string? LastSyncTimestamp { get; set; }
 
     /// <summary>True while this device is the actively-uploading one of its kind for the account.</summary>
@@ -536,7 +560,7 @@ public class GlookoWeightPage : GlookoSsv2Page
 ///     account's display unit. The third-party counterpart is <see cref="GlookoSsv2ValidicWeight"/>, which
 ///     carries kilograms directly. → <see cref="Nocturne.Core.Models.BodyWeight"/>.
 /// </summary>
-public class GlookoSsv2Weight
+public class GlookoSsv2Weight : GlookoStampedRecord
 {
     [JsonPropertyName("timestamp")] public string? Timestamp { get; set; }
 
@@ -568,7 +592,7 @@ public class GlookoValidicWeightPage : GlookoSsv2Page
 ///     Unlike <see cref="GlookoSsv2Weight"/>, <see cref="Weight"/> is already in <b>kilograms</b> (e.g. 68),
 ///     and <see cref="Bmi"/>/<see cref="Height"/> may be present. → <see cref="Nocturne.Core.Models.BodyWeight"/>.
 /// </summary>
-public class GlookoSsv2ValidicWeight
+public class GlookoSsv2ValidicWeight : GlookoStampedRecord
 {
     [JsonPropertyName("timestamp")] public string? Timestamp { get; set; }
 
@@ -600,7 +624,7 @@ public class GlookoRoutinePage : GlookoSsv2Page
 ///     for Nocturne <see cref="Nocturne.Core.Models.StepCount"/> (per-workout steps also appear in
 ///     <c>validic/fitnesses</c> but are not ingested here to avoid double-counting the daily total).
 /// </summary>
-public class GlookoSsv2Routine
+public class GlookoSsv2Routine : GlookoStampedRecord
 {
     [JsonPropertyName("timestamp")] public string? Timestamp { get; set; }
 
@@ -635,7 +659,7 @@ public class GlookoBiometricMeasurementPage : GlookoSsv2Page
 ///     supplies it); Glooko has no continuous/time-series HR stream. Records without it are skipped. →
 ///     <see cref="Nocturne.Core.Models.HeartRate"/>.
 /// </summary>
-public class GlookoSsv2BiometricMeasurement
+public class GlookoSsv2BiometricMeasurement : GlookoStampedRecord
 {
     [JsonPropertyName("timestamp")] public string? Timestamp { get; set; }
 

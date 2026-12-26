@@ -9,6 +9,7 @@
     type Connection,
     type ConnectionCredential,
     type ConnectionStream,
+    type ConnectorUnreadRecordsDto,
   } from "@nocturne/api-client";
   import { revoke as revokeAppGrant } from "#lib/api/generated/connectedApps.generated.remote.js";
   import {
@@ -50,6 +51,7 @@
   import ConnectionTime from "./ConnectionTime.svelte";
   import DeleteRecordsConfirmDialog from "./DeleteRecordsConfirmDialog.svelte";
   import SyncRunningNote from "./SyncRunningNote.svelte";
+  import UnreadRecordsNote from "./UnreadRecordsNote.svelte";
   import { plural } from "#lib/utils/plural.js";
 
   let {
@@ -64,6 +66,7 @@
     manualSyncRunning = false,
     supportsManualSync = true,
     signInRequired = false,
+    unread,
     onQuickSync,
     onConnectorDetails,
     onDeleteStream,
@@ -87,6 +90,8 @@
      * do.
      */
     signInRequired?: boolean;
+    /** What the connector could not read, when it has such a note. */
+    unread?: ConnectorUnreadRecordsDto;
     onQuickSync: (connectorId: string) => void;
     /** Opens the connector's health and date-range sync. Absent while its status is not loaded. */
     onConnectorDetails?: () => void;
@@ -292,6 +297,9 @@
           {#if connection.direction === ConnectionDirection.Fetches}
             <ConnectionTime label="Last sync" at={connection.lastSyncAt} fallback="Never" />
           {/if}
+          {#if connection.lastPumpUploadAt}
+            <ConnectionTime label="Last upload from the pump" at={connection.lastPumpUploadAt} />
+          {/if}
           {#if connection.timeZone}
             <span>
               Time zone
@@ -335,12 +343,16 @@
       </Dialog.Header>
 
       <div class="-mx-6 min-h-0 flex-1 space-y-6 overflow-y-auto px-6">
+        {#if unread && connection.connectorId}
+          <UnreadRecordsNote connectorId={connection.connectorId} {unread} canDismiss={canSetUp} />
+        {/if}
+
         {#if connection.status === ConnectionStatus.Error || connection.clientUri}
           <div class="space-y-2">
             {#if connection.status === ConnectionStatus.Error}
               <p class="flex items-start gap-2 text-sm text-destructive">
                 <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                {syncReasonText(connection.errorReason, connection.sourceEnd)}
+                {syncReasonText(connection.errorReason, connection.sourceEnd, connection.errorRead)}
               </p>
             {/if}
             {#if connection.clientUri}

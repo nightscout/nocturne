@@ -68,8 +68,8 @@ public class LoopAnalysisServiceReadTests
             .ReturnsAsync([]);
         _series
             .Setup(b => b.BuildAsync(
-                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
-            .Callback((List<TempBasal> temps, long _, long _, IReadOnlyList<ScaleFactorInterval> overrides, CancellationToken _) =>
+                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .Callback((List<TempBasal> temps, long _, long _, IReadOnlyList<ScaleFactorInterval> overrides, long? _, CancellationToken _) =>
             {
                 _seriesTemps.AddRange(temps);
                 _seriesOverrides.AddRange(overrides);
@@ -85,7 +85,7 @@ public class LoopAnalysisServiceReadTests
         var profiles = new Mock<IActiveProfileResolver>();
         profiles
             .Setup(r => r.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync(() => [.. _profileSpans]);
         _spans
             .Setup(r => r.GetByCategories(
                 It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -336,8 +336,8 @@ public class LoopAnalysisServiceReadTests
         _dia = settingsDia;
 
         (await HoursWithIob(From, null, ownDia, 2)).Should().Equal(Enumerable.Range(2, 10));
-        (await HoursWithIob(From, From, ownDia, 2, 9)).Should().Equal(
-            Enumerable.Range(10, 9), "a dose just before the edge acts for 10 hours after it");
+        (await HoursWithIob(From, From, ownDia, 2, 14)).Should().Equal(
+            [22, 23], "an extended bolus just before the edge runs for up to 12 hours after it and acts for 10 more");
     }
 
     [Fact]
@@ -345,7 +345,57 @@ public class LoopAnalysisServiceReadTests
     {
         _diaBeforeFrom = 20;
 
-        (await HoursWithIob(From.AddDays(-1), From, null, 2, 9)).Should().Equal(Enumerable.Range(8, 9));
+        (await HoursWithIob(From.AddDays(-1), From, null, 12, 18)).Should().Equal(Enumerable.Range(17, 7));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DailyProfile_OfAClampedCaller_HasTheOwnersIobOrNone_WithADoseThatRanOnPastTheEdge(bool asTempBasal)
+    {
+        var hidden = new Bolus
+        {
+            Timestamp = From.AddMinutes(-1),
+            Insulin = 24,
+            BolusType = Nocturne.Core.Models.V4.BolusType.Square,
+            Duration = 720,
+        };
+        var hiddenTemp = new TempBasal
+        {
+            StartTimestamp = From.AddMinutes(-1),
+            EndTimestamp = From.AddHours(12),
+            Rate = 5,
+            ScheduledRate = 1,
+            Origin = TempBasalOrigin.Manual,
+        };
+        var shown = new Bolus { Timestamp = From.AddHours(16), Insulin = 3 };
+
+        async Task<Dictionary<int, double>> IobAsync(DateTime? visibleFrom)
+        {
+            var all = visibleFrom is null;
+            _boluses
+                .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(all && !asTempBasal ? [hidden, shown] : [shown]);
+            _tempBasals
+                .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(all && asTempBasal ? [hiddenTemp] : []);
+            var profile = await Service().GetDailyProfileAsync(
+                new LoopAnalysisFilter { From = From, To = To, Now = To, HistoryVisibleFrom = visibleFrom }, Utc);
+            return profile.Primary.Slots.Where(s => s.Iob is not null).ToDictionary(s => s.MinuteOfDay, s => s.Iob!.P50);
+        }
+
+        var owner = await IobAsync(null);
+        var clamped = await IobAsync(From);
+
+        owner[60].Should().BeGreaterThan(0);
+        clamped.Keys.Min().Should().Be(17 * 60, "12 hours for an extended bolus and the 5 of its action");
+        clamped.Should().BeSubsetOf(owner);
+        _series.Verify(b => b.BuildAsync(
+            It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(),
+            null, It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     /// <summary>The hours of the day at which the daily profile has an insulin on board, after a bolus at each of <paramref name="doseHours"/>.</summary>
@@ -380,8 +430,9 @@ public class LoopAnalysisServiceReadTests
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
         _boluses.Verify(r => r.GetExtendedRunningAtAsync(insulinFrom, It.IsAny<CancellationToken>()), Times.Once);
         _carbs.Verify(r => r.GetAsync(
-            From.AddHours(-8), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            From.AddHours(-24), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _snapshots.Verify(r => r.GetIobCobPointsAsync(From.AddHours(-8), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
         _tempBasals.Verify(r => r.GetAsync(
             tempBasalFrom, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -492,6 +543,38 @@ public class LoopAnalysisServiceReadTests
 
         report.Primary.Predictions.Should().Be(counted,
             "a pump mode of Manual or Off is open loop, and any other is not, whatever case it is stored in");
+    }
+
+    private readonly List<ProfileSpan> _profileSpans = [];
+
+    [Theory]
+    [InlineData("Base", 2)]
+    [InlineData("Weekend", 1)]
+    [InlineData(null, 3)]
+    public async Task AProfileFilter_CoversEverySwitchShownByThatName(string? filtered, int counted)
+    {
+        var middle = From.AddHours(10);
+        _profileSpans.Add(new ProfileSpan("Base@@@@@1700000000000", From.ToMills(), middle.ToMills(), null));
+        _profileSpans.Add(new ProfileSpan("Base@@@@@1700000000000@@@@@1700000900000", middle.ToMills(), middle.AddHours(2).ToMills(), null));
+        _profileSpans.Add(new ProfileSpan("Weekend", middle.AddHours(2).ToMills(), null, null));
+        _snapshots
+            .Setup(r => r.GetPredictionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. new[] { -1, 1, 3 }.Select(h => new ApsPredictionPoint(
+                middle.AddHours(h), "loop://iPhone", true, AidAlgorithm.Loop, "[120,120,120,120,120,120,120]", null, null, null, null))]);
+        var filter = new LoopAnalysisFilter
+        {
+            From = From,
+            To = To,
+            Now = To.AddDays(1),
+            ReadProfileNames = true,
+            Masks = new LoopAnalysisMasks { ProfileName = filtered },
+        };
+
+        var report = await Service().GetPredictionAccuracyAsync(filter, Utc);
+
+        report.Primary.Predictions.Should().Be(counted);
+        report.ProfileNames.Should().Equal("Base", "Weekend");
+        (await Service().GetProfileNamesAsync(filter)).Should().Equal("Base", "Weekend");
     }
 
     /// <summary>

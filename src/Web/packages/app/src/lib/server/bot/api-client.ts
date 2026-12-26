@@ -52,10 +52,9 @@ function toOutcome(outcome: AlertAcknowledgementOutcome | undefined): Acknowledg
  */
 export function buildBotApiClient(api: ApiClient): BotApiClient {
   return {
-    sensorGlucose: {
-      async getTrusted(from, to, limit, offset, sort, signal) {
-        return await api.sensorGlucose.getTrusted(from, to, limit, offset, sort, undefined, signal);
-      },
+    summary: {
+      getSummary: (hours, includePredictions, signal) =>
+        api.summary.getSummary(hours, includePredictions, signal),
     },
     alerts: {
       getActiveAlerts: (signal) => api.alerts.getActiveAlerts(signal),
@@ -107,8 +106,14 @@ export function buildBotApiClient(api: ApiClient): BotApiClient {
           signal
         );
       },
-      getLinkDisplay: (linkId, platform, platformUserId, signal) =>
-        api.chatIdentityDirectory.getLinkDisplay(linkId, platform, platformUserId, signal),
+      getLinkDisplay: (linkId, platform, platformUserId, forGroup, signal) =>
+        api.chatIdentityDirectory.getLinkDisplay(
+          linkId,
+          platform,
+          platformUserId,
+          forGroup,
+          signal
+        ),
     },
     pendingLinks: {
       create: async (platform, platformUserId, platformUserName, tenantSlug, source, signal) => {

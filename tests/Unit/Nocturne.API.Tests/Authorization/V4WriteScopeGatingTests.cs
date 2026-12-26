@@ -489,6 +489,7 @@ public class V4WriteScopeGatingTests
             // connectors: a connector's configuration and secrets. ConnectorConfigurationScopeTests
             // pins who keeps it.
             ["ConfigurationController"] = Scope.ConnectorsReadWrite,
+            ["ConnectorStatusController"] = Scope.ConnectorsReadWrite,
             ["OuraController"] = Scope.TenantSettings,
 
             // treatments: state_spans is the decomposed form of the legacy treatment events
@@ -582,6 +583,8 @@ public class V4WriteScopeGatingTests
             ["PatientRecordController.UpdateDevice"] = Scope.DevicesReadWrite,
             ["PatientRecordController.DeleteDevice"] = Scope.DevicesReadWrite,
             ["PatientRecordController.ReorderDevices"] = Scope.DevicesReadWrite,
+            ["PatientRecordController.SetPrimaryCgm"] = Scope.DevicesReadWrite,
+            ["PatientRecordController.ClearPrimaryCgm"] = Scope.DevicesReadWrite,
 
             // Accepting a match writes a treatment_foods row keyed by the carb intake — a COB input,
             // the same table NutritionController gates on treatments.readwrite. Dismissing writes

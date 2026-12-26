@@ -149,13 +149,15 @@ internal sealed class MissedLinks(
 
         var readings = recordType == RecordType.SensorGlucose;
         Guid[] shown = readings ? [] : [.. result.Promoted.Union(result.Joined).Except(result.Hidden)];
+        IReadOnlyCollection<Guid> hidden = readings ? [.. result.Hidden.Intersect(records.Select(r => r.RecordId))] : result.Hidden;
         return new RecordsChanged(
         [
             new RecordTypeChange(
                 V4RecordTables.ModelOf(recordType), WriteOrigin.Live, [],
                 await V4RecordTables.Of(recordType)!.LiveModelsAsync(db, shown, CancellationToken.None), [])
             {
-                Hidden = readings ? [.. result.Hidden.Intersect(records.Select(r => r.RecordId))] : result.Hidden,
+                Hidden = hidden,
+                Outranked = hidden,
                 Reannounced = true,
             },
         ]);

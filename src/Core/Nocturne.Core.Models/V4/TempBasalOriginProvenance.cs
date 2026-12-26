@@ -68,16 +68,6 @@ public static class TempBasalOriginProvenance
             : TempBasalOriginEvidence.Reported);
 
     /// <summary>
-    /// How near two rates must be to count as the same rate: just under the 0.05 U/h step of the
-    /// coarsest pumps, which deliver a proposed rate rounded to their step, so a rate one whole step
-    /// away is a different rate.
-    /// </summary>
-    public const double RateTolerance = 0.0495;
-
-    /// <summary>Whether two rates are the same rate (<see cref="RateTolerance"/>).</summary>
-    public static bool SameRate(double a, double b) => Math.Abs(a - b) < RateTolerance;
-
-    /// <summary>
     /// The origin a write leaves on a stored temp basal. An incoming statement
     /// (<see cref="TempBasalOriginEvidence.Reported"/>) wins. An incoming default
     /// (<see cref="TempBasalOriginEvidence.Uploader"/> or none) leaves a stored statement as it is, and
@@ -95,17 +85,15 @@ public static class TempBasalOriginProvenance
         || stored.Evidence is TempBasalOriginEvidence.Snapshot or TempBasalOriginEvidence.OtherDevice
         && SameTemp(stored, incoming);
 
+    /// <remarks>
+    /// Not <see cref="PumpStep.Same"/>: two rates within a pump step of each other can fall on opposite sides of a
+    /// proposal's tolerance, so any real change is judged again.
+    /// </remarks>
     private static bool SameTemp(TempBasalOriginState stored, TempBasalOriginState incoming) =>
         stored.StartMills == incoming.StartMills
         && (stored.Rate is { } storedRate && incoming.Rate is { } incomingRate
-            ? Math.Abs(storedRate - incomingRate) < SameRateEpsilon
+            ? Math.Abs(storedRate - incomingRate) < PumpStep.Noise
             : stored.Rate is null && incoming.Rate is null);
-
-    /// <summary>
-    /// Floating-point noise only, not <see cref="RateTolerance"/>: two rates within a pump step of each
-    /// other can fall on opposite sides of a proposal's tolerance, so any real change is judged again.
-    /// </summary>
-    private const double SameRateEpsilon = 1e-6;
 
     /// <inheritdoc cref="EvidenceOf(TempBasalOrigin, TempBasalOriginEvidence?, bool?, string?, string?, string?)"/>
     public static TempBasalOriginEvidence EvidenceOf(TempBasal tempBasal) =>

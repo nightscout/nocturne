@@ -1,7 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { describe, expect, it } from "vitest";
-import { DayOfWeek, LoopAnalysisSeries, TimeZoneUnavailableReason } from "#lib/api/index.js";
+import {
+  DayOfWeek,
+  LoopAnalysisSeries,
+  SensorRangeSide,
+  TimeZoneUnavailableReason,
+} from "#lib/api/index.js";
 import EventResponseBody from "./EventResponseBody.svelte";
 import { eventResponse, TREATMENT_SERIES } from "./event-response.test-fixtures";
 import { time } from "#lib/utils/formatting.js";
@@ -421,5 +426,38 @@ describe("EventResponseBody", () => {
     await expect
       .element(page.getByTestId("loop-analysis-meal-announcement"))
       .not.toBeInTheDocument();
+  });
+});
+
+describe("EventResponseBody with readings past the range of the sensor", () => {
+  it("says HIGH or an estimate in the readout, the table of results and the list", async () => {
+    const response = eventResponse();
+    const cohort = response.primary!.cohorts![0];
+    for (const slot of cohort.slots!) {
+      slot.glucose = {
+        ...slot.glucose,
+        outsideSensorRange: { p50: SensorRangeSide.Above },
+        meanIsEstimate: true,
+      };
+    }
+    cohort.metrics!.peakRise = { ...cohort.metrics!.peakRise, percentilesAreEstimates: true };
+    const listed = response.primary!.events![0];
+    listed.metrics = {
+      ...listed.metrics,
+      startGlucose: 39,
+      startOutsideSensorRange: SensorRangeSide.Below,
+    };
+    await render(EventResponseBody, { props: { response } });
+
+    const slider = focusSlider("Glucose");
+    await expect
+      .element(slider)
+      .toHaveAttribute("aria-valuetext", expect.stringContaining("median HIGH,"));
+    const table = page.getByTestId("loop-analysis-event-metrics-table");
+    await expect.element(table.getByText("≈+65 mg/dL", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText(/at the start or the end of some of the\s+changes/))
+      .toBeVisible();
+    await expect.element(page.getByRole("cell", { name: "LOW", exact: true })).toBeVisible();
   });
 });

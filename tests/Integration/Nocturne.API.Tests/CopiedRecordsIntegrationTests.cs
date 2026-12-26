@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -234,49 +235,147 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         deleted.Should().Be(0);
     }
 
-    /// <summary>A basal injection marks no edited field, so what a person edited stays whole. The insulin it was given with stays.</summary>
+    /// <summary>A bolus calculation marks no edited field, so one that a person edited stays whole.</summary>
     [Fact]
-    public async Task A_correction_leaves_a_basal_injection_a_person_edited()
+    public async Task A_correction_leaves_a_bolus_calculation_a_person_edited()
     {
         var tenant = await NewTenantAsync();
         string[] ids = [.. Enumerable.Range(0, 2).Select(_ => Guid.CreateVersion7().ToString())];
-        BasalInjection[] Served(double units) => [.. ids.Select((id, i) =>
+        BolusCalculation[] Served(double carbs, double later) => [.. ids.Select((id, i) =>
         {
-            var injection = Record<BasalInjection>(id, 100 * i);
-            injection.Units = units;
-            return injection;
+            var calculation = Record<BolusCalculation>(id, (100 * i) + later);
+            calculation.CarbInput = carbs;
+            return calculation;
         })];
         await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Treatments
-            .PublishBasalInjectionsAsync(Served(12), Source, WriteOrigin.Live));
+            .PublishBolusCalculationsAsync(Served(12, 0), Source, WriteOrigin.Live));
         await AsPersonAsync(tenant, async services =>
         {
-            var repository = services.GetRequiredService<IBasalInjectionRepository>();
+            var repository = services.GetRequiredService<IBolusCalculationRepository>();
             var stored = (await repository.GetByLegacyIdAsync(ids[1]))!;
-            stored.Units = 14;
+            stored.CarbInput = 14;
             await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
         });
 
         await InScopeAsync(tenant, async services =>
-            (await services.GetRequiredService<IConnectorPublisher>().Copied.CorrectAsync(Served(10), Source)).Should().BeTrue());
+            (await services.GetRequiredService<IConnectorPublisher>().Copied.CorrectAsync(Served(10, 1), Source)).Should().BeTrue());
 
         await InScopeAsync(tenant, async services =>
-            (await services.GetRequiredService<IBasalInjectionRepository>().GetByLegacyIdsAsync(ids))
-                .OrderBy(i => i.Timestamp).Select(i => i.Units).Should().Equal(10, 14));
+            (await services.GetRequiredService<IBolusCalculationRepository>().GetByLegacyIdsAsync(ids))
+                .OrderBy(c => c.Timestamp).Select(c => (c.CarbInput, c.Timestamp)).Should().Equal(
+                    (10d, _t0.AddMinutes(1)), (14d, _t0.AddMinutes(100))));
     }
 
-    /// <summary>Once the audit log is purged past it, nothing tells a person's edit of a note from any other change.</summary>
+    /// <summary>An edit from before injections marked them has no mark, though a later one of another field has.</summary>
+    [Theory]
+    [InlineData("Units")]
+    [InlineData("Notes")]
+    [InlineData(null)]
+    public async Task A_correction_leaves_a_basal_injection_a_person_edited(string? marked)
+    {
+        var tenant = await NewTenantAsync();
+        string id = Guid.CreateVersion7().ToString(), beside = Guid.CreateVersion7().ToString();
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Treatments
+            .PublishBasalInjectionsAsync([Record<BasalInjection>(id, 0), Record<BasalInjection>(beside, 100)], Source, WriteOrigin.Live));
+        await AsPersonAsync(tenant, async services =>
+        {
+            var repository = services.GetRequiredService<IBasalInjectionRepository>();
+            var stored = (await repository.GetByLegacyIdAsync(id))!;
+            stored.Units = 14;
+            await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+        });
+        await using (var db = Fixture.CreateDbContext(tenant.TenantId))
+            await db.BasalInjections.Where(i => i.LegacyId == id).ExecuteUpdateAsync(i => i.SetProperty(e => e.EditedFields, marked == null ? null : new[] { marked }));
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<IConnectorPublisher>().Copied.CorrectAsync(
+                [Record<BasalInjection>(id, 5), Record<BasalInjection>(beside, 105)], Source)).Should().BeTrue());
+
+        await InScopeAsync(tenant, async services =>
+        {
+            var stored = (await services.GetRequiredService<IBasalInjectionRepository>().GetByLegacyIdAsync(id))!;
+            (stored.Units, stored.Timestamp).Should().Be((14, _t0));
+            (await services.GetRequiredService<IBasalInjectionRepository>().GetByLegacyIdAsync(beside))!.Timestamp.Should().Be(_t0.AddMinutes(105));
+            (await services.GetRequiredService<IConnectorPublisher>().Copied.DeleteAsync<BasalInjection>(Source, [id])).Should().Be(0);
+        });
+    }
+
     [Fact]
-    public async Task A_record_changed_before_what_the_audit_log_still_holds_counts_as_edited()
+    public async Task A_correction_leaves_a_note_a_person_edited_before_notes_marked_it()
+    {
+        var tenant = await NewTenantAsync();
+        string edited = Guid.CreateVersion7().ToString(), beside = Guid.CreateVersion7().ToString();
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Metadata
+            .PublishNotesAsync([Record<Note>(edited, 0), Record<Note>(beside, 100)], Source, WriteOrigin.Live));
+        await AsPersonAsync(tenant, async services =>
+        {
+            var repository = services.GetRequiredService<INoteRepository>();
+            var stored = (await repository.GetByLegacyIdAsync(edited))!;
+            stored.Text = "mine";
+            await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+        });
+        await using (var db = Fixture.CreateDbContext(tenant.TenantId))
+            await db.Notes.ExecuteUpdateAsync(n => n.SetProperty(e => e.EditedFields, (string[]?)null));
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<IConnectorPublisher>().Copied.CorrectAsync(
+                [Record<Note>(edited, 5), Record<Note>(beside, 105)], Source)).Should().BeTrue());
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<INoteRepository>().GetByLegacyIdsAsync([edited, beside]))
+                .OrderBy(n => n.Timestamp).Select(n => (n.Text, n.Timestamp)).Should().Equal(
+                    ("mine", _t0), ($"note {beside}", _t0.AddMinutes(105))));
+    }
+
+    /// <summary>A mark outlives the log that recorded the edit.</summary>
+    [Fact]
+    public async Task A_note_with_a_mark_counts_as_edited_when_the_audit_log_no_longer_holds_the_edit()
+    {
+        var tenant = await NewTenantAsync();
+        var id = Guid.CreateVersion7().ToString();
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Metadata
+            .PublishNotesAsync([Record<Note>(id, 0)], Source, WriteOrigin.Live));
+        await using (var db = Fixture.CreateDbContext(tenant.TenantId))
+            await db.Notes.ExecuteUpdateAsync(n => n.SetProperty(e => e.EditedFields, new[] { "Text" }));
+
+        await InScopeAsync(tenant, async services =>
+        {
+            var copied = services.GetRequiredService<IConnectorPublisher>().Copied;
+            (await copied.GetNewestAsync<Note>(Source, null, 10)).Should().ContainSingle().Which.EditedByPerson.Should().BeTrue();
+            (await copied.DeleteAsync<Note>(Source, [id])).Should().Be(0);
+        });
+    }
+
+    /// <summary>Once the audit log is purged past it, nothing tells a person's edit without a mark from any other change.</summary>
+    [Fact]
+    public Task A_calculation_changed_before_what_the_audit_log_still_holds_counts_as_edited() =>
+        CountsAsEditedOnceTheLogIsPurgedAsync<BolusCalculation, IBolusCalculationRepository>(
+            (p, r) => p.Treatments.PublishBolusCalculationsAsync(r, Source, WriteOrigin.Live), c => c.CarbInput += 5);
+
+    [Fact]
+    public Task A_note_changed_before_what_the_audit_log_still_holds_counts_as_edited() =>
+        CountsAsEditedOnceTheLogIsPurgedAsync<Note, INoteRepository>(
+            (p, r) => p.Metadata.PublishNotesAsync(r, Source, WriteOrigin.Live), n => n.Text += " changed");
+
+    [Fact]
+    public Task A_basal_injection_changed_before_what_the_audit_log_still_holds_counts_as_edited() =>
+        CountsAsEditedOnceTheLogIsPurgedAsync<BasalInjection, IBasalInjectionRepository>(
+            (p, r) => p.Treatments.PublishBasalInjectionsAsync(r, Source, WriteOrigin.Live), i => i.Units += 1);
+
+    private async Task CountsAsEditedOnceTheLogIsPurgedAsync<T, TRepository>(
+        Func<IConnectorPublisher, IEnumerable<T>, Task<bool>> publish, Action<T> change)
+        where T : class, IV4Record, new()
+        where TRepository : class, ILegacyKeyedRepository<T>
     {
         var tenant = await NewTenantAsync();
         string[] ids = [.. Enumerable.Range(0, 2).Select(_ => Guid.CreateVersion7().ToString())];
-        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Metadata
-            .PublishNotesAsync([Record<Note>(ids[0], 0), Record<Note>(ids[1], 1)], Source, WriteOrigin.Live));
+        await InScopeAsync(tenant, services => publish(
+            services.GetRequiredService<IConnectorPublisher>(), [Record<T>(ids[0], 0), Record<T>(ids[1], 1)]));
         await InScopeAsync(tenant, async services =>
         {
-            var repository = services.GetRequiredService<INoteRepository>();
+            var repository = services.GetRequiredService<TRepository>();
             var stored = (await repository.GetByLegacyIdAsync(ids[1]))!;
-            stored.Text += " changed";
+            change(stored);
             await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
 
             var purgedSince = DateTime.UtcNow.AddMinutes(1);

@@ -53,7 +53,7 @@ public class PebbleControllerTests
             .Setup(s => s.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "cal"), It.IsAny<CancellationToken>()))
             .Callback<EntryQuery, CancellationToken>((q, _) => _requestedCalCount = q.Count)
             .ReturnsAsync((EntryQuery q, CancellationToken _) =>
-                _calsNewestFirst.Where(e => e.Mills <= (q.ToMills ?? long.MaxValue)).Take(q.Count).ToArray());
+                _calsNewestFirst.Where(e => e.Mills >= (q.FromMills ?? 0) && e.Mills <= (q.ToMills ?? long.MaxValue)).Take(q.Count).ToArray());
 
         _appearance
             .Setup(a => a.GetTenantAppearanceAsync(TenantId, It.IsAny<CancellationToken>()))
@@ -124,6 +124,13 @@ public class PebbleControllerTests
         bg.GetProperty("sgv").GetString().Should().Be("113");
     }
 
+    [Theory]
+    [InlineData(150.4, "150.4")]
+    [InlineData(150, "150")]
+    [InlineData(100.90191999999999, "100.9")]
+    public async Task Glucose_InMgdl_KeepsATenth(double mgdl, string sent) =>
+        FirstBg(await Get(NewController("mg/dl", Sgv(mgdl, 0)))).GetProperty("sgv").GetString().Should().Be(sent);
+
     [Fact]
     public async Task AReadingDatedHoursAhead_IsNotTheCurrentOne()
     {
@@ -168,10 +175,92 @@ public class PebbleControllerTests
     }
 
     [Fact]
+    public async Task Bgdelta_IsOfTheReadingSentBesideIt_AlsoWhenThatIsDatedAhead()
+    {
+        var controller = NewController("mg/dl", Sgv(70, -3), Sgv(100, 2), Sgv(105, 7));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("sgv").GetString().Should().Be("70");
+        bg.GetProperty("bgdelta").GetRawText().Should().Be("-30");
+    }
+
+    private static Entry RawSgv(int minutesAgo)
+    {
+        var entry = Sgv(113, minutesAgo);
+        (entry.Filtered, entry.Unfiltered, entry.Noise) = (140_000, 150_000 + minutesAgo, 1);
+        return entry;
+    }
+
+    private static readonly string[] RawFields = ["filtered", "unfiltered", "noise"];
+
+    [Fact]
+    public async Task WithACalibration_EveryReadingHasItsRawCounts()
+    {
+        _calsNewestFirst = [Cal(800, 60)];
+        var controller = NewController("mg/dl", RawSgv(0), RawSgv(5), Sgv(113, 10));
+
+        var body = JsonSerializer.SerializeToElement(await Get(controller, count: "3"), JsonSerializerOptions.Web);
+
+        var bgs = body.GetProperty("bgs");
+        bgs[0].GetProperty("filtered").GetDouble().Should().Be(140_000);
+        bgs[0].GetProperty("unfiltered").GetDouble().Should().Be(150_000);
+        bgs[0].GetProperty("noise").GetInt32().Should().Be(1);
+        bgs[1].GetProperty("unfiltered").GetDouble().Should().Be(150_005);
+        bgs[2].EnumerateObject().Select(p => p.Name).Should().NotContain(RawFields);
+        body.GetProperty("cals")[0].GetProperty("slope").GetDouble().Should().Be(800);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(2 * 24 * 60 + 1, false)]
+    [InlineData(2 * 24 * 60 - 1, true)]
+    public async Task TheRawCountsAndCals_NeedACalibrationOfTheLastTwoDays(int? calibratedMinutesAgo, bool sent)
+    {
+        _calsNewestFirst = calibratedMinutesAgo is { } minutes ? [Cal(800, minutes)] : [];
+        var controller = NewController("mg/dl", RawSgv(0));
+
+        var response = await Get(controller);
+
+        FirstBg(response).EnumerateObject().Select(p => p.Name).Intersect(RawFields).Should().HaveCount(sent ? 3 : 0);
+        response.Cals.Should().HaveCount(sent ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData("CGM ERROR", 8, 8)]
+    [InlineData("TripleUp", 1, 8)]
+    [InlineData("TripleDown", 7, 8)]
+    [InlineData("sideways", null, 8)]
+    [InlineData("NONE", 0, 0)]
+    [InlineData("Flat", 4, 4)]
+    public async Task Direction_IsSentAsUploaded(string direction, int? stored, int trend)
+    {
+        var entry = Sgv(113, 0);
+        (entry.Direction, entry.Trend) = (direction, stored);
+
+        var bg = FirstBg(await Get(NewController("mg/dl", entry)));
+
+        bg.GetProperty("direction").GetString().Should().Be(direction);
+        bg.GetProperty("trend").GetInt32().Should().Be(trend);
+    }
+
+    [Fact]
+    public async Task AReadingWithoutADirection_IsSentWithoutOne()
+    {
+        var entry = Sgv(113, 0);
+        entry.Direction = null;
+
+        var bg = FirstBg(await Get(NewController("mg/dl", entry)));
+
+        bg.TryGetProperty("direction", out _).Should().BeFalse();
+        bg.GetProperty("trend").GetInt32().Should().Be(8);
+    }
+
+    [Fact]
     public async Task IobAndCob_ComeFromTheReader()
     {
         _iobCob
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(
                 new IobResult { Iob = 1.254, Source = "OpenAPS" },
                 new CobResult { Cob = 17.8333333, Source = "OpenAPS" },
@@ -188,7 +277,7 @@ public class PebbleControllerTests
     public async Task WhenTheReaderFails_TheGlucoseStillReturns()
     {
         _iobCob
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException());
         var controller = NewController("mg/dl", Sgv(113, 0));
 
@@ -202,7 +291,7 @@ public class PebbleControllerTests
     public async Task AnUnknownIobAndCob_AreLeftOff_AsNightscoutLeavesThemOffWithItsPluginsOff()
     {
         _iobCob
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(new IobResult(), null, new IobCobInputs([], [], [], PumpSuspensions.None)));
         var controller = NewController("mg/dl", Sgv(113, 0));
 
@@ -217,7 +306,7 @@ public class PebbleControllerTests
     public async Task CarbsOnBoardWithNoCarbSettings_LeaveCobOffWhereNightscoutSendsZero()
     {
         _iobCob
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(
                 new IobResult { Iob = 1.5 }, null, new IobCobInputs([], [], [], PumpSuspensions.None)));
         var controller = NewController("mg/dl", Sgv(113, 0));
@@ -231,7 +320,7 @@ public class PebbleControllerTests
     public async Task NoCarbsOnBoardWithNoCarbSettings_SendsAKnownZeroCob()
     {
         _iobCob
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(
                 new IobResult { Iob = 1.5 }, new CobResult { Cob = 0 }, new IobCobInputs([], [], [], PumpSuspensions.None)));
         var controller = NewController("mg/dl", Sgv(113, 0));
@@ -344,7 +433,7 @@ public class PebbleControllerTests
 
     private void GivenIob(double iob) =>
         _iobCob
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(
                 new IobResult { Iob = iob }, null, new IobCobInputs([], [], [], PumpSuspensions.None)));
 
@@ -398,7 +487,7 @@ public class PebbleControllerTests
     public async Task WhenTheIobReadIsCancelled_TheResponseIsTheEmpty500()
     {
         _iobCob
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
         var controller = NewController("mg/dl", Sgv(200, 0));
 

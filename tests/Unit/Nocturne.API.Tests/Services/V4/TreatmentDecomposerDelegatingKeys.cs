@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using V4Models = Nocturne.Core.Models.V4;
@@ -25,8 +26,20 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
         => keys.GetSentDeletedRowsAsync(rowIds, ct);
 
-    public virtual Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default)
-        => keys.GetPulledCopyLegacyIdAsync(recordId, ct);
+    public virtual Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        keys.GetStayedDocumentsAsync(rowIds, ct);
+    public virtual Task<IReadOnlyList<DeletedDocument>> GetDeletedDocumentsAsync(
+        IReadOnlyCollection<Guid> rowIds, bool asOneDocument = false, CancellationToken ct = default)
+        => keys.GetDeletedDocumentsAsync(rowIds, asOneDocument, ct);
+
+    public virtual Task<bool> RecordRemovalAsync(string key, Func<Task<bool>> remove, CancellationToken ct = default)
+        => keys.RecordRemovalAsync(key, remove, ct);
+
+    public virtual Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetRowsWithLiveCopiesAsync(rowIds, ct);
+
+    public virtual Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default)
+        => keys.GetHeldCopyKeyAsync(recordId, ct);
 
     public virtual Task<IReadOnlyDictionary<(Type Model, string SyncIdentifier), string>> GetFreedSyncIdentifiersAsync(
         string source, IReadOnlyCollection<string> syncIdentifiers, CancellationToken ct = default)
@@ -57,6 +70,13 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<ClientIdRekey> RekeyClientIdsAsync(
         string source, IReadOnlyList<ClientIdEquivalent> equivalents, CancellationToken ct = default)
         => keys.RekeyClientIdsAsync(source, equivalents, ct);
+
+    public virtual Task<int> GatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default) =>
+        keys.GatherCopiesAsync(copies, ct);
+
+    public virtual Task MarkCarbsKeptForSplitAsync(
+        IReadOnlyDictionary<string, string> waiting, IReadOnlyCollection<string> written, CancellationToken ct = default) =>
+        keys.MarkCarbsKeptForSplitAsync(waiting, written, ct);
 
     public virtual Task<IReadOnlySet<Guid>> HandOverAsync(
         IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default)

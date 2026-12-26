@@ -249,6 +249,58 @@ public class WriteBackFingerprintTests
             .Should().BeTrue("upstream accepted a send after the pull planned the edit");
     }
 
+    /// <summary>A row whose content went in another record's document says so until a send writes its own, and never again after.</summary>
+    [Fact]
+    public void ACarriedSend_IsNoneOfTheRowsOwn_UntilOneIs()
+    {
+        var carried = WriteBackFingerprint.Accepted(null, ["m"], Now, carried: true);
+        WriteBackFingerprint.SendAccepted(carried).Should().BeTrue();
+        WriteBackFingerprint.OwnSendAccepted(carried).Should().BeFalse();
+        SendsOf(carried).Should().BeEquivalentTo(new[] { new[] { "m" } });
+        WriteBackFingerprint.OwnSendAccepted(WriteBackFingerprint.Accepted(WriteBackFingerprint.Sending(null, ["m"], Now, "o"), ["m"], Now, carried: true))
+            .Should().BeFalse("the edit upstream refused before says nothing of an own send");
+
+        foreach (var still in (string?[])
+            [
+                WriteBackFingerprint.Sending(carried, ["n"], Now),
+                WriteBackFingerprint.Applied(carried, ["y"], Now, recordAccepted: true),
+                WriteBackFingerprint.Accepted(carried, ["n"], Now, carried: true),
+            ])
+        {
+            WriteBackFingerprint.SendAccepted(still).Should().BeTrue();
+            WriteBackFingerprint.OwnSendAccepted(still).Should().BeFalse();
+        }
+
+        var own = WriteBackFingerprint.Accepted(carried, ["n"], Now);
+        WriteBackFingerprint.OwnSendAccepted(own).Should().BeTrue();
+        WriteBackFingerprint.OwnSendAccepted(WriteBackFingerprint.Accepted(own, ["m"], Now, carried: true)).Should().BeTrue();
+        WriteBackFingerprint.OwnSendAccepted(null).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A pull that read the document before its removal brings an echo. Found there an hour later it is a new document,
+    /// as when an app wrote it there again.
+    /// </summary>
+    [Fact]
+    public void ARemovedDocument_IsHeldNoMore_AndIsAnEchoForAnHour()
+    {
+        var kept = WriteBackFingerprint.Sending(WriteBackFingerprint.Accepted(null, ["a b"], Now), ["c"], Now);
+
+        var removed = WriteBackFingerprint.Removed(kept!, Now);
+
+        WriteBackFingerprint.SendAccepted(removed).Should().BeFalse();
+        SendsOf(removed).Should().BeEmpty();
+        foreach (var fingerprint in (string[])["a", "b", "c"])
+        {
+            WriteBackFingerprint.MayBeSent(removed, fingerprint, Now).Should().BeTrue();
+            WriteBackFingerprint.MayBeSent(removed, fingerprint, Now + WriteBackFingerprint.EarlierSendLife).Should().BeFalse();
+        }
+
+        var sentAgain = WriteBackFingerprint.Accepted(WriteBackFingerprint.Sending(removed, ["d"], Now), ["d"], Now);
+        WriteBackFingerprint.OwnSendAccepted(sentAgain).Should().BeTrue();
+        SendsOf(sentAgain).Should().BeEquivalentTo(new[] { new[] { "d" } });
+    }
+
     /// <summary>
     /// The copies upstream holds of one record apart (by its id and by its identifier) are each a send of their own,
     /// so a row that keeps only them is not read as a split meal, while the two halves of a split meal stay one send.

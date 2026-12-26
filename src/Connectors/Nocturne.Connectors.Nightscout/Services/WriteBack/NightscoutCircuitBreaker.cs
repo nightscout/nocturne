@@ -34,8 +34,7 @@ public class NightscoutCircuitBreaker(TimeProvider timeProvider) : IConnectorWri
         && failures.Count >= FailureThreshold
         && _timeProvider.GetUtcNow().Ticks - failures.LastAtTicks < RecoveryTimeout.Ticks;
 
-    public void RecordSuccess(Guid tenantId) =>
-        _failures.TryRemove(tenantId, out _);
+    public void RecordSuccess(Guid tenantId) => _failures.TryRemove(tenantId, out _);
 
     public void RecordFailure(Guid tenantId)
     {

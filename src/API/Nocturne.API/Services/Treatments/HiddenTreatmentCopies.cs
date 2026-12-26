@@ -20,11 +20,14 @@ internal sealed record LinkedCopies(
     ILookup<Type, Guid> Hidden, ILookup<Type, Guid> Joined, ILookup<Type, Guid> Inserted, ILookup<Type, Guid> Deleted,
     IReadOnlySet<Guid> DeletedCopies, IReadOnlyList<IV4Record> Resized)
 {
+    /// <summary>Those of <see cref="Hidden"/> it took the place of (<see cref="RecordTypeChange.Outranked"/>), and any it inserted as a copy.</summary>
+    public IReadOnlySet<Guid> Outranked { get; init; } = new HashSet<Guid>();
+
     /// <summary>The boluses and carbs it inserted, or whose dose or time it changed.</summary>
     public IReadOnlySet<Guid> Dosed { get; init; } = new HashSet<Guid>();
 
-    /// <summary>The boluses and carbs it deleted.</summary>
-    public IReadOnlyList<V4TreatmentChanges.Row> DeletedHalves { get; init; } = [];
+    /// <summary>The records it deleted that v1 and v3 serve as treatments, or in one.</summary>
+    public IReadOnlyList<V4TreatmentChanges.Row> DeletedRows { get; init; } = [];
 
     public static LinkedCopies None { get; } = new HiddenTreatmentCopies().Take();
 }
@@ -40,10 +43,11 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _inserted = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _deleted = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _deletedCopies = new();
+    private readonly ConcurrentQueue<(Type Model, Guid Id)> _outranked = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _dosed = new();
     private readonly ConcurrentQueue<IV4Record> _resized = new();
 
-    private readonly ConcurrentQueue<V4TreatmentChanges.Row> _deletedHalves = new();
+    private readonly ConcurrentQueue<V4TreatmentChanges.Row> _deletedRows = new();
 
     public RecordChangeStage Stage => RecordChangeStage.Invalidate;
 
@@ -51,16 +55,20 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     {
         foreach (var change in batch.Changes)
         {
-            if (change.Origin != WriteOrigin.Live || !LegacyTreatmentTables.Models.Contains(change.RecordType))
+            if (!LegacyTreatmentTables.Models.Contains(change.RecordType))
+                continue;
+            // Upstream loses what a connector's first sync deletes too, which no client is told of.
+            foreach (var row in change.Deleted.Select(V4TreatmentChanges.DeletedRowOf).OfType<V4TreatmentChanges.Row>())
+                _deletedRows.Enqueue(row);
+            if (change.Origin != WriteOrigin.Live)
                 continue;
             Keep(_hidden, change.Hidden);
+            Keep(_outranked, change.Outranked);
             Keep(_joined, change.Joined);
             Keep(_inserted, change.Created.Select(RowOf).OfType<Guid>());
             Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
             Keep(_deletedCopies, change.DeletedCopies);
             Keep(_dosed, DosedBy(change));
-            foreach (var half in change.Deleted.Where(record => record is Bolus or CarbIntake).Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
-                _deletedHalves.Enqueue(half);
             var updated = change.Updated.OfType<IV4Record>().ToLookup(record => record.Id);
             foreach (var before in change.Vacated.OfType<IV4Record>())
             {
@@ -108,15 +116,16 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         ByModel(Drain(_hidden)), ByModel(Drain(_joined)), ByModel(Drain(_inserted)), ByModel(Drain(_deleted)), Ids(Drain(_deletedCopies)),
         DrainResized())
     {
+        Outranked = Ids(Drain(_outranked)),
         Dosed = Ids(Drain(_dosed)),
-        DeletedHalves = DrainHalves(),
+        DeletedRows = DrainDeleted(),
     };
 
-    private List<V4TreatmentChanges.Row> DrainHalves()
+    private List<V4TreatmentChanges.Row> DrainDeleted()
     {
         var taken = new List<V4TreatmentChanges.Row>();
-        while (_deletedHalves.TryDequeue(out var half))
-            taken.Add(half);
+        while (_deletedRows.TryDequeue(out var row))
+            taken.Add(row);
         return taken;
     }
 

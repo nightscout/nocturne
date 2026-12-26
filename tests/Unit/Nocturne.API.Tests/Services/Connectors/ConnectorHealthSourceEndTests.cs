@@ -73,7 +73,7 @@ public class ConnectorHealthSourceEndTests
 
         var service = new ConnectorHealthService(
             new ConfigurationBuilder().Build(), dataSources.Object, stored.Object, [Mock.Of<IConnectorWriteBackPauses>()],
-            Mock.Of<ITenantAccessor>(), NullLogger<ConnectorHealthService>.Instance, new FakeTimeProvider(now));
+            NoUnreadRecords.Instance, Mock.Of<ITenantAccessor>(), NullLogger<ConnectorHealthService>.Instance, new FakeTimeProvider(now));
         return (await service.GetConnectorStatusesAsync()).Single(s => s.Id == "mylife");
     }
 }

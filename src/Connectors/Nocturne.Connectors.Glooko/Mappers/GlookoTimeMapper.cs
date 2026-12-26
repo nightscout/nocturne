@@ -34,6 +34,16 @@ public class GlookoTimeMapper
         return DateTime.SpecifyKind(rawDate.AddHours(-_config.TimezoneOffset), DateTimeKind.Utc);
     }
 
+    /// <inheritdoc cref="TimezoneTimeline.SecondShowing"/>
+    public DateTime? SecondShowing(DateTime rawDate) => _timeline?.SecondShowing(rawDate);
+
+    /// <inheritdoc cref="TimezoneTimeline.SecondShowingInZone"/>
+    public DateTime? SecondShowingInZone(DateTime rawDate) => _timeline?.SecondShowingInZone(rawDate);
+
+    /// <summary>Whether two basals can have the id of <paramref name="raw"/>: that time came twice, or the pump's <paramref name="clock"/> did.</summary>
+    public bool BasalCameTwice(DateTime raw, DateTime clock) =>
+        SecondShowingInZone(raw) is not null || SecondShowing(clock) is not null;
+
     /// <summary>
     ///     Converts a real UTC timestamp back to Glooko's fake-UTC format
     ///     (local time with Z suffix) for use in API request parameters.
@@ -52,6 +62,28 @@ public class GlookoTimeMapper
         var rawUtc = DateTimeOffset.FromUnixTimeSeconds(unixSeconds).UtcDateTime;
         return GetCorrectedGlookoTime(rawUtc);
     }
+
+    /// <summary>
+    ///     The two times of a V2 basal, or null when Glooko sent neither. It starts at the pump's when there is one, as
+    ///     <see cref="GetRawGlookoDate"/> reads a bolus, so the insulin of one pump is on one clock. Its id holds the
+    ///     general <c>timestamp</c>, which the stored ones are known by, and the pump's when there is no other.
+    /// </summary>
+    public static (DateTime Id, DateTime Start)? BasalTimes(string? timestamp, string? pumpTimestamp)
+    {
+        var general = Parse(timestamp);
+        var pump = Parse(pumpTimestamp);
+        return (general ?? pump, pump ?? general) is ({ } id, { } start) ? (id, start) : null;
+
+        static DateTime? Parse(string? time) =>
+            DateTime.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed) ? parsed : null;
+    }
+
+    /// <summary>A time read as UTC, or null when it cannot be read. Whether Glooko meant UTC is for the caller to know.</summary>
+    public static DateTime? ParseUtc(string? time) =>
+        DateTime.TryParse(
+            time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)
+            ? parsed
+            : null;
 
     public DateTime GetRawGlookoDate(string timestamp, string? pumpTimestamp)
     {

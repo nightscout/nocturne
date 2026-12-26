@@ -103,6 +103,11 @@ public class DashboardChartData
     /// <summary>Blood glucose check markers from <see cref="Treatment"/> records.</summary>
     public List<BgCheckMarkerDto> BgCheckMarkers { get; set; } = new();
 
+    /// <summary>
+    /// The notes of the window, newest first. Only the dashboard chart endpoint fills it, and never for a share link or a guest link.
+    /// </summary>
+    public List<ChartNoteDto> Notes { get; set; } = new();
+
     // === State spans ===
 
     /// <summary>Pump mode spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.PumpMode"/>, and loop suspensions as <see cref="PumpModeState.Off"/>.</summary>
@@ -349,6 +354,30 @@ public class BgCheckMarkerDto
 }
 
 /// <summary>
+/// A note on the chart. Sourced from <see cref="V4.Note"/> records.
+/// </summary>
+public class ChartNoteDto
+{
+    /// <summary>The longest <see cref="Text"/>, before the marker of a cut.</summary>
+    public const int TextLength = 280;
+
+    public string Id { get; set; } = "";
+    public long Time { get; set; }
+
+    /// <summary>The start of the note, when it is longer than <see cref="TextLength"/>.</summary>
+    public string Text { get; set; } = "";
+
+    /// <inheritdoc cref="V4.Note.Author"/>
+    public string? Author { get; set; }
+
+    /// <summary>
+    /// Whether the note gets a mark of its own. One that was entered with a dose, or with another record that the
+    /// chart draws, is read in the details of that record.
+    /// </summary>
+    public bool StandsAlone { get; set; }
+}
+
+/// <summary>
 /// Basal injection marker for chart rendering. Sourced from <see cref="V4.BasalInjection"/> records.
 /// </summary>
 public class BasalInjectionMarkerDto
@@ -537,7 +566,7 @@ public enum BasalDeliveryOrigin
     Inferred,
 
     /// <summary>
-    /// Neither the pump nor a basal schedule gives a rate. A gap in a <see cref="BasalPoint"/> series, never
+    /// Neither the pump nor a basal schedule tells the delivered rate. A gap in a <see cref="BasalPoint"/> series, never
     /// the origin of a delivery.
     /// </summary>
     Unknown

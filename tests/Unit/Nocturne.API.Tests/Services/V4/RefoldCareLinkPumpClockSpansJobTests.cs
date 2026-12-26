@@ -155,28 +155,40 @@ public class RefoldCareLinkPumpClockSpansJobTests
     }
 
     [Fact]
-    public async Task A_correction_run_pages_the_clocks_by_row_id_and_resumes_after_the_last_read()
+    public async Task A_correction_run_pages_the_clocks_by_date_and_resumes_after_the_last_read()
     {
-        var after = Guid.CreateVersion7();
-        var last = Guid.CreateVersion7();
+        var after = (First, Guid.CreateVersion7());
+        var last = (First.AddMinutes(15), Guid.CreateVersion7());
         Corrects(after, last);
 
-        var outcome = await RunAsync(new JobCursor(Id: after, Page: FromMinute), clocksPerRun: 3);
+        var outcome = await RunAsync(Correcting(after), clocksPerRun: 3);
 
-        outcome.Should().Be(JobOutcome.Resume(new JobCursor(Id: last, Page: FromMinute), Now));
+        outcome.Should().Be(JobOutcome.Resume(Correcting(last), Now));
         _statuses.Verify(s => s.CorrectCareLinkClocksAsync(after, 3, It.IsAny<CancellationToken>()));
         _calls.Should().BeEmpty("the spans are rebuilt once every clock is corrected");
         _written.Messages.Should().Equal($"Corrected 2 CareLink pump clock(s) for tenant {Tenant.TenantId}");
     }
 
+    /// <summary>The second is what a run of an older version left, which walked by row id.</summary>
+    [Theory]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    [InlineData("0194c000-0000-7000-8000-000000000001")]
+    public async Task A_cursor_with_no_date_corrects_from_the_first_snapshot(string id)
+    {
+        Corrects(null, null);
+
+        (await RunAsync(new JobCursor(Id: Guid.Parse(id), Page: FromMinute)))
+            .Should().Be(JobOutcome.Resume(new JobCursor(Page: FromMinute), Now));
+        _statuses.Verify(s => s.CorrectCareLinkClocksAsync(null, It.IsAny<int>(), It.IsAny<CancellationToken>()));
+    }
+
     [Fact]
     public async Task The_last_correction_page_leaves_the_window_to_be_reset()
     {
-        var after = Guid.CreateVersion7();
+        var after = (First, Guid.CreateVersion7());
         Corrects(after, null);
 
-        (await RunAsync(new JobCursor(Id: after, Page: FromMinute)))
-            .Should().Be(JobOutcome.Resume(new JobCursor(Page: FromMinute), Now));
+        (await RunAsync(Correcting(after))).Should().Be(JobOutcome.Resume(new JobCursor(Page: FromMinute), Now));
     }
 
     [Fact]
@@ -231,7 +243,10 @@ public class RefoldCareLinkPumpClockSpansJobTests
         _ledger.Setup(l => l.IsPendingAsync(RefoldCutShortPumpModeSpansJob.JobName, Tenant.TenantId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(pending);
 
-    private void Corrects(Guid after, Guid? last) =>
+    private static JobCursor Correcting((DateTime At, Guid Id) after) =>
+        new(At: new DateTimeOffset(after.At), Id: after.Id, Page: FromMinute);
+
+    private void Corrects((DateTime, Guid)? after, (DateTime, Guid)? last) =>
         _statuses.Setup(s => s.CorrectCareLinkClocksAsync(after, It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((last, 2));
 

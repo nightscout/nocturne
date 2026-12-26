@@ -56,11 +56,11 @@ internal static class ChartDataReadScopeGuard
     ];
 
     /// <summary>
-    /// A series with no known rate is served because something shows a pump, which may be a status alone, so it needs
+    /// A series with no known or scheduled rate is served because something shows a pump, which may be a status alone, so it needs
     /// the devices scope too.
     /// </summary>
     public static List<BasalPoint> NarrowBasalSeries(List<BasalPoint> series, IReadOnlySet<string> grantedScopes) =>
-        AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead) || series.Any(p => p.Rate is not null) ? series : [];
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead) || series.Any(p => p.Rate is not null || p.ScheduledRate is not null) ? series : [];
 
     public static DashboardChartData Redact(
         DashboardChartData data,
@@ -86,6 +86,7 @@ internal static class ChartDataReadScopeGuard
             data.BolusMarkers = [];
             data.CarbMarkers = [];
             data.BasalInjectionMarkers = [];
+            data.Notes = [];
             data.OverrideSpans = [];
             data.TemporaryTargetSpans = [];
             data.PumpModeSpans.RemoveAll(s => s.Category == StateSpanCategory.LoopSuspension);
@@ -332,6 +333,7 @@ internal static class WidgetSummaryReadScopeGuard
         if (glucose)
         {
             view.Current = data.Current is { } current ? ShareReading(current) : null;
+            view.CurrentHoldsUntilMills = data.CurrentHoldsUntilMills;
             view.History = [.. data.History.Select(ShareReading)];
             view.Thresholds = data.Thresholds is { } bounds
                 ? new V4GlucoseThresholds
@@ -446,6 +448,8 @@ internal static class WidgetSummaryReadScopeGuard
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead))
         {
             data.Current = null;
+            data.CurrentHoldsUntilMills = null;
+            data.PrimaryCgm = null;
             data.History = [];
             data.Predictions = null;
             data.Thresholds = null;
@@ -488,6 +492,8 @@ internal static class WidgetSummaryReadScopeGuard
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead))
         {
             data.Loop = null;
+            if (data.PrimaryCgm is { } primaryCgm)
+                primaryCgm.Name = null;
             if (data.IobDetail is { } iobDetail)
                 iobDetail.Device = null;
             if (data.CobDetail is { } cobDetail)

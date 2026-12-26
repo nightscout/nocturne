@@ -202,6 +202,17 @@ public static class BuiltInNotificationTemplates
 
         registry.Register(new NotificationTemplate
         {
+            Type = InAppNotificationType.SystemDatabaseDiskLow,
+            Category = NotificationCategory.ActionRequired,
+            NamesSubject = false,
+            DefaultUrgency = NotificationUrgency.Warn,
+            Icon = "database",
+            Source = LowDiskNoticeJob.Source,
+            AlwaysInBell = AlwaysInBellReason.Safety
+        });
+
+        registry.Register(new NotificationTemplate
+        {
             Type = InAppNotificationType.SystemRelayEnding,
             Category = NotificationCategory.ActionRequired,
             NamesSubject = false,
@@ -307,6 +318,26 @@ public static class BuiltInNotificationTemplates
             DefaultUrgency = NotificationUrgency.Warn,
             Icon = "cloud-off",
             Source = MyLifeEndingNoticeJob.Source
+        });
+
+        registry.Register(new NotificationTemplate
+        {
+            Type = InAppNotificationType.ConnectorInsulinUnread,
+            Category = NotificationCategory.ActionRequired,
+            DefaultUrgency = NotificationUrgency.Warn,
+            NamesSubject = false,
+            Icon = "alert-triangle",
+            Source = "connector-unread",
+            DefaultActions =
+            [
+                new NotificationActionDto
+                {
+                    ActionId = NotificationActionId.OpenConnectors.ToWireString(),
+                    Label = NotificationLabel.OpenConnectors.ToWireString(),
+                    Icon = "plug",
+                    Variant = "default"
+                }
+            ]
         });
 
         registry.Register(new NotificationTemplate

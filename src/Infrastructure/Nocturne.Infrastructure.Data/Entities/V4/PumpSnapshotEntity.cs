@@ -9,8 +9,13 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.PumpSnapshot
 /// </summary>
 [Table("pump_snapshots")]
-public class PumpSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IPatientDeviceLinkedEntity, IWriteBackTracked, IUpstreamFingerprinted
+public class PumpSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IPatientDeviceLinkedEntity, IWriteBackTracked, IUpstreamFingerprinted, IWriteBackSentId
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_id")]
+    public string? WriteBackSentId { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("upstream_fingerprint")]
@@ -131,4 +136,24 @@ public class PumpSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevic
     /// </summary>
     [Column("bolus_iob")]
     public double? BolusIob { get; set; }
+
+    /// <summary>
+    /// <see cref="Core.Models.AapsPumpReport.ScheduledBasalRate"/>. This and the two columns after it are derived from
+    /// <c>additional_properties</c>, which holds them as sent, and no API serves them.
+    /// </summary>
+    [AuditIgnored]
+    [Column("scheduled_basal_rate")]
+    public double? ScheduledBasalRate { get; set; }
+
+    /// <summary><see cref="Core.Models.AapsPumpReport.ActiveProfileName"/>.</summary>
+    [AuditIgnored]
+    [Column("active_profile_name")]
+    [MaxLength(ColumnLengths.PumpSnapshot.ActiveProfileName)]
+    [FitToColumn]
+    public string? ActiveProfileName { get; set; }
+
+    /// <summary><see cref="Core.Models.AapsPumpReport.LastContactAt"/>.</summary>
+    [AuditIgnored]
+    [Column("last_pump_contact_at")]
+    public DateTime? LastPumpContactAt { get; set; }
 }

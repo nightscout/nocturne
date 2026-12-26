@@ -11,6 +11,7 @@
     type GlucoseUnits,
   } from "#lib/stores/appearance-store.svelte.js";
   import { chartFormat, getUnitLabel } from "#lib/utils/formatting.js";
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { glucoseChartLabels } from "./chart-labels.svelte";
@@ -20,18 +21,19 @@
     "view" | "glucoseUnits" | "labels" | "format" | "printing"
   > & {
     /**
-     * The chart is on a public share. The server renders this outside the app, so it cannot read
+     * `basalMayBeHidden` of the viewer. The server renders this outside the app, so it cannot read
      * it.
      */
-    shared?: boolean;
+    basalHidden?: boolean;
     engine: ChartDataView;
     /** Units the chart's glucose values are written in. Unset means the viewer's preference. */
     glucoseUnits?: GlucoseUnits;
   };
 
-  let { engine, glucoseUnits, rangePalette, shared, ...rest }: Props = $props();
+  let { engine, glucoseUnits, rangePalette, basalHidden, ...rest }: Props = $props();
 
   const print = new PrintMode();
+  const zone = getRecordZone();
   const units = $derived(glucoseUnits ?? glucoseUnitsPreference.current);
 </script>
 
@@ -40,8 +42,8 @@
   view={engine}
   glucoseUnits={units}
   rangePalette={rangePalette ?? glucoseRangePalette.current}
-  labels={glucoseChartLabels(shared)}
-  format={chartFormat()}
+  labels={glucoseChartLabels(basalHidden)}
+  format={{ ...chartFormat(), timeZone: zone.current }}
   printing={print.active}
   {...rest}
 />
