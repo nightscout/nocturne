@@ -101,7 +101,7 @@ public class ArrayInsertAllowlistTests
         var spellings = Spellings(compilation);
 
         return MemberUses.Of(RepoSources.Src
-            .Where(source => member == "InsertByArraysAsync" || spellings.Any(spelling => source.Text.Contains(spelling, StringComparison.Ordinal)))
+            .Where(source => member == "InsertByArraysAsync" || source.MayName(spellings))
             .Select(source => compilation.MembersUsing(source, [member], symbol => Matches(symbol, member))));
     }
 

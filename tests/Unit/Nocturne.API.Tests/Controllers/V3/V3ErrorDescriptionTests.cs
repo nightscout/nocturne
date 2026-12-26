@@ -136,7 +136,7 @@ public class V3ErrorDescriptionTests
     {
         var compilation = RepoCompilation.Under("src");
         var scans = RepoSources.Src
-            .Where(file => file.Text.Contains(Method, StringComparison.Ordinal))
+            .Where(file => file.MayName([Method]))
             .Select(file => ExceptionMessageDescriptions(compilation, file.Tree, Method))
             .ToList();
 

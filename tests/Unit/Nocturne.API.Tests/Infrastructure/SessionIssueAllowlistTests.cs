@@ -164,7 +164,7 @@ public partial class SessionIssueAllowlistTests
     private static MemberUses RefreshRowWrites(CSharpCompilation compilation, SourceFile source)
     {
         var model = compilation.GetSemanticModel(source.Tree);
-        var writes = !MentionsRefreshRows(source) ? [] : source.Tree.GetRoot().DescendantNodes().Where(node => node switch
+        var writes = !MayNameARefreshRow(source) ? [] : source.Tree.GetRoot().DescendantNodes().Where(node => node switch
         {
             InvocationExpressionSyntax { ArgumentList.Arguments: [{ Expression: LambdaExpressionSyntax { Body: ExpressionSyntax property } }, var value] } call
                 when model.BoundLoosely(call) is IMethodSymbol { Name: "SetProperty" } => ExtendsOrRevives(model, property, value.Expression),
@@ -182,7 +182,7 @@ public partial class SessionIssueAllowlistTests
             compilation.MembersConstructing(source, typeof(RefreshTokenRecord), typeof(RefreshTokenEntity)),
             new(
                 [.. writes.Select(node => $"{source.Path}: {EnclosingMember.Of(node)}"), .. SqlInserts(source)],
-                MentionsRefreshRows(source) ? [.. EntityWrites.Unbound(model, source.Tree.GetRoot()), .. UnboundEdits(model, source)] : []),
+                MayNameARefreshRow(source) ? [.. EntityWrites.Unbound(model, source.Tree.GetRoot()), .. UnboundEdits(model, source)] : []),
         ]);
     }
 
@@ -203,7 +203,7 @@ public partial class SessionIssueAllowlistTests
     /// The files read: those that name the rows' set, the entity or the record. One that takes a row from another
     /// type's method into a <c>var</c> and names none of them is not seen.
     /// </summary>
-    private static bool MentionsRefreshRows(SourceFile source) => source.Text.Contains("RefreshToken", StringComparison.Ordinal);
+    private static bool MayNameARefreshRow(SourceFile source) => source.MayName(["RefreshToken"]);
 
     /// <summary>
     /// A write that moves an expiry, or sets a revocation to nothing. A revoke sets <c>RevokedAt</c>
@@ -375,6 +375,8 @@ public partial class SessionIssueAllowlistTests
     [InlineData("class C { object M(RefreshTokenRecord r) => r with { ExpiresAt = default }; }", "C.M")]
     [InlineData("class C { object M(RefreshTokenRecord r) => r with { RevokedAt = default }; }", "C.M")]
     [InlineData("class C { void M(RefreshTokenEntity e, LoginCodeEntity c) => c.ExpiresAt = default; }", null)]
+    [InlineData("class C { void M(NocturneDbContext db) => db.Refresh\\u0054okens.Add(null!); }", "C.M")]
+    [InlineData("class C { const string Sql = \"INSERT INTO refresh\\u005ftokens (id) VALUES (@id)\"; }", "C.Sql")]
     public void FindsTheMemberWritingARefreshRow(string source, string? expected) => Finds(RefreshRowWriters, source, expected);
 
     [Theory]
@@ -428,12 +430,10 @@ public partial class SessionIssueAllowlistTests
     }
 
     private static IEnumerable<string> SqlInserts(SourceFile source) =>
-        source.Text.Contains("refresh_tokens", StringComparison.OrdinalIgnoreCase)
-            ? SqlLiterals.In(source.Tree)
-                .Where(literal => InsertIntoRefreshTokens().IsMatch(literal.Text))
-                .Select(literal => $"{source.Path}: {EnclosingMember.Of(literal.Node)}")
-                .Distinct()
-            : [];
+        SqlLiterals.In(source.Tree)
+            .Where(literal => InsertIntoRefreshTokens().IsMatch(literal.Text))
+            .Select(literal => $"{source.Path}: {EnclosingMember.Of(literal.Node)}")
+            .Distinct();
 
     [GeneratedRegex("""insert\s+into\s+(?:"?public"?\.)?"?refresh_tokens\b""", RegexOptions.IgnoreCase)]
     private static partial Regex InsertIntoRefreshTokens();

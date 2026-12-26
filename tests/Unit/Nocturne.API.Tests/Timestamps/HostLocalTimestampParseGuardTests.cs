@@ -111,7 +111,7 @@ public class HostLocalTimestampParseGuardTests
     /// type is aliased. The scan binds only the files this admits.
     /// </summary>
     private static bool MayHold(string text) =>
-        text.Contains("DateTime", StringComparison.Ordinal) && text.Contains("Parse", StringComparison.Ordinal);
+        SymbolMatching.MayName(text, ["DateTime"]) && SymbolMatching.MayName(text, ["Parse"]);
 
     private sealed record Scanned(IReadOnlyList<ParseSite> Sites, IReadOnlyList<string> Unbound);
 

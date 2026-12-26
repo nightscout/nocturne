@@ -39,7 +39,7 @@ public class RecordChangeSeamGuardTests
         var compilation = RepoCompilation.Under("src");
         var spellings = Spellings(compilation);
         var trees = RepoSources.Under("src/Infrastructure/Nocturne.Infrastructure.Data")
-            .Where(file => spellings.Any(spelling => file.Text.Contains(spelling, StringComparison.Ordinal)))
+            .Where(file => file.MayName(spellings))
             .Select(file => file.Tree)
             .ToList();
 
