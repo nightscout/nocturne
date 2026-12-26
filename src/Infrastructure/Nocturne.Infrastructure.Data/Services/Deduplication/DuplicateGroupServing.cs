@@ -460,18 +460,13 @@ public static class DuplicateGroupServing
         return served;
     }
 
-    /// <summary>
-    /// The groups of <see cref="GroupsOfAsync{TEntity}"/> whose primary is flagged as a copy. A read reaches such a
-    /// group only through another record of it. The daily audit
-    /// (<see cref="DuplicateReconciler.AuditDuplicateFlagsAsync(CancellationToken)"/>) repairs the flags, so the groups
-    /// are read only when a flag of <paramref name="recordIds"/> is wrong.
-    /// </summary>
-    public static async Task<IReadOnlyList<LiveDuplicateGroup<TEntity>>> HiddenPrimariesAsync<TEntity>(
-        NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
-        where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped =>
-        await DuplicateGroupPrimaries.AnyDisagreeingAsync<TEntity>(ctx, [.. recordIds], ct)
-            ? [.. (await GroupsOfAsync<TEntity>(ctx, recordIds, ct)).Where(group => group.Primary.IsDuplicate)]
-            : [];
+    /// <inheritdoc cref="DuplicateGroupPrimaries.AnyMisflaggedAsync"/>
+    public static Task<bool> AnyMisflaggedAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] hidden, Guid[] shown, CancellationToken ct) =>
+        DuplicateGroupPrimaries.AnyMisflaggedAsync(ctx, recordTypes, hidden, shown, ct);
+
+    /// <summary>The type records of <typeparamref name="TEntity"/> are linked as, or null when they never are.</summary>
+    public static RecordType? LinkedAs<TEntity>() => DuplicateGroupPrimaries.RecordTypeOf<TEntity>();
 
     /// <summary><paramref name="recordIds"/> and every record linked with one of them, live or deleted.</summary>
     public static async Task<IReadOnlyCollection<Guid>> WithLinkedAsync<TEntity>(

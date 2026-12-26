@@ -444,6 +444,26 @@ internal static class DuplicateGroupPrimaries
             .Where(l => held.Contains((l.RecordType, l.CanonicalId)))];
     }
 
+    /// <summary>
+    /// Whether a record of <paramref name="hidden"/> leads its duplicate group, or one of <paramref name="shown"/> does
+    /// not, which their flags deny. One statement over <paramref name="recordTypes"/> together, so an id that two types
+    /// share can answer true for the other type.
+    /// </summary>
+    internal static Task<bool> AnyMisflaggedAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] hidden, Guid[] shown, CancellationToken ct)
+    {
+        Guid[] ids = [.. hidden, .. shown];
+        return ids.Length == 0
+            ? Task.FromResult(false)
+            : ctx.LookUpPlannedForAsync(
+                ids.Length,
+                token => ctx.LinkedRecords
+                    .Where(OfTypes([.. recordTypes.Select(RecordTypeKeys.Key)]))
+                    .Where(lr => ids.Contains(lr.RecordId))
+                    .AnyAsync(lr => lr.IsPrimary ? hidden.Contains(lr.RecordId) : shown.Contains(lr.RecordId), token),
+                ct);
+    }
+
     private static Expression<Func<LinkedRecordEntity, bool>> OfTypes(string[] keys)
     {
         if (keys.Length != 1)
@@ -922,16 +942,6 @@ internal static class DuplicateGroupPrimaries
             && e.IsDuplicate != ctx.LinkedRecords.Any(lr =>
                 lr.RecordType == key && ids.Contains(lr.RecordId) && lr.RecordId == e.Id && !lr.IsPrimary));
     }
-
-    /// <summary>
-    /// Whether the flag of a live row among <paramref name="ids"/> disagrees with its link.
-    /// </summary>
-    public static async Task<bool> AnyDisagreeingAsync<TEntity>(
-        NocturneDbContext ctx, Guid[] ids, CancellationToken ct)
-        where TEntity : class, IDuplicateFlagged =>
-        ids.Length > 0 && RecordTypeOf<TEntity>() is { } recordType
-        && await ctx.LookUpPlannedForAsync(
-            ids.Length, token => Disagreeing(ctx, ctx.Set<TEntity>(), recordType, ids).AnyAsync(token), ct);
 
     /// <summary>Rows <see cref="DisagreeingPagesAsync"/> reads per page.</summary>
     internal const int AuditPageSize = 10_000;

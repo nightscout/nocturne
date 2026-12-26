@@ -163,25 +163,40 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         NocturneDbContext db, List<FetchedRecord> rows, HashSet<Guid> correlations,
         (DateTime? From, DateTime? To) part, (DateTime? From, DateTime? To) window, CancellationToken ct)
     {
+        var meals = LegacyTreatmentTables.MealTables;
+        var linked = LegacyTreatmentTables.ByServedPrecedence.Where(t => t.LinkedAs is not null).ToList();
+        var hidden = linked
+            .Select(t => t.HiddenIds(db, meals.Contains(t) ? correlations : [], part.From, part.To))
+            .Aggregate((all, ofTable) => all.Concat(ofTable));
+        var hiddenIds = await db.LookUpPlannedForAsync(correlations.Count, token => hidden.ToArrayAsync(token), ct);
+        if (!await DuplicateGroupServing.AnyMisflaggedAsync(
+                db, [.. linked.Select(t => t.LinkedAs!.Value)], hiddenIds,
+                [.. rows.Where(r => meals.Contains(r.Table)).Select(RecordId)], ct))
+            return;
+
         var seen = rows.Select(RecordId).ToHashSet();
-        foreach (var table in LegacyTreatmentTables.ByServedPrecedence.Except(LegacyTreatmentTables.MealTables))
-            Add(await HiddenAsync(table, [], []));
+        foreach (var table in linked.Except(meals))
+            Add(await HiddenAsync(table, []));
 
         IReadOnlyCollection<Guid> unread = [.. correlations];
         do
         {
             var found = new List<HiddenPrimary>();
-            foreach (var table in LegacyTreatmentTables.MealTables)
-                found.AddRange(await HiddenAsync(table, [.. rows.Where(r => r.Table == table).Select(RecordId)], unread));
+            foreach (var table in meals)
+                found.AddRange(await HiddenAsync(table, unread));
             Add(found);
             unread = [.. found.Select(group => group.CorrelationId).OfType<Guid>().Where(correlations.Add)];
         }
         while (unread.Count > 0);
 
-        Task<IReadOnlyList<HiddenPrimary>> HiddenAsync(
-            ILegacyKeyedTreatmentTable table, IReadOnlyCollection<Guid> shown, IReadOnlyCollection<Guid> carrying) =>
-            LegacyTreatmentTables.GuardedAsync<IReadOnlyList<HiddenPrimary>>(
-                table, _logger, () => table.HiddenPrimariesAsync(db, shown, carrying, part.From, part.To, ct), []);
+        async Task<IReadOnlyList<HiddenPrimary>> HiddenAsync(ILegacyKeyedTreatmentTable table, IReadOnlyCollection<Guid> carrying)
+        {
+            var records = await db.LookUpPlannedForAsync(
+                carrying.Count, token => table.HiddenIds(db, carrying, part.From, part.To).ToListAsync(token), ct);
+            if (meals.Contains(table))
+                records.AddRange(rows.Where(r => r.Table == table).Select(RecordId));
+            return await table.HiddenPrimariesAsync(db, records, ct);
+        }
 
         void Add(IEnumerable<HiddenPrimary> groups) =>
             rows.AddRange(groups

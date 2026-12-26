@@ -282,20 +282,22 @@ internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
         CancellationToken ct
     );
 
+    /// <summary>The type this table's records are linked as in duplicate groups, or null when they never are.</summary>
+    RecordType? LinkedAs { get; }
+
     /// <summary>
-    /// The duplicate groups whose live primary reads hide, though its link says they show it
-    /// (<see cref="DuplicateGroupServing.HiddenPrimariesAsync{TEntity}"/>): those of <paramref name="shown"/>, those with
-    /// a primary in a window, bounds inclusive, and those with a primary that carries one of
-    /// <paramref name="correlationIds"/>. There are none while the flags agree with the links.
+    /// The live records reads hide as copies that start in a window, bounds inclusive, and those that carry one of
+    /// <paramref name="correlationIds"/>. One can be in both.
+    /// </summary>
+    IQueryable<Guid> HiddenIds(
+        NocturneDbContext context, IReadOnlyCollection<Guid> correlationIds, DateTime? from, DateTime? to);
+
+    /// <summary>
+    /// The duplicate groups of <paramref name="records"/> whose live primary reads hide, though its link says they show
+    /// it. There are none while the flags agree with the links.
     /// </summary>
     Task<IReadOnlyList<HiddenPrimary>> HiddenPrimariesAsync(
-        NocturneDbContext context,
-        IReadOnlyCollection<Guid> shown,
-        IReadOnlyCollection<Guid> correlationIds,
-        DateTime? from,
-        DateTime? to,
-        CancellationToken ct
-    );
+        NocturneDbContext context, IReadOnlyCollection<Guid> records, CancellationToken ct);
 }
 
 /// <summary>What to do with the repository of one keyed table, whose record type the caller does not name.</summary>
@@ -583,36 +585,32 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<HiddenPrimary>> HiddenPrimariesAsync(
-        NocturneDbContext context,
-        IReadOnlyCollection<Guid> shown,
-        IReadOnlyCollection<Guid> correlationIds,
-        DateTime? from,
-        DateTime? to,
-        CancellationToken ct
-    )
+    public RecordType? LinkedAs => DuplicateGroupServing.LinkedAs<TEntity>();
+
+    /// <inheritdoc />
+    public IQueryable<Guid> HiddenIds(
+        NocturneDbContext context, IReadOnlyCollection<Guid> correlationIds, DateTime? from, DateTime? to)
     {
         var hidden = Table(context).AsNoTracking().Where(e => e.IsDuplicate);
-        HashSet<Guid> ids = [.. shown, .. await hidden.InWindow(from, to).Select(e => e.Id).ToListAsync(ct)];
-        if (correlationIds.Count > 0)
-        {
-            var correlations = correlationIds.Select(id => (Guid?)id).ToList();
-            ids.UnionWith(await context.LookUpPlannedForAsync(
-                correlations.Count,
-                token => hidden
-                    .Where(e => correlations.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId))))
-                    .Select(e => e.Id)
-                    .ToListAsync(token),
-                ct));
-        }
+        var inWindow = hidden.InWindow(from, to).Select(e => e.Id);
+        if (correlationIds.Count == 0)
+            return inWindow;
 
-        return
-        [
-            .. (await DuplicateGroupServing.HiddenPrimariesAsync<TEntity>(context, ids, ct)).Select(group => new HiddenPrimary(
+        var ids = correlationIds.Select(id => (Guid?)id).ToList();
+        return inWindow.Concat(
+            hidden.Where(e => ids.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId)))).Select(e => e.Id));
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<HiddenPrimary>> HiddenPrimariesAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> records, CancellationToken ct) =>
+    [
+        .. (await DuplicateGroupServing.GroupsOfAsync<TEntity>(context, records, ct))
+            .Where(group => group.Primary.IsDuplicate)
+            .Select(group => new HiddenPrimary(
                 toRecord(group.Primary).CorrelationId,
                 [.. group.Members.Where(m => !m.IsDuplicate).Select(m => (m.Timestamp, Fetch(m)))])),
-        ];
-    }
+    ];
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> WithCopiesAsync(
@@ -1199,15 +1197,17 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     ) => Task.FromResult<IReadOnlyList<FetchedRecord>>([]);
 
     /// <inheritdoc />
-    /// <remarks>An activation is never linked as a duplicate.</remarks>
+    public RecordType? LinkedAs => null;
+
+    /// <inheritdoc />
+    public IQueryable<Guid> HiddenIds(
+        NocturneDbContext context, IReadOnlyCollection<Guid> correlationIds, DateTime? from, DateTime? to) =>
+        context.ProfileActivations.Where(_ => false).Select(a => a.Id);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<HiddenPrimary>> HiddenPrimariesAsync(
-        NocturneDbContext context,
-        IReadOnlyCollection<Guid> shown,
-        IReadOnlyCollection<Guid> correlationIds,
-        DateTime? from,
-        DateTime? to,
-        CancellationToken ct
-    ) => Task.FromResult<IReadOnlyList<HiddenPrimary>>([]);
+        NocturneDbContext context, IReadOnlyCollection<Guid> records, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<HiddenPrimary>>([]);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> LiveByTreatmentKeyAsync(
