@@ -11,7 +11,6 @@ namespace Nocturne.Infrastructure.Data.Services;
 public sealed class TenantAuditConfigCache : ITenantAuditConfigCache
 {
     private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
-    private static readonly TenantAuditConfig DefaultConfig = new(ReadAuditEnabled: false, ReadAuditRetentionDays: null, MutationAuditRetentionDays: null);
 
     private readonly IDbContextFactory<NocturneDbContext> _contextFactory;
     private readonly ConcurrentDictionary<Guid, (TenantAuditConfig Config, DateTime CachedAt)> _cache = new();
@@ -37,7 +36,7 @@ public sealed class TenantAuditConfigCache : ITenantAuditConfigCache
 
         var config = entity is not null
             ? new TenantAuditConfig(entity.ReadAuditEnabled, entity.ReadAuditRetentionDays, entity.MutationAuditRetentionDays)
-            : DefaultConfig;
+            : TenantAuditConfig.Unset;
 
         _cache[tenantId] = (config, DateTime.UtcNow);
         return config;

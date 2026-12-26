@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -134,6 +135,23 @@ public class NightscoutMovedEntryTests
         harness.Republished.Should().Equal(Subject);
         harness.Store.Should().NotContainKey(upstreamId);
         harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_moved_entry_under_a_string_id_takes_the_time_of_its_own_document_and_not_of_a_copy_that_names_it()
+    {
+        var harness = new Harness("sgv");
+        harness.AddBoth(Subject, asObjectId: false);
+        harness.Move(Subject, StoredAt.AddDays(-10));
+        harness.Upstream.Add("bbbbbbbbbbbbbbbbbbbbbbb1", StoredAt.AddDays(-9), d =>
+        {
+            harness.Fill(d);
+            d["identifier"] = Subject;
+        });
+
+        await harness.SyncAsync();
+
+        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
     }
 
     /// <summary>A script that corrects <c>date</c> alone leaves <c>dateString</c> at the old time.</summary>
@@ -659,7 +677,7 @@ public class NightscoutMovedEntryTests
     private sealed class Harness
     {
         private readonly string _kind;
-        private readonly NightscoutLookups _lookups = new();
+        private readonly RecordLookups _lookups = new();
         private readonly NightscoutConnectorConfiguration _config = new()
         {
             Url = $"https://{Guid.NewGuid():N}.ns.example",
@@ -671,7 +689,7 @@ public class NightscoutMovedEntryTests
         public Harness(string kind, string version = "15.0.8")
         {
             _kind = kind;
-            Upstream = new FakeNightscoutTreatments(version, IsEntry ? "entries" : kind) { Now = Now };
+            Upstream = new FakeNightscoutTreatments(version, IsEntry ? "entries" : IsActivity ? "activity" : kind) { Now = Now };
             foreach (var key in new[] { "EntriesFullReconcile", "ActivityFullReconcile" })
                 State.Resume[key] = Now.UtcDateTime.AddMinutes(-20);
             Upstream.Add(Canary, Now.AddMinutes(-10), Fill);

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.Core.Alerts.Native;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.API.Services.Alerts;
@@ -21,6 +22,60 @@ public interface IRuleScopeClassifier
     /// scoped <c>lows</c>/<c>highs</c> mute wrongly silence a rule.
     /// </summary>
     RuleScopeClass Classify(AlertConditionType conditionType, string conditionParamsJson);
+
+    /// <summary>
+    /// What a rule has conditions on, whatever its class. Never throws: <see cref="RuleAlertsOn.None"/> when
+    /// the engine cannot tell.
+    /// </summary>
+    RuleAlertsOn AlertsOn(AlertConditionType conditionType, string conditionParamsJson);
+}
+
+/// <summary>What a rule has conditions on (docs/alerts/engine-semantics.md §3, what a rule alerts on).</summary>
+[Flags]
+public enum RuleAlertsOn
+{
+    None = 0,
+    Low = 1,
+    High = 2,
+    Fall = 4,
+    Rise = 8,
+}
+
+public static class RuleScopeClassifierExtensions
+{
+    /// <summary>
+    /// Whether a rule counts as an alert for low glucose. A rule of the class <see cref="RuleScopeClass.Low"/>
+    /// has a condition on it, so it counts when the engine cannot tell.
+    /// </summary>
+    public static bool AlertsOnLow(
+        this IRuleScopeClassifier classifier, RuleScopeClass scope, AlertConditionType conditionType, string conditionParamsJson) =>
+        scope == RuleScopeClass.Low
+        || classifier.AlertsOn(conditionType, conditionParamsJson).HasFlag(RuleAlertsOn.Low);
+
+    /// <inheritdoc cref="AlertsOnLow(IRuleScopeClassifier, RuleScopeClass, AlertConditionType, string)"/>
+    public static bool AlertsOnLow(this IRuleScopeClassifier classifier, AlertRuleSnapshot rule) =>
+        classifier.AlertsOnLow(rule.ScopeClass, rule.ConditionType, rule.ConditionParams);
+
+    /// <summary>
+    /// Those of the mutes <paramref name="used"/> that leave <paramref name="rule"/> on although it has a
+    /// condition on their side.
+    /// </summary>
+    public static IReadOnlyList<DndScope> MutesThatLeaveOn(
+        this IRuleScopeClassifier classifier, AlertRuleSnapshot rule, IReadOnlyCollection<DndScope> used)
+    {
+        if (used.Count == 0)
+            return [];
+        var on = classifier.AlertsOn(rule.ConditionType, rule.ConditionParams);
+        return
+        [
+            .. used.Where(mute => !DndSuppressionGate.Covers(mute, rule.ScopeClass) && mute switch
+            {
+                DndScope.Lows => (on & (RuleAlertsOn.Low | RuleAlertsOn.Fall)) != 0,
+                DndScope.Highs => (on & (RuleAlertsOn.High | RuleAlertsOn.Rise)) != 0,
+                _ => false,
+            }).Order(),
+        ];
+    }
 }
 
 /// <inheritdoc />
@@ -40,13 +95,7 @@ public sealed class RuleScopeClassifier : IRuleScopeClassifier
     {
         try
         {
-            var request = new RustClassifyRequest
-            {
-                ConditionType = AlertConditionTypeNames.ToWireString(conditionType),
-                ConditionParams = ParseParams(conditionParamsJson),
-            };
-
-            var wire = RustAlertEngine.Classify(request);
+            var wire = RustAlertEngine.Classify(Request(conditionType, conditionParamsJson));
             var scopeClass = RuleScopeClassNames.FromWireString(wire);
             if (scopeClass is null)
                 return Fallback(conditionType, $"engine returned unknown scope_class '{wire}'");
@@ -58,6 +107,35 @@ public sealed class RuleScopeClassifier : IRuleScopeClassifier
             return Fallback(conditionType, ex.Message, ex);
         }
     }
+
+    /// <inheritdoc />
+    public RuleAlertsOn AlertsOn(AlertConditionType conditionType, string conditionParamsJson)
+    {
+        try
+        {
+            return RustAlertEngine.AlertsOn(Request(conditionType, conditionParamsJson)).Aggregate(
+                RuleAlertsOn.None,
+                (on, name) => on | name switch
+                {
+                    "low" => RuleAlertsOn.Low,
+                    "high" => RuleAlertsOn.High,
+                    "fall" => RuleAlertsOn.Fall,
+                    "rise" => RuleAlertsOn.Rise,
+                    _ => RuleAlertsOn.None,
+                });
+        }
+        catch (Exception ex) when (ex is RustAlertEngineException or JsonException)
+        {
+            _logger.LogWarning(ex, "Could not tell what a {ConditionType} rule has conditions on", conditionType);
+            return RuleAlertsOn.None;
+        }
+    }
+
+    private static RustClassifyRequest Request(AlertConditionType conditionType, string conditionParamsJson) => new()
+    {
+        ConditionType = AlertConditionTypeNames.ToWireString(conditionType),
+        ConditionParams = ParseParams(conditionParamsJson),
+    };
 
     /// <summary>
     /// Parses the stored params into a <see cref="JsonElement"/>. Empty/blank params map

@@ -2,7 +2,7 @@
 
 | Suite | Where | Runs with | CI job |
 |---|---|---|---|
-| .NET unit | `tests/Unit/*` | xUnit, SQLite in memory | `unit`, two runners (`Nocturne.API.Tests`, the rest) |
+| .NET unit | `tests/Unit/*` | xUnit, SQLite in memory | `unit`, three runners (`Nocturne.API.Tests` on two by its `CiRunner` trait, the rest) |
 | .NET integration, database | `tests/Integration/Nocturne.Infrastructure.Data.Tests`, `Nocturne.Connectors.Tests`, `Category=Integration` in `tests/Unit/Nocturne.API.Tests` | xUnit, one shared Postgres container | `integration-db`, two runners (the integration projects, the unit projects) |
 | .NET integration, API | `tests/Integration/Nocturne.API.Tests` | the API in-process on a real port, shared Postgres; Nightscout + MongoDB containers for parity and migration | `integration-api`, two runners (`CiRunner` trait) |
 | Alert engine parity | `tests/Parity`, `tests/Unit/Nocturne.Alerts.Native.Tests` | golden corpus, Rust FFI | `alert-corpus-check`, `alerts-ffi-parity` |
@@ -219,7 +219,7 @@ own last test end. That charge includes the cleanup before each test and the cla
 such as the MongoDB container of the migration classes. Total the classes of each shard.
 
 **CI runners.** CI runs the suite on two runners, the `integration-api` matrix. Every test carries a
-`CiRunner` trait that `CiRunnerTestFramework` reads off its collection, and each runner runs
+`CiRunner` trait that `CiRunnerTestFramework` (`tests/Shared`) reads off its collection, and each runner runs
 `--filter "CiRunner=<runner>"`. `CiRunners` (`Infrastructure/CiRunners.cs`) places four API shards and
 one parity shard on each runner; a class in no shard runs on runner 1.
 `CiRunnerTests` holds that every shard has a runner and that the matrix lists every runner. A runner
@@ -325,7 +325,9 @@ node .github/scripts/coverage-report.mjs --base origin/main \
   collections run in parallel too, the API integration and parity shards of a CI runner among
   them. The unit `Nocturne.API.Tests` starts its slowest classes first (`TestSuite/SlowestClassesFirst.cs`),
   so none of them runs alone at the end of the run; list a class there when it grows past about
-  40 s in the unit TRX.
+  40 s in the unit TRX. CI runs that suite on two runners. A class lands on one by itself
+  (`TestSuite/CiRunners.cs`); the list also places its slow classes, so to rebalance, total the test
+  durations of each `unit-trx-api-<runner>` artifact and move a listed class to the other runner.
 - vitest: the app unit suite uses half the cores, between two and four; the browser suite two pages,
   always headless; the other packages run their default pool.
 - e2e: vitest and Playwright use half the cores, at least two (`E2E_API_WORKERS`,

@@ -2,7 +2,7 @@ namespace Nocturne.Core.Models;
 
 /// <summary>
 /// The key the loop-mode fold gives each <see cref="StateSpanCategory.PumpMode"/> span it opens for a
-/// change of <see cref="PumpModeState.Automatic"/> or <see cref="PumpModeState.Manual"/>, one per pump
+/// change of the mode a snapshot reports (<see cref="V4.PumpModeReport"/>), one per pump
 /// snapshot that opens one.
 /// </summary>
 public static class PumpModeSpanKeys

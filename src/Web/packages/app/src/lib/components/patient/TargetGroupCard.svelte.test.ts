@@ -62,6 +62,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", async () => {
             therapySettings: therapy_settings,
             origins: therapy_settings.map(({ profileName }) => ({
               profileName,
+              displayName: `${profileName} (shown)`,
               isEditable: !uploaded.includes(profileName),
             })),
             defaultProfileName: default_profile_name,
@@ -134,7 +135,7 @@ describe("TargetGroupCard", () => {
     await expect.poll(() => set_args).toEqual([{ group: DiabetesPopulation.PregnancyType1 }]);
     await expect.element(suggestion()).toBeVisible();
     await expect.element(suggestion()).toMatchTextContent(/63/);
-    await expect.element(suggestion()).toMatchTextContent(/default profile, “Weekend”/);
+    await expect.element(suggestion()).toMatchTextContent(/default profile, “Weekend \(shown\)”/);
     expect(range_writes).toEqual([]);
 
     await page.getByRole("button", { name: "Use the consensus range" }).click();
@@ -208,6 +209,17 @@ describe("TargetGroupCard", () => {
 
     await expect.element(page.getByText("We could not save the target group.")).toBeVisible();
     expect(suggestion().elements()).toHaveLength(0);
+  });
+
+  it("says that it cannot change, where the page does not, to a reader only", async () => {
+    const view = await render(TargetGroupCard, { explainReadOnly: true });
+    await expect.element(page.getByRole("radiogroup")).toBeVisible();
+    expect(page.getByTestId("cannot-change-note").elements()).toHaveLength(0);
+    await view.unmount();
+
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    await render(TargetGroupCard, { explainReadOnly: true });
+    await expect.element(page.getByText("You can see this card but not change it.")).toBeVisible();
   });
 
   it("shows a reader with therapy.read the group in force and offers no choice", async () => {

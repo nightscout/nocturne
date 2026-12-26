@@ -172,6 +172,7 @@ postgresql:
     # extra web replica.
     extendedConfiguration: |
       max_connections = 130
+      random_page_cost = 1.1
     persistence:
       enabled: true
       size: 10Gi

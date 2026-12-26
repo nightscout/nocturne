@@ -65,6 +65,7 @@ public interface ICobCalculator
     /// </param>
     /// <param name="time">The instant COB is read at, in Unix milliseconds.</param>
     /// <param name="onUnknown">Called, when the result is null, with every setting that made it so.</param>
+    /// <param name="settled">Shared by the ticks of one series, over the same insulin; null calculates every activity.</param>
     CobResult? FromCarbIntakes(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
@@ -72,5 +73,6 @@ public interface ICobCalculator
         TherapyTimeline timeline,
         Func<TempBasal, long, double?> scheduledUnder,
         long time,
-        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null);
+        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null,
+        SettledInsulinActivity? settled = null);
 }

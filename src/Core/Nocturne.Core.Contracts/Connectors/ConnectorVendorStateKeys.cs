@@ -15,4 +15,10 @@ public static class ConnectorVendorStateKeys
     /// Clearing the vendor state ends it.
     /// </summary>
     public const string SignInHold = "sign-in-hold";
+
+    /// <summary>
+    /// Whether a profile ever came from the source, for a connector whose source may serve none. Absent until the
+    /// connector has asked for profiles once.
+    /// </summary>
+    public const string ProfileCame = "profile-came";
 }

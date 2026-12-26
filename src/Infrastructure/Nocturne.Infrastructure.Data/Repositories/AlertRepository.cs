@@ -888,7 +888,10 @@ public class AlertRepository : IAlertRepository
                 d.Status == "pending",
                 d.FallbackReason,
                 d.AlertInstance!.AlertExcursion!.AlertRule!.Severity,
-                d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass))
+                new RuleScope(
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass,
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ConditionType,
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ConditionParams)))
             .ToListAsync(ct);
     }
 
@@ -1164,7 +1167,17 @@ public class AlertRepository : IAlertRepository
                 return null;
 
             if (await standing(context, token) is { } current)
-                return current;
+            {
+                if (current is not { Dispatched: false, OpenedOwedAt: null })
+                    return current;
+
+                // Settled without a send, so its send is owed from now: one that stops part-way is then finished.
+                await context.AlertExcursions
+                    .StandingNotices()
+                    .Where(e => e.Id == current.ExcursionId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), token);
+                return current with { OpenedOwedAt = at };
+            }
 
             var excursion = new AlertExcursionEntity
             {
@@ -1245,7 +1258,7 @@ public class AlertRepository : IAlertRepository
                 InstanceId = i.Id,
                 AlertRuleId = i.AlertExcursion!.AlertRuleId,
                 Dispatched = i.AlertExcursion.OpenedOwedAt == null
-                             && (i.SuppressionReason != null || context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id)),
+                             && context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id),
                 OpenedOwedAt = i.AlertExcursion.OpenedOwedAt,
                 StartedAt = i.AlertExcursion.StartedAt,
                 HeldSince = i.AlertExcursion.HeldSince,
@@ -1291,6 +1304,68 @@ public class AlertRepository : IAlertRepository
             .Where(s => s.HeldSince != null)
             .Select(s => new HeldRuleState(s.AlertRuleId, s.HeldSince!.Value, s.UpdatedAt, s.HeldFacts, s.State))
             .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<ILookup<Guid, AlertHoldBack>> GetHoldBacksAsync(CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        var open = await context.AlertHoldBacks
+            .AsNoTracking()
+            .Where(h => h.EndedAt == null)
+            .OrderBy(h => h.StartedAt)
+            .ThenBy(h => h.Id)
+            .Select(h => new
+            {
+                h.AlertRuleId,
+                HoldBack = new AlertHoldBack(
+                    h.HeldBackById,
+                    context.AlertRules.Where(r => r.Id == h.HeldBackById).Select(r => r.Name).FirstOrDefault()
+                        ?? h.HeldBackByName,
+                    h.StartedAt),
+            })
+            .ToListAsync(ct);
+        return open.ToLookup(h => h.AlertRuleId, h => h.HoldBack);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<(IReadOnlyList<AlertHoldBackPeriod> Items, int TotalCount)> GetHoldBackPeriodsAsync(
+        Guid? ruleId, int skip, int take, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        var periods = context.AlertHoldBacks.AsNoTracking();
+        if (ruleId is { } rule)
+            periods = periods.Where(h => h.AlertRuleId == rule);
+
+        var totalCount = await periods.CountAsync(ct);
+        var items = await periods
+            .OrderByDescending(h => h.StartedAt)
+            .ThenByDescending(h => h.Id)
+            .Skip(skip)
+            .Take(take)
+            .Select(h => new AlertHoldBackPeriod(
+                h.Id,
+                h.AlertRuleId,
+                h.AlertRule!.Name,
+                h.HeldBackById,
+                context.AlertRules.Where(r => r.Id == h.HeldBackById).Select(r => r.Name).FirstOrDefault()
+                    ?? h.HeldBackByName,
+                h.StartedAt,
+                h.EndedAt))
+            .ToListAsync(ct);
+        return (items, totalCount);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task EndHoldBacksAsync(IReadOnlyCollection<Guid> ruleIds, DateTime at, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        await context.AlertHoldBacks
+            .Where(h => h.EndedAt == null && ruleIds.Contains(h.AlertRuleId))
+            .ExecuteUpdateAsync(s => s.SetProperty(h => h.EndedAt, at), ct);
     }
 
     /// <inheritdoc/>

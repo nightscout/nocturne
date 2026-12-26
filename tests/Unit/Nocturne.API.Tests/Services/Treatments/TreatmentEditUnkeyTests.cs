@@ -79,7 +79,7 @@ public class TreatmentEditUnkeyTests
     private string WireId => MongoObjectId.FromGuid(_row.Id);
 
     private Task<Treatment?> EditAsync(Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct = default) =>
-        _service.EditAsync(WireId, write, ct);
+        _service.EditAsync(WireId, write, ct: ct);
 
     [Fact]
     public async Task A_write_that_throws_takes_the_key_back()

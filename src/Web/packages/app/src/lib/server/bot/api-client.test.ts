@@ -39,6 +39,26 @@ const request = (excursionId: string | undefined) => ({
   acknowledgedBy: "Sam Tester",
 });
 
+describe("buildBotApiClient getLinkDisplay", () => {
+  it("asks for the display of the chat account's link", async () => {
+    const display = { glucoseUnits: "Mmol", timeZone: "America/New_York" };
+    const getLinkDisplay = vi.fn().mockResolvedValue(display);
+    const bot = buildBotApiClient({
+      chatIdentityDirectory: { getLinkDisplay },
+    } as unknown as ApiClient);
+
+    await expect(bot.directory.getLinkDisplay(LINK, "discord", "chat-user-1")).resolves.toBe(
+      display
+    );
+    expect(getLinkDisplay).toHaveBeenCalledExactlyOnceWith(
+      LINK,
+      "discord",
+      "chat-user-1",
+      undefined
+    );
+  });
+});
+
 describe("buildBotApiClient acknowledgeAsLinkedMember", () => {
   it.each([
     [AlertAcknowledgementOutcome.Muted, "muted"],
@@ -90,5 +110,17 @@ describe("buildBotApiClient acknowledgeAsLinkedMember", () => {
     await expect(bot.alerts.acknowledgeAsLinkedMember(LINK, request(EXCURSION))).rejects.toThrow(
       "Acknowledge response carried no outcome"
     );
+  });
+});
+
+describe("buildBotApiClient getSummary", () => {
+  it("returns the summary of the site as it came", async () => {
+    const summary = { current: { sgv: 112, mills: 1 } };
+    const getSummary = vi.fn().mockResolvedValue(summary);
+    const bot = buildBotApiClient({ summary: { getSummary } } as unknown as ApiClient);
+    const { signal } = new AbortController();
+
+    expect(await bot.summary.getSummary(3, true, signal)).toBe(summary);
+    expect(getSummary).toHaveBeenCalledExactlyOnceWith(3, true, signal);
   });
 });

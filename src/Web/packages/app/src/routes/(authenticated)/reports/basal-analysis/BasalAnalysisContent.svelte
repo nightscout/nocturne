@@ -25,6 +25,9 @@
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { getBasalAnalysisReport, getHourlyDeliveryReport } from "#lib/api/reports.remote.js";
+  import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
+
+  const print = new PrintMode();
 
   interface Props {
     range: { from: string; to: string };
@@ -73,6 +76,34 @@
   );
 </script>
 
+{#snippet explanation()}
+  <Card variant="info">
+    <CardHeader class="pb-3">
+      <CardTitle class="flex items-center gap-2 text-base">
+        <HelpCircle class="h-5 w-5 text-info" />
+        Understanding this report
+      </CardTitle>
+    </CardHeader>
+    <CardContent size="sm" class="space-y-2">
+      <p>
+        This report shows how your <strong>basal (background) insulin delivery</strong>
+        varies throughout the day. The percentile chart shows your typical patterns:
+      </p>
+      <ul class="list-inside list-disc space-y-1 pl-2 text-muted-foreground">
+        <li>
+          The <strong>median line</strong>
+          shows your most common basal rate at each hour
+        </li>
+        <li>
+          The <strong>shaded bands</strong>
+          show the range of variation (10th-90th percentile)
+        </li>
+        <li>Wider bands mean the delivered rate varied more at that hour</li>
+      </ul>
+    </CardContent>
+  </Card>
+{/snippet}
+
 {#if hourlyDeliveryQuery.error || analysisQuery.error}
   <div class="@container">
     <Card variant="destructive">
@@ -116,31 +147,7 @@
       </div>
     </div>
 
-    <Card variant="info">
-      <CardHeader class="pb-3">
-        <CardTitle class="flex items-center gap-2 text-base">
-          <HelpCircle class="h-5 w-5 text-info" />
-          Understanding this report
-        </CardTitle>
-      </CardHeader>
-      <CardContent size="sm" class="space-y-2">
-        <p>
-          This report shows how your <strong>basal (background) insulin delivery</strong>
-          varies throughout the day. The percentile chart shows your typical patterns:
-        </p>
-        <ul class="list-inside list-disc space-y-1 pl-2 text-muted-foreground">
-          <li>
-            The <strong>median line</strong>
-            shows your most common basal rate at each hour
-          </li>
-          <li>
-            The <strong>shaded bands</strong>
-            show the range of variation (10th-90th percentile)
-          </li>
-          <li>Wider bands mean the delivered rate varied more at that hour</li>
-        </ul>
-      </CardContent>
-    </Card>
+    {#if !print.active}{@render explanation()}{/if}
 
     <FigureStrip
       figures={[
@@ -257,6 +264,8 @@
         </CardContent>
       </Card>
     {/if}
+
+    {#if print.active}{@render explanation()}{/if}
 
     <Separator class="print:hidden" />
     <div class="flex flex-wrap items-center justify-center gap-2 print:hidden">
