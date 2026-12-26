@@ -58,3 +58,28 @@ export function markerHover(
     },
   };
 }
+
+/**
+ * Handlers for a mark whose text is only in the tooltip: they open it at the mark's own time
+ * wherever the pointer is on the mark, also where a reading is near. The plot's search would take
+ * the reading under the pointer, which on a dense chart is too far from the mark to show its text.
+ */
+export function textMarkerHover(
+  chart: { tooltip: { show: (e: PointerEvent, data: GlucosePoint) => void } },
+  ctx: Pick<GlucoseChartContext, "view">,
+  time: Date
+) {
+  const show = (e: PointerEvent) => {
+    const { finders } = ctx.view;
+    const reading = finders.findNearbyGlucose(time);
+    const valid = reading && !finders.isInvalidReading(reading);
+    chart.tooltip.show(e, valid ? { ...reading, time } : markerHoverPoint(time));
+  };
+  return {
+    onpointerenter: show,
+    onpointermove: (e: PointerEvent) => {
+      e.stopPropagation();
+      show(e);
+    },
+  };
+}

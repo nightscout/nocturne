@@ -1,4 +1,5 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -171,8 +172,8 @@ public class LoopHealthCalculatorTests
 
     [Theory]
     [InlineData(2.43, true)]
-    [InlineData(2.4498, false)]
-    [InlineData(2.45, false)]
+    [InlineData(2.45, true)]
+    [InlineData(2.46, false)]
     public void AnEnactedRateIsTheDeliveredOne_OnlyWithinTheTolerance_TheOriginCorroboratorUses(double enacted, bool setter)
     {
         var from = Day0;
@@ -181,7 +182,7 @@ public class LoopHealthCalculatorTests
             [Cycle(from, rate: enacted, limitReason: Capped)],
             [new(from, to, 2.40, BasalDeliveryOrigin.Algorithm)]);
 
-        TempBasalOriginProvenance.SameRate(enacted, 2.40).Should().Be(setter);
+        PumpStep.Same(enacted, 2.40).Should().Be(setter);
         result.MaxBasal!.CapKnown.Percent.Should().Be(setter ? 100 : 0);
     }
 
@@ -232,6 +233,19 @@ public class LoopHealthCalculatorTests
 
         result.MaxBasal!.CapKnown.Percent.Should().Be(100);
         result.MaxBasal.AtCap.Percent.Should().Be(SlotSummary.Round(150.0 / 56));
+    }
+
+    /// <summary>The cycle at the delivered rate was at its cap; the nearer one, a pump step lower, was not.</summary>
+    [Fact]
+    public void ATempRecordedAfterACycleAStepAway_IsJudgedByTheCycleAtItsRate()
+    {
+        var from = Day0;
+        var to = Day0 + Hour;
+        var result = Calculate(from, to,
+            [Cycle(from, rate: 2.45, limitReason: Capped), Cycle(from + 5 * Minute, rate: 2.40, limitReason: "COB: 0")],
+            [new(from + 4 * Minute, to, 2.45, BasalDeliveryOrigin.Algorithm)]);
+
+        result.MaxBasal!.AtCap.Percent.Should().Be(100);
     }
 
     [Fact]

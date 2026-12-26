@@ -11168,6 +11168,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("correlation_id");
 
+                    b.Property<Guid?>("CreatedBySubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_subject_id");
+
                     b.Property<string>("DataSource")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")

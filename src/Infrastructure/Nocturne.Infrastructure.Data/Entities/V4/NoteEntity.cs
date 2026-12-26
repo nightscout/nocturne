@@ -12,7 +12,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.Note
 /// </summary>
 [Table("notes")]
-public class NoteEntity : V4TimeSeriesEntityBase, ISyncDedupable, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IWireHashedKey
+public class NoteEntity : V4TimeSeriesEntityBase, ISyncDedupable, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IWireHashedKey, IMemberStamped
 {
     /// <inheritdoc />
     [AuditIgnored]
@@ -39,6 +39,11 @@ public class NoteEntity : V4TimeSeriesEntityBase, ISyncDedupable, IUpstreamFinge
     [AuditIgnored]
     [Column("upstream_fingerprint")]
     public string? UpstreamFingerprint { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("created_by_subject_id")]
+    public Guid? CreatedBySubjectId { get; set; }
 
     /// <summary>
     /// Note text content
