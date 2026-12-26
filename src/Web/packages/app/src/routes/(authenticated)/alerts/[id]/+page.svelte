@@ -69,7 +69,7 @@
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
 
   import { EditorActionBar } from "#lib/components/layout/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import ConditionNumberInput from "#lib/components/alerts/ConditionNumberInput.svelte";
   import RuleBuilder from "#lib/components/alerts/RuleBuilder.svelte";
   import AutoResolveSection from "#lib/components/alerts/AutoResolveSection.svelte";
@@ -148,7 +148,6 @@
     otherRules.map((r) => ({ id: r.id ?? "", name: r.name ?? unnamedLabel() }))
   );
   const history = $derived<HistoryExcursionResponse[]>(historyQuery.current?.items ?? []);
-  const historyLoading = $derived(historyQuery.current === undefined);
 
   // Ready once the rule has seeded the editor, not when `ruleQuery.current` is set: the derived
   // can re-run and hand the template a fresh query that never starts, while the seeding effect
@@ -832,10 +831,13 @@
           </CardDescription>
         </CardHeader>
         <CardContent class="space-y-1.5">
-          {#if historyLoading}
-            <div class="flex items-center justify-center py-4 text-muted-foreground">
-              <Loader2 class="h-4 w-4 animate-spin" />
-            </div>
+          {#if historyQuery.current === undefined && historyQuery.error}
+            <ReadFailed
+              compact
+              message="Could not load the past alerts. Reload the page to try again."
+            />
+          {:else if historyQuery.current === undefined}
+            <ReadPending />
           {:else if history.length === 0}
             <EmptyState
               art="clock"

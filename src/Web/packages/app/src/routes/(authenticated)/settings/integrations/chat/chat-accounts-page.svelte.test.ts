@@ -8,6 +8,7 @@ const held = vi.hoisted(() => ({
   links: [] as unknown[],
   config: {} as Record<string, unknown>,
   setDefault: vi.fn(),
+  updateLink: vi.fn(),
   initiateDiscordLink: vi.fn(),
   initiateRelayDiscord: vi.fn(),
 }));
@@ -15,7 +16,7 @@ const held = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/chatIdentities.generated.remote.js", () => ({
   getLinks: () => remoteQuery(() => held.links),
   setDefault: held.setDefault,
-  updateLink: vi.fn(),
+  updateLink: held.updateLink,
   revokeLink: vi.fn(),
 }));
 
@@ -56,6 +57,7 @@ beforeEach(() => {
   held.links = [];
   held.config = { discordApplicationId: null, isOauthConfigured: false, relay: null };
   held.setDefault.mockReset().mockResolvedValue(undefined);
+  held.updateLink.mockReset().mockResolvedValue(undefined);
   held.initiateDiscordLink.mockReset();
   held.initiateRelayDiscord.mockReset();
 });
@@ -123,6 +125,43 @@ describe("the chat accounts page", () => {
 
     await expect.element(row("discord")).toMatchTextContent("Nocturne Relay has no link");
     await expect.element(row("telegram")).not.toMatchTextContent("Nocturne Relay has no link");
+  });
+});
+
+describe("the edit of a chat account", () => {
+  async function edit(field: string, text: string) {
+    held.links = [link("telegram")];
+    await render(ChatAccountsPage, {});
+    await row("telegram").getByTitle("Edit").click();
+    await page.getByLabelText(field).fill(text);
+  }
+  const save = page.getByRole("button", { name: "Save" });
+
+  it.each([
+    ["Label", "Enter a label."],
+    ["Display name", "Enter a display name."],
+  ])("holds the save of a cleared %s, and says why", async (field, reason) => {
+    await edit(field, " ");
+
+    await expect.element(page.getByText(reason)).toBeVisible();
+    await expect.element(save).toBeDisabled();
+
+    await page.getByLabelText(field).fill("lily");
+
+    await expect.element(page.getByText(reason)).not.toBeInTheDocument();
+    await expect.element(save).toBeEnabled();
+    expect(held.updateLink).not.toHaveBeenCalled();
+  });
+
+  it("saves both texts, without the space around them", async () => {
+    await edit("Display name", " Lily ");
+    await save.click();
+
+    expect(held.updateLink).toHaveBeenCalledExactlyOnceWith({
+      id: "link-telegram",
+      request: { label: "label-telegram", displayName: "Lily" },
+    });
+    await expect.element(save).not.toBeInTheDocument();
   });
 });
 

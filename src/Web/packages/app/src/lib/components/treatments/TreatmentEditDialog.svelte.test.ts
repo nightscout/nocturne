@@ -1,4 +1,4 @@
-import { tick } from "svelte";
+import { tick, type Component } from "svelte";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { page as pageState } from "$app/state";
@@ -22,6 +22,7 @@ vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
     remoteQuery(() => ({ formulation: nameMatches[params.name] })),
 }));
 
+import RecordZone from "#lib/test-stubs/RecordZone.test-stub.svelte";
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
 import { BolusType, GlucoseUnit } from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -673,5 +674,39 @@ describe("TreatmentEditDialog", () => {
       await page.getByText("Premix 30", { exact: true }).click();
       await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(null);
     });
+  });
+});
+
+describe("the time of a record on a page that names its zone", () => {
+  it("is shown and saved on the clock of that zone", async () => {
+    const onSave = vi.fn();
+    await renderDialog(RecordZone, {
+      component: TreatmentEditDialog as unknown as Component<Record<string, unknown>>,
+      given: {
+        open: true,
+        record: { kind: "carbs", data: { id: "c1", mills, carbs: 45 } },
+        onClose: vi.fn(),
+        onSave,
+      },
+      zone: "Asia/Kathmandu",
+    });
+
+    const time = page.getByLabelText("Date & time");
+    await expect.element(time).toHaveValue("2026-03-01T14:15");
+    await time.fill("2026-03-01T15:15");
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    expect(onSave.mock.calls[0][0].data.mills).toBe(mills + 3_600_000);
+  });
+
+  it("keeps the time when the date typed is not one", async () => {
+    const onSave = await openWith({ kind: "carbs", data: { id: "c1", mills, carbs: 45 } });
+
+    const time = page.getByLabelText("Date & time");
+    await time.fill("12026-03-01T10:00");
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave.mock.calls[0][0].data.mills).toBe(mills);
   });
 });

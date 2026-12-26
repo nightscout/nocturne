@@ -60,8 +60,13 @@ export function keepSameClock(a: string, b: string, at: Date = new Date()): bool
 }
 
 /** Local calendar date (`YYYY-MM-DD`) of an instant in `timeZone`. */
-function tzDateStr(timeZone: string, at: Date): string {
+function tzDateStr(timeZone: string | undefined, at: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone }).format(at);
+}
+
+/** Whether an instant is on the current day of `timeZone`, or of the viewer when absent. */
+export function isToday(at: Date, timeZone?: string): boolean {
+  return tzDateStr(timeZone, at) === tzDateStr(timeZone, new Date());
 }
 
 /**

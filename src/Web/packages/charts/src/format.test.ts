@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatHourLabel,
+  formatWeekdayDate,
   glucoseEdges,
   glucoseText,
   glucoseTickText,
@@ -52,5 +54,15 @@ describe("percent", () => {
   it("keeps the places of the data", () => {
     expect(typedPercent(110, "en-US")).toBe("110%");
     expect(typedPercent(69.6, "de-DE")).toBe("69,6\u00a0%");
+  });
+});
+
+describe("a time axis's labels", () => {
+  it("are in the zone given", () => {
+    const at = new Date("2026-03-14T20:15:00Z");
+    const format = { locale: "en-US", hour12: true, timeZone: "Asia/Kathmandu" };
+
+    expect(formatHourLabel(at, format)).toMatch(/^2\s?AM$/);
+    expect(formatWeekdayDate(at, format)).toBe("Sun, Mar 15");
   });
 });

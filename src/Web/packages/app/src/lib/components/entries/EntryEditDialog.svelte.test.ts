@@ -1,8 +1,9 @@
-import { tick } from "svelte";
+import { tick, type Component } from "svelte";
 import { overlayFocused, renderDialog as render } from "#lib/test-utils/overlay-focus.js";
 import { page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
+import RecordZone from "#lib/test-stubs/RecordZone.test-stub.svelte";
 import { BolusType, DataSourceKind, DeviceEventType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -237,6 +238,30 @@ describe("EntryEditDialog saves", () => {
     await vi.waitFor(() => expect(handlers["bolus.create"]).toHaveBeenCalledOnce());
     expect(handlers["bolus.create"].mock.calls[0][0]).toMatchObject({
       timestamp: new Date(at).toISOString(),
+    });
+  });
+
+  it("shows and takes the time on the clock of the page's records", async () => {
+    await render(RecordZone, {
+      component: EntryEditDialog as unknown as Component<Record<string, unknown>>,
+      given: {
+        open: true,
+        entry: null,
+        initialMills: Date.parse("2026-03-14T20:15:00Z"),
+        onClose: () => {},
+      },
+      zone: "Asia/Kathmandu",
+    });
+
+    const time = page.getByLabelText("Date & time");
+    await expect.element(time).toHaveValue("2026-03-15T02:00");
+    await time.fill("2026-03-15T03:00");
+    await enterMeal();
+    await saveButton().click();
+
+    await vi.waitFor(() => expect(handlers["bolus.create"]).toHaveBeenCalledOnce());
+    expect(handlers["bolus.create"].mock.calls[0][0]).toMatchObject({
+      timestamp: "2026-03-14T21:15:00.000Z",
     });
   });
 

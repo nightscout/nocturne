@@ -45,6 +45,7 @@
     "format": "oxfmt ."
   },
   "dependencies": {
+    "@internationalized/date": "^3.12.1",
     "@nocturne/ui": "workspace:*"
   },
   "peerDependencies": {
