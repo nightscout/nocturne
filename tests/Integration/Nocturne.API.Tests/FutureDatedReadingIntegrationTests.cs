@@ -135,6 +135,40 @@ public class FutureDatedReadingIntegrationTests(ApiIntegrationTestFixture fixtur
         await ShouldListAsync("api", 1);
     }
 
+    [Theory]
+    [InlineData("sensor", "mgdl")]
+    [InlineData("meter", "mgdl")]
+    [InlineData("calibrations", "slope")]
+    public async Task A_v4_write_of_a_reading_past_the_margin_is_refused_whole(string readings, string value)
+    {
+        var route = $"/api/v4/glucose/{readings}";
+        JsonObject At(DateTimeOffset at) => new() { ["timestamp"] = at.ToString("O"), [value] = 120 };
+        var client = AuthenticatedClient;
+
+        var created = await client.PostAsJsonAsync(route, At(_now.AddHours(23)));
+        created.StatusCode.Should().Be(HttpStatusCode.Created, "the margin leaves room for a wrong time zone");
+        var stored = JsonNode.Parse(await created.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
+
+        HttpResponseMessage[] refused =
+        [
+            await client.PostAsJsonAsync(route, At(_now.AddYears(2))),
+            await client.PostAsJsonAsync($"{route}/bulk", new JsonArray(At(_now), At(_now.AddYears(2)))),
+            await client.PutAsJsonAsync($"{route}/{stored}", At(_now.AddYears(2))),
+        ];
+
+        foreach (var response in refused)
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await response.Content.ReadAsStringAsync()).Should().Contain(FutureDatedReadings.Message);
+        }
+
+        (await refused[1].Content.ReadAsStringAsync()).Should().Contain("at index 1 is invalid");
+        var listed = JsonNode.Parse(await client.GetStringAsync(route))!["data"]!.AsArray();
+        listed.Should().ContainSingle();
+        DateTimeOffset.Parse(listed[0]!["timestamp"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)
+            .Should().BeCloseTo(_now.AddHours(23), TimeSpan.FromSeconds(1));
+    }
+
     private async Task ShouldListAsync(string origin, int occurrences)
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);

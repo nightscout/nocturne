@@ -316,6 +316,34 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             .Select(r => (r.Record, ToDomain(stored[r.Entity.SyncKey()!])))];
     }
 
+    /// <inheritdoc cref="ISyncKeyedRepository{T}.FindHiddenInsulinsAsync" />
+    public async Task<IEnumerable<HiddenInsulin<TModel>>> FindHiddenInsulinsAsync(
+        IReadOnlyCollection<TModel> records, CancellationToken ct = default)
+    {
+        var keyed = records
+            .Select(record => (Record: record, Entity: ToEntity(record)))
+            .Where(r => r.Entity.SyncKey() is not null)
+            .ToList();
+        if (keyed.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        if (!ctx.HistoryClamped)
+            return [];
+
+        var stored = await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.Set<TEntity>().AsNoTracking().GoverningRowsBySyncKeyAsync(keyed.Select(r => r.Entity), token), ct);
+        var hidden = await HiddenAsync(ctx, stored.Values, ct);
+        return
+        [
+            .. from r in keyed
+               let row = stored.GetValueOrDefault(r.Entity.SyncKey()!)
+               where row is not null && hidden.Contains(row)
+               select new HiddenInsulin<TModel>(
+                   r.Record, (ToDomain(row) as IInsulinContextHolder)?.InsulinContext?.PatientInsulinId),
+        ];
+    }
+
     /// <inheritdoc cref="ISyncKeyedRepository{T}.OfStoredGroupsAsync" />
     public async Task<IEnumerable<TModel>> OfStoredGroupsAsync(
         IReadOnlyCollection<TModel> records, CancellationToken ct = default)
