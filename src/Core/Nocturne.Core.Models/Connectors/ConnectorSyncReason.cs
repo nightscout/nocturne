@@ -154,6 +154,11 @@ public enum ConnectorSyncReason
     /// </summary>
     GlookoOtherPatient,
 
+    /// <summary>
+    /// Glooko accepted the credentials but asks for a two-factor code, which the connector cannot give.
+    /// </summary>
+    GlookoTwoFactorRequired,
+
     /// <summary>The account signed in, but follows nobody in Eversense NOW, so there is no one to read.</summary>
     EversenseFollowsNobody,
 
