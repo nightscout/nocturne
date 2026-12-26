@@ -160,7 +160,8 @@ public static class StoredCopies
                 continue;
             }
 
-            if (interval is { } times && times.Names.Any(n => ofKept.ContainsKey(n) || ofCopy.ContainsKey(n)))
+            if (interval is { } times && times.Names.Any(n => ofKept.ContainsKey(n) || ofCopy.ContainsKey(n))
+                && !MarksItsTimes(KeptIsLater(times.Names) ? kept : copy))
                 TakeInterval(row, db.Entry(copy), times, ofKept, ofCopy, KeptIsLater(times.Names), corrections);
             foreach (var name in ofKept.Keys.Union(ofCopy.Keys).Except(interval?.Names ?? []))
             {
@@ -188,6 +189,16 @@ public static class StoredCopies
             : new Interval(
                 entity.FindProperty(nameof(StateSpanEntity.StartTimestamp))?.Name ?? nameof(IV4TimeSeriesEntity.Timestamp), end.Name);
     }
+
+    /// <summary>
+    /// Whether <paramref name="row"/> says itself which of its start and length a person set, and has them by now: the
+    /// write leaves a marked one alone, and the other follows the document. Not a span, whose times are settled with its neighbours
+    /// (<see cref="SettleSpansAsync"/>).
+    /// </summary>
+    private static bool MarksItsTimes(object row) =>
+        row is not StateSpanEntity
+        && row is IPersonEditedEntity { EditedFields: { } edited }
+        && (edited.Contains(nameof(IV4TimeSeriesEntity.Timestamp)) || edited.Contains(nameof(TempBasalEntity.EndTimestamp)));
 
     private static void TakeInterval(
         EntityEntry row, EntityEntry copy, Interval times, Dictionary<string, DateTime> ofKept,

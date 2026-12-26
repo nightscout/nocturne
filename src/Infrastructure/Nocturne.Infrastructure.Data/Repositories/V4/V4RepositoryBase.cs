@@ -372,21 +372,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     protected void WriteOnto(TEntity row, Action write) => PersonEdits.Write(row, AuditContext, write);
 
     /// <summary>
-    /// Runs <paramref name="write"/> a second time, on a context of its own, when a person's edit committed between its
-    /// read of a row and its save (<see cref="IPersonEditedEntity"/>). The row can be of another type, moved with its
-    /// group (<see cref="TreatmentGroups"/>).
+    /// <see cref="PersonEdits.AgainAsync{TRow, TResult}"/>. The row can be of another type, moved with its group
+    /// (<see cref="TreatmentGroups"/>).
     /// </summary>
-    protected static async Task<T> AgainAfterAnEditAsync<T>(Func<Task<T>> write)
-    {
-        try
-        {
-            return await write();
-        }
-        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(entry => entry.Entity is TEntity or IPersonEditedEntity))
-        {
-            return await write();
-        }
-    }
+    protected static Task<T> AgainAfterAnEditAsync<T>(Func<Task<T>> write) => PersonEdits.AgainAsync<TEntity, T>(write);
 
     /// <summary>
     /// Settles the device links a write left on <paramref name="written"/>: one that named no device takes

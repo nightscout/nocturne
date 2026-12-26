@@ -26,6 +26,15 @@ public interface ICopiedRecords
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
         where T : class, IV4Record;
 
+    /// <summary>
+    ///     Those of <paramref name="legacyIds"/> whose live record of <paramref name="source"/> a person edited, for a
+    ///     type whose marks do not name every edit (<see cref="IPartlyMarkedEdits"/>): a connector that reads such a
+    ///     record again leaves it whole. None for any other type, whose publish keeps the edited fields itself.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetLeftWholeAsync<T>(
+        IReadOnlyCollection<string> legacyIds, string source, CancellationToken cancellationToken = default)
+        where T : class, IV4Record;
+
     /// <summary>Which of <paramref name="legacyIds"/> a live record holds, or one a person deleted.</summary>
     Task<HeldLegacyIds> GetHeldAsync<T>(
         IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
