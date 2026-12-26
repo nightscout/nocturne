@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models.V4;
@@ -27,6 +28,7 @@ public class GlookoTempBasalMapper
     {
         var tempBasals = new List<TempBasal>();
         var skipped = 0;
+        var unreadRates = new HashSet<string>();
 
         if (graphData?.Series == null)
             return new GlookoTempBasals(tempBasals, skipped);
@@ -100,7 +102,9 @@ public class GlookoTempBasalMapper
                         ? startTimestamp.AddSeconds(durationSeconds)
                         : (DateTime?)null;
 
-                var rate = ReportedBasalRate.Known(tempBasal.Y);
+                var rate = tempBasal.Y;
+                if (tempBasal.RateIsUnread)
+                    unreadRates.Add(GlookoTempBasalId.V3Temporary.Of(tempBasal.X));
 
                 tempBasals.Add(
                     new TempBasal
@@ -134,7 +138,9 @@ public class GlookoTempBasalMapper
                         ? startTimestamp.AddSeconds(durationSeconds)
                         : (DateTime?)null;
 
-                var rate = ReportedBasalRate.Known(basal.Y);
+                var rate = basal.Y;
+                if (basal.RateIsUnread)
+                    unreadRates.Add(GlookoTempBasalId.V3Scheduled.Of(basal.X));
 
                 tempBasals.Add(
                     new TempBasal
@@ -159,7 +165,7 @@ public class GlookoTempBasalMapper
             tempBasals.Count
         );
 
-        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds };
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, UnreadRateIds = unreadRates };
     }
 
     /// <inheritdoc cref="GlookoV2Spans.UnsettledFrom{T}"/>
@@ -170,6 +176,8 @@ public class GlookoTempBasalMapper
     {
         var tempBasals = new List<TempBasal>();
         var skipped = 0;
+        var unreadRates = new HashSet<string>();
+        var times = new List<FeedRecord>();
         var generalStarts = new Dictionary<string, DateTime>();
         var deletedIds = new HashSet<string>();
         var replacedIds = new HashSet<string>();
@@ -180,7 +188,9 @@ public class GlookoTempBasalMapper
         // TempBasals -> origin=Manual
         foreach (var span in Read(batchData.TempBasals, "V2 temp basal", GlookoTempBasalId.V2Temporary))
         {
-            var rate = ReportedBasalRate.Known(span.Record.Rate);
+            var rate = span.Record.Rate;
+            if (span.Record.RateIsUnread)
+                unreadRates.Add(GlookoTempBasalId.V2Temporary.Of(span.Raw.Ticks, span.Again));
             tempBasals.Add(
                 new TempBasal
                 {
@@ -201,7 +211,9 @@ public class GlookoTempBasalMapper
         // programmed basal_schedules and reclassify algorithm-driven adjustments.
         foreach (var span in Read(batchData.ScheduledBasals, "V2 scheduled basal", GlookoTempBasalId.V2Scheduled))
         {
-            var rate = ReportedBasalRate.Known(span.Record.Rate);
+            var rate = span.Record.Rate;
+            if (span.Record.RateIsUnread)
+                unreadRates.Add(GlookoTempBasalId.V2Scheduled.Of(span.Raw.Ticks, span.Again));
             tempBasals.Add(
                 new TempBasal
                 {
@@ -246,13 +258,14 @@ public class GlookoTempBasalMapper
             batchData.SuspendBasals?.Length ?? 0
         );
 
-        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, GeneralStarts = generalStarts, DeletedIds = deletedIds, ReplacedIds = replacedIds };
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, UnreadRateIds = unreadRates, Times = times, GeneralStarts = generalStarts, DeletedIds = deletedIds, ReplacedIds = replacedIds };
 
         IReadOnlyList<GlookoV2Span<T>> Read<T>(T?[]? records, string recordType, GlookoTempBasalId kind)
             where T : class, IGlookoV2Span
         {
             var feed = _v2Spans.Read(records, recordType);
             skipped += feed.Skipped;
+            times.AddRange(feed.Times);
             deletedIds.UnionWith(feed.Deleted.Select(raw => kind.Of(raw.Ticks)));
             replacedIds.UnionWith(feed.Replaced.Select(raw => kind.Of(raw.Ticks)));
             foreach (var span in feed.Spans)

@@ -107,21 +107,12 @@ internal sealed partial class BolusHandler : IMyLifeHandler
             ? amount
             : null;
 
-    /// <remarks>Not under <see cref="MyLifeMapperHelpers.BuildEventKey"/>, which holds the amount as mylife sent it.</remarks>
-    internal static FeedRecord ServedRecordOf(MyLifeEvent ev) => new(
-        UnreadRecord.KeyOf("bolus", ev.EventTypeId, ev.EventDateTime),
-        MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime).ToUtcDateTime(),
-        IsUnread: !ev.Deleted && AmountOf(ev) is null);
+    internal static FeedRecord ServedRecordOf(MyLifeEvent ev) =>
+        MyLifeMapperHelpers.ServedRecordOf("bolus", ev, isUnread: !ev.Deleted && AmountOf(ev) is null);
 
-    /// <summary>
-    /// The boluses mylife marks as deleted, of any age, which are no longer missing. One it replaced by a live event of
-    /// the same type and time is not here, since that event decides.
-    /// </summary>
-    internal static IEnumerable<FeedRecord> DeletedRecordsOf(IReadOnlyCollection<MyLifeEvent> events)
-    {
-        var live = events.Where(ev => !ev.Deleted && IsBolus(ev)).Select(ev => ServedRecordOf(ev).Key).ToHashSet(StringComparer.Ordinal);
-        return events.Where(ev => ev.Deleted && IsBolus(ev)).Select(ServedRecordOf).Where(record => !live.Contains(record.Key));
-    }
+    /// <inheritdoc cref="MyLifeMapperHelpers.DeletedRecordsOf"/>
+    internal static IEnumerable<FeedRecord> DeletedRecordsOf(IReadOnlyCollection<MyLifeEvent> events) =>
+        MyLifeMapperHelpers.DeletedRecordsOf("bolus", events.Where(IsBolus));
 
     /// <summary>The fields of a bolus event that the handler reads.</summary>
     private static readonly HashSet<string> ReadFields =

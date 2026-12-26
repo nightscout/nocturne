@@ -1,10 +1,13 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.MyLife.Mappers.Helpers;
 
@@ -51,6 +54,23 @@ internal static class MyLifeMapperHelpers
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
         // 40 chars to fix the length limit
         return Convert.ToHexString(hash).ToLowerInvariant()[..40];
+    }
+
+    /// <remarks>Not under <see cref="BuildEventKey"/>, which holds the amount as mylife sent it.</remarks>
+    internal static FeedRecord ServedRecordOf(string feed, MyLifeEvent ev, bool isUnread) => new(
+        UnreadRecord.KeyOf(feed, ev.EventTypeId, ev.EventDateTime),
+        ToUnixMilliseconds(ev.EventDateTime).ToUtcDateTime(),
+        isUnread);
+
+    /// <summary>
+    ///     The events of a feed that mylife marks as deleted, of any age, which are no longer missing. One it replaced
+    ///     by a live event of the same type and time is not here, since that event decides.
+    /// </summary>
+    internal static IEnumerable<FeedRecord> DeletedRecordsOf(string feed, IEnumerable<MyLifeEvent> events)
+    {
+        var byDeleted = events.ToLookup(ev => ev.Deleted, ev => ServedRecordOf(feed, ev, isUnread: false));
+        var live = byDeleted[false].Select(record => record.Key).ToHashSet(StringComparer.Ordinal);
+        return byDeleted[true].Where(record => !live.Contains(record.Key));
     }
 
     internal static bool IsBatteryRemovedIndication(JsonElement? info)
@@ -172,4 +192,10 @@ internal static class MyLifeMapperHelpers
         && element.TryGetProperty(name, out var value)
         && value.ValueKind == JsonValueKind.String
         && !string.IsNullOrWhiteSpace(value.GetString());
+
+    /// <summary>Whether the field was sent with a value, readable or not.</summary>
+    internal static bool IsSent(JsonElement? info, string name) =>
+        HoldsText(info, name)
+        || (info is { } element && element.TryGetProperty(name, out var value)
+            && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.String));
 }

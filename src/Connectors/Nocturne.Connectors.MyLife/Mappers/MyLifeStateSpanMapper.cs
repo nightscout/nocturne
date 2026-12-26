@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Handlers;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
@@ -38,8 +39,8 @@ internal sealed class MyLifeStateSpanMapper
     ///     a subset for output.
     /// </summary>
     /// <param name="withoutRate">
-    ///     Takes the basal rate and basal amount events whose number could not be read. A temp basal program
-    ///     can name a percentage alone, so one with no rate is not among them.
+    ///     Takes the events whose record has an unknown rate because their number could not be read, but for a temp
+    ///     basal program that gives a percentage alone, and for an event whose time another record covers.
     /// </param>
     internal static IEnumerable<TempBasal> MapTempBasals(
         IReadOnlyList<MyLifeEvent> events,
@@ -50,6 +51,7 @@ internal sealed class MyLifeStateSpanMapper
         var tempBasals = new List<TempBasal>();
         var programsWithoutRate = new List<TempBasal>();
         var reportedRates = new List<TempBasal>();
+        var unknown = new List<(MyLifeEvent Event, TempBasal Record)>();
 
         // Of an event sent twice, the first copy would end where the second starts, and so have no length.
         foreach (var ev in events.Where(ev => !ev.Deleted).DistinctBy(MyLifeMapperHelpers.BuildEventKey))
@@ -63,8 +65,8 @@ internal sealed class MyLifeStateSpanMapper
                     continue;
 
                 var mapped = handler.HandleStateSpan(ev, context).ToList();
-                if (ev.EventTypeId != MyLifeEventType.TempBasal && mapped.Any(t => t.Rate is null))
-                    withoutRate?.Add(ev);
+                if (!(ev.EventTypeId == MyLifeEventType.TempBasal && TempBasalHandler.GivesAPercentageAlone(ev)))
+                    unknown.AddRange(mapped.Where(t => t.Rate is null).Select(t => (ev, t)));
 
                 if (ev.EventTypeId == MyLifeEventType.BasalRate)
                     reportedRates.AddRange(mapped);
@@ -82,8 +84,44 @@ internal sealed class MyLifeStateSpanMapper
         // Post-process to set EndTimestamp on consecutive TempBasal records
         CalculateTempBasalEndTimes(tempBasals, joined);
 
+        foreach (var (ev, record) in unknown.Where(u => u.Record.Rate is null && RanForSomeTime(u.Record) && tempBasals.Contains(u.Record)))
+            withoutRate?.Add(ev);
+
         // Return sorted by StartTimestamp for consistent ordering
         return tempBasals.OrderBy(t => t.StartTimestamp);
+    }
+
+    /// <summary>
+    ///     The basal events of <paramref name="events"/> from <paramref name="sinceTicks"/> to
+    ///     <paramref name="endTicks"/>, those of <paramref name="withoutRate"/> that were
+    ///     sent a number as unread, and the deleted ones of any age.
+    /// </summary>
+    internal static IReadOnlyList<FeedRecord> BasalRecordsOf(
+        IReadOnlyCollection<MyLifeEvent> events, long sinceTicks, long endTicks, IReadOnlyCollection<MyLifeEvent> withoutRate)
+    {
+        const string feed = "basal";
+        var basals = events.Where(ev => Handlers.Any(handler => handler.CanHandleStateSpan(ev))).ToList();
+        return
+        [
+            .. basals.Where(ev => !ev.Deleted && ev.EventDateTime >= sinceTicks && ev.EventDateTime <= endTicks)
+                .Select(ev => MyLifeMapperHelpers.ServedRecordOf(feed, ev, isUnread: withoutRate.Contains(ev) && IsSentANumber(ev))),
+            .. MyLifeMapperHelpers.DeletedRecordsOf(feed, basals),
+        ];
+    }
+
+    private static bool IsSentANumber(MyLifeEvent ev)
+    {
+        var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
+        if (ev.EventTypeId != MyLifeEventType.Basal && info is null)
+            return !string.IsNullOrWhiteSpace(ev.InformationFromDevice);
+
+        return ev.EventTypeId switch
+        {
+            MyLifeEventType.Basal => !string.IsNullOrWhiteSpace(ev.Value),
+            MyLifeEventType.BasalRate => MyLifeMapperHelpers.IsSent(info, MyLifeJsonKeys.BasalRate),
+            _ => MyLifeMapperHelpers.IsSent(info, MyLifeJsonKeys.ValueInUperH)
+                || MyLifeMapperHelpers.IsSent(info, MyLifeJsonKeys.Percentage),
+        };
     }
 
     /// <summary>

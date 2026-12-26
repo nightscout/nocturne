@@ -223,6 +223,31 @@ public class MyFitnessPalReimportTests
         _unread.Standing.Keys.Should().Equal("entry:same");
     }
 
+    /// <summary>A run sends a stored one to its new day although that is before the window, and passes a new one over.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_entry_with_no_usable_date_that_got_a_date_before_the_window_does_not_stand(bool isStored)
+    {
+        if (isStored)
+            Stored("moved");
+        await ScheduledAsync(MyFitnessPalDiary.WithNoCursor(new("moved", "someday"), Entry("other")));
+        _unread.Standing.Keys.Should().Equal("entry:moved");
+
+        await ScheduledAsync(MyFitnessPalDiary.WithNoCursor(new("moved", "2025-01-10", "12:00:00"), Entry("other")));
+
+        _unread.Standing.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_entry_read_once_with_a_date_and_once_without_is_not_reported()
+    {
+        await ScheduledAsync(MyFitnessPalDiary.WithNoCursor(Entry("twice"), new("twice", "someday")));
+
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("twice");
+        _unread.Standing.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task What_the_diary_left_out_stands_until_a_read_of_it_all_finds_every_entry_with_an_id()
     {
@@ -458,14 +483,30 @@ public class MyFitnessPalReimportTests
     }
 
     [Fact]
-    public async Task An_entry_with_no_usable_date_is_unreadable_only_when_it_is_stored_in_the_window()
+    public async Task A_reimport_reports_an_entry_with_no_usable_date_only_when_it_is_stored_in_the_window()
     {
         Stored("in", "before");
         _storedAt["before"] = Now.AddDays(-30);
         MyFitnessPalDiaryEntry[] page = [new("in", "someday"), new("before", "someday"), new("new", "someday")];
 
         (await ReimportAsync(MyFitnessPalDiary.Of(page), Now.AddDays(-10))).ItemsUnreadable.Should().Be(1);
-        (await ScheduledAsync(MyFitnessPalDiary.Of(page))).ItemsUnreadable.Should().Be(0);
+        _unread.Standing.Keys.Should().Equal("entry:in");
+    }
+
+    [Fact]
+    public async Task An_entry_with_no_usable_date_stands_after_a_scheduled_sync_until_one_reads_its_date_or_the_source_deletes_it()
+    {
+        var result = await ScheduledAsync(MyFitnessPalDiary.Of(Undated("fixed"), Undated("deleted"), Undated("same"), Entry("good")));
+
+        result.Success.Should().BeTrue();
+        result.ItemsUnreadable.Should().Be(3);
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("good");
+        _unread.Standing.Keys.Should().BeEquivalentTo("entry:fixed", "entry:deleted", "entry:same");
+        _unread.Standing.Values.Should().OnlyContain(r => r.Kind == UnreadRecordKind.Record && r.At == null);
+
+        await ScheduledAsync(MyFitnessPalDiary.Of(Entry("fixed"), Entry("deleted", deleted: true), Undated("same")));
+
+        _unread.Standing.Keys.Should().Equal("entry:same");
     }
 
     [Theory]
