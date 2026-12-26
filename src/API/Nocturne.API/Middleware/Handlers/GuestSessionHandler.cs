@@ -90,17 +90,19 @@ public class GuestSessionHandler : IAuthHandler
         if (!_sessionCache.TryGet(tenantCtx.TenantId, grantId, out var session)
             || OAuthGrantState.IsExpiredAt(session?.ExpiresAt, _time.GetUtcNow().UtcDateTime))
         {
-            using var scope = _scopeFactory.CreateScope();
+            session = await _sessionCache.LoadAsync(tenantCtx.TenantId, grantId, async () =>
+            {
+                using var scope = _scopeFactory.CreateScope();
 
-            // Propagate tenant context into the child scope so RLS allows
-            // the oauth_grants query. Without this, a context created in the scope has
-            // TenantId = Guid.Empty and RLS silently filters out the row.
-            var tenantAccessor = scope.ServiceProvider.GetRequiredService<ITenantAccessor>();
-            tenantAccessor.SetTenant(tenantCtx);
+                // Propagate tenant context into the child scope so RLS allows
+                // the oauth_grants query. Without this, a context created in the scope has
+                // TenantId = Guid.Empty and RLS silently filters out the row.
+                var tenantAccessor = scope.ServiceProvider.GetRequiredService<ITenantAccessor>();
+                tenantAccessor.SetTenant(tenantCtx);
 
-            var guestLinkService = scope.ServiceProvider.GetRequiredService<IGuestLinkService>();
-            session = await guestLinkService.ValidateSessionAsync(grantId);
-            _sessionCache.Set(tenantCtx.TenantId, grantId, session);
+                var guestLinkService = scope.ServiceProvider.GetRequiredService<IGuestLinkService>();
+                return await guestLinkService.ValidateSessionAsync(grantId);
+            });
         }
 
         if (session is null)

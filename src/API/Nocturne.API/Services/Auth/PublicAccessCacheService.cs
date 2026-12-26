@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Caching.Memory;
+using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 
@@ -61,32 +62,18 @@ public sealed class PublicAccessCacheService
     /// A <see cref="PublicAccessInfo"/> with the resolved permissions, or <see langword="null"/>
     /// if the Public subject has no membership, no roles, or no effective permissions on the tenant.
     /// </returns>
-    public async Task<PublicAccessInfo?> GetPublicAccessAsync(Guid tenantId)
-    {
-        var cacheKey = $"public-permissions:{tenantId}";
-
-        if (_cache.TryGetValue(cacheKey, out PublicAccessInfo? cached))
-        {
-            return cached;
-        }
-
-        var result = await ResolvePublicAccessAsync(tenantId);
-
-        // Cache both hits and misses to avoid repeated DB queries
-        _cache.Set(cacheKey, result, CacheTtl);
-
-        return result;
-    }
+    public Task<PublicAccessInfo?> GetPublicAccessAsync(Guid tenantId) =>
+        _cache.GetOrLoadAsync(CacheKey(tenantId), async () =>
+            new LoadedValue<PublicAccessInfo>(await ResolvePublicAccessAsync(tenantId), CacheTtl));
 
     /// <summary>
     /// Evicts the cached permissions for the specified tenant.
     /// Call this when the Public subject's roles or direct permissions change.
     /// </summary>
     /// <param name="tenantId">The tenant whose cached Public permissions should be invalidated.</param>
-    public void Evict(Guid tenantId)
-    {
-        _cache.Remove($"public-permissions:{tenantId}");
-    }
+    public void Evict(Guid tenantId) => _cache.Evict(CacheKey(tenantId));
+
+    private static string CacheKey(Guid tenantId) => $"public-permissions:{tenantId}";
 
     private async Task<PublicAccessInfo?> ResolvePublicAccessAsync(Guid tenantId)
     {
