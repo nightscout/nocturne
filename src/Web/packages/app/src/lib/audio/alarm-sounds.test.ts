@@ -1466,7 +1466,7 @@ describe("how long a playback vibrates", () => {
   });
 });
 
-describe("how loud and how long a playback is", () => {
+describe("how loud a playback is", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();

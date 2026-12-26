@@ -75,6 +75,15 @@ public interface ISensorGlucoseRepository
         DateTime from, DateTime to, string? source, GlucoseStreams streams, CancellationToken ct = default);
 
     /// <summary>
+    /// The newest reading of one registered device with a usable value timestamped in [<paramref name="from"/>,
+    /// <paramref name="to"/>], or null. A reading of a bucket its stream lost and a copy deduplication hides count, since
+    /// both show that the device sends. With no <paramref name="source"/>, ephemeral sources
+    /// (<see cref="Nocturne.Core.Constants.DataSources.IsEphemeral"/>) are left out.
+    /// </summary>
+    Task<SensorGlucose?> GetLatestUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default);
+
+    /// <summary>
     /// Counts the readings <see cref="GetTrustedAsync"/> pages through with its default source and
     /// streams: every source, the canonical stream.
     /// </summary>
@@ -82,6 +91,14 @@ public interface ISensorGlucoseRepository
 
     /// <summary>When each reading <see cref="CountTrustedAsync"/> counts was taken, in no order.</summary>
     Task<IReadOnlyList<DateTime>> GetTrustedTimesAsync(DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
+    /// When each reading of <paramref name="source"/> in [<paramref name="from"/>, <paramref name="to"/>] was taken, in
+    /// no order. Those a person deleted count, so that a copy of one is not stored in its place; those the system
+    /// deleted do not.
+    /// </summary>
+    Task<IReadOnlyList<DateTime>> GetHeldTimesAsync(
+        string source, DateTime from, DateTime to, CancellationToken ct = default);
 
     Task<int> IV4Repository<SensorGlucose>.CountAsync(
         DateTime? from, DateTime? to, string? device, string? source, CancellationToken ct)

@@ -635,7 +635,10 @@ outage once the signal is lost (Kleene `or`, §2.4), and opens.
 them when it evaluates and gives each an offset from `now` (§4), so the reading's age says nothing
 about theirs. How old a forecast
 the host sends is the host's choice: the backend's device-status source sends none older than
-its recency limit, and its own forecast runs from the newest readings it has.
+its recency limit, and its own forecast (`PredictionService`) starts at the current time from the
+newest reading that measured glucose, so an error code or a reading marked invalid after it does not
+stop it. It gives none when that reading arrived more than 12 minutes ago or was measured more than
+30 minutes ago, whatever `glucose_freshness_minutes` the rule has.
 
 Under `hold` (§6.4) a rule with a stale fact opens nothing, an excursion open when the reading
 went stale stays open and does not enter hysteresis, a `sustained` timer over a stale leaf is
@@ -916,6 +919,25 @@ in §3 plus:
   replay, whose reading is at or before its tick. Stored readings, and what charts and statistics
   read, are not filtered. A reading within the tolerance is selected, and the engine reads its
   instant as `now`.
+- **A newest reading stored after a silence.** A connector marks a reading that it stored from a
+  device already silent for a while (`StoredAfterSilence`; CareLink marks one stored more than 20
+  minutes after the pump's last upload). It tells what happened, not what the glucose is, so no
+  glucose leaf reads it, whatever the rule's bound: `LatestValue`, `TrendRate`, `TrendBucket` and
+  `GlucoseBucket` are absent, and `LatestTimestamp` and `LastReadingAt` are its time. Its source still
+  gives the sensor state. The mark is set when the row is stored, and neither a later sync nor an edit
+  removes it.
+- **The primary CGM.** A person can name one CGM the primary (`IPrimaryCgm`). While that CGM has a
+  reading with a glucose value dated at most 12 minutes before `now` (`GlucoseConstants.StaleAfterMinutes`)
+  and no later than the clock tolerance allows, every context the backend builds reads the newest such
+  reading in place of the newest reading, even when another CGM has a newer one, and a copy
+  deduplication hides counts. The recent readings, the derived trend and the snooze's trend are then that
+  CGM's too, and `LastReadingAt` is its reading's, so a `signal_loss` of under 12 minutes measures the
+  primary. A reading of it with no value does not count: the context stays on its last value until
+  that is 12 minutes old. After that, or with no primary named and in use, the selection is the one above. The
+  selected reading can therefore move back in time, to a reading the primary sent before the other CGM's.
+  Nothing is written at the instant the primary falls silent, so the sweep evaluates the reading the
+  selection falls back to, as a reading with no recorded evaluation (§5.2).
+  The forecast Nocturne computes itself is not the primary's: it starts from the newest reading of any CGM.
 - **A newest reading with no glucose value.** It is still the newest reading: `LatestTimestamp`
   and `LatestReceivedAt` are its own, so the context is that reading's. `LatestValue`,
   `TrendRate`, `TrendBucket` and `GlucoseBucket` are absent, and `SensorState` is `no_value`, with
@@ -966,8 +988,10 @@ in §3 plus:
   does not recognise, and it replaces the older state, since the sensor has moved on from what it
   said before: the engine then sees the sensor's state absent (a `sensor_state` leaf reads unknown
   and the glucose leaves are not held), never the older state and never a state name it does not
-  know. A status that states neither field (or an empty CareLink value) writes
-  none, as it says nothing new. The host reads the state only from these reports. A newest report
+  know. A status that states neither field (or an empty CareLink value) says nothing new of the
+  state: it writes a report only for a transmitter battery or a sensor life left it states, and that
+  report names no field, so the reads of the state skip it and the older state stands. The host reads
+  the state only from these reports. A newest report
   whose state this build cannot read is no state in the same way. An entry is added only from a real
   upload. CareLink's: `NO_ERROR_MESSAGE` ok, `WARM_UP` warming up, `CALIBRATION_REQUIRED`
   calibration needed, `SENSOR_ERROR` and `CHANGE_SENSOR` error, `SENSOR_END_OF_LIFE` expired.
@@ -1007,9 +1031,9 @@ in §3 plus:
   Replay derives by the same rule from the readings it loads.
 - `TrendBucket` is the bucket of `TrendRate` (`> 3` rising_fast, `> 1` rising, `>= -1`
   flat, `>= -3` falling, else falling_fast, mg/dL/min). With `TrendRate` null it is the
-  bucket of the reading's stored arrow (`DoubleUp` rising_fast, `SingleUp`/`FortyFiveUp`
-  rising, `Flat` flat, `FortyFiveDown`/`SingleDown` falling, `DoubleDown` falling_fast;
-  any other arrow, or none, gives null). The arrow never becomes a `TrendRate`.
+  bucket of the reading's stored arrow (`TripleUp`/`DoubleUp` rising_fast,
+  `SingleUp`/`FortyFiveUp` rising, `Flat` flat, `FortyFiveDown`/`SingleDown` falling,
+  `DoubleDown`/`TripleDown` falling_fast; any other arrow, or none, gives null). The arrow never becomes a `TrendRate`.
 - **Forecast series.** `Predictions[]` (wire `predictions`, an array of `{offset_minutes,
   mgdl}`) is the `default` series, in the shape it has always had. `PredictionCurves` (wire
   `prediction_curves`, an object from curve name to such an array) holds the named curves. A
@@ -1066,7 +1090,9 @@ in §3 plus:
   carries no targets gives no entry, whatever the store holds. The entry in force is read at the local
   time of day shifted by the activation's timeshift, in the patient's timezone, else the snapshot's,
   else the profile settings', else UTC. With no entry the bucket falls back to its clinical defaults
-  and the targets stay absent, so a bucket rule still reads while a target rule waits. When the read
+  and the targets stay absent, so a bucket rule still reads while a target rule waits. An entry whose
+  low and high are equal is a single target and gives no range: `TargetLow` and `TargetHigh` are both
+  that value, and the bucket takes 70 and 180 in its place, with the entry's other bounds. When the read
   fails, both are absent and both rules wait. Replay fills them per tick, from the profile and
   schedule in effect at the tick.
 - **`TargetRangeHoldsUntil`** (wire `target_range_holds_until`) is the first instant after `now` at
@@ -1976,7 +2002,7 @@ decide it. The rule editor shows the same split, from the same reading of the tr
 /api/v4/alert-rules/forecast-use`). The sweep resolves the notice once the setting is set, the missing
 setting changes (and sends the new one), the rule no longer reads `predicted`, the forecast service is
 no longer registered, or the rule is no longer enabled. Too few readings, or any refusal that is not a
-setting, sends nothing. While that notice stands, a hold whose only held fact is `predictions` is not
+setting, sends nothing. While that notice stands and owes no dispatch, a hold whose only held fact is `predictions` is not
 sent the held notice, which would name the same cause again; the hold, and the close of an open alert
 at the bound, go on as for any hold. Once the notice is taken back, a hold that goes on is sent the
 held notice as any other is. A public share is not told the setting: the therapy settings are in no
@@ -1994,9 +2020,9 @@ overrun: the state got an end, or a later one started. While it stands and owes 
 fact is `state_spans` is not sent the `held` notice, as for the forecast above, nor is one that waits for
 both causes while both notices stand. A hold that closes an open alert is always sent `held_closed`.
 
-An `open_state` notice that a Do Not Disturb scope covers stays owed: each sweep asks the gate again, and
-sends the notice once no scope covers it, if it still stands then. Any other notice about a rule that a
-scope covers is recorded and not sent later.
+A notice about a rule that a Do Not Disturb scope covers stays owed, whatever its kind: each sweep asks the
+gate again, and sends the notice on all its channels once no scope covers it. One that is taken back before
+that is never sent.
 
 **A rule the host cannot read.** A stored rule whose condition type, severity or scope class names
 no member is not evaluated at all, so no evaluation, auto-resolve or hysteresis close (§6.1) moves
@@ -2515,12 +2541,22 @@ send the alert; otherwise the next evaluation decides again. Ending one also
 marks its event on the timeline ended, records the re-notification and holds the opening owed as a
 release does (§6.5.6), so a run that dies after the write is finished by the sweep. A member's mute is
 that member's acknowledgement: with no acknowledgement for everyone, the first mute is sent as one.
-Ending deletes the mutes that are more than 30 minutes old; a later one was made inside the gap and
+Ending deletes the mutes given more than 30 minutes ago; a later one was given inside the gap and
 stands. Known limit: with a mute that stands, the next gap is measured from that mute, not from the reading
 that ended this one, so one of 30 minutes or less can send the alert to the others again. Such an alert was never acknowledged for everyone, so the
 host keeps its count and its level, and sends it at that level. The readings it sends as `arrivals` are
 those stored up to a minute before the one it judges. An acknowledgement the host made itself as it sent an
 `info` alert is nobody's, and is not sent.
+
+An answer can reach the backend after the person gave it, with that time as its `givenAt`. When a gap ended an
+acknowledgement or a mute of the excursion after that time, sent again or not (a snooze, a silence), the
+answer is from before the gap and does not apply: an acknowledge-all leaves the excursion open, and an
+acknowledgement or mute of that one alert changes nothing and says so (`sent_again`). An interval repeat, a
+snooze lapse and a release end no answer, so they do not count. An answer that arrives just before the
+reading that ends the gap is as old as its `givenAt` too: a mute always, and an acknowledgement while there is a
+`watched_until` to measure the gap from. An answer is judged and written while it holds the excursion's row, so an
+end lands wholly before or after it. Known limit: when nobody had answered the alert before the gap, nothing
+measured it, so a late first answer applies.
 
 ---
 
@@ -2705,6 +2741,10 @@ it:
 - A **reading** tick at each canonical reading where live evaluated it (below), and one at the
   window's start, which stands for the evaluation of the last reading before the window. Every
   rule is evaluated there, as live evaluates every rule per reading (§5.2).
+- With a primary CGM (§4), a **reading** tick also at each reading of it that the canonical read hides, and one
+  a millisecond after its newest reading with a value has turned 12 minutes old, when another reading is
+  newer: live evaluates the one it falls back to at the next sweep. Replay selects by the CGM that is the
+  primary now, as it replays the rules of now.
 - A **sample** tick in a gap between readings, every 5 minutes after the last tick until the next
   reading. It is a sweep: each rule's elapsed hysteresis window closes (§6.1), then the rules the
   live sweep evaluates (wall-clock, §5.1) and the rules that read a fact other than `glucose`,
@@ -2929,6 +2969,11 @@ these, each by at most its 30 s sweep where the point does not say otherwise:
   instant its `for_minutes` is met, with the facts of the last tick. With 24 hours, or a time that ends
   before the next tick, an open exercise or connection problem is still active there, so replay shows an
   opening that the backend, which reads the span again, never makes (§3).
+- **The server's own forecast.** At a tick it reads the readings dated by the tick, among them any
+  stored after it, and ages one stored after the tick from its own time. So where a source delivers
+  late, replay can forecast from a reading live did not have yet, or have no forecast for some
+  minutes where live had one, and through an outage that a catch-up filled later it shows
+  forecasts live did not make.
 - **A reading's trend.** Replay derives it from the readings before the reading by timestamp,
   among them any stored after the reading's arrival; live derives it from those stored by then.
   This moves `rate_of_change` and `trend` only where uploads interleave out of order.

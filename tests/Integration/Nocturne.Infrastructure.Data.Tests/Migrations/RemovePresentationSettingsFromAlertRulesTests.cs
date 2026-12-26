@@ -111,10 +111,10 @@ public abstract class RemoveRuleSettingsFixture(string section, string migration
 }
 
 public sealed class RemoveAudioSettingsFixture() : RemoveRuleSettingsFixture(
-    "audio", "20261225032105_RemoveAudioSettingsFromAlertRules", "20261224080000_StopMappingDiscrepancyTables");
+    "audio", "20261225155920_RemoveAudioSettingsFromAlertRules", "20261225080825_RetireScopeClassBackfillJobV3");
 
 public sealed class RemoveVisualSettingsFixture() : RemoveRuleSettingsFixture(
-    "visual", "20261225073514_RemoveVisualSettingsFromAlertRules", "20261225032105_RemoveAudioSettingsFromAlertRules");
+    "visual", "20261226010922_RemoveVisualSettingsFromAlertRules", "20261226010810_AddAlertHoldBacks");
 
 [Trait("Category", "Integration")]
 public class RemoveAudioSettingsFromAlertRulesTests(RemoveAudioSettingsFixture fixture)

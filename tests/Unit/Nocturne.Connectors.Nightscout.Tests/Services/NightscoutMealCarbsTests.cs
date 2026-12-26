@@ -113,6 +113,54 @@ public class NightscoutMealCarbsTests
     }
 
     /// <summary>
+    /// The older copy itself is no answer, so it does not end the search for the current one, which may have moved.
+    /// One marked deleted is current too: applying the older one would bring its dose back.
+    /// </summary>
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData(0, false, true)]
+    [InlineData(0, true, true)]
+    [InlineData(-5, false, true)]
+    public async Task A_more_current_copy_of_a_record_is_found_beside_the_older_one(int? currentAfterDays, bool deleted, bool found)
+    {
+        var harness = new Harness { CarbsKey = UuidKey, AsksForNewerThan = UuidKey };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt, d =>
+        {
+            Carbs(d);
+            d["identifier"] = UuidKey;
+        });
+        if (currentAfterDays is { } days)
+            harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ef", MealAt.AddDays(days), d =>
+            {
+                Carbs(d);
+                d["identifier"] = MongoObjectId.Coerce(UuidKey);
+                if (deleted)
+                    d["isValid"] = false;
+            });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(found);
+    }
+
+    /// <summary>With the search for a more current copy cut off, the stored dose stays: the older one must not replace it on a guess.</summary>
+    [Fact]
+    public async Task A_search_that_was_not_made_leaves_the_stored_dose()
+    {
+        var harness = new Harness { CarbsKey = UuidKey, AsksForNewerThan = UuidKey };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt, d =>
+        {
+            Carbs(d);
+            d["identifier"] = UuidKey;
+        });
+        harness.FindsTake(TimeSpan.FromMinutes(1));
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
+    }
+
+    /// <summary>
     /// A meal of many boluses has more ids than one list may hold. The bolus the first list finds holds no carbs, which
     /// does not show that no other document has them.
     /// </summary>
@@ -448,6 +496,9 @@ public class NightscoutMealCarbsTests
         /// <summary>How many other meals the store asks about after the first, each with a stored record of its own.</summary>
         public int OtherMeals { get; init; }
 
+        /// <summary>The name of an older copy of the record the store read, when it asks for a more current one instead.</summary>
+        public string? AsksForNewerThan { get; init; }
+
         /// <summary>Whether the store asks about the carbs twice, then about those of another record.</summary>
         public bool AsksAgainAndForOthers { get; init; }
 
@@ -504,7 +555,9 @@ public class NightscoutMealCarbsTests
                 try
                 {
                     Answers.Add(await ServedRecords.StillServedAsync(
-                        new StoredMealCarbs(CarbsKey, record, CarbsAt, HasCarbs, meal) { OtherIds = OtherIds }, ct));
+                        AsksForNewerThan is { } older
+                            ? new OutdatedCopy(CarbsKey, record, CarbsAt, older, t => t.UpstreamIdentifier != older, meal)
+                            : new StoredMealCarbs(CarbsKey, record, CarbsAt, HasCarbs, meal) { OtherIds = OtherIds }, ct));
                 }
                 catch (RecordUnansweredException)
                 {
@@ -562,7 +615,7 @@ public class NightscoutMealCarbsTests
                 Log,
                 Delays.Object,
                 registration.Object,
-                new NightscoutLookups(),
+                new RecordLookups(),
                 SettableTenantAccessor.Resolved(),
                 Clock,
                 publisher.Object);

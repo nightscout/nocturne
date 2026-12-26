@@ -1146,9 +1146,15 @@ export function renotifyIssue(
   return null;
 }
 
-/** Brings the repeat fields in line with what a save stored. */
-export function markRenotifySaved(state: RuleEditorState): void {
-  state.hasStoredRenotify = state.renotify !== null;
+/**
+ * Brings the fields that say what is stored in line with a save of `sent`: the state as it was when
+ * the save started, which `state` can have moved on from.
+ */
+export function markSaved(state: RuleEditorState, sent: RuleEditorState): void {
+  state.hasStoredRenotify = sent.renotify !== null;
+  state.hasStoredFreshnessBound = sent.glucoseFreshnessMinutes !== undefined;
+  state.clearGlucoseFreshness =
+    state.hasStoredFreshnessBound && state.glucoseFreshnessMinutes === undefined;
 }
 
 /**
@@ -1176,12 +1182,6 @@ export function toReplayRule(
       ? defaultGlucoseFreshnessMinutes
       : body.glucoseFreshnessMinutes,
   };
-}
-
-/** Brings the freshness fields in line with what a save stored. */
-export function markFreshnessSaved(state: RuleEditorState): void {
-  state.hasStoredFreshnessBound = state.glucoseFreshnessMinutes !== undefined;
-  state.clearGlucoseFreshness = false;
 }
 
 /** Why the rule's glucose freshness bound cannot be saved, or `null` when it can. */

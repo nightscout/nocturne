@@ -94,6 +94,13 @@ public class ConnectorFoodEntry
     [JsonPropertyName("food")]
     public Food? Food { get; set; }
 
+    /// <summary>
+    /// The name of the logged food: that of <see cref="Food"/>, or the name the source sent when the food list
+    /// does not hold the food. Null when neither is known.
+    /// </summary>
+    [JsonPropertyName("foodName")]
+    public string? FoodName { get; set; }
+
     /// <summary>When the food was consumed (as reported by the external system)</summary>
     [JsonPropertyName("consumedAt")]
     public DateTimeOffset ConsumedAt { get; set; }
@@ -106,21 +113,21 @@ public class ConnectorFoodEntry
     [JsonPropertyName("mealName")]
     public string MealName { get; set; } = string.Empty;
 
-    /// <summary>Carbohydrate amount in grams for the consumed serving</summary>
+    /// <summary>Carbohydrate amount in grams for the consumed serving, or null when the source did not report it</summary>
     [JsonPropertyName("carbs")]
-    public decimal Carbs { get; set; }
+    public decimal? Carbs { get; set; }
 
-    /// <summary>Protein amount in grams for the consumed serving</summary>
+    /// <summary>Protein amount in grams for the consumed serving, or null when the source did not report it</summary>
     [JsonPropertyName("protein")]
-    public decimal Protein { get; set; }
+    public decimal? Protein { get; set; }
 
-    /// <summary>Fat amount in grams for the consumed serving</summary>
+    /// <summary>Fat amount in grams for the consumed serving, or null when the source did not report it</summary>
     [JsonPropertyName("fat")]
-    public decimal Fat { get; set; }
+    public decimal? Fat { get; set; }
 
-    /// <summary>Energy in kilojoules for the consumed serving</summary>
+    /// <summary>Energy in kilojoules for the consumed serving, or null when the source did not report it</summary>
     [JsonPropertyName("energy")]
-    public decimal Energy { get; set; }
+    public decimal? Energy { get; set; }
 
     /// <summary>Dietary fibre in grams for the consumed serving, or null when the source did not report it</summary>
     [JsonPropertyName("fiber")]
@@ -148,7 +155,7 @@ public class ConnectorFoodEntry
     [JsonPropertyName("status")]
     public ConnectorFoodEntryStatus Status { get; set; } = ConnectorFoodEntryStatus.Pending;
 
-    /// <summary>The carb intake the entry is a food line of, while <see cref="Status"/> is Matched; null otherwise or when not recorded</summary>
+    /// <summary>The carb intake the entry is a food line of, while <see cref="Status"/> is Matched, or was before a delete of the connector's data; null otherwise or when not recorded</summary>
     [JsonPropertyName("matchedCarbIntakeId")]
     public Guid? MatchedCarbIntakeId { get; set; }
 
@@ -191,21 +198,21 @@ public class ConnectorFoodEntryImport
     [JsonPropertyName("mealName")]
     public string? MealName { get; set; }
 
-    /// <summary>Carbohydrate amount in grams for the consumed serving</summary>
+    /// <summary>Carbohydrate amount in grams for the consumed serving, or null when the source did not report it</summary>
     [JsonPropertyName("carbs")]
-    public decimal Carbs { get; set; }
+    public decimal? Carbs { get; set; }
 
-    /// <summary>Protein amount in grams for the consumed serving</summary>
+    /// <summary>Protein amount in grams for the consumed serving, or null when the source did not report it</summary>
     [JsonPropertyName("protein")]
-    public decimal Protein { get; set; }
+    public decimal? Protein { get; set; }
 
-    /// <summary>Fat amount in grams for the consumed serving</summary>
+    /// <summary>Fat amount in grams for the consumed serving, or null when the source did not report it</summary>
     [JsonPropertyName("fat")]
-    public decimal Fat { get; set; }
+    public decimal? Fat { get; set; }
 
-    /// <summary>Energy in kilojoules for the consumed serving</summary>
+    /// <summary>Energy in kilojoules for the consumed serving, or null when the source did not report it</summary>
     [JsonPropertyName("energy")]
-    public decimal Energy { get; set; }
+    public decimal? Energy { get; set; }
 
     /// <summary>Dietary fibre in grams for the consumed serving, or null when the source did not report it</summary>
     [JsonPropertyName("fiber")]
@@ -249,6 +256,13 @@ public class ConnectorFoodEntryImport
     public bool IsRecorrection { get; set; }
 
     /// <summary>
+    /// Whether the entry is older than a scheduled run reads, and is read again after a delete. Stored as new, it
+    /// waits for a match and raises no suggestion of its own: the suggestions of years would push out today's.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsHistory { get; set; }
+
+    /// <summary>
     /// Optional food details for upsert/deduplication of the food item in the Nocturne food database.
     /// When provided, Nocturne will create or update a <see cref="Food"/> record using the external food data.
     /// </summary>
@@ -276,21 +290,24 @@ public class ConnectorFoodImport
     [JsonPropertyName("brandName")]
     public string? BrandName { get; set; }
 
-    /// <summary>Carbohydrate amount in grams per standard portion</summary>
+    /// <summary>
+    /// Carbohydrate amount in grams per standard portion, or null when the source did not report it. The food
+    /// list holds only foods with known carbs, so such a food only names its entry.
+    /// </summary>
     [JsonPropertyName("carbs")]
-    public decimal Carbs { get; set; }
+    public decimal? Carbs { get; set; }
 
     /// <summary>Protein amount in grams per standard portion</summary>
     [JsonPropertyName("protein")]
-    public decimal Protein { get; set; }
+    public decimal? Protein { get; set; }
 
     /// <summary>Fat amount in grams per standard portion</summary>
     [JsonPropertyName("fat")]
-    public decimal Fat { get; set; }
+    public decimal? Fat { get; set; }
 
     /// <summary>Energy in kilojoules per standard portion</summary>
     [JsonPropertyName("energy")]
-    public decimal Energy { get; set; }
+    public decimal? Energy { get; set; }
 
     /// <summary>Standard portion size (numeric quantity)</summary>
     [JsonPropertyName("portion")]
@@ -299,6 +316,15 @@ public class ConnectorFoodImport
     /// <summary>Unit of measurement for the portion (e.g., "g", "ml", "oz")</summary>
     [JsonPropertyName("unit")]
     public string? Unit { get; set; }
+
+    /// <summary>
+    /// Whether the source describes the food in the serving last logged, and not always in the same one. A stored
+    /// food then keeps the size it was first stored with, since the food lines of earlier meals count portions of
+    /// that size; an entry of another size counts portions of the stored one, and only an import of the stored size
+    /// corrects its values.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsLoggedSize { get; set; }
 }
 
 /// <summary>One nutrient amount a connector reported for a food entry.</summary>

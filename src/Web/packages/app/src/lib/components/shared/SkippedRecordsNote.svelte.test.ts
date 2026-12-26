@@ -1,9 +1,39 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
+import { page as pageState } from "$app/state";
+import { formatMediumDate, formatMediumDateRange } from "#lib/utils/formatting.js";
 import SkippedRecordsNote from "./SkippedRecordsNote.svelte";
 
+const initialData = pageState.data;
+
 describe("SkippedRecordsNote", () => {
+  afterEach(() => {
+    pageState.data = initialData;
+  });
+
+  it("links the refused records for a member who can open the list", async () => {
+    pageState.data = { user: { name: "Anna" }, effectivePermissions: ["tenant.settings"] };
+    await render(SkippedRecordsNote, { refused: 2 });
+
+    await expect
+      .element(page.getByRole("link", { name: "Rejected uploads" }))
+      .toHaveAttribute("href", "/reports/data-quality/rejected-uploads");
+    await expect.element(page.getByText(/They are listed under/)).toBeVisible();
+  });
+
+  it.each([
+    ["cannot read the list", { effectivePermissions: ["connectors.readwrite"] }],
+    ["is limited to 24 hours", { effectivePermissions: ["*"], limitTo24Hours: true }],
+  ])("names no list for a member who %s", async (_why, data) => {
+    pageState.data = { user: { name: "Anna" }, ...data };
+    await render(SkippedRecordsNote, { refused: 1 });
+
+    await expect.element(page.getByText("1 record could not be stored.")).toBeVisible();
+    await expect.element(page.getByText(/listed under/)).not.toBeInTheDocument();
+    expect(page.getByRole("link").elements()).toHaveLength(0);
+  });
+
   it("names each basal program it could not read, and says what is in use", async () => {
     await render(SkippedRecordsNote, {
       unreadableBasalPrograms: [
@@ -23,6 +53,37 @@ describe("SkippedRecordsNote", () => {
       .element(
         page.getByText(
           'basal program "Sick" and has no earlier version of it. There is no basal rate for this program.'
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("names the days that the next syncs get", async () => {
+    await render(SkippedRecordsNote, {
+      historyToCome: {
+        from: new Date(2026, 4, 1, 12).toISOString(),
+        to: new Date(2026, 4, 15, 12).toISOString(),
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          `In the next syncs, Nocturne gets the records from this time: ${formatMediumDateRange(new Date(2026, 4, 1), new Date(2026, 4, 15))}.`
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("names the day before which the next syncs get everything", async () => {
+    await render(SkippedRecordsNote, {
+      historyToCome: { to: new Date(2026, 4, 15, 12).toISOString() },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          `In the next syncs, Nocturne gets the records from before ${formatMediumDate(new Date(2026, 4, 15))}.`
         )
       )
       .toBeVisible();
@@ -116,7 +177,7 @@ describe("SkippedRecordsNote", () => {
     await expect
       .element(
         page.getByText(
-          "1 dose was not added or updated because Nocturne could not read the amount. If Nocturne already has an amount for it, that amount does not change."
+          "1 dose was not added or updated because Nocturne could not read the amount or the time. If Nocturne already has an amount for it, that amount does not change."
         )
       )
       .toBeVisible();
@@ -125,9 +186,19 @@ describe("SkippedRecordsNote", () => {
     await expect
       .element(
         page.getByText(
-          "3 doses were not added or updated because Nocturne could not read the amounts. If Nocturne already has an amount for a dose, that amount does not change."
+          "3 doses were not added or updated because Nocturne could not read the amounts or the times. If Nocturne already has an amount for a dose, that amount does not change."
         )
       )
+      .toBeVisible();
+  });
+
+  it("names the days the source did not answer for", async () => {
+    await render(SkippedRecordsNote, {
+      unansweredDays: [{ from: "2026-03-29", through: "2026-04-25" }],
+    });
+
+    await expect
+      .element(page.getByText(/did not send the data for\s+Mar 29\s–\sApr 25, 2026\. Records can/))
       .toBeVisible();
   });
 

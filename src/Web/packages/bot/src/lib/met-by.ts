@@ -1,6 +1,7 @@
 import { AlertLimitFact, ForecastCurve } from "@nocturne/api-client";
 import type { MetPoint } from "../types.js";
 import { formatGlucose, readingText } from "./format.js";
+import type { GlucoseUnitLabel } from "./reader-display.js";
 
 /**
  * The words for each forecast curve. A curve this build does not know is shown as the engine sent
@@ -37,7 +38,7 @@ function minutes(offset: number): string {
  * ", limit 70 mg/dL (target low minus 10 mg/dL)" for a limit from a fact: the number compared with,
  * then where it came from. Nothing for a number.
  */
-function comparedWith(point: MetPoint, unit: "mg/dL" | "mmol/L"): string {
+function comparedWith(point: MetPoint, unit: GlucoseUnitLabel): string {
   if (point.limitFact === undefined || point.limit === undefined) return "";
   const fact = isLimitFact(point.limitFact) ? LIMIT_FACT_NAMES[point.limitFact] : point.limitFact;
   const offset = point.limitOffset ?? 0;
@@ -59,7 +60,7 @@ function comparedWith(point: MetPoint, unit: "mg/dL" | "mmol/L"): string {
  * fact: which curve and where, and the target it was compared with, so the reader knows what fired.
  * A kind this build does not know is left out.
  */
-export function describeMetBy(points: MetPoint[] | undefined, unit: "mg/dL" | "mmol/L") {
+export function describeMetBy(points: MetPoint[] | undefined, unit: GlucoseUnitLabel) {
   return (points ?? []).flatMap((point, index) => {
     if (point.value === undefined) return [];
     const estimate = point.outsideSensorRange ? " (estimate)" : "";
