@@ -126,7 +126,11 @@ export function replayResult(
         log.rule_id,
         log.leaves.map((leaf) => ({
           leafId: leaf.leaf_id,
-          points: leaf.points.map((p) => ({ atMs: p.at_ms, value: p.value })),
+          points: leaf.points.map((p) => ({
+            atMs: p.at_ms,
+            value: p.value,
+            unknown: p.unknown,
+          })),
         })),
       ])
     ),
@@ -155,11 +159,9 @@ export function chartData(scenario: Scenario): TransformedChartData {
       label: c.label,
       treatmentId: `carbs-${c.at}`,
     })),
-    bolusMarkers: scenario.boluses.map((b) => ({
-      time: b.at,
-      insulin: b.units,
-      treatmentId: `bolus-${b.at}`,
-    })),
+    bolusMarkers: scenario.boluses
+      .filter((b) => b.at >= scenario.start)
+      .map((b) => ({ time: b.at, insulin: b.units, treatmentId: `bolus-${b.at}` })),
     iobSeries,
     cobSeries,
     minIob: Math.min(0, ...iobSeries.map((p) => p.value)),

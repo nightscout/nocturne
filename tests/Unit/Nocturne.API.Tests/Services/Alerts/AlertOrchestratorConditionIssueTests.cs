@@ -9,6 +9,7 @@ using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Tests.Services.BackgroundServices;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Alerts.Native;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Services;
@@ -353,6 +354,7 @@ public class AlertOrchestratorConditionIssueTests
                 Mock.Of<IExcursionResolutionHandler>(),
                 new ConditionVersionLog(),
                 Validator.Object,
+                Mock.Of<IStateSpanService>(),
                 TimeProvider.System,
                 Logger);
 

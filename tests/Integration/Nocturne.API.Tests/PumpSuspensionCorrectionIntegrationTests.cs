@@ -315,6 +315,67 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
     }
 
+    /// <summary>
+    /// No status came for longer than a day before the delivering one, so the suspension expired: it ends at the first
+    /// status after the last suspended one, or a day after its start.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 24 * 60)]
+    [InlineData(300, 300)]
+    public async Task Deleting_a_resume_ends_a_suspension_that_no_status_confirmed_for_a_day_at_its_limit(int? silent, int end)
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        var resume = PumpEvent("Pump Resume", At(7));
+        await SendAsync(resume);
+        if (silent is { } at)
+            await SendAsync(Status(At(at), suspended: null));
+        await SendAsync(Status(At(30 * 60), suspended: false));
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(end))]);
+        (await SpansAsync("metadata", read => read.GetString(0))).Should().ContainSingle()
+            .Which.Should().Contain(StateSpanMetadataExtensions.ExpiredEndKey);
+    }
+
+    /// <summary>The delivering status is hours after the last suspended one, so it does not say when the pump resumed.</summary>
+    [Theory]
+    [InlineData(10, 10, false)]
+    [InlineData(300, 300, true)]
+    public async Task Deleting_a_resume_marks_the_end_a_status_gives_after_a_gap(int delivering, int end, bool marked)
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        var resume = PumpEvent("Pump Resume", At(7));
+        await SendAsync(resume);
+        await SendAsync(Status(At(delivering), suspended: false));
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(end))]);
+        var metadata = (await SpansAsync("coalesce(metadata::text, '')", read => read.GetString(0))).Should().ContainSingle().Subject;
+        metadata.Contains(StateSpanMetadataExtensions.ExpiredEndKey, StringComparison.Ordinal).Should().Be(marked);
+    }
+
+    /// <summary>No status says that the pump delivers after the silence: the next opens a suspension, or does not say.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public async Task Deleting_a_resume_ends_a_suspension_that_expired_when_no_delivering_status_follows(bool? next)
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        var resume = PumpEvent("Pump Resume", At(7));
+        await SendAsync(resume);
+        await SendAsync(Status(At(40 * 60), suspended: next));
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal(
+            next == true ? [(At(0), (DateTime?)At(24 * 60)), (At(40 * 60), null)] : [(At(0), (DateTime?)At(24 * 60))]);
+    }
+
     [Fact]
     public async Task Deleting_a_resume_does_not_end_its_suspension_at_a_status_that_repeats_that_the_pump_delivers()
     {
@@ -509,9 +570,10 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
     }
 
     [Theory]
-    [InlineData("Pump Suspend")]
-    [InlineData("Pump Resume")]
-    public async Task Restoring_a_deleted_event_brings_back_what_it_did(string eventType)
+    [InlineData("Pump Suspend", false)]
+    [InlineData("Pump Resume", false)]
+    [InlineData("Pump Suspend", true)]
+    public async Task Restoring_a_deleted_event_brings_back_what_it_did(string eventType, bool inBulk)
     {
         await SendAsync(PumpEvent("Pump Suspend", At(0)));
         await SendAsync(PumpEvent("Pump Resume", At(10)));
@@ -522,7 +584,9 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         (await AuthenticatedClient.DeleteAsync($"/api/v4/observations/device-events/{id}")).EnsureSuccessStatusCode();
         (await SuspensionsAsync()).Should().Equal(eventType == "Pump Suspend" ? [] : [(At(0), (DateTime?)null)]);
 
-        (await AuthenticatedClient.PostAsync($"/api/v4/observations/device-events/{id}/restore", null)).EnsureSuccessStatusCode();
+        (inBulk
+            ? await AuthenticatedClient.PostAsJsonAsync("/api/v4/observations/device-events/restore", new[] { id })
+            : await AuthenticatedClient.PostAsync($"/api/v4/observations/device-events/{id}/restore", null)).EnsureSuccessStatusCode();
 
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
     }
@@ -583,8 +647,12 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
     {
         DeviceEvent Synced(DeviceEventType eventType, int minutes) => new()
         {
-            EventType = eventType, Timestamp = At(minutes), LegacyId = $"sync-{minutes}", SyncIdentifier = $"sync-{minutes}",
-            DataSource = "glooko-connector", Device = "glooko-connector",
+            EventType = eventType,
+            Timestamp = At(minutes),
+            LegacyId = $"sync-{minutes}",
+            SyncIdentifier = $"sync-{minutes}",
+            DataSource = "glooko-connector",
+            Device = "glooko-connector",
         };
         async Task SyncAsync()
         {

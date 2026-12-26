@@ -288,17 +288,45 @@ public class InAppProviderTests
             .Should().Be(type, "resolving the notice archives the notifications of the type it created");
     }
 
+    [Fact]
+    public async Task EveryStateThatCanBePastItsLongestRunHasAText()
+    {
+        foreach (var category in Enum.GetValues<StateSpanCategory>().Where(c => StateSpanLongestRun.Of(c) is not null))
+            await _sut.SendAsync(
+                Recipient,
+                MakePayload(AlertRuleSeverity.Info) with
+                {
+                    Kind = AlertPayloadKind.OpenState,
+                    OpenState = new AlertOpenState(category, RuleCannotAlert: true),
+                },
+                CancellationToken.None);
+
+        _notification.Invocations.Select(i => i.Arguments[7]).Should().NotContainNulls().And.OnlyHaveUniqueItems();
+    }
+
     /// <summary>A notice says what is wrong with the rule: without its subtitle it reads like the alert itself.</summary>
     [Theory]
     [InlineData(AlertPayloadKind.Unevaluable, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertUnevaluableSubtitle)]
     [InlineData(AlertPayloadKind.RepeatUnevaluable, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertRepeatUnevaluableSubtitle)]
     [InlineData(AlertPayloadKind.NoLevelZeroChannel, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertNoLevelZeroChannelSubtitle)]
+    [InlineData(AlertPayloadKind.OpenState, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertOpenExerciseSubtitle, StateSpanCategory.Exercise)]
+    [InlineData(AlertPayloadKind.OpenState, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertOpenExerciseSilentSubtitle, StateSpanCategory.Exercise, true)]
+    [InlineData(AlertPayloadKind.OpenState, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertOpenPumpConnectionSubtitle, StateSpanCategory.PumpConnectivity)]
+    [InlineData(AlertPayloadKind.OpenState, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertOpenPumpConnectionSilentSubtitle, StateSpanCategory.PumpConnectivity, true)]
     [InlineData(AlertPayloadKind.Held, InAppNotificationType.AlertHeld, NotificationLabel.AlertHeldSubtitle)]
     [InlineData(AlertPayloadKind.HeldClosed, InAppNotificationType.AlertHeld, NotificationLabel.AlertHeldClosedSubtitle)]
     public async Task SendAsync_ANotice_SaysWhatItIsAbout(
-        AlertPayloadKind kind, InAppNotificationType type, NotificationLabel subtitle)
+        AlertPayloadKind kind, InAppNotificationType type, NotificationLabel subtitle,
+        StateSpanCategory? openState = null, bool ruleCannotAlert = false)
     {
-        await _sut.SendAsync(Recipient, MakePayload(AlertRuleSeverity.Info) with { Kind = kind }, CancellationToken.None);
+        await _sut.SendAsync(
+            Recipient,
+            MakePayload(AlertRuleSeverity.Info) with
+            {
+                Kind = kind,
+                OpenState = openState is { } category ? new AlertOpenState(category, ruleCannotAlert) : null,
+            },
+            CancellationToken.None);
 
         _notification.Verify(n => n.CreateNotificationAsync(
             It.IsAny<string>(), type, It.IsAny<string>(),

@@ -18,6 +18,7 @@ using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Tests.Shared.Mocks;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.API.Tests.Services.Devices;
 
@@ -84,6 +85,18 @@ public class ReservoirEstimationServiceTests
         var estimate = await _sut.GetEstimateAsync(null);
 
         estimate.Should().Be(new ReservoirEstimate(42m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 34m));
+    }
+
+    [Fact]
+    public async Task ARunningExtendedBolus_TakesOnlyWhatItHasGiven()
+    {
+        var read = Now.AddMinutes(-90);
+        SetupSnapshots(new PumpSnapshot { Reservoir = 50, Timestamp = read });
+        SetupSegments(new BasalSegment(Mills(read), Mills(Now), 0, 0, "Default"));
+        PumpDeliveryStores.HoldBoluses(
+            _boluses, new Bolus { Timestamp = Now.AddHours(-1), Insulin = 6, ImmediateInsulin = 2, BolusType = BolusType.Dual, Duration = 240 });
+
+        (await _sut.GetEstimateAsync(null))!.Units.Should().Be(47m);
     }
 
     [Fact]
@@ -475,6 +488,18 @@ public class ReservoirEstimationServiceTests
         estimate!.Floor.Should().Be(80m);
         _tempBasals.Verify(r => r.GetAsync(
             Now.AddDays(-7), Now, null, null, It.IsAny<int>(), 0, false, It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task UpperBound_FloorLeavesOutTheRateOfATempShorterThanAMinute()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        SetupTempBasals(
+            MakeTempBasal(rate: 1080, start: Now.AddDays(-2), end: Now.AddDays(-2).AddSeconds(1)),
+            MakeTempBasal(rate: 1.0, start: Now.AddHours(-10), end: Now.AddHours(-5)),
+            MakeTempBasal(rate: 3.0, start: Now.AddHours(-5), end: Now.AddHours(-1)));
+
+        (await _sut.GetEstimateAsync(null))!.Floor.Should().Be(80m);
     }
 
     [Fact]

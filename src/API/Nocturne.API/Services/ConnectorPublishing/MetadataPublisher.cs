@@ -218,6 +218,13 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         => _connectorFoodEntryService.GetStoredEntriesAsync(source, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<ConnectorFoodEntry>> GetFoodEntriesByIdAsync(
+        IReadOnlyCollection<string> externalEntryIds,
+        string source,
+        CancellationToken cancellationToken = default)
+        => _connectorFoodEntryService.GetByExternalIdsAsync(source, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(
         IEnumerable<string> presentExternalEntryIds,
         DateTimeOffset from,
@@ -626,8 +633,29 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         => _stateSpanService.GetOpenFromSourceAsync(source, category, cancellationToken);
 
     /// <inheritdoc />
+    public async Task<int> WithdrawStateSpansAsync(
+        string source, IReadOnlySet<string> originalIds, CancellationToken cancellationToken = default)
+    {
+        var stored = await _stateSpanService.GetStateSpansKeyedAsync(originalIds, cancellationToken);
+        var withdrawn = 0;
+        using (PushSystemAudit())
+        {
+            foreach (var span in stored.Where(span => span.Source == source))
+                withdrawn += (await _stateSpanService.WithdrawStateSpanAsync(span.Id!, WriteOrigin.Live, cancellationToken)).Count;
+        }
+
+        return withdrawn;
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default)
         => _stateSpanService.GetStateSpansKeyedAsync(originalIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<string>> GetTakenStateSpanKeysAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+        => _stateSpanService.GetTakenKeysAsync(originalIds, cancellationToken);
 }

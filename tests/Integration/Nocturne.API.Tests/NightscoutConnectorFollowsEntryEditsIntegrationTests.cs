@@ -10,6 +10,7 @@ using Moq;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -38,7 +39,7 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
 
     private readonly FakeNightscoutEntries _upstream = new();
     private readonly InMemoryConnectorStateStore _state = new();
-    private readonly NightscoutLookups _lookups = new();
+    private readonly RecordLookups _lookups = new();
     private readonly DateTimeOffset _old = DateTimeOffset.UtcNow.AddDays(-2).AddMinutes(-Random.Shared.Next(0, 600));
     private readonly NightscoutConnectorConfiguration _config = new()
     {
@@ -192,12 +193,12 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
 
     /// <summary>
     /// A corrected clock moves more readings than a sync may delete. This source finds an entry by one id at a time, so
-    /// the oldest ten move first and the next full check goes on with the rest.
+    /// the oldest sixty move first and the next full check goes on with the rest.
     /// </summary>
     [Fact]
     public async Task Many_entries_moved_out_of_the_window_keep_their_rows_and_take_their_new_time_over_two_syncs()
     {
-        var times = Enumerable.Range(0, 12).ToDictionary(_ => MongoObjectId.NewObjectId(), i => _old.AddMinutes(5 * (i + 1)));
+        var times = Enumerable.Range(0, 62).ToDictionary(_ => MongoObjectId.NewObjectId(), i => _old.AddMinutes(i + 1));
         foreach (var (id, at) in times)
             _upstream.Add(id, at, Sgv(120));
         await ImportOldReadingAsync();
@@ -215,7 +216,7 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
             });
         }
 
-        foreach (var expected in new[] { 10, 12 })
+        foreach (var expected in new[] { 60, 62 })
         {
             _state.Resume.Remove(FullReconcileKey);
             await CatchUpAsync();

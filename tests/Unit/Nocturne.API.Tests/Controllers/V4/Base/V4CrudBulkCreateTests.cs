@@ -52,6 +52,18 @@ public class V4CrudBulkCreateTests
     }
 
     [Fact]
+    public async Task Boluses_ThatNameNoGroup_EachGetTheirOwn()
+    {
+        var result = await Boluses(EchoingBolusRepository()).CreateBulk(
+        [
+            new CreateBolusRequest { Timestamp = T0, Insulin = 4 },
+            new CreateBolusRequest { Timestamp = T0.AddHours(2), Insulin = 2 },
+        ]);
+
+        Created(result).Select(b => b.CorrelationId).Should().NotContainNulls().And.OnlyHaveUniqueItems();
+    }
+
+    [Fact]
     public async Task Boluses_OverTheCap_IsRejectedAndNothingIsWritten()
     {
         var repo = new Mock<IBolusRepository>();

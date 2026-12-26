@@ -8,6 +8,7 @@
     keptSummary,
     isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { heldReadingOf } from "#lib/stores/first-reading.js";
   import { isNewDocument } from "#lib/utils/served-with-document.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { createAuthStore } from "#lib/stores/auth-store.svelte.js";
@@ -96,6 +97,8 @@
   if (data.canViewRealtimeData) {
     realtimeStore.firstReading ??= page.data.firstReading ?? null;
     realtimeStore.firstSummary ??= page.data.firstSummary ?? null;
+    if (isNewDocument(page.data.servedAt))
+      realtimeStore.heldReading ??= heldReadingOf(realtimeStore.firstSummary);
   }
   if (browser) realtimeStore.grantedScopes = () => data.effectivePermissions;
   // Started while this layout initialises, ahead of the page beneath it: effects run only once
@@ -244,7 +247,7 @@
   $effect(() => {
     // Determine if we should update
     const enabled = titleFaviconSettings.enabled;
-    const bg = glucose.currentBG;
+    const bg = glucose.value;
 
     // Explicit dependencies for visual updates
     const title = timeSinceReading;
@@ -253,7 +256,7 @@
     const variant = getGlucoseTileVariant(glucose.status);
     const side = glucose.outsideSensorRange;
 
-    if (enabled && bg > 0) {
+    if (enabled && (bg !== null || realtimeStore.currentReadingLoaded)) {
       titleFaviconService.update(
         bg,
         dir,
@@ -278,8 +281,9 @@
   };
 
   $effect(() => {
-    const bg = glucose.currentBG;
-    if (bg && titleFaviconSettings.enabled && titleFaviconSettings.flashOnAlarm) {
+    if (glucose.value === null) {
+      titleFaviconService.stopFlashing();
+    } else if (titleFaviconSettings.enabled && titleFaviconSettings.flashOnAlarm) {
       titleFaviconService.syncAlarmFlash(glucose.status, alarmVisual);
     }
   });

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.Services.DeviceStatuses;
 using Nocturne.API.Tests.Services.Entries;
 using Nocturne.Connectors.Core.Models;
@@ -19,6 +20,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -525,7 +527,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         new() { Id = id, Type = "sgv", Mills = mills, Sgv = sgv, DataSource = Source };
 
     private static DevicePublisher DevicePublisher(IDeviceStatusService deviceStatuses, IDecomposedDeviceStatusKeys keys) =>
-        new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), new AuditContext(),
+        new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(), new AuditContext(),
             Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(), Mock.Of<IPumpSnapshotRepository>(),
             Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), keys, TimeProvider.System, new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
@@ -543,6 +545,6 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
 
         return new GlucosePublisher(
             entryService, new DecomposedEntryKeys(ctxFactory, TimeProvider.System), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
-            audit, new PublishSkipTally(), new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<GlucosePublisher>.Instance);
+            audit, new PublishSkipTally(), new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, Mock.Of<IRejectedUploadRecorder>(), NullLogger<GlucosePublisher>.Instance);
     }
 }

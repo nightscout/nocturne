@@ -335,6 +335,20 @@ public class ActivityServiceFindTests
         counts.Should().HaveCount(4);
     }
 
+    [Fact]
+    public async Task ACountWithAFieldFilter_CountsEveryPageOfEverySource()
+    {
+        _service.CountPageSize = 4;
+        _stored = [.. Enumerable.Range(0, 30).Select(i => Run($"run{i}", Day2.AddMinutes(-i), type: i % 3 == 0 ? "Swim" : "Run"))];
+        _storedHeartRates = [.. Enumerable.Range(0, 30).Select(i => new HeartRate { Timestamp = Day2.AddMinutes(-i), Device = "watch" })];
+
+        var swims = await _service.CountActivitiesAsync("find[type]=Swim");
+        var fromTheWatch = await _service.CountActivitiesAsync("find[device]=watch");
+
+        swims.Should().Be(10);
+        fromTheWatch.Should().Be(30);
+    }
+
     private static DateTime Utc(Activity a) =>
         DateTimeOffset.FromUnixTimeMilliseconds(a.Mills).UtcDateTime;
 

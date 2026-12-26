@@ -30,6 +30,10 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.KeyRingUnencryptedSubtitle]:
     "The keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key are not encrypted in the database. A person with a copy of the database can read them. Set DATA_PROTECTION_KEY on the server. Then start Nocturne again.",
   [NotificationLabel.OpenConnectors]: "Open connectors",
+  [NotificationLabel.OpenConnector]: "Open the connector",
+  [NotificationLabel.MyLifeCloudEnding]: "mylife Cloud ends",
+  [NotificationLabel.MyLifeCloudEndingSubtitle]:
+    "The end date is December 31, 2026 in Australia and Canada, and soon in other countries. Open the mylife connector to copy your older history while mylife Cloud answers. The page also tells you how to get new data through Glooko.",
   [NotificationLabel.OpenAlerts]: "Open alerts",
   [NotificationLabel.AlertUnevaluableSubtitle]:
     "This rule cannot run as set, so it sends no alerts.",
@@ -45,6 +49,14 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
     "This alert had no usable data for 24 hours, so Nocturne closes the alert. The rule cannot send alerts until usable data comes back.",
   [NotificationLabel.AlertForecastOffSubtitle]:
     "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set.",
+  [NotificationLabel.AlertOpenExerciseSubtitle]:
+    "This rule uses an exercise that started more than 24 hours ago and has no recorded end. Nocturne does not know if the exercise is still active, so this rule possibly does not work as set.",
+  [NotificationLabel.AlertOpenExerciseSilentSubtitle]:
+    "This rule uses an exercise that started more than 24 hours ago and has no recorded end. Nocturne does not know if the exercise is still active, so this rule cannot send alerts.",
+  [NotificationLabel.AlertOpenPumpConnectionSubtitle]:
+    "This rule uses a pump connection problem that started more than 24 hours ago and has no recorded end. Nocturne does not know if the problem is still active, so this rule possibly does not work as set.",
+  [NotificationLabel.AlertOpenPumpConnectionSilentSubtitle]:
+    "This rule uses a pump connection problem that started more than 24 hours ago and has no recorded end. Nocturne does not know if the problem is still active, so this rule cannot send alerts.",
   [NotificationLabel.AlertChannelStopped]: "An alert channel stopped",
   [NotificationLabel.AlertChannelStoppedSubtitle]: "An alert channel stopped.",
   [NotificationLabel.AlertChannelNoRecipient]: "An alert channel has no recipient",
@@ -155,8 +167,9 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
       return mealMatchText(values);
     case NotificationLabel.MealMatchSuggestedSubtitle: {
       const meal = metadataText(metadata, "mealName");
+      if (!meal) return undefined;
       const grams = metadataNumber(metadata, "foodEntryCarbs");
-      if (!meal || grams === undefined) return undefined;
+      if (grams === undefined) return `${meal} · carbs unknown · via MyFitnessPal`;
       const carbs = grams.toLocaleString(format.locale, { maximumFractionDigits: 0 });
       return `${meal} · ${carbs}g carbs · via MyFitnessPal`;
     }
@@ -180,6 +193,14 @@ const ruleInstructions = (): Readonly<Record<string, string>> => ({
   [NotificationLabel.AlertRepeatUnevaluableSubtitle]: checkSettings(),
   [NotificationLabel.AlertNoLevelZeroChannelSubtitle]: "Open the rule and check its channels.",
   [NotificationLabel.AlertHeldSubtitle]: "Open the rule to see the cause.",
+  [NotificationLabel.AlertOpenExerciseSubtitle]:
+    "Open the rule to set the end. You must have the treatments.readwrite permission.",
+  [NotificationLabel.AlertOpenExerciseSilentSubtitle]:
+    "Open the rule to set the end. You must have the treatments.readwrite permission.",
+  [NotificationLabel.AlertOpenPumpConnectionSubtitle]:
+    "Open the rule to set the end. You must have the devices.readwrite permission.",
+  [NotificationLabel.AlertOpenPumpConnectionSilentSubtitle]:
+    "Open the rule to set the end. You must have the devices.readwrite permission.",
   [NotificationLabel.AlertForecastOffSubtitle]: "Open the rule to see which setting.",
 });
 

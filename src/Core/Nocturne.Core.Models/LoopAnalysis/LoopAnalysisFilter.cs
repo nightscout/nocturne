@@ -24,7 +24,7 @@ public class LoopAnalysisMasks
     /// <summary>Masks time the pump was in manual mode or had no AID algorithm, or the loop app had its loop suspended.</summary>
     public bool ExcludeOpenLoop { get; set; } = true;
 
-    /// <summary>Limits the analysis to time this profile was active.</summary>
+    /// <summary>Limits the analysis to time a profile shown by this name was active (<see cref="ProfileDisplayName.Of"/>).</summary>
     public string? ProfileName { get; set; }
 }
 
@@ -251,7 +251,7 @@ public class LoopAnalysisResponse
     public List<LoopAnalysisSeries> WithheldSeries { get; set; } = [];
 
     /// <summary>
-    /// Profiles active at some point in the primary or the comparison range, the oldest activation
+    /// The names to show for the profiles active at some point in the primary or the comparison range, the oldest activation
     /// first: what the <c>profileName</c> filter can be set to. Empty without a timezone, and
     /// withheld as <see cref="LoopAnalysisSeries.ProfileNames"/>.
     /// </summary>

@@ -7,6 +7,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { toDayString } from "#lib/utils/date-range.js";
   import { toastSaved } from "#lib/forms/index.js";
   import {
     createRule,
@@ -293,8 +294,7 @@
   }
 
   function openReplay(day: Date): void {
-    const pad = (n: number) => String(n).padStart(2, "0");
-    replayDay = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+    replayDay = toDayString(day);
     replayOpen = true;
   }
 
@@ -324,7 +324,7 @@
   <header class="mb-6 flex min-h-12 items-center gap-2">
     <Button
       variant="ghost"
-      size="icon-touch"
+      size="icon"
       href={resolve("/(authenticated)/alerts")}
       aria-label="Close and go back to alerts"
     >
@@ -419,7 +419,7 @@
       data-testid="alert-wizard-nav"
     >
       {#if step > TYPE}
-        <Button variant="outline" size="touch" onclick={back}>
+        <Button variant="outline" onclick={back}>
           <ArrowLeft aria-hidden="true" />
           Back
         </Button>
@@ -435,18 +435,14 @@
         <span class="flex-1"></span>
       {/if}
       {#if step === CHECK}
-        <Button size="touch" onclick={create} disabled={saving || blocked !== null}>
+        <Button onclick={create} disabled={saving || blocked !== null}>
           {#if saving}
             <Loader2 class="animate-spin" aria-hidden="true" />
           {/if}
           Create alert
         </Button>
       {:else}
-        <Button
-          size="touch"
-          onclick={() => open(step + 1)}
-          disabled={step > TYPE && blocked !== null}
-        >
+        <Button onclick={() => open(step + 1)} disabled={step > TYPE && blocked !== null}>
           Next
           <ArrowRight aria-hidden="true" />
         </Button>

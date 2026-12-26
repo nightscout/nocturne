@@ -8,6 +8,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import {
     getRule,
     getRules,
@@ -22,16 +23,22 @@
     conditionIssuesMessage,
     renotifyIntervalRefusal,
   } from "#lib/components/alerts/conditionIssues.svelte.js";
+  import { partsToChangeMessage } from "#lib/components/alerts/reviewReason.svelte.js";
   import {
+    partIsChanged,
+    partIsSetAgain,
+    partsToChange,
+    partValues,
     reviewAllowsUnchangedSave,
     ruleReviewMessage,
+    type RulePart,
   } from "#lib/components/alerts/ruleReview.js";
   import { holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
   import { z } from "zod";
-  import { AlertRuleSeverity } from "@nocturne/api-client";
+  import { AlertRuleSeverity, DndScope } from "@nocturne/api-client";
   import type { HistoryExcursionResponse } from "@nocturne/api-client";
 
   import { Button } from "#lib/components/ui/button/index.js";
@@ -63,6 +70,7 @@
 
   import { EditorActionBar } from "#lib/components/layout/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
+  import ConditionNumberInput from "#lib/components/alerts/ConditionNumberInput.svelte";
   import RuleBuilder from "#lib/components/alerts/RuleBuilder.svelte";
   import AutoResolveSection from "#lib/components/alerts/AutoResolveSection.svelte";
   import ChannelsSection from "#lib/components/alerts/ChannelsSection.svelte";
@@ -74,6 +82,8 @@
   import ReplayPanel from "#lib/components/alerts/ReplayPanel.svelte";
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
+  import OpenStates from "#lib/components/alerts/OpenStates.svelte";
+  import { statesRead } from "#lib/components/alerts/ruleTree.js";
   import AlertFallbacks from "#lib/components/alerts/AlertFallbacks.svelte";
   import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
@@ -85,10 +95,10 @@
   } from "#lib/components/alerts/severityLabel.svelte.js";
   import {
     parseRule,
+    passesDnd,
     buildBody,
     freshnessIssue,
-    markFreshnessSaved,
-    markRenotifySaved,
+    markSaved,
     renotifyIssue,
     toReplayRule,
     validateChannels,
@@ -111,11 +121,10 @@
 
   let editor = $state<RuleEditorState>(parseRule(null));
   let seededId = $state<string | null>(null);
-  let savedBody = $state<ReturnType<typeof buildBody> | null>(null);
+  // As text, so that no edit in the editor can reach it.
+  let savedBody = $state<string | null>(null);
   let savedEnabled = $state(true);
-  const isDirty = $derived(
-    savedBody === null || JSON.stringify(buildBody(editor)) !== JSON.stringify(savedBody)
-  );
+  const isDirty = $derived(savedBody === null || JSON.stringify(buildBody(editor)) !== savedBody);
 
   // Queries — fire on the server during SSR, results land in cache for hydration.
   const rulesQuery = getRules();
@@ -151,7 +160,37 @@
     ruleQuery.current ?? rulesQuery.current?.find((r) => r.id === ruleId)
   );
   const review = $derived(ruleReviewMessage(storedRule, canChange, settingOptionsQuery.current));
-  const canSave = $derived(isDirty || reviewAllowsUnchangedSave(storedRule));
+  /**
+   * The parts that must change before a save, as the rule was when it filled the form: a later
+   * answer can say that the rule is repaired while the form still holds a stand-in.
+   */
+  let toChange = $state.raw<RulePart[]>([]);
+  let loadedValues = $state.raw<ReturnType<typeof partValues> | null>(null);
+  /** The parts the person set since the form was filled, also when they hold the same again. */
+  const setAgain = new SvelteSet<RulePart>();
+  const values = $derived(toChange.length === 0 ? null : partValues(editor));
+  const unchangedParts = $derived.by(() => {
+    if (loadedValues === null || values === null) return [];
+    const [loaded, now] = [loadedValues, values];
+    return toChange.filter((part) => !setAgain.has(part) && !partIsChanged(part, loaded, now));
+  });
+  $effect(() => {
+    if (loadedValues === null || values === null) return;
+    for (const part of toChange) if (partIsSetAgain(part, loadedValues, values)) setAgain.add(part);
+  });
+  const saveBlocked = $derived(canChange && !loading && unchangedParts.length > 0);
+  const canSave = $derived(
+    unchangedParts.length === 0 &&
+      (isDirty || toChange.length > 0 || reviewAllowsUnchangedSave(storedRule))
+  );
+
+  const readStates = $derived(
+    statesRead([
+      editor.condition,
+      editor.autoResolveCondition,
+      ...editor.clientConfig.snooze.conditions,
+    ])
+  );
 
   // Replay dialog state — opened either by the "Test alert" button (no preset)
   // or by clicking a historic firing (preset to that day).
@@ -170,7 +209,10 @@
     if (rule === undefined) return;
     untrack(() => {
       editor = parseRule(rule ?? null);
-      savedBody = buildBody(editor);
+      savedBody = JSON.stringify(buildBody(editor));
+      toChange = partsToChange(rule ?? undefined);
+      loadedValues = partValues(editor);
+      setAgain.clear();
       savedEnabled = editor.isEnabled;
       seededId = ruleId;
       refusedInterval = null;
@@ -202,19 +244,31 @@
     saving = true;
     error = null;
     refusedInterval = null;
+    const id = ruleId;
+    // The person can go on editing, or open another alert, until the answer comes.
+    const sent = $state.snapshot(editor);
     try {
-      await updateRule({ id: ruleId, request: buildBody(editor) });
-      markFreshnessSaved(editor);
-      markRenotifySaved(editor);
-      savedBody = buildBody(editor);
-      savedEnabled = editor.isEnabled;
+      await updateRule({ id, request: buildBody(sent) });
+      if (seededId === id) {
+        markSaved(editor, sent);
+        markSaved(sent, sent);
+        savedBody = JSON.stringify(buildBody(sent));
+        savedEnabled = sent.isEnabled;
+        toChange = [];
+      }
       toast.success("Alert saved");
     } catch (e) {
-      const described = describeSubmitError(e, "Failed to save the alert rule. Try again.");
-      error = conditionIssuesMessage(e, settingOptionsQuery.current) ?? described;
+      const refusal =
+        conditionIssuesMessage(e, settingOptionsQuery.current) ??
+        describeSubmitError(e, "Failed to save the alert rule. Try again.");
+      if (seededId !== id) {
+        toast.error(`${sent.name || unnamedLabel()}: ${refusal}`);
+        return;
+      }
+      error = refusal;
       const sentence = renotifyIntervalRefusal(e, settingOptionsQuery.current);
       refusedInterval =
-        sentence === null ? null : { minutes: editor.renotify?.intervalMinutes, sentence };
+        sentence === null ? null : { minutes: sent.renotify?.intervalMinutes, sentence };
     } finally {
       saving = false;
     }
@@ -252,14 +306,8 @@
     }
   }
 
-  function openReplay(initialDate?: string | Date | undefined): void {
-    if (initialDate instanceof Date) {
-      replayInitialDate = toDayString(initialDate);
-    } else if (typeof initialDate === "string") {
-      replayInitialDate = initialDate.slice(0, 10);
-    } else {
-      replayInitialDate = undefined;
-    }
+  function openReplay(startedAt?: string | Date): void {
+    replayInitialDate = startedAt === undefined ? undefined : toDayString(new Date(startedAt));
     replayOpen = true;
   }
 
@@ -311,19 +359,8 @@
     ];
   }
 
-  /** The conditions the history check reads, so it runs again when they change. */
-  const conditionKey = $derived.by(() => {
-    const body = buildBody(editor);
-    return JSON.stringify([
-      body.conditionType,
-      body.conditionParams,
-      body.autoResolveEnabled,
-      body.autoResolveParams,
-      body.onUnknown,
-      body.glucoseFreshnessMinutes,
-      body.clearGlucoseFreshness,
-    ]);
-  });
+  /** All that the history check asks about but the name, so it runs again when that changes. */
+  const historyKey = $derived(JSON.stringify({ ...buildReplayRule(), name: undefined }));
 </script>
 
 <svelte:head>
@@ -370,7 +407,12 @@
           {/if}
           Delete
         </Button>
-        <Button type="button" onclick={requestSave} disabled={saving || loading || !canSave}>
+        <Button
+          type="button"
+          onclick={requestSave}
+          disabled={saving || loading || !canSave}
+          aria-describedby={saveBlocked ? "rule-save-blocked" : undefined}
+        >
           {#if saving}
             <Loader2 class="h-4 w-4 mr-2 animate-spin" />
           {:else}
@@ -403,7 +445,7 @@
     </div>
   {/if}
 
-  {#if review}
+  {#if review || saveBlocked}
     <section
       class="mb-4 flex items-start gap-3 rounded-lg border px-4 py-3 {severity('warning', 'strip')}"
       aria-labelledby="rule-review-heading"
@@ -412,7 +454,10 @@
       <TriangleAlert class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div class="min-w-0 text-sm">
         <h2 id="rule-review-heading" class="font-medium">Needs review</h2>
-        <p>{review}</p>
+        {#if review}<p>{review}</p>{/if}
+        {#if saveBlocked}
+          <p id="rule-save-blocked" class="mt-1">{partsToChangeMessage(unchangedParts)}</p>
+        {/if}
       </div>
     </section>
   {/if}
@@ -434,6 +479,22 @@
         {/each}
       </div>
     </div>
+  {/if}
+
+  {#if ruleQuery.current?.leftOnByMutes?.length}
+    <div class="mb-4 space-y-1 text-sm text-muted-foreground" data-testid="rule-left-on-by-mutes">
+      {#each ruleQuery.current.leftOnByMutes as mute (mute)}
+        {#if mute === DndScope.Lows}
+          <p>A mute of lows does not silence this rule.</p>
+        {:else if mute === DndScope.Highs}
+          <p>A mute of highs does not silence this rule.</p>
+        {/if}
+      {/each}
+    </div>
+  {/if}
+
+  {#if readStates.length > 0}
+    <OpenStates reads={readStates} />
   {/if}
 
   <div class="grid grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,1fr)_320px] @3xl:items-start">
@@ -547,7 +608,11 @@
           </CardHeader>
           <CardContent>
             {#if editor.condition}
-              <RuleBuilder bind:node={editor.condition} {availableRules} />
+              <RuleBuilder
+                bind:node={editor.condition}
+                {availableRules}
+                alertsThroughDnd={passesDnd(editor)}
+              />
             {/if}
           </CardContent>
         </Card>
@@ -565,6 +630,7 @@
               bind:channels={editor.channels}
               severity={editor.severity}
               condition={editor.condition}
+              renotify={editor.renotify}
               {ruleId}
               busy={saving}
             />
@@ -656,16 +722,15 @@
             {#if smartSnoozeOn}
               <div class="space-y-2">
                 <Label for="smart-snooze-min">Extend by (minutes)</Label>
-                <Input
+                <ConditionNumberInput
                   id="smart-snooze-min"
-                  type="number"
-                  min="1"
+                  min={1}
+                  size="default"
                   class="max-w-32"
                   value={smartSnoozeMinutes}
-                  oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-                    const n = Number(e.currentTarget.value);
-                    if (Number.isFinite(n)) editor.clientConfig.snooze.smartSnoozeExtendMinutes = n;
-                  }}
+                  onChange={(entered) =>
+                    (editor.clientConfig.snooze.smartSnoozeExtendMinutes = entered)
+                  }
                 />
               </div>
               {#if editor.clientConfig.snooze.conditions.length > 0}
@@ -712,7 +777,7 @@
               rule={buildReplayRule}
               condition={editor.condition}
               severity={editor.severity}
-              watch={conditionKey}
+              watch={historyKey}
               onOpenReplay={openReplay}
             />
           {/if}

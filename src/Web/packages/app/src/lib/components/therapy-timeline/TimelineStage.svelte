@@ -4,7 +4,6 @@
    * the glucose under them, and the pump, life and device lanes, all on one time axis. Change marks
    * run through every lane.
    */
-  import { scaleTime } from "d3-scale";
   import {
     ProfileAttribute,
     type StateSpanCategory,
@@ -29,12 +28,15 @@
     bgText,
   } from "#lib/utils/formatting.js";
   import {
+    dotScale,
     glucoseAxisMax,
-    glucoseMarks,
     highestGlucose,
+    loneRunPoints,
+    withRunBreaks,
     type GlucoseThresholds,
     type RunPoint,
   } from "@nocturne/charts/core";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
   import SpanLane from "./SpanLane.svelte";
   import GapNote from "./GapNote.svelte";
@@ -47,6 +49,7 @@
     fractionOf,
     isSwitch,
   } from "./timeline-format.js";
+  import { zonedTicks, type AxisTick } from "./zoned-ticks.js";
 
   interface StageSpan {
     id: string;
@@ -160,7 +163,7 @@
       startsRun: p.startsRun,
     }))
   );
-  const loopMarks = $derived(glucoseMarks(sensitivityLoop, false));
+  const sensitivityLine = $derived(withRunBreaks(sensitivityLoop));
   const sensitivityDomain = $derived(
     domain(
       [...sensitivityScheduled, ...sensitivityLoop].map((p) => p.v),
@@ -191,7 +194,12 @@
   );
 
   const trace = $derived(tracePoints(glucose?.points ?? null));
-  const traceMarks = $derived(glucoseMarks(trace, false));
+  const traceLine = $derived(withRunBreaks(trace));
+
+  let plotWidth = $state(0);
+  const dots = $derived(dotScale(from, to, plotWidth, DOT_RADIUS));
+  const sensitivityDots = $derived(loneRunPoints(sensitivityLoop, (p) => p.v, dots));
+  const traceDots = $derived(loneRunPoints(trace, (p) => p.v, dots));
 
   const glucoseMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
 
@@ -207,18 +215,11 @@
     changes.filter((c) => (c.mills ?? 0) > from && (c.mills ?? 0) < to)
   );
 
-  const ticks = $derived(
-    scaleTime()
-      .domain([new Date(from), new Date(to)])
-      .ticks(7)
-  );
+  const zone = $derived(reportTimeZone());
+  const ticks = $derived(zonedTicks([from, to], zone, 7));
 
-  function isMidnight(tick: Date): boolean {
-    return tick.getHours() === 0 && tick.getMinutes() === 0;
-  }
-
-  function tickLabel(tick: Date): string {
-    return isMidnight(tick) ? formatShortDate(tick) : hourLabel(tick);
+  function tickLabel(tick: AxisTick): string {
+    return tick.midnight ? formatShortDate(tick.mills, false, zone) : hourLabel(tick.mills, zone);
   }
 
   const worded = (spans: StageSpan[], label: (span: StageSpan) => string) =>
@@ -255,13 +256,12 @@
     pointedAt !== null && pointedAt >= from && pointedAt <= to ? pointedAt : null
   );
   /** How far from a dot's middle the pointer is still on it. */
-  let dotReachMs = $state(0);
+  const dotReachMs = $derived(dots.radius * dots.msPerPixel);
 
-  /** The time under the pointer, or null off the plot, and how many milliseconds a pixel spans. */
-  function timeUnder(event: PointerEvent, box: DOMRect) {
-    const msPerPixel = (to - from) / box.width;
-    const at = from + (event.clientX - box.left) * msPerPixel;
-    return { at: at >= from && at <= to ? at : null, msPerPixel };
+  /** The time under the pointer, or null off the plot. */
+  function timeUnder(event: PointerEvent, box: DOMRect): number | null {
+    const at = from + ((event.clientX - box.left) / box.width) * (to - from);
+    return at >= from && at <= to ? at : null;
   }
 
   /** Whether the pointer reads by pressing: a finger, or a pen, which can also hover. */
@@ -271,9 +271,7 @@
   function onPointerMove(event: PointerEvent) {
     const hovering = event.pointerType !== "touch" && !(taps(event) && event.buttons > 0);
     if (!plot || !hovering) return;
-    const { at, msPerPixel } = timeUnder(event, plot.getBoundingClientRect());
-    dotReachMs = DOT_RADIUS * msPerPixel;
-    pointedAt = at;
+    pointedAt = timeUnder(event, plot.getBoundingClientRect());
   }
 
   let readoutBox = $state<HTMLDivElement | null>(null);
@@ -291,9 +289,9 @@
     if (!plot || !pressed || !taps(event)) return;
     if (event.target instanceof Node && readoutBox?.contains(event.target)) return;
     if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > TAP_SLOP) return;
-    const { at, msPerPixel } = timeUnder(event, plot.getBoundingClientRect());
-    dotReachMs = DOT_RADIUS * msPerPixel;
-    const dot = at === null ? null : nearestDot(dotsUnder(event), at, FINGER_REACH * msPerPixel);
+    const at = timeUnder(event, plot.getBoundingClientRect());
+    const dot =
+      at === null ? null : nearestDot(dotsUnder(event), at, FINGER_REACH * dots.msPerPixel);
     pointedAt = dot?.time.getTime() ?? at;
   }
 
@@ -301,14 +299,14 @@
     if (!taps(event)) pointedAt = null;
   }
 
-  /** The points of the lane under the pointer that can be drawn as dots. */
+  /** The points drawn as dots in the lane under the pointer. */
   function dotsUnder({ target }: PointerEvent): RunPoint[] {
     const lane = target instanceof Element && target.closest<HTMLElement>("[data-lane]");
     switch (lane && lane.dataset.lane) {
       case "sensitivity":
-        return sensitivityLoop;
+        return sensitivityDots;
       case "glucose":
-        return trace;
+        return traceDots;
       default:
         return [];
     }
@@ -353,7 +351,7 @@
         }
         case "sensitivity": {
           const sensitivity = stepAt(lanes?.sensitivity, at);
-          const loop = drawnPointAt(sensitivityLoop, at, dotReachMs);
+          const loop = drawnPointAt(sensitivityLoop, sensitivityDots, at, dotReachMs);
           const unit = attributeUnit(ProfileAttribute.Sensitivity);
           return {
             key,
@@ -386,7 +384,7 @@
           };
         }
         case "glucose": {
-          const average = drawnPointAt(trace, at, dotReachMs);
+          const average = drawnPointAt(trace, traceDots, at, dotReachMs);
           return {
             key,
             label: "Glucose",
@@ -424,7 +422,7 @@
           {#if readout}Time{/if}
         </dt>
         <dd class="h-4 truncate leading-4 font-medium">
-          {readingAt === null ? "" : formatMediumDateTime(new Date(readingAt))}
+          {readingAt === null ? "" : formatMediumDateTime(readingAt, zone)}
         </dd>
       </div>
       {#each readoutKeys as key, i (key)}
@@ -488,8 +486,8 @@
           lines={[
             {
               key: "loop",
-              points: loopMarks.line,
-              dots: { points: loopMarks.dots, class: "fill-insulin" },
+              points: sensitivityLine,
+              dots: { points: sensitivityDots, class: "fill-insulin" },
               class: "stroke-insulin stroke-1",
             },
             {
@@ -565,16 +563,16 @@
               : []),
             {
               key: "spread",
-              points: traceMarks.line,
+              points: traceLine,
               class: thresholds ? "fill-glucose-in-range/25" : "fill-muted-foreground/25",
             },
           ]}
           lines={[
             {
               key: "average",
-              points: traceMarks.line,
+              points: traceLine,
               dots: {
-                points: traceMarks.dots,
+                points: traceDots,
                 class: thresholds ? "fill-glucose-in-range" : "fill-muted-foreground",
               },
               class: thresholds
@@ -635,6 +633,7 @@
     <!-- The plot column, over every lane: the change marks and the pointer's rule. -->
     <div
       bind:this={plot}
+      bind:clientWidth={plotWidth}
       class="pointer-events-none absolute inset-y-0 right-(--tl-axis) left-(--tl-label)"
     >
       {#each visibleChanges as change (change.mills)}
@@ -651,7 +650,7 @@
             class="pointer-events-auto absolute top-0 left-1/2 -translate-x-1/2"
             aria-label="{isSwitch(change)
               ? 'Profile switch'
-              : 'Profile edit'}, {formatDateTimeCompact(new Date(change.mills ?? 0))}"
+              : 'Profile edit'}, {formatDateTimeCompact(change.mills ?? 0, zone)}"
             aria-pressed={selected}
             onclick={() => onSelectChange?.(change.mills ?? 0)}
           >
@@ -677,14 +676,13 @@
   <div class="grid grid-cols-[var(--tl-label)_minmax(0,1fr)_var(--tl-axis)] border-t border-border">
     <div></div>
     <div class="relative h-5 text-2xs text-muted-foreground tabular-nums" aria-hidden="true">
-      {#each ticks as tick (tick.getTime())}
+      {#each ticks as tick (tick.mills)}
         <span
-          class="absolute top-1 left-(--tick-left) -translate-x-1/2 whitespace-nowrap {isMidnight(
-            tick
-          ) || to - from <= DAY_MS
+          class="absolute top-1 left-(--tick-left) -translate-x-1/2 whitespace-nowrap {tick.midnight ||
+          to - from <= DAY_MS
             ? ''
             : 'max-sm:hidden'}"
-          style:--tick-left="{fractionOf(tick.getTime(), from, to) * 100}%"
+          style:--tick-left="{fractionOf(tick.mills, from, to) * 100}%"
         >
           {tickLabel(tick)}
         </span>

@@ -125,7 +125,8 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
     /// Makes the row <paramref name="id"/> the tenant's only <see cref="TherapySettings.IsDefault"/> row,
     /// or clears the flag on every row when <paramref name="id"/> is <c>null</c>.
     /// </summary>
-    Task SetDefaultAsync(Guid? id, CancellationToken ct = default);
+    /// <returns>False when no live row has the id, as after a delete; every flag then stays as it was.</returns>
+    Task<bool> SetDefaultAsync(Guid? id, CancellationToken ct = default);
 
     /// <summary>
     /// Raises the modified stamp of the live rows <paramref name="ids"/> names to now and changes

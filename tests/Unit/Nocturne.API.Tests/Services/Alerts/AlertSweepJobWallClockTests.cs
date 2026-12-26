@@ -19,6 +19,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
@@ -55,6 +56,102 @@ public class AlertSweepJobWallClockTests
 
         fixture.Dispatches.Should().Be(0);
         fixture.InstancesCreated.Should().Be(0);
+    }
+
+    /// <summary>
+    /// The phone went flat and took the readings with it, so only the sweep can start the hold that keeps the
+    /// alert open and ends it after a day.
+    /// </summary>
+    [NativeFact]
+    public async Task A_phone_battery_alert_stays_open_for_24_hours_after_the_phone_goes_silent()
+    {
+        var fixture = new Fixture(AlertConditionType.UploaderBattery, """{"schema_version": 2, "operator": "<=", "value": 20}""")
+        {
+            UploaderBattery = (T0, 10),
+        };
+        await fixture.ReadingAt(T0);
+        fixture.InstancesCreated.Should().Be(1);
+        var evaluated = fixture.Evaluations;
+
+        await fixture.SweepAt(T0.AddMinutes(29));
+        fixture.Evaluations.Should().Be(evaluated, "the level is still recent");
+
+        var silent = T0.AddMinutes(31);
+        await fixture.SweepAt(silent);
+        await fixture.SweepAt(silent.AddMinutes(1));
+        fixture.Evaluations.Should().Be(evaluated + 1, "the first sweep without a level starts the hold");
+
+        await fixture.SweepAt(silent.AddHours(24).AddMinutes(-1));
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.State.Should().Be("active");
+
+        await fixture.SweepAt(silent.AddHours(24));
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.State.Should().Be(
+            "hysteresis", "the bound reads the hold as not met, and the window's end closes the alert");
+    }
+
+    [NativeFact]
+    public async Task A_failed_evaluation_of_a_silent_phone_is_made_again_so_the_hold_starts()
+    {
+        var fixture = new Fixture(AlertConditionType.UploaderBattery, """{"schema_version": 2, "operator": "<=", "value": 20}""")
+        {
+            UploaderBattery = (T0, 10),
+        };
+        await fixture.ReadingAt(T0);
+
+        fixture.LoseNextEvaluation = LostEvaluation.Failed;
+        await fixture.SweepAt(T0.AddMinutes(31));
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.HeldSince.Should().BeNull();
+
+        await fixture.SweepAt(T0.AddMinutes(32));
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.HeldSince.Should().Be(T0.AddMinutes(32));
+    }
+
+    /// <summary>None of these is ever held, so only the sweep's own record stops it from running them every time.</summary>
+    [NativeTheory]
+    [InlineData("""{"operator": "and", "conditions": [{"type": "uploader_battery", "uploader_battery": {"operator": "<=", "value": 20}}, {"type": "threshold", "threshold": {"operator": "<", "value": 70}}]}""", null, AlertRuleOnUnknown.Hold)]
+    [InlineData("""{"operator": "and", "conditions": [{"type": "uploader_battery", "uploader_battery": {"operator": "<=", "value": 20}}]}""", null, AlertRuleOnUnknown.NotMet)]
+    [InlineData("""{"operator": "and", "conditions": [{"type": "threshold", "threshold": {"operator": "<", "value": 70}}]}""",
+        """{"schema_version": 2, "type": "uploader_battery", "uploader_battery": {"operator": ">", "value": 50}}""", AlertRuleOnUnknown.Hold)]
+    public async Task A_rule_over_the_phone_battery_is_evaluated_once_per_silence(string body, string? autoResolve, string onUnknown)
+    {
+        var fixture = new Fixture(AlertConditionType.Composite, body.Replace("{\"operator\": \"and\"", "{\"schema_version\": 2, \"operator\": \"and\""))
+        {
+            UploaderBattery = (T0, 90),
+        };
+        fixture.Rules[0] = fixture.Rules[0] with
+        {
+            OnUnknown = onUnknown,
+            AutoResolveEnabled = autoResolve is not null,
+            AutoResolveParams = autoResolve,
+        };
+        await fixture.ReadingAt(T0);
+        var evaluated = fixture.Evaluations;
+
+        for (var minute = 31; minute < 36; minute++)
+            await fixture.SweepAt(T0.AddMinutes(minute));
+        fixture.Evaluations.Should().Be(evaluated + 1);
+
+        fixture.UploaderBattery = (T0.AddMinutes(40), 90);
+        await fixture.SweepAt(T0.AddMinutes(41));
+        await fixture.SweepAt(T0.AddMinutes(71));
+        await fixture.SweepAt(T0.AddMinutes(72));
+        fixture.Evaluations.Should().Be(evaluated + 2);
+    }
+
+    [NativeFact]
+    public async Task A_phone_that_sends_a_higher_level_closes_its_battery_alert()
+    {
+        var fixture = new Fixture(AlertConditionType.UploaderBattery, """{"schema_version": 2, "operator": "<=", "value": 20}""")
+        {
+            UploaderBattery = (T0, 10),
+        };
+        await fixture.ReadingAt(T0);
+        await fixture.SweepAt(T0.AddMinutes(31));
+
+        fixture.UploaderBattery = (T0.AddHours(2), 60);
+        await fixture.ReadingAt(T0.AddHours(2));
+
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.State.Should().Be("hysteresis");
     }
 
     [NativeFact]
@@ -1399,6 +1496,12 @@ public class AlertSweepJobWallClockTests
 
         public double? LatestMgdl { get; set; }
         public DateTime? LastApsCycleAt { get; set; }
+
+        /// <summary>The one level a phone reported, and when.</summary>
+        public (DateTime At, int Percent)? UploaderBattery { get; set; }
+
+        private int? RecentUploaderBattery(DateTime from, DateTime notAfter) =>
+            UploaderBattery is { } sent && sent.At >= from && sent.At <= notAfter ? sent.Percent : null;
         public DateTime? LastSiteChangeAt { get; set; }
         public DateTime? LastSensorStartAt { get; set; }
         public DateTime? LastBolusAt { get; set; }
@@ -1582,7 +1685,16 @@ public class AlertSweepJobWallClockTests
                     InstancesCreated++;
                     return new OpenedInstance(Guid.NewGuid(), Suppressed: false);
                 });
+            repository
+                .Setup(x => x.GetHeldRuleStatesAsync(It.IsAny<CancellationToken>()))
+                .Returns(async () => await TrackerRepo.GetTrackerStateAsync(RuleId) is { HeldSince: { } since } held
+                    ? [new HeldRuleState(RuleId, since, held.UpdatedAt, null, held.State)]
+                    : Array.Empty<HeldRuleState>());
+            repository
+                .Setup(x => x.GetStandingHeldNoticesAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
             services.AddSingleton(repository.Object);
+            services.AddScoped<IHeldRuleNotice, HeldRuleNotice>();
             var rules = new Mock<IAlertRuleRepository>();
             rules
                 .Setup(x => x.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -1638,6 +1750,8 @@ public class AlertSweepJobWallClockTests
                         LastSiteChangeAt = LastSiteChangeAt,
                         LastSensorStartAt = LastSensorStartAt,
                         LastBolusAt = LastBolusAt,
+                        UploaderBatteryPercent = RecentUploaderBattery(Now.AddMinutes(-30), Now),
+                        HasEverUploaderSnapshot = RecentUploaderBattery(Now.AddMinutes(-30), Now) is not null,
                         SensorState = ReportedSensorState ?? c.SensorState,
                         TargetLow = TargetRisesAt is { } rise ? (Now >= rise ? 80 : 70) : null,
                         TargetHigh = TargetRisesAt is null ? null : 180,
@@ -1654,6 +1768,11 @@ public class AlertSweepJobWallClockTests
                 .Setup(x => x.BGTargetHoldsUntilAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((DateTime at, CancellationToken _) => TargetHoldsUntil(at));
             services.AddSingleton(TargetRanges.Object);
+            var uploaders = new Mock<IUploaderSnapshotRepository>();
+            uploaders
+                .Setup(x => x.GetWeakestBatteryAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((DateTime from, DateTime notAfter, CancellationToken _) => RecentUploaderBattery(from, notAfter));
+            services.AddSingleton(uploaders.Object);
             services.AddSingleton(enricher.Object);
 
             var resolution = new Mock<IExcursionResolutionHandler>();
@@ -1672,6 +1791,7 @@ public class AlertSweepJobWallClockTests
             services.AddSingleton<ILogger<AlertOrchestrator>>(OrchestratorLogger);
             services.AddScoped<IExcursionOpenedHandler, ExcursionOpenedHandler>();
             services.AddSingleton<ILogger<UnevaluableRuleNotice>>(new ListLogger<UnevaluableRuleNotice>());
+            services.AddSingleton(Mock.Of<IStateSpanService>());
             services.AddScoped<IUnevaluableRuleNotice, UnevaluableRuleNotice>();
             services.AddSingleton(ClockNotice.Object);
             services.AddSweepServices();

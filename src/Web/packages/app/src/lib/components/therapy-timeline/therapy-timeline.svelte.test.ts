@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import { tick, type Component } from "svelte";
 import { formatMediumDateTime } from "#lib/utils/formatting.js";
 import {
@@ -610,7 +611,7 @@ describe("therapy timeline stage", () => {
 
     it("stops the loop's sensitivity before the gap, and reads it only where it is drawn", async () => {
       const screen = await renderPoints(
-        [cycle(1), cycle(1.2), cycle(1.4), cycle(5, true), cycle(5.2)],
+        [cycle(1), cycle(1.5), cycle(2), cycle(5, true), cycle(6)],
         null
       );
       const readout = screen.getByTestId("timeline-readout");
@@ -618,24 +619,21 @@ describe("therapy timeline stage", () => {
       await expect
         .poll(() => stretches(screen.container, LOOP))
         .toEqual([
-          [1, 1.4],
-          [5, 5.2],
+          [1, 2],
+          [5, 6],
         ]);
 
-      pointAt(screen.container, 1.3);
+      pointAt(screen.container, 1.8);
       await expect.element(readout).toMatchTextContent("from the loop");
       // Six minutes after the last cycle before the gap.
-      pointAt(screen.container, 1.5);
+      pointAt(screen.container, 2.1);
       await expect.element(readout).not.toMatchTextContent("from the loop");
-      pointAt(screen.container, 5.1);
+      pointAt(screen.container, 5.5);
       await expect.element(readout).toMatchTextContent("from the loop");
     });
 
     it("draws a cycle between two gaps as a dot, and reads it there", async () => {
-      const screen = await renderPoints(
-        [cycle(1), cycle(1.2), cycle(5, true), cycle(9, true)],
-        null
-      );
+      const screen = await renderPoints([cycle(1), cycle(2), cycle(5, true), cycle(9, true)], null);
       const readout = screen.getByTestId("timeline-readout");
 
       await expect
@@ -643,6 +641,26 @@ describe("therapy timeline stage", () => {
         .toBe(2);
       pointAt(screen.container, 5);
       await expect.element(readout).toMatchTextContent("from the loop");
+      pointAt(screen.container, 7);
+      await expect.element(readout).not.toMatchTextContent("from the loop");
+    });
+
+    it("draws a run shorter than a dot as dots, and reads them there", async () => {
+      const threeMinutes = 3 / 60;
+      const screen = await renderPoints(
+        [cycle(1), cycle(3), cycle(5, true), cycle(5 + threeMinutes)],
+        [bucket(1), bucket(3), bucket(9, true), bucket(9 + threeMinutes)]
+      );
+      const readout = screen.getByTestId("timeline-readout");
+      const dots = (fill: string) => screen.container.querySelectorAll(`circle.${fill}`).length;
+
+      await expect.poll(() => dots("fill-insulin")).toBeGreaterThan(0);
+      await expect.poll(() => dots("fill-glucose-in-range")).toBeGreaterThan(0);
+
+      pointAt(screen.container, 5);
+      await expect.element(readout).toMatchTextContent("from the loop");
+      pointAt(screen.container, 9);
+      await expect.element(readout).toMatchTextContent(/120 mg\/dL|6\.7 mmol\/L/);
       pointAt(screen.container, 7);
       await expect.element(readout).not.toMatchTextContent("from the loop");
     });
@@ -926,5 +944,85 @@ describe("change detail", () => {
     const screen = await render(ChangeDetail, { change: edit, glucose: undefined });
 
     await expect.element(screen.getByText("Loading…")).toBeInTheDocument();
+  });
+});
+
+describe("the therapy timeline of a patient in another time zone", () => {
+  // A day of Tokyo, whose midnights are at 15:00 UTC.
+  const start = Date.parse("2026-01-09T15:00:00Z");
+  const end = start + 24 * hour;
+  const at = start + 6 * hour;
+
+  beforeEach(() => {
+    pageState.data = { reportTimeZone: "Asia/Tokyo" };
+  });
+  afterEach(() => {
+    pageState.data = {};
+  });
+
+  it("dates the strip, its marks and its versions on the patient's clock", async () => {
+    const screen = await render(VersionRibbon, {
+      range: [start, end],
+      versions: [{ ...versions[0], startMills: start, endMills: at }],
+      changes: [{ ...edit, mills: at }],
+      glucose: null,
+      window: null,
+      selectedChange: null,
+    });
+
+    await expect
+      .element(screen.getByRole("button", { name: /^Profile edit, Jan 10, 0?6:00\sAM$/ }))
+      .toBeInTheDocument();
+    await expect
+      .element(screen.getByTitle(/^Day, Jan 10, 12:00\sAM – Jan 10, 0?6:00\sAM$/))
+      .toBeInTheDocument();
+    const dates = [...screen.container.querySelectorAll('[style*="--tick-left"]')].map((tick) =>
+      tick.textContent?.trim()
+    );
+    expect(dates[0]).toBe("Jan 10");
+    expect(dates.at(-1)).toBe("Jan 11");
+  });
+
+  it("dates the version list, the change and its glucose on the patient's clock", async () => {
+    const list = await render(VersionList, {
+      versions: [{ ...versions[0], startMills: start, endMills: at }],
+      changeTimes: new Set<number>(),
+      selectedChange: null,
+    });
+    await expect.element(list.getByText(/^Jan 10, 2026\s+· 6 h$/)).toBeInTheDocument();
+
+    const detail = await render(ChangeDetail, {
+      change: { ...edit, mills: at },
+      glucose: {
+        before: { startMills: start, endMills: end },
+        after: { startMills: end, endMills: end + 24 * hour },
+      },
+    });
+    await expect.element(detail.getByText(/^Jan 10, 2026, 0?6:00\sAM$/)).toBeInTheDocument();
+    await expect.element(detail.getByText(/^Jan 10 –\s+Jan 11$/)).toBeInTheDocument();
+    await expect.element(detail.getByText(/^Jan 11 –\s+Jan 12$/)).toBeInTheDocument();
+  });
+
+  it("words the bars, the device marks and the pointer's time on the patient's clock", async () => {
+    const screen = await render(
+      TimelineStage,
+      stageProps({
+        window: [start, end],
+        sleep: [{ id: "s", state: "", startMills: start, endMills: at, color: "" }],
+        deviceEvents: [{ id: "x", mills: at, renewal: LegacyConsumableKind.Sensor }],
+      })
+    );
+
+    await expect
+      .element(screen.getByTitle(/^Jan 10, 12:00\sAM – Jan 10, 0?6:00\sAM/))
+      .toBeInTheDocument();
+    await expect
+      .element(screen.getByTitle(/^Sensor change, Jan 10, 0?6:00\sAM$/))
+      .toBeInTheDocument();
+
+    pointAt(screen.container, 6);
+    await expect
+      .element(screen.getByTestId("timeline-readout").getByText(/^Jan 10, 2026, (5:59|6:00)\sAM$/))
+      .toBeInTheDocument();
   });
 });

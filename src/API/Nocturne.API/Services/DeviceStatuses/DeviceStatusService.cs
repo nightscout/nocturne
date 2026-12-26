@@ -39,6 +39,9 @@ internal sealed class DeviceStatusService(
     public Task<DeviceStatus?> GetDeviceStatusByIdAsync(string id, CancellationToken cancellationToken) =>
         store.GetByIdAsync(id, cancellationToken);
 
+    public Task<DeviceStatus?> GetDeviceStatusByUploadedIdAsync(string id, CancellationToken cancellationToken) =>
+        store.GetByUploadedIdAsync(id, cancellationToken);
+
     public Task<IReadOnlyList<StoredTombstone>> GetDeviceStatusTombstonesAsync(
         string id, CancellationToken cancellationToken = default) =>
         store.GetTombstonesAsync(id, cancellationToken);
@@ -99,7 +102,7 @@ internal sealed class DeviceStatusService(
 
         (statuses, var refused) = await RefuseUnstorableAsync(statuses, source);
         var result = await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
-        result.RefusedAlone += refused.Count;
+        result.RefusedAlone += refused.Count + result.Rejected.Count;
         return result;
     }
 
@@ -132,10 +135,10 @@ internal sealed class DeviceStatusService(
         DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default) =>
         decomposer.GetPumpSuspensionInputsAsync(from, storedAfter, count, cancellationToken);
 
-    public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
-        bool moveEndsWithStarts = false, CancellationToken cancellationToken = default) =>
-        decomposer.ReplayPumpModesAsync(snapshotIds, origin, moveEndsWithStarts, cancellationToken);
+    public Task<IReadOnlySet<string>> ReplayPumpModesAsync(
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin, bool moveEndsWithStarts = false,
+        Nocturne.Core.Contracts.Repositories.PumpFoldSpans? rebuilt = null, CancellationToken cancellationToken = default) =>
+        decomposer.ReplayPumpModesAsync(snapshotIds, origin, moveEndsWithStarts, rebuilt, cancellationToken);
 
     public Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken cancellationToken = default) =>
@@ -280,7 +283,7 @@ internal sealed class DeviceStatusService(
         var named = new Dictionary<DeviceStatus, DeviceStatus>(ReferenceEqualityComparer.Instance);
         foreach (var status in statuses.Where(s => s.IsValid == false && !string.IsNullOrEmpty(s.Id)))
         {
-            if (await store.GetByIdAsync(status.Id!, cancellationToken) is { } stored)
+            if (await store.GetByUploadedIdAsync(status.Id!, cancellationToken) is { } stored)
                 named[status] = stored;
         }
 
@@ -329,7 +332,7 @@ internal sealed class DeviceStatusService(
 
         try
         {
-            return await store.GetByIdAsync(id, CancellationToken.None);
+            return await store.GetByUploadedIdAsync(id, CancellationToken.None);
         }
         catch (Exception ex)
         {

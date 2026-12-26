@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import { error } from "@sveltejs/kit";
 import { formatLocale } from "#lib/utils/formatting.js";
 import { GuestLinkStatus, type GuestLinkInfo } from "@nocturne/api-client";
@@ -303,5 +304,18 @@ describe("GuestLinksSection", () => {
     await render(GuestLinksSection);
 
     await expect.element(page.getByText("Sees: Blood glucose and Therapy settings")).toBeVisible();
+  });
+});
+
+describe("on a phone", () => {
+  onPhone();
+
+  it("puts the buttons of a link below its name", async () => {
+    links = [existingLink];
+    await render(GuestLinksSection);
+
+    const name = page.getByText("Dr Smith", { exact: true }).element();
+    for (const button of ["New code", "Revoke"])
+      expect(isBelow(page.getByRole("button", { name: button }).element(), name)).toBe(true);
   });
 });

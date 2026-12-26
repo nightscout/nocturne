@@ -6,6 +6,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Connectors.NocturneRemote.Services;
 using Nocturne.Core.Models.Connectors;
@@ -52,6 +55,8 @@ public class NocturneRemotePatientRecordTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            new RecordLookups(),
+            Mock.Of<ITenantAccessor>(),
             TimeProvider.System,
             _publisher)
         .SyncDataAsync(new SyncRequest { DataTypes = [.. types] }, _config, _run.Token);
@@ -169,6 +174,80 @@ public class NocturneRemotePatientRecordTests
 
         result.Errors.Should().Contain(e => e.StartsWith("Boluses wait"));
         _remote.Paths.Should().NotContain(NocturneRemoteConstants.Boluses);
+    }
+
+    [Fact]
+    public async Task AReadingOfADeviceCopiedBeforeIsStoredBeforeTheRemoteIsAskedForItsDevices()
+    {
+        await SyncAsync(SyncDataType.PatientDevices);
+        _remote.Paths.Clear();
+        _remote.GlucoseDevice = Pump;
+        _remote.Answers[NocturneRemoteConstants.PatientDevices] = (HttpStatusCode.InternalServerError, "");
+        _remote.OnRequest = path =>
+        {
+            if (path == NocturneRemoteConstants.PatientDevices)
+                Stored<SensorGlucose>().Should().ContainSingle("a slow list must not keep a reading back");
+        };
+
+        await SyncAsync(SyncDataType.Glucose, SyncDataType.Boluses);
+
+        _remote.Paths.Should().Contain(NocturneRemoteConstants.PatientDevices);
+        Stored<SensorGlucose>().Should().ContainSingle().Which.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
+    }
+
+    /// <summary>The connector was removed and set up again, or the ids could not be stored: the devices are still copies.</summary>
+    [Fact]
+    public async Task AReadingWaitsForTheDevicesWhenItIsNotKnownWhetherTheyAreCopied()
+    {
+        await SyncAsync(SyncDataType.PatientDevices);
+        await _publisher.State.ClearAsync("nocturne-remote-connector", ConnectorStateSlots.Vendor);
+        _remote.GlucoseDevice = Pump;
+
+        await SyncAsync(SyncDataType.Glucose);
+
+        Stored<SensorGlucose>().Should().ContainSingle().Which.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
+    }
+
+    /// <summary>No copy can come of it for these, so the reading is stored before the remote is asked.</summary>
+    [Theory]
+    [InlineData("devices of its own")]
+    [InlineData("no right to read them")]
+    [InlineData("a copy the person deleted")]
+    public async Task AReadingWaitsForNoDevicesWhereNoneIsCopied(string tenant)
+    {
+        if (tenant == "devices of its own")
+            _publisher.HasOwnPatientRows = true;
+        if (tenant == "no right to read them")
+            _remote.Answers[NocturneRemoteConstants.PatientDevices] = (HttpStatusCode.Forbidden, "");
+        await SyncAsync(SyncDataType.PatientDevices);
+        if (tenant == "a copy the person deleted")
+            _publisher.CopiedDevices.Clear();
+        _remote.GlucoseDevice = Pump;
+        _remote.OnRequest = path =>
+        {
+            if (path is NocturneRemoteConstants.PatientDevices or NocturneRemoteConstants.PatientInsulins)
+                Stored<SensorGlucose>().Should().ContainSingle("a slow list must not keep a reading back");
+        };
+
+        await SyncAsync(SyncDataType.Glucose, SyncDataType.Boluses);
+
+        Stored<SensorGlucose>().Should().ContainSingle().Which.PatientDeviceId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AReadingOfADeviceWithNoCopyHasTheDevicesCopiedFirst_AndDoesNotWaitForTheInsulins()
+    {
+        _remote.GlucoseDevice = Pump;
+        _remote.OnRequest = path =>
+        {
+            if (path == NocturneRemoteConstants.PatientInsulins)
+                Stored<SensorGlucose>().Should().ContainSingle();
+        };
+
+        (await SyncAsync(SyncDataType.Glucose, SyncDataType.Boluses)).Success.Should().BeTrue();
+
+        Stored<SensorGlucose>().Should().ContainSingle().Which.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
+        _remote.Paths.Count(path => path == NocturneRemoteConstants.PatientDevices).Should().Be(1);
     }
 
     [Fact]
@@ -373,12 +452,18 @@ public class NocturneRemotePatientRecordTests
 
         public (Guid Insulin, Guid Device) Bolus { get; set; } = (Insulin, Pump);
 
+        /// <summary>The device of the one reading the remote lists, or null for none.</summary>
+        public Guid? GlucoseDevice { get; set; }
+
+        public Action<string>? OnRequest { get; set; }
+
         public int Asked(string path) => Paths.IndexOf(path);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
             Paths.Add(path);
+            OnRequest?.Invoke(path);
             var (status, body) = Answers.TryGetValue(path, out var answer) ? answer : (HttpStatusCode.OK, path switch
             {
                 NocturneRemoteConstants.PatientInsulins =>
@@ -392,6 +477,11 @@ public class NocturneRemotePatientRecordTests
                     "endTimestamp":"2026-01-03T09:30:00Z","rate":1.2,"patientDeviceId":"{{Pump}}",
                     "insulinContext":{"patientInsulinId":"{{Insulin}}","insulinName":"Humalog","dia":4,"peak":75} }],
                     "pagination":{"limit":500,"offset":0,"total":1} }
+                    """,
+                NocturneRemoteConstants.SensorGlucose when GlucoseDevice is { } device && request.RequestUri.Query.Contains("offset=") =>
+                    $$"""
+                    {"data":[{"id":"0199aaaa-0000-7000-8000-0000000000fd","timestamp":"2026-01-03T09:00:00Z","mgdl":120,
+                    "patientDeviceId":"{{device}}"}],"pagination":{"limit":500,"offset":0,"total":1} }
                     """,
                 NocturneRemoteConstants.Boluses => JsonSerializer.Serialize(new
                 {

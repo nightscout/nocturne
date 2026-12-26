@@ -922,6 +922,11 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
       grant: { tenantRelay: false, categories: ["glucose", "entries"], historyClamped: false },
       refresh: { sgvs: [] },
     },
+    {
+      name: "LoopFollow",
+      grant: { tenantRelay: false, categories: ["entries", "food"], historyClamped: false },
+      refresh: { sgvs: [] },
+    },
     { name: "other", grant: FULL_GRANT, refresh: null },
   ])(
     "sends $name the expected updates for $grant.categories on relay recovery",
@@ -962,6 +967,71 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     await disconnected;
 
     expect(client.connected).toBe(false);
+    await server.stop();
+  });
+
+  it("stays connected when a relay closes after another took over its tenant", async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    const [earlier, current] = [
+      new MessageTranslator(server, "rhys"),
+      new MessageTranslator(server, "rhys"),
+    ];
+    earlier.handleRelayState(true);
+    current.handleRelayState(true);
+    const { client, updates, deltasArrived } = await loopFollow(port, TOKEN);
+
+    earlier.handleRelayState(false);
+    current.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: 1000 } });
+    await deltasArrived(1);
+
+    expect(updates).toEqual([{ delta: true, treatments: [{ _id: "t1", mills: 1000 }] }]);
+    expect(client.connected).toBe(true);
+    await server.stop();
+  });
+
+  it("hears nothing of the relay of another tenant", async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState("sam", true);
+    const waiting = await loopFollow(port, TOKEN);
+    const relay = new MessageTranslator(server, "rhys");
+    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: 1000 } });
+    await waiting.deltasArrived(1);
+    expect(waiting.events).not.toContain("connected");
+
+    relay.handleRelayState(true);
+    await waiting.deltasArrived(2);
+    server.setRelayState("sam", false);
+    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t2", mills: 2000 } });
+    await waiting.deltasArrived(3);
+
+    expect(waiting.client.connected).toBe(true);
+    await server.stop();
+  });
+
+  it("is not told it is connected when it authorizes after the relay was lost", async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState("rhys", true);
+    server.setRelayState("rhys", false);
+
+    const { events } = await loopFollow(port, TOKEN);
+
+    expect(events).toContain("ack");
+    expect(events).not.toContain("connected");
+    await server.stop();
+  });
+
+  it("is let in over the third Engine.IO protocol, which LoopFollow speaks", async () => {
+    const { server, port } = await listening();
+
+    const response = await fetch(`http://127.0.0.1:${port}/socket.io/?EIO=3&transport=polling`, {
+      headers: { "X-Forwarded-Host": "rhys.nocturne.run" },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"sid"');
     await server.stop();
   });
 
@@ -2238,6 +2308,37 @@ describe("SocketIOServer v3 /storage namespace", () => {
       disconnect: vi.fn(),
     };
   }
+
+  it.each([
+    ["entries", "/api/v3/entries"],
+    ["treatments", "/api/v3/treatments"],
+    ["devicestatus", "/api/v3/devicestatus"],
+    ["profile", "/api/v3/profile"],
+    ["food", "/api/v3/food"],
+    ["foods", "/api/v3/food"],
+    ["settings", "/api/v3/settings"],
+  ])("joins the %s room only on a token that reads %s", async (collection, endpoint) => {
+    const reading = (allowed: (path: string) => boolean) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: URL) =>
+          allowed(url.pathname) ? { ok: true, status: 200 } : { ok: false, status: 403 }
+        )
+      );
+    const subscribe = async () => {
+      const socket = storageSocket("rhys");
+      await makeStorageServer().handleStorageSubscribe(socket as never, {
+        accessToken: "tok",
+        collections: [collection],
+      });
+      return socket.join.mock.calls;
+    };
+
+    reading((path) => path === endpoint);
+    expect(await subscribe()).toEqual([[`storage:rhys:${collection}`]]);
+    reading((path) => path !== endpoint);
+    expect(await subscribe()).toEqual([]);
+  });
 
   it("subscribes for the requested collections when the token is valid", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200 }));
@@ -3670,7 +3771,7 @@ describe("a v3 subscribe whose last argument is not a function", () => {
 });
 
 describe.each([
-  ["share host", "abc123.share.nocturne.run", SHARE_REALTIME_UNSUPPORTED],
+  ["share host", "abc123.share.nocturne.run", "share_realtime_unsupported"],
   ["wrapped host", "wrapped.nocturne.run", WRAPPED_REALTIME_UNSUPPORTED],
 ])("a %s handshake", (_kind, host, refusalCode) => {
   const clients: ClientSocket[] = [];

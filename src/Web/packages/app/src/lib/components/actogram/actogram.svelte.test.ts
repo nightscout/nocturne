@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createRawSnippet, flushSync } from "svelte";
+import { SensorRangeSide } from "#lib/api/index.js";
 import Actogram from "./Actogram.svelte";
 import type { ActogramDay } from "./actogram";
 import Harness from "./ActogramHarness.test.svelte";
@@ -43,18 +44,18 @@ describe("an actogram whose profile has no target", () => {
 });
 
 describe("an actogram with readings missing", () => {
-  it("breaks the line, and keeps a dot on paper only for a run too short for a line", async () => {
+  it("breaks the line, and keeps dots on paper only for the runs too short for a line", async () => {
     const day = servedDay("2026-10-06");
     const at = (hour: number, startsRun = false) => ({
       mills: day.startMills + hour * 3_600_000,
-      sgv: 120,
+      sgv: 90 + hour,
       color: "red",
       startsRun,
     });
     const { container } = await render(Actogram, {
       props: {
         data: [],
-        bgData: [at(1), at(2), at(10, true), at(11), at(20, true)],
+        bgData: [at(1), at(2), at(10, true), at(11), at(20, true), at(30, true), at(30 + 1 / 60)],
         days: [day],
         thresholds: { low: 70, high: 180, veryLow: 54, veryHigh: 250 } as never,
         glucoseMax: 120,
@@ -65,8 +66,38 @@ describe("an actogram with readings missing", () => {
     await expect
       .poll(() => container.querySelector("path.lc-spline-path, path.fill-none")?.getAttribute("d"))
       .toMatch(/M.*M/);
-    expect(page.getByTestId("actogram-glucose-reading").elements()).toHaveLength(5);
-    expect(page.getByTestId("actogram-lone-reading").elements()).toHaveLength(1);
+    expect(page.getByTestId("actogram-glucose-reading").elements()).toHaveLength(7);
+    expect(page.getByTestId("actogram-lone-reading").elements()).toHaveLength(3);
+  });
+});
+
+describe("the tooltip of a glucose reading", () => {
+  it.each([
+    [SensorRangeSide.Below, "LOW"],
+    [undefined, "39 mg/dL"],
+  ])("with the side %s says %s", async (outsideSensorRange, text) => {
+    const day = servedDay("2026-10-06");
+    await render(Actogram, {
+      props: {
+        data: [],
+        bgData: [{ mills: day.startMills + 86_400_000, sgv: 39, color: "red", outsideSensorRange }],
+        days: [day],
+        thresholds: { low: 70, high: 180, veryLow: 54, veryHigh: 250 } as never,
+        glucoseMax: 120,
+        row: createRawSnippet(() => ({ render: () => "<g></g>" })),
+      },
+    });
+
+    await userEvent.hover(page.getByTestId("actogram-glucose-reading").first(), { force: true });
+
+    await expect
+      .poll(() =>
+        page
+          .getByText("Glucose", { exact: true })
+          .elements()
+          .map((label) => label.parentElement?.textContent?.replace(/\s+/g, " ").trim())
+      )
+      .toContain(`Glucose ${text}`);
   });
 });
 

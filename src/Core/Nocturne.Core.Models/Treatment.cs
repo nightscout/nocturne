@@ -62,6 +62,10 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public Guid? CarbsRecordId { get; set; }
 
+    /// <summary>The uuid of the stored bolus calculation the treatment is served with. Never on the wire.</summary>
+    [JsonIgnore]
+    public Guid? CalculationRecordId { get; set; }
+
     /// <summary>
     /// The carbs a meal is served with that were not sent in one document with its insulin: a person or another upload
     /// put the two together. Null for a meal sent as one. Never on the wire.
@@ -1021,6 +1025,20 @@ public class Treatment : ProcessableDocumentBase
     /// <summary>Whether the record this is read from keeps the fields <see cref="UploadedRest"/> describes.</summary>
     [JsonIgnore]
     public bool KeepsUploadedRest { get; set; }
+
+    /// <summary>
+    /// Whether it goes only to a document upstream holds under its own legacy id: not to another app's document of the
+    /// same dose, which any other edit goes to, and not as a new one.
+    /// </summary>
+    [JsonIgnore]
+    public bool StaysUnderItsId { get; set; }
+
+    /// <summary>
+    /// Whether the record this is read from does not know its <see cref="Duration"/>: it was stored before Nocturne kept
+    /// one of its kind, and no edit gave it one or took one away. It is served 0, which may not be true.
+    /// </summary>
+    [JsonIgnore]
+    public bool DurationIsNotKept { get; set; }
 
     /// <summary>
     /// True when <see cref="Carbs"/> is left out because a person deleted the carbs, while the calculation this is read

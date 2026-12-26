@@ -37,6 +37,26 @@ describe("ddataDocuments", () => {
     ]);
   });
 
+  it.each([
+    [{ uploaderBattery: 65 }, { uploader: { battery: 65 } }],
+    [
+      { uploader: { battery: 1, name: "phone" }, uploaderBattery: 65 },
+      { uploader: { battery: 65 } },
+    ],
+    [{ uploader: null, uploaderBattery: 65 }, { uploader: { battery: 65 } }],
+    [{ uploader: { battery: 42, name: "phone" } }, { uploader: { battery: 42, name: "phone" } }],
+    [{ uploader: null }, { uploader: null }],
+    [{}, {}],
+  ])("holds the battery of %j as the uploader's, in a read and in a delta", (sent, held) => {
+    const doc = { _id: "a", mills: 1, ...sent };
+    const expected = { _id: "a", mills: 1, ...held };
+
+    expect(ddataDocuments("devicestatus", [doc])).toEqual([expected]);
+    for (const event of ["create", "update"] as const) {
+      expect(deltaEntry(event, { colName: "devicestatus", doc })?.doc).toEqual(expected);
+    }
+  });
+
   it("orders documents that arrive out of order", () => {
     expect(
       ddataDocuments("devicestatus", [
@@ -63,6 +83,14 @@ describe("oldestFirst", () => {
       treatments: [{ mills: 1 }, { mills: 2 }, { mills: 3 }],
       profiles: newestFirst,
       dbstats: { dataSize: 1 },
+    });
+  });
+});
+
+describe("oldestFirst, for each kind of entry", () => {
+  it.each(["sgvs", "mbgs", "cals"])("orders %s oldest first", (key) => {
+    expect(oldestFirst({ [key]: [{ mills: 2 }, { mills: 1 }] })).toEqual({
+      [key]: [{ mills: 1 }, { mills: 2 }],
     });
   });
 });
@@ -105,6 +133,15 @@ describe("deltaEntry", () => {
       created_at: "2026-11-14T00:00:00Z",
       mills: Date.UTC(2026, 10, 14),
     });
+  });
+
+  it("dates a reading from dateString when it carries no other time", () => {
+    const entry = deltaEntry("create", {
+      colName: "entries",
+      doc: { _id: "e1", sgv: 120, dateString: "2026-11-14T00:00:00Z" },
+    });
+
+    expect(entry?.doc).toMatchObject({ _id: "e1", mills: Date.UTC(2026, 10, 14) });
   });
 
   it("reports a deleted treatment as a removal", () => {
@@ -161,6 +198,7 @@ describe("deltaEntry", () => {
   it.each([
     ["glucose", "sensorGlucose", "entries", "sgvs"],
     ["glucose", "meterGlucose", "entries", "mbgs"],
+    ["glucose", "calibration", "entries", "cals"],
     ["glucose", "bgCheck", "entries", "treatments"],
     ["device", "deviceEvent", "devicestatus", "treatments"],
     ["device", "pumpSnapshot", "devicestatus", "devicestatus"],

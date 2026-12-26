@@ -48,6 +48,11 @@ vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
   getAlertHistory: () => remoteQuery(() => ({ items: [], totalCount: 0 })),
 }));
 
+vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
+  getOpenStateSpans: () => remoteQuery(() => []),
+  updateStateSpan: remoteCommand(() => Promise.resolve()),
+}));
+
 vi.mock("#lib/api/generated/alertReplays.generated.remote.js", () => ({
   replay: remoteCommand(() => Promise.resolve({})),
   replayDryRun: remoteCommand(() => Promise.resolve({})),
@@ -194,6 +199,7 @@ describe("alert rule editor, Advanced section", () => {
     await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
     expect(sentRequest(saved).clearGlucoseFreshness).toBe(true);
     expect(sentRequest(saved).glucoseFreshnessMinutes ?? null).toBeNull();
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
   it("describes each choice with its own sentence", async () => {

@@ -1,3 +1,5 @@
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Contracts.Multitenancy;
 using System.Globalization;
 using System.Net;
 using System.Reflection;
@@ -490,6 +492,7 @@ public class NocturneRemoteHeartRateSleepTests
         internal Fixture(RemoteFake remote)
         {
             var publisher = new Mock<IConnectorPublisher>();
+            publisher.Setup(p => p.Copied).Returns(new NothingCopied());
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(Publisher.Glucose);
             publisher.Setup(p => p.Treatments).Returns(Publisher.Treatments);
@@ -502,6 +505,8 @@ public class NocturneRemoteHeartRateSleepTests
                 Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
                 NullLogger<NocturneRemoteConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
+                new RecordLookups(),
+                Mock.Of<ITenantAccessor>(),
                 Time,
                 publisher.Object);
         }

@@ -37,6 +37,8 @@ const source = $state({
   currentBG: 0,
   direction: "",
   statusRevision: 0,
+  newestReadings: "",
+  heldReading: null,
   glucoseFailed: false,
   readFailed: (list: string) => list === "glucose" && source.glucoseFailed,
   glucoseRefused: false,
@@ -112,6 +114,15 @@ describe("displayedGlucose", () => {
 
     expect(pair.readRefused).toBe(true);
     expect(pair.readFailed).toBe(false);
+  });
+
+  it("has no status for a reading without a value, whatever the server says of a 0", () => {
+    const pair = mount();
+    reading(1000, 0);
+    summaryLands(1000, GlucoseStatus.UrgentLow);
+
+    expect(pair.value).toBeNull();
+    expect(pair.status).toBeUndefined();
   });
 
   it("does not say the readings are refused when there is no store", () => {

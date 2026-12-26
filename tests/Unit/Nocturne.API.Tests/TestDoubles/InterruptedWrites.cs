@@ -20,6 +20,9 @@ internal enum WriteStep
 
     /// <summary>What its treatment event sends is decided, and not sent.</summary>
     BeforeTheSend,
+
+    /// <summary>Clients have what its treatment event sends, and the write does not know it yet.</summary>
+    OnceClientsHaveIt,
 }
 
 /// <summary>
@@ -53,6 +56,10 @@ internal sealed class InterruptedLinker(IDuplicateLinker linker, Between? betwee
             await between.ReachedAsync(WriteStep.BeforeTheLink);
         return await linker.DeduplicateBatchAsync(recordType, records, ct);
     }
+
+    public Task<DeduplicationBatchResult> RelinkAsync(
+        RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct = default) =>
+        linker.RelinkAsync(recordType, records, ct);
 }
 
 /// <summary>Stands between a write's links and its events. Register it before the subscribers that announce.</summary>

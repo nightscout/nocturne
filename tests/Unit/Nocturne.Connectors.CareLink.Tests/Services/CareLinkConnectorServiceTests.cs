@@ -979,6 +979,8 @@ public partial class CareLinkConnectorServiceTests
         public ITreatmentPublisher Treatments => _treatments.Object;
         public IDevicePublisher Device => _device.Object;
         public IMetadataPublisher Metadata { get; } = Mock.Of<IMetadataPublisher>();
+
+        public ICopiedRecords Copied { get; } = new NothingCopied();
         public IConnectorStateStore State => Store;
         public int SkippedDeleted => 0;
         public int Refused => 0;
@@ -1645,10 +1647,11 @@ public partial class CareLinkConnectorServiceTests
                     .Setup(p => p.PublishTempBasalsAsync(
                         It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(),
                         It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
-                        It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(), It.IsAny<Func<string, SourcePosition?>?>()))
+                        It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(), It.IsAny<Func<string, SourcePosition?>?>(),
+                        It.IsAny<bool>()))
                     .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken,
-                        IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?>(
-                        (batch, _, _, _, _, reconcile, _) =>
+                        IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?, bool>(
+                        (batch, _, _, _, _, reconcile, _, _) =>
                         {
                             PublishedTempBasals.AddRange(batch);
                             TempBasalReconciles.Add(reconcile);

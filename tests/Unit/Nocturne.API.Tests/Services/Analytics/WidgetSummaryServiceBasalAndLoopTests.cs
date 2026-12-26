@@ -166,6 +166,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         var service = new WidgetSummaryService(
             entries.Object,
             Mock.Of<ICanonicalGlucoseService>(),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             reader.Object,
             delivery,
             CurrentBasalReaders.Over(delivery, _aps.Object, isShare),
@@ -493,15 +494,19 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.HoldsUntilMills.Should().Be(NowMills + 20 * Minute);
     }
 
-    [Fact]
-    public async Task AnExtendedBolusDeliveredAsATempBasal_IsServedUnderAnOriginInstalledWidgetsKnow()
+    [Theory]
+    [InlineData(TempBasalOrigin.ExtendedBolus, true)]
+    [InlineData(TempBasalOrigin.Manual, false)]
+    public async Task AnExtendedBolusDeliveredAsATempBasal_IsServedUnderAnOriginInstalledWidgetsKnowAndNamedBesideIt(
+        TempBasalOrigin stored, bool isExtendedBolus)
     {
         Schedule("Default", (0, 0.8));
-        _temps.Add(Temp(10, 20, 2.5, TempBasalOrigin.ExtendedBolus));
+        _temps.Add(Temp(10, 20, 2.5, stored));
 
         var basal = (await SummaryAsync()).Basal!;
 
         basal.Origin.Should().Be(BasalDeliveryOrigin.Manual);
+        basal.IsExtendedBolus.Should().Be(isExtendedBolus);
         basal.Rate.Should().Be(2.5);
     }
 
@@ -526,6 +531,23 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.HoldsUntilMills.Should().Be(NowMills + 30 * Minute);
         basal.ScheduledRate.Should().BeNull("there is no schedule");
         basal.ProfileName.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATempBasalWithNoEnd_EndsWhereACopyWithNoRateDoes(bool isShare)
+    {
+        var copy = Temp(8, 5, null);
+        copy.App = "AAPS";
+        copy.Device = "loop";
+        _temps.AddRange([Temp(10, null, 1.4), copy]);
+
+        var basal = (await SummaryAsync(isShare: isShare)).Basal!;
+
+        basal.Rate.Should().Be(1.4);
+        basal.EndMills.Should().Be(NowMills + 5 * Minute);
+        basal.HoldsUntilMills.Should().Be(NowMills + 5 * Minute);
     }
 
     [Fact]
@@ -632,6 +654,22 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.EndMills.Should().BeNull();
     }
 
+    /// <summary>The status after three days of silence ended the suspension a day after its start.</summary>
+    [Fact]
+    public async Task ASuspensionThatExpired_LeavesTheScheduledBasal()
+    {
+        Schedule("Default", (0, 0.8));
+        using var fold = new PumpStatusFold();
+        await fold.UploadAsync(Now.UtcDateTime.AddHours(-72), PumpStatusFold.Status(Now.UtcDateTime.AddHours(-72), true));
+        _spans = await fold.UploadAsync(Now.UtcDateTime, PumpStatusFold.Status(Now.UtcDateTime, false));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        _spans.Should().ContainSingle().Which.EndMills.Should().Be(NowMills - 48 * Hour);
+        basal.Rate.Should().Be(0.8);
+        basal.Origin.Should().Be(BasalDeliveryOrigin.Inferred);
+    }
+
     [Theory]
     [InlineData("Australia/Sydney", 0.9)]
     [InlineData("America/New_York", 1.0)]
@@ -643,12 +681,14 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         (await SummaryAsync()).Basal!.Rate.Should().Be(rate);
     }
 
-    [Fact]
-    public async Task ASwitchToAnotherProfile_GivesThatProfilesRateAndName()
+    [Theory]
+    [InlineData("Weekend")]
+    [InlineData("Weekend@@@@@1700000000000 (90%)@@@@@1700000900000")]
+    public async Task ASwitchToAnotherProfile_GivesThatProfilesRateAndTheNameToShow(string profile)
     {
         Schedule("Default", (0, 0.8));
-        Schedule("Weekend", (0, 0.6));
-        Active(new ProfileSpan("Weekend", 0, null, null));
+        Schedule(profile, (0, 0.6));
+        Active(new ProfileSpan(profile, 0, null, null));
 
         var basal = (await SummaryAsync()).Basal!;
 
