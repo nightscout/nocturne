@@ -41,7 +41,10 @@ const COPIED_FIELDS = [
  */
 export function newFoodFrom(food: Food): Food {
   return Object.fromEntries(
-    COPIED_FIELDS.filter((field) => field in food).map((field) => [field, food[field]])
+    COPIED_FIELDS.filter((field) => field in food).map((field) => [
+      field,
+      food[field],
+    ]),
   );
 }
 
@@ -68,7 +71,7 @@ export const DEFAULT_GI: GiValue = 2;
 export function scaleMacro(
   basePortion: number,
   selectedPortion: number,
-  macroValue: number
+  macroValue: number,
 ): number {
   if (basePortion <= 0 || selectedPortion <= 0) return 0;
   return (macroValue / basePortion) * selectedPortion;
@@ -78,7 +81,7 @@ export function scaleMacro(
 export function scaleAllMacros(
   basePortion: number,
   selectedPortion: number,
-  macros: { carbs: number; fat: number; protein: number; energy: number }
+  macros: { carbs: number; fat: number; protein: number; energy: number },
 ): { carbs: number; fat: number; protein: number; energy: number } {
   return {
     carbs: scaleMacro(basePortion, selectedPortion, macros.carbs),

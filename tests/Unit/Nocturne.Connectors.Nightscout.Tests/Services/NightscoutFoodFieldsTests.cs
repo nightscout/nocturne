@@ -1,0 +1,59 @@
+using System.Net;
+using System.Text;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
+using Xunit;
+
+namespace Nocturne.Connectors.Nightscout.Tests.Services;
+
+/// <summary>A pulled food states its unknown fields, also that it has none, so one removed upstream is removed here.</summary>
+public class NightscoutFoodFieldsTests
+{
+    [Fact]
+    public async Task APulledFoodStatesEveryUnknownFieldItHas()
+    {
+        var publisher = new StoringConnectorPublisher(new InMemoryConnectorStateStore());
+        var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
+        registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());
+        var site = new RecordingHttpMessageHandler
+        {
+            Respond = uri => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    uri.AbsolutePath.EndsWith("food.json", StringComparison.Ordinal)
+                        ? """[{"_id":"5f8d0c1e8a7b4c3d9e5f0001","name":"Oats","app":"AAPS"},{"_id":"5f8d0c1e8a7b4c3d9e5f0002","name":"Rice"}]"""
+                        : "[]",
+                    Encoding.UTF8, "application/json"),
+            },
+        };
+
+        var result = await new NightscoutConnectorService(
+                new HttpClient(site),
+                Mock.Of<IConnectorServerResolver<NightscoutConnectorConfiguration>>(),
+                NullLogger<NightscoutConnectorService>.Instance,
+                Mock.Of<IRetryDelayStrategy>(),
+                registration.Object,
+                new RecordLookups(),
+                SettableTenantAccessor.Resolved(),
+                publisher: publisher, timeProvider: TimeProvider.System)
+            .SyncDataAsync(
+                new SyncRequest { DataTypes = [SyncDataType.Food] },
+                new NightscoutConnectorConfiguration { Url = "https://nscout.example.com/", ApiSecret = "a-secret-value" },
+                CancellationToken.None);
+
+        result.Success.Should().BeTrue(result.Message);
+        var foods = publisher.Stored.Values.Concat(publisher.Unkeyed).OfType<Food>().ToDictionary(food => food.Name);
+        foods["Oats"].ExtensionData.Should().ContainKey("app");
+        foods["Rice"].ExtensionData.Should().NotBeNull().And.BeEmpty();
+    }
+}

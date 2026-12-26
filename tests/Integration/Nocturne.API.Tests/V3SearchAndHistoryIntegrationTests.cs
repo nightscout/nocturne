@@ -5,6 +5,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Xunit;
 using Xunit.Abstractions;
@@ -24,9 +25,9 @@ public class V3SearchAndHistoryIntegrationTests(ApiIntegrationTestFixture fixtur
 
     private static string Iso(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
 
-    private static object Store(double dia = 5) => new
+    private static object Store(double dia = 5) => new Dictionary<string, object>
     {
-        Default = new
+        ["Default"] = new
         {
             dia,
             units = "mg/dl",
@@ -162,19 +163,17 @@ public class V3SearchAndHistoryIntegrationTests(ApiIntegrationTestFixture fixtur
             ["_id"] = Third,
             ["defaultProfile"] = "Day",
             ["startDate"] = Iso(Noon.AddDays(3)),
-            ["store"] = new { Day = new { dia = 5, units = "mg/dl" }, Night = new { dia = 5, units = "mg/dl" } },
+            ["store"] = new Dictionary<string, object> { ["Day"] = new { dia = 5, units = "mg/dl" }, ["Night"] = new { dia = 5, units = "mg/dl" } },
         });
         twoStores.StatusCode.Should().Be(HttpStatusCode.OK, await twoStores.Content.ReadAsStringAsync());
         await WithTenantScopeAsync(async services =>
         {
             var rows = services.GetRequiredService<ITherapySettingsRepository>();
-            foreach (var stored in await rows.GetDocumentRowsAsync(Third))
-            {
-                stored.IsDefault = stored.ProfileName == "Day";
-                stored.Timestamp = stored.Timestamp.AddDays(stored.IsDefault ? 0 : 1);
-                await rows.UpdateAsync(stored.Id, stored);
-            }
-
+            var stores = (await rows.GetDocumentRowsAsync(Third)).ToDictionary(store => store.ProfileName);
+            var night = stores["Night"];
+            night.Timestamp = night.Timestamp.AddDays(1);
+            await rows.UpdateAsync(night.Id, night, WriteOrigin.Live);
+            await rows.SetDefaultAsync(stores["Day"].Id);
             return true;
         });
         var row = await AuthenticatedClient.PostAsJsonAsync(
