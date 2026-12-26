@@ -414,8 +414,9 @@ public sealed class TrackerService(
 
     /// <summary>
     /// Takes back the runs <paramref name="succession"/> completed that a copy of the same change had started: a
-    /// change advances a tracker once, and the start's own event <paramref name="startEventId"/> outranks the copy
-    /// (<see cref="TrackerTriggerService"/>). The run the copy had replaced then ends at the start instead.
+    /// change advances a tracker once, and the run a person started by hand is the one that stays, also when the copy
+    /// outranks the start's own event <paramref name="startEventId"/> (<see cref="TrackerTriggerService"/>). The run the
+    /// copy had replaced then ends at the start instead.
     /// </summary>
     /// <remarks>
     /// It comes after the start, since which events describe the same change is known only once the start's event is
@@ -430,7 +431,7 @@ public sealed class TrackerService(
 
         try
         {
-            var copies = (await repository.GetDeviceEventCopiesAsync(startEventId, CancellationToken.None) ?? [])
+            var copies = (await repository.GetDeviceEventGroupAsync(startEventId, CancellationToken.None))
                 .Select(id => id.ToString()).ToHashSet();
             var completed = new List<TrackerInstance>();
             string? copysNotes = null;

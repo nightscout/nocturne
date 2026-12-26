@@ -91,6 +91,22 @@ public class PatientDeviceLocalDateTests
     }
 
     [Theory]
+    [InlineData(Adelaide)]
+    [InlineData("America/Los_Angeles")]
+    public async Task TheFirstAndTheLastDayADateCanHold_BoundNoWindow(string zone)
+    {
+        var always = Cgm(DateOnly.MinValue, DateOnly.MaxValue);
+        _patientDevices
+            .Setup(r => r.GetByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([always]);
+
+        var window = (await MetricsWindowsAsync(DeviceDateClockDoubles.Timeline(zone)))[always.Id];
+
+        window.Start.Should().BeNull();
+        window.End.Should().BeNull();
+    }
+
+    [Theory]
     [InlineData(14)]
     [InlineData(15)]
     public async Task IngestAndTheAidMetrics_PutAReadingOnTheSameDevice_OnADeviceChangeDay(int hour)

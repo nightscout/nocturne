@@ -45,10 +45,10 @@ public class ChartDataService : IChartDataService
     /// <param name="assembler">The assembler that converts the completed context into the final DTO.</param>
     /// <param name="basalSeriesBuilder">Builds basal delivery series from temp basals and profile rates.</param>
     /// <param name="tempBasalRepository">Repository for fetching temp basal records.</param>
-    /// <param name="bolusRepository">Repository for the boluses that end a pump suspension still open.</param>
+    /// <param name="bolusRepository">Repository for the extended boluses that a source also reports as temp basals.</param>
     /// <param name="stateSpanRepository">Repository for fetching the override spans that scale the scheduled basal.</param>
     /// <param name="basalSegments">The schedule an extended bolus that a source reports as a temp basal runs above.</param>
-    /// <param name="insulinDelivery">Tells whether a person with no known basal rate is on a pump.</param>
+    /// <param name="insulinDelivery">Reads the pump suspensions, and tells whether a person with no known basal rate is on a pump.</param>
     /// <param name="readContext">Tells where the history the reader may read starts.</param>
     /// <param name="timeProvider">The clock a temp basal still running stops at.</param>
     /// <param name="logger">The logger instance.</param>
@@ -175,8 +175,8 @@ public class ChartDataService : IChartDataService
                 descending: false,
                 ct: cancellationToken),
             _bolusRepository, _basalSegments, _stateSpanRepository, null, endTime.ToUtcDateTime(), cancellationToken)).TempBasals;
-        var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
-            _stateSpanRepository, _tempBasalRepository, _bolusRepository, window.InsulinReadStart.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken);
+        var suspensions = await _insulinDelivery.ReadPumpSuspensionsAsync(
+            window.InsulinReadStart.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken);
         return SelectDisplayTempBasals(
             tempBasals, suspensions, startTime, endTime, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
     }
