@@ -892,6 +892,7 @@ public class PersonEditsTests : IDisposable
         "UtcOffset", "PatientDeviceId", "SysCreatedAt", "SysUpdatedAt", "DeletedAt", "AdditionalPropertiesJson", "EditedFields", "IsDuplicate",
         "WrittenLive", "WriteBackSentFingerprint", "UpstreamFingerprint", "DeviceId", "PumpRecordId",
         "BolusCalculationId", "ApsSnapshotId", "IsInferred", "InferenceHidden", "LatestPossibleMills",
+        "LegacyIdHash", "SplitCarbsHash",
     ];
 
     [Theory]
@@ -899,11 +900,47 @@ public class PersonEditsTests : IDisposable
     [InlineData(typeof(CarbIntakeEntity), "Timestamp,Carbs,CarbTime,AbsorptionTime,FatGrams,ProteinGrams")]
     [InlineData(typeof(BGCheckEntity), "Timestamp,Glucose,Units,GlucoseType")]
     [InlineData(typeof(DeviceEventEntity), "Timestamp,EventType,Notes")]
-    public void Every_column_is_a_persons_to_change_or_follows_the_source(Type entity, string editable)
+    [InlineData(typeof(TempBasalEntity), "Timestamp,EndTimestamp,Rate,Percent,RateFromSchedule,Origin,OriginEvidence", "ScheduledRate,ReportedPercent,InsulinContextJson")]
+    [InlineData(typeof(BasalInjectionEntity), "Timestamp,Units,InsulinContextJson,Notes")]
+    public void Every_column_is_a_persons_to_change_or_follows_the_source(Type entity, string editable, string followsToo = "")
     {
         var columns = _context.Model.FindEntityType(entity)!.GetProperties().Where(p => !p.IsShadowProperty()).Select(p => p.Name);
 
-        columns.Where(c => !FollowTheSource.Contains(c)).Should().BeEquivalentTo(editable.Split(','));
+        columns.Where(c => !FollowTheSource.Contains(c) && !followsToo.Split(',').Contains(c)).Should().BeEquivalentTo(editable.Split(','));
+    }
+
+    [Fact]
+    public void Two_rows_of_one_record_join_their_edits_in_every_table_that_marks_them()
+    {
+        foreach (var type in _context.Model.GetEntityTypes().Select(entity => entity.ClrType).Where(typeof(IPersonEditedEntity).IsAssignableFrom))
+        {
+            var (kept, copy) = ((IPersonEditedEntity)Activator.CreateInstance(type)!, (IPersonEditedEntity)Activator.CreateInstance(type)!);
+            copy.EditedFields = [nameof(IV4TimeSeriesEntity.Timestamp)];
+
+            PersonEdits.Take(kept, copy, _ => false);
+
+            kept.EditedFields.Should().Equal([nameof(IV4TimeSeriesEntity.Timestamp)], type.Name);
+        }
+    }
+
+    [Fact]
+    public void A_temp_basal_takes_the_start_the_length_and_the_rate_a_person_set_on_its_copy()
+    {
+        var at = new DateTime(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+        TempBasalEntity Basal(DateTime start, int minutes, double rate, params string[] edited) => new()
+        {
+            Timestamp = start, EndTimestamp = start.AddMinutes(minutes), Rate = rate, Origin = "Manual",
+            EditedFields = edited.Length == 0 ? null : edited,
+        };
+
+        var length = Basal(at, 30, 1);
+        PersonEdits.Take(length, Basal(at.AddHours(3), 10, 2, "EndTimestamp"), _ => false);
+        var all = Basal(at, 30, 1, "Rate");
+        PersonEdits.Take(all, Basal(at.AddHours(3), 10, 2, "EndTimestamp", "Rate", "Timestamp"), properties => properties.Contains("Percent"));
+
+        (length.Timestamp, length.EndTimestamp, length.Rate).Should().Be((at, at.AddMinutes(10), 1));
+        (all.Timestamp, all.EndTimestamp, all.Rate).Should().Be((at.AddHours(3), at.AddHours(3).AddMinutes(10), 1));
+        all.EditedFields.Should().Equal("EndTimestamp", "Rate", "Timestamp");
     }
 
     public static TheoryData<Path> Paths() => [.. Enum.GetValues<Path>()];
