@@ -19,6 +19,7 @@ using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -2324,6 +2325,8 @@ public partial class TandemE2eSyncTests
         public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Bolus>>([]);
 
+        public Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
+            throw new NotSupportedException();
         public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<CarbIntake>>([]);
 
@@ -2372,6 +2375,10 @@ public partial class TandemE2eSyncTests
             Task.FromResult(true);
         public Task<IReadOnlyList<ConnectorFoodEntry>?> PublishConnectorFoodEntriesAsync(IEnumerable<ConnectorFoodEntryImport> entries, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConnectorFoodEntry>?>([]);
+        public Task<IReadOnlyDictionary<string, string?>> GetTakenFoodEntryIdsAsync(string source, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<string, string>> GetMealNamesAsStoredAsync(IReadOnlyCollection<string> mealNames, CancellationToken ct = default) =>
+            throw new NotSupportedException();
         public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(string source, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, StoredFoodEntry>>(new Dictionary<string, StoredFoodEntry>());
         public Task<IReadOnlyList<ConnectorFoodEntry>> GetFoodEntriesByIdAsync(IReadOnlyCollection<string> externalEntryIds, string source, CancellationToken ct = default) =>

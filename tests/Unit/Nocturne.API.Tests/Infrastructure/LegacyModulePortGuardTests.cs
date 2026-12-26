@@ -130,6 +130,7 @@ public class LegacyModulePortGuardTests
         InTest("tests/Integration/Nocturne.API.Tests/TreatmentWriteBackDeleteIntegrationTests.cs", "V4TreatmentChanges", "gives the sender of meals the rows a V4 action wrote"),
         InTest("tests/Integration/Nocturne.API.Tests/StateSpanWriteBackEchoIntegrationTests.cs", "TreatmentService", "builds the service over the Nightscout write-back sink as its event sink, and pulls through a publisher over it"),
         InTest("tests/Unit/Nocturne.API.Tests/Services/V4/TreatmentRequiredColumnsTests.cs", "TreatmentDecomposer", CallsStaticMapper),
+        InTest("tests/Unit/Nocturne.API.Tests/Services/ConnectorPublishing/GlookoFoodsWithoutIdTests.cs", "MealMatchLinker", "links the food entries of a sync to the carb intakes that the same sync stored"),
         InTest("tests/Unit/Nocturne.API.Tests/Services/Analytics/ChartDataServiceTests.cs", "TreatmentDecomposer", CallsStaticMapper),
         InTest("tests/Unit/Nocturne.API.Tests/Services/Analytics/LoopAnalysisTempBasalCancelTests.cs", "TreatmentDecomposer", CallsStaticMapper),
         InTest("tests/Unit/Nocturne.API.Tests/Services/Seeding/DemoLoopAnalysisTests.cs", "TreatmentDecomposer", CallsStaticMapper),

@@ -70,6 +70,12 @@ public class SyncResult
     /// </summary>
     public int DosesUnreadable { get; set; }
 
+    /// <summary>
+    /// Foods left out because the source gave them no id, and they cannot be told apart from a stored food with the
+    /// same time and carbs.
+    /// </summary>
+    public int FoodsNotToldApart { get; set; }
+
     /// <summary>Carbs left out because the source holds them in exchanges, which are no fixed number of grams.</summary>
     public int CarbsInExchanges { get; set; }
 

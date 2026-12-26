@@ -5,6 +5,7 @@ using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.API.Services.Uploads;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Connectors;
@@ -216,6 +217,29 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         string source,
         CancellationToken cancellationToken = default)
         => _connectorFoodEntryService.GetStoredEntriesAsync(source, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, string?>> GetTakenFoodEntryIdsAsync(
+        string source,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default)
+        => _connectorFoodEntryService.GetTakenIdsAsync(source, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, string>> GetMealNamesAsStoredAsync(
+        IReadOnlyCollection<string> mealNames,
+        CancellationToken cancellationToken = default)
+    {
+        var entries = mealNames.Distinct(StringComparer.Ordinal)
+            .ToDictionary(name => name, name => new ConnectorFoodEntryImport { MealName = name }, StringComparer.Ordinal);
+        Purify(entries.Values);
+        return Task.FromResult<IReadOnlyDictionary<string, string>>(entries.ToDictionary(
+            entry => entry.Key,
+            entry => ColumnText.Fit(
+                StorableText.ReplaceUnpairedSurrogates(entry.Value.MealName ?? string.Empty),
+                ColumnLengths.ConnectorFoodEntry.MealName),
+            StringComparer.Ordinal));
+    }
 
     /// <inheritdoc />
     public Task<IReadOnlyList<ConnectorFoodEntry>> GetFoodEntriesByIdAsync(
