@@ -309,7 +309,7 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
     }
 
     /// <summary>What a treatment is stored as: a dose, and the records of its event type beside it.</summary>
-    private sealed record Stored(double[] Insulin, double[] Carbs, string[] Spans, int Fingersticks, int Devices, int Calculations, double?[] TempBasals, int Switches, string?[] Announcements);
+    private sealed record Stored(double[] Insulin, double[] Carbs, string[] Spans, int Fingersticks, int Devices, int Calculations, double?[] TempBasals, int Switches, string?[] Announcements, int Notes);
 
     private async Task<Stored> StoredAsync()
     {
@@ -323,7 +323,8 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
             await db.BolusCalculations.CountAsync(),
             [.. (await db.TempBasals.ToListAsync()).Select(t => t.Rate)],
             await db.ProfileActivations.CountAsync(),
-            [.. (await db.Notes.ToListAsync()).Where(n => n.IsAnnouncement).Select(n => n.Text)]);
+            [.. (await db.Notes.ToListAsync()).Where(n => n.IsAnnouncement).Select(n => n.Text)],
+            await db.Notes.CountAsync());
     }
 
     /// <summary>

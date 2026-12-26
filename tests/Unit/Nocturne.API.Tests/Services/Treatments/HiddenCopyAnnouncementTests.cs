@@ -2538,29 +2538,82 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(2.35, 24);
     }
 
-    /// <summary>A dose sent as a fingerstick or a site change is served as two treatments, and a patch by the id of either writes both.</summary>
-    [Theory]
-    [InlineData("BG Check", true)]
-    [InlineData("BG Check", false)]
-    [InlineData("Site Change", true)]
-    [InlineData("Site Change", false)]
-    public async Task A_patch_of_a_dose_sent_as_another_event_reaches_clients_whole(string eventType, bool byTheDose)
+    private Treatment DoseAs(string eventType, string source)
     {
-        var sent = Meal(Pump);
+        var sent = Meal(source);
         (sent.EventType, sent.Notes) = (eventType, "before");
         if (eventType == "BG Check")
             (sent.Glucose, sent.GlucoseType, sent.Units) = (120, "Finger", "mg/dl");
-        await UploadAsync(sent);
+        return sent;
+    }
+
+    /// <summary>Writes a change of <paramref name="fields"/> as a v3 PATCH or as a <c>dbUpdate</c> of the classic socket.</summary>
+    private async Task ChangeAsync(bool socket, string id, object fields)
+    {
+        if (!socket)
+        {
+            (await Service.PatchTreatmentAsync(id, JsonSerializer.SerializeToElement(fields))).Should().NotBeNull();
+            return;
+        }
+
+        var collection = new TreatmentSocketCollection(
+            Service, new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            NullLogger<TreatmentSocketCollection>.Instance);
+        var found = await collection.FindAsync(id, CancellationToken.None);
+        (await found!.ChangeAsync(JsonSerializer.SerializeToNode(fields)!.AsObject(), [], CancellationToken.None)).Should().BeTrue();
+    }
+
+    /// <summary>A dose sent as a fingerstick or a site change is served as two treatments, and a change by the id of either writes both.</summary>
+    [Theory]
+    [InlineData("BG Check", true, false)]
+    [InlineData("BG Check", false, false)]
+    [InlineData("Site Change", true, false)]
+    [InlineData("Site Change", false, false)]
+    [InlineData("BG Check", true, true)]
+    [InlineData("BG Check", false, true)]
+    [InlineData("Site Change", true, true)]
+    [InlineData("Site Change", false, true)]
+    public async Task A_change_of_a_dose_sent_as_another_event_reaches_clients_whole(string eventType, bool byTheDose, bool socket)
+    {
+        await UploadAsync(DoseAs(eventType, Pump));
         await ReloadAsync();
         var served = await ServedAsync();
         served.Should().HaveCount(2);
 
-        await Service.PatchTreatmentAsync(
-            served.Single(t => t.Insulin is not null == byTheDose).Id!, JsonSerializer.SerializeToElement(new { notes = "after", insulin = 3 }));
+        await ChangeAsync(socket, served.Single(t => t.Insulin is not null == byTheDose).Id!, new { notes = "after", insulin = 3 });
 
         (await ServedAsync()).Single(t => t.EventType == eventType).Notes.Should().Be("after");
         await HoldsWhatReadsServeAsync();
         HoldsOnce(3, 24);
+        var upstream = _documents.Should().ContainSingle().Subject;
+        (upstream.EventType, upstream.Insulin, upstream.Carbs, upstream.Glucose).Should().Be((eventType, 3, 24, eventType == "BG Check" ? 120 : null));
+    }
+
+    /// <summary>Reads show another source's copy of the dose, and the fingerstick it was sent as is still the app's own.</summary>
+    [Theory]
+    [InlineData(Relay, true, false)]
+    [InlineData(Relay, true, true)]
+    [InlineData(Relay, false, false)]
+    [InlineData(Relay, false, true)]
+    [InlineData(OtherPump, false, false)]
+    [InlineData(OtherPump, false, true)]
+    public async Task A_change_of_a_fingerstick_whose_dose_is_hidden_leaves_both_doses(string source, bool first, bool socket)
+    {
+        if (first)
+            await UploadAsync(DoseAs("BG Check", source));
+        await UploadAsync(Meal(Pump));
+        if (!first)
+            await UploadAsync(DoseAs("BG Check", source));
+        await ReloadAsync();
+        var id = (await ServedAsync()).Single(t => t.Glucose is not null).Id!;
+
+        await ChangeAsync(socket, id, new { glucose = 130 });
+
+        (await ServedAsync()).Single(t => t.Id == id).Glucose.Should().Be(130);
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+        await using var db = await _contexts.CreateAsync();
+        (await db.Boluses.CountAsync(), await db.CarbIntakes.CountAsync(), await db.BGChecks.CountAsync()).Should().Be((2, 2, 1));
     }
 
     /// <summary>The other source's write is stored, linked and sent in full at the step.</summary>

@@ -31,10 +31,10 @@ internal interface ITreatmentStore
     Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// The treatment reads serve beside <paramref name="dose"/> for the exercise, the fingerstick or the other event it was
-    /// sent as, or null.
+    /// The upload stored under <paramref name="legacyId"/> as a dose and an exercise, a fingerstick or another event beside
+    /// it, or null when it is stored as one of the two.
     /// </summary>
-    Task<Treatment?> GetServedBesideAsync(Treatment dose, CancellationToken ct = default);
+    Task<SplitUpload?> GetSplitUploadAsync(string legacyId, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetWholeTreatmentToEditAsync"/>
     Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default);
@@ -300,6 +300,11 @@ internal sealed record StoredUpload(Treatment Treatment, bool IsCopy);
 
 /// <summary>The document to send upstream, or none (<see cref="ITreatmentStore.GetUpstreamDocumentAsync"/>).</summary>
 internal sealed record UpstreamDocument(Treatment? Treatment);
+
+/// <summary>An upload that reads serve as more than one treatment.</summary>
+/// <param name="Whole">All of it, as one document, which is what upstream holds.</param>
+/// <param name="Served">The treatments reads serve its own records as, the dose first. A dose that is a hidden copy is not among them.</param>
+internal sealed record SplitUpload(Treatment Whole, IReadOnlyList<Treatment> Served);
 
 /// <summary>What the write of <see cref="ITreatmentStore.EditAsync"/> answers.</summary>
 /// <param name="Served">The treatment the edit serves, or <c>null</c> when it serves none.</param>

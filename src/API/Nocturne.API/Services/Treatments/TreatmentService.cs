@@ -1001,7 +1001,7 @@ internal class TreatmentService : ITreatmentService
         var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, mode, cancellationToken));
         if (updated is null) return null;
 
-        await AnnounceWrittenAsync(updated, began);
+        await AnnounceEditAsync(updated, treatment.Id, began);
 
         return updated;
     }
@@ -1077,7 +1077,7 @@ internal class TreatmentService : ITreatmentService
             served = existing;
         }
 
-        await AnnounceWrittenAsync(served, began, await ReadBesideAsync(served));
+        await AnnounceEditAsync(served, existing.Id, began);
 
         return served;
     }
@@ -1087,18 +1087,27 @@ internal class TreatmentService : ITreatmentService
         IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted) =>
         _meals?.SendChangedByConnectorAsync(changed, deleted) ?? Task.CompletedTask;
 
-    /// <summary><see cref="ITreatmentStore.GetServedBesideAsync"/>, or null when the read fails.</summary>
-    private async Task<Treatment?> ReadBesideAsync(Treatment written)
+    /// <summary>
+    /// <see cref="AnnounceWrittenAsync"/> of the edit written under <paramref name="key"/>, for each treatment reads serve
+    /// of its upload.
+    /// </summary>
+    private async Task AnnounceEditAsync(Treatment written, string? key, long began)
     {
+        SplitUpload? split = null;
         try
         {
-            return await _store.GetServedBesideAsync(written, CancellationToken.None);
+            if (written.IsValid != false && key is { Length: > 0 })
+                split = await _store.GetSplitUploadAsync(key, CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            _logger.LogWarning(ex, "What is served beside the patched treatment {Id} could not be read", written.Id);
-            return null;
+            _logger.LogWarning(ex, "What is served beside the edited treatment {Id} could not be read", written.Id);
         }
+
+        if (split is { Served: [var first, ..] })
+            await AnnounceWrittenAsync(first, began, [.. split.Served.Skip(1)], split.Whole);
+        else
+            await AnnounceWrittenAsync(written, began);
     }
 
     /// <summary>
@@ -1107,8 +1116,10 @@ internal class TreatmentService : ITreatmentService
     /// </summary>
     /// <param name="written">The treatment as reads serve it.</param>
     /// <param name="began"><see cref="BeginAnnouncedWrite"/> of the edit.</param>
-    /// <param name="beside">Another treatment the edit wrote, which upstream holds in the document of the first.</param>
-    private async Task AnnounceWrittenAsync(Treatment written, long began, Treatment? beside = null)
+    /// <param name="beside">The other treatments reads serve of the same upload.</param>
+    /// <param name="whole">The upload as one document, to send upstream in place of <paramref name="written"/>.</param>
+    private async Task AnnounceWrittenAsync(
+        Treatment written, long began, IReadOnlyList<Treatment>? beside = null, Treatment? whole = null)
     {
         var copies = WrittenCopies();
         if (written.IsValid == false)
@@ -1121,12 +1132,12 @@ internal class TreatmentService : ITreatmentService
 
         var inserted = copies?.Inserted.SelectMany(ids => ids).ToHashSet();
         var told = await ServedAfterEditAsync(written, copies);
-        if (beside is not null)
-            told = told with { Changes = [.. told.Changes, new ServedChange(beside, Created: false)] };
+        if (beside is { Count: > 0 })
+            told = told with { Changes = [.. told.Changes, .. beside.Select(other => new ServedChange(other, Created: false))] };
         var reshaped = await AnnounceServedAsync(told, [], copies, began, inserted, inserted);
         var leadInserted = written.RecordId is { } lead && inserted?.Contains(lead) == true;
         await SendUpdatedUpstreamAsync(
-            written, copies, TakenOutOf(written, copies), GroupsByRow(told), began,
+            whole ?? written, copies, TakenOutOf(written, copies), GroupsByRow(told), began,
             byRow: leadInserted && written.EventType != TreatmentTypes.TempBasal && LacksItsCarbs(written));
         if (leadInserted)
             await SendMealsLeftUpstreamAsync(reshaped, copies, new HashSet<string?> { written.Id }, began);

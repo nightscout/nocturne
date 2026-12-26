@@ -418,7 +418,7 @@ internal class EntryService : IEntryService
     public async Task<Entry?> ReplaceEntryAsync(string id, Entry entry, CancellationToken cancellationToken = default)
     {
         var stored = await _store.GetUploadAsync(id, cancellationToken);
-        if (stored?.Named is SensorGlucose reading && !reading.IsTrusted() && entry.Quality is null)
+        if (stored?.Named is SensorGlucose reading && !reading.IsTrusted() && SensorGlucoseWireFields.ParseQuality(entry.Quality) is null)
         {
             entry.Quality = stored.Entry.Quality;
             entry.SensorStatus ??= stored.Entry.SensorStatus;
