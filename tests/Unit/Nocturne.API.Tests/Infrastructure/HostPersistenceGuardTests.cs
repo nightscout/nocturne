@@ -25,8 +25,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// table outside every concept is not seen either. An <see cref="Exemption"/> names a file that may still use the
 /// concept's <c>DbSet</c>s or types, with the reason; a later slice or follow-up deletes it. One
 /// that <see cref="Exemption.CoversMembers"/> also exempts, for its own concept only, the members
-/// of the type the file is named after, or of its <c>TypeName</c>, and of the types nested in it, which is where a local the
-/// file holds across an <c>await</c> ends up.
+/// of the type the file is named after (or of the one its <c>TypeName</c> names) and of the types
+/// nested in it, which is where a local the file holds across an <c>await</c> ends up.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]

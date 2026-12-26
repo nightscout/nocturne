@@ -2445,6 +2445,22 @@ public class DataOverviewServiceTests : IDisposable
             .Which.Should().Match<GriTimelinePeriod>(p => p.AverageGlucoseMgdl == 154.0 && p.ReadingCount == 72);
     }
 
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetAvailableYearsAsync_OneTableFails_KeepsTheYearsAndSourcesOfTheRest()
+    {
+        await using var seed = UseSqlite(new FailedReads(nameof(MeterGlucoseEntity)));
+        await SeedGlucoseAsync(seed, sensorMgdl: 154.0, meterMgdl: 400.0);
+        seed.Notes.Add(new NoteEntity { Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc), DataSource = "app" });
+        await seed.SaveChangesAsync();
+
+        var result = await _service.GetAvailableYearsAsync();
+
+        result.Years.Should().StartWith([2024, 2025]);
+        result.AvailableDataSources.Should().Equal("app", "dexcom");
+        _readerLogger.Warnings.Should().HaveCount(2);
+    }
+
     [Theory]
     [Trait("Category", "Unit")]
     [InlineData("years")]
