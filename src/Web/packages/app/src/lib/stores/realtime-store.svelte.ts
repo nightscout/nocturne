@@ -237,6 +237,8 @@ const STATUS_RECORD_TYPES: readonly string[] = [
   "stateSpan",
 ];
 
+type NotificationChange = (list: InAppNotificationDto[]) => InAppNotificationDto[];
+
 /** What the CGM sensor last reported of itself. Each value has its own time, null when unknown. */
 export interface SensorReadings {
   transmitterBatteryPercent: number | null;
@@ -252,6 +254,17 @@ type StoreRead = Exclude<ReadList, keyof StoreLists>;
 type TherapyState = Awaited<
   ReturnType<ReturnType<typeof currentTherapyStateClient>["getCurrentTherapyState"]>
 >;
+
+const without =
+  (id: string | undefined): NotificationChange =>
+  (list) =>
+    list.filter((n) => n.id !== id);
+
+/** Marks the unread notifications `mark` names, with the read time it gives each. */
+const withMark =
+  (mark: ReadonlyMap<string | undefined, string>): NotificationChange =>
+  (list) =>
+    list.map((n) => (!n.readAt && mark.has(n.id) ? { ...n, readAt: mark.get(n.id) } : n));
 
 // Module-level singleton instance
 let singletonStore: RealtimeStore | null = null;
@@ -270,6 +283,19 @@ export class RealtimeStore {
   private pendingEntryCreates = new Map<string, Entry>();
   private entryCreateFlushTimeout: ReturnType<typeof setTimeout> | null = null;
   private pendingRemovals: Record<string, InAppNotificationDto> = {};
+  /** The marks the server has not confirmed: the read time each gave, by notification id. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, nothing renders from it
+  private pendingMarks = new Set<ReadonlyMap<string | undefined, string>>();
+  /** For each read of the notifications that is out, what changed in the list since it was asked. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, nothing renders from it
+  private notificationChanges = new Set<NotificationChange[]>();
+  private notificationReads = 0;
+  private notificationsAnswered = 0;
+  /**
+   * Whether the latest read of the notifications failed, so the list may lack one, or a pushed one
+   * its actions.
+   */
+  private notificationsOwed = false;
   /**
    * Ids the server has archived, newest last. A broadcast that crosses the archive on the wire
    * (mark all read sends an update for every notification it touched) must not list one again.
@@ -305,6 +331,22 @@ export class RealtimeStore {
    * first read may never land. The authenticated layout sets it on each mount, on the server too.
    */
   readsLiveData: () => boolean = () => false;
+
+  /**
+   * Whether the reader sees the last 24 hours only. The API sends such a reader new readings, but
+   * no care record and no edit or delete of a reading. The authenticated layout sets it as
+   * {@link readsLiveData}.
+   */
+  limitedToOneDay: () => boolean = () => false;
+
+  /** Whether reads, not events, tell this page of changes, so that a read finds nothing missed. */
+  private get learnsByReading(): boolean {
+    return (
+      this.config.shareHost === true ||
+      this.limitedToOneDay() ||
+      this.connectionStatus === "unauthorized"
+    );
+  }
 
   private readonly lists = createLists();
 
@@ -380,16 +422,39 @@ export class RealtimeStore {
     this.failed[list] ??= true;
   }
 
-  /** Reads the notifications and returns what holds the answer, so a caller picks when it lands. */
+  /**
+   * Reads the notifications and returns what holds the answer, so a caller picks when it lands. The
+   * answer takes the place of the list, so one that was created, changed or archived with no event
+   * shows. What changed here while the read was out is applied again on top.
+   */
   private async readNotifications(): Promise<() => void> {
-    const served = await answerOf("notifications", notificationsClient().getNotifications(), []);
-    return () =>
-      served === null ? this.markFailed("notifications") : this.answerNotifications(served);
-  }
-
-  private answerNotifications(served: InAppNotificationDto[]): void {
-    this.holdServedNotifications(served);
-    this.markLoaded("notifications");
+    const nth = ++this.notificationReads;
+    const since: NotificationChange[] = [];
+    this.notificationChanges.add(since);
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this read; nothing renders from it
+    const known = new Set([
+      ...this.inAppNotifications.map((n) => n.id),
+      ...Object.keys(this.pendingRemovals),
+    ]);
+    const served = await answerOf<InAppNotificationDto[] | "refused">(
+      "notifications",
+      notificationsClient().getNotifications(),
+      "refused"
+    );
+    return () => {
+      this.notificationChanges.delete(since);
+      if (nth < this.notificationsAnswered) return;
+      if (served === null) {
+        this.notificationsOwed = true;
+        this.markFailed("notifications");
+        return;
+      }
+      this.notificationsAnswered = nth;
+      this.notificationsOwed = false;
+      // A reader who may not have any holds none; a session that ends later keeps what it shows.
+      if (served !== "refused") this.holdServedNotifications(served, since, known);
+      this.markLoaded("notifications");
+    };
   }
 
   /**
@@ -419,17 +484,6 @@ export class RealtimeStore {
       this.chartThresholds = answer.state?.thresholds ?? null;
       this.markLoaded("therapyState");
     };
-  }
-
-  /**
-   * Reads the notifications again when their latest read failed. The answer replaces the list
-   * instead of merging, so it lands only while the list is still failed: a newer read may have
-   * loaded it, with a push or a mark-read the older answer lacks.
-   */
-  private async rereadFailedNotifications(): Promise<void> {
-    if (!this.failed.notifications) return;
-    const land = await this.readNotifications();
-    if (this.failed.notifications) land();
   }
 
   /** True once the starting readings and therapy state are applied; ahead of {@link isReady}. */
@@ -482,6 +536,12 @@ export class RealtimeStore {
   private foregroundPollInterval: ReturnType<typeof setInterval> | null = null;
   private static readonly FOREGROUND_POLL_MS = 60_000; // re-check staleness every 60s while visible
   private static readonly DATA_STALE_MS = 5 * 60_000;
+  /**
+   * On a page that {@link learnsByReading}, one foreground read in this many is whole: only that one
+   * finds a row stored late, edited or deleted.
+   */
+  private static readonly WHOLE_READ_EVERY = 5;
+  private partialReads = 0;
   /** When the page was last hidden; null while it is visible. */
   private hiddenSince: number | null = null;
 
@@ -533,6 +593,12 @@ export class RealtimeStore {
    * back and a delete of too many readings to name bump it too.
    */
   treatmentRevision = $state(0);
+
+  /**
+   * Bumped when a reading was edited or deleted, also by an event for one the store does not hold:
+   * a chart can draw more readings than the store has. A new reading does not bump it.
+   */
+  glucoseRevision = $state(0);
 
   /**
    * Bumped when a record behind the summary's IOB, COB, basal or loop status changed, or may have
@@ -808,8 +874,11 @@ export class RealtimeStore {
       // only recovers on refocus/reload. Re-check periodically; backfill once data is stale.
       this.foregroundPollInterval = setInterval(() => {
         if (document.visibilityState !== "visible") return;
-        if (this.isDataStale()) {
-          this.performBackfillIfNeeded(true);
+        if (this.learnsByReading) {
+          const whole = ++this.partialReads >= RealtimeStore.WHOLE_READ_EVERY;
+          void this.performBackfillIfNeeded(true, whole);
+        } else if (this.isDataStale()) {
+          void this.performBackfillIfNeeded(true);
         }
       }, RealtimeStore.FOREGROUND_POLL_MS);
 
@@ -830,17 +899,14 @@ export class RealtimeStore {
           this.hiddenSince = null;
           this.performBackfillIfNeeded(true, hiddenMs > RealtimeStore.DATA_STALE_MS);
           void this.refreshTrackers();
-          void this.rereadFailedNotifications();
-          this.rereadMissingActions();
+          void this.refreshNotifications();
         } else {
-          this.hiddenSince ??= Date.now();
-          this.loseFeed();
-          this.clearDisconnectNotice();
-          console.log("[RealtimeStore] Page hidden, starting background polling...");
-          this.startBackgroundPolling();
+          this.enterBackground();
         }
       };
       document.addEventListener("visibilitychange", this.handleVisibilityChange);
+      // A tab opened in the background gets no event for it.
+      if (document.visibilityState !== "visible") this.enterBackground();
 
       // Add window focus listener for app switching (browser stays visible but loses focus)
       this.handleWindowFocus = () => {
@@ -920,10 +986,17 @@ export class RealtimeStore {
     this.websocketClient.connect();
   }
 
+  private enterBackground(): void {
+    this.hiddenSince ??= Date.now();
+    this.loseFeed();
+    this.clearDisconnectNotice();
+    console.log("[RealtimeStore] Page hidden, starting background polling...");
+    this.startBackgroundPolling();
+  }
+
   /** Setup WebSocket event handlers */
   private setupEventHandlers(): void {
     this.websocketClient.on("connect", () => {
-      this.rereadMissingActions();
       this.clearDisconnectNotice();
       // Connecting on page load is expected and needs no announcement; only
       // report a recovery from a loss the user was actually told about.
@@ -934,8 +1007,10 @@ export class RealtimeStore {
       // Always force backfill on reconnection — any disconnection may have
       // caused missed data, even if the gap was under 5 minutes. A first connect that came
       // long after the starting reads missed as much as a reconnection.
-      if (this.connectedBefore || this.isDataStale()) this.readMissed();
-      else this.performBackfillIfNeeded(true);
+      const missed = this.connectedBefore || this.isDataStale();
+      if (missed) this.readMissed();
+      else void this.performBackfillIfNeeded(true);
+      if (missed || this.notificationsOwed) void this.refreshNotifications();
       // The first connect follows the starting reads; a later one may have missed tracker events.
       if (this.connectedBefore) void this.refreshTrackers();
       this.connectedBefore = true;
@@ -952,8 +1027,7 @@ export class RealtimeStore {
         this.relayReadTimer = null;
         this.readMissed();
         void this.refreshTrackers();
-        void this.rereadFailedNotifications();
-        this.rereadMissingActions();
+        void this.refreshNotifications();
       }, Math.random() * RealtimeStore.RELAY_READ_SPREAD_MS);
     });
 
@@ -1110,8 +1184,12 @@ export class RealtimeStore {
     if (colName === "treatments") this.treatmentRevision++;
 
     if (colName === "entries" && this.isEntry(doc)) {
+      const before = this.lists.glucose.rows;
       // An update of an entry the list does not hold is a create of it.
-      if (!this.lists.glucose.replace(doc)) this.handleCreate(event);
+      if (!this.lists.glucose.replace(doc)) {
+        this.glucoseRevision++;
+        this.handleCreate(event);
+      } else if (this.lists.glucose.revises(before)) this.glucoseRevision++;
     }
   }
 
@@ -1130,6 +1208,7 @@ export class RealtimeStore {
     } else if (colName === "entries" && isEntryDocument(doc)) {
       this.pendingEntryCreates.delete(entryIdentity(doc));
       this.lists.glucose.remove(doc);
+      this.glucoseRevision++;
     }
   }
 
@@ -1314,20 +1393,41 @@ export class RealtimeStore {
     }
   }
 
+  private changeNotifications(change: NotificationChange): void {
+    for (const since of this.notificationChanges) since.push(change);
+    this.inAppNotifications = change(this.inAppNotifications);
+  }
+
   /**
    * Optimistically marks the notifications `match` accepts read, ahead of the server's
-   * notificationUpdated broadcast. The returned function undoes it for each one no broadcast has
-   * replaced since.
+   * notificationUpdated broadcast. `settle` records that the server marked them; `restore` undoes
+   * it for each one no broadcast has replaced since.
    */
-  markNotificationsRead(match: (notification: InAppNotificationDto) => boolean): () => void {
+  markNotificationsRead(match: (notification: InAppNotificationDto) => boolean): {
+    settle(): void;
+    restore(): void;
+  } {
     const before = this.inAppNotifications;
     const marked = markedRead(before, match);
-    const changed = marked.flatMap((n, i) => (n === before[i] ? [] : [[n, before[i]] as const]));
-    this.inAppNotifications = marked;
-    return () => {
-      this.inAppNotifications = this.inAppNotifications.map(
-        (n) => changed.find(([optimistic]) => optimistic === n)?.[1] ?? n
-      );
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this mark; nothing renders from it
+    const mark = new Map(
+      marked.flatMap((n, i) => (n !== before[i] && n.readAt ? [[n.id, n.readAt] as const] : []))
+    );
+    this.pendingMarks.add(mark);
+    this.changeNotifications(withMark(mark));
+    return {
+      settle: () => {
+        this.pendingMarks.delete(mark);
+        this.changeNotifications(withMark(mark));
+      },
+      restore: () => {
+        this.pendingMarks.delete(mark);
+        this.changeNotifications((list) =>
+          list.map((n) =>
+            n.readAt && mark.get(n.id) === n.readAt ? { ...n, readAt: undefined } : n
+          )
+        );
+      },
     };
   }
 
@@ -1338,7 +1438,7 @@ export class RealtimeStore {
   setShownInBell(type: string, shownInBell: boolean): void {
     const apply = (n: InAppNotificationDto) =>
       n.type === type && n.shownInBell !== shownInBell ? { ...n, shownInBell } : n;
-    this.inAppNotifications = this.inAppNotifications.map(apply);
+    this.changeNotifications((list) => list.map(apply));
     for (const [id, pending] of Object.entries(this.pendingRemovals)) {
       this.pendingRemovals[id] = apply(pending);
     }
@@ -1354,11 +1454,12 @@ export class RealtimeStore {
   removeNotification(id: string): { settle(): void; release(): void; restore(): void } {
     const removed = this.inAppNotifications.find((n) => n.id === id);
     if (removed) this.pendingRemovals[id] = removed;
-    this.inAppNotifications = this.inAppNotifications.filter((n) => n.id !== id);
+    this.changeNotifications(without(id));
     return {
       settle: () => {
         delete this.pendingRemovals[id];
         this.rememberArchived(id);
+        this.changeNotifications(without(id));
       },
       release: () => {
         delete this.pendingRemovals[id];
@@ -1376,65 +1477,55 @@ export class RealtimeStore {
    * connections of different credentials; the list serves this one's, so it is read at once.
    */
   private handleNotificationCreated(notification: InAppNotificationDto): void {
+    if (notification.id && notification.id in this.pendingRemovals) return;
     this.archivedIds = this.archivedIds.filter((id) => id !== notification.id);
-    if (!this.addNotification(notification)) return;
+    // A read can list it before its push comes, and only the push raises it.
     raiseAlertNotification(notification, this.grantedScopes());
-    void this.refreshNotificationActions();
+    if (this.addNotification(notification)) void this.refreshNotifications();
   }
 
   /**
-   * Takes each listed notification's actions from the list the server serves this session. Pushes
-   * that arrive while a read is in flight share one more read.
+   * Reads the list the server serves this session, which has the actions a push lacks. Calls while
+   * a read is in flight share one more read. A share host has no notifications.
    */
-  private readonly refreshNotificationActions = singleFlightWithRerun(() =>
-    this.mergeServedActions()
-  );
-
-  /** Whether a pushed notification may lack its actions, because the read that serves them failed. */
-  private actionsMissing = false;
-
-  private rereadMissingActions(): void {
-    if (this.actionsMissing) void this.refreshNotificationActions();
-  }
-
-  private async mergeServedActions(): Promise<void> {
-    let served: InAppNotificationDto[];
-    try {
-      served = await notificationsClient().getNotifications();
-    } catch {
-      this.actionsMissing = true;
-      return;
-    }
-    this.actionsMissing = false;
-    if (this.failed.notifications) {
-      this.answerNotifications(served);
-      return;
-    }
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this merge; nothing renders from it
-    const actions = new Map(served.map((n) => [n.id, n.actions]));
-    const withServed = (n: InAppNotificationDto) =>
-      actions.has(n.id) ? { ...n, actions: actions.get(n.id) } : n;
-    this.inAppNotifications = this.inAppNotifications.map(withServed);
-    for (const [id, pending] of Object.entries(this.pendingRemovals)) {
-      this.pendingRemovals[id] = withServed(pending);
-    }
-  }
+  private readonly refreshNotifications = singleFlightWithRerun(async () => {
+    if (this.config.shareHost) return;
+    (await this.readNotifications())();
+  });
 
   /**
-   * Holds the list the server serves, less the notifications this session is dismissing or
+   * Holds the list the server serves, with `since` and what the server may not have done yet.
+   * `known` names what was held when it was asked: only of those does an absence say that it was
    * archived.
    */
-  private holdServedNotifications(served: InAppNotificationDto[]): void {
-    this.inAppNotifications = served.filter(
-      (n) => !(n.id && (n.id in this.pendingRemovals || this.archivedIds.includes(n.id)))
-    );
+  private holdServedNotifications(
+    served: InAppNotificationDto[],
+    since: readonly NotificationChange[],
+    known: ReadonlySet<string | undefined>
+  ): void {
+    const before = this.inAppNotifications;
+    let list = served;
+    for (const mark of this.pendingMarks) list = withMark(mark)(list);
+    for (const change of since) list = change(list);
+    for (const id of Object.keys(this.pendingRemovals)) {
+      const pending = served.find((n) => n.id === id);
+      if (pending) this.pendingRemovals[id] = pending;
+      else if (known.has(id)) delete this.pendingRemovals[id];
+      list = without(id)(list);
+    }
+    this.inAppNotifications = list;
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this merge; nothing renders from it
+    const ids = new Set(list.map((n) => n.id));
+    for (const gone of before) if (!ids.has(gone.id)) closeAlertNotification(gone);
   }
 
   /** Adds a notification not yet listed; false when it already was. */
   private addNotification(notification: InAppNotificationDto): boolean {
-    if (this.inAppNotifications.some((n) => n.id === notification.id)) return false;
-    this.inAppNotifications = [notification, ...this.inAppNotifications];
-    return true;
+    const listed = this.inAppNotifications.some((n) => n.id === notification.id);
+    this.changeNotifications((list) =>
+      list.some((n) => n.id === notification.id) ? list : [notification, ...list]
+    );
+    return !listed;
   }
 
   /** Handle notification archived from SignalR */
@@ -1443,7 +1534,7 @@ export class RealtimeStore {
       delete this.pendingRemovals[notification.id];
       this.rememberArchived(notification.id);
     }
-    this.inAppNotifications = this.inAppNotifications.filter((n) => n.id !== notification.id);
+    this.changeNotifications(without(notification.id));
     closeAlertNotification(notification);
   }
 
@@ -1462,11 +1553,11 @@ export class RealtimeStore {
       return;
     }
     if (this.inAppNotifications.some((n) => n.id === notification.id)) {
-      this.inAppNotifications = this.inAppNotifications.map((n) =>
-        n.id === notification.id ? { ...notification, actions: n.actions } : n
+      this.changeNotifications((list) =>
+        list.map((n) => (n.id === notification.id ? { ...notification, actions: n.actions } : n))
       );
     } else if (this.addNotification(notification)) {
-      void this.refreshNotificationActions();
+      void this.refreshNotifications();
     }
   }
 
@@ -1718,6 +1809,7 @@ export class RealtimeStore {
     const whole = this.backfillReadsWhole;
     this.backfillReadsWhole = false;
     if (this.backfillAskedAt !== this.stops) return;
+    if (whole) this.partialReads = 0;
     this.isSyncing = true;
     try {
       const now = Date.now();
@@ -1726,6 +1818,7 @@ export class RealtimeStore {
       const landings = await Promise.all(asked.map((list) => list.read(now, whole)));
       await reservoirRefresh;
       const heldRecords = this.recordRows();
+      const heldReadings = this.lists.glucose.rows;
 
       const land = (landings: (() => number)[]) =>
         landings.reduce((count, landOne) => count + landOne(), 0);
@@ -1737,10 +1830,13 @@ export class RealtimeStore {
         backfilledCount += land(wholeLandings);
       }
       if (this.recordRows().some((rows, i) => rows !== heldRecords[i])) this.treatmentRevision++;
+      if (this.lists.glucose.revises(heldReadings)) this.glucoseRevision++;
 
       if (backfilledCount > 0) {
         console.log(`[RealtimeStore] Backfilled ${backfilledCount} items`);
-        toast.success(`Synced ${backfilledCount} missed data points`);
+        if (!this.learnsByReading) {
+          toast.success(`Synced ${backfilledCount} missed data points`);
+        }
       } else {
         console.log("[RealtimeStore] Backfill complete, no new data");
       }
@@ -1792,6 +1888,7 @@ export class RealtimeStore {
   private markEventReceived(): void {
     this.noticeSleep();
     this.lastEventReceived = Date.now();
+    if (this.learnsByReading) return;
     for (const list of Object.values(this.lists)) list.feedArrived();
   }
 

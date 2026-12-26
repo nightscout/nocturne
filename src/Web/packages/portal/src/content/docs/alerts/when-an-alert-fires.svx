@@ -56,8 +56,9 @@ critical alert, and no sound for a warning. The settings do not change this.
 
 <Callout type="warning" title="The sound needs an open tab">
 
-  A tab that is hidden or closed does not play the sound of a new alert. Some
-  browsers also block sound until you select something on the page. A warning
+  A closed tab does not play the sound of an alert. A hidden tab plays it up to
+  one minute late, and not at all if the browser stopped the tab. Some browsers
+  also block sound until you select something on the page. A warning
   that starts before that stays silent. For alerts that must reach you, add a
   channel to the rule.
 

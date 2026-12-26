@@ -514,6 +514,30 @@ describe("SignalRClient current alarm", () => {
   });
 });
 
+describe("SignalRClient cleared overlay alarm", () => {
+  beforeEach(() => {
+    signalr.buildConnection.mockReset();
+  });
+
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ])("reads the AlarmHub's answer %s as %s", async (answer, cleared) => {
+    const alarmConnection = new FakeHubConnection();
+    const subscribe = alarmConnection.invoke.getMockImplementation()!;
+    alarmConnection.invoke.mockImplementation(async (methodName: string) =>
+      methodName === "OverlayAlarmCleared" ? answer : subscribe(methodName)
+    );
+    queueConnections(new FakeHubConnection(), alarmConnection);
+    const client = createClient(true);
+    expect(await client.overlayAlarmCleared()).toBe(false);
+    await client.connect();
+
+    expect(await client.overlayAlarmCleared()).toBe(cleared);
+  });
+});
+
 describe("SignalRClient alarm ack", () => {
   beforeEach(() => {
     signalr.buildConnection.mockReset();

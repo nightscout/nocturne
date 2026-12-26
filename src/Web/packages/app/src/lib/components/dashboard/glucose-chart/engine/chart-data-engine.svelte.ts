@@ -332,12 +332,14 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   // markers are refreshed here. Triggers: realtime devicestatus creates (the AID
   // cadence), the store's backfill through the record arrays, and v4 record
   // broadcasts, legacy `treatments` socket events and app writes via
-  // `treatmentRevision`; the timer covers IOB decaying with no new data.
+  // `treatmentRevision`, and edits and deletes of readings via `glucoseRevision`;
+  // the timer covers IOB decaying with no new data.
   // Tracked while the engine's own read is out too: its answer may predate a change made then.
   const dataFingerprint = $derived(
     liveWindow && (options.initialChartData || !options.initialDataPending)
       ? [
           realtimeStore.treatmentRevision,
+          realtimeStore.glucoseRevision,
           fingerprint(realtimeStore.boluses),
           fingerprint(realtimeStore.carbIntakes),
           fingerprint(realtimeStore.bgChecks),

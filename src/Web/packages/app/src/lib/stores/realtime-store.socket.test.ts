@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bolus, CarbIntake, SensorGlucose, TrackerInstanceDto } from "#lib/api/index.js";
+import type {
+  InAppNotificationDto,
+  Bolus,
+  CarbIntake,
+  SensorGlucose,
+  TrackerInstanceDto,
+} from "#lib/api/index.js";
 
 type Listener = (...args: unknown[]) => void;
 
@@ -41,8 +47,10 @@ class FakeSocket {
 }
 
 let socket: FakeSocket;
+const opened = vi.hoisted(() => vi.fn());
 vi.mock("socket.io-client", () => ({
   io: (_url: string, options: ConstructorParameters<typeof FakeSocket>[0]) => {
+    opened();
     socket = new FakeSocket(options);
     return socket.connect();
   },
@@ -54,6 +62,9 @@ const served = vi.hoisted(() => ({
   boluses: [] as Bolus[],
   definitions: [] as unknown[],
   instances: [] as unknown[],
+  notifications: [] as InAppNotificationDto[],
+  /** Holds the answers of the notification reads back until it is called. */
+  answerNotifications: null as Promise<void> | null,
   reads: 0,
   offline: false,
 }));
@@ -84,7 +95,13 @@ vi.mock("#lib/api/browser-clients.js", () => {
       getDefinitions: async () => served.definitions,
       getActiveInstances: async () => served.instances,
     }),
-    notificationsClient: () => ({ getNotifications: async () => [] }),
+    notificationsClient: () => ({
+      getNotifications: async () => {
+        const answer = structuredClone(served.notifications);
+        await served.answerNotifications;
+        return answer;
+      },
+    }),
     trackerLegacyFallbacksClient: () => ({
       getLegacyFallbacks: async () => ({ fallbacks: [], covered: [] }),
     }),
@@ -107,6 +124,8 @@ vi.mock("#lib/stores/alarm-state.svelte.js", async (importOriginal) => ({
 
 import { toast } from "svelte-sonner";
 import { RealtimeStore } from "./realtime-store.svelte";
+import { raiseAlertNotification } from "./alert-notifications.svelte";
+import { readServerClock } from "./server-clock.svelte";
 
 const NOW = Date.parse("2026-10-20T12:00:00Z");
 const MINUTE = 60_000;
@@ -126,9 +145,10 @@ const fire = (target: typeof win, event: string) => {
   }
 };
 
-async function openPage(): Promise<RealtimeStore> {
+async function openPage({ shareHost = false, limited = false } = {}): Promise<RealtimeStore> {
   const store = new RealtimeStore({
     url: "http://localhost",
+    shareHost,
     reconnectAttempts: Infinity,
     reconnectDelay: 1_000,
     maxReconnectDelay: 30_000,
@@ -136,11 +156,12 @@ async function openPage(): Promise<RealtimeStore> {
     pingInterval: 0,
   });
   stores.push(store);
+  store.limitedToOneDay = () => limited;
   const opening = store.initialize();
   await vi.advanceTimersByTimeAsync(1_000);
   await opening;
   await vi.advanceTimersByTimeAsync(0);
-  expect(store.isConnected).toBe(true);
+  expect(store.isConnected).toBe(!shareHost);
   return store;
 }
 
@@ -155,6 +176,8 @@ beforeEach(() => {
     boluses: [],
     definitions: [],
     instances: [],
+    notifications: [],
+    answerNotifications: null,
     reads: 0,
     offline: false,
   });
@@ -442,6 +465,7 @@ describe("a page whose socket went silent", () => {
     await vi.advanceTimersByTimeAsync(3 * MINUTE);
 
     expect(values(store)).toEqual([["a", 90]]);
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Synced 1 missed data points");
   });
 
   it.each([
@@ -509,6 +533,415 @@ describe("a page whose socket went silent", () => {
     socket.drop();
 
     expect(store.isConnected).toBe(false);
+  });
+});
+
+describe("a page on a share host", () => {
+  const upload = (id: string) =>
+    served.readings.push({ id, legacyApiId: id, mgdl: 90, mills: Date.now() });
+  const ids = (page: RealtimeStore) => page.entries.map(({ _id }) => _id);
+
+  it("reads its lists each minute from when it opened, with no notice, socket or ticket", async () => {
+    const shared = await openPage({ shareHost: true });
+    const held: string[] = [];
+
+    for (let minute = 1; minute <= 7; minute++) {
+      const id = `r${minute}`;
+      upload(id);
+      const before = served.reads;
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      held.unshift(id);
+      expect(ids(shared)).toEqual(held);
+      // The glucose and the boluses, once each.
+      expect(served.reads - before).toBe(2);
+    }
+
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["comes back into view", () => fire(page, "visibilitychange"), 1],
+    ["comes back into view after a long time", () => fire(page, "visibilitychange"), 6],
+    ["gets the focus after more than five minutes", () => fire(win, "focus"), 6],
+  ])("reads at once and shows no notice when it %s", async (_case, back, minutes) => {
+    const shared = await openPage({ shareHost: true });
+    page.visibilityState = "hidden";
+    vi.setSystemTime(Date.now() + minutes * MINUTE);
+    upload("a");
+    page.visibilityState = "visible";
+
+    back();
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(ids(shared)).toEqual(["a"]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("reads in the background while hidden, with no notice", async () => {
+    const shared = await openPage({ shareHost: true });
+    page.visibilityState = "hidden";
+    fire(page, "visibilitychange");
+    upload("a");
+
+    await vi.advanceTimersByTimeAsync(MINUTE);
+
+    expect(ids(shared)).toEqual(["a"]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe("a page that learns of changes by reading", () => {
+  const readers = [
+    ["on a share host", { shareHost: true }],
+    ["of a member limited to the last 24 hours", { limited: true }],
+  ] as const;
+  const bolus = (id: string, minutesAgo: number, insulin = 1) =>
+    ({ id, insulin, mills: Date.now() - minutesAgo * MINUTE }) as Bolus;
+  const doses = (store: RealtimeStore) => store.boluses.map(({ id, insulin }) => [id, insulin]);
+
+  it.each(readers)("%s shows a late, an edited and a deleted dose", async (_name, reader) => {
+    served.boluses = [bolus("new", 1), bolus("edited", 60), bolus("deleted", 90)];
+    const store = await openPage(reader);
+
+    served.boluses = [bolus("new", 1), bolus("late", 20), bolus("edited", 60, 7)];
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+
+    expect(doses(store)).toEqual([
+      ["new", 1],
+      ["late", 1],
+      ["edited", 7],
+    ]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it.each(readers)("%s reads the whole day every fifth time only", async (_name, reader) => {
+    served.boluses = [bolus("new", 1), bolus("old", 60)];
+    const store = await openPage(reader);
+    const wholeAt: number[] = [];
+
+    for (let minute = 1; minute <= 11; minute++) {
+      served.boluses = [bolus("new", 1), bolus("old", 60, 1 + minute)];
+      const before = store.boluses.at(-1)?.insulin;
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      if (store.boluses.at(-1)?.insulin !== before) wholeAt.push(minute);
+    }
+
+    expect(wholeAt).toEqual([5, 10]);
+  });
+
+  it("reads each minute although new readings arrive live, which bring no dose", async () => {
+    const store = await openPage({ limited: true });
+
+    for (let minute = 1; minute <= 3; minute++) {
+      socket.receive("dataUpdate", [entry(`live-${minute}`, -minute)]);
+      served.boluses.push(bolus(`b${minute}`, 0));
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      expect(store.boluses).toHaveLength(minute);
+    }
+
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("does not take a live reading as a sign that doses arrive again after a failed read", async () => {
+    const store = await openPage({ limited: true });
+    served.offline = true;
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(store.lacksRowsSince(Date.now(), "boluses")).toBe(true);
+
+    socket.receive("dataUpdate", [entry("live", 0)]);
+
+    expect(store.lacksRowsSince(Date.now(), "boluses")).toBe(true);
+  });
+
+  it("shows a reading at once on a device whose clock is ten minutes behind", async () => {
+    const store = await openPage({ shareHost: true });
+    const serverNow = () => Date.now() + 10 * MINUTE;
+    readServerClock(serverNow(), Date.now());
+    served.boluses = [{ id: "b", insulin: 1, mills: serverNow() } as Bolus];
+    served.readings = [{ id: "r", legacyApiId: "r", mgdl: 90, mills: serverNow() }];
+
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    readServerClock(Date.now(), Date.now());
+
+    expect(values(store)).toEqual([["r", 90]]);
+    expect(doses(store)).toEqual([["b", 1]]);
+  });
+});
+
+describe("a tab that opened in the background", () => {
+  it.each([
+    ["with a socket that brings nothing", false, 6],
+    ["on a share host", true, 1],
+  ])("reads %s before anyone looks at it", async (_name, shareHost, minutes) => {
+    page.visibilityState = "hidden";
+    const store = await openPage({ shareHost });
+    served.readings.push({ id: "r1", legacyApiId: "a", mgdl: 90, mills: Date.now() });
+
+    await vi.advanceTimersByTimeAsync(minutes * MINUTE);
+
+    expect(values(store)).toEqual([["a", 90]]);
+  });
+
+  it("reads the whole day on the first look, after a long time", async () => {
+    page.visibilityState = "hidden";
+    const day = [{ id: "b1", insulin: 1, mills: NOW - 60 * MINUTE }] as Bolus[];
+    served.boluses = [...day, { id: "b2", insulin: 1, mills: NOW } as Bolus];
+    const store = await openPage();
+    served.boluses = [{ id: "b2", insulin: 1, mills: NOW } as Bolus];
+    vi.setSystemTime(Date.now() + 6 * MINUTE);
+
+    page.visibilityState = "visible";
+    fire(page, "visibilitychange");
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(store.boluses.map(({ id }) => id)).toEqual(["b2"]);
+  });
+});
+
+describe("the notifications after a gap", () => {
+  const notice = (id: string, more: Partial<InAppNotificationDto> = {}) =>
+    ({ id, title: id, shownInBell: true, raisedOnDevice: false, ...more }) as InAppNotificationDto;
+  const listed = (store: RealtimeStore) =>
+    store.inAppNotifications.map(({ id, title, readAt }) => [id, title, Boolean(readAt)]);
+  const gap = (change: () => void) => {
+    socket.drop();
+    change();
+    socket.connect();
+  };
+  /** Holds the next answers back; the result lets them go. */
+  const holdAnswers = () => {
+    let release!: () => void;
+    served.answerNotifications = new Promise((resolve) => (release = resolve));
+    return release;
+  };
+
+  it("are those the server has: one created, one changed and one archived meanwhile", async () => {
+    served.notifications = [notice("kept"), notice("archived")];
+    const store = await openPage();
+
+    gap(() => (served.notifications = [notice("new"), notice("kept", { title: "changed" })]));
+    await settle();
+
+    expect(listed(store)).toEqual([
+      ["new", "new", false],
+      ["kept", "changed", false],
+    ]);
+    expect(closed).toHaveBeenCalledExactlyOnceWith(notice("archived"));
+  });
+
+  it("list one again that was archived before and created again in the gap", async () => {
+    served.notifications = [notice("a")];
+    const store = await openPage();
+    socket.receive("notificationArchived", {
+      notification: notice("a"),
+      archiveReason: "Dismissed",
+    });
+
+    gap(() => {});
+    await settle();
+
+    expect(listed(store)).toEqual([["a", "a", false]]);
+  });
+
+  it("keep what was pushed while the read was out", async () => {
+    served.notifications = [notice("archived"), notice("updated")];
+    const store = await openPage();
+    const release = holdAnswers();
+    gap(() => {});
+    await settle();
+
+    socket.receive("notificationCreated", notice("created"));
+    socket.receive("notificationUpdated", notice("updated", { title: "changed" }));
+    socket.receive("notificationArchived", {
+      notification: notice("archived"),
+      archiveReason: "Dismissed",
+    });
+    served.notifications = [notice("created"), notice("updated", { title: "changed" })];
+    served.answerNotifications = null;
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(listed(store)).toEqual([
+      ["created", "created", false],
+      ["updated", "changed", false],
+    ]);
+  });
+
+  it.each(["before the read", "while the read was out"])(
+    "keep a mark and a removal the server had not done, made %s",
+    async (when) => {
+      served.notifications = [notice("marked"), notice("removed"), notice("other")];
+      const store = await openPage();
+      const release = holdAnswers();
+      const act = () => ({
+        mark: store.markNotificationsRead((n) => n.id === "marked"),
+        removal: store.removeNotification("removed"),
+      });
+      let made = when === "before the read" ? act() : undefined;
+      gap(() => {});
+      await settle();
+      made ??= act();
+      const shown = [
+        ["marked", "marked", true],
+        ["other", "other", false],
+      ];
+
+      // The server does both, and answers so, after it had answered the read.
+      made.mark.settle();
+      made.removal.settle();
+      release();
+      await settle();
+
+      expect(listed(store)).toEqual(shown);
+    }
+  );
+
+  it("lose a mark and a removal that failed, also after a read in between", async () => {
+    served.notifications = [notice("marked"), notice("removed")];
+    const store = await openPage();
+    const mark = store.markNotificationsRead((n) => n.id === "marked");
+    const removal = store.removeNotification("removed");
+    gap(() => {});
+    await settle();
+    expect(listed(store)).toEqual([["marked", "marked", true]]);
+
+    mark.restore();
+    removal.restore();
+
+    expect(new Map(store.inAppNotifications.map((n) => [n.id, Boolean(n.readAt)]))).toEqual(
+      new Map([
+        ["marked", false],
+        ["removed", false],
+      ])
+    );
+  });
+
+  it("do not bring back a removed one that was archived elsewhere in the gap", async () => {
+    served.notifications = [notice("removed")];
+    const store = await openPage();
+    const removal = store.removeNotification("removed");
+    gap(() => (served.notifications = []));
+    await settle();
+
+    removal.restore();
+
+    expect(listed(store)).toEqual([]);
+  });
+
+  it("leave one that came in the gap unread when all were marked read before it", async () => {
+    served.notifications = [notice("old")];
+    const store = await openPage();
+    store.markNotificationsRead((n) => n.shownInBell);
+    gap(() => served.notifications.unshift(notice("new")));
+    await settle();
+
+    expect(listed(store)).toEqual([
+      ["new", "new", false],
+      ["old", "old", true],
+    ]);
+  });
+
+  it("raise an alert on this device when its push comes after a read that listed it", async () => {
+    const store = await openPage();
+    served.notifications = [notice("urgent"), notice("low")];
+
+    socket.receive("notificationCreated", notice("low"));
+    await settle();
+    expect(listed(store)).toHaveLength(2);
+    socket.receive("notificationCreated", notice("urgent"));
+
+    expect(vi.mocked(raiseAlertNotification).mock.calls.map(([n]) => n.id)).toEqual([
+      "low",
+      "urgent",
+    ]);
+  });
+
+  it("neither list nor raise one whose push comes while it is being removed here", async () => {
+    served.notifications = [notice("a")];
+    const store = await openPage();
+    store.removeNotification("a");
+
+    socket.receive("notificationCreated", notice("a"));
+
+    expect(listed(store)).toEqual([]);
+    expect(raiseAlertNotification).not.toHaveBeenCalled();
+  });
+
+  it("keep away one that was created and removed while an older read was out", async () => {
+    const store = await openPage();
+    const release = holdAnswers();
+    gap(() => {});
+    await settle();
+    served.notifications = [notice("n")];
+    socket.receive("notificationCreated", notice("n"));
+    const removal = store.removeNotification("n");
+    served.answerNotifications = null;
+    release();
+    await settle();
+    expect(listed(store)).toEqual([]);
+
+    removal.restore();
+
+    expect(listed(store)).toEqual([["n", "n", false]]);
+  });
+
+  it("are not read again by a page whose socket stays up", async () => {
+    const store = await openPage();
+    served.notifications = [notice("a")];
+
+    await vi.advanceTimersByTimeAsync(4 * MINUTE);
+
+    expect(listed(store)).toEqual([]);
+  });
+});
+
+describe("what tells a chart that a reading it drew changed", () => {
+  const sent = (doc: ReturnType<typeof entry>) => ({ colName: "entries", doc });
+
+  it("is a delete or an edit, not a new reading or the same one sent again", async () => {
+    const store = await openPage();
+    socket.receive("create", sent(entry("a", 10)));
+    socket.receive("dataUpdate", [entry("a", 10)]);
+    await settle();
+    socket.receive("update", sent(entry("a", 10)));
+    expect(store.glucoseRevision).toBe(0);
+
+    socket.receive("update", sent(entry("a", 10, 60)));
+    expect(store.glucoseRevision).toBe(1);
+    socket.receive("delete", { ...sent(entry("a", 10, 60)), identifier: "a" });
+    expect(store.glucoseRevision).toBe(2);
+  });
+
+  it("is a delete or an edit of a reading older than the store holds", async () => {
+    const store = await openPage();
+
+    socket.receive("delete", { ...sent(entry("a", 40 * 60)), identifier: "a" });
+    expect(store.glucoseRevision).toBe(1);
+    socket.receive("update", sent(entry("b", 40 * 60)));
+
+    expect(store.glucoseRevision).toBe(2);
+  });
+
+  it("is a read that brings an edit, not one that brings a new reading", async () => {
+    const reading = (id: string, mgdl: number, mills: number) => ({
+      id,
+      legacyApiId: id,
+      mgdl,
+      mills,
+    });
+    served.readings = [reading("a", 120, NOW - MINUTE)];
+    const store = await openPage({ shareHost: true });
+
+    served.readings.push(reading("b", 125, Date.now()));
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(values(store)).toHaveLength(2);
+    expect(store.glucoseRevision).toBe(0);
+    served.readings[1].mgdl = 60;
+    await vi.advanceTimersByTimeAsync(MINUTE);
+
+    expect(store.glucoseRevision).toBe(1);
   });
 });
 

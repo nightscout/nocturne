@@ -63,11 +63,12 @@
   );
 
   async function handleMarkAllRead() {
-    const restore = realtimeStore?.markNotificationsRead((n) => n.shownInBell);
+    const mark = realtimeStore?.markNotificationsRead((n) => n.shownInBell);
     try {
       await markAllAsRead();
+      mark?.settle();
     } catch (err) {
-      restore?.();
+      mark?.restore();
       toast.error(describeSubmitError(err));
     }
   }

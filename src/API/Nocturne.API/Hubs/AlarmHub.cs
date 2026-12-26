@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -23,17 +24,20 @@ public class AlarmHub : TenantAwareHub
     private readonly IHubTokenAuthorizer _tokenAuthorizer;
     private readonly IAlarmAckHandler _ackHandler;
     private readonly IEngineAlarmRelay _alarmRelay;
+    private readonly OverlayAlarmState _overlayAlarms;
 
     public AlarmHub(
         ILogger<AlarmHub> logger,
         IHubTokenAuthorizer tokenAuthorizer,
         IAlarmAckHandler ackHandler,
-        IEngineAlarmRelay alarmRelay)
+        IEngineAlarmRelay alarmRelay,
+        OverlayAlarmState overlayAlarms)
     {
         _logger = logger;
         _tokenAuthorizer = tokenAuthorizer;
         _ackHandler = ackHandler;
         _alarmRelay = alarmRelay;
+        _overlayAlarms = overlayAlarms;
     }
 
     /// <summary>
@@ -295,6 +299,21 @@ public class AlarmHub : TenantAwareHub
         }
 
         return (await _alarmRelay.HighestAlarmingAsync(Context.ConnectionAborted))?.Notify;
+    }
+
+    /// <summary>
+    /// Whether the last alarm the web alarm overlay was sent has been cleared. The bridge asks for it when a page
+    /// connects and when its own connection opens, since either can have missed the all-clear.
+    /// </summary>
+    [HubScope(Scope.GlucoseRead)]
+    public bool OverlayAlarmCleared()
+    {
+        if (HubAuthorizationState.Resolve(Context) is not { IsInfrastructure: true, TenantId: var tenantId })
+        {
+            throw new HubException("OverlayAlarmCleared requires the instance key.");
+        }
+
+        return _overlayAlarms.IsCleared(tenantId);
     }
 
     public override async Task OnConnectedAsync()

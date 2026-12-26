@@ -1244,6 +1244,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<INotificationV1Service, NotificationV1Service>();
         services.AddSingleton<LegacyAlarmSnoozeStore>();
         services.AddSingleton<HeldAlarms>();
+        services.AddSingleton<OverlayAlarmState>();
         services.AddSingleton<LegacyNotificationStore>();
         services.AddScoped<IApnsClientFactory, ApnsClientFactory>();
         services.AddHttpClient(

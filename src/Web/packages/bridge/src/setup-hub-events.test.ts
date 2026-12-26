@@ -24,6 +24,7 @@ const hubs = vi.hoisted(() => {
     };
     invoke = async (...call: unknown[]) => {
       this.invoked.push(call);
+      if (call[0] === "OverlayAlarmCleared") return hubs.overlayCleared;
       return call[0] === "CurrentAlarm" ? hubs.sounding : { success: true, collections: [] };
     };
     onclose() {}
@@ -41,7 +42,7 @@ const hubs = vi.hoisted(() => {
     }
   }
   const built: Record<string, FakeHub> = {};
-  const hubs = { FakeHub, built, sounding: null as unknown };
+  const hubs = { FakeHub, built, sounding: null as unknown, overlayCleared: false };
   return hubs;
 });
 
@@ -126,6 +127,7 @@ describe("what the clients of a tenant hear of the events its hubs send", () => 
     await bridge.disconnect();
     http.close();
     for (const name of Object.keys(hubs.built)) delete hubs.built[name];
+    hubs.overlayCleared = false;
     vi.unstubAllGlobals();
   });
 
@@ -333,6 +335,14 @@ describe("what the clients of a tenant hear of the events its hubs send", () => 
     await alarm.emitWithAck("subscribe", { accessToken: "aaps" });
 
     expect((await heard).args[0]).toMatchObject({ level: 2, title: "Urgent low" });
+  });
+
+  it("clears the alarm of a page that connects after the API sent the all-clear", async () => {
+    hubs.overlayCleared = true;
+    const grant = { tenantRelay: true, categories: [], historyClamped: false, mayAck: false };
+    const web = open("/", { auth: { token: signHandshakeTicket(SECRET, HOST, TENANT_ID, grant) } });
+
+    expect((await socketEvent(web, "clear_alarm")).args[0]).toEqual({ clear: true });
   });
 
   it("tells a classic client it is connected once the hub relays the storage events of its tenant", async () => {

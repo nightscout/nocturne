@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Hubs;
 using Nocturne.API.Services.Monitoring;
+using Nocturne.API.Services.Notifications;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -220,6 +221,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
     private readonly IHubContext<HomeAssistantHub> _homeAssistantHubContext;
     private readonly IHubContext<OverviewHub> _overviewHubContext;
     private readonly ITenantAccessor _tenantAccessor;
+    private readonly OverlayAlarmState _overlayAlarms;
     private readonly IOptions<JsonHubProtocolOptions> _hubProtocolOptions;
     private readonly ILogger<SignalRBroadcastService> _logger;
 
@@ -233,6 +235,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
     /// <param name="homeAssistantHubContext">Hub context for <see cref="HomeAssistantHub"/> — glucose relay and alert event relay to Home Assistant instances.</param>
     /// <param name="overviewHubContext">Hub context for <see cref="OverviewHub"/> — cross-tenant overview pings.</param>
     /// <param name="tenantAccessor">Provides the current tenant context for scoping group names.</param>
+    /// <param name="overlayAlarms">Records each alarm and all-clear the web alarm overlay is sent.</param>
     /// <param name="hubProtocolOptions">The serializer the hubs write payloads with — see <see cref="WithWireIdentifier"/>.</param>
     /// <param name="logger">The logger instance.</param>
     public SignalRBroadcastService(
@@ -243,6 +246,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
         IHubContext<HomeAssistantHub> homeAssistantHubContext,
         IHubContext<OverviewHub> overviewHubContext,
         ITenantAccessor tenantAccessor,
+        OverlayAlarmState overlayAlarms,
         IOptions<JsonHubProtocolOptions> hubProtocolOptions,
         ILogger<SignalRBroadcastService> logger
     )
@@ -254,6 +258,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
         _homeAssistantHubContext = homeAssistantHubContext;
         _overviewHubContext = overviewHubContext;
         _tenantAccessor = tenantAccessor;
+        _overlayAlarms = overlayAlarms;
         _hubProtocolOptions = hubProtocolOptions;
         _logger = logger;
     }
@@ -353,6 +358,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
         IsolatedAsync(async () =>
         {
             _logger.LogDebug("Broadcasting alarm: {Title}", alarm.Title);
+            _overlayAlarms.Raised(_tenantAccessor.TenantId);
             await _alarmHubContext
                 .Clients.Group(TenantGroup("alarm-subscribers"))
                 .SendEventAsync(HubEvent.Alarm, new[] { alarm });
@@ -363,6 +369,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
         IsolatedAsync(async () =>
         {
             _logger.LogDebug("Broadcasting urgent alarm: {Title}", urgentAlarm.Title);
+            _overlayAlarms.Raised(_tenantAccessor.TenantId);
             await _alarmHubContext
                 .Clients.Group(TenantGroup("alarm-subscribers"))
                 .SendEventAsync(HubEvent.UrgentAlarm, new[] { urgentAlarm });
@@ -373,6 +380,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
         IsolatedAsync(async () =>
         {
             _logger.LogDebug("Broadcasting clear alarm: {Title}", clearAlarm.Title);
+            _overlayAlarms.Cleared(_tenantAccessor.TenantId);
             await _alarmHubContext
                 .Clients.Group(TenantGroup("alarm-subscribers"))
                 .SendEventAsync(reach == AlarmClearReach.Every ? HubEvent.ClearAlarm : HubEvent.OverlayClearAlarm, new[] { clearAlarm });
