@@ -19,7 +19,7 @@ public interface IPersonEditable
 /// <summary>
 /// Marks a record, and the row it is stored in, whose type began to mark edits when a person's edits were already read
 /// from the audit log. The marks do not name every edit of a row: one from before is only in the log, or nowhere once the
-/// log let go of it. So a copy of another site's record that a person edited is neither corrected nor deleted, marked or
-/// not, and takes no later value of its source.
+/// log let go of it. So the correction and the delete of a copied record leave one that a person edited whole, marked or
+/// not. The write of a record that is read again goes by the marks alone.
 /// </summary>
 public interface IPartlyMarkedEdits;

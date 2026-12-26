@@ -922,7 +922,7 @@ public class PersonEditsTests : IDisposable
         [
             new Bolus { EditedFields = ["Insulin"] }, new CarbIntake { EditedFields = ["Carbs"] },
             new BGCheck { EditedFields = ["Glucose"] }, new DeviceEvent { EditedFields = ["Notes"] },
-            new Note { EditedFields = ["Text"] },
+            new Note { EditedFields = ["Text"] }, new BasalInjection { EditedFields = ["Units"] }, new TempBasal { EditedFields = ["Rate"] },
         ];
 
         foreach (var record in records)

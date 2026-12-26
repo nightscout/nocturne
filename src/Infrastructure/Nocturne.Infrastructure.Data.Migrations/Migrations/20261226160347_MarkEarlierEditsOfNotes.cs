@@ -16,7 +16,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// edited. FORCE ROW LEVEL SECURITY hides a tenant's rows from the
     /// migrator until its tenant is set. Running it again changes nothing.
     /// </remarks>
-    [OverlapSafe("Fills a column that an older version neither reads nor writes. An edit such a version saves after this pass is not marked, and the row still counts as edited by the audit log, which a copied record is read from as before.")]
+    [NotOverlapSafe("Marks existing rows a person edited. An edit made through a build still serving after this pass leaves a note unmarked: a later sync can undo it, and a moved note counts for the point where a sync resumes.")]
     [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets edited_fields on the notes of connectors, which names the fields a person changed. No field that upstream holds changes.")]
     public partial class MarkEarlierEditsOfNotes : Migration
     {

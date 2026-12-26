@@ -300,6 +300,33 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         });
     }
 
+    [Fact]
+    public async Task A_correction_leaves_a_note_a_person_edited_before_notes_marked_it()
+    {
+        var tenant = await NewTenantAsync();
+        string edited = Guid.CreateVersion7().ToString(), beside = Guid.CreateVersion7().ToString();
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Metadata
+            .PublishNotesAsync([Record<Note>(edited, 0), Record<Note>(beside, 100)], Source, WriteOrigin.Live));
+        await AsPersonAsync(tenant, async services =>
+        {
+            var repository = services.GetRequiredService<INoteRepository>();
+            var stored = (await repository.GetByLegacyIdAsync(edited))!;
+            stored.Text = "mine";
+            await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+        });
+        await using (var db = Fixture.CreateDbContext(tenant.TenantId))
+            await db.Notes.ExecuteUpdateAsync(n => n.SetProperty(e => e.EditedFields, (string[]?)null));
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<IConnectorPublisher>().Copied.CorrectAsync(
+                [Record<Note>(edited, 5), Record<Note>(beside, 105)], Source)).Should().BeTrue());
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<INoteRepository>().GetByLegacyIdsAsync([edited, beside]))
+                .OrderBy(n => n.Timestamp).Select(n => (n.Text, n.Timestamp)).Should().Equal(
+                    ("mine", _t0), ($"note {beside}", _t0.AddMinutes(105))));
+    }
+
     /// <summary>A mark outlives the log that recorded the edit.</summary>
     [Fact]
     public async Task A_note_with_a_mark_counts_as_edited_when_the_audit_log_no_longer_holds_the_edit()
