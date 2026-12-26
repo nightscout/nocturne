@@ -58,12 +58,12 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
     public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("minuteOfDay", "Time of day", ReportFieldKind.TimeOfDay, "min", "Start of the slot, minutes after local midnight."),
-        new("glucoseP10", "Glucose P10", ReportFieldKind.Number, ReportField.GlucoseUnit, "10th percentile of the slot's readings, pooled across days.", Color: ChartColor.GlucoseInRange, Aggregate: ReportAggregate.Mean),
-        new("glucoseP25", "Glucose P25", ReportFieldKind.Number, ReportField.GlucoseUnit, "25th percentile of the slot's readings.", Color: ChartColor.GlucoseInRange, Aggregate: ReportAggregate.Mean),
-        new("glucoseP50", "Glucose median", ReportFieldKind.Number, ReportField.GlucoseUnit, "Median of the slot's readings.",
+        new("glucoseP10", "Glucose P10", ReportFieldKind.Number, ReportField.GlucoseUnit, "10th percentile of the slot's readings, pooled across days.", WordField: ReportField.SensorRangeWordOf("glucoseP10"), Color: ChartColor.GlucoseInRange, Aggregate: ReportAggregate.Mean),
+        new("glucoseP25", "Glucose P25", ReportFieldKind.Number, ReportField.GlucoseUnit, "25th percentile of the slot's readings.", WordField: ReportField.SensorRangeWordOf("glucoseP25"), Color: ChartColor.GlucoseInRange, Aggregate: ReportAggregate.Mean),
+        new("glucoseP50", "Glucose median", ReportFieldKind.Number, ReportField.GlucoseUnit, "Median of the slot's readings.", WordField: ReportField.SensorRangeWordOf("glucoseP50"),
             Color: ChartColor.GlucoseInRange, GlucoseScale: true, Aggregate: ReportAggregate.Mean),
-        new("glucoseP75", "Glucose P75", ReportFieldKind.Number, ReportField.GlucoseUnit, "75th percentile of the slot's readings.", Color: ChartColor.GlucoseInRange, Aggregate: ReportAggregate.Mean),
-        new("glucoseP90", "Glucose P90", ReportFieldKind.Number, ReportField.GlucoseUnit, "90th percentile of the slot's readings.", Color: ChartColor.GlucoseInRange, Aggregate: ReportAggregate.Mean),
+        new("glucoseP75", "Glucose P75", ReportFieldKind.Number, ReportField.GlucoseUnit, "75th percentile of the slot's readings.", WordField: ReportField.SensorRangeWordOf("glucoseP75"), Color: ChartColor.GlucoseInRange, Aggregate: ReportAggregate.Mean),
+        new("glucoseP90", "Glucose P90", ReportFieldKind.Number, ReportField.GlucoseUnit, "90th percentile of the slot's readings.", WordField: ReportField.SensorRangeWordOf("glucoseP90"), Color: ChartColor.GlucoseInRange, Aggregate: ReportAggregate.Mean),
         new("readings", "Readings", ReportFieldKind.Number, null, "Readings in the slot across the range.", Aggregate: ReportAggregate.Sum),
         new("scheduledBasal", "Scheduled basal", ReportFieldKind.Number, "U/h", "Median scheduled basal, including any override's scale.",
             Scope.TherapyRead, ChartColor.InsulinScheduledBasal, Aggregate: ReportAggregate.Mean, Setting: ReportSetting.Profile),
@@ -130,8 +130,10 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
         report = Serve(resolved, report, request);
 
         var useMmol = request.UseMmol;
-        var rows = report.Primary.Slots.Select(s => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
+        var rows = report.Primary.Slots.Select(s =>
         {
+            var row = new Dictionary<string, object?>
+            {
             ["minuteOfDay"] = s.MinuteOfDay,
             ["glucoseP10"] = Glucose(s.Glucose?.P10, useMmol),
             ["glucoseP25"] = Glucose(s.Glucose?.P25, useMmol),
@@ -147,6 +149,9 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
             ["targetLow"] = Glucose(s.TargetLow, useMmol),
             ["targetHigh"] = Glucose(s.TargetHigh, useMmol),
             [ReportField.SentenceField] = $"At {Clock(s.MinuteOfDay)}: {EventResponseDataset.GlucoseSpread(s.Glucose, s.Glucose?.N ?? 0, "reading", useMmol)}",
+            };
+            GlucoseSummary.PutPercentileWords(row, s.Glucose?.OutsideSensorRange);
+            return (IReadOnlyDictionary<string, object?>)row;
         }).ToList();
 
         var readings = report.Primary.Slots.Sum(s => s.Glucose?.N ?? 0);
@@ -234,9 +239,14 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
             var highest = withGlucose.MaxBy(s => s.Glucose!.P50)!;
             var lowest = withGlucose.MinBy(s => s.Glucose!.P50)!;
             var widest = withGlucose.MaxBy(s => s.Glucose!.P90 - s.Glucose!.P10)!;
-            facts.Add(ReportFacts.Glucose("Highest median", highest.Glucose!.P50, useMmol, $"at {Clock(highest.MinuteOfDay)}").Of(GlucoseFields));
-            facts.Add(ReportFacts.Glucose("Lowest median", lowest.Glucose!.P50, useMmol, $"at {Clock(lowest.MinuteOfDay)}").Of(GlucoseFields));
-            facts.Add(new ReportFact("Widest P10 to P90",
+            facts.Add(GlucoseSummary.Fact("Highest median", highest.Glucose!.P50, highest.Glucose.OutsideSensorRange?.P50, useMmol, $"at {Clock(highest.MinuteOfDay)}").Of(GlucoseFields));
+            facts.Add(GlucoseSummary.Fact("Lowest median", lowest.Glucose!.P50, lowest.Glucose.OutsideSensorRange?.P50, useMmol, $"at {Clock(lowest.MinuteOfDay)}").Of(GlucoseFields));
+            var sides = widest.Glucose!.OutsideSensorRange;
+            facts.Add(sides?.P10 is not null || sides?.P90 is not null
+                ? new ReportFact("Widest P10 to P90",
+                    ReportText.Words(GlucoseSummary.Between(widest.Glucose.P10, sides.P10, widest.Glucose.P90, sides.P90, useMmol)),
+                    null, $"at {Clock(widest.MinuteOfDay)}", GlucoseFields)
+                : new ReportFact("Widest P10 to P90",
                 $"{ReportFacts.GlucoseNumber(widest.Glucose!.P10, useMmol)}-{ReportFacts.GlucoseNumber(widest.Glucose!.P90, useMmol)}",
                 ReportFacts.GlucoseUnit(useMmol), $"at {Clock(widest.MinuteOfDay)}", GlucoseFields));
         }
@@ -280,17 +290,16 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
         var summary = range.Summary;
         lines.Add($"Days with data: {summary.DaysWithData}.");
 
-        var unit = useMmol ? "mmol/L" : "mg/dL";
-        string G(double mgdl) => Number(Glucose(mgdl, useMmol)!.Value, useMmol ? "0.0" : "0");
+        string Median(LoopAnalysisAggregate glucose) => GlucoseSummary.WithUnit(glucose.P50, glucose.OutsideSensorRange?.P50, useMmol);
         var withGlucose = range.Slots.Where(s => s.Glucose is not null).ToList();
         if (withGlucose.Count > 0)
         {
             var highest = withGlucose.MaxBy(s => s.Glucose!.P50)!;
             var lowest = withGlucose.MinBy(s => s.Glucose!.P50)!;
-            lines.Add($"Median glucose is highest at {Clock(highest.MinuteOfDay)} ({G(highest.Glucose!.P50)} {unit}) "
-                + $"and lowest at {Clock(lowest.MinuteOfDay)} ({G(lowest.Glucose!.P50)} {unit}).");
+            lines.Add($"Median glucose is highest at {Clock(highest.MinuteOfDay)} ({Median(highest.Glucose!)}) "
+                + $"and lowest at {Clock(lowest.MinuteOfDay)} ({Median(lowest.Glucose!)}).");
             var widest = withGlucose.MaxBy(s => s.Glucose!.P90 - s.Glucose!.P10)!;
-            lines.Add($"The spread from P10 to P90 is widest at {Clock(widest.MinuteOfDay)}: {G(widest.Glucose!.P10)} to {G(widest.Glucose!.P90)} {unit}.");
+            lines.Add($"The spread from P10 to P90 is widest at {Clock(widest.MinuteOfDay)}: {GlucoseSummary.Between(widest.Glucose!.P10, widest.Glucose.OutsideSensorRange?.P10, widest.Glucose.P90, widest.Glucose.OutsideSensorRange?.P90, useMmol)}.");
         }
         else
         {
