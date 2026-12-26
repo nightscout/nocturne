@@ -148,6 +148,7 @@ describe("report-only Content-Security-Policy", () => {
     expect(header).toMatch(/script-src 'self' 'wasm-unsafe-eval' 'nonce-[^']+'/);
     expect(header).toContain("object-src 'none'");
     expect(header).toContain("base-uri 'self'");
+    expect(header).toContain("connect-src 'self' https://raw.githubusercontent.com;");
     expect(header).toContain(`report-uri ${CSP_REPORT_URI}`);
     expect(header).not.toContain("unsafe-inline");
   });

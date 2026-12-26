@@ -252,8 +252,61 @@ describe("POST /api/otel/errors", () => {
         "csp.blocked_uri": "inline",
         "csp.violated_directive": "script-src-elem",
         "csp.effective_directive": "script-src-elem",
+        "csp.page_area": "reports",
+        "csp.source_kind": "",
       });
       expect(setStatus).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["https://acme.nocturne.run/", "home"],
+      ["https://acme.nocturne.run/clock/f4ce1d?embed=1", "clock"],
+      ["https://acme.nocturne.run/guest/ABCD", "guest"],
+      ["https://acme.nocturne.run/ABCD", "other"],
+      ["about", ""],
+    ])("names the area of the page %s as %j and nothing else of it", async (uri, area) => {
+      await post(cspRequest({ "document-uri": uri, "blocked-uri": "eval" }));
+
+      expect(attributes()["csp.page_area"]).toBe(area);
+      expect(JSON.stringify(attributes())).not.toMatch(/f4ce1d|ABCD|acme/);
+    });
+
+    it("knows the area of every page", async () => {
+      const pages = Object.keys(import.meta.glob("/src/routes/**/+page*.svelte"))
+        .map((path) => path.replace("/src/routes", "").replace(/\/\([^)]+\)/g, ""))
+        .map((path) => path.split("/")[1])
+        // The wrapped host shows this one, and sends no report.
+        .filter((segment) => !segment.startsWith("+page") && segment !== "wrapped-link");
+      expect(pages.length).toBeGreaterThan(50);
+
+      for (const segment of new Set(pages)) {
+        startSpan.mockClear();
+        await post(cspRequest({ "document-uri": `https://acme.nocturne.run/${segment}/x` }));
+        expect(attributes()["csp.page_area"]).toBe(segment);
+      }
+    });
+
+    it.each([
+      ["https://tok3n.share.nocturne.run/_app/a.js", "self"],
+      ["chrome-extension://abcdef/content.js", "extension"],
+      ["moz-extension", "extension"],
+      ["safari-web-extension://abcdef/a.js", "extension"],
+      ["webkit-masked-url://hidden/", "extension"],
+      ["https://cdn.test/chrome-extension.js?session=secret", "other"],
+      ["", ""],
+      [undefined, ""],
+    ])("names the kind of the script at %s as %j and nothing else of it", async (source, kind) => {
+      await post(
+        cspRequest({
+          "document-uri": "https://tok3n.share.nocturne.run/",
+          "blocked-uri": "eval",
+          "effective-directive": "script-src",
+          "source-file": source,
+        })
+      );
+
+      expect(attributes()["csp.source_kind"]).toBe(kind);
+      expect(JSON.stringify(attributes())).not.toMatch(/tok3n|abcdef|secret|cdn/);
     });
 
     it("keeps no share token from a share host in any attribute", async () => {
