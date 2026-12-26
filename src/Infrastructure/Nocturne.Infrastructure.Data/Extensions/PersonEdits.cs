@@ -12,7 +12,6 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
-using Nocturne.Infrastructure.Data.Repositories.V4;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
 
@@ -231,6 +230,7 @@ public static class PersonEdits
             (before, after) => IsAnotherEnd(before.End, after.End)) with
         {
             Properties = [nameof(StateSpanEntity.EndTimestamp)],
+            IsAlwaysSent = true,
         },
         Of<StateSpanEntity, string>(nameof(StateSpan.State), e => e.State, (e, v) => e.State = v),
         Of<StateSpanEntity, (string Category, string? Metadata)>(
@@ -340,9 +340,20 @@ public static class PersonEdits
     /// <summary><see cref="Write(object, IAuditContext, Action)"/> for a write of <paramref name="sent"/> onto a time span.</summary>
     internal static void Write(StateSpanEntity row, StateSpan sent, IAuditContext? writer, Action write)
     {
-        Write(row, FieldsOf(row.EditedFields, row.MetadataJson, StateSpanMapper.ToEntity(sent).MetadataJson), row.Source, writer, write);
-        if (row.EditedFields?.Contains(nameof(StateSpan.Category)) == true && row.EditedFields.Any(IsOfMetadata))
-            row.EditedFields = [.. row.EditedFields.Where(field => !IsOfMetadata(field))];
+        var (category, metadata) = (row.Category, row.MetadataJson);
+        Write(row, FieldsOf(row.EditedFields, row.MetadataJson, StateSpanMapper.ToEntity(sent).MetadataJson), row.Source, writer, () =>
+        {
+            write();
+            metadata = row.MetadataJson;
+        });
+        var moved = row.Category != category;
+        if (moved)
+            row.MetadataJson = metadata;
+        if ((moved || row.EditedFields?.Contains(nameof(StateSpan.Category)) == true) && row.EditedFields?.Any(IsOfMetadata) == true)
+        {
+            var kept = row.EditedFields.Where(field => !IsOfMetadata(field)).ToArray();
+            row.EditedFields = kept.Length == 0 ? null : kept;
+        }
     }
 
     /// <summary>
@@ -366,7 +377,7 @@ public static class PersonEdits
         if (copy.EditedFields is not { } held)
             return (sent, by);
 
-        var holdsLength = held.Contains(nameof(StateSpanEntity.EndTimestamp));
+        var holdsLength = writer.IsSystemWriter() && held.Contains(nameof(StateSpanEntity.EndTimestamp));
         var written = StateSpanMapper.ToDomainModel(copy);
         (written.Id, written.RecordId, written.OpenedFromRecordAt) = (sent.Id, sent.RecordId, sent.OpenedFromRecordAt);
         (written.Source, written.OriginalId) = (sent.Source, sent.OriginalId);
@@ -398,7 +409,7 @@ public static class PersonEdits
     /// Writes onto <paramref name="kept"/> the fields a person changed on <paramref name="copy"/>, a second row of the
     /// same record, and marks them there. A field a person changed on both keeps the value of <paramref name="kept"/>
     /// when <paramref name="keptIsLater"/> says so of the properties it is stored in. Of a time span only the marks are
-    /// taken: its times are settled with its neighbours, and <see cref="StoredCopies"/> gives it the values.
+    /// taken: its times are settled with its neighbours, and <see cref="Repositories.V4.StoredCopies"/> gives it the values.
     /// </summary>
     internal static void Take(object kept, object copy, Func<IReadOnlyList<string>, bool> keptIsLater)
     {
@@ -421,7 +432,9 @@ public static class PersonEdits
     }
 
     /// <summary>The properties that the marked fields of <paramref name="row"/> are stored in, as the audit log names them.</summary>
-    internal static IReadOnlySet<string> PropertiesMarked(object row)
+    internal static IReadOnlySet<string> PropertiesMarked(object row) => PropertiesOf(row, markedAlone: true);
+
+    private static IReadOnlySet<string> PropertiesOf(object row, bool markedAlone)
     {
         return row switch
         {
@@ -439,8 +452,8 @@ public static class PersonEdits
             _ => new HashSet<string>(),
         };
 
-        static HashSet<string> Of<T>(T row, Field<T>[] fields) where T : IPersonEditedEntity =>
-            [.. fields.Where(f => row.EditedFields?.Contains(f.Name) == true).SelectMany(f => f.Properties)];
+        HashSet<string> Of<T>(T row, Field<T>[] fields) where T : IPersonEditedEntity =>
+            [.. fields.Where(f => !markedAlone || row.EditedFields?.Contains(f.Name) == true).SelectMany(f => f.Properties)];
     }
 
     /// <summary>The properties an audited update changed.</summary>
@@ -461,8 +474,7 @@ public static class PersonEdits
         if (row is not IPersonEditedEntity { EditedFields.Length: > 0 } || (row.SysCreatedAt < auditedSince && row.SysUpdatedAt > row.SysCreatedAt))
             return true;
 
-        var marked = PropertiesMarked(row);
-        return logged.Any(property => !marked.Contains(property) && !StoredCopies.FollowsTheRow(property));
+        return logged.Intersect(PropertiesOf(row, markedAlone: false)).Except(PropertiesMarked(row)).Any();
     }
 
     private static void Take<T>(T kept, T copy, Field<T>[] fields, Func<IReadOnlyList<string>, bool> keptIsLater)
@@ -488,14 +500,14 @@ public static class PersonEdits
     {
         var ofConnector = DataSources.IsConnector(source);
         var edited = row.EditedFields ?? [];
-        var held = fields.Select(field => (field.Name, Value: field.Hold(row))).ToList();
+        var held = fields.Select(field => (Field: field, Value: field.Hold(row))).ToList();
         write();
 
         string[] changed = writer.IsSystemWriter()
             ? []
-            : [.. held.Where(f => writer.IsPerson() ? f.Value.Edited() : f.Value.Differs()).Select(f => f.Name)];
-        foreach (var (name, value) in held)
-            if (edited.Contains(name) && !changed.Contains(name))
+            : [.. held.Where(f => writer.IsPerson() ? f.Value.Edited() : f.Value.Differs()).Select(f => f.Field.Name)];
+        foreach (var (field, value) in held)
+            if (edited.Contains(field.Name) && !changed.Contains(field.Name) && (writer.IsSystemWriter() || !field.IsAlwaysSent))
                 value.PutBack();
 
         if (!writer.IsPerson())
@@ -621,6 +633,9 @@ public static class PersonEdits
     {
         /// <summary>The properties of the row the field is stored in, which the audit log names.</summary>
         public IReadOnlyList<string> Properties { get; init; } = [Name];
+
+        /// <summary>Whether an edit of the row always says the value, so one that leaves it as it was does not leave it out.</summary>
+        public bool IsAlwaysSent { get; init; }
     }
 
     /// <param name="Edited">Whether what the row holds now is an edit of the held value, had a person written it.</param>

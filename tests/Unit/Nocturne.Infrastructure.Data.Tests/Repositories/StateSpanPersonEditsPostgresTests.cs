@@ -174,6 +174,35 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_later_edit_of_the_start_leaves_the_end_a_person_set_where_it_is(bool byPerson)
+    {
+        await SyncAsync(Path.Span, Ride());
+        await EditAsync(Person(), span => span.EndTimestamp = Noon.AddMinutes(45));
+
+        var row = await EditAsync(byPerson ? Person() : App(), span => span.StartTimestamp = Noon.AddMinutes(15));
+
+        (row.StartTimestamp, row.EndTimestamp).Should().Be((Noon.AddMinutes(15), Noon.AddMinutes(45)));
+        row.EditedFields.Should().Contain("EndTimestamp");
+        await SyncAsync(Path.Span, Ride(start: byPerson ? 0 : 1));
+        (await RowAsync()).EndTimestamp.Should().Be(byPerson ? Noon.AddMinutes(45) : Noon.AddMinutes(90));
+    }
+
+    [Fact]
+    public async Task A_metadata_key_a_person_changed_does_not_follow_the_span_to_another_category()
+    {
+        await SyncAsync(Path.Span, Ride());
+        await EditAsync(Person(), span => span.Metadata!["calories"] = 450);
+
+        var row = await EditAsync(
+            Person(), span => (span.Category, span.Metadata) = (StateSpanCategory.DataExclusion, new() { ["reason"] = "fell off" }));
+
+        row.MetadataJson.Should().Contain("fell off").And.NotContain("calories");
+        row.EditedFields.Should().Equal("Category");
+    }
+
     /// <summary>A client that sends the metadata whole can leave out what it does not know.</summary>
     [Fact]
     public async Task A_metadata_key_an_edit_leaves_out_comes_back_with_the_source()
@@ -200,8 +229,12 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
     {
         StateSpan Suspension(double minutes) => new()
         {
-            Category = StateSpanCategory.PumpMode, State = "Suspended", StartTimestamp = Noon, EndTimestamp = Noon.AddMinutes(minutes),
-            Source = Source, OriginalId = Key,
+            Category = StateSpanCategory.PumpMode,
+            State = "Suspended",
+            StartTimestamp = Noon,
+            EndTimestamp = Noon.AddMinutes(minutes),
+            Source = Source,
+            OriginalId = Key,
         };
         await SyncAsync(Path.Batch, Suspension(10));
 

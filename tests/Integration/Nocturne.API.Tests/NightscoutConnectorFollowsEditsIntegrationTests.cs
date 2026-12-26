@@ -1376,7 +1376,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         var before = MongoObjectId.NewObjectId();
         await PublishAsync(OverrideOf(before, _started.AddHours(-1), null));
         await PublishAsync(OverrideOf(HashedKey, _started, 30));
-        (await IntervalsAsync()).Single(i => i.LegacyId == before).End.Should().Be(_started.UtcDateTime);
+        (await IntervalsAsync()).Single(i => i.LegacyId == before).End.Should().Be(RecordTime.AtMillisecond(_started.UtcDateTime));
         await PublishAsync(OverrideOf(id, at, 30));
         var copy = (await IntervalsAsync()).Single(i => i.LegacyId == id);
         await PutAsync($"/api/v4/state-spans/{id}", new { startMills = at.AddMinutes(20).ToUnixTimeMilliseconds() });

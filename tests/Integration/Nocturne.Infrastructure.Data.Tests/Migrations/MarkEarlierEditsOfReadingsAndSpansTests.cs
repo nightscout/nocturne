@@ -75,7 +75,10 @@ public class MarkEarlierEditsOfReadingsAndSpansTests(MarkEarlierEditsOfReadingsA
 
     private static TestAuditActor Person(string endpoint = "PUT /api/v4/state-spans/1") => new()
     {
-        SubjectId = Guid.NewGuid(), AuthType = "SessionCookie", TokenId = Guid.NewGuid(), Endpoint = endpoint,
+        SubjectId = Guid.NewGuid(),
+        AuthType = "SessionCookie",
+        TokenId = Guid.NewGuid(),
+        Endpoint = endpoint,
     };
 
     private async Task MarkAsync()

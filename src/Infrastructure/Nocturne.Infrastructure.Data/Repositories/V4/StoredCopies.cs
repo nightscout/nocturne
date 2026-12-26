@@ -451,9 +451,6 @@ public static class StoredCopies
         }
     }
 
-    /// <summary>Whether <paramref name="property"/> says which record a row is or who wrote it, and is no person's to change.</summary>
-    internal static bool FollowsTheRow(string property) => Provenance.Contains(property);
-
     private static readonly HashSet<string> Provenance =
     [
         nameof(ILegacyIdentified.LegacyId), nameof(ISyncDedupable.SyncIdentifier), nameof(ISourcedEntity.DataSource),

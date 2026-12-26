@@ -380,11 +380,14 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         var id = Guid.CreateVersion7().ToString();
         await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Treatments
             .PublishTempBasalsAsync([Record<TempBasal>(id, 0)], Source, WriteOrigin.Live));
+        await using (var db = Fixture.CreateDbContext(tenant.TenantId))
+            await db.TempBasals.ExecuteUpdateAsync(t => t.SetProperty(e => e.ScheduledRate, 0.8).SetProperty(e => e.ReportedPercent, 120));
+        // The v4 edit sends the rate without the scheduled one, which clears it, and that is no edit.
         await AsPersonAsync(tenant, async services =>
         {
             var repository = services.GetRequiredService<ITempBasalRepository>();
             var stored = (await repository.GetByLegacyIdAsync(id))!;
-            stored.Rate = 0.5;
+            (stored.Rate, stored.ScheduledRate) = (0.5, null);
             await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
         });
         var ended = Record<TempBasal>(id, 0);
