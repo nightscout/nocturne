@@ -41,7 +41,9 @@
     <Table.Body>
       {#each sorted as cluster, i (i)}
         <Table.Row class={onSelect ? "cursor-pointer" : ""} onclick={() => onSelect?.(cluster)}>
-          <Table.Cell class="font-medium">{formatDateTimeCompact(cluster.start, zone.current)}</Table.Cell>
+          <Table.Cell class="font-medium">
+            {formatDateTimeCompact(cluster.start, zone.current)}
+          </Table.Cell>
           <Table.Cell class="text-right tabular-nums">
             {cluster.durationMinutes == null ? "—" : formatMinutesDuration(cluster.durationMinutes)}
           </Table.Cell>

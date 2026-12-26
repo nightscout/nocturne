@@ -50,7 +50,9 @@
         {@const cluster = e.event?.cluster}
         {@const units = insulinTotal(e)}
         <Table.Row>
-          <Table.Cell class="font-medium">{formatDateTimeCompact(cluster?.start, zone.current)}</Table.Cell>
+          <Table.Cell class="font-medium">
+            {formatDateTimeCompact(cluster?.start, zone.current)}
+          </Table.Cell>
           <Table.Cell>
             <ConfidenceBadge confidence={cluster?.confidence} />
           </Table.Cell>

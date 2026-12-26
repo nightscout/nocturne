@@ -87,8 +87,8 @@
       {:else}
         {#if report.knownFromMills != null}
           <p class="text-sm text-muted-foreground">
-            Coverage at the time is known from {at(report.knownFromMills)}.
-            Before that, Nocturne did not receive readings as they came.
+            Coverage at the time is known from {at(report.knownFromMills)}. Before that, Nocturne
+            did not receive readings as they came.
           </p>
         {/if}
         {#if notKnown.length > 0}

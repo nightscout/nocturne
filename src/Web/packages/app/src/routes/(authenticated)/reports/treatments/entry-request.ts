@@ -9,16 +9,15 @@ import { fromAbsolute } from "@internationalized/date";
 import { BolusType } from "#lib/api/index.js";
 import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
-import { reportTimeZone } from "#lib/reports/report-day.js";
 
 const APP = "Nocturne Web";
 
 /** Fields shared by every v4 create request. */
-function common(data: EntryRecord["data"]) {
+function common(data: EntryRecord["data"], timeZone: string) {
   const mills = data.mills ?? Date.now();
   return {
     timestamp: new Date(mills).toISOString(),
-    utcOffset: data.utcOffset ?? fromAbsolute(mills, reportTimeZone()).offset / 60_000,
+    utcOffset: data.utcOffset ?? fromAbsolute(mills, timeZone).offset / 60_000,
     app: APP,
   };
 }
@@ -29,15 +28,18 @@ function stated(amount: number | null | undefined): number {
   return amount;
 }
 
-/** Build the `{ kind, data }` payload for `createEntry`. */
-export function toCreateEntryInput(record: EntryRecord) {
+/**
+ * Build the `{ kind, data }` payload for `createEntry`. A record without an offset of its own gets
+ * that of `timeZone`, the patient's, at its time.
+ */
+export function toCreateEntryInput(record: EntryRecord, timeZone: string) {
   switch (record.kind) {
     case "bolus": {
       const d = record.data;
       return {
         kind: "bolus" as const,
         data: {
-          ...common(d),
+          ...common(d, timeZone),
           insulin: stated(d.insulin),
           programmed: d.programmed,
           delivered: d.delivered,
@@ -56,7 +58,7 @@ export function toCreateEntryInput(record: EntryRecord) {
       return {
         kind: "carbs" as const,
         data: {
-          ...common(d),
+          ...common(d, timeZone),
           carbs: stated(d.carbs),
           carbTime: d.carbTime,
           absorptionTime: d.absorptionTime,
@@ -69,7 +71,7 @@ export function toCreateEntryInput(record: EntryRecord) {
       return {
         kind: "bgCheck" as const,
         data: {
-          ...common(d),
+          ...common(d, timeZone),
           glucose: stated(d.glucose),
           units: d.units,
           glucoseType: d.glucoseType,
@@ -81,7 +83,7 @@ export function toCreateEntryInput(record: EntryRecord) {
       return {
         kind: "note" as const,
         data: {
-          ...common(d),
+          ...common(d, timeZone),
           text: d.text || undefined,
           eventType: d.eventType || undefined,
           isAnnouncement: d.isAnnouncement,
@@ -93,7 +95,7 @@ export function toCreateEntryInput(record: EntryRecord) {
       return {
         kind: "deviceEvent" as const,
         data: {
-          ...common(d),
+          ...common(d, timeZone),
           eventType: d.eventType,
           notes: d.notes || undefined,
         },
@@ -104,7 +106,7 @@ export function toCreateEntryInput(record: EntryRecord) {
       return {
         kind: "basalInjection" as const,
         data: {
-          ...common(d),
+          ...common(d, timeZone),
           patientInsulinId: d.insulinContext?.patientInsulinId,
           units: stated(d.units),
           notes: d.notes || undefined,

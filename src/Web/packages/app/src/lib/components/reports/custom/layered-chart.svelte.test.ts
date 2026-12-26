@@ -101,6 +101,27 @@ describe("a layered chart on the page", () => {
     expect(svg.textContent).toContain("11 Oct");
   });
 
+  it("puts its ticks on the round times of the report's zone", async () => {
+    const from = Date.parse("2026-10-01T00:00:00+05:45");
+    const hours = structuredClone(goalStepsPanel);
+    const layer = hours.tracks[0].layers[0];
+    layer.rows = [{ start: from, end: from + day, timeInRangePercent: 50, reached: null }];
+    layer.window = hours.window = { from, to: from + day };
+
+    await render(LayeredChart, {
+      panel: panelOf(hours),
+      format: { ...format, timeZone: "Asia/Kathmandu" },
+    });
+
+    const times = () =>
+      Array.from(
+        page.getByTestId("report-layered-chart").element().querySelectorAll(".lc-axis text"),
+        (t) => t.textContent ?? ""
+      ).filter((t) => t.includes(":"));
+    await expect.poll(() => times().length).toBeGreaterThan(1);
+    expect(times().filter((t) => !t.endsWith(":00"))).toEqual([]);
+  });
+
   it("writes the host's words with a reached step's date", async () => {
     await render(LayeredChart, {
       panel: panelOf(goalStepsPanel),
