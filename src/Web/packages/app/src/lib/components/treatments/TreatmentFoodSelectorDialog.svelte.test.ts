@@ -9,8 +9,8 @@ let recentFoods: unknown[] = [];
 let allFoods: unknown[] = [];
 
 const { addFavorite, createFood, toastError } = vi.hoisted(() => ({
-  createFood: vi.fn(),
   addFavorite: vi.fn(),
+  createFood: vi.fn(),
   toastError: vi.fn(),
 }));
 vi.mock("svelte-sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
@@ -25,6 +25,7 @@ vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
   removeFavorite: vi.fn(),
 }));
 
+import { CarbIntakeFoodInputMode } from "#lib/api/index.js";
 import TreatmentFoodSelectorDialog from "./TreatmentFoodSelectorDialog.svelte";
 
 const toast = { _id: "f1", type: "food", name: "Toast", carbs: 15, portion: 1, unit: "slice" };
@@ -187,6 +188,98 @@ describe("TreatmentFoodSelectorDialog", () => {
       "Soup",
       25.1,
     ]);
+  });
+
+  describe("how much was eaten", () => {
+    const portions = page.getByLabelText("Portions");
+    const carbs = page.getByLabelText("Carbs (g)");
+    const offset = page.getByLabelText("Time offset (min)");
+    const scale = page.getByRole("button", { name: "Scale to fill remaining 30g" });
+    const sent = { recordId: expect.any(String), isRepeat: false };
+
+    async function chooseToast() {
+      recentFoods = [toast];
+      allFoods = [toast];
+      const onSubmit = await renderDialog();
+      await page.getByRole("option", { name: /Toast/ }).click();
+      await expect.element(carbs).toHaveValue(15);
+      return onSubmit;
+    }
+    const add = () => page.getByRole("button", { name: "Add food" }).click();
+
+    it("is sent in portions when those were typed last, and the carbs follow them", async () => {
+      const onSubmit = await chooseToast();
+
+      await carbs.fill("60");
+      await portions.fill("1.5");
+      await expect.element(carbs).toHaveValue(22.5);
+      await offset.fill("30");
+      await add();
+
+      expect(onSubmit.mock.calls).toEqual([
+        [
+          {
+            ...sent,
+            foodId: "f1",
+            portions: 1.5,
+            timeOffsetMinutes: 30,
+            inputMode: CarbIntakeFoodInputMode.Portions,
+          },
+          "Toast",
+          22.5,
+        ],
+      ]);
+    });
+
+    it("is sent in carbs when those were typed last, and the portions follow them", async () => {
+      const onSubmit = await chooseToast();
+
+      await carbs.fill("12.5");
+      await expect.element(portions).toHaveValue(0.83);
+      await add();
+
+      expect(onSubmit.mock.calls).toEqual([
+        [
+          {
+            ...sent,
+            foodId: "f1",
+            carbs: 12.5,
+            timeOffsetMinutes: 0,
+            inputMode: CarbIntakeFoodInputMode.Carbs,
+          },
+          "Toast",
+          12.5,
+        ],
+      ]);
+    });
+
+    it("fills what is left of the carbs, with and without a food", async () => {
+      const onSubmit = await chooseToast();
+      await scale.click();
+      await expect.element(carbs).toHaveValue(30);
+      await expect.element(portions).toHaveValue(2);
+
+      await page.getByPlaceholder("Search foods...").fill("Cake");
+      await page.getByRole("option", { name: "Log without saving food" }).click();
+      await scale.click();
+      await expect.element(carbs).toHaveValue(30);
+      await offset.fill("30");
+      await page.getByRole("button", { name: "Log carbs" }).click();
+
+      expect(onSubmit.mock.calls).toEqual([
+        [
+          {
+            ...sent,
+            carbs: 30,
+            timeOffsetMinutes: 30,
+            note: "Cake",
+            inputMode: CarbIntakeFoodInputMode.Carbs,
+          },
+          "Cake",
+          30,
+        ],
+      ]);
+    });
   });
 
   describe("the favourite star", () => {

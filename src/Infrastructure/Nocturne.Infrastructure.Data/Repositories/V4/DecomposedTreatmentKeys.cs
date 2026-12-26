@@ -264,7 +264,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                     moved += await table.RekeyAsync(db, source, from, to, ct);
 
                 moved += await StateSpansFromSource(db, source, [from])
-                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.LegacyId, LegacyIdCase.Stored(to)), ct);
+                    .RekeyAsync(LegacyIdCase.Stored(to)!, ct);
             }
 
             foreach (var (from, to) in copies)
@@ -310,6 +310,79 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                     return new HashSet<Guid>();
             }
         }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A pump suspension is keyed by the event that opened it, so it takes the key along, unless the key has a live one.
+    /// Saved through the change tracker, as <see cref="HandOverAsync"/> is, for the same reason.
+    /// </remarks>
+    public async Task<int> GatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default)
+    {
+        if (copies.Count == 0)
+            return 0;
+
+        try
+        {
+            return await TryGatherCopiesAsync(copies, ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            // Another writer stored a row under a key since the read, so the second attempt finds that key held.
+            return await TryGatherCopiesAsync(copies, ct);
+        }
+    }
+
+    private async Task<int> TryGatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    var gathered = await table.StageGatherAsync(db, copies, token);
+                    if (table.Model == typeof(Core.Models.V4.DeviceEvent) && gathered.Count > 0)
+                        await StoredCopies.StageGatherAsync(
+                            db, db.StateSpans,
+                            [
+                                .. gathered.Select(c => new SecondCopy(
+                                    PumpSuspensionSpanKeys.OfDeviceEvent(c.Key), PumpSuspensionSpanKeys.OfDeviceEvent(c.CopyId))),
+                            ],
+                            token);
+                }
+
+                await StoredCopies.StageGatherAsync(db, TreatmentSpans(db), copies, token);
+                return db.ChangeTracker.HasChanges() ? await db.SaveChangesAsync(token) : 0;
+            },
+            standsWithoutCheck: rows => rows == 0,
+            ct: ct);
+    }
+
+    /// <inheritdoc />
+    public async Task MarkCarbsKeptForSplitAsync(
+        IReadOnlyDictionary<string, string> waiting, IReadOnlyCollection<string> written, CancellationToken ct = default)
+    {
+        if (waiting.Count == 0 && written.Count == 0)
+            return;
+
+        await using var db = await contexts.CreateAsync(ct);
+        foreach (var (legacyId, mark) in waiting)
+        {
+            var forms = LegacyIdCase.LookupForms(legacyId);
+            await db.CarbIntakes.Where(c => c.LegacyId != null && forms.Contains(c.LegacyId))
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.UpstreamFingerprint, mark), ct);
+        }
+
+        var ids = LegacyIdCase.LookupForms(written);
+        var marked = (await db.CarbIntakes.AsNoTracking()
+                .Where(c => c.LegacyId != null && ids.Contains(c.LegacyId) && c.UpstreamFingerprint != null)
+                .Select(c => new { c.Id, c.UpstreamFingerprint })
+                .ToListAsync(ct))
+            .Where(c => StoredFingerprint.IsKeptForSplit(c.UpstreamFingerprint)).Select(c => c.Id).ToArray();
+        if (marked.Length > 0)
+            await db.CarbIntakes.Where(c => marked.Contains(c.Id))
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.UpstreamFingerprint, (string?)null), ct);
     }
 
     /// <summary>
@@ -621,7 +694,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// The live spans of <see cref="TreatmentSpanCategories"/> that no activity wrote
     /// (<see cref="StateSpanOrigin.NotWrittenFromActivity"/>).
     /// </summary>
-    private static IQueryable<StateSpanEntity> TreatmentSpans(NocturneDbContext db)
+    internal static IQueryable<StateSpanEntity> TreatmentSpans(NocturneDbContext db)
     {
         string[] categories = [.. TreatmentSpanCategories];
         return db.StateSpans.Where(s => categories.Contains(s.Category)).Where(StateSpanOrigin.NotWrittenFromActivity);
