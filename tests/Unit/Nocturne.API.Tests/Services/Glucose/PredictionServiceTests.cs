@@ -254,19 +254,19 @@ public class PredictionServiceTests
             .Select(t => (t.Mills!.Value - extended.Mills, Math.Round(t.Insulin!.Value, 6, MidpointRounding.ToEven)))
             .Should().Equal([(-48 * minute, 1), .. doses.Select(d => (d.Minutes * minute, d.Units))]);
         service.Treatments!.Single(t => t.Carbs is not null).Carbs.Should().Be(40);
-        service.Treatments!.Should().OnlyContain(t => t.Rate == null, "oref counts a rate over a duration as basal, beside the insulin");
+        service.Treatments!.Should().OnlyContain(t => t.Rate == null && t.Duration == 0, "oref counts a rate over a duration as basal, beside the insulin");
     }
 
     private static Core.Models.V4.TempBasal Temp(
         double minutesAgo, double minutes, double? rate,
         Core.Models.V4.TempBasalOrigin origin = Core.Models.V4.TempBasalOrigin.Algorithm) => new()
-    {
-        StartTimestamp = Now.UtcDateTime.AddMinutes(-minutesAgo),
-        EndTimestamp = Now.UtcDateTime.AddMinutes(minutes - minutesAgo),
-        Rate = rate,
-        Origin = origin,
-        Device = "loop",
-    };
+        {
+            StartTimestamp = Now.UtcDateTime.AddMinutes(-minutesAgo),
+            EndTimestamp = Now.UtcDateTime.AddMinutes(minutes - minutesAgo),
+            Rate = rate,
+            Origin = origin,
+            Device = "loop",
+        };
 
     /// <summary>The real calculator over a schedule of <paramref name="scheduled"/> U/h, or none.</summary>
     internal static IobCalculator Calculator(double? scheduled) =>
