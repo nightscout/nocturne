@@ -58,6 +58,7 @@ public class AlertAcknowledgementServiceTests
             _broadcast.Object,
             _members.Object,
             _alarmRelay.Object,
+            AlertReceipts.Over(_factory),
             Lifecycles.Engine(),
             NullLogger<AlertAcknowledgementService>.Instance,
             TimeProvider.System,
@@ -593,6 +594,7 @@ public class AlertAcknowledgementServiceTests
             _broadcast.Object,
             _members.Object,
             _alarmRelay.Object,
+            AlertReceipts.Over(_factory),
             Lifecycles.Engine(),
             NullLogger<AlertAcknowledgementService>.Instance,
             TimeProvider.System);
@@ -617,7 +619,7 @@ public class AlertAcknowledgementServiceTests
             .UseInMemoryDatabase(_databaseName, _databaseRoot).AddInterceptors(refusal).Options;
         var service = new AlertAcknowledgementService(
             TestDbContextFactory.ForOptions(refusing, _tenantId), _broadcast.Object, _members.Object, _alarmRelay.Object,
-            Lifecycles.Engine(), NullLogger<AlertAcknowledgementService>.Instance, TimeProvider.System);
+            AlertReceipts.Over(_factory), Lifecycles.Engine(), NullLogger<AlertAcknowledgementService>.Instance, TimeProvider.System);
 
         await service.Awaiting(s => s.AcknowledgeAllAsync(_tenantId, "user:sam", CancellationToken.None))
             .Should().ThrowAsync<DbUpdateException>();
@@ -739,11 +741,13 @@ public class AlertAcknowledgementServiceTests
 
     // ---- The alarm's timeline ----
 
-    private AlertAcknowledgementService ServiceActingAs(TestAuditActor actor) => new(
+    private AlertAcknowledgementService ServiceActingAs(
+        TestAuditActor actor, INocturneDbContextFactory? receiptContexts = null) => new(
         new TestNocturneDbContextFactory(new NocturneDbContext(_options) { TenantId = _tenantId }.ActingAs(actor)),
         _broadcast.Object,
         _members.Object,
         _alarmRelay.Object,
+        AlertReceipts.Over(receiptContexts ?? _factory),
         Lifecycles.Engine(),
         NullLogger<AlertAcknowledgementService>.Instance,
         TimeProvider.System);
@@ -844,6 +848,170 @@ public class AlertAcknowledgementServiceTests
                 (e1, AlertExcursionEventKind.Acknowledged, AlertActorKind.Member, (Guid?)member),
                 (e2, AlertExcursionEventKind.Acknowledged, AlertActorKind.Member, (Guid?)member),
             ]);
+    }
+
+    // ---- Who has seen the alert ----
+
+    private static readonly TestAuditActor InstanceKey =
+        new() { AuthType = "InstanceKey", CredentialFingerprint = "instance-key:ab12" };
+
+    private async Task<List<(Guid Excursion, AlertActorKind Kind, Guid Actor, string? Label)>> ReceiptsAsync()
+    {
+        await using var db = NewUnfilteredContext();
+        return (await db.AlertExcursionReceipts.IgnoreQueryFilters().ToListAsync())
+            .Select(r => (r.AlertExcursionId, r.ActorKind, r.ActorId, r.ActorLabel)).ToList();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_answer_for_a_linked_member_records_that_the_member_saw_that_alert(bool forEveryone)
+    {
+        var (answered, _) = await SeedActiveExcursionAsync();
+        await SeedActiveExcursionAsync();
+        var linked = Guid.NewGuid();
+
+        await ServiceActingAs(InstanceKey).AcknowledgeExcursionAsync(
+            _tenantId, answered, "chat user", Member(linked, forEveryone ? [Scope.AlertsReadWrite] : ViewerPermissions),
+            broadcast: true, CancellationToken.None);
+
+        (await ReceiptsAsync()).Should().Equal((answered, AlertActorKind.Member, linked, (string?)null));
+    }
+
+    [Fact]
+    public async Task An_answer_to_an_alert_already_answered_records_each_member_once()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var (viewer, owner, late) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var viewers = Member(viewer, ViewerPermissions);
+        var owners = Member(owner, [Scope.AlertsReadWrite]);
+        var lates = Member(late, ViewerPermissions);
+
+        foreach (var caller in new[] { viewers, viewers, owners, owners, lates })
+            await _service.AcknowledgeExcursionAsync(
+                _tenantId, excursionId, "user", caller, broadcast: true, CancellationToken.None);
+
+        (await ReceiptsAsync()).Select(r => r.Actor).Should().BeEquivalentTo([viewer, owner, late]);
+    }
+
+    [Fact]
+    public async Task Acknowledging_all_records_that_the_member_saw_each_alert_it_answered_and_no_other()
+    {
+        var givenAt = DateTime.UtcNow.AddMinutes(-2);
+        var (open, _) = await SeedActiveExcursionAsync();
+        var (acknowledged, _) = await SeedActiveExcursionAsync(acknowledgedAt: DateTime.UtcNow.AddMinutes(-3));
+        var (later, _) = await SeedActiveExcursionAsync();
+        await StartedAtAsync(later, givenAt.AddSeconds(1));
+        var member = Guid.NewGuid();
+
+        await ServiceActingAs(new TestAuditActor { SubjectId = member, SubjectName = "Sam", AuthType = "SessionCookie" })
+            .AcknowledgeAllAsync(
+                _tenantId, "user:sam", CancellationToken.None, new AcknowledgementOrigin("Phone app", givenAt));
+
+        (await ReceiptsAsync()).Should().BeEquivalentTo(
+        [
+            (open, AlertActorKind.Member, member, (string?)null),
+            (acknowledged, AlertActorKind.Member, member, (string?)null),
+        ]);
+    }
+
+    [Fact]
+    public async Task An_answer_by_the_system_a_clock_or_a_credential_with_no_member_records_no_receipt()
+    {
+        var member = new TestAuditActor { SubjectId = Guid.NewGuid(), AuthType = "SessionCookie" };
+        var scopes = new HashSet<string> { Scope.AlertsReadWrite };
+        foreach (var (scope, caller) in new[]
+                 {
+                     (member, AlertAcknowledgementAuthority.System),
+                     (member, AlertAcknowledgementAuthority.ForClock(Guid.NewGuid(), "Kitchen")),
+                     (InstanceKey, new AlertAcknowledgementAuthority(null, scopes)),
+                     (new TestAuditActor { AuthType = "OAuthAccessToken", TokenId = Guid.NewGuid() },
+                         new AlertAcknowledgementAuthority(null, scopes)),
+                 })
+        {
+            var (excursionId, _) = await SeedActiveExcursionAsync();
+            (await ServiceActingAs(scope).AcknowledgeExcursionAsync(
+                    _tenantId, excursionId, "someone", caller, broadcast: true, CancellationToken.None))
+                .Should().Be(AlertAcknowledgementOutcome.Acknowledged);
+        }
+
+        foreach (var scope in new[] { InstanceKey, new TestAuditActor { IsSystem = true, Endpoint = "AlertSweepJob" } })
+        {
+            await SeedActiveExcursionAsync();
+            (await ServiceActingAs(scope).AcknowledgeAllAsync(_tenantId, "someone", CancellationToken.None))
+                .Should().NotBeEmpty();
+        }
+
+        (await ReceiptsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_answer_from_before_the_alert_was_sent_again_records_no_receipt()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var member = Member(Guid.NewGuid(), [Scope.AlertsReadWrite]);
+        await using (var db = NewUnfilteredContext())
+        {
+            AlertExcursionEventLog.Add(
+                    db, _tenantId, excursionId, AlertExcursionEventKind.Acknowledged, AlertActor.System(),
+                    DateTime.UtcNow.AddMinutes(-4))
+                .EndedAt = DateTime.UtcNow.AddMinutes(-1);
+            await db.SaveChangesAsync();
+        }
+
+        var outcome = await _service.AcknowledgeExcursionAsync(
+            _tenantId, excursionId, "user:sam", member, broadcast: true, CancellationToken.None,
+            new AcknowledgementOrigin("Phone app", DateTime.UtcNow.AddMinutes(-2)));
+
+        outcome.Should().Be(AlertAcknowledgementOutcome.SentAgain);
+        (await ReceiptsAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_receipt_is_stored_when_the_answer_is_broadcast(bool all)
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var member = Guid.NewGuid();
+        var storedAtBroadcast = -1;
+        _broadcast.Setup(b => b.BroadcastAlertAcknowledgedAsync(It.IsAny<AlertAcknowledgedEvent>()))
+            .Returns(async () => storedAtBroadcast = (await ReceiptsAsync()).Count);
+        var service = ServiceActingAs(new TestAuditActor { SubjectId = member, AuthType = "SessionCookie" });
+
+        if (all)
+            await service.AcknowledgeAllAsync(_tenantId, "user:sam", CancellationToken.None);
+        else
+            await service.AcknowledgeExcursionAsync(
+                _tenantId, excursionId, "user:sam", Member(member, [Scope.AlertsReadWrite]), broadcast: true,
+                CancellationToken.None);
+
+        storedAtBroadcast.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_answer_stands_and_is_broadcast_although_its_receipt_fails(bool all)
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var member = Guid.NewGuid();
+        var failing = new Mock<INocturneDbContextFactory>();
+        failing.Setup(f => f.CreateAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+        var service = ServiceActingAs(
+            new TestAuditActor { SubjectId = member, AuthType = "SessionCookie" }, failing.Object);
+
+        if (all)
+            (await service.AcknowledgeAllAsync(_tenantId, "user:sam", CancellationToken.None)).Should().Equal(excursionId);
+        else
+            (await service.AcknowledgeExcursionAsync(
+                    _tenantId, excursionId, "user:sam", Member(member, [Scope.AlertsReadWrite]), broadcast: true,
+                    CancellationToken.None))
+                .Should().Be(AlertAcknowledgementOutcome.Acknowledged);
+
+        failing.Verify(f => f.CreateAsync(It.IsAny<CancellationToken>()), Times.Once);
+        (await AcknowledgedCountAsync()).Should().Be(1);
+        Broadcasts().Should().ContainSingle();
     }
 
     // ---- AcknowledgeAllAsync ----
