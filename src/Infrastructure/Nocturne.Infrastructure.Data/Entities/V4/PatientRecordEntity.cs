@@ -11,8 +11,12 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// PostgreSQL entity for patient record data (diabetes type, diagnosis, demographics)
 /// Maps to Nocturne.Core.Models.V4.PatientRecord
 /// </summary>
+/// <remarks>
+/// The audit log names each changed field and holds no personal value: every field about the person is
+/// <see cref="AuditRedactedAttribute"/>, <see cref="TargetGroup"/> too, which can say that they are pregnant or older.
+/// </remarks>
 [Table("patient_records")]
-public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimestamped
+public class PatientRecordEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped
 {
     /// <summary>
     /// The unique identifier of the tenant this record belongs to.
@@ -29,6 +33,7 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// <summary>
     /// Type of diabetes stored as string (e.g. "Type1", "Type2", "LADA")
     /// </summary>
+    [AuditRedacted]
     [Column("diabetes_type")]
     [MaxLength(32)]
     public string? DiabetesType { get; set; }
@@ -36,6 +41,7 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// <summary>
     /// Free-text description when DiabetesType is "Other"
     /// </summary>
+    [AuditRedacted]
     [Column("diabetes_type_other")]
     [MaxLength(ColumnLengths.PatientRecord.DiabetesTypeOther)]
     public string? DiabetesTypeOther { get; set; }
@@ -43,12 +49,14 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// <summary>
     /// Date of diabetes diagnosis
     /// </summary>
+    [AuditRedacted]
     [Column("diagnosis_date")]
     public DateOnly? DiagnosisDate { get; set; }
 
     /// <summary>
     /// Patient date of birth
     /// </summary>
+    [AuditRedacted]
     [Column("date_of_birth")]
     public DateOnly? DateOfBirth { get; set; }
 
@@ -56,6 +64,7 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// Patient biological (natal) sex stored as string (e.g. "Female", "Male"). Optional.
     /// Distinct from pronouns/gender; used for sex-specific normative reference ranges.
     /// </summary>
+    [AuditRedacted]
     [Column("sex")]
     [MaxLength(16)]
     public string? Sex { get; set; }
@@ -63,6 +72,7 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// <summary>
     /// Patient preferred name
     /// </summary>
+    [AuditRedacted]
     [Column("preferred_name")]
     [MaxLength(ColumnLengths.PatientRecord.PreferredName)]
     public string? PreferredName { get; set; }
@@ -70,6 +80,7 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// <summary>
     /// Patient pronouns
     /// </summary>
+    [AuditRedacted]
     [Column("pronouns")]
     [MaxLength(ColumnLengths.PatientRecord.Pronouns)]
     public string? Pronouns { get; set; }
@@ -77,6 +88,7 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// <summary>
     /// URL to patient avatar image
     /// </summary>
+    [AuditRedacted]
     [Column("avatar_url")]
     [MaxLength(ColumnLengths.PatientRecord.AvatarUrl)]
     public string? AvatarUrl { get; set; }
@@ -96,6 +108,7 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// The owner answered the setup hub's insulin question with "none". Set only through the
     /// Devices setup item; any current insulin on record outweighs it.
     /// </summary>
+    [AuditRedacted]
     [Column("takes_no_insulin")]
     public bool TakesNoInsulin { get; set; }
 
@@ -110,6 +123,7 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// The <see cref="DiabetesPopulation"/> whose consensus targets the person's review is judged against;
     /// null is <see cref="TargetGroups.Default"/>. Chosen by the person, never inferred.
     /// </summary>
+    [AuditRedacted]
     [Column("target_group")]
     public DiabetesPopulation? TargetGroup { get; set; }
 
