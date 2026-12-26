@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -22,7 +23,18 @@ public class NightscoutFoodFieldsTests
     [Fact]
     public async Task APulledFoodStatesEveryUnknownFieldItHas()
     {
-        var publisher = new StoringConnectorPublisher(new InMemoryConnectorStateStore());
+        var storing = new StoringConnectorPublisher();
+        List<Food> published = [];
+        var metadata = new Mock<IMetadataPublisher>();
+        metadata
+            .Setup(m => m.PublishFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<Food> sent, string _, WriteOrigin _, CancellationToken _) => published.AddRange(sent))
+            .ReturnsAsync(true);
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.Metadata).Returns(metadata.Object);
+        publisher.Setup(p => p.State).Returns(storing.State);
+        publisher.Setup(p => p.Copied).Returns(storing.Copied);
         var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
         registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());
         var site = new RecordingHttpMessageHandler
@@ -45,14 +57,14 @@ public class NightscoutFoodFieldsTests
                 registration.Object,
                 new RecordLookups(),
                 SettableTenantAccessor.Resolved(),
-                publisher: publisher, timeProvider: TimeProvider.System)
+                publisher: publisher.Object, timeProvider: TimeProvider.System)
             .SyncDataAsync(
                 new SyncRequest { DataTypes = [SyncDataType.Food] },
                 new NightscoutConnectorConfiguration { Url = "https://nscout.example.com/", ApiSecret = "a-secret-value" },
                 CancellationToken.None);
 
         result.Success.Should().BeTrue(result.Message);
-        var foods = publisher.Stored.Values.Concat(publisher.Unkeyed).OfType<Food>().ToDictionary(food => food.Name);
+        var foods = published.ToDictionary(food => food.Name);
         foods["Oats"].ExtensionData.Should().ContainKey("app");
         foods["Rice"].ExtensionData.Should().NotBeNull().And.BeEmpty();
     }
