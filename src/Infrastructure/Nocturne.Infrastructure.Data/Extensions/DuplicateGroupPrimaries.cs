@@ -449,19 +449,27 @@ internal static class DuplicateGroupPrimaries
     /// not, which their flags deny. One statement over <paramref name="recordTypes"/> together, so an id that two types
     /// share can answer true for the other type.
     /// </summary>
-    internal static Task<bool> AnyMisflaggedAsync(
+    /// <remarks>
+    /// The links are read and not tested with <c>EXISTS</c>: PostgreSQL costs that as if it stops at the first match, and
+    /// here there is almost never one.
+    /// </remarks>
+    internal static async Task<bool> AnyMisflaggedAsync(
         NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] hidden, Guid[] shown, CancellationToken ct)
     {
         Guid[] ids = [.. hidden, .. shown];
-        return ids.Length == 0
-            ? Task.FromResult(false)
-            : ctx.LookUpPlannedForAsync(
-                ids.Length,
-                token => ctx.LinkedRecords
-                    .Where(OfTypes([.. recordTypes.Select(RecordTypeKeys.Key)]))
-                    .Where(lr => ids.Contains(lr.RecordId))
-                    .AnyAsync(lr => lr.IsPrimary ? hidden.Contains(lr.RecordId) : shown.Contains(lr.RecordId), token),
-                ct);
+        if (ids.Length == 0)
+            return false;
+
+        var links = await ctx.LookUpPlannedForAsync(
+            ids.Length,
+            token => ctx.LinkedRecords.AsNoTracking()
+                .Where(OfTypes([.. recordTypes.Select(RecordTypeKeys.Key)]))
+                .Where(lr => ids.Contains(lr.RecordId))
+                .Select(lr => new { lr.RecordId, lr.IsPrimary })
+                .ToListAsync(token),
+            ct);
+        var (hiddenIds, shownIds) = (hidden.ToHashSet(), shown.ToHashSet());
+        return links.Any(l => (l.IsPrimary ? hiddenIds : shownIds).Contains(l.RecordId));
     }
 
     private static Expression<Func<LinkedRecordEntity, bool>> OfTypes(string[] keys)

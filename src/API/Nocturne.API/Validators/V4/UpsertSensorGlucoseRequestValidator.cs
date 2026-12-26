@@ -33,6 +33,9 @@ public class UpsertSensorGlucoseRequestValidator : AbstractValidator<UpsertSenso
         RuleFor(x => x.DataSource).WithinProvenance();
         RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
         RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);
+        RuleFor(x => x.Mgdl).NotNull()
+            .When(x => x.SmoothedMgdl is null && x.UnsmoothedMgdl is null)
+            .WithMessage("Mgdl is required unless SmoothedMgdl or UnsmoothedMgdl is sent");
         RuleFor(x => x.Mgdl).InclusiveBetween(0, 10000).WithMessage("Mgdl must be between 0 and 10000");
         RuleFor(x => x.Direction).IsInEnum().When(x => x.Direction is not null);
         RuleFor(x => x.Quality).IsInEnum().When(x => x.Quality is not null);

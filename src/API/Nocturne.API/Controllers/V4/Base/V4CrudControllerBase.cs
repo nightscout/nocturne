@@ -60,8 +60,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
 
     /// <summary>
     /// The clock a write of this controller's records is refused by when it is dated past
-    /// <see cref="FutureDatedReadings.Margin"/>, for records that are glucose readings or belong with them. Null
-    /// where a record may have any date.
+    /// <see cref="FutureDatedReadings.Margin"/>. Null for a type whose dates have no such limit.
     /// </summary>
     protected virtual TimeProvider? FutureDatedClock => null;
 

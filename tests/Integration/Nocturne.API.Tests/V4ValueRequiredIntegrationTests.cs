@@ -66,6 +66,25 @@ public class V4ValueRequiredIntegrationTests(ApiIntegrationTestFixture fixture, 
             (await client.PostAsJsonAsync($"/api/v4/{route}", With(3, 0))).StatusCode.Should().Be(HttpStatusCode.Created);
     }
 
+    [Theory]
+    [InlineData("smoothedMgdl")]
+    [InlineData("unsmoothedMgdl")]
+    public async Task ASensorReadingIsTheTypedValueItIsSentWith(string typed)
+    {
+        JsonObject At(int minutesAgo) => new() { ["timestamp"] = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo).ToString("O"), [typed] = 125 };
+        var client = AuthenticatedClient;
+
+        var created = await client.PostAsJsonAsync("/api/v4/glucose/sensor", At(1));
+        var bulk = await client.PostAsJsonAsync("/api/v4/glucose/sensor/bulk", new JsonArray(At(6)));
+
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        bulk.StatusCode.Should().Be(HttpStatusCode.Created, await bulk.Content.ReadAsStringAsync());
+        var id = JsonNode.Parse(await created.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
+        (await client.PutAsJsonAsync($"/api/v4/glucose/sensor/{id}", At(2))).StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonNode.Parse(await client.GetStringAsync("/api/v4/glucose/sensor"))!["data"]!.AsArray()
+            .Select(r => r!["mgdl"]!.GetValue<double>()).Should().Equal(125, 125);
+    }
+
     [Fact]
     public async Task ACancelOfATempBasalNeedsNoRate()
     {

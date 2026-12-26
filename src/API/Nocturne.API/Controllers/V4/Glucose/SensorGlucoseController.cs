@@ -150,7 +150,7 @@ public class SensorGlucoseController(
     protected override SensorGlucose MapCreateToModel(UpsertSensorGlucoseRequest request) => new SensorGlucose
     {
         SyncIdentifier = request.SyncIdentifier,
-        Mgdl = request.Mgdl,
+        Mgdl = request.Mgdl ?? 0,
         Direction = request.Direction,
         TrendRate = request.TrendRate,
         Noise = request.Noise,
@@ -166,7 +166,7 @@ public class SensorGlucoseController(
     protected override SensorGlucose MapUpdateToModel(Guid id, UpsertSensorGlucoseRequest request, SensorGlucose existing) => new SensorGlucose
     {
         Id = id,
-        Mgdl = request.Mgdl,
+        Mgdl = request.Mgdl ?? 0,
         Direction = request.Direction,
         TrendRate = request.TrendRate,
         Noise = request.Noise,
@@ -198,6 +198,10 @@ public class SensorGlucoseController(
         return error is null ? null : this.BadRequestProblem(error);
     }
 
+    /// <remarks>
+    /// A request without <c>Mgdl</c> maps to 0, which the resolver replaces with the smoothed or unsmoothed value the
+    /// validator then asks for.
+    /// </remarks>
     private Task ResolveGlucoseAsync(SensorGlucose model, UpsertSensorGlucoseRequest request, CancellationToken ct) =>
         glucoseResolver.ResolveAsync(model, request.GlucoseProcessing, request.SmoothedMgdl, request.UnsmoothedMgdl, ct);
 

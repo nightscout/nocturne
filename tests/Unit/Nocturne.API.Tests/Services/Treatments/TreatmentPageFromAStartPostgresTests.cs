@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -44,6 +45,21 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             if (command.CommandText.Contains("FROM notes AS", StringComparison.Ordinal)
                 && command.CommandText.Contains("LIMIT", StringComparison.Ordinal))
                 Bounded.Add(command.CommandText.Contains(".timestamp >= ", StringComparison.Ordinal));
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>The reads of boluses that are hidden as copies.</summary>
+    private sealed class HiddenBolusReads : DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Regex.IsMatch(command.CommandText, @"FROM boluses AS (\w+)\s+WHERE [^\n]*(?<!NOT \()\b\1\.is_duplicate"))
+                Count++;
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
@@ -409,12 +425,13 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
         var tenant = await TenantAsync();
         await SeedAsync(tenant, doses: 1500);
         var (from, to) = await HidePrimaryAsync(tenant, flagged);
-        var notes = new NotePages();
+        var (notes, hidden) = (new NotePages(), new HiddenBolusReads());
 
-        var page = await ReadAsync(Projection(tenant, notes), 300, 300, from, to);
+        var page = await ReadAsync(Projection(tenant, notes, hidden), 300, 300, from, to);
 
         page.Should().HaveCount(300).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 300, from, to));
         notes.Bounded.Should().Equal(true);
+        hidden.Count.Should().BeGreaterThan(1);
     }
 
     [Theory]
@@ -449,12 +466,13 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             (BolusRow(tenant, "first", before, meal), true), (BolusRow(tenant, "primary", inside, meal), false));
         await GroupAsync(tenant, RecordType.CarbIntake,
             (CarbRow(tenant, "first", inside, meal), true), (CarbRow(tenant, "primary", before, meal), false));
-        var notes = new NotePages();
+        var (notes, hidden) = (new NotePages(), new HiddenBolusReads());
 
-        var page = await ReadAsync(Projection(tenant, notes), 300, 300);
+        var page = await ReadAsync(Projection(tenant, notes, hidden), 300, 300);
 
         page.Should().HaveCount(300).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 300));
         notes.Bounded.Should().Equal(true);
+        hidden.Count.Should().Be(1, "only the check for a wrong flag reads the copies");
     }
 
     [Theory]

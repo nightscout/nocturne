@@ -46,9 +46,10 @@ public class UpsertSensorGlucoseRequest : IBulkUpsertRequest
     public string? DataSource { get; set; }
 
     /// <summary>
-    /// Glucose reading in mg/dL (validated 0-10,000).
+    /// Glucose reading in mg/dL (validated 0-10,000). Required unless <see cref="SmoothedMgdl"/> or
+    /// <see cref="UnsmoothedMgdl"/> is sent, which then gives the reading.
     /// </summary>
-    public required double Mgdl { get; set; }
+    public double? Mgdl { get; set; }
 
     /// <summary>
     /// Glucose trend direction (rising, falling, stable, etc.).
