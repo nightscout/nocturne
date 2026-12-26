@@ -173,8 +173,9 @@ public class PredictionService : IPredictionService
                 Mills = t.Mills,
                 Insulin = t.RecordId is { } id && extended.ContainsKey(id) ? null : t.Insulin,
                 Carbs = hasCarbRatio ? t.Carbs : null,
-                Rate = t.DeliveredRate ?? t.Rate,
-                Duration = t.Duration ?? 0,
+                // No rate and no length: Treatment.Rate of a bolus with a length is its insulin over that length, which
+                // oref would count as basal beside the insulin.
+                Duration = 0,
             })
             .ToList();
         // oref reads a bolus as one dose at its time, so an extended one is handed over in the parts it was given in.
