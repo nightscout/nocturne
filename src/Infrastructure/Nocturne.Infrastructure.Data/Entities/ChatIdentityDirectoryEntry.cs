@@ -51,10 +51,6 @@ public class ChatIdentityDirectoryEntry
     [Column("is_default")]
     public bool IsDefault { get; set; }
 
-    /// <summary>Preferred glucose display unit for bot responses (e.g. "mg/dL", "mmol/L").</summary>
-    [Column("display_unit"), MaxLength(8)]
-    public string DisplayUnit { get; set; } = "mg/dL";
-
     /// <summary>When this directory entry was created.</summary>
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

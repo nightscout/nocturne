@@ -25,6 +25,12 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
         => keys.GetSentDeletedRowsAsync(rowIds, ct);
 
+    public virtual Task<IReadOnlySet<string>> GetDeletedSentKeysAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetDeletedSentKeysAsync(rowIds, ct);
+
+    public virtual Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetRowsWithLiveCopiesAsync(rowIds, ct);
+
     public virtual Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default)
         => keys.GetPulledCopyLegacyIdAsync(recordId, ct);
 
@@ -37,6 +43,9 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
 
     public virtual Task<IReadOnlyList<HeldClientIds>> GetHeldClientIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
         => keys.GetHeldClientIdsAsync(legacyIds, ct);
+
+    public virtual Task<StoredTreatmentRecords> GetStoredAtAsync(IReadOnlyCollection<DateTime> times, CancellationToken ct = default)
+        => keys.GetStoredAtAsync(times, ct);
 
     public virtual Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
         => keys.GetStoredGroupRowsAsync(legacyIds, ct);

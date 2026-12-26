@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -160,7 +161,8 @@ internal sealed class ReservoirEstimationService(
     private static decimal RoundToTenth(decimal value, Func<decimal, decimal> toWhole) => toWhole(value * 10m) / 10m;
 
     /// <summary>The most a pump can run in an hour: Loop's maximum basal rate setting in force at <paramref name="now"/> where
-    /// it records one, else the highest temp basal rate over <see cref="HighestRateWindow"/>. Null when neither is known.</summary>
+    /// it records one, else the highest temp basal rate over <see cref="HighestRateWindow"/>, a momentary one
+    /// (<see cref="TempBasal.IsMomentary"/>) left out. Null when neither is known.</summary>
     private async Task<decimal?> MostBasalPerHourAsync(DateTime now, CancellationToken ct)
     {
         var setting = await LoopMaximumBasalRate.AtAsync(activeProfiles, therapySettings, versions, now, ct);
@@ -170,7 +172,7 @@ internal sealed class ReservoirEstimationService(
         var recent = await tempBasals.GetAsync(
             from: now - HighestRateWindow, to: now, device: null, source: null,
             limit: RecordFetchLimit, offset: 0, descending: false, ct: ct);
-        var highest = recent.Max(t => t.DeliveredRate());
+        var highest = recent.Where(t => !t.IsMomentary).Max(t => t.DeliveredRate());
         return highest is > 0 ? highest.Value.ToDecimal() : null;
     }
 
@@ -183,11 +185,10 @@ internal sealed class ReservoirEstimationService(
     {
         // The anchor reading already reflects a bolus stamped at the same instant
         // (uploaders write device status after treatments), so the window opens
-        // just past it.
-        var bolusRecords = (await boluses.GetAsync(
-            from: from.AddMilliseconds(1), to: to, device: null, source: null,
-            limit: RecordFetchLimit, offset: 0, descending: false, ct: ct)).ToList();
-        if (bolusRecords.Count == RecordFetchLimit)
+        // just past it. An extended bolus that ran then left the reservoir only in part.
+        var bolusRecords = await boluses.ReadActingAsync(
+            from.AddMilliseconds(1), to, RecordFetchLimit, descending: false, ct);
+        if (bolusRecords.Count >= RecordFetchLimit)
         {
             logger.LogWarning(
                 "Bolus fetch returned exactly the fetch limit ({Limit}) for window {From:o}..{To:o}; " +
@@ -203,6 +204,6 @@ internal sealed class ReservoirEstimationService(
                 RecordFetchLimit, StatisticsService.TempBasalReadStart(from), to);
         }
 
-        return (bolusRecords.Sum(b => b.Insulin) + basal.BasalUnits, basal.UncountedTime);
+        return (basal.ExtendedBoluses.Split(bolusRecords).Sum(b => BolusDelivery.Of(b).UnitsWithin(from.ToMills(), to.ToMills())) + basal.BasalUnits, basal.UncountedTime);
     }
 }

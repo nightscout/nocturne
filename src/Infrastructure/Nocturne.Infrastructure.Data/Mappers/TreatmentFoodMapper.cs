@@ -20,6 +20,7 @@ public static class TreatmentFoodMapper
             FoodId = entity.FoodId,
             Portions = entity.Portions,
             Carbs = entity.Carbs,
+            CarbsUnknown = entity.CarbsUnknown,
             TimeOffsetMinutes = entity.TimeOffsetMinutes,
             Note = entity.Note,
             FoodName = food?.Name,
@@ -41,6 +42,7 @@ public static class TreatmentFoodMapper
             FoodId = entry.FoodId,
             Portions = entry.Portions,
             Carbs = entry.Carbs,
+            CarbsUnknown = entry.CarbsUnknown,
             TimeOffsetMinutes = entry.TimeOffsetMinutes,
             Note = entry.Note,
         };
@@ -54,6 +56,7 @@ public static class TreatmentFoodMapper
         entity.FoodId = entry.FoodId;
         entity.Portions = entry.Portions;
         entity.Carbs = entry.Carbs;
+        entity.CarbsUnknown = entry.CarbsUnknown;
         entity.TimeOffsetMinutes = entry.TimeOffsetMinutes;
         entity.Note = entry.Note;
     }

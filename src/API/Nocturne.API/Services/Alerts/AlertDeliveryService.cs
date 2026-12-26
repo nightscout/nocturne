@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Relay;
+using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Constants;
@@ -264,7 +265,7 @@ internal sealed class AlertDeliveryService(
         await db.SaveChangesAsync(ct);
 
         var watched = deliveries.Any(d => d.Row.ViaRelay)
-            && RelayDeliveryWatch.IsWatched(payload.Severity, await rules.GetScopeClassOfInstanceAsync(alertInstanceId, ct));
+            && relayWatch.IsWatched(payload.Severity, await rules.GetScopeOfInstanceAsync(alertInstanceId, ct));
         foreach (var (delivery, channel) in deliveries)
         {
             await DispatchIsolatedAsync(delivery, channel, states, payload, DispatchKind.Send, ct);
@@ -281,7 +282,7 @@ internal sealed class AlertDeliveryService(
     /// names no channel of the rule, every channel holding its <see cref="ChannelDestinations.Key"/>
     /// (<see cref="IAlertDeliveryService.DispatchAsync"/>). A row of no channel is empty.
     /// </summary>
-    private sealed class RowChannels(IReadOnlyList<AlertRuleChannelSnapshot> channels)
+    internal sealed class RowChannels(IReadOnlyList<AlertRuleChannelSnapshot> channels)
     {
         private readonly HashSet<Guid> _ids = channels.Select(c => c.Id).ToHashSet();
 
@@ -977,12 +978,13 @@ internal sealed class AlertDeliveryService(
         AlertPayload payload,
         CancellationToken ct)
     {
-        if (states.Of(channel) is { IsActive: false, Reason: var reason } verdict)
+        var verdict = states.Of(channel);
+        if (!verdict.IsActive)
         {
             logger.LogInformation(
-                "Delivery {DeliveryId} via {ChannelType} not sent: {Reason}", delivery.Id, delivery.ChannelType, reason);
+                "Delivery {DeliveryId} via {ChannelType} not sent: {Reason}", delivery.Id, delivery.ChannelType, verdict.Reason);
             return SendOutcome.Failed(
-                reason!,
+                verdict.Reason!,
                 verdict.State == AlertChannelState.RelayUnavailable ? RelayFallbackReasons.Of(verdict.RelayHold) : null);
         }
 
@@ -998,14 +1000,18 @@ internal sealed class AlertDeliveryService(
             case ChannelType.Webhook:
                 if (serviceProvider.GetService<Providers.WebhookProvider>() is not { } webhookProvider)
                     return SendOutcome.Unsettled;
-                await webhookProvider.SendAsync(delivery.Destination, channel.Secret, payload, ct);
+                await webhookProvider.SendAsync(delivery.Destination, channel.Secret, payload, channel.AddedBySubjectId, ct);
                 return SendOutcome.Delivered;
 
             case var ch when Providers.ChatBotProvider.SupportedChannelTypes.Contains(ch):
                 if (serviceProvider.GetService<Providers.ChatBotProvider>() is { } chatBotProvider)
+                {
+                    var recipient = await WithProfileAsync(states.RecipientOf(channel), payload, ct);
+                    if (serviceProvider.GetService<ChatDisplays>() is { } displays)
+                        recipient = recipient with { Display = await displays.ResolveAsync(verdict.MemberSubjectId, ct) };
                     await chatBotProvider.SendAsync(
-                        delivery.Id, delivery.ChannelType, delivery.Destination, payload,
-                        await WithProfileAsync(states.RecipientOf(channel), payload, ct), ct);
+                        delivery.Id, delivery.ChannelType, delivery.Destination, payload, recipient, ct);
+                }
                 return SendOutcome.Unsettled;
 
             case ChannelType.HomeAssistant:

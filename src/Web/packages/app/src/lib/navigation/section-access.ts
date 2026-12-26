@@ -6,6 +6,7 @@
 export const SECTION_ACCESS = {
   community: null,
   notifications: null,
+  notes: null,
   oauth: null,
   settings: null,
   guidedSetup: null,

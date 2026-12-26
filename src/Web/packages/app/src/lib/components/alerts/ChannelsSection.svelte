@@ -3,6 +3,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
+  import { Switch } from "#lib/components/ui/switch/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import Plus from "@lucide/svelte/icons/plus";
   import Bell from "@lucide/svelte/icons/bell";
@@ -525,6 +526,25 @@
                 channels[i].secret = "";
               }}
             />
+            <div class="flex items-start gap-3">
+              <Switch
+                id="channel-follow-ups-{i}"
+                class="mt-0.5"
+                aria-describedby="channel-follow-ups-helper-{i}"
+                checked={ch.sendsFollowUps ?? false}
+                onCheckedChange={(on) => {
+                  channels[i].sendsFollowUps = on;
+                }}
+              />
+              <div class="space-y-1">
+                <Label size="sm" for="channel-follow-ups-{i}">
+                  Also send a message when the alert ends or is acknowledged
+                </Label>
+                <p id="channel-follow-ups-helper-{i}" class="text-xs text-muted-foreground">
+                  Keep this off if your receiver treats each message as a new alert.
+                </p>
+              </div>
+            </div>
           {/if}
           <div class="space-y-1.5">
             <Label size="sm" for="channel-label-{i}">Label (optional)</Label>

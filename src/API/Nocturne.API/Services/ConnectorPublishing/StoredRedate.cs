@@ -51,6 +51,24 @@ internal static class StoredRedate
         return true;
     }
 
+    /// <summary>
+    /// <see cref="Span"/> for a stored span that is still at <paramref name="from"/>. It keeps its length and what a
+    /// person made of it: only an origin that <see cref="ReportedTempBasals.SettleAsync"/> gave is settled again.
+    /// </summary>
+    /// <returns>Whether <paramref name="stored"/> moved.</returns>
+    public static bool SpanFrom(TempBasal stored, TempBasal span, DateTime from)
+    {
+        if (stored.StartTimestamp != from || span.StartTimestamp == from)
+            return false;
+
+        stored.EndTimestamp += span.StartTimestamp - from;
+        stored.StartTimestamp = span.StartTimestamp;
+        stored.UtcOffset = span.UtcOffset;
+        if (stored.Origin == TempBasalOrigin.Algorithm && span.Origin == TempBasalOrigin.Scheduled)
+            stored.Origin = TempBasalOrigin.Scheduled;
+        return true;
+    }
+
     /// <summary><see cref="Record{T}"/> for a pump snapshot, with the pump's clock it read then.</summary>
     /// <returns>Whether <paramref name="stored"/> moved.</returns>
     public static bool Snapshot(PumpSnapshot stored, PumpSnapshot snapshot)
@@ -80,6 +98,36 @@ internal static class StoredRedate
                 if (row.DataSource == source && row.LegacyId is { } id)
                     stored[id] = row;
         return stored;
+    }
+
+    /// <summary>
+    /// The live rows of <paramref name="source"/> that <paramref name="records"/> name, each with its record: the row that
+    /// holds the record's sync key in <paramref name="keyed"/>, when given, and the one with its legacy id. A row two
+    /// records name is that of the sync key.
+    /// </summary>
+    public static async Task<IReadOnlyCollection<(T Row, T Record)>> ReadNamedAsync<T>(
+        ILegacyKeyedRepository<T> repository, ISyncKeyedRepository<T>? keyed, IEnumerable<T> records, string source,
+        CancellationToken ct)
+        where T : class, IV4Record
+    {
+        var list = records.ToList();
+        var byLegacyId = ByLegacyId(list);
+        var named = new Dictionary<Guid, (T Row, T Record)>();
+        foreach (var (id, row) in await ReadAsync(repository, byLegacyId.Keys, source, ct))
+            named[row.Id] = (row, byLegacyId[id]);
+        if (keyed is null)
+            return named.Values;
+
+        var bySyncKey = list
+            .Select(record => (Key: (record as ISyncIdentified)?.SyncIdentifier ?? record.LegacyId, Record: record))
+            .Where(record => !string.IsNullOrEmpty(record.Key))
+            .GroupBy(record => record.Key!, record => record.Record, StringComparer.Ordinal)
+            .ToDictionary(same => same.Key, same => same.Last(), StringComparer.Ordinal);
+        foreach (var keys in bySyncKey.Keys.Chunk(LookupChunk))
+            foreach (var row in await keyed.GetLiveBySyncIdentifierAsync(source, keys, ct))
+                if (row is ISyncIdentified { SyncIdentifier: { } key } && bySyncKey.TryGetValue(key, out var record))
+                    named[row.Id] = (row, record);
+        return named.Values;
     }
 
     /// <summary>

@@ -22,6 +22,7 @@ export function transformStats(rawData: AveragedStats[], units: GlucoseUnits) {
   return rawData.map((d) => ({
     ...d,
     median: convertToDisplayUnits(d.median ?? 0, units),
+    sides: d.percentiles?.outsideSensorRange,
     percentiles: d.percentiles
       ? {
           p10: convertToDisplayUnits(d.percentiles.p10 ?? 0, units),

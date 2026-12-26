@@ -184,7 +184,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="from">Optional start date filter (includes spans ending after this date).</param>
     /// <param name="to">Optional end date filter (includes spans starting before this date).</param>
     /// <param name="source">Optional source filter.</param>
-    /// <param name="active">Optional filter for active (open-ended) vs completed spans.</param>
+    /// <param name="active">Optional filter, as <see cref="IStateSpanRepository.GetStateSpansAsync"/> reads it.</param>
     /// <param name="count">The maximum number of spans to return.</param>
     /// <param name="skip">The number of spans to skip.</param>
     /// <param name="descending">Whether to sort by start timestamp descending.</param>
@@ -203,11 +203,39 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default
     )
     {
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        return await PageAsync(
-            db, BuildFilteredQuery(db, category, state, from, to, source, active),
-            count, skip, descending, cancellationToken);
+        return category is { } held && from is { } start && to is { } end
+            ? await HistoryReadWindow.BetweenChangesAsync(
+                this, (held, "page", state, source, active, count, skip, descending), [start, end],
+                ChangesOf(held, cancellationToken), ReadAsync)
+            : await ReadAsync();
+
+        async Task<IEnumerable<StateSpan>> ReadAsync()
+        {
+            await using var db = await _contexts.CreateAsync(cancellationToken);
+            return await PageAsync(
+                db, BuildFilteredQuery(db, category, state, from, to, source, active),
+                count, skip, descending, cancellationToken);
+        }
     }
+
+    /// <summary>Every instant at which a span of <paramref name="category"/> starts, ends or passes its longest run.</summary>
+    private Func<DateTime, DateTime, Task<List<DateTime>>> ChangesOf(
+        StateSpanCategory category, CancellationToken cancellationToken) => async (from, to) =>
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var spans = await BuildFilteredQuery(db, category, null, from, to, null, null)
+            .Select(s => new { s.StartTimestamp, s.EndTimestamp })
+            .ToListAsync(cancellationToken);
+        var ends = spans.Select(s => s.EndTimestamp).OfType<DateTime>().ToList();
+        return
+        [
+            .. spans.Select(s => s.StartTimestamp),
+            .. ends,
+            // TemporaryTargetRuns reads an end at its millisecond.
+            .. ends.Select(end => end.ToMills().ToUtcDateTime()),
+            .. StateSpanLongestRun.Of(category) is { } longest ? spans.Select(s => s.StartTimestamp + longest) : [],
+        ];
+    };
 
     /// <inheritdoc />
     public async Task<IEnumerable<StateSpan>> GetStateSpansInCategoriesAsync(
@@ -345,13 +373,13 @@ public class StateSpanRepository : IStateSpanRepository
         }
 
         query = query.OverlapsWindow(s => s.StartTimestamp, s => s.EndTimestamp, from, to);
+        if (from is { } windowStart)
+            query = query.WhereCanRunAt(windowStart);
 
         if (active.HasValue)
         {
-            if (active.Value)
-                query = query.Where(s => s.EndTimestamp == null);
-            else
-                query = query.Where(s => s.EndTimestamp != null);
+            var running = query.Where(s => s.EndTimestamp == null).WhereCanRunAt(db.Clock.GetUtcNow().UtcDateTime);
+            query = active.Value ? running : query.Where(s => !running.Any(r => r.Id == s.Id));
         }
 
         query = query.ExcludeDuplicates();
@@ -2271,12 +2299,13 @@ public class StateSpanRepository : IStateSpanRepository
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var forms = LegacyIdCase.LookupForms(originalIds);
-        var taken = await db.StateSpans.IncludingDeleted().AsNoTracking()
+        var taken = await db.ReadPlannedForAsync(forms.Length, token => db.StateSpans.IncludingDeleted().AsNoTracking()
             .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId)
                 && (s.DeletedAt == null || EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)))
             .Select(s => s.LegacyId)
-            .ToListAsync(cancellationToken);
-        return taken.Select(LegacyIdCase.Stored).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            .ToListAsync(token), cancellationToken);
+        var erased = await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, forms, cancellationToken);
+        return taken.Concat(erased).Select(LegacyIdCase.Stored).OfType<string>().ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc />
@@ -2468,7 +2497,13 @@ public class StateSpanRepository : IStateSpanRepository
         StateSpanCategory category,
         string? state,
         DateTime at,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        await HistoryReadWindow.BetweenChangesAsync(
+            this, (category, "active", state), [at], ChangesOf(category, cancellationToken),
+            () => ReadActiveAtAsync(category, state, at, cancellationToken));
+
+    private async Task<StateSpan?> ReadActiveAtAsync(
+        StateSpanCategory category, string? state, DateTime at, CancellationToken cancellationToken)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         if (category == StateSpanCategory.TemporaryTarget)
@@ -2477,13 +2512,8 @@ public class StateSpanRepository : IStateSpanRepository
         var categoryString = category.ToString();
         var active = Readable(db)
             .Where(s => s.Category == categoryString && (state == null || s.State == state))
-            .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at);
-        if (StateSpanLongestRun.Of(category) is { } longest)
-        {
-            var oldestOpen = at - longest;
-            active = active.Where(s => s.EndTimestamp != null || s.StartTimestamp >= oldestOpen);
-        }
-
+            .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at)
+            .WhereCanRunAt(at);
         var entity = await active
             .ExcludeDuplicates()
             .OrderByDescending(s => s.StartTimestamp)
@@ -2496,11 +2526,15 @@ public class StateSpanRepository : IStateSpanRepository
         StateSpanCategory category,
         string? state,
         DateTime at,
-        CancellationToken cancellationToken = default)
-    {
-        if (StateSpanLongestRun.Of(category) is not { } longest)
-            return false;
+        CancellationToken cancellationToken = default) =>
+        StateSpanLongestRun.Of(category) is { } longest
+        && await HistoryReadWindow.BetweenChangesAsync(
+            this, (category, "overrun", state), [at], ChangesOf(category, cancellationToken),
+            () => ReadOverrunAtAsync(category, state, at, longest, cancellationToken));
 
+    private async Task<bool> ReadOverrunAtAsync(
+        StateSpanCategory category, string? state, DateTime at, TimeSpan longest, CancellationToken cancellationToken)
+    {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var categoryString = category.ToString();
         var oldestOpen = at - longest;
@@ -2556,6 +2590,20 @@ public class StateSpanRepository : IStateSpanRepository
 
     /// <inheritdoc />
     public async Task<StateSpan?> GetNewestPumpSuspensionAsync(DateTime to, CancellationToken cancellationToken = default)
+    {
+        if (!HistoryReadWindow.Holds(to))
+            return await ReadNewestPumpSuspensionAsync(to, cancellationToken);
+
+        var heldFrom = HistoryReadWindow.Current!.HeldFrom;
+        return (await HeldPumpModesAsync(cancellationToken))
+            .FirstOrDefault(s => s.Row.StartTimestamp >= heldFrom && s.Row.StartTimestamp <= to
+                && s.Suspension && s.Row.EndTimestamp != s.Row.StartTimestamp)?.Span
+            ?? await HistoryReadWindow.HeldAsync(
+                this, "newest suspension before the held spans",
+                () => ReadNewestPumpSuspensionAsync(heldFrom.AddMicroseconds(-1), cancellationToken));
+    }
+
+    private async Task<StateSpan?> ReadNewestPumpSuspensionAsync(DateTime to, CancellationToken cancellationToken)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var category = nameof(StateSpanCategory.PumpMode);
@@ -2613,19 +2661,96 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default
     )
     {
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        var categoryStrings = categories.Select(c => c.ToString()).ToList();
+        var asked = categories.ToList();
+        if (asked is [var only] && from is { } start && to is { } end
+            && HistoryReadWindow.Holds(start) && HistoryReadWindow.Holds(end))
+        {
+            return new()
+            {
+                [only] = only == StateSpanCategory.PumpMode
+                    ? [.. InWindow(await HeldPumpModesAsync(cancellationToken), start, end)]
+                    : [.. await HistoryReadWindow.BetweenChangesAsync(
+                        this, (only, "window"), [start, end], ChangesOf(only, cancellationToken),
+                        async () => (await ReadByCategoriesAsync(asked, start, end, cancellationToken))[only])],
+            };
+        }
 
+        return await ReadByCategoriesAsync(asked, from, to, cancellationToken);
+    }
+
+    /// <summary>A pump mode, and whether it is on the suspension line (<see cref="PumpModeLines"/>).</summary>
+    private sealed record HeldPumpMode(StateSpanEntity Row, StateSpan Span, bool Suspension);
+
+    private static readonly Func<StateSpanEntity, bool> OnSuspensionLine =
+        StateSpanSuccession.OnLine(PumpModeLine.Suspension).Compile();
+
+    /// <summary>
+    /// What <see cref="GetByCategories"/> answers for the pump modes of all the time the open
+    /// <see cref="HistoryReadWindow"/> holds, newest first. The suspensions are read over a window that moves with each
+    /// instant, so they are cut from these (<see cref="InWindow"/>).
+    /// </summary>
+    private Task<List<HeldPumpMode>> HeldPumpModesAsync(CancellationToken cancellationToken)
+    {
+        var window = HistoryReadWindow.Current!;
+        return HistoryReadWindow.HeldAsync(this, "pump modes", async () =>
+        {
+            await using var db = await _contexts.CreateAsync(cancellationToken);
+            var rows = await RowsByCategoriesAsync(
+                db, [nameof(StateSpanCategory.PumpMode)], window.HeldFrom, window.HeldTo, cancellationToken);
+            return rows
+                .OrderByDescending(row => row.StartTimestamp).ThenByDescending(row => row.Id)
+                .Select(row => new HeldPumpMode(row, Served(db, row), OnSuspensionLine(row)))
+                .ToList();
+        });
+    }
+
+    /// <summary>
+    /// The spans of <paramref name="held"/> that <see cref="RowsByCategoriesAsync"/> reads over a window inside theirs.
+    /// A span carried in is the newest of its line before the window. One missing from <paramref name="held"/> ended
+    /// before all of them began, so it would not have been carried in.
+    /// </summary>
+    private static IEnumerable<StateSpan> InWindow(List<HeldPumpMode> held, DateTime from, DateTime to)
+    {
+        from = HistoryReadWindow.Stored(from);
+        var carriedIn = held
+            .Where(s => s.Row.StartTimestamp < from && s.Row.EndTimestamp != s.Row.StartTimestamp)
+            .GroupBy(s => s.Suspension)
+            .Select(line => line.First())
+            .Where(s => s.Row.EndTimestamp is null)
+            .ToHashSet();
+        return held
+            .Where(s => s.Row.StartTimestamp <= to
+                && (carriedIn.Contains(s) || (s.Row.EndTimestamp ?? s.Row.StartTimestamp) >= from))
+            .Select(s => s.Span);
+    }
+
+    private async Task<Dictionary<StateSpanCategory, List<StateSpan>>> ReadByCategoriesAsync(
+        List<StateSpanCategory> categories, DateTime? from, DateTime? to, CancellationToken cancellationToken)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var entities = await RowsByCategoriesAsync(
+            db, [.. categories.Select(c => c.ToString())], from, to, cancellationToken);
+
+        var result = categories.ToDictionary(c => c, c => new List<StateSpan>());
+
+        foreach (var span in entities.Select(s => Served(db, s)))
+            result[span.Category].Add(span);
+
+        return result;
+    }
+
+    private async Task<List<StateSpanEntity>> RowsByCategoriesAsync(
+        NocturneDbContext db, List<string> categoryStrings, DateTime? from, DateTime? to, CancellationToken cancellationToken)
+    {
         var query = Readable(db)
             .Where(s => categoryStrings.Contains(s.Category))
             .ExcludeDuplicates();
 
         query = query.InWindow(s => s.StartTimestamp, null, to);
 
-        List<StateSpanEntity> entities;
         if (from.HasValue)
         {
-            entities = await query
+            var entities = await query
                 .OverlapsWindow(
                     s => s.StartTimestamp, s => s.EndTimestamp, from, null, open: OpenSpanRule.OnlyWhenStartedInWindow)
                 .ToListAsync(cancellationToken);
@@ -2634,7 +2759,7 @@ public class StateSpanRepository : IStateSpanRepository
             // the window.
             foreach (var category in categoryStrings)
             {
-                var before = query.Where(s => s.Category == category && s.StartTimestamp < from.Value);
+                var before = query.Where(s => s.Category == category && s.StartTimestamp < from.Value).WhereCanRunAt(from.Value);
 
                 // An exclusive span older than a newer closed one is not in effect, even if open.
                 if (CarryInPartitions.TryGetValue(category, out var partition))
@@ -2681,22 +2806,12 @@ public class StateSpanRepository : IStateSpanRepository
                 }
             }
 
-            entities = entities.OrderByDescending(s => s.StartTimestamp).ToList();
-        }
-        else
-        {
-            entities = await query
-                .OrderByDescending(s => s.StartTimestamp)
-                .ToListAsync(cancellationToken);
+            return entities.OrderByDescending(s => s.StartTimestamp).ToList();
         }
 
-        // Group results by category
-        var result = categories.ToDictionary(c => c, c => new List<StateSpan>());
-
-        foreach (var span in entities.Select(s => Served(db, s)))
-            result[span.Category].Add(span);
-
-        return result;
+        return await query
+            .OrderByDescending(s => s.StartTimestamp)
+            .ToListAsync(cancellationToken);
     }
 
     private static IQueryable<StateSpanEntity> NewestFirst(IQueryable<StateSpanEntity> spans) =>

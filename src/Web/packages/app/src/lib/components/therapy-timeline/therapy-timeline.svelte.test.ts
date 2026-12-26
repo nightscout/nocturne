@@ -1,6 +1,8 @@
 import { render } from "vitest-browser-svelte";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import { tick, type Component } from "svelte";
+import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { formatMediumDateTime } from "#lib/utils/formatting.js";
 import {
   LegacyConsumableKind,
@@ -21,6 +23,10 @@ import {
 } from "#lib/components/icons/index.js";
 import VersionList from "./VersionList.svelte";
 import VersionRibbon from "./VersionRibbon.svelte";
+
+beforeEach(() => {
+  glucoseUnits.current = "mg/dl";
+});
 
 const hour = 3_600_000;
 const from = new Date(2026, 0, 10).getTime();
@@ -321,6 +327,21 @@ describe("therapy timeline stage", () => {
       .toBeInTheDocument();
   });
 
+  it("reads both edges of the target, and a temporary target in place of the scheduled one", async () => {
+    const screen = await render(TimelineStage, stageProps());
+    const readout = screen.getByTestId("timeline-readout");
+    await expect.element(readout).toBeInTheDocument();
+
+    pointAt(screen.container, 2);
+    await expect.element(readout).toMatchTextContent("90–120 mg/dL");
+    await expect.element(readout).not.toMatchTextContent("Temporary target");
+
+    pointAt(screen.container, 3.5);
+    await expect.element(readout).toMatchTextContent("140–160 mg/dL");
+    await expect.element(readout).toMatchTextContent("Temporary target");
+    await expect.element(readout).not.toMatchTextContent("90–120");
+  });
+
   describe("by touch", () => {
     const loneGlucose = () => ({
       points: [
@@ -610,7 +631,7 @@ describe("therapy timeline stage", () => {
 
     it("stops the loop's sensitivity before the gap, and reads it only where it is drawn", async () => {
       const screen = await renderPoints(
-        [cycle(1), cycle(1.2), cycle(1.4), cycle(5, true), cycle(5.2)],
+        [cycle(1), cycle(1.5), cycle(2), cycle(5, true), cycle(6)],
         null
       );
       const readout = screen.getByTestId("timeline-readout");
@@ -618,24 +639,21 @@ describe("therapy timeline stage", () => {
       await expect
         .poll(() => stretches(screen.container, LOOP))
         .toEqual([
-          [1, 1.4],
-          [5, 5.2],
+          [1, 2],
+          [5, 6],
         ]);
 
-      pointAt(screen.container, 1.3);
+      pointAt(screen.container, 1.8);
       await expect.element(readout).toMatchTextContent("from the loop");
       // Six minutes after the last cycle before the gap.
-      pointAt(screen.container, 1.5);
+      pointAt(screen.container, 2.1);
       await expect.element(readout).not.toMatchTextContent("from the loop");
-      pointAt(screen.container, 5.1);
+      pointAt(screen.container, 5.5);
       await expect.element(readout).toMatchTextContent("from the loop");
     });
 
     it("draws a cycle between two gaps as a dot, and reads it there", async () => {
-      const screen = await renderPoints(
-        [cycle(1), cycle(1.2), cycle(5, true), cycle(9, true)],
-        null
-      );
+      const screen = await renderPoints([cycle(1), cycle(2), cycle(5, true), cycle(9, true)], null);
       const readout = screen.getByTestId("timeline-readout");
 
       await expect
@@ -643,6 +661,26 @@ describe("therapy timeline stage", () => {
         .toBe(2);
       pointAt(screen.container, 5);
       await expect.element(readout).toMatchTextContent("from the loop");
+      pointAt(screen.container, 7);
+      await expect.element(readout).not.toMatchTextContent("from the loop");
+    });
+
+    it("draws a run shorter than a dot as dots, and reads them there", async () => {
+      const threeMinutes = 3 / 60;
+      const screen = await renderPoints(
+        [cycle(1), cycle(3), cycle(5, true), cycle(5 + threeMinutes)],
+        [bucket(1), bucket(3), bucket(9, true), bucket(9 + threeMinutes)]
+      );
+      const readout = screen.getByTestId("timeline-readout");
+      const dots = (fill: string) => screen.container.querySelectorAll(`circle.${fill}`).length;
+
+      await expect.poll(() => dots("fill-insulin")).toBeGreaterThan(0);
+      await expect.poll(() => dots("fill-glucose-in-range")).toBeGreaterThan(0);
+
+      pointAt(screen.container, 5);
+      await expect.element(readout).toMatchTextContent("from the loop");
+      pointAt(screen.container, 9);
+      await expect.element(readout).toMatchTextContent(/120 mg\/dL|6\.7 mmol\/L/);
       pointAt(screen.container, 7);
       await expect.element(readout).not.toMatchTextContent("from the loop");
     });
@@ -884,6 +922,45 @@ describe("version list", () => {
     expect(onSelectChange).toHaveBeenCalledWith(changeAt);
     expect(screen.container.querySelectorAll("tbody button")).toHaveLength(1);
   });
+
+  it("draws each schedule in its own column, with a step at its own time and the target as a band", async () => {
+    const stepAt = (hours: number, value: number, high?: number) => [
+      { timeAsSeconds: 0, value, high },
+      { timeAsSeconds: hours * 3600, value: value * 1.25, high },
+    ];
+    const { container } = await render(VersionList, {
+      versions: [
+        {
+          startMills: from,
+          endMills: to,
+          profileName: "Day",
+          basal: stepAt(6, 0.8),
+          sensitivity: stepAt(8, 40),
+          carbRatio: stepAt(12, 10),
+          targets: stepAt(18, 80, 160),
+        },
+      ],
+      changeTimes: new Set<number>(),
+      selectedChange: null,
+    });
+
+    /** The hours at which the line of each column changes its value. */
+    const steps = () =>
+      [...container.querySelectorAll<SVGPathElement>("tbody td path.stroke-2")].map((path) => {
+        const width = path.ownerSVGElement!.getBoundingClientRect().width;
+        const points = [...(path.getAttribute("d") ?? "").matchAll(/([\d.]+),([\d.]+)/g)];
+        return points
+          .filter(([, x, y], i) => i > 0 && x === points[i - 1][1] && y !== points[i - 1][2])
+          .map(([, x]) => Math.round((Number(x) / width) * 24));
+      });
+    await expect.poll(steps).toEqual([[6], [8], [12], [18]]);
+
+    const target = container.querySelectorAll("tbody td")[3];
+    const band = target.querySelector<SVGPathElement>('path[class*="fill-glucose-in-range"]')!;
+    // From 80 to 160 on a scale from 0 to 176, less the paddings.
+    const share = band.getBBox().height / band.ownerSVGElement!.getBoundingClientRect().height;
+    expect(share).toBeCloseTo(0.39, 1);
+  });
 });
 
 describe("change detail", () => {
@@ -908,6 +985,34 @@ describe("change detail", () => {
     await expect.element(screen.getByText("No readings")).toBeInTheDocument();
   });
 
+  it("shows each row of a target at its own time, with both edges before and after", async () => {
+    const screen = await render(ChangeDetail, {
+      change: {
+        ...edit,
+        attributes: [
+          {
+            attribute: ProfileAttribute.TargetRange,
+            rows: [
+              {
+                timeAsSeconds: 23_400,
+                before: 90,
+                beforeHigh: 120,
+                after: 95,
+                afterHigh: 110,
+                changed: true,
+              },
+            ],
+          },
+        ],
+      },
+      glucose: null,
+    });
+
+    await expect
+      .element(screen.getByRole("row").nth(1))
+      .toMatchTextContent(/^\s*6:30 AM\s*90–120\s*95–110\s*$/);
+  });
+
   it("names a switch, its source and its note, and leaves glucose out for a viewer who cannot read it", async () => {
     const screen = await render(ChangeDetail, { change: profileSwitch, glucose: null });
 
@@ -926,5 +1031,85 @@ describe("change detail", () => {
     const screen = await render(ChangeDetail, { change: edit, glucose: undefined });
 
     await expect.element(screen.getByText("Loading…")).toBeInTheDocument();
+  });
+});
+
+describe("the therapy timeline of a patient in another time zone", () => {
+  // A day of Tokyo, whose midnights are at 15:00 UTC.
+  const start = Date.parse("2026-01-09T15:00:00Z");
+  const end = start + 24 * hour;
+  const at = start + 6 * hour;
+
+  beforeEach(() => {
+    pageState.data = { reportTimeZone: "Asia/Tokyo" };
+  });
+  afterEach(() => {
+    pageState.data = {};
+  });
+
+  it("dates the strip, its marks and its versions on the patient's clock", async () => {
+    const screen = await render(VersionRibbon, {
+      range: [start, end],
+      versions: [{ ...versions[0], startMills: start, endMills: at }],
+      changes: [{ ...edit, mills: at }],
+      glucose: null,
+      window: null,
+      selectedChange: null,
+    });
+
+    await expect
+      .element(screen.getByRole("button", { name: /^Profile edit, Jan 10, 0?6:00\sAM$/ }))
+      .toBeInTheDocument();
+    await expect
+      .element(screen.getByTitle(/^Day, Jan 10, 12:00\sAM – Jan 10, 0?6:00\sAM$/))
+      .toBeInTheDocument();
+    const dates = [...screen.container.querySelectorAll('[style*="--tick-left"]')].map((tick) =>
+      tick.textContent?.trim()
+    );
+    expect(dates[0]).toBe("Jan 10");
+    expect(dates.at(-1)).toBe("Jan 11");
+  });
+
+  it("dates the version list, the change and its glucose on the patient's clock", async () => {
+    const list = await render(VersionList, {
+      versions: [{ ...versions[0], startMills: start, endMills: at }],
+      changeTimes: new Set<number>(),
+      selectedChange: null,
+    });
+    await expect.element(list.getByText(/^Jan 10, 2026\s+· 6 h$/)).toBeInTheDocument();
+
+    const detail = await render(ChangeDetail, {
+      change: { ...edit, mills: at },
+      glucose: {
+        before: { startMills: start, endMills: end },
+        after: { startMills: end, endMills: end + 24 * hour },
+      },
+    });
+    await expect.element(detail.getByText(/^Jan 10, 2026, 0?6:00\sAM$/)).toBeInTheDocument();
+    await expect.element(detail.getByText(/^Jan 10 –\s+Jan 11$/)).toBeInTheDocument();
+    await expect.element(detail.getByText(/^Jan 11 –\s+Jan 12$/)).toBeInTheDocument();
+  });
+
+  it("words the bars, the device marks and the pointer's time on the patient's clock", async () => {
+    const screen = await render(
+      TimelineStage,
+      stageProps({
+        window: [start, end],
+        sleep: [{ id: "s", state: "", startMills: start, endMills: at, color: "" }],
+        deviceEvents: [{ id: "x", mills: at, renewal: LegacyConsumableKind.Sensor }],
+      })
+    );
+
+    await expect
+      .element(screen.getByTitle(/^Jan 10, 12:00\sAM – Jan 10, 0?6:00\sAM/))
+      .toBeInTheDocument();
+    await expect
+      .element(screen.getByTitle(/^Sensor change, Jan 10, 0?6:00\sAM$/))
+      .toBeInTheDocument();
+
+    pointAt(screen.container, 6);
+    await expect
+      .element(screen.getByTestId("timeline-readout").getByText(/^Jan 10, 2026, (5:59|6:00)\sAM$/))
+      .toBeInTheDocument();
   });
 });

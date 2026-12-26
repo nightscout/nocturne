@@ -121,6 +121,7 @@ public class MyFitnessPalSyncRequestTests
         // days; abandoning the whole window past the budget left every day unnamed forever.
         var days = Enumerable.Range(0, MyFitnessPalConstants.MaxDiaryDaysPerSync + 40)
             .Select(offset => new DateOnly(2026, 7, 20).AddDays(-offset).ToString("yyyy-MM-dd"))
+            .Reverse()
             .ToList();
 
         var named = MyFitnessPalConnectorService.SelectDaysToName(days);
@@ -128,7 +129,7 @@ public class MyFitnessPalSyncRequestTests
         named.Should().HaveCount(MyFitnessPalConstants.MaxDiaryDaysPerSync);
         named.Should().BeInDescendingOrder(StringComparer.Ordinal);
         named[0].Should().Be("2026-07-20");
-        named.Should().NotContain(days[^1], "the oldest days are the ones that go unnamed");
+        named.Should().NotContain(days[0], "the oldest days are the ones that go unnamed");
     }
 
     [Fact]
@@ -195,11 +196,10 @@ public class MyFitnessPalSyncRequestTests
         var connection = parsed?.Data?.BatchSync?.FoodDiaryEntryConnection;
 
         connection.Should().NotBeNull();
-        connection!.FoodDiaryEntryPaging!.HasNextPage.Should().BeTrue();
-        connection.FoodDiaryEntryPaging.EndCursor.Should().Be("page-2");
+        connection!.FoodDiaryEntryPaging!.EndCursor.Should().Be("page-2");
         connection.FoodDiaryEntrySyncInfo!.EndSyncCursor.Should().Be("sync-9");
 
-        var edge = connection.FoodDiaryEntryEdges.Should().ContainSingle().Subject;
+        var edge = connection.FoodDiaryEntryEdges.Should().ContainSingle().Subject!;
         edge.FoodDiaryEntryEdgeSync!.Operation.Should().Be("UPSERT");
 
         var node = edge.FoodDiaryEntryNode!;

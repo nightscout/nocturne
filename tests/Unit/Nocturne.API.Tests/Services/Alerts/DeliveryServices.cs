@@ -51,7 +51,7 @@ internal static class DeliveryServices
                 new TenantAlertSettingsRepository(contexts, clock ?? TimeProvider.System), Mock.Of<ITenantOwnerResolver>(),
                 Mock.Of<ISecretEncryptionService>()),
             watch ?? new RelayDeliveryWatch(
-                Mock.Of<IServiceScopeFactory>(), clock ?? TimeProvider.System, NullLogger<RelayDeliveryWatch>.Instance),
+                Mock.Of<IServiceScopeFactory>(), clock ?? TimeProvider.System, Mock.Of<IRuleScopeClassifier>(), NullLogger<RelayDeliveryWatch>.Instance),
             broadcast ?? Mock.Of<ISignalRBroadcastService>(),
             alarmRelay ?? Mock.Of<IEngineAlarmRelay>(),
             providers,

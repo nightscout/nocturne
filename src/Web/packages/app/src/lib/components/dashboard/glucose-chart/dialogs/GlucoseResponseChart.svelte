@@ -7,11 +7,12 @@
   import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import {
     glucoseAxisMaxOrFloor,
-    glucoseMarks,
     highestGlucose,
     isDrawn,
+    withRunBreaks,
     type GlucoseThresholds,
   } from "@nocturne/charts/core";
+  import { glucoseChartLabels } from "../chart-labels.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 
   interface GlucoseDataPoint {
@@ -41,7 +42,7 @@
     glucoseUnits,
   }: Props = $props();
 
-  const marks = $derived(glucoseMarks(glucoseData, true));
+  const lineData = $derived(withRunBreaks(glucoseData));
 
   // Compute x domain from glucose data
   const xDomain = $derived.by((): [Date, Date] => {
@@ -130,7 +131,7 @@
         <ChartClipPath>
           <!-- Glucose line -->
           <Spline
-            data={marks.line}
+            data={lineData}
             x={(d: GlucoseDataPoint) => d.time}
             defined={isDrawn}
             y="sgv"
@@ -143,7 +144,7 @@
           <!-- Glucose points: one data-mode Circle for the whole series (single
                mark registration) instead of one <Points> per reading (O(N^2)). -->
           <Circle
-            data={marks.dots}
+            data={glucoseData}
             key={(d: GlucoseDataPoint) => d.time.getTime()}
             cx={(d: GlucoseDataPoint) => d.time}
             cy="sgv"
@@ -164,6 +165,18 @@
             />
           {/if}
         </ChartClipPath>
+
+        {#if predictionData?.isEstimate && predictionCurveData.length > 0}
+          <text
+            x={context.width - 4}
+            y={12}
+            text-anchor="end"
+            class="text-2xs fill-muted-foreground"
+            data-testid="forecast-estimate"
+          >
+            {glucoseChartLabels().forecastEstimate}
+          </text>
+        {/if}
 
         <!-- Peak annotation -->
         {#if peakPoint}

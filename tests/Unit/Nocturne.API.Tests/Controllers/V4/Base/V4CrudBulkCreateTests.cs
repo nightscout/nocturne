@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Models.Requests.V4;
@@ -49,6 +50,18 @@ public class V4CrudBulkCreateTests
         created.Should().HaveCount(3);
         created.Select(b => b.Insulin).Should().Equal(1.0, 2.5, 3.0);
         created.Select(b => b.Timestamp).Should().Equal(T0.UtcDateTime, T0.AddMinutes(5).UtcDateTime, T0.AddMinutes(10).UtcDateTime);
+    }
+
+    [Fact]
+    public async Task Boluses_ThatNameNoGroup_EachGetTheirOwn()
+    {
+        var result = await Boluses(EchoingBolusRepository()).CreateBulk(
+        [
+            new CreateBolusRequest { Timestamp = T0, Insulin = 4 },
+            new CreateBolusRequest { Timestamp = T0.AddHours(2), Insulin = 2 },
+        ]);
+
+        Created(result).Select(b => b.CorrelationId).Should().NotContainNulls().And.OnlyHaveUniqueItems();
     }
 
     [Fact]
@@ -255,7 +268,7 @@ public class V4CrudBulkCreateTests
             Mock.Of<IPatientDeviceStamper>()));
 
     private static NoteController Notes(Mock<INoteRepository> repo) =>
-        WithContext(new NoteController(repo.Object));
+        WithContext(new NoteController(repo.Object, Mock.Of<INoteAuthors>()));
 
     private static TController WithContext<TController>(TController controller)
         where TController : ControllerBase => RegisteredValidators.On(controller);

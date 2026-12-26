@@ -76,7 +76,7 @@ public static class TherapyUnitPlausibility
 /// <param name="Confirmed">The owner said a synced or imported profile matches their app.</param>
 /// <param name="Revision">Names the values shown, so a confirmation of values that changed since is refused; null when there are none.</param>
 /// <param name="ProfileInUse">
-/// The profile a profile switch makes the calculations read now in place of this one, or null when they read this one.
+/// The name to show (<see cref="ProfileDisplayName.Of"/>) for the profile a profile switch makes the calculations read now in place of this one, or null when they read this one.
 /// </param>
 /// <param name="WrongUnitRules">The checks the manual entry form flags values against.</param>
 public record TherapyReview(
@@ -91,7 +91,11 @@ public record TherapyReview(
     CarbRatioSchedule? CarbRatio,
     SensitivitySchedule? Sensitivity,
     TargetRangeSchedule? TargetRange,
-    IReadOnlyList<WrongUnitRule> WrongUnitRules);
+    IReadOnlyList<WrongUnitRule> WrongUnitRules)
+{
+    /// <inheritdoc cref="ProfileDisplayName.Of"/>
+    public string? DisplayName => Settings is null ? null : ProfileDisplayName.Of(Settings.ProfileName);
+}
 
 /// <summary>One time block of a hand-entered schedule; a null value is a field left blank.</summary>
 public record TherapyEntryInput(string Time, double? Value);

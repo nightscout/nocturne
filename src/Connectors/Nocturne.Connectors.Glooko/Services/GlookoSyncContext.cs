@@ -34,6 +34,7 @@ internal sealed class GlookoSyncContext
         StepCountMapper = new GlookoStepCountMapper(connectorSource, TimeMapper, logger);
         HeartRateMapper = new GlookoHeartRateMapper(connectorSource, TimeMapper, logger);
         SettingsProfileMapper = new GlookoSettingsProfileMapper(connectorSource, logger, clock);
+        ClockCheck = new GlookoClockCheck(TimeMapper);
     }
 
     internal GlookoConnectorConfiguration Config { get; }
@@ -59,6 +60,9 @@ internal sealed class GlookoSyncContext
     internal GlookoStepCountMapper StepCountMapper { get; }
     internal GlookoHeartRateMapper HeartRateMapper { get; }
     internal GlookoSettingsProfileMapper SettingsProfileMapper { get; }
+
+    /// <summary>Which clock the fields fit that this run read.</summary>
+    internal GlookoClockCheck ClockCheck { get; }
 
     /// <summary>Glooko's session cookie, which doubles as this run's auth token. Null until authenticated.</summary>
     internal string? SessionCookie { get; set; }
@@ -113,11 +117,29 @@ internal sealed class GlookoSyncContext
     /// </summary>
     internal HashSet<string> FeedsReadInFull { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    ///     The SSV2 feeds the current pass reads on from a stored cursor, by resource. Even when read to its last
+    ///     record, such a feed gives only what changed.
+    /// </summary>
+    internal HashSet<string> FeedsReadFromCursor { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The foods and meals this run read, but for those of a pass that starts again.</summary>
+    internal GlookoFoodCounts FoodCounts { get; set; } = new();
+
     /// <summary>The V3 basal series this run has already warned are missing.</summary>
     internal HashSet<string> MissingSeriesWarned { get; } = new(StringComparer.Ordinal);
 
     /// <summary>How the V3 bolus doses of this pass were read, one entry per series and chunk.</summary>
     internal List<GlookoV3BolusDoses> V3BolusDoses { get; } = [];
+
+    /// <summary>The stored boluses this pass gave the amount Glooko changed them to.</summary>
+    internal int ReplacedBoluses { get; set; }
+
+    /// <summary>The stored carb intakes this pass changed with their boluses.</summary>
+    internal int ReplacedCarbs { get; set; }
+
+    /// <summary>The stored boluses this pass removed because Glooko now says that they delivered nothing.</summary>
+    internal int RemovedBoluses { get; set; }
 
     /// <summary>Meter units from the V3 profile; fetched once per run.</summary>
     internal string? MeterUnits { get; set; }

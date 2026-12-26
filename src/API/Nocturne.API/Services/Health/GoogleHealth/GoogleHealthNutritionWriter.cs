@@ -118,9 +118,19 @@ public sealed class GoogleHealthNutritionWriter(
             var prior = before.GetValueOrDefault(entry.ExternalEntryId);
             if (LinkedIntake(entry, linked) is { } intake)
             {
-                if (WrittenHere(intake))
-                    await UpdateAsync(intake, prior, entry, log, origin, ct);
-                continue;
+                if (!WrittenFor(entry, intake))
+                {
+                    if (!await UnlinkedWhileUnknownAsync(intake, prior, ct))
+                        continue;
+                }
+                else
+                {
+                    if (entry.Carbs is null)
+                        await ReleaseAsync(intake, entry, origin, ct);
+                    else
+                        await UpdateAsync(intake, prior, entry, log, origin, ct);
+                    continue;
+                }
             }
 
             if (await CreateAsync(entry, prior, log, toLoops, origin, ct) && entry.Status == ConnectorFoodEntryStatus.Pending)
@@ -149,7 +159,7 @@ public sealed class GoogleHealthNutritionWriter(
             .Where(entry => entry.Status switch
             {
                 ConnectorFoodEntryStatus.Pending => true,
-                ConnectorFoodEntryStatus.Matched => LinkedIntake(entry, linked) is not { } intake || WrittenHere(intake),
+                ConnectorFoodEntryStatus.Matched => LinkedIntake(entry, linked) is not { } intake || WrittenFor(entry, intake),
                 _ => false,
             })
             .ToList();
@@ -158,9 +168,8 @@ public sealed class GoogleHealthNutritionWriter(
         await entries.SetResolutionAsync(
             removed.Select(entry => entry.Id).ToList(), ConnectorFoodEntryStatus.Deleted, null, ct);
         var owned = removed
-            .Select(entry => LinkedIntake(entry, linked))
+            .Select(entry => LinkedIntake(entry, linked) is { } intake && WrittenFor(entry, intake) ? intake : null)
             .OfType<CarbIntake>()
-            .Where(WrittenHere)
             .ToList();
         await RemoveIntakesAsync(owned, removed, WriteOrigin.Live, ct);
         await WithdrawSuggestionsAsync(
@@ -247,15 +256,15 @@ public sealed class GoogleHealthNutritionWriter(
     {
         using var system = SystemAuditScope.Push(auditContext);
         await RemoveCarbIntakesAsync(releaseEntries: false, ct);
-        await entries.PurgeSourceAsync(Source, keepOut: false, ct);
+        await entryService.PurgeSourceAsync(await SubjectAsync(ct), Source, keepOut: false, ct);
     }
 
     /// <summary>
     /// Erases every entry, for a person's delete of the connector's data. Keeping them out leaves a
     /// block per entry; the carb intakes go with the source purge of the record tables.
     /// </summary>
-    public Task<int> DeleteAsync(bool allowReimport, CancellationToken ct) =>
-        entries.PurgeSourceAsync(Source, keepOut: !allowReimport, ct);
+    public async Task<int> DeleteAsync(bool allowReimport, CancellationToken ct) =>
+        await entryService.PurgeSourceAsync(await SubjectAsync(ct), Source, keepOut: !allowReimport, ct);
 
     public Task<ConnectorFoodEntryStats?> DescribeAsync(DateTime? since, DateTime last24Hours, CancellationToken ct) =>
         entries.DescribeSourceAsync(Source, since, last24Hours, ct);
@@ -319,12 +328,22 @@ public sealed class GoogleHealthNutritionWriter(
     {
         if ((await carbIntakes.GetWrittenByAsync(Source, FoodLogCarbs.KeyOf(entry.Id), 1, ct)).FirstOrDefault() is { } kept)
         {
+            if (entry.Carbs is null)
+            {
+                await ReleaseAsync(kept, entry, origin, ct);
+                return false;
+            }
+
             await entries.SetResolutionAsync([entry.Id], ConnectorFoodEntryStatus.Matched, kept.Id, ct);
             await UpdateAsync(kept, prior, entry, log, origin, ct);
             return true;
         }
 
-        if (entry.Carbs <= 0)
+        if (entry.Carbs is not > 0)
+            return false;
+
+        // After a purge an entry with another amount waits for a match while the meal it was linked to still has it.
+        if ((await entries.GetLinkedCarbIntakesAsync(Source, [entry.ExternalEntryId], ct)).Count > 0)
             return false;
 
         if (await carbIntakes.IsRecreationBlockedAsync(Source, FoodLogCarbs.Live(entry.Id), ct) ||
@@ -341,9 +360,9 @@ public sealed class GoogleHealthNutritionWriter(
             {
                 Timestamp = entry.ConsumedAt.UtcDateTime,
                 UtcOffset = log.UtcOffsetMinutes,
-                Carbs = (double)entry.Carbs,
-                FatGrams = (double)entry.Fat,
-                ProteinGrams = (double)entry.Protein,
+                Carbs = (double)entry.Carbs.Value,
+                FatGrams = (double?)entry.Fat,
+                ProteinGrams = (double?)entry.Protein,
                 Device = Label,
                 App = Label,
                 DataSource = Source,
@@ -360,6 +379,21 @@ public sealed class GoogleHealthNutritionWriter(
         await treatmentFoods.DeleteAsync(entry.Id, ct);
         await treatmentFoods.CreateManyAsync([LineFor(entry, created.Id)], ct);
         return true;
+    }
+
+    /// <summary>
+    /// Whether a person linked <paramref name="prior"/>, with its carbs unknown, to <paramref name="intake"/> and took
+    /// it off again, so no intake counts the carbs that become known.
+    /// </summary>
+    private async Task<bool> UnlinkedWhileUnknownAsync(CarbIntake intake, ConnectorFoodEntry? prior, CancellationToken ct) =>
+        prior is { Carbs: null }
+        && (await treatmentFoods.GetByCarbIntakeIdAsync(intake.Id, ct)).All(line => line.Id != prior.Id);
+
+    /// <summary>Removes the intake of a log that lost its carbs value in Google, whose entry then waits for a match.</summary>
+    private async Task ReleaseAsync(CarbIntake intake, ConnectorFoodEntry entry, WriteOrigin origin, CancellationToken ct)
+    {
+        await RemoveIntakesAsync([intake], [entry], origin, ct);
+        await entries.SetResolutionAsync([entry.Id], ConnectorFoodEntryStatus.Pending, null, ct);
     }
 
     /// <summary>
@@ -425,11 +459,11 @@ public sealed class GoogleHealthNutritionWriter(
     {
         var changed = false;
         if (prior is null || prior.Carbs != entry.Carbs)
-            (intake.Carbs, changed) = ((double)entry.Carbs, true);
+            (intake.Carbs, changed) = ((double)(entry.Carbs ?? 0), true);
         if (prior is null || prior.Fat != entry.Fat)
-            (intake.FatGrams, changed) = ((double)entry.Fat, true);
+            (intake.FatGrams, changed) = ((double?)entry.Fat, true);
         if (prior is null || prior.Protein != entry.Protein)
-            (intake.ProteinGrams, changed) = ((double)entry.Protein, true);
+            (intake.ProteinGrams, changed) = ((double?)entry.Protein, true);
         if (prior is null || prior.ConsumedAt != entry.ConsumedAt)
             (intake.Timestamp, intake.UtcOffset, changed) = (entry.ConsumedAt.UtcDateTime, log.UtcOffsetMinutes, true);
         return changed;
@@ -442,14 +476,14 @@ public sealed class GoogleHealthNutritionWriter(
 
     /// <summary>Whether <paramref name="intake"/> still holds the carbs, fat, protein and time of <paramref name="sent"/>.</summary>
     private static bool Holds(CarbIntake intake, ConnectorFoodEntry sent) =>
-        intake.Carbs == (double)sent.Carbs &&
-        intake.FatGrams == (double)sent.Fat &&
-        intake.ProteinGrams == (double)sent.Protein &&
+        intake.Carbs == (double)(sent.Carbs ?? 0) &&
+        intake.FatGrams == (double?)sent.Fat &&
+        intake.ProteinGrams == (double?)sent.Protein &&
         intake.Timestamp == sent.ConsumedAt.UtcDateTime;
 
     private static bool LineChanged(ConnectorFoodEntry? prior, ConnectorFoodEntry entry) =>
         prior is null || prior.Carbs != entry.Carbs || prior.Fat != entry.Fat || prior.Protein != entry.Protein ||
-        prior.Servings != entry.Servings || prior.FoodId != entry.FoodId || prior.MealName != entry.MealName;
+        prior.Servings != entry.Servings || prior.FoodId != entry.FoodId || prior.FoodName != entry.FoodName || prior.MealName != entry.MealName;
 
     /// <summary>The food line written for <paramref name="entry"/>, under the entry's id, so a re-read finds it.</summary>
     private static TreatmentFood LineFor(ConnectorFoodEntry entry, Guid carbIntakeId) => new()
@@ -458,18 +492,20 @@ public sealed class GoogleHealthNutritionWriter(
         CarbIntakeId = carbIntakeId,
         FoodId = entry.FoodId,
         Portions = entry.Servings,
-        Carbs = entry.Carbs,
+        Carbs = entry.Carbs ?? 0,
+        CarbsUnknown = entry.Carbs is null,
         TimeOffsetMinutes = 0,
-        FoodName = entry.Food?.Name is { Length: > 0 } name ? name : entry.MealName,
+        Note = entry.FoodId is null ? entry.FoodName : null,
+        FoodName = entry.FoodName ?? entry.MealName,
         CarbsPerPortion = entry.Servings > 0 ? entry.Carbs / entry.Servings : null,
         FatPerPortion = entry.Servings > 0 ? entry.Fat / entry.Servings : null,
         ProteinPerPortion = entry.Servings > 0 ? entry.Protein / entry.Servings : null,
     };
 
-    /// <summary>Whether this writer wrote <paramref name="intake"/> for one of its entries.</summary>
-    private static bool WrittenHere(CarbIntake intake) =>
+    /// <summary>Whether this writer wrote <paramref name="intake"/> for <paramref name="entry"/>, not for another log.</summary>
+    private static bool WrittenFor(ConnectorFoodEntry entry, CarbIntake intake) =>
         intake.DataSource == Source &&
-        intake.SyncIdentifier?.StartsWith(FoodLogCarbs.SyncIdentifierPrefix, StringComparison.Ordinal) == true;
+        intake.SyncIdentifier?.StartsWith(FoodLogCarbs.KeyOf(entry.Id), StringComparison.Ordinal) == true;
 
     /// <summary>The live carb intakes the matched entries among <paramref name="stored"/> are linked to, duplicates included.</summary>
     private async Task<Dictionary<Guid, CarbIntake>> LinkedIntakesAsync(IEnumerable<ConnectorFoodEntry> stored, CancellationToken ct)
@@ -506,10 +542,7 @@ public sealed class GoogleHealthNutritionWriter(
         var consumed = DateTimeOffset.FromUnixTimeMilliseconds(log.StartMills)
             .ToOffset(TimeSpan.FromMinutes(log.UtcOffsetMinutes ?? 0));
         var servings = log.ServingAmount is > 0 ? log.ServingAmount.Value : 1m;
-        var carbs = log.CarbsGrams ?? 0;
-        var protein = log.ProteinGrams ?? 0;
-        var fat = log.FatGrams ?? 0;
-        var energy = (log.EnergyKcal ?? 0) * NutritionConstants.KilojoulesPerKilocalorieDecimal;
+        var energy = log.EnergyKcal * NutritionConstants.KilojoulesPerKilocalorieDecimal;
         var foodId = FoodExternalId(log);
         return new ConnectorFoodEntryImport
         {
@@ -518,9 +551,9 @@ public sealed class GoogleHealthNutritionWriter(
             ExternalFoodId = foodId ?? string.Empty,
             ConsumedAt = consumed,
             MealName = MealName(log.MealType),
-            Carbs = carbs,
-            Protein = protein,
-            Fat = fat,
+            Carbs = log.CarbsGrams,
+            Protein = log.ProteinGrams,
+            Fat = log.FatGrams,
             Energy = energy,
             Fiber = log.FiberGrams,
             Nutrients = log.Nutrients.Count > 0 ? log.Nutrients : null,
@@ -532,9 +565,9 @@ public sealed class GoogleHealthNutritionWriter(
                 {
                     ExternalId = foodId,
                     Name = ColumnText.Fit(log.FoodName, ColumnLengths.Food.Name),
-                    Carbs = carbs / servings,
-                    Protein = protein / servings,
-                    Fat = fat / servings,
+                    Carbs = log.CarbsGrams / servings,
+                    Protein = log.ProteinGrams / servings,
+                    Fat = log.FatGrams / servings,
                     Energy = energy / servings,
                     Portion = 1,
                     Unit = log.ServingUnit,

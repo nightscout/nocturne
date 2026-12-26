@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.ProfileActivations;
 
@@ -96,9 +97,24 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
             return [];
 
         var eligible = await EligibleAsync(fromMills, toMills, ct);
+        var stores = await _stores.GetAsync(ct);
         var segments = new List<ResolvedProfileSegment>();
-        foreach (var (start, end, active) in ProfileActivationSelection.Segments(eligible, fromMills, toMills))
-            segments.Add(new ResolvedProfileSegment(start, end, await ResolveAsync(active, start, ct)));
+        foreach (var (start, end, activation) in ProfileActivationSelection.Segments(eligible, fromMills, toMills))
+        {
+            var from = start;
+            var active = await ResolveAsync(activation, start, ct);
+            foreach (var change in stores.ChangesWithin(start, end))
+            {
+                var next = await ResolveAsync(activation, change, ct);
+                if (next.Source == active.Source)
+                    continue;
+                segments.Add(new ResolvedProfileSegment(from, change, active));
+                (from, active) = (change, next);
+            }
+
+            segments.Add(new ResolvedProfileSegment(from, end, active));
+        }
+
         return segments;
     }
 
@@ -115,22 +131,28 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
     {
         var readFrom = MinuteOf(fromMills);
         var readTo = MinuteOf(toMills) + MillisPerMinute;
-        var rows = await _cache.GetOrSetAsync(
-            $"{TenantCacheFamily.ProfileActivations}:{readFrom}:{readTo}",
-            async () => (await _activations.GetOverlappingAsync(
-                readFrom.ToUtcDateTime(), readTo.ToUtcDateTime(), MaxActivationsPerRead, ct)).ToArray(),
-            Ttl, ct);
-        var effectiveSources = await _cache.GetOrSetAsync(
-            $"{TenantCacheFamily.ProfileActivations}:effective-sources",
-            async () => (await _activations.GetEffectiveSourcesAsync(ct))
-                .GroupBy(s => ProfileActivationSource.KeyOf(s.DataSource, s.App, s.EnteredBy), StringComparer.Ordinal)
-                .Select(g => new FirstEffective(g.Key, g.Min(s => s.FirstStart.ToMills())))
-                .ToArray(),
-            Ttl, ct);
+        // A history window holds what these read, and would fill the cache with an entry for each minute of it.
+        var rows = HistoryReadWindow.Current is not null
+            ? await ReadRowsAsync()
+            : await _cache.GetOrSetAsync(
+                $"{TenantCacheFamily.ProfileActivations}:{readFrom}:{readTo}", ReadRowsAsync, Ttl, ct);
+        const string sourcesKey = $"{TenantCacheFamily.ProfileActivations}:effective-sources";
+        var effectiveSources = await HistoryReadWindow.HeldAsync(
+            this, sourcesKey, () => _cache.GetOrSetAsync(
+                sourcesKey,
+                async () => (await _activations.GetEffectiveSourcesAsync(ct))
+                    .GroupBy(s => ProfileActivationSource.KeyOf(s.DataSource, s.App, s.EnteredBy), StringComparer.Ordinal)
+                    .Select(g => new FirstEffective(g.Key, g.Min(s => s.FirstStart.ToMills())))
+                    .ToArray(),
+                Ttl, ct));
 
         return (ProfileActivationSelection.Eligible(
             rows, effectiveSources.ToDictionary(s => s.Source, s => s.Mills, StringComparer.Ordinal)),
             rows.Length < MaxActivationsPerRead);
+
+        async Task<ProfileActivation[]> ReadRowsAsync() =>
+            [.. await _activations.GetOverlappingAsync(
+                readFrom.ToUtcDateTime(), readTo.ToUtcDateTime(), MaxActivationsPerRead, ct)];
     }
 
     /// <summary>When the activations of <paramref name="Source"/> first reported what its pump runs.</summary>

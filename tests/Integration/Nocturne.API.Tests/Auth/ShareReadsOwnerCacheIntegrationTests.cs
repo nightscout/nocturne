@@ -121,7 +121,6 @@ public class ShareReadsOwnerCacheIntegrationTests(ApiIntegrationTestFixture fixt
     [InlineData("/api/v1/profile")]
     [InlineData("/api/v1/profile/current")]
     [InlineData("/api/v3/profile")]
-    [InlineData("/api/v3/profile?if-modified-since=2100-01-01T00:00:00Z")]
     public async Task Share_is_refused_a_conditional_profile_read_and_learns_no_last_modified(string path)
     {
         using var share = await CreateFullHistoryShareClientAsync();

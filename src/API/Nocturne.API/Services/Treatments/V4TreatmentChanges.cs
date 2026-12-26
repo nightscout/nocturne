@@ -12,7 +12,8 @@ namespace Nocturne.API.Services.Treatments;
 
 /// <summary>
 /// The rows of treatments one V4 action wrote, as the repositories report them, for <see cref="V4TreatmentWrites"/>, and
-/// the meals a v1 or v3 write left joined from records that do not go upstream as one (<see cref="SendMealsAsync"/>).
+/// the meals a v1 or v3 write left joined from records that do not go upstream as one (<see cref="SendMealsAsync"/>), and
+/// the records a connector changed in place (<see cref="SendChangedByConnectorAsync"/>).
 /// It is apart from it because every repository depends on its subscribers, so one cannot depend on a repository.
 /// </summary>
 /// <remarks>
@@ -49,6 +50,18 @@ internal sealed class V4TreatmentChanges(
     /// action, whose <see cref="Written"/> holds them all.
     /// </summary>
     public IReadOnlySet<Guid>? Touched { get; init; }
+
+    /// <summary>
+    /// Whether an upload took the <see cref="Deleted"/> rows back, which says nothing of a copy another source sent: a
+    /// dose one still reports stays upstream.
+    /// </summary>
+    public bool AreTakenBack { get; init; }
+
+    /// <summary>
+    /// Whether only the rows that upstream holds already are sent: a connector's own change corrects their documents
+    /// and gives upstream nothing new.
+    /// </summary>
+    public bool OnlySent { get; init; }
 
     /// <summary>Whether a connector stored the record, other than the Nightscout one, whose records upstream holds itself.</summary>
     public static bool IsOfAConnector(string? dataSource) =>
@@ -93,6 +106,31 @@ internal sealed class V4TreatmentChanges(
         return meals.SendApartAsync();
     }
 
+    /// <summary>
+    /// Sends that an upload took back <paramref name="rows"/>, a bolus and what was deleted with it: the documents
+    /// write-back sent of them go, and carbs that stay get one of their own. As <see cref="SendMealsAsync"/>, it is not
+    /// bounded in time: what the upload sends next may take the place of what goes.
+    /// </summary>
+    public Task SendTakenBackAsync(IReadOnlyCollection<Row> rows)
+    {
+        var takenBack = new V4TreatmentChanges(scopes, tenant, logger) { Touched = new HashSet<Guid>(), AreTakenBack = true };
+        foreach (var row in rows)
+            takenBack.Deleted[row.Id] = row;
+        return takenBack.SendApartAsync();
+    }
+
+    /// <inheritdoc cref="ITreatmentService.SendChangedByConnectorAsync"/>
+    public Task SendChangedByConnectorAsync(
+        IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted)
+    {
+        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true };
+        foreach (var row in changed.Select(RowOf).OfType<Row>())
+            changes.Written[row.Id] = row;
+        foreach (var row in deleted.Select(RowOf).OfType<Row>())
+            changes.Deleted[row.Id] = row;
+        return changes.IsEmpty ? Task.CompletedTask : changes.SendApartAsync();
+    }
+
     /// <summary>Sends in a scope that no ambient state of the caller's reaches.</summary>
     private Task SendApartAsync()
     {
@@ -121,7 +159,8 @@ internal sealed class V4TreatmentChanges(
             return;
 
         Written[row.Id] = row;
-        if (left is { } group)
+        // Only the leaving of a dose changes what the rest of its group is sent as.
+        if (left is { } group && moved is Bolus or CarbIntake or BolusCalculation)
             LeftGroups[(group, row.Id)] = 0;
     }
 

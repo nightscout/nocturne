@@ -101,6 +101,8 @@ public static class AuditedBulkDeleteExtensions
     /// operation as a whole is NOT atomic — a failure part-way leaves earlier pages deleted (and
     /// audited). Re-running the same call resumes, because the deleted rows no longer match.
     /// Unattributed/system deletes skip the snapshots entirely and issue a single delete statement.
+    /// A page is not planned for its ids (<see cref="ArrayFilterPlans"/>): its delete searches the primary key in a
+    /// generic plan too, on tables without statistics as well, so the setting would only cost the planning.
     /// </remarks>
     public static async Task<int> AuditedExecuteDeleteAsync<T>(
         this NocturneDbContext context,
@@ -559,6 +561,18 @@ public static class AuditedBulkDeleteExtensions
         IAuditContext? auditContext,
         CancellationToken ct)
         => AppendSummaryAsync<T>(context, "bulk_delete", count, scope, auditContext, ct);
+
+    /// <summary>The audit action of <see cref="RecordSourceChangeAsync{T}"/>.</summary>
+    internal const string SourceChangeAction = "source_change";
+
+    /// <summary>
+    /// Records that <paramref name="source"/> changed <paramref name="count"/> stored records of its own in place,
+    /// because it now reports them with other values. It is written for a system actor too, whose changes leave
+    /// no row per record. Nothing is recorded for no rows.
+    /// </summary>
+    internal static Task RecordSourceChangeAsync<T>(
+        this NocturneDbContext context, int count, string source, IAuditContext? auditContext, CancellationToken ct)
+        => AppendSummaryAsync<T>(context, SourceChangeAction, count, $"data_source={source}", auditContext, ct);
 
     private static Task WriteBulkSummaryAsync<T>(
         NocturneDbContext context,

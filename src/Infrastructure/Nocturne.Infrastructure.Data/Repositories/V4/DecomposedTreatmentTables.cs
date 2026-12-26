@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -44,7 +45,7 @@ public static class DecomposedTreatmentTables
         Func<TEntity, TModel> toModel,
         Func<NocturneDbContext, IQueryable<TEntity>, CancellationToken, Task<IReadOnlyList<(IQueryable<TEntity> Rows, DuplicateDelete Duplicates)>>>? personsDelete = null)
         where TModel : IV4Record
-        where TEntity : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped
+        where TEntity : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped, IWriterStamped
         => new(typeof(TModel), rowsOf, inWindow, record => toEntity((TModel)record), row => toModel(row), personsDelete);
 
     /// <summary>
@@ -123,6 +124,10 @@ public abstract class DecomposedTreatmentTable(Type model)
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
         DuplicateDelete duplicates, IReadOnlyCollection<Guid> kept, CancellationToken ct);
 
+    /// <summary>Soft-deletes the live rows among <paramref name="ids"/>, and nothing else stored under their legacy ids.</summary>
+    public abstract Task<AuditedSoftDeleteResult<Guid>> SoftDeleteRowsAsync(
+        NocturneDbContext db, Guid[] ids, IAuditContext audit, string scope, DuplicateDelete duplicates, CancellationToken ct);
+
     /// <summary>
     /// The copies a soft delete of the rows under <paramref name="legacyIds"/>, and of <paramref name="rowIds"/>, takes
     /// with them when it takes every copy and leaves <paramref name="kept"/>.
@@ -135,6 +140,9 @@ public abstract class DecomposedTreatmentTable(Type model)
 
     /// <summary>The live rows under <paramref name="legacyIds"/>, as the clamp the context reads under shows them.</summary>
     internal abstract Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
+
+    /// <summary>The live rows at one of <paramref name="times"/>, in the order they were created.</summary>
+    internal abstract Task<IReadOnlyList<IV4Record>> StoredAtAsync(NocturneDbContext db, DateTime[] times, CancellationToken ct);
 
     public abstract Task<AuditedSoftDeleteResult<Guid>> SoftDeleteInWindowAsync(
         NocturneDbContext db, DateTime? from, DateTime? to, IAuditContext audit, string scope, CancellationToken ct);
@@ -199,6 +207,16 @@ public abstract class DecomposedTreatmentTable(Type model)
         IReadOnlyDictionary<Guid, WriteBackSentRecord> byCorrelation,
         CancellationToken ct);
 
+    /// <summary><see cref="WriteBackSentStamp.WriteDeletedAsync"/> for this table.</summary>
+    internal abstract Task StampDeletedAsync(
+        NocturneDbContext db, WriteBackSentStamp stamp, IReadOnlyDictionary<Guid, WriteBackSentRecord> records, CancellationToken ct);
+
+    /// <summary><see cref="WriteBackSendAcceptedQuery.DeletedSentKeysAsync"/> for this table's rows the Nightscout connector did not pull.</summary>
+    internal abstract Task<IEnumerable<string>> DeletedSentKeysAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
+
+    /// <summary>Whether one of <paramref name="rowIds"/> is a live row of this table.</summary>
+    internal abstract Task<bool> AnyLiveAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
+
     /// <summary>The ids of this table's live, or deleted, rows among <paramref name="rowIds"/> that hold a send upstream accepted.</summary>
     internal abstract Task<List<Guid>> SentRowsAsync(NocturneDbContext db, Guid[] rowIds, bool deleted, CancellationToken ct);
 
@@ -230,7 +248,7 @@ internal sealed class DecomposedTreatmentTable<T>(
     Func<IV4Record, T> toEntity,
     Func<T, IV4Record> toModel,
     Func<NocturneDbContext, IQueryable<T>, CancellationToken, Task<IReadOnlyList<(IQueryable<T> Rows, DuplicateDelete Duplicates)>>>? personsDelete) : DecomposedTreatmentTable(model)
-    where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped
+    where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped, IWriterStamped
 {
     private static readonly bool IsSyncKeyed = typeof(ISyncDedupable).IsAssignableFrom(typeof(T));
     private static readonly bool KeepsEdits = typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T));
@@ -253,6 +271,10 @@ internal sealed class DecomposedTreatmentTable<T>(
                 Copies = [.. deletes.SelectMany(d => d.Copies)],
             };
     }
+
+    public override Task<AuditedSoftDeleteResult<Guid>> SoftDeleteRowsAsync(
+        NocturneDbContext db, Guid[] ids, IAuditContext audit, string scope, DuplicateDelete duplicates, CancellationToken ct) =>
+        db.AuditedSoftDeleteWithIdsAsync(rowsOf(db).Where(e => ids.Contains(e.Id)), audit, scope, duplicates, ct: ct);
 
     public override async Task<IReadOnlyList<IV4Record>> RecordsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct) =>
         [.. (await db.LookUpPlannedForAsync(
@@ -289,6 +311,9 @@ internal sealed class DecomposedTreatmentTable<T>(
         return [.. (await keyed.ToListAsync(ct))
             .Select(e => new StoredGroupRow(Model, e.LegacyId!, e.CorrelationId, e.DataSource, e.SyncIdentifier))];
     }
+
+    internal override async Task<IReadOnlyList<IV4Record>> StoredAtAsync(NocturneDbContext db, DateTime[] times, CancellationToken ct) =>
+        [.. (await rowsOf(db).AsNoTracking().AtInstants(times).OrderBy(e => e.Id).ToListAsync(ct)).Select(toModel)];
 
     public override Task<AuditedSoftDeleteResult<Guid>> SoftDeleteInWindowAsync(
         NocturneDbContext db, DateTime? from, DateTime? to, IAuditContext audit, string scope, CancellationToken ct)
@@ -436,11 +461,21 @@ internal sealed class DecomposedTreatmentTable<T>(
             var record = stamp.ByRow.GetValueOrDefault(row.Id) ?? stamp.NamedBy(row.LegacyId)
                 ?? (row.LegacyId is null && row.CorrelationId is { } group ? byCorrelation.GetValueOrDefault(group) : null);
             if (record is not null)
-                sent.Add(new SentRow(row.Id, record, row.WriteBackSentFingerprint));
+                sent.Add(new SentRow(row.Id, record, row.WriteBackSentFingerprint, row.LegacyId));
         }
 
-        await stamp.WriteAsync(rowsOf(db), sent, ct);
+        await stamp.WriteAsync(rowsOf(db).IncludingDeleted(), sent, ct);
     }
+
+    internal override Task StampDeletedAsync(
+        NocturneDbContext db, WriteBackSentStamp stamp, IReadOnlyDictionary<Guid, WriteBackSentRecord> records, CancellationToken ct)
+        => stamp.WriteDeletedAsync(rowsOf(db), records, ct);
+
+    internal override Task<IEnumerable<string>> DeletedSentKeysAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
+        => rowsOf(db).Where(e => e.DataSource != DataSources.NightscoutConnector).DeletedSentKeysAsync(rowIds, ct);
+
+    internal override Task<bool> AnyLiveAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
+        => rowsOf(db).AnyAsync(e => rowIds.Contains(e.Id) && e.DeletedAt == null, ct);
 
     internal override Task<List<Guid>> SentRowsAsync(NocturneDbContext db, Guid[] rowIds, bool deleted, CancellationToken ct)
         => rowsOf(db).IncludingDeleted().AsNoTracking().WhereSendAccepted()

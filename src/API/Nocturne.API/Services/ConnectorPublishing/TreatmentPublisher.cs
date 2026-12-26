@@ -104,7 +104,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         catch (RecordUnansweredException ex)
         {
             Logger.LogWarning(
-                ex, "Did not write {Count} treatments of {Source}: the source did not say whether it still holds a record they would delete",
+                ex, "Did not write {Count} treatments of {Source}: the source did not say whether it still holds a record they would delete or overwrite",
                 list.Count, source);
             return false;
         }
@@ -116,12 +116,100 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishAsync(
             records, _repositories.Boluses, source, origin, cancellationToken,
-            beforeWrite: async recordList =>
+            beforeWrite: recordList => AttributeBolusesAsync(recordList, source, origin, cancellationToken));
+
+    private async Task AttributeBolusesAsync(
+        List<Bolus> records, string source, WriteOrigin origin, CancellationToken cancellationToken)
+    {
+        await ResolvePatientInsulinsAsync(records, InsulinRole.Bolus, origin, cancellationToken);
+        await _patientDeviceStamper.StampAsync(records, DeviceAttributionCategories.Bolus, source, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        => _repositories.Boluses.GetLiveFromSourceAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        => _repositories.CarbIntakes.GetLiveFromSourceAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> ReplaceChangedBolusesAsync(
+        IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin,
+        CancellationToken cancellationToken = default)
+        => ReplaceChangedAsync(
+            changes, _repositories.Boluses, source, origin,
+            records => AttributeBolusesAsync(records, source, origin, cancellationToken), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> ReplaceChangedCarbIntakesAsync(
+        IReadOnlyList<ChangedRecord<CarbIntake>> changes, string source, WriteOrigin origin,
+        CancellationToken cancellationToken = default)
+        => ReplaceChangedAsync(
+            changes, _repositories.CarbIntakes, source, origin, beforeWrite: null, cancellationToken);
+
+    /// <remarks>Prepares the records as <see cref="ConnectorPublisherBase.PublishAsync{TRecord}"/> does.</remarks>
+    private async Task<int> ReplaceChangedAsync<TRecord>(
+        IReadOnlyList<ChangedRecord<TRecord>> changes, ISyncKeyedRepository<TRecord> repository, string source,
+        WriteOrigin origin, Func<List<TRecord>, Task>? beforeWrite, CancellationToken cancellationToken)
+        where TRecord : class, IV4Record
+    {
+        if (changes.Count == 0)
+            return 0;
+
+        var records = changes.Select(change => change.Record).ToList();
+        Purify(records);
+
+        IReadOnlyList<TRecord> changed;
+        using (PushSystemAudit())
+        {
+            if (beforeWrite is not null)
+                await beforeWrite(records);
+            changed = await repository.ReplaceChangedAsync(source, changes, origin, cancellationToken);
+        }
+
+        if (changed.Count > 0)
+            await _treatmentService.SendChangedByConnectorAsync(changed, []);
+        return changed.Count;
+    }
+
+    /// <remarks>
+    /// Each row is sent before the next is deleted: a retry does not find a deleted row, so one deleted before a failure
+    /// would keep its document in Nightscout.
+    /// </remarks>
+    private async Task<int> DeleteUnchangedAsync<TRecord>(
+        IReadOnlyList<TRecord> rows, Func<TRecord, Task<bool>> delete)
+        where TRecord : class, IV4Record
+    {
+        var deleted = 0;
+        foreach (var row in rows)
+        {
+            using (PushSystemAudit())
             {
-                await ResolvePatientInsulinsAsync(recordList, InsulinRole.Bolus, origin, cancellationToken);
-                await _patientDeviceStamper.StampAsync(
-                    recordList, DeviceAttributionCategories.Bolus, source, cancellationToken);
-            });
+                if (!await delete(row))
+                    continue;
+            }
+
+            deleted++;
+            await _treatmentService.SendChangedByConnectorAsync([], [row]);
+        }
+
+        return deleted;
+    }
+
+    /// <inheritdoc />
+    public Task<int> DeleteUnchangedBolusesAsync(
+        IReadOnlyList<Bolus> rows, string source, CancellationToken cancellationToken = default)
+        => DeleteUnchangedAsync(
+            rows, row => _repositories.Boluses.DeleteUnchangedAsync(source, row, WriteOrigin.Live, cancellationToken));
+
+    /// <inheritdoc />
+    public Task<int> DeleteUnchangedCarbIntakesAsync(
+        IReadOnlyList<CarbIntake> rows, string source, CancellationToken cancellationToken = default)
+        => DeleteUnchangedAsync(
+            rows, row => _repositories.CarbIntakes.DeleteUnchangedAsync(source, row, WriteOrigin.Live, cancellationToken));
 
     public Task<bool> PublishCarbIntakesAsync(
         IEnumerable<CarbIntake> records,
@@ -386,10 +474,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
     public Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default,
-        DateTime? keepLengthAt = null)
+        IReadOnlySet<string>? keepLengthOf = null, IReadOnlyDictionary<string, DateTime>? movesFrom = null)
         => RedateAsync(
             records, _repositories.TempBasals, source,
-            (stored, span) => StoredRedate.Span(stored, span, keepLength: span.StartTimestamp == keepLengthAt),
+            (stored, span) => movesFrom is null
+                ? StoredRedate.Span(stored, span, keepLength: span.LegacyId is { } id && keepLengthOf?.Contains(id) == true)
+                : movesFrom.TryGetValue(span.LegacyId!, out var from) && StoredRedate.SpanFrom(stored, span, from),
             cancellationToken,
             beforeWrite: (rows, token) => ReportedTempBasals.SettleAsync(_basalRateResolver, rows, token));
 
@@ -399,11 +489,13 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
     public Task<bool> RedateBolusesAsync(
         IEnumerable<Bolus> records, string source, CancellationToken cancellationToken = default)
-        => RedateAsync(records, _repositories.Boluses, source, StoredRedate.Record, cancellationToken);
+        => RedateAsync(
+            records, _repositories.Boluses, source, StoredRedate.Record, cancellationToken, keyed: _repositories.Boluses);
 
     public Task<bool> RedateCarbIntakesAsync(
         IEnumerable<CarbIntake> records, string source, CancellationToken cancellationToken = default)
-        => RedateAsync(records, _repositories.CarbIntakes, source, StoredRedate.Record, cancellationToken);
+        => RedateAsync(
+            records, _repositories.CarbIntakes, source, StoredRedate.Record, cancellationToken, keyed: _repositories.CarbIntakes);
 
     public Task<bool> RedateBasalInjectionsAsync(
         IEnumerable<BasalInjection> records, string source, CancellationToken cancellationToken = default)
@@ -572,6 +664,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             Logger.LogError(ex, "Failed to compare recent treatments with what is stored for {Source}", source);
             return null;
         }
+        catch (RecordUnansweredException ex)
+        {
+            Logger.LogWarning(
+                ex, "Did not compare recent treatments of {Source}: the source did not say whether it holds a newer copy of one", source);
+            return null;
+        }
 
         if (selected.Count == 0)
             return 0;
@@ -639,6 +737,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <inheritdoc />
+    public Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+        => _repositories.CarbIntakes.GetHeldLegacyIdsAsync(legacyIds, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
         => await StoredRedate.ReadAsync(_repositories.Boluses, legacyIds, source, cancellationToken);
@@ -649,6 +752,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     {
         using (PushSystemAudit())
             return await _treatmentService.DeleteFromSourceAsync(source, legacyIds, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> DeleteTempBasalsAsync(
+        string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
+    {
+        using (PushSystemAudit())
+            return await _repositories.TempBasals.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
     }
 
     /// <inheritdoc />
