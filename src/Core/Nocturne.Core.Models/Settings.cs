@@ -119,6 +119,7 @@ public class Settings : ProcessableDocumentBase
     /// Whether this setting is currently active/enabled
     /// </summary>
     [JsonPropertyName("isActive")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public bool IsActive { get; set; } = true;
 
     [JsonPropertyName("notes")]

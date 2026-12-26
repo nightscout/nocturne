@@ -233,7 +233,7 @@ public class EntryReadServiceFindFilterTests
 
         foreach (var find in new[]
                  {
-                     $$"""{"{{field}}":"{{sent}}"}""", $$"""{"{{field}}":{"$in":["{{sent}}","unknown"]}}""",
+                     $$"""{"{{field}}":"{{sent}}"}""", $$"""{"{{field}}":{"$in":["{{sent}}","unknown"]} }""",
                  })
         {
             (await _sut.QueryAsync(new EntryQuery { Find = find, Count = 10 })).Select(e => e.Sgv).Should().Equal(121);

@@ -67,5 +67,6 @@ public class NightscoutFoodFieldsTests
         var foods = published.ToDictionary(food => food.Name);
         foods["Oats"].ExtensionData.Should().ContainKey("app");
         foods["Rice"].ExtensionData.Should().NotBeNull().And.BeEmpty();
+        foods.Values.Should().OnlyContain(food => food.IsWholeDocument);
     }
 }

@@ -35,7 +35,7 @@ public static class FoodMapper
             Hidden = food.Hidden,
             Position = food.Position,
             ExternalSource = food.DataSource,
-            AdditionalPropertiesJson = WithUploadedFields(null, food),
+            AdditionalPropertiesJson = WithUploadedFields(null, food, stored: null),
         };
     }
 
@@ -46,7 +46,7 @@ public static class FoodMapper
     {
         var uploaded = MapperHelpers.DeserializeJson<JsonObject>(entity.AdditionalPropertiesJson);
         var date = LongOf(uploaded, DateKey);
-        return new Food
+        var food = new Food
         {
             Id = entity.OriginalId ?? entity.Id.ToString(),
             Type = entity.Type,
@@ -75,6 +75,8 @@ public static class FoodMapper
             SrvModified = entity.SysUpdatedAt.ToMills(),
             SrvCreated = entity.SysCreatedAt.ToMills(),
         };
+        ForgetUnstatedZeros(food, uploaded?[StatedZerosKey] as JsonArray);
+        return food;
     }
 
     /// <summary>
@@ -83,6 +85,7 @@ public static class FoodMapper
     /// <remarks>The row keeps the source it was stored under: no edit, from a client or a pull, changes its owner.</remarks>
     public static void UpdateEntity(FoodEntity entity, Food food)
     {
+        entity.AdditionalPropertiesJson = WithUploadedFields(entity.AdditionalPropertiesJson, food, ToDomainModel(entity));
         entity.Type = food.Type;
         entity.Category = food.Category;
         entity.Subcategory = food.Subcategory;
@@ -98,7 +101,6 @@ public static class FoodMapper
         entity.HideAfterUse = food.HideAfterUse;
         entity.Hidden = food.Hidden;
         entity.Position = food.Position;
-        entity.AdditionalPropertiesJson = WithUploadedFields(entity.AdditionalPropertiesJson, food);
     }
 
     private const string DateKey = "date";
@@ -111,17 +113,29 @@ public static class FoodMapper
     private const string ExtensionDataKey = "extensionData";
 
     /// <summary>
-    /// The additional properties with the time <paramref name="food"/> was dated and its
-    /// <see cref="Food.ExtensionData"/>. What <paramref name="food"/> leaves null stays as stored.
+    /// Where the amounts a client stated as 0 are kept, by <see cref="AmountsOf"/> path. The columns hold 0 for an
+    /// amount nobody stated too, as in every row stored before this key was.
     /// </summary>
-    private static string? WithUploadedFields(string? stored, Food food)
+    private const string StatedZerosKey = "statedZeros";
+
+    /// <summary>
+    /// The additional properties of <paramref name="json"/> with the time <paramref name="food"/> was dated, its
+    /// <see cref="Food.ExtensionData"/> and the amounts it states as 0. What <paramref name="food"/> leaves null stays
+    /// as stored.
+    /// </summary>
+    /// <param name="json">The additional properties as stored.</param>
+    /// <param name="food">The food written.</param>
+    /// <param name="stored">The food the row held before, or null for a new row.</param>
+    private static string? WithUploadedFields(string? json, Food food, Food? stored)
     {
         // A time no date can hold could not be served as created_at
         var date = food.Date is { } mills && mills >= 0 && mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() ? food.Date : null;
-        if (date is null && food.ExtensionData is null)
-            return stored;
+        var zeros = StatedZeros(food, stored);
+        var properties = MapperHelpers.DeserializeJson<JsonObject>(json);
+        if (date is null && food.ExtensionData is null && zeros.Count == 0 && properties?.ContainsKey(StatedZerosKey) != true)
+            return json;
 
-        var properties = MapperHelpers.DeserializeJson<JsonObject>(stored) ?? [];
+        properties ??= [];
         if (date is not null)
         {
             properties[DateKey] = date;
@@ -137,8 +151,49 @@ public static class FoodMapper
                 properties.Remove(ExtensionDataKey);
         }
 
+        if (zeros.Count > 0)
+            properties[StatedZerosKey] = JsonSerializer.SerializeToNode(zeros);
+        else
+            properties.Remove(StatedZerosKey);
+
         return properties.Count > 0 ? properties.ToJsonString() : null;
     }
+
+    /// <summary>
+    /// The paths of the amounts <paramref name="food"/> states as 0. A food that is no whole document states one only
+    /// where <paramref name="stored"/> states that amount, as 0 or as the value the write takes away.
+    /// </summary>
+    private static List<string> StatedZeros(Food food, Food? stored)
+    {
+        var zeros = AmountsOf(food).Where(amount => amount.Value == 0).Select(amount => amount.Path);
+        if (food.IsWholeDocument)
+            return [.. zeros];
+        if (stored is null)
+            return [];
+
+        var stated = AmountsOf(stored).Where(amount => amount.Value is not null).Select(amount => amount.Path).ToHashSet(StringComparer.Ordinal);
+        return [.. zeros.Where(stated.Contains)];
+    }
+
+    /// <summary>Makes each 0 of <paramref name="food"/> that <paramref name="stated"/> does not list an amount that is not stated.</summary>
+    private static void ForgetUnstatedZeros(Food food, JsonArray? stated)
+    {
+        var paths = (stated ?? []).Select(path => path?.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        foreach (var amount in AmountsOf(food).Where(amount => amount.Value == 0 && !paths.Contains(amount.Path)))
+            amount.Forget();
+    }
+
+    /// <summary>
+    /// Every amount of <paramref name="food"/> and of the foods in a quickpick, each under a path that names it. The
+    /// path of a quickpick's food has its place and its name, so another food put in that place is not taken for it.
+    /// </summary>
+    private static IEnumerable<(string Path, double? Value, Action Forget)> AmountsOf(Food food) =>
+        Food.Amounts
+            .Select(amount => (amount.Name, amount.Get(food), (Action)(() => amount.Set(food, null))))
+            .Concat((food.Foods ?? []).SelectMany((item, index) => item is null
+                ? []
+                : QuickPickFood.Amounts.Select(amount =>
+                    ($"foods[{index}].{amount.Name}:{item.Name}", amount.Get(item), (Action)(() => amount.Set(item, null))))));
 
     private static long? LongOf(JsonObject? properties, string key) =>
         properties?[key] is JsonValue value && value.TryGetValue(out long number) ? number : null;

@@ -129,7 +129,7 @@ public class FoodService : IFoodService
                 if (mode == FoodWriteMode.Legacy)
                 {
                     _documentProcessingService.PurifyDocument(food);
-                    food.ExtensionData ??= [];
+                    food.AsWholeDocument();
                     processed.Add(food);
                     continue;
                 }
@@ -237,7 +237,7 @@ public class FoodService : IFoodService
 
         _documentProcessingService.PurifyDocuments(foods);
         foreach (var food in foods)
-            food.ExtensionData ??= [];
+            food.AsWholeDocument();
 
         var (storable, refused) = await RefuseUnstorableAsync(foods);
         if (storable.Count > 0)
@@ -390,7 +390,7 @@ public class FoodService : IFoodService
         }
 
         if (mode == FoodWriteMode.Legacy)
-            food.ExtensionData ??= [];
+            food.AsWholeDocument();
 
         // Stryker disable once Statement,String : a debug trace line, not behaviour
         _logger.LogDebug("Updating food record with ID: {Id}", id);

@@ -198,7 +198,7 @@ public class TreatmentClientIdRoundTripTests : IDisposable
         JsonSerializer.SerializeToElement(served).GetProperty("identifier").GetString().Should().NotBe(sent);
 
         (await Notes($$"""{"{{field}}":"{{sent}}"}""")).Should().Equal(sent);
-        (await Notes($$"""{"{{field}}":{"$in":["{{sent}}","{{other}}"]}}""")).Should().Equal(other, sent);
+        (await Notes($$"""{"{{field}}":{"$in":["{{sent}}","{{other}}"]} }""")).Should().Equal(other, sent);
         (await Notes($$"""{"{{field}}":"{{sent}}","eventType":"Site Change"}""")).Should().BeEmpty();
         (await _service.CountTreatmentsAsync($$"""{"{{field}}":"{{sent}}"}""")).Should().Be(1);
     }
