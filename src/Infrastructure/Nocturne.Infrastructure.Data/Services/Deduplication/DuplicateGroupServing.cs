@@ -460,6 +460,14 @@ public static class DuplicateGroupServing
         return served;
     }
 
+    /// <inheritdoc cref="DuplicateGroupPrimaries.AnyMisflaggedAsync"/>
+    public static Task<bool> AnyMisflaggedAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] hidden, Guid[] shown, CancellationToken ct) =>
+        DuplicateGroupPrimaries.AnyMisflaggedAsync(ctx, recordTypes, hidden, shown, ct);
+
+    /// <summary>The type records of <typeparamref name="TEntity"/> are linked as, or null when they never are.</summary>
+    public static RecordType? LinkedAs<TEntity>() => DuplicateGroupPrimaries.RecordTypeOf<TEntity>();
+
     /// <summary><paramref name="recordIds"/> and every record linked with one of them, live or deleted.</summary>
     public static async Task<IReadOnlyCollection<Guid>> WithLinkedAsync<TEntity>(
         NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)

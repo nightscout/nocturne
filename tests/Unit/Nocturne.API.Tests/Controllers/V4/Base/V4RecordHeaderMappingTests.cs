@@ -116,11 +116,11 @@ public class V4RecordHeaderMappingTests
         new BasalInjection()
             .WithHeaderFrom(new CreateBasalInjectionRequest { Timestamp = at, UtcOffset = utcOffset, Units = 12 })
             .UtcOffset.Should().Be(expected);
-        ((HeartRate)Invoke(typeof(HeartRateController), "ToModel", new UpsertHeartRateRequest { Timestamp = at, UtcOffset = utcOffset }))
+        ((HeartRate)Invoke(typeof(HeartRateController), "ToModel", new UpsertHeartRateRequest { Timestamp = at, UtcOffset = utcOffset, Bpm = 60 }))
             .UtcOffset.Should().Be(expected);
-        ((StepCount)Invoke(typeof(StepCountController), "ToModel", new UpsertStepCountRequest { Timestamp = at, UtcOffset = utcOffset }))
+        ((StepCount)Invoke(typeof(StepCountController), "ToModel", new UpsertStepCountRequest { Timestamp = at, UtcOffset = utcOffset, Metric = 100 }))
             .UtcOffset.Should().Be(expected);
-        ((FluidIntake)Invoke(typeof(FluidIntakeController), "ToModel", new UpsertFluidIntakeRequest { Timestamp = at, UtcOffset = utcOffset }))
+        ((FluidIntake)Invoke(typeof(FluidIntakeController), "ToModel", new UpsertFluidIntakeRequest { Timestamp = at, UtcOffset = utcOffset, VolumeMl = 250 }))
             .UtcOffset.Should().Be(expected);
     }
 
