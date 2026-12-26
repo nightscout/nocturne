@@ -11,6 +11,7 @@ type ToastOptions = { action: { onClick: () => Promise<void> } };
 const toastSaid = vi.hoisted(() => vi.fn((_message: string, _options: ToastOptions) => {}));
 const createBolus = vi.hoisted(() => vi.fn());
 const updateBolus = vi.hoisted(() => vi.fn());
+let insulinsCurrent: unknown[] = [];
 
 vi.mock("svelte-sonner", () => ({
   toast: Object.assign(toastSaid, { success: toastSuccess, error: toastError }),
@@ -34,7 +35,7 @@ vi.mock("#lib/api/generated/bolus.generated.remote.js", async () => {
   };
 });
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
-  getInsulins: () => remoteQuery(() => []),
+  getInsulins: () => remoteQuery(() => insulinsCurrent),
 }));
 
 import { STORED_ENTRIES, storedValues } from "#lib/components/entries/stored-entry-fixtures.js";
@@ -66,6 +67,7 @@ async function deleteBolus() {
 
 describe("MealBolusDialog", () => {
   beforeEach(() => {
+    insulinsCurrent = [];
     toastError.mockClear();
     toastSaid.mockClear();
     bulkRestore.mockClear();
@@ -344,6 +346,28 @@ describe("MealBolusDialog", () => {
 
     await vi.waitFor(() => expect(updateBolus).toHaveBeenCalledOnce());
     expect(updateBolus.mock.calls[0][0].request).toEqual(storedValues("bolus"));
+  });
+
+  it.each([
+    ["no longer in use", [{ id: "ins-1", name: "Fiasp", isCurrent: false }], "Fiasp"],
+    ["deleted", [], "Fiasp at the time"],
+  ])("names the insulin of a stored bolus when it is %s", async (_, insulins, name) => {
+    insulinsCurrent = insulins;
+    await mount({
+      boluses: [
+        {
+          id: "b1",
+          mills: Date.now(),
+          insulin: 4,
+          insulinContext: { patientInsulinId: "ins-1", insulinName: "Fiasp at the time" },
+        },
+      ],
+    });
+
+    await page.getByRole("button", { name: "Edit bolus" }).click();
+
+    await expect.element(page.getByText(name, { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Select insulin...")).not.toBeInTheDocument();
   });
 
   const save = page.getByRole("button", { name: "Save" });

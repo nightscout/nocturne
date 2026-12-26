@@ -180,6 +180,13 @@ public class ConnectorFoodEntryImport
     [JsonPropertyName("externalEntryId")]
     public string ExternalEntryId { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The ids the entry can be stored under from the time its carbs were unknown, when <see cref="ExternalEntryId"/>
+    /// holds the carbs, those of the entry or the total of its meal. The first entry stored under one of them takes <see cref="ExternalEntryId"/>.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> UnmeasuredEntryIds { get; set; } = [];
+
     /// <summary>ID of the food item in the external system's food database</summary>
     [JsonPropertyName("externalFoodId")]
     public string ExternalFoodId { get; set; } = string.Empty;
@@ -254,6 +261,27 @@ public class ConnectorFoodEntryImport
     /// </summary>
     [JsonIgnore]
     public bool IsRecorrection { get; set; }
+
+    /// <summary>
+    /// Whether the run that imports the entry stores its carbs too, and links the two afterwards. The entry then raises
+    /// no match suggestion: before its own carbs are there, the nearest meal is another one.
+    /// </summary>
+    [JsonIgnore]
+    public bool BringsItsCarbs { get; set; }
+
+    /// <summary>
+    /// An id that entries of several meals shared, which this one can be stored under. A row found there takes
+    /// <see cref="ExternalEntryId"/> in place, when it is of the meal of this entry and that id is free.
+    /// </summary>
+    [JsonIgnore]
+    public string? FormerExternalEntryId { get; set; }
+
+    /// <summary>
+    /// The legacy id of the carb intake the source stores the carbs of the entry in, which tells the meal of a row under
+    /// <see cref="FormerExternalEntryId"/>. Nothing reads it without one.
+    /// </summary>
+    [JsonIgnore]
+    public string? CarbIntakeLegacyId { get; set; }
 
     /// <summary>
     /// Whether the entry is older than a scheduled run reads, and is read again after a delete. Stored as new, it

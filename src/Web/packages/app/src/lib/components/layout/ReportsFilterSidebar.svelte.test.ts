@@ -1,7 +1,8 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
   getV4ApiLimits: () => remoteQuery(() => ({ maxDateSpanDays: 366 })),
@@ -73,5 +74,31 @@ describe("ReportsFilterSidebar", () => {
 
     await expect.element(page.getByRole("button", { name: "Apply filters" })).toBeEnabled();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("the today mark, for a viewer whose date differs from the patient's", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 2, 15, 10, 30) });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    pageState.data = {};
+  });
+
+  it.each([
+    ["Pacific/Kiritimati", "2026-03-16"],
+    ["Pacific/Niue", "2026-03-14"],
+  ])("is on the patient's today in %s", async (reportTimeZone, today) => {
+    pageState.data = { reportTimeZone };
+    await render(Harness, { props: { customFrom: "2026-03-10", customTo: "2026-03-12" } });
+
+    await vi.waitFor(() =>
+      expect(
+        [...document.querySelectorAll("[data-bits-day][data-today]")].map((day) =>
+          day.getAttribute("data-value")
+        )
+      ).toEqual([today])
+    );
   });
 });

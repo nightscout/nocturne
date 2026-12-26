@@ -77,12 +77,23 @@ public enum AlertPayloadKind
     /// </summary>
     [EnumMember(Value = "open_state"), JsonStringEnumMemberName("open_state")]
     OpenState,
+
+    /// <summary>
+    /// An alert the webhook got has ended, for any reason. Sent only to a webhook channel that asks for it
+    /// (<see cref="AlertRuleChannelSnapshot.SendsFollowUps"/>), once per alert, with no glucose value.
+    /// </summary>
+    [EnumMember(Value = "resolved"), JsonStringEnumMemberName("resolved")]
+    Resolved,
+
+    /// <summary>As <see cref="Resolved"/>, for an alert that was acknowledged for everyone: once per acknowledgement.</summary>
+    [EnumMember(Value = "acknowledged"), JsonStringEnumMemberName("acknowledged")]
+    Acknowledged,
 }
 
 /// <summary>Which payload kinds are notices rather than excursions.</summary>
 public static class AlertPayloadKinds
 {
-    /// <summary>A notice about the rule, sent only through its channels: never an alarm.</summary>
+    /// <summary>A notice about the rule, or about an alert it already sent, sent only through its channels: never an alarm.</summary>
     public static bool IsNotice(this AlertPayloadKind kind) => kind != AlertPayloadKind.Excursion;
 
     /// <summary>A notice that the rule's hold reached the bound.</summary>

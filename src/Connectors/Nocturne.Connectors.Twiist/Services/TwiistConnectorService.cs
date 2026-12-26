@@ -133,7 +133,7 @@ public class TwiistConnectorService
                 }
                 catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
                 {
-                    RecordTypeSyncError(result, type.ToString(), ex);
+                    RecordTypeSyncError(result, type, ex);
                 }
             }
         }
@@ -200,7 +200,7 @@ public class TwiistConnectorService
         }
         catch (InvalidDataException ex)
         {
-            RecordTypeSyncError(result, nameof(SyncDataType.TempBasals), ex);
+            RecordTypeSyncError(result, SyncDataType.TempBasals, ex);
             tempBasals = [.. suspensions];
             // A resume ends a stored suspension only when no delivery lies between the two, which is not known here.
             resumedAt = null;
@@ -236,7 +236,7 @@ public class TwiistConnectorService
         var overviews = await FetchOverviewsAsync(config, session, cancellationToken);
 
         if (overviews == null)
-            return (null, RequestFailure,
+            return (null, RequestFailure.Reason,
                 "Could not reach Twiist. Nocturne will try again at the next sync.");
 
         if (overviews.Count == 0)

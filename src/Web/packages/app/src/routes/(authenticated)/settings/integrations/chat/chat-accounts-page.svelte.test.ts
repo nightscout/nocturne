@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import type { ChatIdentityLinkResponse } from "@nocturne/api-client";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const held = vi.hoisted(() => ({
   links: [] as unknown[],
+  unread: undefined as unknown,
   config: {} as Record<string, unknown>,
   setDefault: vi.fn(),
   initiateDiscordLink: vi.fn(),
@@ -13,7 +14,7 @@ const held = vi.hoisted(() => ({
 }));
 
 vi.mock("#lib/api/generated/chatIdentities.generated.remote.js", () => ({
-  getLinks: () => remoteQuery(() => held.links),
+  getLinks: () => held.unread ?? remoteQuery(() => held.links),
   setDefault: held.setDefault,
   updateLink: vi.fn(),
   revokeLink: vi.fn(),
@@ -159,5 +160,27 @@ describe("the Discord section", () => {
     await expect
       .element(page.getByRole("link", { name: "Open Discord invite" }))
       .toHaveAttribute("href", expect.stringContaining("client_id=1100000000000000001"));
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    held.unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    held.unread = pendingQuery();
+    await render(ChatAccountsPage, {});
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No chat accounts linked yet").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    held.unread = remoteQueryError(new Error("no answer"));
+    await render(ChatAccountsPage, {});
+
+    await expect.element(page.getByText(/Could not load the chat accounts/)).toBeVisible();
+    expect(page.getByText("No chat accounts linked yet").elements()).toHaveLength(0);
   });
 });

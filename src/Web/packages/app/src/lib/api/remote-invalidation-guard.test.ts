@@ -137,7 +137,6 @@ const UNCALLED: { reason: string; functions: string[] }[] = [
       "sensorGlucoses.generated.remote#update",
       "tempBasals.generated.remote#create",
       "tempBasals.generated.remote#remove",
-      "tempBasals.generated.remote#bulkRestore",
       "tempBasals.generated.remote#update",
     ],
   },
