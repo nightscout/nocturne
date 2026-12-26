@@ -1,3 +1,5 @@
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Tests.Infrastructure;
@@ -439,6 +441,38 @@ public partial class SensorContextEnricherTests
 
         enriched.IobUnits.Should().BeNull();
         enriched.CobGrams.Should().BeNull();
+    }
+
+    /// <summary>A replayed tick, with a DIA of 4 hours: 16 hours after the edge the doses the clamp shows are all that act.</summary>
+    [Theory]
+    [InlineData(9, false, false)]
+    [InlineData(7, false, true)]
+    [InlineData(9, true, true)]
+    public async Task ForAClampedReader_AReplayedCalculatedIobAndCob_AreUnknownWhileHiddenInsulinCouldAct(
+        int hoursAgo, bool byDevice, bool known)
+    {
+        var reads = new CategoryReadContext();
+        reads.ClampMemberHistory();
+        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobResult { Iob = 1.5, BolusIob = 1.5, ReportedByDevice = byDevice });
+        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CobResult { Cob = 24, ReportedByDevice = byDevice });
+        var rule = MakeRule(AlertConditionType.Composite, """
+        {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            { "type": "iob", "iob": { "operator": ">", "value": 1 } },
+            { "type": "cob", "cob": { "operator": ">", "value": 10 } }
+          ]
+        }
+        """);
+
+        var enriched = await BuildEnricher(reads: reads).EnrichAsOfAsync(
+            BaseContext(), new[] { rule }, _timeProvider.GetUtcNow().UtcDateTime.AddHours(-hoursAgo), sensorReports: null, CancellationToken.None);
+
+        enriched.IobUnits.Should().Be(known ? 1.5m : null);
+        enriched.CobGrams.Should().Be(known ? 24m : null);
     }
 
     [Fact]
@@ -2220,7 +2254,7 @@ public partial class SensorContextEnricherTests
         var deps2 = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                TestTenantCache.Create(partition: null),
+                TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System,
                 NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object, _cobCalculator.Object, _treatmentService.Object,
             _deviceEventRepository.Object, _pumpSnapshotRepository.Object,
@@ -3438,7 +3472,8 @@ public partial class SensorContextEnricherTests
         bool includePredictionService = true,
         AlertEvaluationOptions? options = null,
         ITenantCache? iobCobCache = null,
-        IPredictionService? predictionService = null)
+        IPredictionService? predictionService = null,
+        ICategoryReadContext? reads = null)
     {
         var services = new ServiceCollection();
         if (includePredictionService)
@@ -3450,8 +3485,13 @@ public partial class SensorContextEnricherTests
         var deps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object,
-                Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                iobCobCache ?? TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance),
+                Mock.Of<ITherapyTimelineResolver>(t => t.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
+                    == Task.FromResult(new TherapyTimeline(new List<TherapySegment>
+                    {
+                        new(0, long.MaxValue, new TherapySnapshot(4, 30, null, null, 0, null, null)),
+                    }))),
+                MockBasalSegments.None().Object, _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                iobCobCache ?? TestTenantCache.Create(partition: null), reads ?? new CategoryReadContext(), _timeProvider, NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
             _treatmentService.Object,
