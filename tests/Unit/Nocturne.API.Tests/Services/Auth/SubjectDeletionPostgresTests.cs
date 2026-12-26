@@ -294,6 +294,25 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         var site = await SeedSiteAsync("landed");
         var maker = await SeedMakerAsync("landed", site);
         var made = await MakeAsync(site, maker);
+        var toTheirData = Guid.CreateVersion7();
+        await using (var db = Context(site.Tenant))
+        {
+            db.OAuthGrants.Add(new OAuthGrantEntity
+            {
+                Id = toTheirData,
+                TenantId = site.Tenant,
+                SubjectId = maker,
+                CreatedBySubjectId = site.Owner,
+                GrantType = OAuthGrantTypes.Guest,
+                Scopes = [Scope.GlucoseRead],
+                TokenHash = toTheirData.ToString("N"),
+                ExpiresAt = UtcNow.AddDays(7),
+                ActivatedAt = UtcNow.AddHours(-1),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        _sessions.Set(site.Tenant, toTheirData, null);
         var fault = TransactionFaultOptions.LandedCommitThrows();
         var unit = new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, Guid.Empty, [fault]));
 
@@ -302,6 +321,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         await delete.Should().ThrowAsync<IOException>();
         fault.Fired.Should().BeTrue();
         _sessions.TryGet(site.Tenant, made.GuestLink, out _).Should().BeFalse();
+        _sessions.TryGet(site.Tenant, toTheirData, out _).Should().BeFalse("the delete removes the grants of the subject by cascade");
     }
 
     /// <summary>
