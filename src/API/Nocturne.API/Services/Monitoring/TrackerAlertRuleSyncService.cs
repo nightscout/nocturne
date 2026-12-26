@@ -366,9 +366,9 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
 
     /// <inheritdoc />
     /// <remarks>
-    /// Compares which rules exist, not what they say: a person can edit a managed rule, and only a save of the
-    /// tracker may write over that. For the same reason an unlinked rule that is no longer a tracker-age rule
-    /// counts as the reservoir rule, whatever its condition is now. A rule another rule names is not counted:
+    /// Compares which rules exist, not what they say: a person can edit a managed rule, and a tracker that has
+    /// every rule it asks for is left to the next save. An unlinked rule counts as the reservoir rule whatever
+    /// its condition is now, unless that is a tracker age, which is what a removed threshold leaves. A rule another rule names is not counted:
     /// a sync cannot delete it, and would turn it off again each time a person turns it on.
     /// </remarks>
     public async Task<IReadOnlyList<Guid>> GetDefinitionsOutOfStepAsync(CancellationToken ct = default)
@@ -472,7 +472,8 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     /// (<see cref="TrackerCoverage.HoldsInsulin(TrackerDefinition)"/>) with
     /// <see cref="TrackerDefinition.LowReservoirUnits"/> set. The rule is
     /// identified within the definition's managed set by its Reservoir condition type
-    /// (there is at most one), so edits adopt the existing rule and preserve user edits
+    /// (there is at most one, besides a threshold's rule that a person gave that type, which the
+    /// threshold keeps), so edits adopt the existing rule and preserve user edits
     /// exactly like the tracker_age rules. When the units are cleared — or the definition
     /// stops holding insulin — the rule is not marked kept, so the shared orphan
     /// pass removes it.
@@ -497,7 +498,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         var scopeClass = _scopeClassifier.Classify(AlertConditionType.Reservoir, conditionParams);
 
         var existing = managedRules.Values
-            .FirstOrDefault(r => r.Rule.ConditionType == AlertConditionType.Reservoir);
+            .FirstOrDefault(r => r.Rule.ConditionType == AlertConditionType.Reservoir && !keptRuleIds.Contains(r.Rule.Id));
         if (existing is not null)
         {
             var same = ConditionTreeEquality.Same(existing.Rule.ConditionParams, conditionParams);

@@ -626,6 +626,24 @@ public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Databas
     }
 
     [Fact]
+    public async Task A_threshold_whose_rule_a_person_made_a_low_level_rule_keeps_its_own_rule_beside_the_low_level_one()
+    {
+        var definition = await CreateAsync(ReservoirDraft(null, 48));
+        await using (var db = Context(_tenant))
+        {
+            var rule = await db.AlertRules.SingleAsync();
+            rule.ConditionType = AlertConditionType.Reservoir;
+            rule.ConditionParams = """{"schema_version":2,"operator":"<","value":30}""";
+            await db.SaveChangesAsync();
+        }
+
+        await Service().UpdateDefinitionAsync(definition, new TrackerDefinitionEdit { LowReservoirUnits = 20 }, default);
+
+        (await ConditionsAsync(definition)).Should().Equal(Below(20), Age(48));
+        (await Sync().GetDefinitionsOutOfStepAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task The_daily_job_leaves_a_tracker_in_step_and_what_a_person_changed_on_its_rules()
     {
         var definition = await CreateAsync(ReservoirDraft(20, 48));
