@@ -1,6 +1,10 @@
 <script lang="ts">
-  /** What two AAPS setups have other than each other. A value that only one of them holds is listed apart. */
+  /**
+   * What two AAPS setups have other than each other. A value that only one of them holds is listed
+   * apart.
+   */
   import type { AidConfigurationChange } from "#lib/api/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import { aidChangeLabel, aidValueText } from "./aid-setup-labels.svelte.js";
 
   interface Props {
@@ -59,9 +63,7 @@
 
 {#each oneSided as side (side.label)}
   <details class="text-sm">
-    <summary class="cursor-pointer text-xs text-muted-foreground">
-      {side.label} ({side.changes.length})
-    </summary>
+    <DisclosureSummary size="xs">{side.label} ({side.changes.length})</DisclosureSummary>
     <dl class="mt-1">
       {#each side.changes as change (keyOf(change))}
         <div class="flex justify-between gap-3 border-b border-border/60 py-1 tabular-nums">

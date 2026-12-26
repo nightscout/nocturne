@@ -3,7 +3,7 @@ import {
   bgLabel,
   bgText,
   formatGlucoseDelta,
-  formatNumber,
+  formatLocale,
   typedPercent,
 } from "#lib/utils/formatting.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -24,7 +24,10 @@ interface SettingText {
   quantity?: Quantity;
 }
 
-/** The settings in the order the page lists them, by the name AAPS stores them under, with the names AAPS shows. */
+/**
+ * The settings in the order the page lists them, by the name AAPS stores them under, with the names
+ * AAPS shows.
+ */
 export function aidSettings(): Record<string, SettingText> {
   return {
     simple_mode: { label: "Simple mode" },
@@ -167,7 +170,7 @@ export function aidValueText(value: unknown, setting?: string | null): string {
   if (typeof value === "boolean") return value ? "On" : "Off";
   if (typeof value !== "number") return aidValueNames()[String(value)] ?? String(value);
 
-  const number = formatNumber(value);
+  const number = value.toLocaleString(formatLocale(), { maximumFractionDigits: 6 });
   switch (setting == null ? undefined : aidSettings()[setting]?.quantity) {
     case "insulin":
       return `${number} U`;
