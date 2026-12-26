@@ -294,6 +294,9 @@ internal sealed class GlookoAccount
                     : []);
             }
 
+            if (returned == typeof(Task<IReadOnlyDictionary<string, string?>>))
+                return Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
+
             if (returned == typeof(Task<IReadOnlyDictionary<string, CarbIntake>>))
                 return _account.CarbLookupFails
                     ? Task.FromException<IReadOnlyDictionary<string, CarbIntake>>(new TimeoutException())
