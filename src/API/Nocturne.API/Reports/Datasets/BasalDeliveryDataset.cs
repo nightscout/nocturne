@@ -71,7 +71,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
         var series = (await request.Services.GetRequiredService<IChartDataService>().GetBasalSeriesAsync(from, to, cancellationToken))
             .OrderBy(p => p.Timestamp)
             .ToList();
-        // A range with no known rate is one gap, which is no basal record.
+        // The rows are what was delivered, so a range with no known rate has none.
         if (series.All(p => p.Rate is null))
             series = [];
         if (series.Count > 0)

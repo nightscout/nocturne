@@ -228,6 +228,24 @@ describe("createStaticChartView", () => {
     expect(engine.hasScheduledBasal).toBe(true);
   });
 
+  it("draws the scheduled basal line across a gap in what is known of the delivery", () => {
+    const engine = engineFor({
+      basalSeries: [
+        { timestamp: at(0), scheduledRate: 0.8, origin: "Unknown" },
+        { timestamp: at(30), scheduledRate: 1.2, origin: "Unknown" },
+        { timestamp: at(60), rate: 1.2, scheduledRate: 1.2, origin: "Inferred" },
+      ],
+    });
+
+    expect(engine.scheduledBasalData).toEqual([
+      { timestamp: at(0), rate: 0.8 },
+      { timestamp: at(30), rate: 1.2 },
+      { timestamp: at(60), rate: 1.2 },
+      { timestamp: TO, rate: 1.2 },
+    ]);
+    expect(engine.basalGaps).toHaveLength(2);
+  });
+
   // curveStepAfter draws a step only towards a following point in the same run, so
   // a run of one scheduled point needs the closing point to draw at all.
   it("closes a one-point scheduled run where the schedule ends", () => {

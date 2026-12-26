@@ -393,6 +393,9 @@ public class LoopAnalysisServiceReadTests
         owner[60].Should().BeGreaterThan(0);
         clamped.Keys.Min().Should().Be(17 * 60, "12 hours for an extended bolus and the 5 of its action");
         clamped.Should().BeSubsetOf(owner);
+        _series.Verify(b => b.BuildAsync(
+            It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(),
+            null, It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     /// <summary>The hours of the day at which the daily profile has an insulin on board, after a bolus at each of <paramref name="doseHours"/>.</summary>

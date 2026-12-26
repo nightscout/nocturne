@@ -107,12 +107,12 @@ public class ChartDataService : IChartDataService
     }
 
     /// <summary>
-    /// The series a chart draws: <paramref name="series"/>, or no point when it holds no known rate and no sign of a
+    /// The series a chart draws: <paramref name="series"/>, or no point when it holds no known or scheduled rate and no sign of a
     /// pump, since the person may then have no basal rate to miss.
     /// </summary>
     private async Task<List<BasalPoint>> DrawnAsync(
         List<BasalPoint> series, long startTime, long endTime, CancellationToken cancellationToken) =>
-        series.Count == 0 || series.Any(p => p.Rate is not null)
+        series.Count == 0 || series.Any(p => p.Rate is not null || p.ScheduledRate is not null)
         || await _insulinDelivery.ShowsAPumpAsync(startTime.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken)
             ? series
             : [];
