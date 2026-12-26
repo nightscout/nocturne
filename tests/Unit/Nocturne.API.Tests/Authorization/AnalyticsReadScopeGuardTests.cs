@@ -1217,42 +1217,6 @@ public partial class AnalyticsReadScopeGuardTests
         data.PumpBatteryVoltage.Should().BeNull();
     }
 
-    // ── Usage analytics ─────────────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// The usage-analytics controller carries no health data: its reads are the collection switch,
-    /// system info and usage counters, and its writes reconfigure or wipe them. So it is gated on
-    /// the tenant-settings permission rather than any data category, and a member holding only a
-    /// health-read scope — the whole Viewer, Clinician and Caretaker surface — is refused.
-    /// </summary>
-    [Fact]
-    public void UsageAnalytics_IsGatedOnTheTenantSettingsPermission()
-    {
-        var gate = typeof(AnalyticsController).GetCustomAttribute<RequireScopeAttribute>();
-
-        gate.Should().NotBeNull();
-        gate!.RequiredScopes.Should().Equal(Scope.TenantSettings);
-
-        foreach (var role in new[]
-                 {
-                     RoleSeeds.Viewer,
-                     RoleSeeds.Clinician,
-                     RoleSeeds.Caretaker,
-                 })
-        {
-            Scope.Satisfies(
-                Scope.NormalizeMemberPermissions(RoleSeeds.Permissions[role]),
-                Scope.TenantSettings)
-                .Should().BeFalse($"{role} does not administer the tenant");
-        }
-
-        Scope.Satisfies(
-            Scope.NormalizeMemberPermissions(
-                RoleSeeds.Permissions[RoleSeeds.Admin]),
-            Scope.TenantSettings)
-            .Should().BeTrue("an administrator must keep managing analytics collection");
-    }
-
     // ── Multi-period statistics ─────────────────────────────────────────────────────────────
 
     private static PeriodStatistics PeriodWithTreatments(int days) => new()

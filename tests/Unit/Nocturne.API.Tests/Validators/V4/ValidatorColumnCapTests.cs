@@ -135,7 +135,6 @@ public class ValidatorColumnCapTests
         ["WebhookSettingsController.TestWebhookSettings"] = ComputedResult,
         ["MyTenantsController.GetOverview"] = ComputedResult,
         ["MyTenantsController.GetReview"] = ComputedResult,
-        ["AnalyticsController.TrackCustomEvent"] = NotStored,
         ["CareLinkConnectController.Complete"] = NotStored,
         ["CareLinkConnectController.Start"] = NotStored,
         ["CompressionLowController.TriggerDetection"] = NotStored,

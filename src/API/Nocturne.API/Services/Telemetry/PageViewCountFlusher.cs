@@ -6,15 +6,18 @@ namespace Nocturne.API.Services.Telemetry;
 /// <summary>
 /// Adds the counts <see cref="PageViewCounter"/> holds to <see cref="IPageViewCountStore"/> every
 /// <see cref="FlushInterval"/> and once more on shutdown, and once a day deletes the days older
-/// than <see cref="RetentionDays"/>.
+/// than <see cref="RetentionDays"/>. After an opt-out of usage tracking it drops the counts instead.
 /// </summary>
 /// <remarks>
+/// The switch is read here and not by the counter, so an opt-out reaches every instance of the API and
+/// a beacon costs no read of the database.
 /// The deletion runs while page counts are off too, so turning them off still lets the stored
 /// counts age out.
 /// </remarks>
 internal sealed class PageViewCountFlusher(
     PageViewCounter counter,
     IPageViewCountStore store,
+    UsageReportStore usageReports,
     TimeProvider time,
     ILogger<PageViewCountFlusher> logger) : BackgroundService
 {
@@ -82,7 +85,8 @@ internal sealed class PageViewCountFlusher(
 
         try
         {
-            await store.AddAsync(counts, ct);
+            if (counter.OutlivesOptOut || await usageReports.IsTrackingOnAsync(ct))
+                await store.AddAsync(counts, ct);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
