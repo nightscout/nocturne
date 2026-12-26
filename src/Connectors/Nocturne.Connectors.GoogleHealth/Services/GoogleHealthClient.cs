@@ -547,7 +547,8 @@ public sealed class GoogleHealthClient(
             {
                 DataType = type,
                 OriginalId = ResourceName(point),
-                Mills = start.ToUnixTimeMilliseconds(), EndMills = end,
+                Mills = start.ToUnixTimeMilliseconds(),
+                EndMills = end,
                 UtcOffsetMinutes = ParseOffset(time, interval ? "startUtcOffset" : "utcOffset", type),
                 Value = type == "weight" ? value / 1000m : value,
                 Unit = type switch { "weight" => "kg", "heart-rate" => "bpm", "hydration-log" => "mL", _ => "steps" }

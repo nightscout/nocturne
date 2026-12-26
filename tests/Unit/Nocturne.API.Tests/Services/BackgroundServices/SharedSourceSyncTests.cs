@@ -66,6 +66,21 @@ public class SharedSourceSyncTests
     }
 
     /// <summary>
+    /// A process that starts again signs in every connection at once, at three requests each, which the limit
+    /// has no room for. None is left behind while it catches up.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Limits))]
+    public async Task AfterARestart_EveryConnectionSignsInAndIsThenOnTime(string kind, bool sendsRetryAfter)
+    {
+        var world = new World(Connections, new AddressLimit(kind, Connections, sendsRetryAfter), signedIn: false);
+
+        await world.RunAsync(Simulated);
+
+        world.LongestWait(after: TimeSpan.FromMinutes(45)).Should().BeLessThan(TimeSpan.FromMinutes(10));
+    }
+
+    /// <summary>
     /// The turns of an open address keep the syncs apart and take nothing else: a reading waits no more than
     /// a round of the slots longer than it would without them.
     /// </summary>
@@ -191,30 +206,38 @@ public class SharedSourceSyncTests
 
         public int Refused => Asked.Count(a => a.Refused);
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var now = clock.GetUtcNow();
             var query = HttpUtility.ParseQueryString(request.RequestUri!.Query);
-            var person = int.Parse(query["sessionID"]!, CultureInfo.InvariantCulture);
+            var isRead = query["sessionID"] is not null;
+            var body = AuthTokenProviderBase<DexcomConnectorConfiguration>.ReadJsonString;
+            var sent = await request.Content!.ReadAsStringAsync(cancellationToken);
+            var person = int.Parse(
+                query["sessionID"] ?? body(sent, "accountName") ?? body(sent, "accountId")!, CultureInfo.InvariantCulture);
 
             if (AnswerFirst?.Invoke(person, now) is { } answer)
             {
                 Asked.Add((person, now, answer.StatusCode == HttpStatusCode.TooManyRequests));
-                return Task.FromResult(answer);
+                return answer;
             }
 
             if (limit?.Ask(now) is { Allowed: false } refusal)
             {
                 Asked.Add((person, now, true));
-                return Task.FromResult(TooMany(refusal.RetryAfter));
+                return TooMany(refusal.RetryAfter);
             }
 
             Asked.Add((person, now, false));
+            // The account id and the session id of a person are both the person's number.
+            if (!isRead)
+                return FakeHttpHandler.Json($"\"{person}\"");
+
             var oldest = now.AddMinutes(-int.Parse(query["minutes"]!, CultureInfo.InvariantCulture));
             var readings = Readings(person, now)
                 .TakeWhile(taken => taken > oldest)
                 .Select(taken => new { WT = $"Date({taken.ToUnixTimeMilliseconds()})", Value = 120, Trend = "Flat" });
-            return Task.FromResult(FakeHttpHandler.Json(JsonSerializer.Serialize(readings)));
+            return FakeHttpHandler.Json(JsonSerializer.Serialize(readings));
         }
 
         public static HttpResponseMessage TooMany(TimeSpan? retryAfter)
@@ -252,15 +275,18 @@ public class SharedSourceSyncTests
         private readonly WatchedClock _clock = new();
         private readonly SourcePace _pace;
         private readonly bool _paced;
+        private readonly bool _signedIn;
         private readonly Poller _poller;
         private readonly List<Person> _people;
 
         /// <param name="connections">How many people sync.</param>
         /// <param name="limit">The stand-in's limit; null for none.</param>
         /// <param name="paced">Whether the client chain holds the pace's handler, without which the pace knows no address.</param>
-        public World(int connections, AddressLimit? limit, bool paced = true)
+        /// <param name="signedIn">Whether each person holds a session already.</param>
+        public World(int connections, AddressLimit? limit, bool paced = true, bool signedIn = true)
         {
             _paced = paced;
+            _signedIn = signedIn;
             var random = new Random(7751);
             _pace = new SourcePace(_clock, random.NextDouble);
             Share = new ShareStandIn(_clock, limit);
@@ -276,11 +302,11 @@ public class SharedSourceSyncTests
         public int FailuresShownTo(int person) => _people[person - 1].FailuresShown;
 
         /// <summary>The longest a reading that the source held was not stored, those that never were included.</summary>
-        public TimeSpan LongestWait(int? except = null)
+        public TimeSpan LongestWait(int? except = null, TimeSpan? after = null)
         {
             var now = _clock.GetUtcNow();
             return _people.SelectMany((person, index) => ShareStandIn.Readings(index + 1, now)
-                    .TakeWhile(taken => taken > Start + WarmUp)
+                    .TakeWhile(taken => taken > Start + (after ?? WarmUp))
                     .Where(_ => index + 1 != except)
                     .Select(taken => person.Arrived.GetValueOrDefault(taken, now) - ShareStandIn.UploadedAt(index + 1, taken)))
                 .Max();
@@ -336,7 +362,7 @@ public class SharedSourceSyncTests
                         builder.AdditionalHandlers.Remove(handler);
                 }));
             services.AddSingleton(new StoredSignInHolds(_clock).Open());
-            services.AddSingleton<IConnectorConfigurationLoader<DexcomConnectorConfiguration>>(new Loader());
+            services.AddSingleton<IConnectorConfigurationLoader<DexcomConnectorConfiguration>>(new Loader(id));
 
             var configurations = new Mock<IConnectorConfigurationService>();
             configurations
@@ -365,8 +391,9 @@ public class SharedSourceSyncTests
             services.AddSingleton(Mock.Of<IConnectorPublisher>(p => p.IsAvailable && p.Glucose == glucose.Object));
 
             person.Services = services.BuildServiceProvider();
-            person.Services.GetRequiredService<IConnectorTokenCache>().SetAsync(
-                "Dexcom", tenantId, new ConnectorSession(id.ToString(CultureInfo.InvariantCulture), DateTime.MaxValue, null));
+            if (_signedIn)
+                person.Services.GetRequiredService<IConnectorTokenCache>().SetAsync(
+                    "Dexcom", tenantId, new ConnectorSession(id.ToString(CultureInfo.InvariantCulture), DateTime.MaxValue));
             return person;
         }
     }
@@ -421,10 +448,10 @@ public class SharedSourceSyncTests
         public int FailuresShown { get; set; }
     }
 
-    private sealed class Loader : IConnectorConfigurationLoader<DexcomConnectorConfiguration>
+    private sealed class Loader(int id) : IConnectorConfigurationLoader<DexcomConnectorConfiguration>
     {
         public Task<DexcomConnectorConfiguration> LoadForTenantAsync(CancellationToken ct) =>
-            Task.FromResult(new DexcomConnectorConfiguration { Enabled = true, Username = "person", Password = "secret" });
+            Task.FromResult(new DexcomConnectorConfiguration { Enabled = true, Username = id.ToString(CultureInfo.InvariantCulture), Password = "secret" });
     }
 
     private sealed class ClockedDelays(TimeProvider clock) : IRetryDelayStrategy
