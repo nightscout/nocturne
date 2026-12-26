@@ -8,6 +8,8 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Clinical.Statistics;
@@ -51,6 +53,7 @@ public class RetrospectiveController : ControllerBase
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly IIobCobReader _iobCobReader;
     private readonly IIobCobSeriesReader _iobCobSeriesReader;
+    private readonly ICategoryReadContext _readContext;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<RetrospectiveController> _logger;
     public RetrospectiveController(
@@ -61,6 +64,7 @@ public class RetrospectiveController : ControllerBase
         IStateSpanRepository stateSpanRepository,
         IIobCobReader iobCobReader,
         IIobCobSeriesReader iobCobSeriesReader,
+        ICategoryReadContext readContext,
         TimeProvider timeProvider,
         ILogger<RetrospectiveController> logger
     )
@@ -72,6 +76,7 @@ public class RetrospectiveController : ControllerBase
         _stateSpanRepository = stateSpanRepository;
         _iobCobReader = iobCobReader;
         _iobCobSeriesReader = iobCobSeriesReader;
+        _readContext = readContext;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -125,7 +130,8 @@ public class RetrospectiveController : ControllerBase
             StatisticsService.ClipOverlappingTempBasals(
                 tempBasals, suspensions, Math.Min(time + 1, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds())),
             time,
-            scheduledAtTime.At);
+            scheduledAtTime.At,
+            BasalReadableFrom());
         // Get recent treatments as summary data (boluses and carb intakes within 30 minutes)
         var recentTreatments = new List<TreatmentSummaryData>();
         var recentCutoff = time - 30 * 60 * 1000;
@@ -227,6 +233,7 @@ public class RetrospectiveController : ControllerBase
         var series = await _iobCobSeriesReader.ReadSeriesAsync(
             new IobCobSeriesWindow(startMills, lastPoint, intervalMs) { ReadEnd = endMills }, now, readCarbs: true, cancellationToken);
         var delivered = StatisticsService.ClipOverlappingTempBasals(series.TempBasals, series.Suspensions, Math.Min(endMills, now));
+        var basalReadableFrom = BasalReadableFrom();
         foreach (var tick in series.Ticks)
         {
             var pointTime = tick.Mills;
@@ -234,7 +241,7 @@ public class RetrospectiveController : ControllerBase
             // Get glucose at this time
             var glucose = GetGlucoseAtTime(entryList, pointTime);
             // Get basal rate
-            var basal = GetBasalRateAtTime(delivered, pointTime, series.Scheduled.At);
+            var basal = GetBasalRateAtTime(delivered, pointTime, series.Scheduled.At, basalReadableFrom);
             dataPoints.Add(new RetrospectiveDataPoint
             {
                 Time = pointTime,
@@ -304,11 +311,12 @@ public class RetrospectiveController : ControllerBase
         var scheduled = await ScheduledBasalAsync(startMills, endMills, cancellationToken);
         var dataPoints = new List<BasalDataPoint>();
         var totalIntervals = (24 * 60) / intervalMinutes;
+        var basalReadableFrom = BasalReadableFrom();
         for (int i = 0; i < totalIntervals; i++)
         {
             var pointTime = startMills + (i * intervalMinutes * 60 * 1000);
             var timestamp = DateTimeOffset.FromUnixTimeMilliseconds(pointTime);
-            var basal = GetBasalRateAtTime(delivered, pointTime, scheduled.At);
+            var basal = GetBasalRateAtTime(delivered, pointTime, scheduled.At, basalReadableFrom);
             dataPoints.Add(new BasalDataPoint
             {
                 Time = pointTime,
@@ -442,19 +450,23 @@ public class RetrospectiveController : ControllerBase
         await InsulinDeliveryReader.ScheduledBasalAsync(
             _stateSpanRepository, await _basalSegments.GetSegmentsAsync(from, to + 1, ct).ToListAsync(ct), from, to, ct);
 
+    private long BasalReadableFrom() =>
+        VisibleHistory.BasalReadableFrom(_readContext.HistoryVisibleFrom(_timeProvider.GetUtcNow().ToUnixTimeMilliseconds()));
+
     /// <summary>
     /// The temp basal in force at <paramref name="targetTime"/>, else <paramref name="scheduledRateAt"/>;
-    /// null when neither gives a rate, or when the rate of that temp basal is unknown.
+    /// null when neither gives a rate, when the rate of that temp basal is unknown, or when none is in force before
+    /// <paramref name="readableFrom"/>.
     /// </summary>
     private static BasalData? GetBasalRateAtTime(
-        List<TempBasal> tempBasals, long targetTime, Func<long, double?> scheduledRateAt)
+        List<TempBasal> tempBasals, long targetTime, Func<long, double?> scheduledRateAt, long readableFrom)
     {
         foreach (var tb in tempBasals.Where(tb => tb.EndMills is not null))
         {
             if (targetTime >= tb.StartMills && targetTime < tb.EndMills)
                 return tb.DeliveredRate() is { } rate ? new BasalData { Rate = rate, IsTemp = true } : null;
         }
-        return scheduledRateAt(targetTime) is { } scheduled
+        return targetTime >= readableFrom && scheduledRateAt(targetTime) is { } scheduled
             ? new BasalData { Rate = scheduled, IsTemp = false }
             : null;
     }

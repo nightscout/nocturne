@@ -20,6 +20,15 @@ public static class VisibleHistory
         visibleFrom is { } edge ? edge + lookbackMs : long.MinValue;
 
     /// <summary>
+    /// The first instant at which a reader who sees no temp basal is told that the schedule ran, or that no temp basal did;
+    /// before it, a temp basal the clamp hides by its start could still run, so the basal is unknown. It waits for as long
+    /// as <see cref="InsulinReadableFrom"/> waits for a hidden dose to end, with the same limit.
+    /// </summary>
+    /// <param name="visibleFrom">As for <see cref="ReadableFrom"/>.</param>
+    public static long BasalReadableFrom(long? visibleFrom) =>
+        ReadableFrom(visibleFrom, (long)Bolus.MaxExtendedDuration.TotalMilliseconds);
+
+    /// <summary>
     /// The first instant at which a reader gets an insulin on board calculated from the visible doses; before it, the
     /// calculated value is unknown. The clamp hides a dose by its start, so this waits for the longest extended bolus and
     /// then for its action.

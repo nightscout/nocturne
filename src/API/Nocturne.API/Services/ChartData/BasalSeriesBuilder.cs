@@ -15,7 +15,8 @@ namespace Nocturne.API.Services.ChartData;
 /// Gaps in TempBasal coverage are filled from <see cref="ScheduledBasal"/>, stepping
 /// at its exact boundaries; when no TempBasal records exist the entire series is
 /// inferred from it. The series is a step series, so a point holds until the next one: time that
-/// neither covers starts with a point of no rate (<see cref="BasalDeliveryOrigin.Unknown"/>).
+/// neither covers, or that a hidden temp basal may cover (<see cref="VisibleHistory.BasalReadableFrom"/>), starts with a
+/// point of no rate (<see cref="BasalDeliveryOrigin.Unknown"/>).
 /// </summary>
 internal sealed class BasalSeriesBuilder(
     IBasalSegmentService basalSegmentService,
@@ -27,6 +28,7 @@ internal sealed class BasalSeriesBuilder(
         long startTime,
         long endTime,
         IReadOnlyList<ScaleFactorInterval> overrides,
+        long? visibleFrom,
         CancellationToken ct = default
     )
     {
@@ -39,11 +41,12 @@ internal sealed class BasalSeriesBuilder(
             await basalSegmentService.GetSegmentsAsync(ScheduledBasal.ReadStart(sorted, startTime), endTime, ct).ToListAsync(ct),
             overrides);
         var segments = scheduled.Segments([]);
+        var readableFrom = VisibleHistory.BasalReadableFrom(visibleFrom);
         var cursor = 0;
 
         if (sorted.Count == 0)
         {
-            FillFromSchedule(series, segments, ref cursor, startTime, endTime);
+            FillFromSchedule(series, segments, ref cursor, readableFrom, startTime, endTime);
             return series;
         }
 
@@ -61,13 +64,13 @@ internal sealed class BasalSeriesBuilder(
             tbEnd = Math.Min(tbEnd, endTime);
 
             if (tbStart > currentTime)
-                FillFromSchedule(series, segments, ref cursor, currentTime, tbStart);
+                FillFromSchedule(series, segments, ref cursor, readableFrom, currentTime, tbStart);
 
             // A relative temp of unknown rate still cancels the temp before it: the schedule shows, or
             // no rate where there is none
             if (tb.DeliveredRate() is not { } delivered)
             {
-                FillFromSchedule(series, segments, ref cursor, tbStart, tbEnd);
+                FillFromSchedule(series, segments, ref cursor, readableFrom, tbStart, tbEnd);
                 currentTime = tbEnd;
                 continue;
             }
@@ -80,22 +83,34 @@ internal sealed class BasalSeriesBuilder(
         }
 
         if (currentTime < endTime)
-            FillFromSchedule(series, segments, ref cursor, currentTime, endTime);
+            FillFromSchedule(series, segments, ref cursor, readableFrom, currentTime, endTime);
 
         return series;
     }
 
-    /// <summary>The schedule's steps over <c>[startTime, endTime)</c>, with a gap point where no segment covers it.</summary>
+    /// <summary>
+    /// The schedule's steps over <c>[startTime, endTime)</c>, with a gap point where no segment covers it and for the time
+    /// before <paramref name="readableFrom"/>.
+    /// </summary>
     private static void FillFromSchedule(
         List<BasalPoint> series,
         IReadOnlyList<RateSegment> segments,
         ref int cursor,
+        long readableFrom,
         long startTime,
         long endTime
     )
     {
         if (startTime >= endTime)
             return;
+
+        if (startTime < readableFrom)
+        {
+            AddGap(series, startTime);
+            startTime = readableFrom;
+            if (startTime >= endTime)
+                return;
+        }
 
         double? prevRate = null;
         var coveredTo = startTime;
