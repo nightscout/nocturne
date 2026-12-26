@@ -55,7 +55,10 @@ internal sealed class PrimaryCgm(
 {
     private const string ShareActor = "share:primary-cgm";
 
-    public async Task<Guid?> InUseAsync(CancellationToken ct)
+    public Task<Guid?> InUseAsync(CancellationToken ct) =>
+        HistoryReadWindow.HeldAsync(this, nameof(InUseAsync), () => ReadInUseAsync(ct));
+
+    private async Task<Guid?> ReadInUseAsync(CancellationToken ct)
     {
         if (reader.IsShare)
         {

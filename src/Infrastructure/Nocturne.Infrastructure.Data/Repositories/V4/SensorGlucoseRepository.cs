@@ -102,9 +102,34 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         int limit = 100, int offset = 0, bool descending = true,
         DateTime? afterTimestamp = null, Guid? afterId = null,
         CancellationToken ct = default, Guid? patientDeviceId = null,
-        GlucoseStreams streams = GlucoseStreams.All) =>
-        Readings(await ReadForEntriesAsync(from, to, device, source, limit, offset, descending,
-            afterTimestamp, afterId, patientDeviceId, streams, orderByValue: false, includeDeleted: false, ct));
+        GlucoseStreams streams = GlucoseStreams.All)
+    {
+        var asked = new HistoryReadWindow.TimePage(from, to, limit, offset, descending);
+        return device is null && afterTimestamp is null && afterId is null && patientDeviceId is null
+            && await HistoryReadWindow.PageAsync(
+                this, $"entries:{streams}:{source}", asked, r => r.Row.Record.Timestamp, ReadAsync) is { } held
+                ? Readings(Served(
+                    [.. held.Select(r => r.Row)],
+                    held.Where(r => r.Group is not null).ToDictionary(r => r.Row.Record.Id, r => r.Group!)))
+                : Readings(await ReadForEntriesAsync(from, to, device, source, limit, offset, descending,
+                    afterTimestamp, afterId, patientDeviceId, streams, orderByValue: false, includeDeleted: false, ct));
+
+        async Task<List<EntryRow>> ReadAsync(HistoryReadWindow.TimePage page)
+        {
+            await using var ctx = await ContextFactory.CreateAsync(ct);
+            var rows = await ReadRowsForEntriesAsync(ctx, page.From, page.To, device: null, source, page.Limit, page.Offset,
+                page.Descending, afterTimestamp: null, afterId: null, patientDeviceId: null, streams, orderByValue: false,
+                includeDeleted: false, ct);
+            var groups = await DuplicateGroupServing.LiveGroupsAsync<SensorGlucoseEntity>(ctx, [.. rows.Select(r => r.Record.Id)], ct);
+            return [.. rows.Select(r => new EntryRow(r, groups.GetValueOrDefault(r.Record.Id)))];
+        }
+    }
+
+    /// <summary>
+    /// A reading as stored, with its duplicate group. A group is served once a page, at the first of its records there,
+    /// so what a page serves is worked out from its own rows.
+    /// </summary>
+    private sealed record EntryRow(HistoryRecord<SensorGlucose> Row, DuplicateGroupServing.LiveGroup<SensorGlucoseEntity>? Group);
 
     /// <inheritdoc />
     public async Task<IEnumerable<SensorGlucose>> GetForEntriesByValueAsync(
@@ -137,6 +162,19 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         GlucoseStreams streams, bool orderByValue, bool includeDeleted, CancellationToken ct)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ServeForEntriesAsync(
+            ctx,
+            await ReadRowsForEntriesAsync(ctx, from, to, device, source, limit, offset, descending,
+                afterTimestamp, afterId, patientDeviceId, streams, orderByValue, includeDeleted, ct),
+            ct);
+    }
+
+    private static async Task<List<HistoryRecord<SensorGlucose>>> ReadRowsForEntriesAsync(
+        NocturneDbContext ctx, DateTime? from, DateTime? to, string? device, string? source,
+        int limit, int offset, bool descending,
+        DateTime? afterTimestamp, Guid? afterId, Guid? patientDeviceId,
+        GlucoseStreams streams, bool orderByValue, bool includeDeleted, CancellationToken ct)
+    {
         var rows = await BuildReadQuery(ctx, from, to, device, source, limit, offset,
                 descending, afterTimestamp, afterId, patientDeviceId, streams, orderByValue, includeDeleted,
                 narrow: includeDeleted ? null : query => query.Trusted())
@@ -170,14 +208,13 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 Deleted = e.DeletedAt != null || e.Quality == SensorGlucoseQualityRules.InvalidStored,
             })
             .ToListAsync(ct);
-        var read = rows
+        return rows
             .Select(r =>
             {
                 r.Record.AdditionalProperties = V4RecordHeaderMapper.ReadAdditionalProperties(r.AdditionalPropertiesJson);
                 return new HistoryRecord<SensorGlucose>(r.Record, r.Deleted);
             })
             .ToList();
-        return await ServeForEntriesAsync(ctx, read, ct);
     }
 
     /// <summary>
@@ -185,10 +222,15 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     /// (<see cref="DuplicateGroupServing"/>), the group's identity carried as the served record's legacy id.
     /// </summary>
     private async Task<IReadOnlyList<HistoryRecord<SensorGlucose>>> ServeForEntriesAsync(
-        NocturneDbContext ctx, IReadOnlyList<HistoryRecord<SensorGlucose>> rows, CancellationToken ct)
+        NocturneDbContext ctx, IReadOnlyList<HistoryRecord<SensorGlucose>> rows, CancellationToken ct) =>
+        Served(rows, await DuplicateGroupServing.LiveGroupsAsync<SensorGlucoseEntity>(ctx, [.. rows.Select(r => r.Record.Id).Distinct()], ct));
+
+    private static IReadOnlyList<HistoryRecord<SensorGlucose>> Served(
+        IReadOnlyList<HistoryRecord<SensorGlucose>> rows,
+        IReadOnlyDictionary<Guid, DuplicateGroupServing.LiveGroup<SensorGlucoseEntity>> groups)
     {
-        var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(
-            ctx, [.. rows.Select(r => r.Record)], ToDomain, ct);
+        var served = DuplicateGroupServing.Serve<SensorGlucoseEntity, SensorGlucose>(
+            [.. rows.Select(r => r.Record)], groups, SensorGlucoseMapper.ToDomainModel);
         return
         [
             .. rows.Zip(served, (row, record) => (row, record))
@@ -384,33 +426,37 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
     /// <inheritdoc />
     public async Task<SensorGlucose?> GetLatestUsableOfDeviceAsync(
-        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entity = await UsableOfDevice(ctx, patientDeviceId, from, to, source).FirstOrDefaultAsync(ct);
-        return entity is null ? null : SensorGlucoseMapper.ToDomainModel(entity);
-    }
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default) =>
+        (await ReadUsableOfDeviceAsync(patientDeviceId, from, to, source, limit: 1, ct)).FirstOrDefault();
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<SensorGlucose>> GetUsableOfDeviceAsync(
-        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        return (await UsableOfDevice(ctx, patientDeviceId, from, to, source).ToListAsync(ct))
-            .Select(SensorGlucoseMapper.ToDomainModel).ToList();
-    }
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default) =>
+        await ReadUsableOfDeviceAsync(patientDeviceId, from, to, source, int.MaxValue, ct);
 
-    private static IQueryable<SensorGlucoseEntity> UsableOfDevice(
-        NocturneDbContext ctx, Guid patientDeviceId, DateTime from, DateTime to, string? source)
+    private async Task<List<SensorGlucose>> ReadUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, int limit, CancellationToken ct)
     {
-        var query = ctx.SensorGlucose.AsNoTracking()
-            .WithUsableValue()
-            .Where(e => e.PatientDeviceId == patientDeviceId && e.Timestamp >= from && e.Timestamp <= to);
-        query = source is null ? WithoutEphemeral(query) : query.Where(e => e.DataSource == source);
-        return query
-            .OrderByDescending(e => e.Timestamp)
-            .ThenBy(e => e.IsDuplicate)
-            .ThenByDescending(e => e.Id);
+        var asked = new HistoryReadWindow.TimePage(from, to, limit, 0, Descending: true);
+        var entities = await HistoryReadWindow.PageAsync(
+                this, $"usable:{patientDeviceId}:{source}", asked, e => e.Timestamp, ReadAsync)
+            ?? await ReadAsync(asked);
+        return entities.ConvertAll(SensorGlucoseMapper.ToDomainModel);
+
+        async Task<List<SensorGlucoseEntity>> ReadAsync(HistoryReadWindow.TimePage page)
+        {
+            await using var ctx = await ContextFactory.CreateAsync(ct);
+            var query = ctx.SensorGlucose.AsNoTracking()
+                .WithUsableValue()
+                .Where(e => e.PatientDeviceId == patientDeviceId)
+                .InWindow(page.From, page.To);
+            query = source is null ? WithoutEphemeral(query) : query.Where(e => e.DataSource == source);
+            // A copy comes after the reading it copies, newest first.
+            var ordered = page.Descending
+                ? query.OrderByDescending(e => e.Timestamp).ThenBy(e => e.IsDuplicate).ThenByDescending(e => e.Id)
+                : query.OrderBy(e => e.Timestamp).ThenByDescending(e => e.IsDuplicate).ThenBy(e => e.Id);
+            return await ordered.Take(page.Limit).ToListAsync(ct);
+        }
     }
 
     /// <inheritdoc />
@@ -496,7 +542,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             .ToListAsync(ct);
     }
 
-    private IQueryable<SensorGlucoseEntity> BuildReadQuery(
+    private static IQueryable<SensorGlucoseEntity> BuildReadQuery(
         NocturneDbContext ctx, DateTime? from, DateTime? to, string? device, string? source,
         int limit, int offset, bool descending,
         DateTime? afterTimestamp, Guid? afterId, Guid? patientDeviceId,

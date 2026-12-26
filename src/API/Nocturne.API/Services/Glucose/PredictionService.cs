@@ -126,10 +126,13 @@ public class PredictionService : IPredictionService
         // SensorContextEnricher uses; oref discards entries beyond the insulin/carb tails
         // internally, so the wider window is safe and keeps the as-of and live paths
         // identically scoped.
-        var treatments = await _treatments.GetTreatmentsByRangeAsync(
-            fromMills: now.AddHours(-24).ToUnixTimeMilliseconds(),
-            toMills: nowMills,
-            cancellationToken);
+        // Newest first, so that the sums of oref do not depend on how the doses were read.
+        var treatments = (await _treatments.GetDosesByRangeAsync(
+                fromMills: now.AddHours(-24).ToUnixTimeMilliseconds(),
+                toMills: nowMills,
+                cancellationToken))
+            .OrderByDescending(t => t.Mills)
+            .ToList();
 
         var oldestNeeded = treatments
             .Where(t => CarbsCount(t.Carbs, t.Mills, nowMills))
