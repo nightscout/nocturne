@@ -57,23 +57,32 @@ public class RlsCompletenessFixture() : MigratedDatabase("rls_completeness")
     /// </summary>
     public override async Task DisposeAsync()
     {
-        long megabytes;
-        await using (var conn = await OpenMigratorConnectionAsync())
+        long megabytes = 0;
+        try
         {
-            megabytes = await conn.ScalarAsync<long>("SELECT pg_database_size(current_database()) / 1048576");
+            if (TenantScopedTableNames.Count > 0)
+            {
+                await using var conn = await OpenMigratorConnectionAsync();
+                megabytes = await conn.ScalarAsync<long>("SELECT pg_database_size(current_database()) / 1048576");
+            }
         }
-
-        await base.DisposeAsync();
+        finally
+        {
+            await base.DisposeAsync();
+        }
 
         if (megabytes > MaxMegabytes)
         {
-            throw new InvalidOperationException(
+            throw new BulkRowsLeftInSharedDatabaseException(
                 $"The database that the \"RLS completeness\" collection shares ended at {megabytes} MB, over its limit of "
                 + $"{MaxMegabytes} MB. A test class that seeds rows in bulk derives from {nameof(MigratedDatabase)} "
                 + "instead of joining the collection.");
         }
     }
 }
+
+/// <summary>A type of its own because xUnit prints the type of a cleanup failure, and not its message.</summary>
+public sealed class BulkRowsLeftInSharedDatabaseException(string message) : Exception(message);
 
 [CollectionDefinition("RLS completeness")]
 public class RlsCompletenessCollection : ICollectionFixture<RlsCompletenessFixture>

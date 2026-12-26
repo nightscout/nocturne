@@ -27,6 +27,9 @@ watch_disks() {
 
 watch_disks &
 watcher=$!
+trap 'kill "$watcher" 2>/dev/null; rm -f "$samples"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 "$@"
 status=$?
 kill "$watcher" 2>/dev/null
@@ -42,5 +45,4 @@ if [ -s "$samples" ]; then
 else
   echo "No test Postgres container was seen, so its disk use is not known."
 fi
-rm -f "$samples"
 exit "$status"
