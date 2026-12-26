@@ -371,6 +371,30 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
     }
 
     [Fact]
+    public async Task A_food_renamed_before_it_was_deleted_takes_the_row_that_still_has_carbs()
+    {
+        await CursorAsync(Food("Apple"), Food("Bread"));
+        await CursorAsync(Food("Apple", deleted: true), Food("Bread"));
+
+        await CursorAsync(Food("Brown bread", deleted: true));
+
+        (await CarbsOfTheDayAsync()).Should().Be(0);
+    }
+
+    /// <summary>The entry of a deleted food with no name leaves its number free, so the last food is stored above two free ones.</summary>
+    [Fact]
+    public async Task A_deleted_food_is_found_above_the_numbers_that_earlier_deletes_left_free()
+    {
+        await CursorAsync(Food(null), Food(null, protein: 9), Food("Cake"));
+        await CursorAsync(Food(null, deleted: true), Food(null, protein: 9, deleted: true), Food("Cake"));
+        (await CarbsOfTheDayAsync()).Should().Be(30);
+
+        await CursorAsync(Food("Cake", deleted: true));
+
+        (await CarbsOfTheDayAsync()).Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_deleted_food_takes_its_own_row_and_a_renamed_one_keeps_what_is_left()
     {
         await CursorAsync(Food("Apple"), Food("Bread"));
