@@ -75,6 +75,9 @@ public class AlexaServiceTests
         LatestEntry(sgv, direction, TimeSpan.FromMinutes(minutesAgo));
 
     private void LatestEntry(double sgv, string direction, TimeSpan ago) =>
+        LatestEntry(new Entry { Sgv = sgv, Direction = direction, Mills = (Now - ago).ToUnixTimeMilliseconds() });
+
+    private void LatestEntry(Entry entry) =>
         _mockEntryService
             .Setup(x =>
                 x.QueryEntriesAsync(
@@ -82,17 +85,7 @@ public class AlexaServiceTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(
-                new[]
-                {
-                    new Entry
-                    {
-                        Sgv = sgv,
-                        Direction = direction,
-                        Mills = (Now - ago).ToUnixTimeMilliseconds(),
-                    },
-                }
-            );
+            .ReturnsAsync([entry]);
 
     private void Properties(params (string Name, object Value)[] properties) =>
         _mockProperties
@@ -429,6 +422,19 @@ public class AlexaServiceTests
         Assert.Equal("95 and dropping as of a minute ago.", Speech(result));
     }
 
+    [Theory]
+    [InlineData("TripleDown", "rapidly dropping")]
+    [InlineData("TripleUp", "rapidly rising")]
+    [InlineData("flat", "holding")]
+    public async Task MetricNow_Bg_SpeaksADirectionWithNoPhraseOfItsOwnAsTheNearest(string direction, string spoken)
+    {
+        LatestEntry(95, direction, minutesAgo: 1);
+
+        var result = await MetricNow(ResolvedMetric("my sugar", "bg"));
+
+        Assert.Equal($"95 and {spoken} as of a minute ago.", Speech(result));
+    }
+
     [Fact]
     public async Task MetricNow_UnresolvedSlot_FallsBackToTheRawValue()
     {
@@ -650,6 +656,44 @@ public class AlexaServiceTests
             Speech(result)
         );
         Assert.Equal("AR2 Forecast", result.Response.Card?.Title);
+    }
+
+    private static JsonObject OpenApsProperty(int loopedMinutesAgo, double? eventual) =>
+        new() { ["lastLoopMoment"] = Iso(loopedMinutesAgo), ["lastEventualBG"] = eventual };
+
+    /// <summary>Loop's forecast has 25 minutes from its start, and OpenAPS's holds for 30 after its loop.</summary>
+    [Theory]
+    [InlineData(5, 5, 111, "Loop Forecast", "According to the loop forecast you are expected to be between 90 and 120 over the next in 20 minutes")]
+    [InlineData(26, 30, 111, "OpenAPS Forecast", "The OpenAPS Eventual BG is 111")]
+    [InlineData(26, 31, 111, "AR2 Forecast", "According to the AR2 forecast you are expected to be around 118 over the next in 10 minutes")]
+    [InlineData(26, 5, null, "AR2 Forecast", "According to the AR2 forecast you are expected to be around 118 over the next in 10 minutes")]
+    public async Task MetricNow_Forecast_IsTheLoopsOwnWhileItIsCurrent_ElseAr2s(
+        int loopStartedAgo, int openApsLoopedAgo, int? eventual, string title, string speech)
+    {
+        Properties(
+            ("loop", LoopProperty(loopStartedAgo, 120, 110, 100, 95, 90)),
+            ("openaps", OpenApsProperty(openApsLoopedAgo, eventual)),
+            ("ar2", Forecast((5, 118), (10, 118))));
+
+        var result = await MetricNow(ResolvedMetric("forecast", "forecast"));
+
+        Assert.Equal(title, result.Response.Card?.Title);
+        Assert.Equal(speech, Speech(result));
+    }
+
+    [Theory]
+    [InlineData(Scope.GlucoseRead, "AR2 Forecast", "According to the AR2 forecast you are expected to be around 118 over the next in 10 minutes")]
+    [InlineData(Scope.DevicesRead, "Loop Forecast", "According to the loop forecast you are expected to be around 100 over the next in 10 minutes")]
+    [InlineData(Scope.TreatmentsRead, "AR2 Forecast", UnknownValueText)]
+    public async Task MetricNow_Forecast_IsOneTheCallerMayRead(string scope, string title, string speech)
+    {
+        Grant(scope);
+        Properties(("loop", LoopProperty(0, 100, 100)), ("ar2", Forecast((5, 118), (10, 118))));
+
+        var result = await MetricNow(ResolvedMetric("forecast", "forecast"));
+
+        Assert.Equal(title, result.Response.Card?.Title);
+        Assert.Equal(speech, Speech(result));
     }
 
     [Fact]
@@ -986,6 +1030,112 @@ public class AlexaServiceTests
         Assert.Equal("7.8 and holding as of 5 minutes ago.", Speech(result));
     }
 
+    private const string BelowRange = "Below the range of the sensor";
+    private const string AboveRange = "Above the range of the sensor";
+
+    [Theory]
+    [InlineData("Below", "Flat", $"{BelowRange} as of 5 minutes ago.")]
+    [InlineData("above", "Flat", $"{AboveRange} as of 5 minutes ago.")]
+    [InlineData("Above", null, $"{AboveRange} as of 5 minutes ago.")]
+    [InlineData("Above", "NOT COMPUTABLE", $"{AboveRange} as of 5 minutes ago.")]
+    [InlineData("Above", "RATE OUT OF RANGE", $"{AboveRange} as of 5 minutes ago.")]
+    [InlineData("Above", "SingleUp", $"{AboveRange} and rising as of 5 minutes ago.")]
+    [InlineData("Below", "DoubleDown", $"{BelowRange} and rapidly dropping as of 5 minutes ago.")]
+    [InlineData("Below", "FortyFiveUp", $"{BelowRange} and slightly rising as of 5 minutes ago.")]
+    [InlineData("sideways", "Flat", "39 and holding as of 5 minutes ago.")]
+    public async Task MetricNow_Bg_PastTheRangeOfTheSensor_SaysTheSideAndNoNumber(string side, string? direction, string speech)
+    {
+        LatestEntry(new Entry { Sgv = 39, Direction = direction, Mills = MillsAgo(5), OutsideSensorRange = side });
+        Properties();
+
+        Assert.Equal(speech, Speech(await MetricNow(ResolvedMetric("bg", "bg"))));
+        Assert.StartsWith(speech, Speech(await Intent("NSStatus")));
+    }
+
+    /// <summary>Windows of 5 minutes, newest first, each with its readings as the value and the side it was past.</summary>
+    private static (string, object) Buckets(params (double Mgdl, string? Side)[][] buckets) =>
+        ("buckets", buckets.Select(readings =>
+        {
+            var bucket = new Dictionary<string, object?>
+            {
+                ["sgvs"] = readings.Select(r => new Entry { Sgv = r.Mgdl, OutsideSensorRange = r.Side }).ToList(),
+            };
+            if (readings.Any(r => r.Mgdl > 39))
+                bucket["mean"] = readings.Where(r => r.Mgdl > 39).Average(r => r.Mgdl);
+            return bucket;
+        }).ToList());
+
+    public static TheoryData<(double, string?)[][], bool> ChangesAndStandIns => new()
+    {
+        { [[(100, null)], [(104, null)]], false },
+        { [[(401, "Above")], [(390, null)]], true },
+        { [[(390, null)], [(401, "Above")]], true },
+        { [[(100, null), (39, "Below")], [(60, null)]], true },
+        { [[(100, null)], [(39, "Below")], [(60, null)]], true },
+        { [[(100, null)], [], [(60, null)]], false },
+        { [[(100, null)], [], [(401, "Above")]], true },
+        { [[(100, null)], [(104, null)], [(39, "Below")]], false },
+    };
+
+    [Theory]
+    [MemberData(nameof(ChangesAndStandIns))]
+    public async Task MetricNow_Delta_FromToOrAcrossAStandIn_IsUnknown((double, string?)[][] buckets, bool unknown)
+    {
+        Properties(("delta", Delta("-4", -4)), Buckets(buckets));
+
+        Assert.Equal(
+            unknown ? UnknownValueText : "Your delta was -4 between 5 minutes ago and 10 minutes ago.",
+            Speech(await MetricNow(ResolvedMetric("delta", "delta"))));
+        _mockProperties.Verify(p => p.GetPropertiesAsync(
+            It.Is<IEnumerable<string>>(names => names.Contains("buckets")), It.IsAny<CancellationToken>()));
+    }
+
+    [Theory]
+    [MemberData(nameof(ChangesAndStandIns))]
+    public async Task MetricNow_Ar2Forecast_FromAStandIn_SaysThatItIsAnEstimate((double, string?)[][] buckets, bool estimate)
+    {
+        Properties(("ar2", Forecast((5, 110), (30, 110))), Buckets(buckets));
+
+        Assert.Equal(
+            "According to the AR2 forecast you are expected to be around 110 over the next in 30 minutes"
+                + (estimate ? ". This is an estimate." : string.Empty),
+            Speech(await MetricNow(ResolvedMetric("forecast", "ar2 forecast"))));
+        _mockProperties.Verify(p => p.GetPropertiesAsync(
+            It.Is<IEnumerable<string>>(names => names.Contains("buckets")), It.IsAny<CancellationToken>()));
+    }
+
+    /// <summary>The readings an estimate is judged by: those in the 45 minutes to <paramref name="minutesAgo"/>.</summary>
+    private void ReadingBehindTheLoop(int minutesAgo, string? side) =>
+        _mockEntryService
+            .Setup(x => x.QueryEntriesAsync(
+                It.Is<EntryQuery>(q => q.FromMills == MillsAgo(minutesAgo + 45) && q.ToMills >= MillsAgo(minutesAgo)),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Entry { Sgv = 401, Mills = MillsAgo(minutesAgo), OutsideSensorRange = side }]);
+
+    [Theory]
+    [InlineData("Above", true, ". This is an estimate.")]
+    [InlineData(null, true, "")]
+    [InlineData("Above", false, "")]
+    public async Task ALoopsForecast_FromAStandIn_SaysThatItIsAnEstimate(string? side, bool readsGlucose, string ending)
+    {
+        Grant(readsGlucose ? [Scope.DevicesRead, Scope.GlucoseRead] : [Scope.DevicesRead]);
+        Properties(
+            ("loop", LoopProperty(2, 120, 118)),
+            ("openaps", new JsonObject { ["lastEventualBG"] = 111, ["lastLoopMoment"] = Iso(2) }));
+        ReadingBehindTheLoop(2, side);
+
+        Assert.Equal(
+            "According to the loop forecast you are expected to be between 118 and 120 over the next in 8 minutes" + ending,
+            Speech(await MetricNow(ResolvedMetric("loop forecast", "loop forecast"))));
+        Assert.Equal(
+            "The OpenAPS Eventual BG is 111" + ending,
+            Speech(await MetricNow(ResolvedMetric("openaps forecast", "openaps forecast"))));
+        Assert.EndsWith("over the next in 8 minutes" + ending, Speech(await MetricNow(ResolvedMetric("forecast", "forecast"))));
+
+        Properties(("openaps", new JsonObject { ["lastEventualBG"] = 111, ["lastLoopMoment"] = Iso(2) }));
+        Assert.Equal("The OpenAPS Eventual BG is 111" + ending, Speech(await MetricNow(ResolvedMetric("forecast", "forecast"))));
+    }
+
     private static Dictionary<string, object> Delta(
         string display,
         double mgdl,
@@ -1043,23 +1193,15 @@ public class AlexaServiceTests
         );
     }
 
-    [Theory]
-    [InlineData(119, 100, "+1")]
-    [InlineData(109, 100, "+0.5")]
-    [InlineData(100, 106, "-0.3")]
-    [InlineData(100, 100, "0")]
-    public async Task MetricNow_Delta_ForAMmolTenant_ScalesEachReadingThenWritesTheNumber(
-        double recentMean, double previousMean, string spoken)
+    [Fact]
+    public async Task MetricNow_Delta_ForAMmolTenant_SpeaksTheDisplayOfTheProperty()
     {
         Units("mmol");
-        Properties(("delta", MmolDelta(recentMean, previousMean)));
-
-        var result = await MetricNow(ResolvedMetric("delta", "delta"));
+        Properties(("delta", Delta("+0.5", 9)));
 
         Assert.Equal(
-            $"Your delta was {spoken} between 5 minutes ago and 10 minutes ago.",
-            Speech(result)
-        );
+            "Your delta was +0.5 between 5 minutes ago and 10 minutes ago.",
+            Speech(await MetricNow(ResolvedMetric("delta", "delta"))));
     }
 
     [Fact]
@@ -1072,22 +1214,6 @@ public class AlexaServiceTests
 
         Assert.Equal("5.6 and holding as of 5 minutes ago.", Speech(result));
     }
-
-    private static Dictionary<string, object> MmolDelta(double recentMean, double previousMean) =>
-        new()
-        {
-            ["display"] = "unused",
-            ["mgdl"] = recentMean - previousMean,
-            ["absolute"] = recentMean - previousMean,
-            ["mean5MinsAgo"] = previousMean,
-            ["previous"] = new Dictionary<string, object> { ["mean"] = previousMean },
-            ["interpolated"] = false,
-            ["times"] = new Dictionary<string, long>
-            {
-                ["recent"] = MillsAgo(5),
-                ["previous"] = MillsAgo(10),
-            },
-        };
 
     [Fact]
     public async Task MetricNow_Delta_WithoutTwoReadings_SpeaksUnknownValue()

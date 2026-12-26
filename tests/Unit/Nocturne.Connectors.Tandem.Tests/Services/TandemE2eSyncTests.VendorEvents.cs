@@ -10,11 +10,11 @@ namespace Nocturne.Connectors.Tandem.Tests.Services;
 
 public partial class TandemE2eSyncTests
 {
-    /// <summary>A sync of one type from a service that sends only the event codes it is asked for.</summary>
+    /// <summary>A sync with one type switched on from a service that sends only the event codes it is asked for.</summary>
     private static async Task<RecordingPublisher> StoredFrom(SyncDataType type, params string[] events)
     {
-        var fixture = new Fixture(pumpLogsJson: TandemPumpLogJson.PumpLogs(events, []), honoursEventCodes: true);
-        (await fixture.RunAsync(new SyncRequest { DataTypes = [type] })).Success.Should().BeTrue();
+        var fixture = new Fixture(pumpLogsJson: TandemPumpLogJson.PumpLogs(events, []), honoursEventCodes: true, only: [type]);
+        (await fixture.RunAsync()).Success.Should().BeTrue();
         fixture.Requests.Should().Contain(request => request.Path.Contains("eventCodes=229"), "the type needs no full log");
         return fixture.Publisher;
     }

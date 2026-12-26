@@ -40,6 +40,7 @@ export function transformChartData(data: DashboardChartDataDto) {
     iobSeries: (data.iobSeries ?? []).map((p) => ({
       time: new Date(p.timestamp ?? 0),
       value: p.value ?? null,
+      ...(p.extendedBolusCountedWhole ? { extendedBolusCountedWhole: true } : {}),
     })),
     cobSeries: (data.cobSeries ?? []).map((p) => ({
       time: new Date(p.timestamp ?? 0),
@@ -97,6 +98,14 @@ export function transformChartData(data: DashboardChartDataDto) {
       glucose: m.glucose ?? 0,
       glucoseType: m.glucoseType,
       treatmentId: m.treatmentId,
+    })),
+
+    notes: (data.notes ?? []).map((n) => ({
+      id: n.id ?? "",
+      time: new Date(n.time ?? 0),
+      text: n.text ?? "",
+      author: n.author,
+      standsAlone: n.standsAlone === true,
     })),
 
     pumpModeSpans: mapSpans(data.pumpModeSpans),

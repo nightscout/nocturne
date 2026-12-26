@@ -29,6 +29,10 @@ public enum NotificationDestination
     [EnumMember(Value = "connectors"), JsonStringEnumMemberName("connectors")]
     Connectors,
 
+    /// <summary>The connector the metadata names under <see cref="NotificationDestinations.ConnectorIdKey"/>.</summary>
+    [EnumMember(Value = "connector"), JsonStringEnumMemberName("connector")]
+    Connector,
+
     [EnumMember(Value = "alerts"), JsonStringEnumMemberName("alerts")]
     Alerts,
 
@@ -61,6 +65,8 @@ public static class NotificationDestinations
 
     public const string TeamIdKey = "teamId";
 
+    public const string ConnectorIdKey = "connectorId";
+
     /// <summary>What <paramref name="action"/> opens on a notification of <paramref name="type"/>, or null when the server runs it.</summary>
     public static NotificationDestination? Of(string type, NotificationActionId? action) =>
         (EnumWireNames<InAppNotificationType>.Parse(type), action) switch
@@ -70,6 +76,7 @@ public static class NotificationDestinations
             (InAppNotificationType.GlucoseCompressionLowReview, NotificationActionId.Review) => NotificationDestination.CompressionLows,
             (InAppNotificationType.DataRejectedUploads, NotificationActionId.Review) => NotificationDestination.RejectedUploads,
             (InAppNotificationType.ProfileRawMmolValues, NotificationActionId.Review) => NotificationDestination.TherapyProfile,
+            (InAppNotificationType.ConnectorSourceEnding, NotificationActionId.OpenConnectors) => NotificationDestination.Connector,
             (InAppNotificationType.ApiKeyRotation, NotificationActionId.ManageKeys) => NotificationDestination.ApiKeys,
             (InAppNotificationType.AlertChannelNotSending, NotificationActionId.OpenRule) => NotificationDestination.AlertRule,
             (InAppNotificationType.TeamStaffWaiting or InAppNotificationType.TeamStaffJoined, NotificationActionId.OpenTeam)

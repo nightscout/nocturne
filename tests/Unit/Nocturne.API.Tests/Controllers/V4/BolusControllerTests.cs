@@ -16,6 +16,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.API.Tests.Controllers.V4;
 
@@ -105,6 +106,37 @@ public class BolusControllerTests
 
         captured.Should().NotBeNull();
         captured!.CorrelationId.Should().Be(requestCid);
+    }
+
+    [Theory]
+    [InlineData(BolusKind.Algorithm, false, BolusKind.Manual)]
+    [InlineData(BolusKind.Algorithm, true, BolusKind.Algorithm)]
+    [InlineData(BolusKind.Algorithm, null, BolusKind.Algorithm)]
+    [InlineData(BolusKind.Manual, true, BolusKind.Algorithm)]
+    [InlineData(BolusKind.Manual, false, BolusKind.Manual)]
+    [InlineData(BolusKind.Manual, null, BolusKind.Manual)]
+    public async Task Update_StoresWhetherTheBolusIsAutomatic_AndKeepsItWhenTheRequestLeavesItOut(
+        BolusKind stored, bool? requested, BolusKind expected)
+    {
+        var id = Guid.NewGuid();
+        Bolus? captured = null;
+        _repoMock
+            .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Bolus { Id = id, Timestamp = DateTime.UtcNow, Insulin = 2.0, Kind = stored });
+        _repoMock
+            .Setup(r => r.UpdateAsync(id, It.IsAny<Bolus>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, Bolus, WriteOrigin, CancellationToken>((_, b, _, _) => captured = b)
+            .ReturnsAsync((Guid _, Bolus b, WriteOrigin _, CancellationToken _) => b);
+
+        await CreateController().Update(id, new UpdateBolusRequest
+        {
+            Timestamp = DateTimeOffset.UtcNow,
+            Insulin = 2.0,
+            Automatic = requested,
+        });
+
+        captured!.Kind.Should().Be(expected);
+        captured.Automatic.Should().Be(expected == BolusKind.Algorithm);
     }
 
     [Fact]
@@ -200,6 +232,24 @@ public class BolusControllerTests
 
         captured.Should().NotBeNull();
         captured!.CorrelationId.Should().Be(existingCid);
+    }
+
+    [Fact]
+    public async Task Update_KeepsAnAutomaticBolusAutomatic_WhenRequestOmits()
+    {
+        var existing = new Bolus { Id = Guid.NewGuid(), Timestamp = DateTime.UtcNow, Insulin = 0.2, Kind = BolusKind.Algorithm };
+        _repoMock.Setup(r => r.GetByIdAsync(existing.Id, It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        _repoMock
+            .Setup(r => r.UpdateAsync(existing.Id, It.IsAny<Bolus>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, Bolus b, WriteOrigin _, CancellationToken _) => b);
+
+        var result = await CreateController().Update(
+            existing.Id, new UpdateBolusRequest { Timestamp = DateTimeOffset.UtcNow, Insulin = 0.3 });
+
+        var updated = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<Bolus>().Subject;
+        updated.Insulin.Should().Be(0.3);
+        updated.Kind.Should().Be(BolusKind.Algorithm);
+        updated.Automatic.Should().BeTrue();
     }
 
     [Fact]
@@ -401,6 +451,29 @@ public class BolusControllerTests
             It.IsAny<IReadOnlyList<DeviceCategory>>(),
             It.IsAny<string?>(),
             It.IsAny<CancellationToken>()), Times.Never);
+
+    [Theory]
+    [InlineData(BolusType.Dual, null, 1.5, 1.5)]
+    [InlineData(BolusType.Dual, 2d, 1.5, 1.5)]
+    [InlineData(BolusType.Dual, 2d, null, 2d)]
+    [InlineData(BolusType.Dual, null, null, null)]
+    [InlineData(BolusType.Square, null, 1.5, null)]
+    [InlineData(BolusType.Normal, null, 1.5, null)]
+    [InlineData(null, null, 1.5, null)]
+    public async Task Update_takes_the_part_given_at_once_of_a_dual_bolus_and_keeps_the_stored_one_when_it_is_left_out(
+        BolusType? type, double? stored, double? sent, double? expected)
+    {
+        var id = Guid.NewGuid();
+        var before = new Bolus { Id = id, Timestamp = new DateTime(2026, 10, 27, 7, 30, 0, DateTimeKind.Utc), Insulin = 4, BolusType = type, ImmediateInsulin = stored };
+        _repoMock.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(before);
+        Bolus? after = null;
+        CaptureUpdate(id, b => after = b);
+
+        await CreateController().Update(id, new UpdateBolusRequest { Timestamp = before.Timestamp, Insulin = 4, Duration = 60, ImmediateInsulin = sent });
+
+        after!.ImmediateInsulin.Should().Be(expected);
+        after.BolusType.Should().Be(type);
+    }
 
     private static readonly Guid LinkedInsulin = Guid.Parse("0192f0e4-0000-7000-8000-000000000001");
 

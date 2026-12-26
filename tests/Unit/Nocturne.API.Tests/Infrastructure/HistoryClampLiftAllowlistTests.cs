@@ -63,6 +63,9 @@ public class HistoryClampLiftAllowlistTests
         // A run completed at a time before the clamp's window: it targets only running instances, which the clamp
         // shows, and reads back only the one it completed.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.CompleteInstanceAsync",
+        // A report is compared with the period of the configuration history it falls in, hidden or not, and changes it.
+        // No row is answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/AidConfigurationRepository.cs: AidConfigurationRepository.RecordAsync",
         // The run a taken-back run had replaced can have ended before the clamp's window. The read only decides whether
         // a start is refused and what it completes; the revert gives back only runs that are running again.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.GetCompletedByAsync",

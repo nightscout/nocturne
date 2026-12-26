@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiException } from "@nocturne/api-client";
 import type { Entry } from "#lib/websocket/types.js";
-import { GlucoseList, RecordList, newestFirst } from "./window-list.svelte";
+import { GlucoseList, NoteList, RecordList, newestFirst } from "./window-list.svelte";
 
 const NOW = Date.parse("2026-10-20T12:00:00Z");
 const MINUTE = 60_000;
@@ -27,6 +27,20 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe("NoteList", () => {
+  it("keeps the writer a read named when a live edit arrives without one", async () => {
+    const note = { id: "n", mills: Date.now(), text: "stressed", author: "Anna" };
+    const list = new NoteList({ name: "notes", cap: 10, read: () => Promise.resolve([note]) });
+    (await list.read())();
+
+    list.apply("update", { doc: { ...note, text: "calm", author: undefined } });
+    expect(list.rows).toMatchObject([{ text: "calm", author: "Anna" }]);
+
+    list.apply("delete", { doc: undefined, id: "n" });
+    expect(list.rows).toEqual([]);
+  });
 });
 
 describe("RecordList", () => {
@@ -57,6 +71,76 @@ describe("RecordList", () => {
     const lastFrom = () => Date.parse(read.mock.calls.at(-1)![0]);
     return { list, read, readAt, ask, lastFrom };
   }
+
+  describe("told to start over", () => {
+    /** A list whose reads cover the last half hour, and that holds a row from two days ago. */
+    async function holdingOlder() {
+      const made = makeList();
+      await made.readAt(NOW - 25 * HOUR, [row("older", NOW - 48 * HOUR)]);
+      await made.readAt(NOW, [row("a", NOW), row("older", NOW - 48 * HOUR)]);
+      expect(ids(made.list)).toEqual(["a", "older"]);
+      return made;
+    }
+
+    it("keeps the rows until a read answers, then only what the last day's read brings", async () => {
+      const { list, readAt, lastFrom } = await holdingOlder();
+
+      list.startOver();
+      expect(ids(list)).toEqual(["a", "older"]);
+      const missed = await readAt(NOW + MINUTE, [row("b", NOW - HOUR)]);
+
+      expect(lastFrom()).toBe(NOW + MINUTE - 24 * HOUR);
+      expect(ids(list)).toEqual(["b"]);
+      expect(missed).toBe(0);
+    });
+
+    it("does so once", async () => {
+      const { list, readAt, lastFrom } = await holdingOlder();
+      list.startOver();
+      await readAt(NOW + MINUTE, [row("a", NOW)]);
+
+      const missed = await readAt(NOW + 2 * MINUTE, [row("a", NOW), row("b", NOW + MINUTE)]);
+
+      expect(lastFrom()).toBe(NOW - 2 * MINUTE);
+      expect(missed).toBe(1);
+    });
+
+    it("still owes it after a read that failed, and keeps the rows", async () => {
+      const { list, readAt } = await holdingOlder();
+      list.startOver();
+
+      await readAt(NOW + MINUTE, offline());
+      expect(ids(list)).toEqual(["a", "older"]);
+      expect(list.failed).toBe(true);
+      await readAt(NOW + 2 * MINUTE, []);
+
+      expect(ids(list)).toEqual([]);
+      expect(list.failed).toBe(false);
+    });
+
+    it("still owes it after a read asked for before", async () => {
+      const { list, readAt, ask } = await holdingOlder();
+      const early = ask();
+      list.startOver();
+
+      await early([row("a", NOW)]);
+      expect(ids(list)).toEqual(["a", "older"]);
+      await readAt(NOW + MINUTE, []);
+
+      expect(ids(list)).toEqual([]);
+    });
+
+    it("keeps a row that arrives while the read is in flight", async () => {
+      const { list, ask } = await holdingOlder();
+      list.startOver();
+      const answer = ask();
+      list.apply("create", { doc: row("live", NOW) });
+
+      await answer([]);
+
+      expect(ids(list)).toEqual(["live"]);
+    });
+  });
 
   describe("what a read asks for", () => {
     it("is the last day at first, up to the cap", async () => {
@@ -764,6 +848,18 @@ describe("GlucoseList", () => {
     const readAt = async (atMs: number) => (await list.read(atMs))();
     return { list, read, first, readAt };
   }
+
+  it("drops a reading stamped ahead of the clock when it starts over, as a slow clock sees the newest", async () => {
+    const { list, first, readAt } = makeList();
+    first.mockResolvedValue([reading("left", NOW - MINUTE)]);
+    await readAt(NOW);
+    list.addCreated([reading("ahead", NOW + 2 * MINUTE, 300)]);
+    list.startOver();
+
+    await readAt(NOW + 1_000);
+
+    expect(names(list)).toEqual(["left"]);
+  });
 
   describe("two readings of one time", () => {
     // The uploader's ids sort the other way from the ids of the records.

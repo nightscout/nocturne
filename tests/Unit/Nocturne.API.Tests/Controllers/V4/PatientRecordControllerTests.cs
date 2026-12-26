@@ -9,6 +9,7 @@ using Nocturne.API.Controllers.V4.Health;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -32,6 +33,7 @@ public class PatientRecordControllerTests
     private readonly Mock<ISensorSessionInferenceRunner> _sessionInference = new();
     private readonly Mock<ISensorSessionInferenceService> _inference = new();
     private readonly Mock<ITenantCache> _tenantCache = new();
+    private readonly Mock<IPrimaryCgm> _primaryCgm = new();
     private readonly Mock<IDeviceTrackerProvisioner> _trackerProvisioner = new();
     private readonly PatientRecordController _controller;
 
@@ -50,6 +52,7 @@ public class PatientRecordControllerTests
         _controller = new PatientRecordController(
             _recordRepo.Object,
             _deviceRepo.Object,
+            _primaryCgm.Object,
             _insulinRepo.Object,
             _deviceService.Object,
             _sensorGlucoseRepo.Object,
@@ -530,5 +533,46 @@ public class PatientRecordControllerTests
 
         sent!.IsPrimary.Should().Be(expectedPrimary);
         _insulinRepo.Verify(r => r.SetPrimaryAsync(sent.Id, It.IsAny<CancellationToken>()), expectedPrimary ? Times.Once() : Times.Never());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SetPrimaryCgm_RefusesADeviceThatIsNotInUse(bool named)
+    {
+        var id = Guid.NewGuid();
+        _primaryCgm.Setup(p => p.NameAsync(id, WriteOrigin.Live, It.IsAny<CancellationToken>())).ReturnsAsync(named);
+
+        var result = await _controller.SetPrimaryCgm(new SetPrimaryCgmRequest(id));
+
+        ((Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult)result).StatusCode.Should().Be(named ? 204 : 400);
+    }
+
+    [Fact]
+    public async Task ReorderDevices_KeepsThePrimaryFirst_AndReturnsWhereItEndedUp()
+    {
+        var (primary, other) = (Cgm(), Cgm());
+        primary.Rank = 1;
+        other.Rank = 0;
+        var moved = new PatientDevice { Id = primary.Id, DeviceCategory = DeviceCategory.CGM, Rank = -1 };
+        _deviceRepo.Setup(r => r.ReorderAsync(It.IsAny<IReadOnlyList<(Guid, int)>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([other, primary]);
+        _primaryCgm.Setup(p => p.KeepFirstAsync(WriteOrigin.Live, It.IsAny<CancellationToken>())).ReturnsAsync(moved);
+
+        var result = await _controller.ReorderDevices([new DeviceRankAssignment(other.Id, 0), new DeviceRankAssignment(primary.Id, 1)]);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<IEnumerable<PatientDevice>>()
+            .Which.Should().Equal(other, moved);
+    }
+
+    [Fact]
+    public async Task AWriteOfADevice_KeepsThePrimaryFirst()
+    {
+        GivenCreateEchoes();
+        await _controller.CreateDevice(Cgm());
+        var device = Cgm();
+        await _controller.UpdateDevice(device.Id, device);
+
+        _primaryCgm.Verify(p => p.KeepFirstAsync(WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 }

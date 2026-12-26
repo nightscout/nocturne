@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { BolusType, DataSourceKind, DeviceEventType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
+import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 
 const toastError = vi.hoisted(() => vi.fn());
 type ToastOptions = { action: { label: string; onClick: () => Promise<void> } };
@@ -26,6 +27,7 @@ const handlers = vi.hoisted(() => {
     id: string;
     correlationId?: string;
     duration?: number;
+    immediateInsulin?: number;
     insulin?: number;
     insulinType?: string;
   };
@@ -142,9 +144,10 @@ vi.mock("#lib/api/generated/basalInjections.generated.remote.js", async (importO
     ),
   };
 });
+const insulins = vi.hoisted(() => ({ current: [] as unknown[] }));
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return { getInsulins: () => remoteQuery(() => []) };
+  return { getInsulins: () => remoteQuery(() => insulins.current) };
 });
 
 // Closing the dialog steps browser history back, which in the test runner leaves the test page.
@@ -556,6 +559,55 @@ describe("EntryEditDialog saves", () => {
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(received("bolus.create")).not.toHaveProperty("correlationId");
       expect(received("carbs.create")).toMatchObject({ carbs: 30, correlationId: GROUP });
+    });
+
+    it("gives a new note the id of the dose it is saved with", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await addSection("Notes");
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await page.getByLabelText("Text").fill("pizza");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("note.create")).toMatchObject({ text: "pizza", correlationId: GROUP });
+    });
+
+    it("gives a new injection the id of the note saved before it", async () => {
+      handlers["note.create"].mockResolvedValueOnce({ id: id(4), correlationId: GROUP });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await addSection("Notes");
+      await addSection("Long-acting injection");
+      await page.getByLabelText("Text").fill("late");
+      await page.getByLabelText("Units (U)").fill("10");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("basalInjection.create")).toMatchObject({ correlationId: GROUP });
+    });
+
+    it("moves a stored note without an id to the group of the dose added to it", async () => {
+      handlers["carbs.create"].mockResolvedValueOnce({ id: id(2), correlationId: GROUP });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, {
+        open: true,
+        entry: { kind: "note", data: { id: id(4), mills: at, text: "pizza" } },
+        onClose,
+      });
+
+      await addSection("Carbs");
+      await page.getByLabelText("Carbs (g)").fill("45");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("note.update")).toMatchObject({
+        id: id(4),
+        request: { text: "pizza", correlationId: GROUP },
+      });
     });
 
     it.each([
@@ -1392,6 +1444,23 @@ describe("EntryEditDialog saves", () => {
       await expect.element(save).toBeDisabled();
     });
 
+    it("holds the save of a number out of range, but not of a stored one that nobody touched", async () => {
+      const entry: EntryRecord = {
+        kind: "bolus",
+        data: { id: id(1), insulin: 2, unabsorbed: -0.3 },
+      };
+      await render(EntryEditDialog, { open: true, entry, onClose: () => {} });
+      const save = page.getByRole("button", { name: "Save changes" });
+      await page.getByRole("button", { name: "Advanced" }).click();
+      await expect.element(page.getByLabelText("Unabsorbed (U)")).toHaveValue(-0.3);
+      await expect.element(save).toBeEnabled();
+
+      await page.getByLabelText("Insulin (U)").fill("-2");
+      await userEvent.tab();
+      await expect.element(page.getByText("Enter 0 or more in Insulin (U).")).toBeVisible();
+      await expect.element(save).toBeDisabled();
+    });
+
     it("no longer holds the save once its field is gone", async () => {
       await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
@@ -1453,6 +1522,124 @@ describe("EntryEditDialog saves", () => {
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(received("bolus.update")).toMatchObject({ request: { insulin: 3 } });
       expect(received("bolus.update")).not.toHaveProperty("request.duration");
+    });
+  });
+
+  it("offers for an injection the insulins of its own day", async () => {
+    insulins.current = [
+      { id: id(8), name: "Lantus", role: "Basal", isCurrent: false, endDate: "2026-03-10" },
+    ];
+    try {
+      const data = { id: id(6), units: 10, mills: Date.parse("2026-03-10T12:00:00Z") };
+      const entry: EntryRecord = { kind: "basalInjection", data };
+      await render(EntryEditDialog, { open: true, entry, onClose: () => {} });
+
+      await page.getByText("Select insulin...").click();
+      await expect.element(page.getByRole("option", { name: "Lantus" })).toBeVisible();
+    } finally {
+      insulins.current = [];
+    }
+  });
+
+  it("starts a new BG check in the unit the person reads", async () => {
+    glucoseUnits.current = "mmol";
+    try {
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+      await addSection("BG check");
+      await page.getByLabelText("Glucose").fill("5.5");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bgCheck.create")).toMatchObject({ glucose: 5.5, units: "Mmol" });
+    } finally {
+      glucoseUnits.current = "mg/dl";
+    }
+  });
+
+  describe("the parts of an extended bolus", () => {
+    const atOnce = page.getByLabelText("Given at once (U)");
+    const duration = page.getByLabelText("Duration (min)");
+
+    it("hold the save of a new one until they are entered, and are sent", async () => {
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await page.getByLabelText("Insulin (U)").fill("5");
+      await chooseBolusType("Dual wave");
+      await duration.fill("120");
+      await userEvent.tab();
+      await expect.element(page.getByText(/Enter the insulin given at once/)).toBeVisible();
+      await expect.element(saveButton()).toBeDisabled();
+      await atOnce.fill("2");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.create")).toMatchObject({
+        insulin: 5,
+        bolusType: "Dual",
+        duration: 120,
+        immediateInsulin: 2,
+      });
+    });
+
+    it.each(["Square wave", "Normal"])("send no split with a %s bolus", async (type) => {
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await chooseBolusType("Dual wave");
+      await atOnce.fill("1");
+      await duration.fill("60");
+      await chooseBolusType(type);
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.create")).not.toHaveProperty("immediateInsulin");
+    });
+
+    it("can be filled in on a stored one that lacks them", async () => {
+      const onClose = vi.fn();
+      const entry: EntryRecord = {
+        kind: "bolus",
+        data: { id: id(1), mills: at, insulin: 5, bolusType: BolusType.Dual, duration: 60 },
+      };
+      await render(EntryEditDialog, { open: true, entry, onClose });
+      const save = page.getByRole("button", { name: "Save changes" });
+
+      await expect.element(save).toBeEnabled();
+      await atOnce.fill("6");
+      await expect.element(save).toBeDisabled();
+      await atOnce.fill("2");
+      await save.click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.update")).toMatchObject({
+        request: { insulin: 5, duration: 60, immediateInsulin: 2 },
+      });
+    });
+
+    it("cannot be taken from a bolus saved a moment ago", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({
+        id: id(1),
+        duration: 60,
+        immediateInsulin: 1,
+      });
+      handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+
+      await enterMeal();
+      await chooseBolusType("Dual wave");
+      await atOnce.fill("1");
+      await duration.fill("60");
+      await saveButton().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await atOnce.clear();
+      await userEvent.tab();
+
+      await expect.element(page.getByText(/You cannot remove it from this bolus/)).toBeVisible();
+      await expect.element(saveButton()).toBeDisabled();
     });
   });
 
@@ -1808,10 +1995,22 @@ describe("EntryEditDialog saves", () => {
       await expect.element(stored).toBeVisible();
       await expect.element(save).toBeDisabled();
 
-      await amount.fill("0");
+      // The API takes an injection only above 0.
+      const least = row.entry.kind === "basalInjection" ? 0.5 : 0;
+      if (least > 0) {
+        await amount.fill("0");
+        await userEvent.tab();
+        await expect
+          .element(page.getByText("Enter more than 0 units for this injection."))
+          .toBeVisible();
+        await expect.element(save).toBeDisabled();
+      }
+      await amount.fill(String(least));
       await save.click();
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received(`${row.entry.kind}.update`)).toMatchObject({ request: { [row.field]: 0 } });
+      expect(received(`${row.entry.kind}.update`)).toMatchObject({
+        request: { [row.field]: least },
+      });
     });
 
     it.each([
@@ -1836,7 +2035,7 @@ describe("EntryEditDialog saves", () => {
       await expect.element(page.getByText(reason)).toBeVisible();
       await expect.element(saveButton()).toBeDisabled();
 
-      await page.getByLabelText(label, { exact: true }).fill("0");
+      await page.getByLabelText(label, { exact: true }).fill("1");
       await saveButton().click();
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(handlers[handler]).toHaveBeenCalledOnce();
