@@ -710,8 +710,10 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
         (await Trackers().GetActiveInstancesForDefinitionAsync(_definition)).Should().ContainSingle("one stop ends one run");
     }
 
-    [Fact]
-    public async Task A_live_end_that_moved_an_end_is_reported_although_its_commit_reported_a_failure()
+    [Theory]
+    [InlineData(TransactionFault.BeforeCommit)]
+    [InlineData(TransactionFault.AfterCommit)]
+    public async Task A_live_end_moves_an_end_once_when_its_commit_reports_a_failure(TransactionFault failure)
     {
         await EndsOnSensorStopAsync();
         var (copy, sent) = Stops(-5);
@@ -720,7 +722,7 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
         var own = await Events(reacts: false).CreateAsync(sent, WriteOrigin.Live);
         _broadcasts.Clear();
         // The copy's undo commits first, and finds nothing to reopen.
-        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, passing: 1);
+        var fault = new FirstTransactionFault(failure, passing: 1);
         var trackers = new TrackerRepository(
             new SuppliedContextFactory(() => TestContexts.Context(
                 database.AppConnectionString, _tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))),
