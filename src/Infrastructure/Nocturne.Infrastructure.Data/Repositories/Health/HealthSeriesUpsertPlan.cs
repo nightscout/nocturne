@@ -16,11 +16,13 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 /// For one key a live row wins over a deleted one and over a block (<see cref="RecreationBlockStore"/>). A record
 /// either of whose keys then names one the user deleted is not written, whatever the other key names. Otherwise it
 /// writes the live row of its sync key, else the live row of its id, else the row of its id that the system deleted,
-/// which it revives: an insert beside that row would collide with its primary key. A row the system deleted that only
-/// the sync key names stays as it is, and a new row is stored beside it.
+/// which it revives: an insert beside that row would collide with its primary key. When a live row already has the sync
+/// key the revived row would hold, the record writes that live row, and the deleted one stays as it is. A row the
+/// system deleted that only the sync key names stays as it is, and a new row is stored beside it.
 /// </para>
 /// <para>
-/// Of the records of a batch that share a key or a row, the last that is not refused is written.
+/// Of the records of a batch that share a key or a row, the last that is not refused is written. The sync key of the
+/// row a record writes counts as a key of that record.
 /// </para>
 /// <para>
 /// The unique indexes span the whole tenant, so a history-clamped writer's keys are read again with the clamp
@@ -90,7 +92,7 @@ internal static class HealthSeriesUpsertPlan
     }
 
     /// <summary>
-    /// The positions left when each record gives way to a later one with its sync key, its primary key or its row.
+    /// The positions left when each record gives way to a later one with one of its keys or its row.
     /// A record that itself gives way, or that is refused, takes nothing from the ones before it.
     /// </summary>
     private static HashSet<int> LastOfEachKey<TModel, TEntity>(
@@ -103,7 +105,8 @@ internal static class HealthSeriesUpsertPlan
         for (var position = sent.Count - 1; position >= 0; position--)
         {
             var (refused, row) = matches[position];
-            object?[] keys = [sent[position].Entity.Id, sent[position].Entity.SyncKey(), row];
+            var entity = sent[position].Entity;
+            object?[] keys = [entity.Id, entity.SyncKey(), row, row?.SyncKeyOnceUpserted(entity)];
             if (refused || keys.OfType<object>().Any(taken.Contains))
                 continue;
 
@@ -153,12 +156,38 @@ internal static class HealthSeriesUpsertPlan
                 (stored._bySyncKey, stored._byOriginalId, stored._byPrimaryKey) = Index([.. shown, .. stored._hidden]);
             }
 
+            await stored.ReadRowsBesideRevivedAsync(sent, ct);
+
             var named = sent.Where(s => s.Id is not null).ToList();
             stored._blockedSyncKeys = await db.GetStoredSyncKeyBlocksAsync(sent.Select(s => s.Entity), ct);
             stored._blockedOriginalIds = await db.HeldKeysAsync<TEntity>(RecreationBlockKind.OriginalId, named.Select(s => s.Id!), ct);
             stored._blockedPrimaryKeys = await db.HeldKeysAsync<TEntity>(
                 RecreationBlockKind.Id, named.Select(s => s.Entity.Id.ToString()), ct);
             return stored;
+        }
+
+        /// <summary>Reads the live rows that hold the sync key of a row this batch would revive.</summary>
+        private async Task ReadRowsBesideRevivedAsync<TModel>(List<Sent<TModel, TEntity>> sent, CancellationToken ct)
+            where TModel : class, IProcessableDocument
+        {
+            var revived = sent.Where(s => Live(RowsOfSyncKey(s)) is null).Select(RowOfId).OfType<TEntity>()
+                .Where(row => row.DeletedAt is not null && row.SyncKey() is not null).ToList();
+            if (revived.Count == 0)
+                return;
+
+            var beside = await ReadAsync(ct);
+            if (_db.HistoryClamped)
+            {
+                var all = await _db.WriteWithHistoryClampLiftedAsync(ReadAsync, ct);
+                _hidden.UnionWith(all.Except(beside).Except(_byPrimaryKey.Values));
+                beside = all;
+            }
+
+            (_bySyncKey, _byOriginalId, _byPrimaryKey) = Index([.. _byPrimaryKey.Values.Union(beside)]);
+
+            async Task<List<TEntity>> ReadAsync(CancellationToken token) =>
+                [.. (await _db.Set<TEntity>().IncludingDeleted().GoverningRowsBySyncKeyAsync(revived, token)).Values
+                    .Where(row => row.DeletedAt is null)];
         }
 
         public bool IsHidden(TEntity row) => _hidden.Contains(row);
@@ -172,7 +201,22 @@ internal static class HealthSeriesUpsertPlan
                 IsHeld(bySyncKey, sent.Entity.SyncKey() is { } key && _blockedSyncKeys.Contains(key))
                 || IsHeld(byId, sent.Id is { } id
                     && (_blockedOriginalIds.Contains(id) || _blockedPrimaryKeys.Contains(sent.Entity.Id.ToString())));
-            return refused ? (true, null) : (false, Live(bySyncKey) ?? Live(byId) ?? byId.FirstOrDefault());
+            if (refused)
+                return (true, null);
+
+            var row = Live(bySyncKey) ?? RowOfId(sent);
+            return (false, row?.DeletedAt is null ? row : LiveRowBeside(row, sent.Entity) ?? row);
+        }
+
+        /// <summary>The live row with the sync key <paramref name="deleted"/> would hold once it is revived.</summary>
+        private TEntity? LiveRowBeside(TEntity deleted, TEntity uploaded) =>
+            deleted.SyncKeyOnceUpserted(uploaded) is { } key ? Live([.. _bySyncKey[key]]) : null;
+
+        private TEntity? RowOfId<TModel>(Sent<TModel, TEntity> sent)
+            where TModel : class, IProcessableDocument
+        {
+            var rows = RowsOfId(sent);
+            return Live(rows) ?? rows.FirstOrDefault();
         }
 
         private bool MissesALiveRow<TModel>(Sent<TModel, TEntity> sent)
