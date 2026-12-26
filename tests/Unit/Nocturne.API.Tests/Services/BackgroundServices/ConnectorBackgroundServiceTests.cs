@@ -171,6 +171,7 @@ public class ConnectorBackgroundServiceTests
         // Registered unconditionally, as production does: a harness that leaves it out would let
         // every test that does not pass one run down a path production never takes.
         services.AddSingleton(tokenCache ?? new ConnectorTokenCache(TimeProvider.System));
+        services.AddSingleton(new SourcePace(TimeProvider.System));
 
         db.AddToServices(services);
 

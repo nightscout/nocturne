@@ -151,6 +151,7 @@ public class ConnectorDataStallHealthWriteTests
 
         await using var services = new ServiceCollection()
             .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System))
+            .AddSingleton(new SourcePace(TimeProvider.System))
             .AddSingleton(configurations.Object)
             .AddSingleton(new StoredSignInHolds().Open())
             .AddSingleton(publisher.Object)

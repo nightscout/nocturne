@@ -33,13 +33,18 @@ public static class HttpClientExtensions
         /// <param name="timeout">Request timeout (defaults to 2 minutes)</param>
         /// <param name="connectTimeout">Connection timeout (defaults to 5 seconds)</param>
         /// <param name="addResilience">Whether to add resilience policies (retry, circuit breaker)</param>
+        /// <param name="pacedByAddress">
+        ///     Whether the syncs of all connections to one address take turns (<see cref="SourcePace"/>). Off for a
+        ///     source whose limits are not the address's.
+        /// </param>
         public IHttpClientBuilder ConfigureConnectorClient(
             string? baseUrl,
             Dictionary<string, string>? additionalHeaders = null,
             string? userAgent = null,
             TimeSpan? timeout = null,
             TimeSpan? connectTimeout = null,
-            bool addResilience = false)
+            bool addResilience = false,
+            bool pacedByAddress = true)
         {
             var effectiveTimeout = timeout ?? TimeSpan.FromMinutes(2);
             var effectiveConnectTimeout = connectTimeout ?? TimeSpan.FromSeconds(5);
@@ -106,6 +111,9 @@ public static class HttpClientExtensions
             {
                 builder.ConfigureConnectorResilience();
             }
+
+            if (!pacedByAddress)
+                return builder;
 
             // Beneath the retry handler, so that each send of it is paced.
             builder.Services.TryAddSingleton(services => new SourcePace(services.GetRequiredService<TimeProvider>()));

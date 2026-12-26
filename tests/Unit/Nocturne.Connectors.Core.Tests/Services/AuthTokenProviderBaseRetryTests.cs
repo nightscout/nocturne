@@ -6,6 +6,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
@@ -60,6 +61,33 @@ public class AuthTokenProviderBaseRetryTests
         token.Should().BeNull();
         attempts.Should().Be(3, "maxRetries counts attempts, not retries on top of a first try");
         delays.DelayedAttempts.Should().Equal([0, 1], "three attempts leave two gaps to delay in");
+    }
+
+    /// <summary>
+    ///     A limit is no word on the credentials, whichever way it ends the sign-in: the run is then paced
+    ///     and shown as a limit, not as a sign-in that failed.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 3)]
+    [InlineData(true, 1)]
+    public async Task ExecuteWithRetryAsync_ALimit_IsNamedAsOne(bool endedByThePace, int expectedAttempts)
+    {
+        using var provider = BuildProvider(new RecordingRetryDelayStrategy());
+        var attempts = 0;
+
+        var token = await provider.InvokeExecuteWithRetryAsync(
+            _ =>
+            {
+                attempts++;
+                throw endedByThePace
+                    ? new SourceFetchException("limited", FetchFailure.Of(HttpStatusCode.TooManyRequests))
+                    : new HttpRequestException("limited", null, HttpStatusCode.TooManyRequests);
+            },
+            maxRetries: 3);
+
+        token.Should().BeNull();
+        attempts.Should().Be(expectedAttempts);
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.RateLimited);
     }
 
     /// <summary>
