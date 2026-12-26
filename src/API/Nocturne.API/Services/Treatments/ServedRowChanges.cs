@@ -111,19 +111,22 @@ internal sealed class ServedRowChanges(
 
     private async Task SendChangesAsync(IReadOnlyList<ServedRows> before, long? began)
     {
-        var after = await TryReadAsync(
+        var now = await TryReadAsync<List<ServedRows>?>(
             async projection =>
             {
-                List<Treatment> served = [];
+                List<ServedRows> served = [];
                 foreach (var around in before)
-                    served.AddRange(await projection.GetServedNowAsync(around, CancellationToken.None));
-                return ById(served);
+                    served.Add(await projection.GetServedNowAsync(around, CancellationToken.None));
+                return served;
             },
             null);
-        if (after is null)
+        if (now is null)
             return;
 
         var held = ById(before.SelectMany(b => b.Treatments));
+        var after = ById(now.SelectMany(n => n.Treatments));
+        // What another write put beside the written rows meanwhile, which that write can have told of apart.
+        var joined = now.SelectMany(n => n.Around).Except(before.SelectMany(b => b.Around));
         List<Treatment> created = [.. after.Values.Where(t => !held.ContainsKey(t.Id!))];
         List<Treatment> updated = [.. after.Values.Where(t => held.TryGetValue(t.Id!, out var was) && Json(was) != Json(t))];
         List<Treatment> removed = [.. held.Values.Where(t => !after.ContainsKey(t.Id!))];
@@ -139,7 +142,7 @@ internal sealed class ServedRowChanges(
         await new ServedTreatmentEvents(
                 events, overlapping,
                 rows => ReadAsync(projection => projection.GetServedRowsAsync(rows, CancellationToken.None)))
-            .TellAsync(told, [.. before.SelectMany(b => b.Written).Select(row => row.Id)], began);
+            .TellAsync(told, [.. before.SelectMany(b => b.Written).Concat(joined).Select(row => row.Id).Distinct()], began);
     }
 
     private static Dictionary<string, Treatment> ById(IEnumerable<Treatment> served) =>

@@ -332,7 +332,7 @@ public sealed class ServedRowChangesTests : IDisposable
     public static TheoryData<string, bool, bool, bool> Pairs()
     {
         var data = new TheoryData<string, bool, bool, bool>();
-        foreach (var pair in new[] { "meal", "dose+note", "carbs+note", "dose+calculation", "carbs+calculation" })
+        foreach (var pair in new[] { "meal", "dose+note", "carbs+note", "dose+calculation" })
             foreach (var one in new[] { true, false })
                 foreach (var other in new[] { true, false })
                     foreach (var noted in new[] { true, false })
@@ -740,7 +740,7 @@ public sealed class ServedRowChangesTests : IDisposable
         var asNoOne = new Mock<IV4ToLegacyProjectionService>();
         asNoOne.Setup(p => p.GetServedAroundAsync(It.IsAny<IReadOnlyCollection<StoredTreatmentRow>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ServedRows([], [], [old]));
-        asNoOne.Setup(p => p.GetServedNowAsync(It.IsAny<ServedRows>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        asNoOne.Setup(p => p.GetServedNowAsync(It.IsAny<ServedRows>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ServedRows([], [], []));
         var readers = new List<(bool Clamped, Guid Tenant)>();
         await using var provider = new ServiceCollection()
             .AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor())

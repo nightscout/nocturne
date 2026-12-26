@@ -110,10 +110,10 @@ internal interface IV4ToLegacyProjectionService
     Task<ServedRows> GetServedAroundAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
 
     /// <summary>
-    /// The treatments reads serve now from the rows of <paramref name="before"/>, and from the copies linked with the
-    /// written rows since.
+    /// The treatments reads serve now from the rows of <paramref name="before"/>, and from those another write put around
+    /// the written rows since: a linked copy, or the other half of a meal.
     /// </summary>
-    Task<IReadOnlyList<Treatment>> GetServedNowAsync(ServedRows before, CancellationToken ct = default);
+    Task<ServedRows> GetServedNowAsync(ServedRows before, CancellationToken ct = default);
 
     /// <summary>What <paramref name="write"/> changed of the treatments reads serve, for the records it hid as copies.</summary>
     Task<ServedCopies> GetServedCopiesAsync(CopyWrite write, CancellationToken ct = default);

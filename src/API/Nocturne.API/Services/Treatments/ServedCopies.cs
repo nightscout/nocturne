@@ -93,8 +93,8 @@ internal sealed record ServedByRows(
     IReadOnlyList<Treatment> Served, IReadOnlyList<IReadOnlyList<Guid>> Groups, IReadOnlySet<string> Gone,
     IReadOnlyDictionary<Guid, IReadOnlySet<string>> InPlaceOf, IReadOnlySet<Guid> Folded, ILookup<Guid, Guid> Calculations)
 {
-    /// <summary>The carb intakes served in a meal, as the treatment each is when it is served apart.</summary>
-    public IReadOnlyDictionary<Guid, Treatment> CarbsApart { get; init; } = new Dictionary<Guid, Treatment>();
+    /// <summary>The <see cref="Folded"/> rows, as the treatment each is when it is served apart.</summary>
+    public IReadOnlyDictionary<Guid, Treatment> Apart { get; init; } = new Dictionary<Guid, Treatment>();
 }
 
 /// <summary>What a write changed of the treatments stored records are served as (<see cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>).</summary>

@@ -94,12 +94,12 @@ internal sealed class ServedTreatmentEvents(
 
             bool IsFolded(Treatment t) => t.RecordId is { } record && CopiesOf(record).Any(now.Folded.Contains) && !CopiesOf(record).Any(partsLeftAlone.Contains);
 
-            // Another write that told of a row and ended before this one was noted does not look at it again: carbs told apart
-            // from a dose that was not stored yet, or a part left by the delete of a dose and deleted by this write.
+            // A write that told of a row and ended before this one was noted does not look at it again: a part of this
+            // treatment told apart before the dose was stored, or one left by the delete of a dose and deleted by this write.
             IEnumerable<Treatment> ToldByOthers() =>
                 overlapping.ToldIn(moved, began)
                     .Where(told => now.Gone.Contains(told.Document)
-                        || (now.CarbsApart.GetValueOrDefault(told.Row)?.Id == told.Document && !partsLeftAlone.Contains(told.Row)))
+                        || (now.Apart.GetValueOrDefault(told.Row)?.Id == told.Document && !partsLeftAlone.Contains(told.Row)))
                     .Select(told => new Treatment { Id = told.Document, RecordId = told.Row });
 
             bool TakesThePlaceOfOneSent(Treatment t) =>
@@ -122,7 +122,7 @@ internal sealed class ServedTreatmentEvents(
             Treatment? CarbsThatTookOver(ServedChange change) =>
                 change.Served is { RecordId: { } meal, CarbsRecordId: { } half }
                 && sent.Any(s => s.Served.RecordId == meal && s.Served.CarbsRecordId is { } was && !CopiesOf(half).Contains(was))
-                    ? now.CarbsApart.GetValueOrDefault(half)
+                    ? now.Apart.GetValueOrDefault(half)
                     : null;
 
             IEnumerable<Guid> PartsOf(Treatment t) =>

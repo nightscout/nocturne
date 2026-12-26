@@ -536,18 +536,14 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// What is around the rows is looked up again: another write can have stored or restored a part of their treatments
-    /// since <paramref name="before"/>, the other half of a meal for example.
-    /// </remarks>
-    public async Task<IReadOnlyList<Treatment>> GetServedNowAsync(ServedRows before, CancellationToken ct = default)
+    public async Task<ServedRows> GetServedNowAsync(ServedRows before, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.LookUpPlannedForAsync(before.Around.Count, async token =>
         {
             var rows = await AroundAsync(db, before.Written, token);
             rows.UnionWith(before.Around);
-            return await AssembleAsync(db, await ShownAsync(db, rows, token), token);
+            return new ServedRows(before.Written, rows, await AssembleAsync(db, await ShownAsync(db, rows, token), token));
         }, ct);
     }
 
@@ -856,12 +852,12 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             .ToLookup(pair => pair.Dose, pair => pair.Calculation);
         return new ServedByRows(treatments, RowsOf(groups), gone, inPlaceOf, folded, withDose)
         {
-            CarbsApart = (await ServeAsync(db, [.. shown.Where(row => row.Record is CarbIntake && folded.Contains(row.Id))], ct))
-                .ToDictionary(RecordId, Apart),
+            Apart = (await ServeAsync(db, [.. shown.Where(row => folded.Contains(row.Id))], ct))
+                .ToDictionary(RecordId, ServedApart),
         };
 
         // Clients hold a duplicate group under the id of the copy that names it.
-        static Treatment Apart(FetchedRecord row)
+        static Treatment ServedApart(FetchedRecord row)
         {
             var treatment = row.Table.Project(row.Record, CarbFoodIndex.Empty);
             treatment.Id = row.ServedAs ?? treatment.Id;
