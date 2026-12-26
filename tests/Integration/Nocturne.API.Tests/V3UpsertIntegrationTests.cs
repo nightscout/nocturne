@@ -405,6 +405,11 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
             var answer = await SendAsync(HttpMethod.Patch, $"treatments/{dose}", new JsonObject { [field] = 0 });
 
             answer.Status.Should().Be(HttpStatusCode.OK, answer.Body.ToJsonString());
+            var totals = await TotalsAsync();
+            (totals.Insulin, totals.Carbs).Should().Be(field == "carbs" ? (2.5, 0) : (0, 30));
+            // The calculation of a wizard without a bolus holds the carbs itself.
+            if (eventType == "Bolus Wizard" && field == "insulin")
+                continue;
             (await StoredAsync()).Should().BeEquivalentTo(
                 field == "carbs" ? created with { Carbs = before.Carbs } : created with { Insulin = before.Insulin });
         }
