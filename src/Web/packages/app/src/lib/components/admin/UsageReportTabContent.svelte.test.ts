@@ -10,7 +10,7 @@ describe("the usage report of the administration page", () => {
     await render(Wrapper, {
       status: {
         optedOut: false,
-        lastSentAt: new Date("2026-12-26T12:00:00Z"),
+        lastSentAt: "2026-12-26T12:00:00Z",
         lastReport: report,
       },
     });

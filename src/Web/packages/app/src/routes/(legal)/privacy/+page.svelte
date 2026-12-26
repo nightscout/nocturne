@@ -139,7 +139,8 @@
 
 <p>
   Once a day, this server sends a small report to the Nocturne project. The report is about the
-  server, not about a person or a site.
+  server, not about a person or a site. The first report goes out 1 to 25 hours after the
+  installation, or after the update that adds the report.
 </p>
 
 <p>The report always has:</p>

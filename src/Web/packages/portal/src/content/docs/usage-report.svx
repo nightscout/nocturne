@@ -13,6 +13,9 @@ a time of day that each server chooses at random. A part of the report is always
 sent. The rest is usage tracking, which is on by default. An administrator can
 opt out of it.
 
+The first report goes out 1 to 25 hours after you install Nocturne, or after
+the update that adds the report. There is no notice in the app.
+
 <Callout type="info" title="No health data and no personal data">
 
   The report never has glucose readings, doses, other health values, names,

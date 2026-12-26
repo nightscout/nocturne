@@ -8,12 +8,12 @@ const props = (usageTrackingOn: boolean | null) =>
 
 describe("the privacy page", () => {
   it.each([
-    [true, "Usage tracking is on for this server."],
-    [false, "Usage tracking is off for this server."],
+    [true, /Usage tracking is on for this server\./],
+    [false, /Usage tracking is off for this server\./],
   ])("says whether usage tracking is on: %s", async (on, text) => {
     await render(PrivacyPage, props(on));
 
-    await expect.element(page.getByTestId("usage-tracking-status")).toHaveTextContent(text);
+    await expect.element(page.getByTestId("usage-tracking-status")).toMatchTextContent(text);
   });
 
   it("states what is sent, and no status, when the server does not answer", async () => {
