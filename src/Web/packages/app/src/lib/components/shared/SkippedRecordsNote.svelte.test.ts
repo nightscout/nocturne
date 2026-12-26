@@ -34,6 +34,22 @@ describe("SkippedRecordsNote", () => {
     expect(page.getByRole("link").elements()).toHaveLength(0);
   });
 
+  it("says which basal program is active, and what the pump can run", async () => {
+    await render(SkippedRecordsNote, {
+      unreadableBasalPrograms: [
+        { name: "Weekday", keepsEarlierVersion: true, isActive: true },
+        { name: "Sick", keepsEarlierVersion: false, isActive: true },
+      ],
+    });
+
+    await expect
+      .element(page.getByText('active basal program "Weekday" and did not update it.'))
+      .toMatchTextContent("stays in use, and the pump possibly runs other rates.");
+    await expect
+      .element(page.getByText('active basal program "Sick" and has no earlier version of it.'))
+      .toMatchTextContent("There is no basal rate for this program.");
+  });
+
   it("names each basal program it could not read, and says what is in use", async () => {
     await render(SkippedRecordsNote, {
       unreadableBasalPrograms: [

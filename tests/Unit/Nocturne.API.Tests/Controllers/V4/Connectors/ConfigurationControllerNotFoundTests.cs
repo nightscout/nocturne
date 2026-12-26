@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.API.Tests.Services.Connectors;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Connectors;
@@ -48,7 +49,7 @@ public class ConfigurationControllerNotFoundTests
             .Setup(s => s.DeleteConfigurationAsync(Connector, It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
-        var result = await BuildController().DeleteConfiguration(Connector, CancellationToken.None);
+        var result = await BuildController().DeleteConfiguration(Connector, NoUnreadRecords.Instance, CancellationToken.None);
 
         StatusInBody(result).Should().Be(StatusCodes.Status404NotFound);
     }

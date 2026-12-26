@@ -29,6 +29,7 @@ public class MyFitnessPalReimportTests
 
     private readonly List<ConnectorFoodEntryImport> _imported = [];
     private readonly Mock<IMetadataPublisher> _store = new();
+    private readonly InMemoryUnreadRecordKeeper _unread = new();
     private readonly Dictionary<string, string> _stored = [];
     private readonly Dictionary<string, DateTimeOffset> _storedAt = [];
     private readonly InMemoryConnectorStateStore _state = new();
@@ -66,6 +67,7 @@ public class MyFitnessPalReimportTests
         publisher.Setup(p => p.IsAvailable).Returns(available);
         publisher.Setup(p => p.Metadata).Returns(_store.Object);
         publisher.Setup(p => p.State).Returns(_state);
+        publisher.Setup(p => p.Unread).Returns(_unread);
         return new(new FakeTimeProvider(Now), [], publisher.Object, source);
     }
 
@@ -205,6 +207,68 @@ public class MyFitnessPalReimportTests
         result.Success.Should().BeTrue();
         result.ItemsUnreadable.Should().Be(0);
         _imported.Select(e => (e.ExternalEntryId, e.Carbs)).Should().Equal(("no-carbs", null), ("stored", 30m));
+    }
+
+    private static MyFitnessPalDiaryEntry Undated(string id) => new(id, "someday");
+
+    [Fact]
+    public async Task A_stored_entry_with_no_usable_date_stands_until_a_sync_reads_one_or_the_source_no_longer_has_it()
+    {
+        Stored("fixed", "deleted", "gone", "same");
+        await ReimportAsync(MyFitnessPalDiary.Of([Undated("fixed"), Undated("deleted"), Undated("gone"), Undated("same")]));
+        _unread.Standing.Keys.Should().BeEquivalentTo("entry:fixed", "entry:deleted", "entry:gone", "entry:same");
+
+        await ScheduledAsync(MyFitnessPalDiary.Of([Entry("fixed"), Entry("deleted", deleted: true), Undated("same")]));
+
+        _unread.Standing.Keys.Should().Equal("entry:same");
+    }
+
+    [Fact]
+    public async Task What_the_diary_left_out_stands_until_a_read_of_it_all_finds_every_entry_with_an_id()
+    {
+        const string noId = """{"node":{"date":"2026-07-18"}}""";
+        const string undated = """{"node":{"id":"x","date":"someday"}}""";
+        static FakeHttpHandler Diary(params string[] edges) => Page("false", edges);
+        static FakeHttpHandler Page(string hasPrevious, params string[] edges) => MyFitnessPalDiary.Answering(
+            """{"data":{"batchSync":{"foodDiaryEntries":{"edges":[EDGES],"pageInfo":{"hasPreviousPage":MORE}}}}}"""
+                .Replace("MORE", hasPrevious).Replace("EDGES", string.Join(',', [.. edges, """{"node":{"id":"kept","date":"2026-07-18","consumedNutrientSet":{"totalCarbohydrates":30}}}"""])));
+        Stored("x");
+
+        (await ReimportAsync(Diary(noId, undated))).ItemsUnreadable.Should().Be(2);
+        _unread.Standing.Keys.Should().BeEquivalentTo("entry-without-id:1", "entry:x");
+
+        _state.Resume.Clear();
+        await ScheduledAsync(Diary(noId));
+        _unread.Standing.Should().HaveCount(2, "the entry with no id can be the one that is missing");
+
+        _state.Resume.Clear();
+        await ScheduledAsync(Page("null"));
+        _unread.Standing.Should().HaveCount(2, "the read did not reach the end of the diary");
+
+        _state.Resume.Clear();
+        await ScheduledAsync(Diary());
+        _unread.Standing.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_entry_left_out_for_its_date_does_not_stand_once_a_sync_moves_it_to_a_day_outside_the_window()
+    {
+        Stored("moved");
+        await ReimportAsync(MyFitnessPalDiary.Of(Undated("moved")));
+        _unread.Standing.Keys.Should().Equal("entry:moved");
+
+        await ScheduledAsync(MyFitnessPalDiary.Of(Entry("moved") with { Date = "2024-07-18" }));
+
+        _unread.Standing.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_entry_with_no_carbs_value_is_stored_and_leaves_no_note()
+    {
+        (await ScheduledAsync(MyFitnessPalDiary.Of(Entry("no-carbs") with { Carbs = false }))).ItemsUnreadable.Should().Be(0);
+
+        _imported.Should().ContainSingle().Which.Carbs.Should().BeNull();
+        _unread.Standing.Should().BeEmpty();
     }
 
     [Fact]

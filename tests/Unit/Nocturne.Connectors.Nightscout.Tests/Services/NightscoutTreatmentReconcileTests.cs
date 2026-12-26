@@ -14,6 +14,7 @@ using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Logging;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services;
@@ -177,6 +178,56 @@ public class NightscoutTreatmentReconcileTests
         harness.CrawledIds.Concat(harness.RepublishedIds).Should().Contain([LoopGone, MongoIdA]);
         harness.Log.Warnings.Should().Contain(w => w.Contains($"{LoopGone} {nameof(UnreadDoses.Carbs)}"));
         harness.Log.Text.Should().NotContain(t => t.Contains(amount));
+    }
+
+    [Fact]
+    public async Task What_could_not_be_read_stands_with_its_time_and_kind_until_a_sync_reads_it()
+    {
+        var unread = new InMemoryUnreadRecordKeeper();
+        Task SyncAsync(params string[] upstream) => new Harness { Upstream = [.. upstream], Unread = unread }.SyncAsync();
+        string Dosed(string amounts) => Loop(LoopKept, Now.AddMinutes(-2)).Replace("\"carbs\":20", amounts);
+
+        await SyncAsync(Dosed("\"carbs\":\"some\""), Unreadable(LoopGone, Now.AddMinutes(-3)));
+        unread.Standing.Values.Select(r => (r.Kind, r.At)).Should().BeEquivalentTo(
+        [
+            (UnreadRecordKind.Carbs, (DateTime?)Now.AddMinutes(-2).UtcDateTime),
+            (UnreadRecordKind.Record, Now.AddMinutes(-3).UtcDateTime),
+        ]);
+
+        await SyncAsync(Dosed("\"insulin\":\"some\""), Unreadable(LoopGone, Now.AddMinutes(-3)));
+        unread.Standing.Values.Select(r => r.Kind).Should().BeEquivalentTo([UnreadRecordKind.Insulin, UnreadRecordKind.Record]);
+
+        await SyncAsync(Dosed("\"carbs\":20"), Loop(LoopGone, Now.AddMinutes(-3)));
+        unread.Standing.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("\"insulin\":5", UnreadRecordKind.Insulin)]
+    [InlineData("\"insulin\":0,\"carbs\":20", UnreadRecordKind.Carbs)]
+    [InlineData("\"eventType\":\"Temp Basal\",\"absolute\":1.2", UnreadRecordKind.Insulin)]
+    [InlineData("\"eventType\":\"Temp Basal\",\"absolute\":0,\"duration\":30", UnreadRecordKind.Insulin)]
+    [InlineData("\"eventType\":\"Temp Basal\",\"absolute\":0,\"duration\":0", UnreadRecordKind.Record)]
+    [InlineData("\"notes\":\"x\"", UnreadRecordKind.Record)]
+    public async Task A_treatment_that_cannot_be_read_at_all_is_reported_by_the_dose_it_holds(string fields, UnreadRecordKind kind)
+    {
+        var harness = new Harness
+        {
+            Upstream = [Loop(LoopKept, Now.AddMinutes(-2)), Unreadable(LoopGone, Now.AddMinutes(-3)).Replace("\"boluscalc\"", fields + ",\"boluscalc\"")],
+        };
+
+        await harness.SyncAsync();
+
+        harness.Unread.Standing.Values.Should().ContainSingle().Which.Kind.Should().Be(kind);
+    }
+
+    [Fact]
+    public async Task The_key_of_a_document_without_an_id_holds_nothing_of_it()
+    {
+        var harness = new Harness { Upstream = [Loop(LoopKept, Now.AddMinutes(-2)), Unreadable(null, Now.AddMinutes(-3))] };
+
+        await harness.SyncAsync();
+
+        harness.Unread.Standing.Keys.Should().ContainSingle().Which.Should().MatchRegex("^Treatment:[0-9a-f]{64}$");
     }
 
     /// <summary>The nth of a set of ids in the shape Mongo mints.</summary>
@@ -924,6 +975,8 @@ public class NightscoutTreatmentReconcileTests
         /// <summary>The connector's state, kept across this harness's runs; seeded on first use.</summary>
         public InMemoryConnectorStateStore State => _state ??= NewState();
 
+        public InMemoryUnreadRecordKeeper Unread { get; init; } = new();
+
         private InMemoryConnectorStateStore? _state;
 
         private InMemoryConnectorStateStore NewState()
@@ -1098,6 +1151,7 @@ public class NightscoutTreatmentReconcileTests
             publisher.Setup(p => p.Device).Returns(Mock.Of<IDevicePublisher>());
             publisher.Setup(p => p.Metadata).Returns(Mock.Of<IMetadataPublisher>());
             publisher.Setup(p => p.State).Returns(State);
+            publisher.Setup(p => p.Unread).Returns(Unread);
 
             var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
             registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());

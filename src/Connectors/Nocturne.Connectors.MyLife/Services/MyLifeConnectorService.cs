@@ -267,8 +267,11 @@ public class MyLifeConnectorService(
                 var storedVersions = unreadableNames.Count > 0 && Publisher is { IsAvailable: true } publisher
                     ? await publisher.Metadata.GetStoredBasalSchedulesAsync(ConnectorSource, unreadableNames, cancellationToken)
                     : [];
-                var profiles = MyLifePumpSettingsMapper.MapToProfiles(
-                    readouts, storedVersions, result.UnreadableBasalPrograms);
+                var unreadablePrograms = new List<UnreadRecord>();
+                var profiles = MyLifePumpSettingsMapper.MapToProfiles(readouts, storedVersions, unreadablePrograms);
+                unreadablePrograms.ForEach(Unread.AddLeftOut);
+                if (MyLifePumpSettingsMapper.NewestWithPrograms(readouts) is not null)
+                    Unread.AddReadAll(UnreadRecordKind.BasalProgram);
                 if (unreadableNames.Count > 0)
                     _logger.LogWarning(
                         "[{ConnectorSource}] Left out readings of {Count} basal programs with a rate that cannot be read",
@@ -322,13 +325,13 @@ public class MyLifeConnectorService(
                     if (types.Contains(SyncDataType.Boluses))
                         unreadDualFields.UnionWith(records.UnreadDualBolusFields);
 
-                    if (records.BolusesWithoutAmount > 0 && types.Contains(SyncDataType.Boluses))
-                    {
-                        result.DosesUnreadable += records.BolusesWithoutAmount;
+                    if (types.Contains(SyncDataType.Boluses)
+                        && Unread.Take(
+                            UnreadRecordKind.Insulin,
+                            [.. records.BolusEvents, .. BolusHandler.DeletedRecordsOf([.. batch.Events])]) is > 0 and var withoutAmount)
                         _logger.LogWarning(
                             "[{ConnectorSource}] Left out {Count} boluses of {Month} with no amount that can be read",
-                            ConnectorSource, records.BolusesWithoutAmount, batch.Month);
-                    }
+                            ConnectorSource, withoutAmount, batch.Month);
 
                     var monthCtx = batch.Month;
                     var mealEvents = types.Contains(SyncDataType.CarbIntake)
@@ -378,7 +381,7 @@ public class MyLifeConnectorService(
                     withoutRate.RemoveAll(ev => ev.EventDateTime > endTicks);
                     if (withoutRate.Count > 0)
                     {
-                        // Not DosesUnreadable: a person reads that count as doses left out, and these are
+                        // Not in Unread: a person reads that as doses left out, and these are
                         // stored, with an unknown rate.
                         _logger.LogWarning(
                             "[{ConnectorSource}] {Count} basal events of {Month} have no rate or amount that can be read",
