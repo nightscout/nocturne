@@ -808,7 +808,46 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var stats = CalculateBasicStats(ExtractGlucoseValues(readings));
         stats.MinOutsideSensorRange = readings.SideAt(stats.Min);
         stats.MaxOutsideSensorRange = readings.SideAt(stats.Max);
+        stats.Percentiles.OutsideSensorRange = SidesOf(readings);
         return stats;
+    }
+
+    /// <summary>
+    /// The side of each percentile of <paramref name="readings"/>: that of the readings
+    /// <see cref="GlucoseStatistics.Percentile"/> takes it from, when both have the same one.
+    /// </summary>
+    private static GlucosePercentileSides? SidesOf(IReadOnlyCollection<SensorGlucose> readings)
+    {
+        if (!readings.Any(r => r.OutsideSensorRange is not null))
+            return null;
+
+        // Equal values keep the stand-ins outermost, since glucose was then past the value.
+        var sides = readings.Where(IsPlausibleReading)
+            .OrderBy(r => r.Mgdl)
+            .ThenBy(r => r.OutsideSensorRange switch { SensorRangeSide.Below => -1, SensorRangeSide.Above => 1, _ => 0 })
+            .Select(r => r.OutsideSensorRange)
+            .ToList();
+        if (sides.Count == 0)
+            return null;
+
+        SensorRangeSide? At(double percentile)
+        {
+            var index = percentile / 100 * (sides.Count - 1);
+            var lower = sides[(int)Math.Floor(index)];
+            return lower == sides[(int)Math.Ceiling(index)] ? lower : null;
+        }
+
+        var found = new GlucosePercentileSides
+        {
+            P5 = At(5),
+            P10 = At(10),
+            P25 = At(25),
+            P50 = At(50),
+            P75 = At(75),
+            P90 = At(90),
+            P95 = At(95),
+        };
+        return found == new GlucosePercentileSides() ? null : found;
     }
 
     /// <summary>
@@ -1226,8 +1265,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
             var timeDelta = (nextTime - currentTime) / (1000.0 * 60); // Convert to minutes
 
-            if (timeDelta > 15)
-                continue; // Skip gaps > 15 minutes
+            if (timeDelta > GlucoseCadence.MaxCadenceEvidenceMinutes)
+                continue;
 
             var glucoseDelta = Math.Abs(nextValue - currentValue);
             var distance = Math.Sqrt(Math.Pow(timeDelta, 2) + Math.Pow(glucoseDelta, 2));
@@ -1468,11 +1507,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             RangeStats = rangeStats,
             AverageDailyMinutes = AverageDailyMinutesFrom(durations, coveredDays),
             AverageDailyEpisodes = AverageDailyEpisodesFrom(episodes, coveredDays),
-            OutsideSensorRange = belowSensorMinutes + aboveSensorMinutes > 0
-                ? new SensorRangeShare(
-                    GlucoseCadence.PercentOfCovered(belowSensorMinutes, coveredMinutes),
-                    GlucoseCadence.PercentOfCovered(aboveSensorMinutes, coveredMinutes))
-                : null,
+            OutsideSensorRange = SensorRangeShare.Of(belowSensorMinutes, aboveSensorMinutes, coveredMinutes),
         }, coveredMinutes);
     }
 
@@ -1820,6 +1855,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 : best.Count == 0 && worst.Count == 0 ? HourlyComparison.CloseTogether
                 : HourlyComparison.Ranked,
             Hours = hours,
+            OutsideSensorRange = ShareOf(byHour.SelectMany(h => h.Covered)),
             BestHours = best,
             WorstHours = worst,
             MostBelowRangeHours = mostBelow,
@@ -1916,10 +1952,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         return (best, worst);
     }
 
-    private readonly record struct LocalReading(double Mgdl, DateOnly Day);
+    private readonly record struct LocalReading(SensorGlucose Reading, DateOnly Day)
+    {
+        public double Mgdl => Reading.Mgdl;
+    }
 
     /// <summary>The minutes an instant's reading stands for, per <see cref="GlucoseCadence.ReadingMinutes"/>.</summary>
-    private readonly record struct CoveredReading(double Mgdl, double Minutes);
+    private readonly record struct CoveredReading(SensorGlucose Reading, double Minutes);
 
     /// <summary>
     /// One local hour: every plausible reading, for the counts and spreads, and the instants among
@@ -1964,13 +2003,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         foreach (var entry in plausible)
         {
             var local = LocalTime(entry);
-            byHour[local.Hour].Readings.Add(new LocalReading(entry.Mgdl, DateOnly.FromDateTime(local.DateTime)));
+            byHour[local.Hour].Readings.Add(new LocalReading(entry, DateOnly.FromDateTime(local.DateTime)));
         }
 
         var instants = GlucoseCadence.Instants(plausible, Consensus);
         var (instantMinutes, _) = GlucoseCadence.ReadingMinutes(instants);
         for (var i = 0; i < instants.Count; i++)
-            byHour[LocalTime(instants[i]).Hour].Covered.Add(new CoveredReading(instants[i].Mgdl, instantMinutes[i]));
+            byHour[LocalTime(instants[i]).Hour].Covered.Add(new CoveredReading(instants[i], instantMinutes[i]));
 
         return byHour;
     }
@@ -1979,12 +2018,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         where T : AveragedStats, new()
     {
         var readings = bucket.Readings;
-        var values = readings.Select(r => r.Mgdl).ToList();
-        var basicStats = CalculateBasicStats(values);
+        var basicStats = CalculateBasicStats([.. readings.Select(r => r.Reading)]);
 
         var minutesByBand = new double[scale.ZoneCount];
         foreach (var covered in bucket.Covered)
-            minutesByBand[scale.Classify(covered.Mgdl)] += covered.Minutes;
+            minutesByBand[scale.Classify(covered.Reading.Mgdl)] += covered.Minutes;
         bandMinutes = minutesByBand;
         var coveredMinutes = minutesByBand.Sum();
 
@@ -1999,6 +2037,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             Median = basicStats.Median,
             Min = basicStats.Min,
             Max = basicStats.Max,
+            MinOutsideSensorRange = basicStats.MinOutsideSensorRange,
+            MaxOutsideSensorRange = basicStats.MaxOutsideSensorRange,
+            OutsideSensorRange = ShareOf(bucket.Covered),
             StandardDeviation = basicStats.StandardDeviation,
             Percentiles = basicStats.Percentiles,
             TimeInRange = new ExtendedTimeInRangePercentages
@@ -2011,6 +2052,20 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 VeryHigh = Percent(HourlyBand.VeryHigh),
             },
         };
+    }
+
+    private static SensorRangeShare? ShareOf(IEnumerable<CoveredReading> covered)
+    {
+        double below = 0, above = 0, whole = 0;
+        foreach (var (reading, minutes) in covered)
+        {
+            whole += minutes;
+            if (reading.OutsideSensorRange is SensorRangeSide.Below)
+                below += minutes;
+            else if (reading.OutsideSensorRange is SensorRangeSide.Above)
+                above += minutes;
+        }
+        return SensorRangeShare.Of(below, above, whole);
     }
 
     private static double RoundedPercent(double minutes, double coveredMinutes) =>
@@ -2635,25 +2690,28 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             .OrderByDescending(s => s.Temps.Any(IsLoopTemp))
             .ThenByDescending(s => s.Temps.Any(IsAidUploaderTemp))
             .ThenBy(s => s.Temps.Any(tb => tb.OriginEvidence == TempBasalOriginEvidence.OtherDevice))
-            .ThenByDescending(s => s.Temps.Count)
+            .ThenByDescending(s => s.Temps.Count(tb => !tb.ContinuesABolus))
             .ThenBy(s => s.Temps[0].StartMills)
             .ThenBy(s => s.Key, StringComparer.Ordinal)
             .ToList();
+        var reported = streams.Select(s => AsReported(s.Temps)).ToList();
         var result = new List<TempBasal>();
         var covered = IntervalSet.Empty;
         var endedUnknown = new List<List<(TempBasal Temp, long End)>>();
-        var openUnknown = new List<(TempBasal Temp, long End)>();
+        var openUnknown = new List<List<(TempBasal Temp, long End)>>();
         for (var rank = 0; rank < streams.Count; rank++)
         {
             var sorted = streams[rank].Temps;
             var own = new List<MillsInterval>(sorted.Count);
             var ownUnknown = new List<(TempBasal Temp, long End)>();
+            var ownOpenUnknown = new List<(TempBasal Temp, long End)>();
             for (var i = 0; i < sorted.Count; i++)
             {
                 var tb = sorted[i];
                 var last = i == sorted.Count - 1;
                 var bound = tb.EndMills is null
-                    ? Math.Min(untilMills, OpenEndBound(streams, rank, i))
+                    ? Math.Min(untilMills, OpenEndBound(
+                        reported, rank, ReferenceEquals(reported[rank], sorted) ? i : reported[rank].IndexOf(tb)))
                     : untilMills;
                 var isUnknown = tb.DeliveredRate() is null;
                 if (isUnknown && tb.EndMills is null)
@@ -2662,7 +2720,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 var end = last ? declaredEnd : Math.Min(declaredEnd, sorted[i + 1].StartMills);
                 if (isUnknown)
                 {
-                    (tb.EndMills is null ? openUnknown : ownUnknown).Add((tb, end));
+                    (tb.EndMills is null ? ownOpenUnknown : ownUnknown).Add((tb, end));
                     continue;
                 }
 
@@ -2671,6 +2729,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             }
             covered = covered.Union(IntervalSet.Of(own));
             endedUnknown.Add(ownUnknown);
+            openUnknown.Add(ownOpenUnknown);
         }
 
         var stops = suspensions.Until(untilMills).ToList();
@@ -2706,17 +2765,23 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             covered = covered.Union(IntervalSet.Of(own));
         }
 
+        // In start order, so the suspensions before one cover its time up to the latest of their ends. A union for each
+        // would sort all the covered time again.
+        var stoppedUntil = long.MinValue;
         foreach (var suspension in stops)
         {
-            var (start, end) = (suspension.StartMills, suspension.EndMills!.Value);
-            covered.ForEachGap(start, end, (from, to) => result.Add(suspension.WithSpan(from, to)));
-            covered = covered.Union(IntervalSet.Of(start, end));
+            var end = suspension.EndMills!.Value;
+            covered.ForEachGap(Math.Max(suspension.StartMills, stoppedUntil), end, (from, to) => result.Add(suspension.WithSpan(from, to)));
+            stoppedUntil = Math.Max(stoppedUntil, end);
         }
+        covered = covered.Union(IntervalSet.Of(stretches));
 
-        foreach (var (temp, end) in openUnknown)
+        // The records of one stream do not overlap, so only another stream's cover their time.
+        foreach (var stream in openUnknown.Where(s => s.Count > 0))
         {
-            covered.ForEachGap(temp.StartMills, end, (from, to) => result.Add(temp.WithSpan(from, to)));
-            covered = covered.Union(IntervalSet.Of(temp.StartMills, end));
+            foreach (var (temp, end) in stream)
+                covered.ForEachGap(temp.StartMills, end, (from, to) => result.Add(temp.WithSpan(from, to)));
+            covered = covered.Union(IntervalSet.Of(stream.Select(s => new MillsInterval(s.Temp.StartMills, s.End))));
         }
 
         return [.. result.OrderBy(tb => tb.StartMills)];
@@ -2769,16 +2834,25 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         return stretches;
     }
 
-    private static long OpenEndBound(List<(string Key, List<TempBasal> Temps)> rankedStreams, int rank, int index)
+    /// <summary>
+    /// <paramref name="temps"/> without the starts no source recorded (<see cref="TempBasal.ContinuesABolus"/>), which end
+    /// no temp of another stream. The list itself when it has none, or nothing else.
+    /// </summary>
+    private static List<TempBasal> AsReported(List<TempBasal> temps) =>
+        temps.Exists(tb => tb.ContinuesABolus) && temps.Exists(tb => !tb.ContinuesABolus)
+            ? temps.FindAll(tb => !tb.ContinuesABolus)
+            : temps;
+
+    private static long OpenEndBound(List<List<TempBasal>> rankedStreams, int rank, int index)
     {
-        var own = rankedStreams[rank].Temps;
+        var own = rankedStreams[rank];
         var startMills = own[index].StartMills;
         var bound = startMills + (long)TempBasal.MaxDuration.TotalMilliseconds;
         for (var r = 0; r < rankedStreams.Count; r++)
         {
             if (r == rank)
                 continue;
-            var temps = rankedStreams[r].Temps;
+            var temps = rankedStreams[r];
             if (r < rank || temps[0].StartMills > startMills)
             {
                 bound = Math.Min(bound, EndGivenBy(temps, own, index));
@@ -2890,7 +2964,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var temps = new DistinctTempBasals(tempBasals).Of(counted);
         var extendedBolusCount = temps.Count(pieces =>
-            pieces.Any(tb => tb.Origin == TempBasalOrigin.ExtendedBolus && DeliveredPieceSplit.Of(tb).Known));
+            pieces.Any(tb => tb.Origin == TempBasalOrigin.ExtendedBolus && !tb.ContinuesABolus && DeliveredPieceSplit.Of(tb).Known));
 
         var stats = CalculateBolusDeliveryStatistics(
             boluses, algorithmBoluses, carbIntakes, startDate, endDate, extendedBolusInsulin,
@@ -3805,32 +3879,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         if (periodMinutes <= 0)
             return null;
 
-        var credited = new List<(DateTime Start, DateTime End)>(entries.Count);
-        foreach (var stream in entries.GroupBy(CanonicalGlucoseStream.StreamKey, StringComparer.Ordinal))
-        {
-            var ordered = InTimeOrder(stream);
-            var cadence = TimeSpan.FromMinutes(
-                ordered[0].PatientDeviceId is { } id && cadences.TryGetValue(id, out var registered)
-                    ? registered
-                    : GlucoseCadence.SeriesCadenceMinutes(GlucoseCadence.ReadingIntervals(ordered)));
-
-            for (var i = 0; i < ordered.Count; i++)
-            {
-                var start = ordered[i].Timestamp;
-                var end = start + cadence;
-                if (i + 1 < ordered.Count && ordered[i + 1].Timestamp < end)
-                    end = ordered[i + 1].Timestamp;
-
-                foreach (var window in period)
-                {
-                    credited.Add((
-                        TimeBounds.Later(start, window.Start),
-                        TimeBounds.Earlier(end, window.End)));
-                }
-            }
-        }
-
-        return IntervalUnion.Length(credited).TotalMinutes / periodMinutes * 100.0;
+        return GlucoseCoverage.Percent(GlucoseCoverage.Credit(entries, cadences).Select(c => (c.Start, c.End)), period);
     }
 
     #endregion

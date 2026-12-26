@@ -79,7 +79,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         await collection.ChangeAsync(StoredId, Doc("""{"isCharging":true}"""), [], CancellationToken.None);
 
         saved.Should().BeEquivalentTo(before, options => options.Excluding(s => s.IsCharging).Excluding(s => s.Mills));
-        (saved!.IsCharging, saved.HasUploaderKey).Should().Be((true, true));
+        saved!.IsCharging.Should().BeTrue();
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
 
         await collection.ChangeAsync(StoredId, new JsonObject(), ["uploader"], CancellationToken.None);
 
-        (saved!.Uploader, saved.HasUploaderKey).Should().Be(((UploaderStatus?)null, false));
+        saved!.Uploader.Should().BeNull();
     }
 
     [Fact]

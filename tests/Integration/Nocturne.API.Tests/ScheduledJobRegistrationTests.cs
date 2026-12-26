@@ -21,7 +21,10 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
     private static readonly (string Name, JobEnrolment Enrolment)[] Jobs =
     [
         ("aaps-icfg-insulin-repair-v3", JobEnrolment.PerTenant),
+        ("aaps-scheduled-rate", JobEnrolment.PerTenant),
+        ("aaps-scheduled-rate-backfill", JobEnrolment.PerTenant),
         ("abandoned-enrolment-cleanup", JobEnrolment.Platform),
+        ("aid-configuration-backfill", JobEnrolment.PerTenant),
         ("alarm-reraise-into-renotify", JobEnrolment.PerTenant),
         ("alert-rule-scope-class-backfill-v4", JobEnrolment.PerTenant),
         ("alert-sweep", JobEnrolment.PerTenant),
@@ -34,7 +37,8 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("dedup-reconciliation", JobEnrolment.PerTenant),
         ("demo-sample-seed", JobEnrolment.OnRequest),
         ("duplicate-flag-audit", JobEnrolment.PerTenant),
-        ("duplicate-relay-primary-repick-v2", JobEnrolment.PerTenant),
+        ("duplicate-relay-primary-repick-v3", JobEnrolment.PerTenant),
+        ("duplicate-stored-dose-merge", JobEnrolment.PerTenant),
         ("glucose-stream-recompute", JobEnrolment.PerTenant),
         ("glucose-stream-recompute-repair", JobEnrolment.OnRequest),
         ("glucose-stream-recompute-requested", JobEnrolment.OnRequest),
@@ -42,6 +46,8 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("key-ring-notice", JobEnrolment.Platform),
         ("legacy-id-case-backfill", JobEnrolment.PerTenant),
         ("legacy-id-case-profile-backfill", JobEnrolment.PerTenant),
+        ("wire-hash-backfill", JobEnrolment.PerTenant),
+        ("low-disk-notice", JobEnrolment.Platform),
         ("membership-lapse", JobEnrolment.Platform),
         ("migration-run", JobEnrolment.OnRequest),
         ("notification-cleanup", JobEnrolment.PerTenant),
@@ -69,6 +75,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("spent-passkey-challenge-cleanup", JobEnrolment.Platform),
         ("temp-basal-origin-corroboration", JobEnrolment.PerTenant),
         ("tracker-alert-rule-backfill", JobEnrolment.PerTenant),
+        ("trio-target-backfill", JobEnrolment.PerTenant),
         ("trusted-device-cleanup", JobEnrolment.Platform),
         ("wrapped-link-purge", JobEnrolment.PerTenant),
     ];

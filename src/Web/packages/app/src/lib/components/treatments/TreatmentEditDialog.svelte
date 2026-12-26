@@ -33,7 +33,10 @@
   import Database from "@lucide/svelte/icons/database";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import WandSparkles from "@lucide/svelte/icons/wand-sparkles";
-  import { formatDateForInput, formatDateTimeCompact } from "#lib/utils/formatting.js";
+  import { fromAbsolute, getLocalTimeZone } from "@internationalized/date";
+  import { formatDateTimeCompact } from "#lib/utils/formatting.js";
+  import { timeOnDay } from "#lib/utils/date-range.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
   import { getCatalog } from "#lib/api/generated/insulinCatalogs.generated.remote.js";
   import BolusFormFields from "./edit-dialog/BolusFormFields.svelte";
@@ -65,6 +68,11 @@
      * dismissal via an opaque history flag.
      */
     historyParam?: DialogHistoryParam;
+    /**
+     * The patient's zone, where the page around the dialog reads its times in it; else the
+     * viewer's.
+     */
+    timeZone?: string;
   }
 
   let {
@@ -76,6 +84,7 @@
     onSave,
     onDelete,
     historyParam,
+    timeZone,
   }: Props = $props();
 
   // On mobile, present the editor as a bottom sheet instead of a centered dialog.
@@ -427,11 +436,18 @@
 
   function formatMills(mills: number | undefined): string {
     if (!mills) return "\u2014";
-    return formatDateTimeCompact(new Date(mills).toISOString());
+    return formatDateTimeCompact(mills, timeZone);
   }
 
+  // The input's value names no zone, so it has to be read back in the one it was written in.
+  const inputZone = $derived(timeZone ?? getLocalTimeZone());
+
   function millsToInputValue(mills: number): string {
-    return formatDateForInput(new Date(mills).toISOString());
+    return fromAbsolute(mills, inputZone).toString().slice(0, 16);
+  }
+
+  function inputValueToMills(value: string): number | undefined {
+    return timeOnDay(value, value.slice(11, 16), inputZone)?.getTime();
   }
 </script>
 
@@ -506,17 +522,19 @@
           type="datetime-local"
           value={millsToInputValue(editMills)}
           onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
-            const val = e.currentTarget.value;
-            if (val) editMills = new Date(val).getTime();
+            editMills = inputValueToMills(e.currentTarget.value) ?? editMills;
           }}
         />
+        {#if timeZone}
+          <TimeZoneLine {timeZone} />
+        {/if}
       </div>
 
       {#if activeRecord.kind === "bolus"}
         <BolusFormFields
           bind:form={bolusForm}
           {patientInsulins}
-          storedInsulinId={activeRecord.data.insulinContext?.patientInsulinId}
+          storedInsulin={activeRecord.data.insulinContext}
           typeLocked={!isCreate}
           onAddInsulin={() => {
             addInsulinSubmission.clear();
@@ -528,7 +546,7 @@
       {:else if activeRecord.kind === "bgCheck"}
         <BGCheckFormFields bind:form={bgCheckForm} />
       {:else if activeRecord.kind === "note"}
-        <NoteFormFields bind:form={noteForm} />
+        <NoteFormFields bind:form={noteForm} author={activeRecord.data.author} />
       {:else if activeRecord.kind === "deviceEvent"}
         {#if activeRecord.data.isInferred}
           <div
@@ -562,6 +580,7 @@
         records={correlationGroup}
         activeRecordId={activeRecord?.data.id ?? ""}
         onSwitch={switchToRecord}
+        {timeZone}
       />
 
       <Dialog.Footer class="gap-2">

@@ -16,6 +16,7 @@ import Server from "@lucide/svelte/icons/server";
 import Clock from "@lucide/svelte/icons/clock";
 import Apple from "@lucide/svelte/icons/apple";
 import Utensils from "@lucide/svelte/icons/utensils";
+import StickyNote from "@lucide/svelte/icons/sticky-note";
 import Bell from "@lucide/svelte/icons/bell";
 import BellOff from "@lucide/svelte/icons/bell-off";
 import Calendar from "@lucide/svelte/icons/calendar";
@@ -54,6 +55,7 @@ export type NavItemId =
   | "people"
   | "food"
   | "meals"
+  | "notes"
   | "tools"
   | "alerts"
   | "trackers"
@@ -266,6 +268,13 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
       title: "Meals",
       href: "/meals",
       icon: Utensils,
+    },
+    {
+      id: "notes",
+      title: "Notes",
+      href: "/notes",
+      icon: StickyNote,
+      scope: "treatments.read",
     },
     {
       id: "tools",

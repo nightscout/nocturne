@@ -5,6 +5,7 @@ using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.API.Services.Uploads;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Connectors;
@@ -51,6 +52,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     private readonly IProfileActivationRepository _profileActivations;
     private readonly ProfileActivationWriter _profileActivationWriter;
     private readonly IBasalScheduleRepository _basalSchedules;
+    private readonly ITherapySettingsRepository _therapySettings;
 
     public MetadataPublisher(
         IProfileWriteService profileWriteService,
@@ -71,6 +73,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IProfileActivationRepository profileActivations,
         ProfileActivationWriter profileActivationWriter,
         IBasalScheduleRepository basalSchedules,
+        ITherapySettingsRepository therapySettings,
         IAuditContext auditContext,
         PublishSkipTally skips,
         IDocumentProcessingService processing,
@@ -82,6 +85,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         _profileActivations = profileActivations ?? throw new ArgumentNullException(nameof(profileActivations));
         _profileActivationWriter = profileActivationWriter ?? throw new ArgumentNullException(nameof(profileActivationWriter));
         _basalSchedules = basalSchedules ?? throw new ArgumentNullException(nameof(basalSchedules));
+        _therapySettings = therapySettings ?? throw new ArgumentNullException(nameof(therapySettings));
         _profileWriteService = profileWriteService ?? throw new ArgumentNullException(nameof(profileWriteService));
         _foodService = foodService ?? throw new ArgumentNullException(nameof(foodService));
         _connectorFoodEntryService = connectorFoodEntryService ?? throw new ArgumentNullException(nameof(connectorFoodEntryService));
@@ -155,6 +159,10 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     }
 
     /// <inheritdoc />
+    public async Task<bool> HoldsProfileAsync(string source, CancellationToken cancellationToken = default) =>
+        (await _therapySettings.GetAsync(null, null, null, source, limit: 1, ct: cancellationToken)).Any();
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(
         string source,
         IReadOnlyCollection<string> profileNames,
@@ -216,6 +224,36 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         string source,
         CancellationToken cancellationToken = default)
         => _connectorFoodEntryService.GetStoredEntriesAsync(source, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        IReadOnlyCollection<string> externalEntryIds,
+        string source,
+        CancellationToken cancellationToken = default)
+        => _connectorFoodEntryService.GetLinkedCarbIntakesAsync(source, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, string?>> GetTakenFoodEntryIdsAsync(
+        string source,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default)
+        => _connectorFoodEntryService.GetTakenIdsAsync(source, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, string>> GetMealNamesAsStoredAsync(
+        IReadOnlyCollection<string> mealNames,
+        CancellationToken cancellationToken = default)
+    {
+        var entries = mealNames.Distinct(StringComparer.Ordinal)
+            .ToDictionary(name => name, name => new ConnectorFoodEntryImport { MealName = name }, StringComparer.Ordinal);
+        Purify(entries.Values);
+        return Task.FromResult<IReadOnlyDictionary<string, string>>(entries.ToDictionary(
+            entry => entry.Key,
+            entry => ColumnText.Fit(
+                StorableText.ReplaceUnpairedSurrogates(entry.Value.MealName ?? string.Empty),
+                ColumnLengths.ConnectorFoodEntry.MealName),
+            StringComparer.Ordinal));
+    }
 
     /// <inheritdoc />
     public Task<IReadOnlyList<ConnectorFoodEntry>> GetFoodEntriesByIdAsync(
@@ -631,6 +669,21 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         StateSpanCategory category,
         CancellationToken cancellationToken = default)
         => _stateSpanService.GetOpenFromSourceAsync(source, category, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<int> WithdrawStateSpansAsync(
+        string source, IReadOnlySet<string> originalIds, CancellationToken cancellationToken = default)
+    {
+        var stored = await _stateSpanService.GetStateSpansKeyedAsync(originalIds, cancellationToken);
+        var withdrawn = 0;
+        using (PushSystemAudit())
+        {
+            foreach (var span in stored.Where(span => span.Source == source))
+                withdrawn += (await _stateSpanService.WithdrawStateSpanAsync(span.Id!, WriteOrigin.Live, cancellationToken)).Count;
+        }
+
+        return withdrawn;
+    }
 
     /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(

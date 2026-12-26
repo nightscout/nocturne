@@ -25,6 +25,7 @@
   import { getMyPermissions } from "#lib/api/generated/myPermissions.generated.remote.js";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
@@ -57,6 +58,8 @@
   import MyLifeEndingNotice from "#lib/components/connectors/MyLifeEndingNotice.svelte";
   import ConnectorDangerZone from "#lib/components/connectors/ConnectorDangerZone.svelte";
   import HistoryReach from "#lib/components/connectors/HistoryReach.svelte";
+  import { resolve } from "$app/paths";
+  import * as Alert from "#lib/components/ui/alert/index.js";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
 
   interface Props {
@@ -132,6 +135,10 @@
       permissionsQuery.current?.scopes,
       permissionsQuery.current?.refusedAsDemoSubject
     )
+  );
+  const canChangeTherapy = $derived(
+    permissionsQuery.current?.refusedAsDemoSubject !== true &&
+      satisfiesScope(permissionsQuery.current?.scopes ?? [], "therapy.readwrite")
   );
 
   // --- Reactive queries ---
@@ -457,6 +464,23 @@
       {/if}
 
       <MessageBanner message={message.current} />
+
+      {#if connectorCapabilities?.noProfileCame}
+        <Alert.Root data-testid="connector-no-profile">
+          <Info class="h-4 w-4" />
+          <Alert.Title>No profile came from {displayName}</Alert.Title>
+          {#if canChangeTherapy}
+            <Alert.Description>
+              <p>
+                Nocturne has no basal rates, carb ratios or targets. You can enter them in
+                <a href={resolve("/(authenticated)/settings/profile")} class="underline">
+                  Profiles
+                </a>.
+              </p>
+            </Alert.Description>
+          {/if}
+        </Alert.Root>
+      {/if}
 
       <!-- Enable/Disable Toggle -->
       {#if showToggle && canSetUp}

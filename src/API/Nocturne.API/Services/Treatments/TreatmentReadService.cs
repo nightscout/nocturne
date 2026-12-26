@@ -22,6 +22,7 @@ internal class TreatmentReadService : ITreatmentStore
     private readonly IV4ToLegacyProjectionService _projection;
     private readonly ITreatmentDecomposer _decomposer;
     private readonly LegacyTreatmentStore _store;
+    private readonly IWriteBackSentRecords _sentRecords;
     private readonly ILogger<TreatmentReadService> _logger;
 
     public TreatmentReadService(
@@ -34,6 +35,7 @@ internal class TreatmentReadService : ITreatmentStore
     {
         _projection = projection;
         _decomposer = decomposer;
+        _sentRecords = sentRecords;
         _store = new LegacyTreatmentStore(
             repositories,
             projection,
@@ -165,6 +167,10 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadNamedAsync(ct) : null;
 
     /// <inheritdoc />
+    public Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct = default) =>
+        _store.GetUploadBesideDoseAsync(dose, eventType, ct);
+
+    /// <inheritdoc />
     public async Task<StoredUpload?> GetUploadAsync(string id, CancellationToken ct = default) =>
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadUploadAsync(ct) : null;
 
@@ -175,6 +181,10 @@ internal class TreatmentReadService : ITreatmentStore
     /// <inheritdoc />
     public Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default) =>
         _store.GetTombstonesAsync(id, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken ct = default) =>
+        _projection.GetDosesByRangeAsync(fromMills, toMills, ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<Treatment>> GetByRangeAsync(
@@ -312,7 +322,7 @@ internal class TreatmentReadService : ITreatmentStore
             {
                 var deleted = servedBefore.GetValueOrDefault(index) ?? treatments[index];
                 deleted.IsValid = false;
-                stored?.Add(new StoredTreatment.Deleted(deleted));
+                stored?.Add(new StoredTreatment.Deleted(deleted, treatments[index].Id));
             }
         }
 
@@ -401,6 +411,7 @@ internal class TreatmentReadService : ITreatmentStore
             Updated = heldBefore,
             Source = LegacyTreatmentStore.SourceOf(records),
             NamedBy = LegacyTreatmentStore.NamingRowOf(records),
+            LegacyId = LegacyTreatmentStore.LegacyIdOf(records),
             Records = [.. records.StoredRecords.OfType<IV4Record>()],
             InsertedRows = RowsOf(records.CreatedRecords),
             UpdatedRows = RowsOf(records.UpdatedRecords),
@@ -437,6 +448,11 @@ internal class TreatmentReadService : ITreatmentStore
     public Task<ServedReshape> ReadReshapedAsync(
         LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default) =>
         _projection.GetReshapedAsync(write, besideStored, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<string>> GetDeletedSentKeysAsync(
+        IReadOnlyCollection<Guid> rows, CancellationToken ct = default) =>
+        _sentRecords.GetDeletedSentKeysAsync(rows, ct);
 
     /// <summary>
     /// Whether a record was stored for <paramref name="treatment"/> before this write: one of its records, or the span

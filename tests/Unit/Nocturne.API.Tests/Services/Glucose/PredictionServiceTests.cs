@@ -7,6 +7,7 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -31,6 +32,13 @@ public class PredictionServiceTests
         Mock.Of<ISensitivityResolver>(s =>
             s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
             == Task.FromResult<double?>(SetSensitivity));
+
+    private static readonly (double Low, double High) SetTargets = (90, 140);
+
+    internal static ITargetRangeResolver TargetsSet() =>
+        Mock.Of<ITargetRangeResolver>(t =>
+            t.FindBGTargetRangeAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
+            == Task.FromResult<(double Low, double High)?>(SetTargets));
 
     [Fact]
     public async Task OrefUnavailable_Throws_AndReadsNoGlucose()
@@ -239,7 +247,7 @@ public class PredictionServiceTests
     };
 
     /// <summary>The real calculator over a schedule of <paramref name="scheduled"/> U/h, or none.</summary>
-    private static IobCalculator Calculator(double? scheduled) =>
+    internal static IobCalculator Calculator(double? scheduled) =>
         new(
             Mock.Of<ITherapySettingsResolver>(),
             Mock.Of<ISensitivityResolver>(),
@@ -248,7 +256,7 @@ public class PredictionServiceTests
             Mock.Of<IPumpSnapshotRepository>(),
             MockStateSpans.Empty().Object);
 
-    private static IIobCobReader Delivered(params Core.Models.V4.TempBasal[] tempBasals) =>
+    internal static IIobCobReader Delivered(params Core.Models.V4.TempBasal[] tempBasals) =>
         Mock.Of<IIobCobReader>(r =>
             r.ReadInputsAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())
             == Task.FromResult(new IobCobInputs(
@@ -277,7 +285,7 @@ public class PredictionServiceTests
                 .ToList());
     }
 
-    private static Mock<ITherapySettingsResolver> SettingsWithDia(bool hasData = true)
+    internal static Mock<ITherapySettingsResolver> SettingsWithDia(bool hasData = true)
     {
         var therapySettings = new Mock<ITherapySettingsResolver>();
         therapySettings.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(hasData);
@@ -304,34 +312,36 @@ public class PredictionServiceTests
         Assert.Null(service.Profile);
     }
 
-    [Fact]
-    public async Task WithTherapySettings_TheResolvedTargetsReachOref()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheTargetsSetAtTheAnchor_ReachOref_WithOrWithoutATherapySettingsRow(bool hasData)
     {
         SeedReading();
-        var targets = new Mock<ITargetRangeResolver>();
-        targets.Setup(t => t.GetLowBGTargetAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(90);
-        targets.Setup(t => t.GetHighBGTargetAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(140);
-        var service = Build(
-            "test", therapySettings: SettingsWithDia().Object,
-            targetRange: targets.Object);
+        var service = Build("test", therapySettings: SettingsWithDia(hasData).Object);
 
         await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
 
-        service.Profile!.MinBg.Should().Be(90);
-        service.Profile.MaxBg.Should().Be(140);
+        service.Profile!.MinBg.Should().Be(SetTargets.Low);
+        service.Profile.MaxBg.Should().Be(SetTargets.High);
     }
 
-    [Fact]
-    public async Task NoTherapySettings_AStoredSensitivity_IsForecastWithItAndTheFallbackTargets()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NoTargetsAtTheAnchor_ThrowsSoThereIsNoForecast(bool hasData)
     {
         SeedReading();
-        var service = Build("test", therapySettings: SettingsWithDia(hasData: false).Object);
+        var service = Build(
+            "test", therapySettings: SettingsWithDia(hasData).Object,
+            targetRange: Mock.Of<ITargetRangeResolver>());
 
-        await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
+        var ex = await Assert.ThrowsAsync<NoForecastException>(() => service.GetPredictionsAsync());
 
-        service.Profile!.Sens.Should().Be(SetSensitivity);
-        service.Profile.MinBg.Should().Be(100);
-        service.Profile.MaxBg.Should().Be(120);
+        Assert.Equal(MissingTherapySetting.Targets, ex.Missing);
+        Assert.Equal("No forecast: targets is not set.", ex.Message);
+        Assert.Null(service.Profile);
+        (await service.MissingSettingAsync()).Should().Be(MissingTherapySetting.Targets);
     }
 
     [Fact]
@@ -381,7 +391,7 @@ public class PredictionServiceTests
     }
 
     [Fact]
-    public async Task MissingSetting_IsNone_WhenBothAreSet_WithNoCarbRatio()
+    public async Task MissingSetting_IsNone_WhenOnlyTheCarbRatioIsNotSet()
     {
         var service = Build(
             "test", therapySettings: SettingsWithDia().Object,
@@ -853,6 +863,8 @@ public class PredictionServiceTests
             .ReturnsAsync(readings ?? LevelReadings());
         return new TestablePredictionService(
             entries.Object,
+            Mock.Of<ICanonicalGlucoseService>(),
+            Mock.Of<IPrimaryCgm>(),
             Treatments(carbsOnBoard: true),
             Delivered(),
             Calculator(null),
@@ -861,7 +873,7 @@ public class PredictionServiceTests
             Mock.Of<ICarbRatioResolver>(c =>
                 c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
                 == Task.FromResult(carbRatio)),
-            Mock.Of<ITargetRangeResolver>(),
+            TargetsSet(),
             SettingsWithDia().Object,
             Mock.Of<IPatientInsulinRepository>(),
             new FakeTimeProvider(Now),
@@ -882,6 +894,8 @@ public class PredictionServiceTests
     private PredictionService Unseamed() =>
         new(
             _entries.Object,
+            Mock.Of<ICanonicalGlucoseService>(),
+            Mock.Of<IPrimaryCgm>(),
             Mock.Of<ITreatmentService>(),
             Delivered(),
             Calculator(null),
@@ -918,6 +932,8 @@ public class PredictionServiceTests
         double? scheduled = null) =>
         new(
             _entries.Object,
+            Mock.Of<ICanonicalGlucoseService>(),
+            Mock.Of<IPrimaryCgm>(),
             treatments ?? Mock.Of<ITreatmentService>(t =>
                 t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<IReadOnlyList<Treatment>>(Array.Empty<Treatment>())),
@@ -928,7 +944,7 @@ public class PredictionServiceTests
             carbRatio ?? Mock.Of<ICarbRatioResolver>(c =>
                 c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<double?>(SetCarbRatio)),
-            targetRange ?? Mock.Of<ITargetRangeResolver>(),
+            targetRange ?? TargetsSet(),
             therapySettings ?? Mock.Of<ITherapySettingsResolver>(),
             insulins ?? Mock.Of<IPatientInsulinRepository>(),
             new FakeTimeProvider(Now),
@@ -943,6 +959,8 @@ public class PredictionServiceTests
 
     internal sealed class TestablePredictionService(
         IEntryService entries,
+        ICanonicalGlucoseService canonical,
+        IPrimaryCgm primaryCgm,
         ITreatmentService treatments,
         IIobCobReader iobCob,
         IIobCalculator iobCalculator,
@@ -954,7 +972,7 @@ public class PredictionServiceTests
         IPatientInsulinRepository insulins,
         TimeProvider timeProvider,
         Microsoft.Extensions.Logging.ILogger<PredictionService> logger)
-        : PredictionService(entries, treatments, iobCob, iobCalculator, basalRate, sensitivity, carbRatio, targetRange,
+        : PredictionService(entries, canonical, primaryCgm, treatments, iobCob, iobCalculator, basalRate, sensitivity, carbRatio, targetRange,
             therapySettings, insulins, timeProvider, logger)
     {
         public string? Version { get; init; }

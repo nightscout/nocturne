@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -138,7 +139,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             var asOf = isReplay
                 ? new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc))
                 : (DateTimeOffset?)null;
-            var (predictions, curves) = await FetchPredictionsAsync(asOf, now, ct);
+            var latest = baseContext.SensorState?.State is SensorState.NoValue ? null : RecentReadings.NewestOf(baseContext);
+            var (predictions, curves) = await FetchPredictionsAsync(asOf, now, latest, ct);
             enriched = enriched with { Predictions = predictions, PredictionCurves = curves };
         }
 
@@ -250,9 +252,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         var enriched = baseCtx;
 
-        // The target-range entry in effect places the glucose bucket and is the target_low and
-        // target_high a limit can name, so both read one resolution and cannot disagree. With no entry
-        // the bucket falls back to clinical defaults and the targets stay absent. A failed read is not
+        // The target-range entry in effect gives the glucose bucket (BucketOf) and the target_low and
+        // target_high a limit can name, so both read one resolution. A failed read is not
         // "no entry": it leaves the bucket absent too, so only the rules that read them wait.
         var bucketReading = needs.NeedsGlucoseBucket ? enriched.LatestValue : null;
         if (needs.NeedsTargetRange || bucketReading is not null)
@@ -279,22 +280,10 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             }
         }
 
-        // Treatments — fetch once and project last-carb/last-bolus timestamps.
         if (needs.NeedsTreatments)
         {
-            var treatments = await FetchRecentTreatmentsAsync(now, ct);
-            DateTime? lastCarbAt = null;
-            DateTime? lastBolusAt = null;
-            foreach (var t in treatments)
-            {
-                if (t.Mills <= 0) continue;
-                var at = t.Mills.ToUtcDateTime();
-                if (t.Carbs is > 0 && (lastCarbAt is null || at > lastCarbAt))
-                    lastCarbAt = at;
-                if (t.Insulin is > 0 && (lastBolusAt is null || at > lastBolusAt))
-                    lastBolusAt = at;
-            }
-            enriched = enriched with { LastCarbAt = lastCarbAt, LastBolusAt = lastBolusAt };
+            var last = await ReadLastDosesAsync(now, ct);
+            enriched = enriched with { LastCarbAt = last.CarbAt, LastBolusAt = last.BolusAt };
         }
 
         if (needs.NeedsFluid)
@@ -406,25 +395,19 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     private sealed record SpanStart(DateTime? At);
 
     /// <summary>
-    /// The bucket of <paramref name="glucoseMgdl"/> by <paramref name="entry"/>'s boundaries, or with
-    /// no entry by the consensus in-range band and clinical bucket defaults.
+    /// The bucket of <paramref name="glucoseMgdl"/> by <paramref name="entry"/>'s boundaries. The
+    /// consensus in-range band stands in for a range there is none of: no entry, or a single target
+    /// (low and high equal), which is what a pump or loop aims at and not where glucose is low or high.
     /// </summary>
-    private static GlucoseBucket BucketOf(decimal glucoseMgdl, TargetRangeEntry? entry) =>
-        entry is null
-            ? GlucoseBucketResolver.Compute(
-                glucoseMgdl,
-                GlucoseConstants.TargetBottomMgdl.ToDecimal(),
-                GlucoseConstants.TargetTopMgdl.ToDecimal(),
-                null,
-                null,
-                null)
-            : GlucoseBucketResolver.Compute(
-                glucoseMgdl,
-                entry.Low.ToDecimal(),
-                entry.High.ToDecimal(),
-                entry.VeryLow,
-                entry.TightHigh,
-                entry.VeryHigh);
+    private static GlucoseBucket BucketOf(decimal glucoseMgdl, TargetRangeEntry? entry)
+    {
+        var low = GlucoseConstants.TargetBottomMgdl.ToDecimal();
+        var high = GlucoseConstants.TargetTopMgdl.ToDecimal();
+        if (entry is not null && entry.Low.ToDecimal() != entry.High.ToDecimal())
+            (low, high) = (entry.Low.ToDecimal(), entry.High.ToDecimal());
+        return GlucoseBucketResolver.Compute(
+            glucoseMgdl, low, high, entry?.VeryLow, entry?.TightHigh, entry?.VeryHigh);
+    }
 
     /// <summary>
     /// Populates the looping-related facts (APS cycle/enaction/sensitivity, pump status and
@@ -632,13 +615,32 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// historical window regardless of how many newer treatments the tenant has logged after
     /// <paramref name="now"/>.
     /// </summary>
-    private async Task<List<Treatment>> FetchRecentTreatmentsAsync(DateTime now, CancellationToken ct)
+    private async Task<IReadOnlyList<Treatment>> FetchRecentTreatmentsAsync(DateTime now, CancellationToken ct)
     {
         var nowMills = now.ToMills();
         var cutoffMills = nowMills - (TreatmentLookbackHours * 60L * 60L * 1000L);
 
-        var treatments = await _deps.Treatments.GetTreatmentsByRangeAsync(cutoffMills, nowMills, ct);
-        return treatments.ToList();
+        return HistoryReadWindow.Current is null
+            ? await _deps.Treatments.GetTreatmentsByRangeAsync(cutoffMills, nowMills, ct)
+            : await _deps.Treatments.GetDosesByRangeAsync(cutoffMills, nowMills, ct);
+    }
+
+    private readonly record struct LastDoses(DateTime? CarbAt, DateTime? BolusAt);
+
+    private async Task<LastDoses> ReadLastDosesAsync(DateTime now, CancellationToken ct)
+    {
+        DateTime? lastCarbAt = null;
+        DateTime? lastBolusAt = null;
+        foreach (var t in await FetchRecentTreatmentsAsync(now, ct))
+        {
+            if (t.Mills <= 0) continue;
+            var at = t.Mills.ToUtcDateTime();
+            if (t.Carbs is > 0 && (lastCarbAt is null || at > lastCarbAt))
+                lastCarbAt = at;
+            if (t.Insulin is > 0 && (lastBolusAt is null || at > lastBolusAt))
+                lastBolusAt = at;
+        }
+        return new LastDoses(lastCarbAt, lastBolusAt);
     }
 
     private async Task<IobCobInputs?> ReadIobCobInputsAsync(DateTime now, CancellationToken ct)
@@ -706,7 +708,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// under its name with the same offsets as the default (engine-semantics.md §4).
     /// </summary>
     private async Task<(IReadOnlyList<PredictedGlucosePoint> Default, IReadOnlyDictionary<ForecastCurve, IReadOnlyList<PredictedGlucosePoint>> Curves)>
-        FetchPredictionsAsync(DateTimeOffset? asOf, DateTime now, CancellationToken ct)
+        FetchPredictionsAsync(DateTimeOffset? asOf, DateTime now, SensorGlucose? latest, CancellationToken ct)
     {
         // Optional dependency — registered conditionally based on PredictionOptions.
         // GetService<> returns null when unavailable (PredictionSource.None or DI not wired).
@@ -717,7 +719,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         GlucosePredictionResponse response;
         try
         {
-            response = await predictionService.GetPredictionsAsync(asOf: asOf, cancellationToken: ct);
+            response = await predictionService.GetPredictionsAsync(asOf: asOf, latest: latest, cancellationToken: ct);
         }
         catch (InvalidOperationException ex)
         {

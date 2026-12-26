@@ -175,20 +175,20 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         return changed.Count;
     }
 
-    /// <inheritdoc />
     /// <remarks>
     /// Each row is sent before the next is deleted: a retry does not find a deleted row, so one deleted before a failure
     /// would keep its document in Nightscout.
     /// </remarks>
-    public async Task<int> DeleteUnchangedBolusesAsync(
-        IReadOnlyList<Bolus> rows, string source, CancellationToken cancellationToken = default)
+    private async Task<int> DeleteUnchangedAsync<TRecord>(
+        IReadOnlyList<TRecord> rows, Func<TRecord, Task<bool>> delete)
+        where TRecord : class, IV4Record
     {
         var deleted = 0;
         foreach (var row in rows)
         {
             using (PushSystemAudit())
             {
-                if (!await _repositories.Boluses.DeleteUnchangedAsync(source, row, WriteOrigin.Live, cancellationToken))
+                if (!await delete(row))
                     continue;
             }
 
@@ -198,6 +198,18 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
         return deleted;
     }
+
+    /// <inheritdoc />
+    public Task<int> DeleteUnchangedBolusesAsync(
+        IReadOnlyList<Bolus> rows, string source, CancellationToken cancellationToken = default)
+        => DeleteUnchangedAsync(
+            rows, row => _repositories.Boluses.DeleteUnchangedAsync(source, row, WriteOrigin.Live, cancellationToken));
+
+    /// <inheritdoc />
+    public Task<int> DeleteUnchangedCarbIntakesAsync(
+        IReadOnlyList<CarbIntake> rows, string source, CancellationToken cancellationToken = default)
+        => DeleteUnchangedAsync(
+            rows, row => _repositories.CarbIntakes.DeleteUnchangedAsync(source, row, WriteOrigin.Live, cancellationToken));
 
     public Task<bool> PublishCarbIntakesAsync(
         IEnumerable<CarbIntake> records,
@@ -462,10 +474,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
     public Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default,
-        DateTime? keepLengthAt = null)
+        IReadOnlySet<string>? keepLengthOf = null, IReadOnlyDictionary<string, DateTime>? movesFrom = null)
         => RedateAsync(
             records, _repositories.TempBasals, source,
-            (stored, span) => StoredRedate.Span(stored, span, keepLength: span.StartTimestamp == keepLengthAt),
+            (stored, span) => movesFrom is null
+                ? StoredRedate.Span(stored, span, keepLength: span.LegacyId is { } id && keepLengthOf?.Contains(id) == true)
+                : movesFrom.TryGetValue(span.LegacyId!, out var from) && StoredRedate.SpanFrom(stored, span, from),
             cancellationToken,
             beforeWrite: (rows, token) => ReportedTempBasals.SettleAsync(_basalRateResolver, rows, token));
 
@@ -723,6 +737,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <inheritdoc />
+    public Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+        => _repositories.CarbIntakes.GetHeldLegacyIdsAsync(legacyIds, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
         => await StoredRedate.ReadAsync(_repositories.Boluses, legacyIds, source, cancellationToken);
@@ -733,6 +752,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     {
         using (PushSystemAudit())
             return await _treatmentService.DeleteFromSourceAsync(source, legacyIds, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> DeleteTempBasalsAsync(
+        string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
+    {
+        using (PushSystemAudit())
+            return await _repositories.TempBasals.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
     }
 
     /// <inheritdoc />

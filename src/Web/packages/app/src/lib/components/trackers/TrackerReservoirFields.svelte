@@ -21,7 +21,7 @@
       type="number"
       min="0.5"
       max="1000"
-      step="0.5"
+      step="any"
       bind:value={draft.lowReservoirUnits}
       placeholder="For example, 20"
     />

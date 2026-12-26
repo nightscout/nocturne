@@ -25,6 +25,12 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
         => keys.GetSentDeletedRowsAsync(rowIds, ct);
 
+    public virtual Task<IReadOnlySet<string>> GetDeletedSentKeysAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetDeletedSentKeysAsync(rowIds, ct);
+
+    public virtual Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetRowsWithLiveCopiesAsync(rowIds, ct);
+
     public virtual Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default)
         => keys.GetPulledCopyLegacyIdAsync(recordId, ct);
 
@@ -57,6 +63,13 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<ClientIdRekey> RekeyClientIdsAsync(
         string source, IReadOnlyList<ClientIdEquivalent> equivalents, CancellationToken ct = default)
         => keys.RekeyClientIdsAsync(source, equivalents, ct);
+
+    public virtual Task<int> GatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default) =>
+        keys.GatherCopiesAsync(copies, ct);
+
+    public virtual Task MarkCarbsKeptForSplitAsync(
+        IReadOnlyDictionary<string, string> waiting, IReadOnlyCollection<string> written, CancellationToken ct = default) =>
+        keys.MarkCarbsKeptForSplitAsync(waiting, written, ct);
 
     public virtual Task<IReadOnlySet<Guid>> HandOverAsync(
         IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default)

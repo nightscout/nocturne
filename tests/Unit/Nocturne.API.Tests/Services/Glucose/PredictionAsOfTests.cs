@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -122,21 +123,19 @@ public class PredictionAsOfTests
             ratio.Setup(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((long t, string? p, CancellationToken _) => At(10, t, p));
             var targets = new Mock<ITargetRangeResolver>();
-            targets.Setup(r => r.GetLowBGTargetAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((long t, string? p, CancellationToken _) => At(90, t, p)!.Value);
-            targets.Setup(r => r.GetHighBGTargetAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((long t, string? p, CancellationToken _) => At(120, t, p)!.Value);
+            targets.Setup(r => r.FindBGTargetRangeAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((long t, string? p, CancellationToken _) => (At(90, t, p)!.Value, 120));
             var settings = new Mock<ITherapySettingsResolver>();
-            settings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
             settings.Setup(s => s.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((long t, string? p, CancellationToken _) => At(5, t, p));
 
             Service = new CapturingService(
-                entries.Object, treatments.Object, iobCob.Object, iob.Object, basal.Object, sensitivity.Object, ratio.Object,
+                entries.Object, Canonical.Object, Mock.Of<IPrimaryCgm>(), treatments.Object, iobCob.Object, iob.Object, basal.Object, sensitivity.Object, ratio.Object,
                 targets.Object, settings.Object);
         }
 
         public CapturingService Service { get; }
+        public Mock<ICanonicalGlucoseService> Canonical { get; } = new();
         public List<EntryQuery> Queries { get; } = [];
         public (long From, long To) TreatmentRange { get; private set; }
         public List<long> TimesRead { get; } = [];
@@ -145,6 +144,8 @@ public class PredictionAsOfTests
 
     private sealed class CapturingService(
         IEntryService entries,
+        ICanonicalGlucoseService canonical,
+        IPrimaryCgm primaryCgm,
         ITreatmentService treatments,
         IIobCobReader iobCob,
         IIobCalculator iobCalculator,
@@ -153,7 +154,7 @@ public class PredictionAsOfTests
         ICarbRatioResolver carbRatio,
         ITargetRangeResolver targetRange,
         ITherapySettingsResolver therapySettings)
-        : PredictionService(entries, treatments, iobCob, iobCalculator, basalRate, sensitivity, carbRatio, targetRange,
+        : PredictionService(entries, canonical, primaryCgm, treatments, iobCob, iobCalculator, basalRate, sensitivity, carbRatio, targetRange,
             therapySettings, Mock.Of<IPatientInsulinRepository>(), new FakeTimeProvider(AsOf.AddDays(3)),
             NullLogger<PredictionService>.Instance)
     {

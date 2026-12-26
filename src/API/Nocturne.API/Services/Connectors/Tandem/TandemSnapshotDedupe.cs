@@ -91,7 +91,7 @@ internal sealed class TandemSnapshotDedupe(IPumpSnapshotRepository pumpSnapshots
         {
             if (stop.IsCancellationRequested)
                 return report with { Applied = true, Stopped = true, Deleted = deleted };
-            if (await deviceStatuses.DeleteDeviceStatusAsync(copy.ToString(), ct))
+            if (await deviceStatuses.DeleteDeviceStatusHereAsync(copy.ToString(), ct))
                 deleted++;
         }
 

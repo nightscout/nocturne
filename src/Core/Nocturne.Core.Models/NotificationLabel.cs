@@ -39,6 +39,12 @@ public enum NotificationLabel
     [EnumMember(Value = "key_ring_unencrypted_subtitle"), JsonStringEnumMemberName("key_ring_unencrypted_subtitle")]
     KeyRingUnencryptedSubtitle,
 
+    [EnumMember(Value = "database_disk_low"), JsonStringEnumMemberName("database_disk_low")]
+    DatabaseDiskLow,
+
+    [EnumMember(Value = "database_disk_low_subtitle"), JsonStringEnumMemberName("database_disk_low_subtitle")]
+    DatabaseDiskLowSubtitle,
+
     [EnumMember(Value = "relay_ending"), JsonStringEnumMemberName("relay_ending")]
     RelayEnding,
 
@@ -201,6 +207,12 @@ public enum NotificationLabel
 
     [EnumMember(Value = "manage_keys"), JsonStringEnumMemberName("manage_keys")]
     ManageKeys,
+
+    [EnumMember(Value = "rotate_api_key"), JsonStringEnumMemberName("rotate_api_key")]
+    RotateApiKey,
+
+    [EnumMember(Value = "rotate_api_key_subtitle"), JsonStringEnumMemberName("rotate_api_key_subtitle")]
+    RotateApiKeySubtitle,
 
     [EnumMember(Value = "membership_approved"), JsonStringEnumMemberName("membership_approved")]
     MembershipApproved,

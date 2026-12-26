@@ -30,7 +30,9 @@ public readonly record struct RunningTempBasal(TempBasal? Piece, bool IsUnknown)
 /// A share is served the piece of a temp basal record or nothing. The database hides the suspensions and the
 /// schedule from it, so an enacted temp could be one the pump did not run, and a time no record covers is unknown.
 /// A suspension fills only the time no record of a known rate covers, so the rate of a record is the one its owner is
-/// served, and where the owner is served a suspension over a record of no known rate, the share gets nothing.
+/// served, and where the owner is served a suspension over a record of no known rate, the share gets nothing. An
+/// extended bolus that another source reports as a bolus differs (<see cref="ExtendedBolusCopies"/>): without the
+/// schedule a share cannot tell that the two are one, so it is served a record that reports no scheduled rate as it is.
 /// A share limited to the last 24 hours does not see a record that began before them. Where two sources overlap,
 /// that can change which one <see cref="StatisticsService.ClipOverlappingTempBasals"/> ranks first, so its rate
 /// can be the other source's, as for a history-clamped member.
@@ -102,7 +104,7 @@ public sealed class CurrentBasalReader(
     public async Task<IReadOnlyList<TempBasal>> ReadRunningRecordsAsync(DateTime at, CancellationToken cancellationToken)
     {
         var now = at.ToMills();
-        var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken);
+        var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken, stored: true);
         var running = new List<TempBasal>();
         while (running.Count < tempBasals.Count
             && (RecordAt(tempBasals, suspensions, now) ?? EndedRecordUnderSuspensionAt(tempBasals, now)) is { } record)
@@ -145,10 +147,12 @@ public sealed class CurrentBasalReader(
         StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, now.ToUtcDateTime() - PumpLookback, now).Count > 0;
 
     private async Task<(List<TempBasal> TempBasals, PumpSuspensions Suspensions)> ReadRecordsAsync(
-        long windowStart, long now, CancellationToken cancellationToken)
+        long windowStart, long now, CancellationToken cancellationToken, bool stored = false)
     {
         var (from, to) = (windowStart.ToUtcDateTime(), now.ToUtcDateTime());
-        var tempBasals = (await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken)).ToList();
+        var tempBasals = stored
+            ? await insulinDelivery.ReadStoredTempBasalsAsync(from, to, cancellationToken)
+            : await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken);
         var suspensions = categoryReadContext.IsShare
             ? PumpSuspensions.None
             : await insulinDelivery.ReadPumpSuspensionsAsync(from, to, cancellationToken);
@@ -185,7 +189,8 @@ public sealed class CurrentBasalReader(
         RecordAt(tempBasals, PumpSuspensions.None, now) is { EndMills: not null } record ? record : null;
 
     private static TempBasal? RecordOf(TempBasal piece, List<TempBasal> records) =>
-        records.Find(t => t.Id == piece.Id && t.StartMills == piece.RecordStartMills);
+        records.Find(t => t.Id == piece.Id && t.RecordStartMills == piece.RecordStartMills
+            && (t.EndMills is null || t.EndMills > piece.StartMills));
 
     /// <summary>
     /// Whether the last piece before <paramref name="now"/>, where none runs, ended because
@@ -287,7 +292,7 @@ public sealed class CurrentBasalReader(
 
         basal.ScheduledRate = basal.ScheduledRate is { } own ? ScaledRounding.Round(own, RateDigits) : null;
         basal.Rate = ScaledRounding.Round(basal.Rate, RateDigits);
-        basal.ProfileName = ProfileAt(schedule, now);
+        basal.ProfileName = ProfileAt(schedule, now) is { } profile ? ProfileDisplayName.Of(profile) : null;
         basal.HoldsUntilMills = Math.Min(
             basal.EndMills ?? long.MaxValue, NextScheduleChange(schedule, scheduled, now, holdLimit) ?? holdLimit);
         return basal;
