@@ -76,11 +76,15 @@ export interface BotApiClient {
       signal?: AbortSignal
     ): Promise<void>;
 
-    /** How the link's member reads glucose and times. Call it on the link's tenant client. */
+    /**
+     * How the link's member reads glucose and times, or, with `forGroup`, how a group on the site
+     * does. Call it on the link's tenant client.
+     */
     getLinkDisplay(
       linkId: string,
       platform: string,
       platformUserId: string,
+      forGroup?: boolean,
       signal?: AbortSignal
     ): Promise<ChatDisplay>;
   };

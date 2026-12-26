@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { page as pageState } from "$app/state";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import {
@@ -68,7 +68,10 @@ describe("PatientInsulinManager", () => {
   it.each(["inline", "dialog"] as const)(
     "deletes an insulin in the %s variant only after the reader confirms its name",
     async (variant) => {
-      insulinsCurrent = [{ id: "i1", name: "Fiasp", insulinCategory: "RapidActing" }];
+      insulinsCurrent = [
+        { id: "i0", name: "Lantus", insulinCategory: "LongActing" },
+        { id: "i1", name: "Fiasp", insulinCategory: "RapidActing" },
+      ];
       await render(PatientInsulinManager, { variant });
 
       await page.getByRole("button", { name: "Delete Fiasp" }).click();
@@ -79,6 +82,18 @@ describe("PatientInsulinManager", () => {
 
       expect(deleteInsulin).toHaveBeenCalledExactlyOnceWith("i1");
       await expect.element(confirm).not.toBeInTheDocument();
+    }
+  );
+
+  it.each(["inline", "dialog"] as const)(
+    "lists the action time of an insulin in the %s variant",
+    async (variant) => {
+      insulinsCurrent = [
+        { id: "i1", name: "Fiasp", insulinCategory: "RapidActing", dia: 4, peak: 75 },
+      ];
+      await render(PatientInsulinManager, { variant });
+
+      await expect.element(page.getByText(/DIA 4h/)).toBeVisible();
     }
   );
 
@@ -183,6 +198,45 @@ describe("PatientInsulinManager", () => {
 
       await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(null);
       await expect.element(page.getByLabelText("Peak")).toHaveValue(null);
+    });
+
+    it.each(["inline", "dialog"] as const)(
+      "empties them in the %s form when the category changes, and makes an ultra-long-acting insulin basal",
+      async (variant) => {
+        catalogCurrent = [humalog];
+        await render(PatientInsulinManager, { variant });
+
+        await page.getByRole("button", { name: "Add insulin" }).click();
+        await page.getByLabelText("Category").click();
+        await page.getByRole("option", { name: /Rapid acting/ }).click();
+        await page.getByLabelText("Formulation").click();
+        await page.getByRole("option", { name: /Humalog/ }).click();
+        await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(3.5);
+        await expect
+          .element(page.getByLabelText("Role", { exact: true }))
+          .toMatchTextContent("Bolus");
+
+        await page.getByLabelText("Category").click();
+        await page.getByRole("option", { name: /Ultra long acting/ }).click();
+
+        await expect
+          .element(page.getByLabelText("Role", { exact: true }))
+          .toMatchTextContent("Basal");
+        await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(null);
+        await expect.element(page.getByLabelText("Peak")).toHaveValue(null);
+      }
+    );
+
+    it("lists each formulation with its own action time and peak", async () => {
+      catalogCurrent = [humalog];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Formulation").click();
+
+      await expect
+        .element(page.getByRole("option", { name: /Humalog/ }))
+        .toMatchTextContent("DIA 3.5h · Peak 65min · U-100");
     });
 
     it("fills them from the formulation's own label values, and leaves empty what it has none of", async () => {
@@ -780,6 +834,37 @@ describe("PatientInsulinManager", () => {
       await expect.element(page.getByRole("heading", { name: "Edit insulin" })).toBeVisible();
     });
 
+    it("gives back every stored value of an insulin that is saved with no change", async () => {
+      const stored = {
+        name: "Toujeo (Insulin Glargine)",
+        insulinCategory: "UltraLongActing",
+        formulationId: "toujeo",
+        role: "Basal",
+        dia: 36,
+        peak: 720,
+        curve: "bilinear",
+        concentration: 300,
+        isPrimary: true,
+        startDate: "2026-01-15",
+        endDate: "2026-06-20",
+        notes: "In the evening",
+      };
+      catalogCurrent = [{ id: "toujeo", name: stored.name, category: "UltraLongActing" }];
+      insulinsCurrent = [{ id: "i1", ...stored, isCurrent: false }];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await expect.element(page.getByLabelText("Category")).toMatchTextContent("Ultra long acting");
+      await expect.element(page.getByLabelText("Concentration")).toHaveValue(300);
+      await expect
+        .element(page.getByRole("checkbox", { name: "Currently in use" }))
+        .not.toBeChecked();
+      await page.getByRole("button", { name: "Update Insulin", exact: true }).click();
+
+      await vi.waitFor(() => expect(updateInsulin).toHaveBeenCalledOnce());
+      expect(updateInsulin.mock.calls[0][0]).toEqual({ id: "i1", request: stored });
+    });
+
     it("opens an edit dialog filled from the insulin", async () => {
       insulinsCurrent = [
         {
@@ -800,6 +885,31 @@ describe("PatientInsulinManager", () => {
       await expect.element(page.getByRole("heading", { name: "Edit insulin" })).toBeVisible();
       await expect.element(page.getByLabelText("Brand / name")).toHaveValue("Tresiba");
       await expect.element(page.getByLabelText("Start date")).toHaveValue("2026-01-15");
+    });
+  });
+
+  describe.each(["America/Los_Angeles", "Australia/Adelaide"])("in %s", (timezoneId) => {
+    beforeEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId });
+    });
+    afterEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    });
+
+    it("shows the first and the last day as they were entered", async () => {
+      insulinsCurrent = [
+        {
+          id: "i1",
+          name: "Lantus",
+          insulinCategory: "LongActing",
+          startDate: "2026-11-01",
+          endDate: "2026-12-10",
+        },
+      ];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await expect.element(page.getByText("From Nov 1, 2026")).toBeVisible();
+      await expect.element(page.getByText("Until Dec 10, 2026")).toBeVisible();
     });
   });
 });

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
 
 namespace Nocturne.Core.Models.V4;
@@ -12,8 +13,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="TreatmentInsulinContext"/>
 /// <seealso cref="IV4Record"/>
 [JsonSchemaFlatten]
-public class BasalInjection : V4RecordBase, IDeviceAttributed, IInsulinContextHolder
+public class BasalInjection : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, IPersonEditable
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public string[]? EditedFields { get; set; }
+
     public string? SyncIdentifier { get; set; }
 
     /// <summary>
@@ -33,4 +38,8 @@ public class BasalInjection : V4RecordBase, IDeviceAttributed, IInsulinContextHo
     /// about the patient's insulin catalog. Same shape as <see cref="Bolus.InsulinContext"/>.
     /// </summary>
     public TreatmentInsulinContext? InsulinContext { get; set; }
+
+    /// <inheritdoc cref="Bolus.KeepsStoredInsulin" path="/summary" />
+    [JsonIgnore]
+    public bool KeepsStoredInsulin { get; set; }
 }

@@ -336,8 +336,8 @@ public class LoopAnalysisServiceReadTests
         _dia = settingsDia;
 
         (await HoursWithIob(From, null, ownDia, 2)).Should().Equal(Enumerable.Range(2, 10));
-        (await HoursWithIob(From, From, ownDia, 2, 9)).Should().Equal(
-            Enumerable.Range(10, 9), "a dose just before the edge acts for 10 hours after it");
+        (await HoursWithIob(From, From, ownDia, 2, 14)).Should().Equal(
+            [22, 23], "an extended bolus just before the edge runs for up to 12 hours after it and acts for 10 more");
     }
 
     [Fact]
@@ -345,7 +345,54 @@ public class LoopAnalysisServiceReadTests
     {
         _diaBeforeFrom = 20;
 
-        (await HoursWithIob(From.AddDays(-1), From, null, 2, 9)).Should().Equal(Enumerable.Range(8, 9));
+        (await HoursWithIob(From.AddDays(-1), From, null, 12, 18)).Should().Equal(Enumerable.Range(17, 7));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DailyProfile_OfAClampedCaller_HasTheOwnersIobOrNone_WithADoseThatRanOnPastTheEdge(bool asTempBasal)
+    {
+        var hidden = new Bolus
+        {
+            Timestamp = From.AddMinutes(-1),
+            Insulin = 24,
+            BolusType = Nocturne.Core.Models.V4.BolusType.Square,
+            Duration = 720,
+        };
+        var hiddenTemp = new TempBasal
+        {
+            StartTimestamp = From.AddMinutes(-1),
+            EndTimestamp = From.AddHours(12),
+            Rate = 5,
+            ScheduledRate = 1,
+            Origin = TempBasalOrigin.Manual,
+        };
+        var shown = new Bolus { Timestamp = From.AddHours(16), Insulin = 3 };
+
+        async Task<Dictionary<int, double>> IobAsync(DateTime? visibleFrom)
+        {
+            var all = visibleFrom is null;
+            _boluses
+                .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(all && !asTempBasal ? [hidden, shown] : [shown]);
+            _tempBasals
+                .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(all && asTempBasal ? [hiddenTemp] : []);
+            var profile = await Service().GetDailyProfileAsync(
+                new LoopAnalysisFilter { From = From, To = To, Now = To, HistoryVisibleFrom = visibleFrom }, Utc);
+            return profile.Primary.Slots.Where(s => s.Iob is not null).ToDictionary(s => s.MinuteOfDay, s => s.Iob!.P50);
+        }
+
+        var owner = await IobAsync(null);
+        var clamped = await IobAsync(From);
+
+        owner[60].Should().BeGreaterThan(0);
+        clamped.Keys.Min().Should().Be(17 * 60, "12 hours for an extended bolus and the 5 of its action");
+        clamped.Should().BeSubsetOf(owner);
     }
 
     /// <summary>The hours of the day at which the daily profile has an insulin on board, after a bolus at each of <paramref name="doseHours"/>.</summary>

@@ -1,4 +1,5 @@
 using Nocturne.Core.Clinical.Devices;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Devices;
@@ -33,6 +34,18 @@ internal static class PatientDeviceUsage
 
     public static bool Covers(PatientInsulin insulin, DateOnly localDate) =>
         Covers(insulin.StartDate, insulin.EndDate, localDate);
+
+    /// <summary>The <paramref name="devices"/> in use at some moment of [<paramref name="from"/>, <paramref name="to"/>).</summary>
+    public static IEnumerable<PatientDevice> InUse(
+        IEnumerable<PatientDevice> devices, DateTime from, DateTime to, DeviceDateClock clock)
+    {
+        var (start, end) = (from.ToMills(), to.ToMills());
+        return devices.Where(d =>
+        {
+            var window = clock.Window(d.StartDate, d.EndDate, openEnd: long.MaxValue);
+            return window.Start < end && window.End > start;
+        });
+    }
 
     private static bool Covers(DateOnly? start, DateOnly? end, DateOnly localDate) =>
         (start is null || start <= localDate) && (end is null || end >= localDate);

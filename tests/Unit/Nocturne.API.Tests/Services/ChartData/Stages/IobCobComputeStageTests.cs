@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Caching;
@@ -72,7 +73,7 @@ public class IobCobComputeStageTests
         _mockBasalSeriesBuilder.Object,
         _mockTherapyTimelineResolver.Object,
         _basalSegments.Object,
-        cache,
+        cache, new CategoryReadContext(),
         NullLogger<IobCobComputeStage>.Instance
     );
 
@@ -304,7 +305,7 @@ public class IobCobComputeStageTests
 
         var stage = new IobCobComputeStage(
             realIob, realCob, basalSeriesBuilder.Object, timelineResolver.Object, MockBasalSegments.Flat(0.8).Object,
-            TestTenantCache.Create(_cache), NullLogger<IobCobComputeStage>.Instance);
+            TestTenantCache.Create(_cache), new CategoryReadContext(), NullLogger<IobCobComputeStage>.Instance);
 
         var context = new ChartDataContext
         {
@@ -669,7 +670,7 @@ public class IobCobComputeStageTests
             .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns(new IobResult());
 
-        var (iobSeries, _, minIob, maxIob, _, _) = _stage.BuildIobCobSeries(
+        var (iobSeries, _, minIob, maxIob, _, _, _) = _stage.BuildIobCobSeries(
             boluses, [], start, start + 5 * minute, start + 5 * minute, 5, [], PumpSuspensions.None, timeline, [], [], []);
 
         iobSeries.Select(p => p.Value).Should().Equal(0.0, null);
@@ -980,7 +981,7 @@ public class IobCobComputeStageTests
         _mockBasalSeriesBuilder.Object,
         _mockTherapyTimelineResolver.Object,
         _basalSegments.Object,
-        TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())),
+        TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())), new CategoryReadContext(),
         NullLogger<IobCobComputeStage>.Instance);
 
     private static TempBasal Temp(long start, long? end, double rate, TempBasalOrigin origin = TempBasalOrigin.Algorithm) => new()
@@ -1371,7 +1372,8 @@ public class IobCobComputeStageTests
             .Returns((List<CarbIntake> _, List<Bolus>? _, List<TempBasal>? _, TherapyTimeline _, Func<TempBasal, long, double?> _, long time, Action<IReadOnlyList<MissingTherapySetting>>? _, SettledInsulinActivity? _) =>
                 new CobResult { Cob = time == TestMills + 15 * Minute ? 60 : 0 });
         var context = WindowOf(carbs: [new CarbIntake { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(eaten).UtcDateTime, Carbs = 60 }])
-            with { EndTime = TestMills + 45 * Minute, IntervalMinutes = 15 };
+            with
+        { EndTime = TestMills + 45 * Minute, IntervalMinutes = 15 };
 
         var result = await _stage.ExecuteAsync(context, CancellationToken.None);
 

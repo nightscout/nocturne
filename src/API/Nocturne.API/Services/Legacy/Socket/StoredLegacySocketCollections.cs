@@ -51,6 +51,13 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
     protected override async Task<IReadOnlyList<Entry>> GetAsync(string id, CancellationToken cancellationToken) =>
         NoneOrOne(await entries.GetEntryByIdAsync(id, cancellationToken));
 
+    protected override async Task<IReadOnlyList<Entry>> GetUploadedAsync(
+        Entry record, string id, CancellationToken cancellationToken)
+    {
+        await entries.SettleServedIdsAsync([record], cancellationToken);
+        return NoneOrOne(await entries.GetUploadedEntryAsync(record.Id ?? id, cancellationToken));
+    }
+
     protected override async Task<IReadOnlyList<Entry>> CreateAsync(Entry record, CancellationToken cancellationToken) =>
         Stored(await entries.CreateEntriesAsync([record], cancellationToken: cancellationToken));
 

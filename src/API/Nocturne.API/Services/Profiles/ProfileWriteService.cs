@@ -39,6 +39,7 @@ public class ProfileWriteService : IProfileWriteService
     private readonly IDocumentProcessingService _processing;
     private readonly ILogger<ProfileWriteService> _logger;
     private readonly IRejectedUploadRecorder? _rejected;
+    private readonly IUpstreamDeletion<Profile>? _upstreamDeletion;
 
     public ProfileWriteService(
         IProfileDecomposer decomposer,
@@ -48,7 +49,8 @@ public class ProfileWriteService : IProfileWriteService
         IDataEventSink<Profile> events,
         IDocumentProcessingService processing,
         ILogger<ProfileWriteService> logger,
-        IRejectedUploadRecorder? rejected = null
+        IRejectedUploadRecorder? rejected = null,
+        IUpstreamDeletion<Profile>? upstreamDeletion = null
     )
     {
         _decomposer = decomposer;
@@ -59,6 +61,7 @@ public class ProfileWriteService : IProfileWriteService
         _processing = processing;
         _logger = logger;
         _rejected = rejected;
+        _upstreamDeletion = upstreamDeletion;
     }
 
     /// <inheritdoc />
@@ -195,7 +198,11 @@ public class ProfileWriteService : IProfileWriteService
     {
         var documentId = (await _projection.ResolveDocumentIdsAsync([id], cancellationToken)).GetValueOrDefault(id, id);
         var stored = await _projection.GetStoredProfileByIdAsync(documentId, cancellationToken);
-        var deleted = await _decomposer.DeleteDocumentAsync(documentId, WriteOrigin.Live, cancellationToken) > 0;
+        var deleted = await _upstreamDeletion.AroundAsync(
+            documentId,
+            () => _decomposer.DeleteDocumentAsync(documentId, WriteOrigin.Live, cancellationToken),
+            count => count > 0,
+            cancellationToken) > 0;
 
         if (deleted)
         {
