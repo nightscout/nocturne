@@ -113,6 +113,7 @@ public class AlertReplayServicePagingTests
             new RustAlertReplayEngine(new AlertEngineErrors(new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
             ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             TimeProvider.System);
     }
 
@@ -238,7 +239,7 @@ public class AlertReplayServicePagingTests
             .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None));
 
         // A single fired event that survives across the whole low run is the property at risk.
-        reference.Events.Should().HaveCount(2);
+        reference.Events.Should().HaveCount(3);
 
         foreach (var pageSize in new[] { 1, 2, 3, 5 })
         {
@@ -449,7 +450,7 @@ public class AlertReplayServicePagingTests
             var result = await CreateSut(pageSize)
                 .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None);
 
-            result.Events.Select(e => (e.RuleId, e.At, e.Kind)).Should().BeEquivalentTo(
+            result.Events.Where(e => e.Kind != AlertReplayEventKind.Closed).Select(e => (e.RuleId, e.At, e.Kind)).Should().BeEquivalentTo(
                 falling.SelectMany(at => new[]
                 {
                     (rateRule, at, AlertReplayEventKind.Fired),

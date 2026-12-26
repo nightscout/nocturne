@@ -24,6 +24,12 @@ public sealed class UnreadRecordLog(IReadOnlyDictionary<string, UnreadRecordKind
     /// <summary>The keys of the records an earlier run left out and this one read.</summary>
     public IReadOnlyCollection<string> Read => _read;
 
+    /// <summary>
+    ///     How many records the run left out that no note may stand for, since what it read does not tell whether an
+    ///     earlier run stored them. The result counts them.
+    /// </summary>
+    public int CountedOnly { get; set; }
+
     public void AddLeftOut(UnreadRecord record)
     {
         _leftOut[record.Key] = record;

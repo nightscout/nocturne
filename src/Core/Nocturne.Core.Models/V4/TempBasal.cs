@@ -179,6 +179,24 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     }
 
     /// <summary>
+    /// Whether this is the later part of an extended bolus whose start another record counts, so that a count of boluses
+    /// leaves it out. Set on a copy for a calculation, never on a stored record.
+    /// </summary>
+    [JsonIgnore]
+    public bool ContinuesABolus { get; set; }
+
+    /// <summary>
+    /// A shallow copy that ran at the schedule's <paramref name="rate"/>, for a record whose insulin above the schedule
+    /// is counted elsewhere.
+    /// </summary>
+    public TempBasal AtSchedule(double rate)
+    {
+        var copy = (TempBasal)MemberwiseClone();
+        (copy.Rate, copy.ScheduledRate, copy.Origin) = (rate, rate, TempBasalOrigin.Scheduled);
+        return copy;
+    }
+
+    /// <summary>
     /// What initiated or determined this temp basal; see <see cref="TempBasalOrigin"/>.
     /// </summary>
     public TempBasalOrigin Origin { get; set; }

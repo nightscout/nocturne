@@ -1,6 +1,13 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import type { UnreadableBasalProgram } from "@nocturne/api-client";
+  import { page } from "$app/state";
+  import type {
+    HistoryStretch,
+    UnansweredDays,
+    UnreadableBasalProgram,
+  } from "@nocturne/api-client";
+  import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
+  import { formatMediumDate, formatMediumDateRange } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
@@ -22,16 +29,22 @@
     /** Records the source holds in a form Nocturne could not read. */
     unreadable?: number;
     /**
-     * Doses a sync did not add or update because the source holds the amount in a form Nocturne
-     * does not read.
+     * Doses a sync did not add or update because the source holds the amount or the time in a form
+     * Nocturne does not read.
      */
     dosesUnreadable?: number;
+    /** Foods with no ID that a sync could not tell apart from a stored food. */
+    foodsNotToldApart?: number;
     /** Carbs a sync did not add because the source holds them in exchanges. */
     carbsInExchanges?: number;
     /** Basal programs left out because Nocturne could not read a rate in them. */
     unreadableBasalPrograms?: UnreadableBasalProgram[];
+    /** Days the source did not answer for. */
+    unansweredDays?: UnansweredDays[];
     /** Records not added because a record from another source uses their ID. */
     heldByAnotherSource?: number;
+    /** History a sync left out that the next scheduled syncs read. */
+    historyToCome?: HistoryStretch;
     class?: string;
   }
 
@@ -44,13 +57,33 @@
     refused = 0,
     unreadable = 0,
     dosesUnreadable = 0,
+    foodsNotToldApart = 0,
     carbsInExchanges = 0,
     unreadableBasalPrograms = [],
+    unansweredDays = [],
     heldByAnotherSource = 0,
+    historyToCome,
     class: className = "",
   }: Props = $props();
+
+  const listed = $derived(
+    canOpenReport("/reports/data-quality/rejected-uploads", reportViewer(page.data))
+  );
+
+  /** The start of the day in the browser's zone, which is the zone it is written in. */
+  const startOf = (day: string) => new Date(`${day}T00:00:00`);
 </script>
 
+{#if historyToCome?.to}
+  <p class={className}>
+    {#if historyToCome.from}
+      In the next syncs, Nocturne gets the records from this time:
+      {formatMediumDateRange(new Date(historyToCome.from), new Date(historyToCome.to))}.
+    {:else}
+      In the next syncs, Nocturne gets the records from before {formatMediumDate(historyToCome.to)}.
+    {/if}
+  </p>
+{/if}
 {#if deleted > 0}
   <p class={className}>
     {plural(deleted, [
@@ -102,11 +135,28 @@
 {#if dosesUnreadable > 0}
   <p class={className}>
     {plural(dosesUnreadable, [
-      "# dose was not added or updated because Nocturne could not read the amount. If Nocturne already has an amount for it, that amount does not change.",
-      "# doses were not added or updated because Nocturne could not read the amounts. If Nocturne already has an amount for a dose, that amount does not change.",
+      "# dose was not added or updated because Nocturne could not read the amount or the time. If Nocturne already has an amount for it, that amount does not change.",
+      "# doses were not added or updated because Nocturne could not read the amounts or the times. If Nocturne already has an amount for a dose, that amount does not change.",
     ])}
   </p>
 {/if}
+{#if foodsNotToldApart > 0}
+  <p class={className}>
+    {plural(foodsNotToldApart, [
+      "# food was not added because Nocturne cannot tell it apart from a food with the same time and carbs.",
+      "# foods were not added because Nocturne cannot tell them apart from foods with the same time and carbs.",
+    ])}
+  </p>
+{/if}
+{#each unansweredDays as days (days.from)}
+  {#if days.from && days.through}
+    <p class={className}>
+      The source did not send the data for
+      {formatMediumDateRange(startOf(days.from), startOf(days.through))}. Records can be missing on
+      these days.
+    </p>
+  {/if}
+{/each}
 {#if carbsInExchanges > 0}
   <p class={className}>
     {plural(carbsInExchanges, [
@@ -141,7 +191,11 @@
     ])}
   </p>
 {/if}
-{#if refused > 0}
+{#if refused > 0 && !listed}
+  <p class={className}>
+    {plural(refused, ["# record could not be stored.", "# records could not be stored."])}
+  </p>
+{:else if refused > 0}
   <p class={className}>
     {plural(refused, [
       "# record could not be stored. It is listed under",

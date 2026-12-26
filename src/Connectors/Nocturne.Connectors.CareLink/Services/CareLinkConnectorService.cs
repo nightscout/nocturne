@@ -110,13 +110,13 @@ public class CareLinkConnectorService
         await ConfigureCareLinkTimezoneAsync(data, cancellationToken);
 
         var activeTypes = ResolveActiveTypes(request, config);
-        var isStale = IsDataStale(data);
+        var firstSeen = await RememberLastUploadAsync(data, cancellationToken);
 
         var pumpOffset = await ResolvePumpOffsetAsync(data, result, cancellationToken);
 
         if (pumpOffset is { Ms: var ms })
         {
-            await PublishSensorGlucoseStepAsync(data, ms, config, activeTypes, isStale, result, cancellationToken);
+            await PublishSensorGlucoseStepAsync(data, ms, firstSeen, config, activeTypes, result, cancellationToken);
             await PublishDeviceStatusStepAsync(data, ms, config, activeTypes, result, cancellationToken);
             await PublishAlarmStepAsync(data, ms, config, activeTypes, result, cancellationToken);
         }
@@ -169,6 +169,39 @@ public class CareLinkConnectorService
                 "[{ConnectorSource}] The CareLink payload has no {Missing}; its pump times were read with the tenant's time zone",
                 ConnectorSource, missing);
         return offset;
+    }
+
+    /// <summary>
+    ///     Keeps the pump's last upload where the connection list finds it, and returns what an earlier sync kept
+    ///     of the same one. A payload that names no upload, or comes from a Guardian sensor with no pump,
+    ///     clears it, since the one kept may be another patient's.
+    /// </summary>
+    private async Task<ConnectorLastUpload?> RememberLastUploadAsync(CareLinkData data, CancellationToken ct)
+    {
+        var (wasRead, kept) = await ReadStateBestEffortAsync<(bool, ConnectorLastUpload?)>(
+            "read the last pump upload",
+            (false, null),
+            async () => (true, await VendorStateAsync<ConnectorLastUpload>(ConnectorLastUpload.VendorStateKey, ct)),
+            ct);
+        if (!wasRead)
+            return null;
+
+        var hasServerTime = CareLinkPumpOffset.HasServerTime(data.CurrentServerTime);
+        var current = new ConnectorLastUpload(
+            data.LastMedicalDeviceDataUpdateServerTime,
+            hasServerTime ? data.CurrentServerTime : null,
+            data.MedicalDeviceTime);
+        if (current.UploadedAt is null || data.IsGuardian)
+            current = null;
+        if (kept?.UploadedAtMills == current?.UploadedAtMills
+            && (kept?.SeenAtMills is not null || current?.SeenAtMills is null))
+            return kept;
+
+        await WriteStateBestEffortAsync(
+            "record the last pump upload",
+            () => SetVendorStateAsync(ConnectorLastUpload.VendorStateKey, current, ct),
+            ct);
+        return null;
     }
 
     /// <summary>
@@ -255,34 +288,36 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
-    ///     Publishes sensor glucose, skipping when glucose is disabled or the data is stale.
+    ///     Publishes sensor glucose. The readings of a silent pump that cannot be dated
+    ///     (<see cref="CareLinkPumpSilence"/>) are counted as unreadable.
     /// </summary>
     private async Task PublishSensorGlucoseStepAsync(
         CareLinkData data,
         double pumpOffsetMs,
+        ConnectorLastUpload? firstSeen,
         CareLinkConnectorConfiguration config,
         HashSet<SyncDataType> activeTypes,
-        bool isStale,
         SyncResult result,
         CancellationToken cancellationToken)
     {
         if (!activeTypes.Contains(SyncDataType.Glucose))
             return;
 
-        if (isStale)
-        {
-            // The payload arrived and held nothing recent enough to publish, which is a checked
-            // result rather than an unchecked one, so it still owes the tenant a count.
-            _logger.LogDebug("[{ConnectorSource}] Skipping SGVs — data is stale (>{Threshold} min)",
-                ConnectorSource, CareLinkConstants.StaleDataThresholdMinutes);
-            RecordPublishOutcome(result, SyncDataType.Glucose, 0, success: true);
-            return;
-        }
-
         try
         {
-            await PublishRecordTypeAsync(result, activeTypes,
-                _sgMapper.Map(data, pumpOffsetMs), config, cancellationToken);
+            var undated = new List<DateTime>();
+            var silentSince = CareLinkPumpSilence.SilentSince(data, Clock.GetUtcNow());
+            var readings = _sgMapper.Map(data, pumpOffsetMs, silentSince, firstSeen, undated);
+            if (undated.Count > 0)
+            {
+                // Most are stored from before the silence, and the connection list shows the last upload.
+                Unread.CountedOnly += undated.Count;
+                _logger.LogWarning(
+                    "[{ConnectorSource}] Left out {Count} readings: the pump time stood still since the last pump upload at {LastUpload:o}, so it cannot date them",
+                    ConnectorSource, undated.Count, silentSince);
+            }
+
+            await PublishRecordTypeAsync(result, activeTypes, readings, config, cancellationToken);
         }
         catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
@@ -296,9 +331,6 @@ public class CareLinkConnectorService
         }
     }
 
-    /// <summary>
-    ///     Publishes device status (always, even when data is stale).
-    /// </summary>
     private async Task PublishDeviceStatusStepAsync(
         CareLinkData data,
         double pumpOffsetMs,
@@ -442,8 +474,7 @@ public class CareLinkConnectorService
 
     /// <summary>
     ///     Publishes treatments (boluses, carbs, temp basals) plus notification events from the
-    ///     periodic payload. These are historical markers with their own timestamps, so staleness
-    ///     does not apply.
+    ///     periodic payload.
     /// </summary>
     /// <remarks>
     ///     A temp basal's id holds its corrected start. Read with the tenant's zone, that start moves when the
@@ -635,7 +666,7 @@ public class CareLinkConnectorService
     /// </summary>
     private void NoteEndpointFailure(ConnectorSyncReason? cause)
     {
-        if (cause is not null && RequestFailure == ConnectorSyncReason.FetchFailed)
+        if (cause is not null && RequestFailure.Reason == ConnectorSyncReason.FetchFailed)
             NoteRequestFailure(cause);
     }
 
@@ -903,18 +934,6 @@ public class CareLinkConnectorService
     {
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             TokenProvider.InvalidateToken();
-    }
-
-    /// <summary>
-    ///     Returns true if the last medical device update is older than the staleness threshold.
-    /// </summary>
-    private static bool IsDataStale(CareLinkData data)
-    {
-        if (!CareLinkPumpOffset.HasServerTime(data.CurrentServerTime) || data.LastMedicalDeviceDataUpdateServerTime == 0)
-            return false;
-
-        var ageMins = (data.CurrentServerTime - data.LastMedicalDeviceDataUpdateServerTime) / 60_000.0;
-        return ageMins > CareLinkConstants.StaleDataThresholdMinutes;
     }
 
     /// <summary>

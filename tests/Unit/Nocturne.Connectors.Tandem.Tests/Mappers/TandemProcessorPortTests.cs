@@ -395,7 +395,7 @@ public static class TandemProcessorPortTests
             var result = Map(Requested(7), Completed(20, 7, delivered + ", \"insulinRequested\": 4.5"));
 
             result.Boluses.Should().BeEmpty();
-            result.Completed.Should().ContainSingle(b => b.IsUnread).Which.At.Should().Be(Utc(2026, 5, 18, 14, 15, 39));
+            result.Doses.Should().ContainSingle(b => b.IsUnread).Which.At.Should().Be(Utc(2026, 5, 18, 14, 15, 39));
             result.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(45);
             result.BolusCalculations.Should().ContainSingle().Which.InsulinProgrammed.Should().Be(4.5);
         }
@@ -403,8 +403,8 @@ public static class TandemProcessorPortTests
         [Fact]
         public void A_bolus_has_one_key_whether_or_not_its_amount_is_known()
         {
-            var unknown = Map(Completed(20, 7, "")).Completed.Single();
-            var known = Map(Requested(7), Completed(20, 7, ", \"insulinDelivered\": 2.5")).Completed.Single();
+            var unknown = Map(Completed(20, 7, "")).Doses.Single();
+            var known = Map(Requested(7), Completed(20, 7, ", \"insulinDelivered\": 2.5")).Doses.Single();
 
             (unknown.IsUnread, known.IsUnread).Should().Be((true, false));
             known.Key.Should().Be(unknown.Key);
@@ -457,7 +457,7 @@ public static class TandemProcessorPortTests
             bolus.Insulin.Should().Be(0);
             bolus.Delivered.Should().Be(0);
             bolus.Programmed.Should().Be(4.5);
-            result.Completed.Should().NotBeEmpty().And.NotContain(b => b.IsUnread);
+            result.Doses.Should().NotBeEmpty().And.NotContain(b => b.IsUnread);
         }
 
         [Theory]
@@ -469,7 +469,7 @@ public static class TandemProcessorPortTests
             var result = Map(Completed(20, 7, immediate), Completed(21, 7, extended));
 
             result.Boluses.Should().ContainSingle().Which.Insulin.Should().Be(known);
-            result.Completed.Should().NotBeEmpty().And.NotContain(b => b.IsUnread);
+            result.Doses.Should().ContainSingle().Which.IsUnread.Should().BeTrue("the other part is missing");
         }
 
         [Fact]
@@ -478,7 +478,7 @@ public static class TandemProcessorPortTests
             var result = Map(Completed(20, 7, ""), Completed(21, 7, ""));
 
             result.Boluses.Should().BeEmpty();
-            result.Completed.Should().ContainSingle(b => b.IsUnread);
+            result.Doses.Should().ContainSingle(b => b.IsUnread);
         }
 
         [Fact]

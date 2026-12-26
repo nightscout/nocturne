@@ -19,6 +19,7 @@ using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -472,11 +473,11 @@ public partial class TandemE2eSyncTests
     /// untouched, however much of it the window carries.
     /// </summary>
     [Fact]
-    public async Task Narrowed_request_syncs_only_the_requested_type()
+    public async Task A_sync_stores_only_the_types_that_are_switched_on()
     {
-        var fixture = new Fixture();
+        var fixture = new Fixture(only: [SyncDataType.Glucose]);
 
-        var result = await fixture.RunAsync(new SyncRequest { DataTypes = [SyncDataType.Glucose] });
+        var result = await fixture.RunAsync();
 
         // ItemsSynced carries a key per type the run looked at, so every other type must be absent.
         result.ItemsSynced.Keys.Should().Equal(SyncDataType.Glucose);
@@ -1161,8 +1162,8 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.StateSpans.Should().ContainSingle();
     }
 
-    private static Fixture WithADailyStatus() =>
-        new(pumpLogsJson: PumpLogsJson.Replace("\"events\": [", "\"events\": [\n" + DailyBasalEvent));
+    private static Fixture WithADailyStatus(SyncDataType[]? only = null) =>
+        new(only: only, pumpLogsJson: PumpLogsJson.Replace("\"events\": [", "\"events\": [\n" + DailyBasalEvent));
 
     [Fact]
     public async Task A_recorrection_hands_every_daily_status_it_fetched_to_the_move_of_stored_snapshots()
@@ -1172,7 +1173,7 @@ public partial class TandemE2eSyncTests
         await fixture.RunAsync(SyncRequest.Recorrection(Utc(2026, 5, 14, 0, 0, 0), Utc(2026, 5, 15, 0, 0, 0)));
 
         fixture.Publisher.RedatedPumpSnapshots.Should().NotBeEmpty().And.OnlyContain(
-            snapshot => snapshot.LegacyId != null && snapshot.Timestamp != default && snapshot.Clock != null);
+            snapshot => snapshot.LegacyId != null && snapshot.Timestamp != default && snapshot.Clock != null && snapshot.UtcOffset == -240);
         fixture.Publisher.RedatedPumpSnapshots.Select(snapshot => snapshot.LegacyId)
             .Should().Contain(fixture.Publisher.DeviceStatuses.Select(status => status.Id));
     }
@@ -1191,11 +1192,9 @@ public partial class TandemE2eSyncTests
     [Fact]
     public async Task A_recorrection_that_does_not_publish_device_statuses_moves_no_stored_snapshot()
     {
-        var fixture = WithADailyStatus();
-        var request = SyncRequest.Recorrection(Utc(2026, 5, 14, 0, 0, 0), Utc(2026, 5, 15, 0, 0, 0));
-        request.DataTypes = [SyncDataType.Glucose];
+        var fixture = WithADailyStatus(only: [SyncDataType.Glucose]);
 
-        await fixture.RunAsync(request);
+        await fixture.RunAsync(SyncRequest.Recorrection(Utc(2026, 5, 14, 0, 0, 0), Utc(2026, 5, 15, 0, 0, 0)));
 
         fixture.Publisher.RedatedPumpSnapshots.Should().BeEmpty();
     }
@@ -1250,13 +1249,13 @@ public partial class TandemE2eSyncTests
             pumperJson: PumperJson.Replace("2026-05-14T00:01:00", "2026-05-12T00:00:00"),
             pumpLogsJson: StraddlingBolusJson
                 .Replace("\"insulinDelivered\": 3.53, ", "")
-                .Replace("2026-05-14T00:02:00\", \"eventProperties", completedAt + "\", \"eventProperties"));
+                .Replace("2026-05-14T00:02:00\", \"eventProperties", completedAt + "\", \"eventProperties"),
+            only: [type]);
 
         var result = await fixture.RunAsync(new SyncRequest
         {
             From = Utc(2026, 5, 14, 0, 0, 0),
             To = Utc(2026, 5, 15, 0, 0, 0),
-            DataTypes = [type],
         });
 
         result.Success.Should().BeTrue();
@@ -1597,9 +1596,9 @@ public partial class TandemE2eSyncTests
             """{"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 81, "sequenceGroup": 0, "sequenceNumber": 441312, "pumpDateTime": "2026-05-14T01:30:00", "eventProperties": {"dailyTotalBasal": 10.5, "lastBasalRate": 0.8, "iob": 1.5, "batteryChargePercentMSBRaw": 15, "batteryChargePercentLSBRaw": 0, "batteryLipoMilliVolts": 4000}}""",
             StringComparison.Ordinal);
         log.Should().NotBe(SetBackJson);
-        var fixture = new Fixture(pumpLogsJson: log, honoursEventCodes: true);
+        var fixture = new Fixture(pumpLogsJson: log, honoursEventCodes: true, only: [SyncDataType.TempBasals]);
 
-        var result = await fixture.RunAsync(new SyncRequest { DataTypes = [SyncDataType.TempBasals] });
+        var result = await fixture.RunAsync();
 
         result.Success.Should().BeTrue();
         fixture.Requests.Where(r => r.Path.Contains("/pump-logs/"))
@@ -1619,7 +1618,7 @@ public partial class TandemE2eSyncTests
         Logs.Event(13, 441313, "2026-05-14T02:00:00", """{"timePrior": 7200000, "timeAfter": 3600000}""");
 
     /// <summary>The pump ran an hour ahead until it was set back at 02:00 on its clock, with a bolus and basal spans on either side.</summary>
-    private static Fixture SetBackWithABolus() => new(pumpLogsJson: $$"""
+    private static Fixture SetBackWithABolus(SyncDataType[]? only = null) => new(only: only, pumpLogsJson: $$"""
         {"events": [{{string.Join(",",
             Logs.Basal(441300, "2026-05-14T01:00:00"), BolusBeforeASetBack[0], BolusBeforeASetBack[1],
             Logs.Basal(441303, "2026-05-14T01:30:00"), Logs.Basal(441314, "2026-05-14T01:10:00"))}}],
@@ -1664,15 +1663,18 @@ public partial class TandemE2eSyncTests
     [Fact]
     public async Task A_sync_moves_no_stored_record_of_a_type_it_does_not_publish()
     {
-        var fixture = SetBackWithABolus();
+        var fixture = SetBackWithABolus([SyncDataType.Boluses]);
 
-        var result = await fixture.RunAsync(new SyncRequest { DataTypes = [SyncDataType.Boluses] });
+        var result = await fixture.RunAsync();
 
         result.Success.Should().BeTrue();
         fixture.Publisher.Boluses.Should().ContainSingle();
         fixture.Publisher.RedatedBolusCalculations.Should().BeEmpty();
         fixture.Publisher.RedatedTempBasals.Should().BeEmpty();
     }
+
+    private static string NewestSpan(Fixture fixture) =>
+        fixture.Publisher.RedatedTempBasals.MaxBy(span => span.StartTimestamp)!.LegacyId!;
 
     [Fact]
     public async Task A_recorrection_moves_every_stored_record_it_fetched_and_keeps_the_end_of_the_newest_span()
@@ -1686,7 +1688,7 @@ public partial class TandemE2eSyncTests
             fixture.Publisher.TempBasals.Select(b => b.LegacyId));
         fixture.Publisher.RedatedBolusCalculations.Should().ContainSingle();
         fixture.Publisher.RedatedBoluses.Should().ContainSingle();
-        fixture.Publisher.TempBasalsKeepLengthAt.Should().OnlyContain(at => at == fixture.Publisher.RedatedTempBasals.Max(b => b.StartTimestamp));
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().Equal(NewestSpan(fixture));
     }
 
     [Fact]
@@ -1702,8 +1704,7 @@ public partial class TandemE2eSyncTests
             [Utc(2026, 5, 14, 4, 0, 0), Utc(2026, 5, 14, 4, 30, 0)]);
         fixture.Publisher.RedatedBolusCalculations.Should().ContainSingle()
             .Which.Timestamp.Should().Be(Utc(2026, 5, 14, 4, 20, 30));
-        fixture.Publisher.TempBasalsKeepLengthAt.Should().NotBeEmpty().And.OnlyContain(
-            at => at == fixture.Publisher.RedatedTempBasals.Max(b => b.StartTimestamp));
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().Equal(NewestSpan(fixture));
     }
 
     [Fact]
@@ -1722,8 +1723,7 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.TempBasals.Should().NotContain(b => b.LegacyId == before.LegacyId);
         fixture.Publisher.TempBasalsKept.Should().ContainSingle().Which!.Should().NotContain(before.LegacyId!);
         fixture.Publisher.TempBasalsReconciled.Should().Equal(false);
-        fixture.Publisher.TempBasalsKeepLengthAt.Should().OnlyContain(
-            at => at == fixture.Publisher.RedatedTempBasals.Max(b => b.StartTimestamp));
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().Equal(NewestSpan(fixture));
     }
 
     [Fact]
@@ -1744,6 +1744,17 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
+    public async Task A_range_holds_the_span_that_starts_at_its_first_instant()
+    {
+        var fixture = new Fixture(pumpLogsJson: PumpLogsOf(
+            Logs.Basal(441300, "2026-05-14T19:59:59"), Logs.Basal(441301, "2026-05-14T20:00:00"), Logs.Basal(441302, "2026-05-16T10:00:00")));
+
+        await fixture.RunAsync(new SyncRequest { From = Utc(2026, 5, 15, 0, 0, 0), To = Utc(2026, 5, 15, 12, 0, 0) });
+
+        fixture.Publisher.TempBasals.Select(span => span.StartTimestamp).Should().Equal(Utc(2026, 5, 15, 0, 0, 0));
+    }
+
+    [Fact]
     public async Task An_ordinary_sync_that_moves_stored_spans_asks_for_no_end_to_be_kept()
     {
         var fixture = SetBackWithABolus();
@@ -1752,7 +1763,7 @@ public partial class TandemE2eSyncTests
 
         result.Success.Should().BeTrue();
         fixture.Publisher.RedatedTempBasals.Should().NotBeEmpty();
-        fixture.Publisher.TempBasalsKeepLengthAt.Should().NotBeEmpty().And.OnlyContain(at => at == null);
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().BeEmpty();
     }
 
     [Fact]
@@ -1908,6 +1919,44 @@ public partial class TandemE2eSyncTests
         windows.Sum(window => window.Events).Should().Be(6);
         var block = history.Events.Single(e => e.SeqNum == 251230);
         history.Clock.ToUtc(block).Should().Be(new DateTime(2026, 10, 29, 1, 59, 5, 73, DateTimeKind.Utc));
+        fixture.Requests.Should().OnlyContain(request =>
+            request.Authorization == "Bearer fake-token"
+            && (request.Path == "/api/reports/bff/pumper/pumper-1"
+                || request.Path.StartsWith("/api/reports/bff/pump-logs/e2e-device-assignment-id?pumperId=pumper-1&")));
+    }
+
+    [Fact]
+    public async Task A_history_read_also_reads_the_earlier_pump_dates_of_a_stretch_logged_with_its_date_set_back()
+    {
+        var fixture = new Fixture(pumpLogsJson: TandemPumpLogJson.PumpLogs(
+            [Logs.Basal(101, "2026-11-10T08:00:00"), Logs.Basal(103, "2026-10-12T08:00:00"), Logs.Basal(105, "2026-11-13T13:00:00")],
+            [
+                Logs.Event(14, 102, "2026-11-10T12:00:00", """{"datePrior": 6888, "dateAfter": 6858}"""),
+                Logs.Event(14, 104, "2026-10-14T12:00:00", """{"datePrior": 6861, "dateAfter": 6891}"""),
+            ]));
+
+        var history = await fixture.ReadHistoryAsync([(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30))], _ => { });
+
+        var block = history!.Events.Should().ContainSingle(e => e.SeqNum == 103).Subject;
+        history.Clock.ToUtc(block).Should().Be(Utc(2026, 11, 11, 12, 0, 0));
+    }
+
+    [Fact]
+    public async Task A_history_read_holds_each_event_once_when_a_wrong_date_overlaps_the_dates_asked_for()
+    {
+        var fixture = new Fixture(pumpLogsJson: TandemPumpLogJson.PumpLogs(
+            [
+                Logs.Basal(101, "2026-11-10T08:00:00"), Logs.Basal(103, "2026-11-13T13:00:00"),
+                Logs.Basal(105, "2026-11-12T13:00:00"), Logs.Basal(106, "2026-11-12T14:00:00"),
+            ],
+            [
+                Logs.Event(14, 102, "2026-11-10T12:00:00", """{"datePrior": 6888, "dateAfter": 6891}"""),
+                Logs.Event(14, 104, "2026-11-15T12:00:00", """{"datePrior": 6893, "dateAfter": 6890}"""),
+            ]));
+
+        var history = await fixture.ReadHistoryAsync([(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 12))], _ => { });
+
+        history!.Events.Select(e => e.SeqNum).Should().BeEquivalentTo([101u, 103u, 105u, 106u]);
     }
 
     [Fact]
@@ -1930,6 +1979,8 @@ public partial class TandemE2eSyncTests
 
     private sealed record CapturedRequest(string Path, string? Authorization, string? Origin, string? Referer, string? Server);
 
+    /// <param name="leavesUnanswered">The part of a pump-logs request that is not answered.</param>
+    /// <param name="unansweredWith">The status such a request is refused with, or <c>null</c> when it gets an empty body.</param>
     /// <param name="servesEveryWindow">
     ///     Whether the pump-logs payload is served whole however narrow the requested window is.
     ///     The real endpoint returns only the events inside it, so a test that asserts on what a
@@ -1949,12 +2000,18 @@ public partial class TandemE2eSyncTests
         string? timesOutOn = null,
         CancellationTokenSource? cancelsOnTimeout = null,
         bool honoursEventCodes = false,
-        string? leavesUnanswered = null)
+        string? leavesUnanswered = null,
+        HttpStatusCode? unansweredWith = null,
+        Action? beforeAnswer = null)
         : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(
+        /// <summary>Answers a request in place of the bodies, or throws, or leaves it to them with <c>null</c>.</summary>
+        public Func<string, HttpResponseMessage?>? Answers { get; set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            await Task.CompletedTask;
             var pathAndQuery = request.RequestUri?.PathAndQuery ?? string.Empty;
             requests.Add(new CapturedRequest(
                 pathAndQuery,
@@ -1964,6 +2021,8 @@ public partial class TandemE2eSyncTests
                 request.RequestUri?.GetLeftPart(UriPartial.Authority)));
 
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (Answers?.Invoke(pathAndQuery) is { } answer)
+                return answer;
             if (timesOutOn is not null && path.Contains(timesOutOn, StringComparison.OrdinalIgnoreCase))
             {
                 cancelsOnTimeout?.Cancel();
@@ -1975,10 +2034,17 @@ public partial class TandemE2eSyncTests
                 {
                     if (leavesUnanswered is not null && key.Contains("pump-logs", StringComparison.Ordinal)
                         && pathAndQuery.Contains(leavesUnanswered, StringComparison.Ordinal))
-                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                        {
-                            Content = new StringContent("null", Encoding.UTF8, "application/json"),
-                        });
+                    {
+                        if (beforeAnswer is null)
+                            return new HttpResponseMessage(unansweredWith ?? HttpStatusCode.OK)
+                            {
+                                Content = new StringContent(
+                                    unansweredWith is null or HttpStatusCode.OK ? "null" : """{"message": "refused"}""", Encoding.UTF8, "application/json"),
+                            };
+
+                        beforeAnswer();
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
 
                     var body = key.Contains("pump-logs", StringComparison.Ordinal) && !servesEveryWindow
                         ? WithinWindow(json, pathAndQuery)
@@ -1986,13 +2052,13 @@ public partial class TandemE2eSyncTests
                     if (honoursEventCodes && key.Contains("pump-logs", StringComparison.Ordinal))
                         body = OfCodes(body, pathAndQuery);
 
-                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    return new HttpResponseMessage(HttpStatusCode.OK)
                     {
                         Content = new StringContent(body, Encoding.UTF8, "application/json"),
-                    });
+                    };
                 }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
 
         /// <summary>
@@ -2098,6 +2164,10 @@ public partial class TandemE2eSyncTests
 
         /// <summary>The ids each batch of <see cref="TempBasalBatches"/> was told to keep besides its own.</summary>
         public List<IReadOnlySet<string>?> TempBasalsKept { get; } = [];
+
+        /// <summary>The store refuses a glucose batch that holds a reading from before this time.</summary>
+        public DateTime? FailGlucoseBefore { get; set; }
+
         public List<TempBasal> RedatedTempBasals { get; } = [];
         public List<BolusCalculation> RedatedBolusCalculations { get; } = [];
         public List<DeviceEvent> DeviceEvents { get; } = [];
@@ -2137,6 +2207,7 @@ public partial class TandemE2eSyncTests
         public ITreatmentPublisher Treatments => this;
         public IDevicePublisher Device => this;
         public IMetadataPublisher Metadata => this;
+        public ICopiedRecords Copied { get; } = new NothingCopied();
         public int SkippedDeleted => 0;
 
         public int Refused => 0;
@@ -2154,10 +2225,12 @@ public partial class TandemE2eSyncTests
             Task.FromResult<int?>(0);
         public Task<IReadOnlyDictionary<string, DateTime>> GetStoredEntryIdsAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+        public Task<IReadOnlyList<DateTime>> GetHeldSensorGlucoseTimesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<DateTime>>([]);
         public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult(0);
         public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
-            Record(SensorGlucoses, records);
+            records.Any(r => r.Timestamp < FailGlucoseBefore) ? Task.FromResult(false) : Record(SensorGlucoses, records);
         public Task<DateTime?> GetLatestEntryTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
             GlucoseWatermarkFails ? Task.FromException<DateTime?>(new HttpRequestException("watermark store down")) :
             Task.FromResult(Latest(FollowsPublishes && SensorGlucoses.Count > 0
@@ -2192,16 +2265,16 @@ public partial class TandemE2eSyncTests
             Task.FromResult(true);
         public List<bool> TempBasalsReconciled { get; } = [];
         public List<Func<string, SourcePosition?>?> TempBasalsPositionOf { get; } = [];
-        public List<DateTime?> TempBasalsKeepLengthAt { get; } = [];
+        public List<IReadOnlySet<string>?> TempBasalsKeepLengthOf { get; } = [];
         public List<Bolus> RedatedBoluses { get; } = [];
         public List<CarbIntake> RedatedCarbIntakes { get; } = [];
         public List<BGCheck> RedatedBGChecks { get; } = [];
         public List<DeviceEvent> RedatedDeviceEvents { get; } = [];
 
         public Task<bool> RedateTempBasalsAsync(
-            IEnumerable<TempBasal> records, string source, CancellationToken ct = default, DateTime? keepLengthAt = null)
+            IEnumerable<TempBasal> records, string source, CancellationToken ct = default, IReadOnlySet<string>? keepLengthOf = null, IReadOnlyDictionary<string, DateTime>? movesFrom = null)
         {
-            TempBasalsKeepLengthAt.Add(keepLengthAt);
+            TempBasalsKeepLengthOf.Add(keepLengthOf);
             return FailRedates ? Task.FromResult(false) : Record(RedatedTempBasals, records);
         }
 
@@ -2253,6 +2326,8 @@ public partial class TandemE2eSyncTests
         public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Bolus>>([]);
 
+        public Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
+            throw new NotSupportedException();
         public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<CarbIntake>>([]);
 
@@ -2270,6 +2345,9 @@ public partial class TandemE2eSyncTests
 
         public Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken ct = default) =>
             PublishCarbIntakesAsync(records, source, origin, ct);
+
+        public Task<int> DeleteTempBasalsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
+            Task.FromResult(0);
 
         public Task<int> DeleteUnchangedBolusesAsync(IReadOnlyList<Bolus> rows, string source, CancellationToken ct = default) =>
             Task.FromResult(0);
@@ -2292,14 +2370,23 @@ public partial class TandemE2eSyncTests
 
         public Task<bool> PublishProfilesAsync(IEnumerable<Profile> profiles, string source, WriteOrigin origin, CancellationToken ct = default) =>
             FailProfiles ? Task.FromResult(false) : Record(Profiles, profiles);
+        public Task<bool> HoldsProfileAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(string source, IReadOnlyCollection<string> profileNames, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<BasalSchedule>>([]);
         public Task<bool> PublishFoodAsync(IEnumerable<Food> foods, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
         public Task<IReadOnlyList<ConnectorFoodEntry>?> PublishConnectorFoodEntriesAsync(IEnumerable<ConnectorFoodEntryImport> entries, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConnectorFoodEntry>?>([]);
+        public Task<IReadOnlyDictionary<string, string?>> GetTakenFoodEntryIdsAsync(string source, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<string, string>> GetMealNamesAsStoredAsync(IReadOnlyCollection<string> mealNames, CancellationToken ct = default) =>
+            throw new NotSupportedException();
         public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(string source, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, StoredFoodEntry>>(new Dictionary<string, StoredFoodEntry>());
+        public Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(IReadOnlyCollection<string> externalEntryIds, string source, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
+        public Task<IReadOnlyList<ConnectorFoodEntry>> GetFoodEntriesByIdAsync(IReadOnlyCollection<string> externalEntryIds, string source, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
         public Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<string>?>([]);
         public Task<int?> ReconcileConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, WriteOrigin origin, CancellationToken ct = default) =>
@@ -2328,6 +2415,9 @@ public partial class TandemE2eSyncTests
             OpenStateSpanReads.Add(category);
             return Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>(OpenStateSpans));
         }
+        public Task<int> WithdrawStateSpansAsync(string source, IReadOnlySet<string> originalIds, CancellationToken ct = default) =>
+            Task.FromResult(0);
+
         public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(IReadOnlyCollection<string> originalIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<StateSpan>>([]);
         public Task<IReadOnlySet<string>> GetTakenStateSpanKeysAsync(IReadOnlyCollection<string> originalIds, CancellationToken ct = default) =>
@@ -2428,7 +2518,10 @@ public partial class TandemE2eSyncTests
             string? leavesUnanswered = null,
             string region = "US",
             string pumpSerialNumber = "11111111", // tconnectsync's "no serial chosen" sentinel
-            bool ignoreZeroUnitBasal = false)
+            bool ignoreZeroUnitBasal = false,
+            SyncDataType[]? only = null,
+            HttpStatusCode? unansweredWith = null,
+            Action? beforeAnswer = null)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
@@ -2446,6 +2539,8 @@ public partial class TandemE2eSyncTests
                 TimezoneOffset = timezoneOffset,
                 TimeZoneId = timeZoneId,
             };
+            if (only is not null)
+                _config.Only(only);
 
             State = new InMemoryConnectorStateStore
             {
@@ -2470,7 +2565,8 @@ public partial class TandemE2eSyncTests
                 ["/api/reports/bff/pump-logs/"] = pumpLogsJson,
             };
             var handler = new CapturingHandler(
-                _responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes, leavesUnanswered);
+                _responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes, leavesUnanswered,
+                unansweredWith, beforeAnswer);
 
             _service = new TandemConnectorService(
                 new HttpClient(handler),
@@ -2482,6 +2578,15 @@ public partial class TandemE2eSyncTests
                 publisher ?? Publisher,
                 therapySettings,
                 timezoneTimeline);
+            _handler = handler;
+        }
+
+        private readonly CapturingHandler _handler;
+
+        /// <inheritdoc cref="CapturingHandler.Answers"/>
+        public Func<string, HttpResponseMessage?> Answers
+        {
+            init => _handler.Answers = value;
         }
 
         public void ServePumper(string pumperJson) => _responses["/api/reports/bff/pumper/"] = pumperJson;

@@ -59,6 +59,10 @@ public class TwiistDoseAndMealMapperTests
     public void MapMeals_AMealWithoutCarbs_IsLeftOut() =>
         Meals(new TwiistMeal { StartDate = At, Grams = 0m }, new TwiistMeal { StartDate = At }).Should().BeEmpty();
 
+    [Fact]
+    public void MapMeals_LessThanAGram_IsStillAMeal() =>
+        Meals(new TwiistMeal { StartDate = At, Grams = 0.5m }).Should().ContainSingle().Which.Carbs.Should().Be(0.5);
+
     /// <summary>A person changed the 30 g to 15 g. The meal of 15 g keeps its own row, and theirs stays the one of 30 g.</summary>
     [Fact]
     public void MapMeals_CarbsAPersonChanged_AreNotTakenForAnotherMeal()

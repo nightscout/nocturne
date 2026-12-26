@@ -23,6 +23,7 @@ const capabilities = vi.hoisted(() => ({
   savedSecretStopsAt: undefined as string | undefined,
   savedSecretMakesNoCredential: false,
   adoptsSecret: false,
+  noProfileCame: false,
 }));
 const stored = vi.hoisted(() => ({
   lockedKeys: [] as string[],
@@ -123,6 +124,7 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
         availableConnectors: [
           { id: "nightscout", name: "Nightscout" },
           { id: "carelink", name: "CareLink" },
+          { id: "mylife", name: "MyLife" },
         ],
       })),
     getConnectorCapabilities: () =>
@@ -137,6 +139,7 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
                 savedSecretStopsAt: capabilities.savedSecretStopsAt,
                 savedSecretMakesNoCredential: capabilities.savedSecretMakesNoCredential,
                 adoptsSecret: capabilities.adoptsSecret,
+                noProfileCame: capabilities.noProfileCame,
               }
             : undefined,
         { loading: () => loads.capabilities === "loading" || loads.capabilities === "reloading" }
@@ -202,6 +205,7 @@ describe("ConnectorSetup", () => {
     capabilities.supportsHistoricalSync = true;
     capabilities.savedSecretStopsAt = undefined;
     capabilities.savedSecretMakesNoCredential = false;
+    capabilities.noProfileCame = false;
     stored.lockedKeys = [];
     stored.configuration = { url: "https://old.example" };
     stored.address = false;
@@ -764,5 +768,81 @@ describe("ConnectorSetup", () => {
 
     await expect.element(page.getByRole("textbox").first()).toBeVisible();
     expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+  });
+
+  it("says that no profile came, and links a person who may change therapy to Profiles", async () => {
+    capabilities.noProfileCame = true;
+    grant.scopes = ["tenant.settings", "therapy.readwrite"];
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+
+    const note = page.getByTestId("connector-no-profile");
+    await expect.element(note).toMatchTextContent("No profile came from Nightscout");
+    await expect
+      .element(note.getByRole("link", { name: "Profiles" }))
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+  });
+
+  it("says only that no profile came to a person who may not change therapy", async () => {
+    capabilities.noProfileCame = true;
+    grant.scopes = ["tenant.settings", "therapy.read"];
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+
+    const note = page.getByTestId("connector-no-profile");
+    await expect.element(note).toBeVisible();
+    expect(note.element().textContent?.trim()).toBe("No profile came from Nightscout");
+    expect(note.getByRole("link").elements()).toHaveLength(0);
+  });
+
+  it("says nothing about profiles when the API does not", async () => {
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+
+    await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    expect(page.getByTestId("connector-no-profile").elements()).toHaveLength(0);
+  });
+
+  describe("the end of mylife Cloud", () => {
+    const setup = (props: { connectorId: string; historyCardId?: string | null }) =>
+      render(ConnectorSetup, { props: { primaryAction: "save-only", ...props } });
+
+    it("is on the mylife page, with the link to the missing history and the way on", async () => {
+      await setup({ connectorId: "mylife", historyCardId: "history" });
+
+      const notice = page.getByTestId("mylife-ending");
+      await expect.element(notice).toMatchTextContent(/December 31, 2026/);
+      await expect.element(notice).toMatchTextContent(/use the Glooko connector/);
+      await expect.element(notice).toMatchTextContent(/about 2 hours late/);
+      await expect
+        .element(notice)
+        .toMatchTextContent(/in the reservoir, or the level of the pump battery/);
+      await expect.element(notice).toMatchTextContent(/Include CGM backfill/);
+      await expect
+        .element(notice.getByRole("link", { name: "Fill in missing history" }))
+        .toHaveAttribute("href", "#history");
+    });
+
+    it("says during setup where the history is after the person connects", async () => {
+      await setup({ connectorId: "mylife" });
+
+      const notice = page.getByTestId("mylife-ending");
+      await expect.element(notice).toMatchTextContent(/After you connect, open mylife/);
+      expect(notice.getByRole("link").elements()).toHaveLength(0);
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    });
+
+    it("sends a reader who does not get the card to an owner", async () => {
+      await setup({ connectorId: "mylife", historyCardId: null });
+
+      const notice = page.getByTestId("mylife-ending");
+      await expect.element(notice).toMatchTextContent(/Ask an owner of this site/);
+      await expect.element(notice).not.toMatchTextContent(/After you connect/);
+      expect(notice.getByRole("link").elements()).toHaveLength(0);
+    });
+
+    it("is on no other connector", async () => {
+      await setup({ connectorId: "nightscout", historyCardId: "history" });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+      expect(page.getByTestId("mylife-ending").elements()).toHaveLength(0);
+    });
   });
 });

@@ -58,14 +58,32 @@ To find a record:
 2. Type a word in **Search**.
 3. To show all records again, select **Clear filters**.
 
+To search the notes of all days, open **Notes** in the sidebar. The page shows
+all notes, the newest first. Select the date of a note to open that day in
+[Day in review](/docs/reports/day-in-review).
+
 To delete a record, select **Delete** (the bin icon) on its row, and then
 select **Delete** to confirm. To delete more than one record, select the boxes
 at the start of the rows, and then select **Delete selected**.
 
+To restore a record that you or an app deleted:
+
+1. Select **Deleted records**. The latest delete is first, and the date range
+   does not apply.
+2. To find an older record, select its type or **Show older deletes**.
+3. Select **Restore**.
+
 ## Good to know
 
-- A delete cannot be undone. The confirmation shows the time, type and value of
-  the record before you delete it.
+- The confirmation shows the time, type and value of the record before you delete
+  it. To restore what you deleted, select **Undo** in the message that follows.
+  The message shows for 10 seconds.
+- **Deleted records** also lists temp basals. A temp basal that you restore shows
+  on the dashboard chart, not in this report. Records that Nocturne or a connector
+  removed are not in the list. A record that an app marked as not valid can also be
+  missing.
+- Nocturne cannot restore a record when a newer record is in its place, for
+  example after your app sends it again.
 - An override that you delete does not come back while your app goes on with it.
   The delete does not stop the override in the app. To stop it, use the app.
 - When you stop an override in Trio, Trio sends it again with the time it ran.
@@ -75,3 +93,7 @@ at the start of the rows, and then select **Delete selected**.
 - The **Carbs** figure counts each carb entry as one meal, so a snack or a
   treatment for a low counts too.
 - The printed report shows the filters that were active.
+- A note that you save together with a dose belongs to that dose. The chart shows
+  the note in the details of the dose. A note that you save by itself has its own
+  mark on the chart.
+- Share links and guest links do not show the marks or the **Notes** page.

@@ -128,6 +128,9 @@ describe("resolveNotificationLabel", () => {
           foodEntryCarbs: 30.4,
         })
       ).toBe("Breakfast · 30g carbs · via MyFitnessPal");
+      expect(text(NotificationLabel.MealMatchSuggestedSubtitle, { mealName: "Breakfast" })).toBe(
+        "Breakfast · carbs unknown · via MyFitnessPal"
+      );
       expect(text(NotificationLabel.MembershipRequested, { requesterName: "Ada" })).toBe(
         "Membership request from Ada"
       );
@@ -191,5 +194,40 @@ describe("resolveNotificationLabel", () => {
     expect(
       notificationTitle({ ...notice, type: InAppNotificationType.MembershipRequested }, format)
     ).toBe("Membership request from Ada");
+  });
+
+  describe("for a field that holds a person's words", () => {
+    const format = { locale: "en-GB", hour12: false };
+    const notice = (type: InAppNotificationType) => ({
+      type,
+      title: NotificationLabel.Review,
+      subtitle: NotificationLabel.Accept,
+      shownInBell: true,
+      raisedOnDevice: false,
+    });
+    const typesWhere = (asWritten: (type: InAppNotificationType) => boolean) =>
+      Object.values(InAppNotificationType).filter(asWritten).sort();
+
+    it("shows the title as written for the name of a rule and for a sender outside Nocturne", () => {
+      expect(typesWhere((type) => notificationTitle(notice(type), format) === "review")).toEqual([
+        "alert.firing",
+        "alert.held",
+        "alert.unevaluable",
+        "external.app",
+        "external.operator",
+      ]);
+    });
+
+    it("shows the subtitle as written for a message with a request to join and for a sender outside Nocturne", () => {
+      expect(typesWhere((type) => notificationSubtitle(notice(type), format) === "accept")).toEqual(
+        ["external.app", "external.operator", "membership.requested"]
+      );
+    });
+
+    it("names an alert with no title as a notification", () => {
+      expect(
+        notificationTitle({ ...notice(InAppNotificationType.AlertFiring), title: "" }, format)
+      ).toBe("Notification");
+    });
   });
 });

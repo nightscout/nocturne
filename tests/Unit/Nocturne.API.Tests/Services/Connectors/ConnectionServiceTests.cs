@@ -364,6 +364,23 @@ public class ConnectionServiceTests
     }
 
     [Fact]
+    public async Task AConnectionWithAnErrorCarriesTheEndOfItsSource()
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "mylife", Name = "mylife", Status = ConnectionStatus.Error, IsEnabled = true, HasDatabaseConfig = true,
+            LastSuccessfulSync = Now.UtcDateTime.AddDays(-3),
+            StateReason = ConnectorSyncReason.SignInUnavailable, SourceEnd = ConnectorSourceEnd.MyLifeCloud,
+        });
+
+        var overview = await ListAsync();
+
+        var connection = overview.Connections.Should().ContainSingle().Subject;
+        connection.ErrorReason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        connection.SourceEnd.Should().Be(ConnectorSourceEnd.MyLifeCloud);
+    }
+
+    [Fact]
     public async Task AFetchingConnectorOlderThanTheWindowIsStillNotListed_AndIsNotReadForItsWholeHistory()
     {
         _statuses.Add(new ConnectorStatusDto { Id = "dexcom", Name = "dexcom", Status = ConnectionStatus.Disabled });
@@ -615,6 +632,32 @@ public class ConnectionServiceTests
         zone.Source.Should().Be(ConnectorTimeZoneSource.TenantZone);
     }
 
+    [Theory]
+    [InlineData("""{"uploadedAt":1767258000000,"seenAt":1767258100000,"pumpTime":"x"}""", 1767258000000)]
+    [InlineData("""{"uploadedAt":0}""", null)]
+    [InlineData("""{"uploadedAt":-5}""", null)]
+    [InlineData("""{"uploadedAt":9223372036854775807}""", null)]
+    [InlineData("""{"uploadedAt":"soon"}""", null)]
+    [InlineData("1767258000000", null)]
+    [InlineData(null, null)]
+    public async Task AConnectorShowsWhenThePumpLastUploaded(string? stored, long? expected)
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "carelink", Name = "carelink", Status = ConnectionStatus.Active, IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+        });
+        _connectorState
+            .Setup(c => c.VendorAsync(
+                DataSources.CareLinkConnector, ConnectorLastUpload.VendorStateKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored is null ? null : JsonNode.Parse(stored));
+
+        var overview = await ListAsync();
+
+        var shown = overview.Connections.Should().ContainSingle().Which.LastPumpUploadAt;
+        (shown?.ToUnixTimeMilliseconds()).Should().Be(expected);
+    }
+
     [Fact]
     public async Task AConnectorThatRecordedNoZoneShowsNone()
     {
@@ -657,6 +700,7 @@ public class ConnectionServiceTests
             Id = "myfitnesspal", Name = "myfitnesspal", Status = ConnectionStatus.Error, IsEnabled = true,
             HasDatabaseConfig = true,
             StateReason = ConnectorSyncReason.SignInFailed,
+            StateRead = new ConnectorFailedRead(ConnectorRead.Profiles, 400),
         });
 
         var overview = await ListAsync();
@@ -664,6 +708,7 @@ public class ConnectionServiceTests
         var connector = overview.Connections.Single();
         connector.Status.Should().Be(ConnectionStatus.Error);
         connector.ErrorReason.Should().Be(ConnectorSyncReason.SignInFailed);
+        connector.ErrorRead.Should().Be(new ConnectorFailedRead(ConnectorRead.Profiles, 400));
     }
 
     [Fact]
@@ -674,12 +719,14 @@ public class ConnectionServiceTests
             Id = "dexcom", Name = "dexcom", Status = ConnectionStatus.Stopped, IsEnabled = true,
             HasDatabaseConfig = true,
             StateReason = ConnectorSyncReason.Stalled,
+            StateRead = new ConnectorFailedRead(ConnectorRead.Profiles, 400),
         });
 
         var connector = (await ListAsync()).Connections.Single();
 
         connector.Status.Should().Be(ConnectionStatus.Stopped);
         connector.ErrorReason.Should().BeNull();
+        connector.ErrorRead.Should().BeNull();
     }
 
     private ConnectionService Service() =>

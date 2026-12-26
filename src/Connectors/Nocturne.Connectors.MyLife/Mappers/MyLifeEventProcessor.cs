@@ -58,7 +58,6 @@ public class MyLifeEventProcessor
                 result.BolusEvents.Add(BolusHandler.ServedRecordOf(ev));
 
             if (ev.Deleted) continue;
-
             result.UnreadDualBolusFields.UnionWith(BolusHandler.UnreadDualFields(ev));
 
             foreach (var handler in Handlers)
