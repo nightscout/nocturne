@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -9,7 +10,7 @@
     bgLabel,
     formatInsulinDisplay,
     formatList,
-    formatLocale,
+    formatShortDate,
     time,
     bgText,
   } from "#lib/utils/formatting.js";
@@ -102,6 +103,8 @@
     glucoseUnits,
   }: Props = $props();
 
+  const zone = getRecordZone();
+
   const side = $derived(rangeSideOf(outsideSensorRange));
   const sourceDisplayName = $derived(getDataSourceDisplayName(dataSource));
 
@@ -181,12 +184,9 @@
         {/if}
       </Dialog.Title>
       <Dialog.Description>
-        {time(timestamp, { seconds: true })}
+        {time(timestamp, { seconds: true, timeZone: zone.current })}
         &mdash;
-        {timestamp.toLocaleDateString(formatLocale(), {
-          month: "short",
-          day: "numeric",
-        })}
+        {formatShortDate(timestamp, false, zone.current)}
       </Dialog.Description>
     </Dialog.Header>
 
@@ -228,7 +228,7 @@
           <span class="col-span-full text-xs text-muted-foreground">
             {basalCountedByBolusText(
               formatInsulinDisplay(basalCountedByBolus.insulin),
-              time(basalCountedByBolus.time)
+              time(basalCountedByBolus.time, { timeZone: zone.current })
             )}
           </span>
         {/if}

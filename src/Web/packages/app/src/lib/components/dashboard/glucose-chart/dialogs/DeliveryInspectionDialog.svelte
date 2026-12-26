@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { page } from "$app/state";
   import { DEFAULT_PROFILE_NAME } from "#lib/constants/profile-names.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -10,7 +11,7 @@
   import {
     bgLabel,
     formatInsulinDisplay,
-    formatLocale,
+    formatShortDate,
     time,
     bgText,
     typedPercent,
@@ -89,6 +90,8 @@
     onNavigateTreatment,
     glucoseUnits,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   const sourceDisplayName = $derived(getDataSourceDisplayName(dataSource));
 
@@ -171,12 +174,9 @@
         </Badge>
       </Dialog.Title>
       <Dialog.Description>
-        {time(timestamp, { seconds: true })}
+        {time(timestamp, { seconds: true, timeZone: zone.current })}
         &mdash;
-        {timestamp.toLocaleDateString(formatLocale(), {
-          month: "short",
-          day: "numeric",
-        })}
+        {formatShortDate(timestamp, false, zone.current)}
         {#if tempBasalRate != null}
           <span class="block text-xs mt-1">
             Temp: {tempBasalRate.toFixed(2)} U/hr{tempBasalPercent != null
@@ -197,7 +197,7 @@
           <span class="block text-xs mt-1">
             {basalCountedByBolusText(
               formatInsulinDisplay(basalCountedByBolus.insulin),
-              time(basalCountedByBolus.time)
+              time(basalCountedByBolus.time, { timeZone: zone.current })
             )}
           </span>
         {/if}

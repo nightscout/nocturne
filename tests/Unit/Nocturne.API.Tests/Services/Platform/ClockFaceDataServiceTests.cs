@@ -545,8 +545,11 @@ public class ClockFaceDataServiceTests
     {
         static CountedBolusDrawingDto Drawn(CountedByBolusDto? bolus) => new()
         {
-            Rate = 2.5, ExtendedBolusRate = 1.5, Origin = BasalDeliveryOrigin.ExtendedBolus,
-            FillColor = ChartColor.InsulinExtendedBolus, StrokeColor = ChartColor.InsulinExtendedBolus,
+            Rate = 2.5,
+            ExtendedBolusRate = 1.5,
+            Origin = BasalDeliveryOrigin.ExtendedBolus,
+            FillColor = ChartColor.InsulinExtendedBolus,
+            StrokeColor = ChartColor.InsulinExtendedBolus,
             CountedByBolus = bolus,
         };
         _charts.Setup(c => c.GetDashboardChartDataAsync(

@@ -222,7 +222,10 @@ public class DtoMappingStageTests
         var bolus = new Bolus { Id = Guid.NewGuid(), Timestamp = Reading(0).Timestamp, Insulin = 3 };
         var copy = new TempBasal
         {
-            Id = Guid.NewGuid(), StartTimestamp = bolus.Timestamp, EndTimestamp = bolus.Timestamp.AddHours(2), Rate = 2.5,
+            Id = Guid.NewGuid(),
+            StartTimestamp = bolus.Timestamp,
+            EndTimestamp = bolus.Timestamp.AddHours(2),
+            Rate = 2.5,
         }.AtSchedule(1, bolus);
 
         var result = await _stage.ExecuteAsync(
@@ -290,7 +293,10 @@ public class DtoMappingStageTests
         var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
         StateSpan Span(string id, StateSpanCategory category, string spanState, int spanFrom, int? spanTo) => new()
         {
-            Id = id, Category = category, State = spanState, StartTimestamp = start.AddMinutes(spanFrom),
+            Id = id,
+            Category = category,
+            State = spanState,
+            StartTimestamp = start.AddMinutes(spanFrom),
             EndTimestamp = spanTo is { } end ? start.AddMinutes(end) : null,
         };
 

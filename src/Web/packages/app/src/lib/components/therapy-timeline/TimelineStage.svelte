@@ -37,6 +37,8 @@
     withRunBreaks,
     type GlucoseThresholds,
     type RunPoint,
+    type AxisTick,
+    zonedTicks,
   } from "@nocturne/charts/core";
   import { reportTimeZone } from "#lib/reports/report-day.js";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
@@ -51,7 +53,6 @@
     fractionOf,
     isSwitch,
   } from "./timeline-format.js";
-  import { zonedTicks, type AxisTick } from "./zoned-ticks.js";
 
   interface StageSpan {
     id: string;
