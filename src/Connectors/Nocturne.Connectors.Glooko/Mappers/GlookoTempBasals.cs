@@ -25,6 +25,9 @@ public sealed record GlookoTempBasals(List<TempBasal> Spans, int SkippedRecords)
     /// <summary>The legacy ids of the spans Glooko sent as deleted and that no span of <see cref="Spans"/> has.</summary>
     public IReadOnlySet<string> DeletedIds { get; init; } = new HashSet<string>();
 
-    /// <summary>The legacy ids of the spans Glooko sent as deleted and that one of <see cref="Spans"/> has too.</summary>
+    /// <summary>
+    ///     The legacy ids that a deleted record and one span of <see cref="Spans"/> have. The id does not hold the start by
+    ///     the pump's clock, so the span can start at another time than the stored one.
+    /// </summary>
     public IReadOnlySet<string> ReplacedIds { get; init; } = new HashSet<string>();
 }

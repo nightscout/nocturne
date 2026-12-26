@@ -18,6 +18,11 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     private const string CarbsEventKind = "carbs_event";
     private const string ExtendedCarbsKind = "extended_carbs";
+    private const string ExtendedBolusKind = "extended_bolus";
+    private const string InjectionBasalKind = "injection_basal";
+    private const string InjectionBolusKind = "injection_bolus";
+    private const string InsulinEventBasalKind = "insulin_event_basal";
+    private const string InsulinEventBolusKind = "insulin_event_bolus";
 
     private readonly string _connectorSource = connectorSource ?? throw new ArgumentNullException(nameof(connectorSource));
     private readonly GlookoTimeMapper _timeMapper = timeMapper ?? throw new ArgumentNullException(nameof(timeMapper));
@@ -200,18 +205,26 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     }
 
     /// <summary>The foods of <paramref name="batchData"/> without a guid whose carbs are known, by what their ids hold.</summary>
-    public IReadOnlyList<GlookoFoodGroup> FoodsWithoutGuid(GlookoBatchData batchData) =>
-    [
-        .. ReadFoods(batchData, deleted: false)
-            .Where(f => string.IsNullOrEmpty(f.Food.Guid) && f.CarbValue is not null)
-            .GroupBy(f => FoodCarbIntakeLegacyId(null, f.FoodDate, f.CarbValue!.Value), StringComparer.Ordinal)
-            .Select(group => new GlookoFoodGroup(
-                group.First().FoodDate, group.First().CorrectedDate, group.First().CarbValue!.Value,
-                [
-                    .. group.OrderBy(f => f.Food, Comparer<GlookoFood>.Create(TiebreakV2Foods))
-                        .Select(f => (f.Food, MealNameOf(f.Food))),
-                ])),
-    ];
+    public IReadOnlyList<GlookoFoodGroup> FoodsWithoutGuid(GlookoBatchData batchData)
+    {
+        var deleted = ReadFoods(batchData, deleted: true);
+        return
+        [
+            .. ReadFoods(batchData, deleted: false).Select(food => (Food: food, Deleted: false))
+                .Concat(deleted.Select(food => (Food: food, Deleted: true)))
+                .Where(f => string.IsNullOrEmpty(f.Food.Food.Guid) && f.Food.CarbValue is not null)
+                .GroupBy(f => FoodCarbIntakeLegacyId(null, f.Food.FoodDate, f.Food.CarbValue!.Value), StringComparer.Ordinal)
+                .Select(group => new GlookoFoodGroup(
+                    group.First().Food.FoodDate, group.First().Food.CorrectedDate, group.First().Food.CarbValue!.Value,
+                    Named(group.Where(f => !f.Deleted)), Named(group.Where(f => f.Deleted)))),
+        ];
+
+        static List<(GlookoFood Food, string Name)> Named(IEnumerable<(MappableFood Food, bool Deleted)> foods) =>
+        [
+            .. foods.Select(f => f.Food.Food).OrderBy(food => food, Comparer<GlookoFood>.Create(TiebreakV2Foods))
+                .Select(food => (food, MealNameOf(food))),
+        ];
+    }
 
     private static string MealNameOf(GlookoFood food) => FirstText(food.Description, food.Name);
 
@@ -433,40 +446,218 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// </remarks>
     public (List<Bolus> boluses, List<CarbIntake> carbs) LeftOutRows(GlookoBatchData batchData)
     {
+        var (boluses, carbs) = DeletedBolusRows(batchData);
+        return (boluses, [.. carbs, .. LeftOutFoodRows(batchData)]);
+    }
+
+    private (List<Bolus> Boluses, List<CarbIntake> Carbs) DeletedBolusRows(GlookoBatchData batchData)
+    {
         var deleted = (batchData.NormalBoluses ?? []).OfType<GlookoBolus>().Where(b => b.SoftDeleted).ToList();
         return (
-            StoredRows<GlookoBolus, Bolus>(
-                deleted.Where(b => KnownUnits(b.InsulinDelivered) is > 0), RawTime, (b, raw) => V2BolusId("bolus", raw, b)),
-            StoredRows<GlookoBolus, CarbIntake>(
-                deleted.Where(b => b.CarbsInput > 0), RawTime, (b, raw) => V2BolusId("carbs", raw, b))
-                .Concat(DeletedFoodRows(batchData)).ToList());
-
-        DateTime RawTime(GlookoBolus bolus) => _timeMapper.GetRawGlookoDate(bolus.Timestamp, bolus.PumpTimestamp);
+            [
+                .. StoredRows<GlookoBolus, Bolus>(
+                    deleted.Where(b => KnownUnits(b.InsulinDelivered) is > 0), RawTime, (b, raw) => V2BolusId("bolus", raw, b)),
+            ],
+            [
+                .. StoredRows<GlookoBolus, CarbIntake>(
+                    deleted.Where(b => b.CarbsInput > 0), RawTime, (b, raw) => V2BolusId("carbs", raw, b)),
+            ]);
     }
 
     /// <summary>
-    /// The stored carb intakes of the deleted foods. The live foods come first: they are published under the lowest
-    /// ranks (<see cref="MappableFoods"/>), so the rows the deleted twins leave behind hold the ranks above. A stored
-    /// row that <see cref="GlookoBatchData.FoodNumbers"/> gives to no food is among them.
+    /// The deleted foods with the rank each is stored under. The live foods come first: they are published under the
+    /// lowest ranks (<see cref="MappableFoods"/>), so the rows the deleted twins leave behind hold the ranks above, unless
+    /// <see cref="GlookoBatchData.FoodNumbers"/> says which rows those are.
     /// </summary>
-    private IEnumerable<CarbIntake> DeletedFoodRows(GlookoBatchData batchData)
+    private IEnumerable<MappableFood> DeletedFoods(GlookoBatchData batchData)
     {
         var named = MappableFoods(batchData).Select(f => f.CarbIntakeLegacyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        foreach (var (legacyId, at) in batchData.FoodNumbers?.StoredCarbIntakes ?? [])
-        {
-            if (named.Add(legacyId))
-                yield return new CarbIntake { Timestamp = at, LegacyId = legacyId };
-        }
-
         foreach (var food in ReadFoods(batchData, deleted: true))
         {
-            var legacyId = Enumerable.Range(0, string.IsNullOrEmpty(food.Food.Guid) ? int.MaxValue : 1)
-                .Select(rank => FoodCarbIntakeLegacyId(food.Food.Guid, food.FoodDate, food.CarbValue ?? 0, rank))
-                .FirstOrDefault(named.Add);
-            if (legacyId is not null)
-                yield return new CarbIntake { Timestamp = food.CorrectedDate, LegacyId = legacyId };
+            if (batchData.FoodNumbers is { } numbers && string.IsNullOrEmpty(food.Food.Guid))
+            {
+                if (numbers.TryGet(food.Food, out var number))
+                    yield return food with { Occurrence = number.Value };
+                continue;
+            }
+
+            var ranked = Enumerable.Range(0, string.IsNullOrEmpty(food.Food.Guid) ? int.MaxValue : 1)
+                .Select(rank => food with { Occurrence = rank })
+                .Where(f => named.Add(StoredCarbIntakeId(f)))
+                .Take(1).ToList();
+            if (ranked.Count > 0)
+                yield return ranked[0];
         }
     }
+
+    /// <summary>The id of the carb intake of <paramref name="food"/>. One with a guid has it whatever its carbs are now.</summary>
+    private static string StoredCarbIntakeId(MappableFood food) =>
+        FoodCarbIntakeLegacyId(food.Food.Guid, food.FoodDate, food.CarbValue ?? 0, food.Occurrence);
+
+    /// <summary>
+    /// The stored carb intakes of the foods Glooko deleted, and those <see cref="GlookoBatchData.FoodNumbers"/> gives to
+    /// no food. The latter only move: that the answer lacks a food does not say that Glooko deleted it.
+    /// </summary>
+    private IEnumerable<CarbIntake> LeftOutFoodRows(GlookoBatchData batchData) =>
+        DeletedFoods(batchData).Select(food => (Id: StoredCarbIntakeId(food), At: food.CorrectedDate))
+            .Concat((batchData.FoodNumbers?.StoredCarbIntakes ?? []).Select(row => (Id: row.LegacyId, row.At)))
+            .ExceptBy(MappableFoods(batchData).Select(food => food.CarbIntakeLegacyId), row => row.Id)
+            .DistinctBy(row => row.Id)
+            .Select(row => new CarbIntake { Timestamp = row.At, LegacyId = row.Id });
+
+    private DateTime RawTime(GlookoBolus bolus) => _timeMapper.GetRawGlookoDate(bolus.Timestamp, bolus.PumpTimestamp);
+
+    private DateTime RawTime(GlookoFood food) => _timeMapper.GetRawGlookoDate(food.Timestamp, food.PumpTimestamp);
+
+    private DateTime RawTime(GlookoInjectionInsulin dose) => _timeMapper.GetRawGlookoDate(dose.Timestamp, dose.PumpTimestamp);
+
+    private DateTime RawTime(GlookoExtendedBolus bolus) => _timeMapper.GetRawGlookoDate(bolus.Timestamp, bolus.PumpTimestamp);
+
+    /// <remarks><c>display_time</c> wins over <c>event_time</c>: <see cref="GlookoTimeMapper.GetRawGlookoDate"/> prefers its second argument.</remarks>
+    private DateTime RawTime(GlookoSsv2InsulinEvent dose) => _timeMapper.GetRawGlookoDate(dose.EventTime ?? string.Empty, dose.DisplayTime);
+
+    /// <remarks>As for an insulin event, with the legacy timestamp field last.</remarks>
+    private DateTime RawTime(GlookoSsv2CarbsEvent carbs) =>
+        _timeMapper.GetRawGlookoDate(carbs.EventTime ?? carbs.Timestamp ?? string.Empty, carbs.DisplayTime);
+
+    /// <summary>
+    /// The earliest raw time of the deleted ones of <paramref name="records"/> whose rows a live record can have too
+    /// (<see cref="IGlookoDeletable.IsNamedByGuid"/>), or null when there is none.
+    /// </summary>
+    public DateTime? UnsettledFrom<T>(IEnumerable<T?> records) where T : class, IGlookoDeletable
+    {
+        DateTime? earliest = null;
+        foreach (var record in records.Where(record => record is { IsDeleted: true, IsNamedByGuid: false }))
+        {
+            try
+            {
+                var raw = record switch
+                {
+                    GlookoBolus bolus => RawTime(bolus),
+                    GlookoFood food => RawTime(food),
+                    GlookoInjectionInsulin dose => RawTime(dose),
+                    GlookoExtendedBolus bolus => RawTime(bolus),
+                    GlookoSsv2InsulinEvent dose => RawTime(dose),
+                    GlookoSsv2CarbsEvent carbs => RawTime(carbs),
+                    _ => throw new NotSupportedException($"No time is known for {typeof(T).Name}."),
+                };
+                if (earliest is null || raw < earliest)
+                    earliest = raw;
+            }
+            catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
+            {
+                // It names no row, so nothing is removed for it.
+            }
+        }
+
+        return earliest;
+    }
+
+    /// <summary>The rows of the boluses and foods of <paramref name="batchData"/> that Glooko deleted.</summary>
+    /// <param name="batchData">The answer.</param>
+    /// <param name="liveBoluses">The boluses mapped from it.</param>
+    /// <param name="liveCarbs">The carb intakes mapped from it.</param>
+    public GlookoDeletedRows DeletedRows(
+        GlookoBatchData batchData, IReadOnlyList<Bolus> liveBoluses, IReadOnlyList<CarbIntake> liveCarbs)
+    {
+        var (boluses, carbs) = DeletedBolusRows(batchData);
+        var foods = DeletedFoods(batchData).ToList();
+        // A food named by its guid needs no time.
+        var guids = (batchData.Foods ?? []).Where(food => food is { IsDeleted: true } && !string.IsNullOrEmpty(food.Guid))
+            .Select(food => food.Guid!).ToList();
+        return new GlookoDeletedRows
+        {
+            Boluses = Without(boluses.Select(row => row.LegacyId!), liveBoluses),
+            Carbs = Without(
+                carbs.Select(row => row.LegacyId!).Concat(foods.Select(StoredCarbIntakeId))
+                    .Concat(guids.Select(guid => FoodCarbIntakeLegacyId(guid, default, 0))),
+                liveCarbs),
+            FoodEntries = foods.Select(food => food.EntryId).Concat(guids).ToHashSet(StringComparer.Ordinal),
+        };
+    }
+
+    /// <summary>The rows of the pen doses that Glooko deleted, beside the live ones mapped from the same answers.</summary>
+    public GlookoDeletedRows DeletedRows(
+        IReadOnlyList<GlookoInjectionInsulin> injectionBasals, IReadOnlyList<GlookoInjectionInsulin> injectionBoluses,
+        IReadOnlyList<BasalInjection> liveBasals, IReadOnlyList<Bolus> liveBoluses) =>
+        new()
+        {
+            BasalInjections = Without(DeletedIds(injectionBasals, dose => InjectionId(InjectionBasalKind, dose)), liveBasals),
+            Boluses = Without(DeletedIds(injectionBoluses, dose => InjectionId(InjectionBolusKind, dose)), liveBoluses),
+        };
+
+    /// <summary>The rows of the doses logged in the app that Glooko deleted. One can have been of either type.</summary>
+    public GlookoDeletedRows DeletedRows(
+        IReadOnlyList<GlookoSsv2InsulinEvent> insulinEvents,
+        IReadOnlyList<BasalInjection> liveBasals, IReadOnlyList<Bolus> liveBoluses) =>
+        new()
+        {
+            BasalInjections = Without(DeletedIds(insulinEvents, dose => InsulinEventId(InsulinEventBasalKind, dose)), liveBasals),
+            Boluses = Without(DeletedIds(insulinEvents, dose => InsulinEventId(InsulinEventBolusKind, dose)), liveBoluses),
+        };
+
+    /// <summary>The rows of the extended boluses that Glooko deleted.</summary>
+    public GlookoDeletedRows DeletedRows(
+        IReadOnlyList<GlookoExtendedBolus> extendedBoluses,
+        IReadOnlyList<Bolus> liveBoluses, IReadOnlyList<CarbIntake> liveCarbs) =>
+        new()
+        {
+            Boluses = Without(DeletedIds(extendedBoluses, ExtendedBolusId), liveBoluses),
+            Carbs = Without(DeletedIds(extendedBoluses, ExtendedCarbsId), liveCarbs),
+        };
+
+    /// <summary>The rows of the carbs logged in the app that Glooko deleted.</summary>
+    public GlookoDeletedRows DeletedRows(
+        IReadOnlyList<GlookoSsv2CarbsEvent> carbsEvents, IReadOnlyList<CarbIntake> liveCarbs) =>
+        new() { Carbs = Without(DeletedIds(carbsEvents, CarbsEventId), liveCarbs) };
+
+    /// <summary>The ids of the rows of the deleted records. A record whose id cannot be made names no row.</summary>
+    private static List<string> DeletedIds<T>(IEnumerable<T?> records, Func<T, string> idOf) where T : class, IGlookoDeletable
+    {
+        var ids = new List<string>();
+        foreach (var record in records.Where(record => record is { IsDeleted: true }))
+        {
+            try
+            {
+                ids.Add(idOf(record!));
+            }
+            catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
+            {
+                // Without its guid and its time the record names no row.
+            }
+        }
+
+        return ids;
+    }
+
+    private static HashSet<string> Without<T>(IEnumerable<string> ids, IEnumerable<T> live) where T : IV4Record =>
+        ids.Except(live.Select(record => (record as ISyncIdentified)?.SyncIdentifier ?? record.LegacyId!), StringComparer.Ordinal)
+            .ToHashSet(StringComparer.Ordinal);
+
+    private string InjectionId(string kind, GlookoInjectionInsulin dose) =>
+        !string.IsNullOrEmpty(dose.Guid)
+            ? LegacyIds.Of(kind, dose.Guid)
+            : LegacyIds.Hashed($"ssv2_{kind}", RawTime(dose).Ticks, $"units:{KnownUnits(dose.InsulinDelivered)}_name:{dose.Name}");
+
+    private string InsulinEventId(string kind, GlookoSsv2InsulinEvent dose) =>
+        !string.IsNullOrEmpty(dose.Guid)
+            ? LegacyIds.Of(kind, dose.Guid)
+            : LegacyIds.Hashed($"ssv2_{kind}", RawTime(dose).Ticks, $"units:{KnownUnits(dose.Insulin)}");
+
+    private string CarbsEventId(GlookoSsv2CarbsEvent carbs) =>
+        !string.IsNullOrEmpty(carbs.Guid)
+            ? LegacyIds.Of(CarbsEventKind, carbs.Guid)
+            : LegacyIds.Hashed($"ssv2_{CarbsEventKind}", RawTime(carbs).Ticks, $"carbs:{carbs.CgmCarbs}");
+
+    private string ExtendedBolusId(GlookoExtendedBolus bolus) =>
+        !string.IsNullOrEmpty(bolus.Guid)
+            ? LegacyIds.Of(ExtendedBolusKind, bolus.Guid)
+            : LegacyIds.Hashed($"ssv2_{ExtendedBolusKind}", RawTime(bolus).Ticks, $"insulin:{ExtendedUnits(bolus) ?? 0}");
+
+    private string ExtendedCarbsId(GlookoExtendedBolus bolus) =>
+        !string.IsNullOrEmpty(bolus.Guid)
+            ? LegacyIds.Of(ExtendedCarbsKind, bolus.Guid)
+            : LegacyIds.Of(ExtendedCarbsKind, RawTime(bolus).Ticks, bolus.CarbsInput.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>
     /// As <see cref="LeftOutRows(GlookoBatchData)"/>, for the boluses <see cref="MapV3Boluses"/> leaves out because
@@ -1366,12 +1557,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             {
                 if (basal.SoftDeleted || KnownUnits(basal.InsulinDelivered) is not (> 0 and var units)) continue;
 
-                var rawTimestamp = _timeMapper.GetRawGlookoDate(basal.Timestamp, basal.PumpTimestamp);
-                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
-
-                var legacyId = !string.IsNullOrEmpty(basal.Guid)
-                    ? LegacyIds.Of("injection_basal", basal.Guid)
-                    : LegacyIds.Hashed("ssv2_injection_basal", rawTimestamp.Ticks, $"units:{units}_name:{basal.Name}");
+                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(RawTime(basal));
+                var legacyId = InjectionId(InjectionBasalKind, basal);
 
                 basalInjections.Add(new BasalInjection
                 {
@@ -1395,12 +1582,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             {
                 if (bolus.SoftDeleted || KnownUnits(bolus.InsulinDelivered) is not (> 0 and var units)) continue;
 
-                var rawTimestamp = _timeMapper.GetRawGlookoDate(bolus.Timestamp, bolus.PumpTimestamp);
-                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
-
-                var legacyId = !string.IsNullOrEmpty(bolus.Guid)
-                    ? LegacyIds.Of("injection_bolus", bolus.Guid)
-                    : LegacyIds.Hashed("ssv2_injection_bolus", rawTimestamp.Ticks, $"units:{units}_name:{bolus.Name}");
+                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(RawTime(bolus));
+                var legacyId = InjectionId(InjectionBolusKind, bolus);
 
                 boluses.Add(new Bolus
                 {
@@ -1449,17 +1632,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             {
                 if (evt.SoftDeleted || KnownUnits(evt.Insulin) is not (> 0 and var units)) continue;
 
-                // display_time wins over event_time: GetRawGlookoDate prefers its second arg when present.
-                var rawTimestamp = _timeMapper.GetRawGlookoDate(evt.EventTime ?? string.Empty, evt.DisplayTime);
-                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
+                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(RawTime(evt));
 
                 var isBasal = IsLongActingInsulinType(evt.InsulinType);
 
                 if (isBasal)
                 {
-                    var legacyId = !string.IsNullOrEmpty(evt.Guid)
-                        ? LegacyIds.Of("insulin_event_basal", evt.Guid)
-                        : LegacyIds.Hashed("ssv2_insulin_event_basal", rawTimestamp.Ticks, $"units:{units}");
+                    var legacyId = InsulinEventId(InsulinEventBasalKind, evt);
 
                     basalInjections.Add(new BasalInjection
                     {
@@ -1472,9 +1651,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 }
                 else
                 {
-                    var legacyId = !string.IsNullOrEmpty(evt.Guid)
-                        ? LegacyIds.Of("insulin_event_bolus", evt.Guid)
-                        : LegacyIds.Hashed("ssv2_insulin_event_bolus", rawTimestamp.Ticks, $"units:{units}");
+                    var legacyId = InsulinEventId(InsulinEventBolusKind, evt);
 
                     boluses.Add(new Bolus
                     {
@@ -1529,15 +1706,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             {
                 if (evt.SoftDeleted || evt.CgmCarbs <= 0) continue;
 
-                // GetRawGlookoDate prefers its 2nd arg, so pass DisplayTime there to prefer it,
-                // falling back to EventTime then the legacy timestamp field.
-                var rawTimestamp = _timeMapper.GetRawGlookoDate(
-                    evt.EventTime ?? evt.Timestamp ?? string.Empty, evt.DisplayTime);
-                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
-
-                var legacyId = !string.IsNullOrEmpty(evt.Guid)
-                    ? LegacyIds.Of(CarbsEventKind, evt.Guid)
-                    : LegacyIds.Hashed("ssv2_carbs_event", rawTimestamp.Ticks, $"carbs:{evt.CgmCarbs}");
+                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(RawTime(evt));
+                var legacyId = CarbsEventId(evt);
 
                 carbs.Add(new CarbIntake
                 {
@@ -1584,19 +1754,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 var hasCarbs = eb.CarbsInput > 0;
                 if (total <= 0 && !hasCarbs) continue;
 
-                var rawTimestamp = _timeMapper.GetRawGlookoDate(eb.Timestamp, eb.PumpTimestamp);
-                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
-
-                var legacyId = !string.IsNullOrEmpty(eb.Guid)
-                    ? LegacyIds.Of("extended_bolus", eb.Guid)
-                    : LegacyIds.Hashed("ssv2_extended_bolus", rawTimestamp.Ticks, $"insulin:{total}");
+                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(RawTime(eb));
+                var legacyId = ExtendedBolusId(eb);
                 Guid? correlationId = total > 0 && hasCarbs ? LegacyIds.GroupOf(legacyId) : null;
 
                 if (hasCarbs)
                 {
-                    var carbLegacyId = !string.IsNullOrEmpty(eb.Guid)
-                        ? LegacyIds.Of(ExtendedCarbsKind, eb.Guid)
-                        : LegacyIds.Of(ExtendedCarbsKind, rawTimestamp.Ticks, eb.CarbsInput.ToString(CultureInfo.InvariantCulture));
+                    var carbLegacyId = ExtendedCarbsId(eb);
                     carbs.Add(new CarbIntake
                     {
                         Timestamp = correctedTimestamp,

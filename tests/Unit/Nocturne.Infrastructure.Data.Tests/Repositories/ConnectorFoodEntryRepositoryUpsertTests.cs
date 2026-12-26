@@ -6,6 +6,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
@@ -56,6 +57,36 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         Carbs = 10,
         Food = new ConnectorFoodImport { ExternalId = "food-1", Name = foodName, Carbs = 10 },
     };
+
+    [Fact]
+    public async Task OnlyTheEntriesTheSourceNamesAsDeletedAreMarked_AndOneWithLiveCarbsStays()
+    {
+        await _repository.UpsertAsync([Import(entryId: "gone"), Import(entryId: "matched"), Import(entryId: "left"), Import(entryId: "kept")]);
+        var intake = new CarbIntakeEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = DateTime.UtcNow, Carbs = 10 };
+        _context.CarbIntakes.Add(intake);
+        await _context.SaveChangesAsync();
+        await _repository.SetResolutionAsync(
+            [(await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.ExternalEntryId == "matched")).Id],
+            ConnectorFoodEntryStatus.Matched, intake.Id);
+        await _repository.SetResolutionAsync(
+            [(await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.ExternalEntryId == "left")).Id],
+            ConnectorFoodEntryStatus.Matched, Guid.NewGuid());
+        var at = new DateTimeOffset(2026, 7, 21, 8, 0, 0, TimeSpan.Zero);
+
+        (await _repository.MarkDeletedAsync("another-connector", ["gone"], at)).Should().BeEmpty();
+        var marked = await _repository.MarkDeletedAsync(Source, ["gone", "matched", "left", "unknown"], at);
+
+        var entries = await _context.ConnectorFoodEntries.AsNoTracking().ToDictionaryAsync(e => e.ExternalEntryId);
+        marked.Should().BeEquivalentTo([entries["gone"].Id, entries["left"].Id]);
+        entries["left"].MatchedCarbIntakeId.Should().BeNull();
+        entries.ToDictionary(e => e.Key, e => e.Value.Status).Should().BeEquivalentTo(new Dictionary<string, ConnectorFoodEntryStatus>
+        {
+            ["gone"] = ConnectorFoodEntryStatus.Deleted,
+            ["matched"] = ConnectorFoodEntryStatus.Matched,
+            ["left"] = ConnectorFoodEntryStatus.Deleted,
+            ["kept"] = ConnectorFoodEntryStatus.Pending,
+        });
+    }
 
     private async Task SoftDeleteFoodAsync(bool byUser)
     {

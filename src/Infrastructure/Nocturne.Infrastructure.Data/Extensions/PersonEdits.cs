@@ -9,6 +9,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -96,6 +97,73 @@ public static class PersonEdits
             (before, after) => (before ?? "") != (after ?? "")),
     ];
 
+    /// <remarks>
+    /// <see cref="TempBasal.EndTimestamp"/> stands for the length: a span whose length a person set still follows its
+    /// source to another start, and one whose start they set still takes the source's length. A length is compared to
+    /// the second, since a client sends it in minutes, which seldom divide into the ticks it was stored with.
+    /// </remarks>
+    private static readonly Field<TempBasalEntity>[] TempBasalFields =
+    [
+        Of<TempBasalEntity, DateTime>(
+            nameof(TempBasalEntity.Timestamp),
+            e => e.Timestamp,
+            (e, v) => (e.Timestamp, e.EndTimestamp) = (v, e.EndTimestamp + (v - e.Timestamp)),
+            IsAnotherTime),
+        Of<TempBasalEntity, TimeSpan?>(
+            nameof(TempBasal.EndTimestamp),
+            e => e.EndTimestamp - e.Timestamp,
+            (e, v) => e.EndTimestamp = e.Timestamp + v,
+            (before, after) => before is { } length && after is { } other
+                ? (length - other).Duration() >= TimeSpan.FromSeconds(1)
+                : before != after) with
+        {
+            Properties = [nameof(TempBasalEntity.Timestamp), nameof(TempBasalEntity.EndTimestamp)],
+        },
+        Of<TempBasalEntity, (double? Rate, double? Percent, bool FromSchedule, string Origin, string? Evidence)>(
+            nameof(TempBasal.Rate),
+            e => (e.Rate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence),
+            (e, v) =>
+            {
+                if (e.Origin != v.Origin)
+                    RestateOrigin(e, v.Origin);
+                (e.Rate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence) = v;
+            },
+            (before, after) => before.Rate != after.Rate || before.Origin != after.Origin) with
+        {
+            Properties =
+            [
+                nameof(TempBasalEntity.Rate), nameof(TempBasalEntity.Percent), nameof(TempBasalEntity.RateFromSchedule),
+                nameof(TempBasalEntity.Origin), nameof(TempBasalEntity.OriginEvidence),
+            ],
+        },
+    ];
+
+    /// <summary>Makes the uploaded fields the row keeps agree with <paramref name="origin"/>, as the edit that set it did.</summary>
+    private static void RestateOrigin(TempBasalEntity row, string origin)
+    {
+        var kept = MapperHelpers.DeserializeJson<Dictionary<string, object?>>(row.AdditionalPropertiesJson);
+        if (Enum.TryParse<TempBasalOrigin>(origin, out var stated) && TempBasalUploadedFields.Restate(kept, stated) is var fields)
+            row.AdditionalPropertiesJson = fields is { Count: > 0 } ? JsonSerializer.Serialize(fields) : null;
+    }
+
+    private static readonly Field<BasalInjectionEntity>[] BasalInjectionFields =
+    [
+        Time<BasalInjectionEntity>(),
+        Of<BasalInjectionEntity, double>(nameof(BasalInjection.Units), e => e.Units, (e, v) => e.Units = v),
+        Of<BasalInjectionEntity, string?>(
+            nameof(BasalInjection.InsulinContext),
+            e => e.InsulinContextJson,
+            (e, v) => e.InsulinContextJson = v,
+            (before, after) => IsAnotherInsulin((null, before), (null, after)),
+            (before, after) => IsAnotherInsulin((null, before), (null, after))) with
+        {
+            Properties = [nameof(BasalInjectionEntity.InsulinContextJson)],
+        },
+        Of<BasalInjectionEntity, string?>(
+            nameof(BasalInjection.Notes), e => e.Notes, (e, v) => e.Notes = v,
+            (before, after) => (before ?? "") != (after ?? "")),
+    ];
+
     /// <summary>
     /// Runs <paramref name="write"/>, which writes onto the stored <paramref name="row"/>, and settles the fields a
     /// person changed for <paramref name="writer"/>. A row that keeps no edits is only written.
@@ -108,6 +176,8 @@ public static class PersonEdits
             case CarbIntakeEntity carbIntake: Write(carbIntake, CarbIntakeFields, writer, write); break;
             case BGCheckEntity check: Write(check, BGCheckFields, writer, write); break;
             case DeviceEventEntity deviceEvent: Write(deviceEvent, DeviceEventFields, writer, write); break;
+            case TempBasalEntity tempBasal: Write(tempBasal, TempBasalFields, writer, write); break;
+            case BasalInjectionEntity injection: Write(injection, BasalInjectionFields, writer, write); break;
             default: write(); break;
         }
     }
@@ -139,6 +209,8 @@ public static class PersonEdits
             case (CarbIntakeEntity row, CarbIntakeEntity from): Take(row, from, CarbIntakeFields, keptIsLater); break;
             case (BGCheckEntity row, BGCheckEntity from): Take(row, from, BGCheckFields, keptIsLater); break;
             case (DeviceEventEntity row, DeviceEventEntity from): Take(row, from, DeviceEventFields, keptIsLater); break;
+            case (TempBasalEntity row, TempBasalEntity from): Take(row, from, TempBasalFields, keptIsLater); break;
+            case (BasalInjectionEntity row, BasalInjectionEntity from): Take(row, from, BasalInjectionFields, keptIsLater); break;
             default: throw new ArgumentException($"{kept.GetType().Name} and {copy.GetType().Name} keep no edits of one record.", nameof(kept));
         }
     }
@@ -226,8 +298,10 @@ public static class PersonEdits
 
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(
-            nameof(V4RecordBase.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v,
-            (before, after) => RecordTime.AtMillisecond(before) != RecordTime.AtMillisecond(after));
+            nameof(V4RecordBase.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v, IsAnotherTime);
+
+    private static bool IsAnotherTime(DateTime before, DateTime after) =>
+        RecordTime.AtMillisecond(before) != RecordTime.AtMillisecond(after);
 
     /// <summary>
     /// Whether the value changed to another one, for a field that an edit of something else can leave out, which is not

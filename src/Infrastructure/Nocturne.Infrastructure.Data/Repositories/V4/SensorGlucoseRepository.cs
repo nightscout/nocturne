@@ -274,16 +274,16 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     /// bulk write's updates, it is last writer wins.
     /// </summary>
     protected override Task<int> SaveWriteAsync(
-        NocturneDbContext ctx, SensorGlucoseEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct) =>
+        NocturneDbContext ctx, SensorGlucoseEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct) =>
         ctx.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
             // Stryker disable once Statement : a retry after a rolled-back attempt promotes the same ids again and AnnouncePromotedAsync drops repeats; a lost commit acknowledgement is judged committed on PostgreSQL and not retried
-            promoted.Clear();
+            flips.Clear();
             await GlucoseStreamFlags.LockAsync(ctx, token);
             var saved = await ctx.SaveChangesAsync(token);
             var flipped = await GlucoseStreamFlags.RecomputeAsync(
                 ctx, vacatedAt is { } before ? [written.Timestamp, before] : [written.Timestamp], stamp: true, token);
-            promoted.AddRange(flipped.Promoted);
+            flips.Take(flipped);
             return saved;
         },
         // Stryker disable once Boolean : true differs from false only when the commit did not land, which only LostCommitAcknowledgementPostgresTests (BeforeCommit), outside the mutation run, exercises for a single write
@@ -297,11 +297,11 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     /// <inheritdoc />
     protected override async Task OnBulkSavedAsync(
         NocturneDbContext ctx, IReadOnlyList<SensorGlucoseEntity> written, IReadOnlyList<DateTime> vacatedAt,
-        List<Guid> promoted, CancellationToken ct)
+        StreamFlips flips, CancellationToken ct)
     {
         var flipped = await GlucoseStreamFlags.RecomputeAsync(
             ctx, [.. written.Select(e => e.Timestamp), .. vacatedAt], stamp: true, ct);
-        promoted.AddRange(flipped.Promoted);
+        flips.Take(flipped);
     }
 
     /// <inheritdoc />
