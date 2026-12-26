@@ -14,7 +14,22 @@ public sealed class AidConfigurationHistoryReader(IAidConfigurationRepository hi
     /// whom the rest is hidden and not unknown, and to the oldest period read when there are more than
     /// <paramref name="limit"/>. A configuration that ran on both sides of a silence is one entry.
     /// </remarks>
-    public async Task<AidConfigurationHistory> GetAsync(DateTime from, DateTime to, int limit, bool clamped, CancellationToken ct)
+    public async Task<AidConfigurationHistory> GetAsync(DateTime from, DateTime to, int limit, bool clamped, CancellationToken ct) =>
+        (await ReadAsync(from, to, limit, clamped, ct)).History;
+
+    /// <summary>The history of two windows, each as <see cref="GetAsync"/> gives it, and what differs between them.</summary>
+    public async Task<AidConfigurationComparison> CompareAsync(
+        (DateTime From, DateTime To) a, (DateTime From, DateTime To) b, int limit, bool clamped, CancellationToken ct)
+    {
+        var (first, before) = await ReadAsync(a.From, a.To, limit, clamped, ct);
+        var (second, after) = await ReadAsync(b.From, b.To, limit, clamped, ct);
+        return new AidConfigurationComparison(
+            first, second, before is null || after is null ? null : AidConfigurationDiff.Between(before, after));
+    }
+
+    /// <returns>The history, and the last configuration known to have run in the window and not only before it.</returns>
+    private async Task<(AidConfigurationHistory History, AidConfiguration? LastKnown)> ReadAsync(
+        DateTime from, DateTime to, int limit, bool clamped, CancellationToken ct)
     {
         var now = RecordTime.AtMillisecond(time.GetUtcNow().UtcDateTime);
         if (to > now)
@@ -22,7 +37,7 @@ public sealed class AidConfigurationHistoryReader(IAidConfigurationRepository hi
         if (clamped && from < now - ReportSpecRunner.ClampedHistory)
             from = now - ReportSpecRunner.ClampedHistory;
         if (from >= to)
-            return new AidConfigurationHistory(to.ToMills(), to.ToMills(), [], []);
+            return (new AidConfigurationHistory(to.ToMills(), to.ToMills(), [], [], await history.AnyAsync(ct)), null);
 
         var periods = await history.GetOverlappingAsync(from, to, limit + 1, ct);
         if (periods.Count > limit)
@@ -40,8 +55,14 @@ public sealed class AidConfigurationHistoryReader(IAidConfigurationRepository hi
         }
 
         AddUnknown(known, to);
-        return new AidConfigurationHistory(
-            from.ToMills(), to.ToMills(), Changes(periods, now), unknown);
+        var entries = Entries(periods);
+        var answer = new AidConfigurationHistory(
+            from.ToMills(), to.ToMills(),
+            entries.ConvertAll(e => AidConfigurationDto.From(e.Period, KnownUntil(e.Period, now), e.Changes)),
+            unknown, entries.Count > 0 || await history.AnyAsync(ct));
+        return (answer, entries.Count > 0 && (entries[^1].Period.Start >= from || KnownUntil(entries[^1].Period, now) > from)
+            ? entries[^1].Period.Configuration
+            : null);
 
         void AddUnknown(DateTime start, DateTime end)
         {
@@ -52,18 +73,32 @@ public sealed class AidConfigurationHistoryReader(IAidConfigurationRepository hi
         }
     }
 
-    private static List<AidConfigurationDto> Changes(IReadOnlyList<AidConfigurationPeriod> periods, DateTime now)
+    private static List<(AidConfigurationPeriod Period, IReadOnlyList<AidConfigurationChange>? Changes)> Entries(
+        IReadOnlyList<AidConfigurationPeriod> periods)
     {
-        List<AidConfigurationPeriod> changes = [];
-        foreach (var period in periods)
+        List<(AidConfigurationPeriod Period, IReadOnlyList<AidConfigurationChange>? Changes)> entries = [];
+        foreach (var sent in periods)
         {
-            if (changes.Count > 0 && changes[^1].Configuration.Equals(period.Configuration))
-                changes[^1] = changes[^1] with { LastSeen = period.LastSeen, End = period.End };
+            var period = sent with { Configuration = AapsVocabulary.Read(sent.Configuration) };
+            if (entries.Count == 0)
+            {
+                entries.Add((period, null));
+                continue;
+            }
+
+            var last = entries[^1].Period;
+            if (period.Configuration.Pump is null)
+                period = period with { Configuration = period.Configuration with { Pump = last.Configuration.Pump } };
+            var changes = AidConfigurationDiff.Between(last.Configuration, period.Configuration);
+            if (changes.Count > 0)
+                entries.Add((period, changes));
             else
-                changes.Add(period);
+                entries[^1] = (
+                    last with { LastSeen = period.LastSeen, End = period.End, Configuration = period.Configuration },
+                    entries[^1].Changes);
         }
 
-        return changes.ConvertAll(change => AidConfigurationDto.From(change, KnownUntil(change, now)));
+        return entries;
     }
 
     private static DateTime KnownUntil(AidConfigurationPeriod period, DateTime now)

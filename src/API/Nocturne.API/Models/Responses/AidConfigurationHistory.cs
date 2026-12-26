@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -9,16 +10,51 @@ namespace Nocturne.API.Models.Responses;
 /// <param name="To">End of the window answered, now at the latest.</param>
 /// <param name="Configurations">One entry per change, oldest first. The first can start before the window.</param>
 /// <param name="Unknown">The parts of the window in which no upload says what ran.</param>
+/// <param name="Recorded">
+/// Whether a configuration of any time is known. False for a person who does not use such an app, for whom an unknown
+/// window says nothing.
+/// </param>
 public sealed record AidConfigurationHistory(
-    long From, long To, IReadOnlyList<AidConfigurationDto> Configurations, IReadOnlyList<UnknownAidConfiguration> Unknown);
+    long From, long To, IReadOnlyList<AidConfigurationDto> Configurations, IReadOnlyList<UnknownAidConfiguration> Unknown,
+    bool Recorded);
+
+/// <summary>What an AID app was running in two windows.</summary>
+/// <param name="A">The first window.</param>
+/// <param name="B">The second window.</param>
+/// <param name="Differences">
+/// What the last configuration known in <paramref name="B"/> has other than the last one known in <paramref name="A"/>.
+/// Null when none is known in one of them.
+/// </param>
+public sealed record AidConfigurationComparison(
+    AidConfigurationHistory A, AidConfigurationHistory B, IReadOnlyList<AidConfigurationChange>? Differences);
+
+/// <summary>What one part of a configuration was before and after.</summary>
+/// <param name="Part">The part.</param>
+/// <param name="Setting">The app's own preference name of a <see cref="AidConfigurationPart.Setting"/>, else null.</param>
+/// <param name="Before">The value before, or null when the app did not send it.</param>
+/// <param name="After">The value after, or null when the app does not send it.</param>
+public sealed record AidConfigurationChange(
+    AidConfigurationPart Part, string? Setting, JsonElement? Before, JsonElement? After);
+
+[JsonConverter(typeof(JsonStringEnumConverter<AidConfigurationPart>))]
+public enum AidConfigurationPart
+{
+    Version,
+    Aps,
+    Sensitivity,
+    Insulin,
+    Smoothing,
+    Pump,
+    Setting,
+}
 
 /// <summary>A part of the window with no known configuration, in Unix milliseconds.</summary>
 public sealed record UnknownAidConfiguration(long From, long To);
 
 /// <summary>A configuration and the time it ran.</summary>
 /// <remarks>
-/// Each value is as the app sent it: AAPS 3.4 sends numbers for <see cref="Sensitivity"/> and <see cref="Insulin"/>, and
-/// AAPS 4.0 sends no insulin.
+/// A plugin has the class name AAPS 4.0 gives it, also when AAPS 3.4 sent a number. AAPS 4.0 sends no insulin, and AAPS
+/// 3.4 only the settings of the plugins that run.
 /// </remarks>
 public sealed record AidConfigurationDto
 {
@@ -56,10 +92,20 @@ public sealed record AidConfigurationDto
 
     public string? Pump { get; init; }
 
-    /// <summary>The settings that change dosing, by the app's own preference name.</summary>
+    /// <summary>
+    /// The settings that change dosing, by the app's own preference name: a number, a boolean or a text. Glucose is in
+    /// mg/dL.
+    /// </summary>
     public required IReadOnlyDictionary<string, JsonElement> Settings { get; init; }
 
-    public static AidConfigurationDto From(AidConfigurationPeriod period, DateTime knownUntil) => new()
+    /// <summary>
+    /// What is other than in the entry before, or null when the answer holds none before. A value the app did not send
+    /// in one of the two is null there.
+    /// </summary>
+    public IReadOnlyList<AidConfigurationChange>? Changes { get; init; }
+
+    public static AidConfigurationDto From(
+        AidConfigurationPeriod period, DateTime knownUntil, IReadOnlyList<AidConfigurationChange>? changes) => new()
     {
         Mills = period.Start.ToMills(),
         LastSeenMills = period.LastSeen.ToMills(),
@@ -74,5 +120,6 @@ public sealed record AidConfigurationDto
         Smoothing = period.Configuration.SmoothingPlugin,
         Pump = period.Configuration.Pump,
         Settings = period.Configuration.Settings,
+        Changes = changes,
     };
 }
