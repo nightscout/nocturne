@@ -312,6 +312,13 @@ internal sealed class RejectionTally(IReadOnlyList<SettingsEvidenceRule> rules)
     /// <summary>The rejections for <paramref name="rule"/>; none for a rule the section does not apply.</summary>
     public int this[SettingsEvidenceRule rule] => _counts.GetValueOrDefault(rule);
 
+    /// <summary>
+    /// Whether <paramref name="rule"/> left out at least <see cref="SettingsEvidenceCalculator.MaterialShare"/>
+    /// of the episodes that are <paramref name="kept"/> or that it rejected.
+    /// </summary>
+    public bool LeftOutMaterially(SettingsEvidenceRule rule, int kept) =>
+        SettingsEvidenceCalculator.Share(this[rule], this[rule] + kept) >= SettingsEvidenceCalculator.MaterialShare;
+
     public List<SettingsEvidenceRejection> ToList() =>
         [.. rules.Select(r => new SettingsEvidenceRejection { Rule = r, Count = _counts[r] })];
 }
@@ -495,9 +502,10 @@ internal sealed class SettingsEvidenceContext
     /// </param>
     /// <param name="materialBorrowed">
     /// See <see cref="SettingsEvidenceCalculator.Rate"/>. A basal-dependent episode, glucose still
-    /// moving at the window's end, and corrections left out for going low
-    /// (<see cref="SettingsEvidenceConfidenceReason.ManyWentLow"/>) also count: none of these errors
-    /// can be sized from the data, so none can be shown to be small.
+    /// moving at the window's end, and episodes left out for going low
+    /// (<see cref="SettingsEvidenceConfidenceReason.ManyWentLow"/>) or past the sensor's range
+    /// (<see cref="SettingsEvidenceConfidenceReason.ManyPastSensorRange"/>) also count: none of these
+    /// errors can be sized from the data, so none can be shown to be small.
     /// </param>
     public T Finish<T, TEpisode>(
         T figure,
@@ -540,15 +548,17 @@ internal sealed class SettingsEvidenceContext
             > SettingsEvidenceCalculator.MaxEndTrendMgdlPerMinute;
         if (stillMoving)
             reasons.Add(SettingsEvidenceConfidenceReason.StillMovingAtEnd);
-        var wentLow = tally[SettingsEvidenceRule.WentLow];
-        var manyWentLow = SettingsEvidenceCalculator.Share(wentLow, wentLow + episodes.Count) >= SettingsEvidenceCalculator.MaterialShare;
+        var manyWentLow = tally.LeftOutMaterially(SettingsEvidenceRule.WentLow, episodes.Count);
         if (manyWentLow)
             reasons.Add(SettingsEvidenceConfidenceReason.ManyWentLow);
+        var manyPastSensorRange = tally.LeftOutMaterially(SettingsEvidenceRule.PastSensorRange, episodes.Count);
+        if (manyPastSensorRange)
+            reasons.Add(SettingsEvidenceConfidenceReason.ManyPastSensorRange);
 
         var values = episodes.Select(e => e.Value).ToList();
         SettingsEvidenceCalculator.Rate(
             figure, SlotSummary.Of(values)!.P50, values, higherMeansMoreInsulin: false,
-            materialBorrowed || figure.BasalDependent || stillMoving || manyWentLow, reasons);
+            materialBorrowed || figure.BasalDependent || stillMoving || manyWentLow || manyPastSensorRange, reasons);
         return figure;
     }
 

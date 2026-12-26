@@ -174,13 +174,16 @@ public sealed class EventSeries
 /// end, each within <see cref="EventEpisode.ReadingToleranceMs"/>. Start minus end, not start minus
 /// nadir: the nadir is the lowest of many noisy readings, so it is biased low, and the drop with it high.
 /// </summary>
-public readonly record struct GlucoseDrop(double Start, double End)
+public readonly record struct GlucoseDrop(GlucoseSample Start, GlucoseSample End)
 {
-    public double Mgdl => Start - End;
+    public double Mgdl => Start.Mgdl - End.Mgdl;
+
+    /// <summary>Either end is past the sensor's range.</summary>
+    public bool IsEstimate => Start.OutsideSensorRange is not null || End.OutsideSensorRange is not null;
 
     /// <returns>Null where no reading stands for either end.</returns>
     public static GlucoseDrop? Over(EventSeries series, long start, long end) =>
-        series.GlucoseAt(start) is { } first && series.GlucoseAt(end) is { } last
+        series.ReadingAt(start) is { } first && series.ReadingAt(end) is { } last
             ? new GlucoseDrop(first, last)
             : null;
 

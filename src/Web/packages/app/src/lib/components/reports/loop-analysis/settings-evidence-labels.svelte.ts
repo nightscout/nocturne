@@ -94,6 +94,12 @@ export function reasonText(reason: SettingsEvidenceConfidenceReason): {
         why: "Many corrections in this block went low, so the report did not use them. So the figure can show less effect for each unit than the true value.",
         raise: "Confidence increases when fewer corrections at this time of day go low.",
       };
+    case SettingsEvidenceConfidenceReason.ManyPastSensorRange:
+      return {
+        why: "Many episodes started or ended at LOW or HIGH, so the report did not use them. The figure does not include some of the largest glucose changes.",
+        raise:
+          "Confidence increases when more episodes start and end inside the range that the sensor can measure.",
+      };
     default: {
       const unhandled: never = reason;
       return { why: unhandled, raise: "" };
@@ -186,6 +192,8 @@ export function ruleText(
       return "Glucose was moving at the start";
     case SettingsEvidenceRule.MissingGlucose:
       return "Some glucose readings are missing";
+    case SettingsEvidenceRule.PastSensorRange:
+      return "The sensor showed LOW or HIGH at the start or end";
     case SettingsEvidenceRule.InsulinUncovered:
       return "The pump's records were incomplete";
     case SettingsEvidenceRule.TooLittleInsulin:

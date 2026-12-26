@@ -44,6 +44,7 @@ public static class ObservedCarbRatio
         SettingsEvidenceRule.IobSourceChanged,
         SettingsEvidenceRule.InsulinUncovered,
         SettingsEvidenceRule.NoSensitivity,
+        SettingsEvidenceRule.PastSensorRange,
         SettingsEvidenceRule.TooLittleInsulin,
     ];
 
@@ -126,13 +127,13 @@ public static class ObservedCarbRatio
             return (null, activity);
         if (context.Outside(start, end) is { } outside)
             return (null, outside);
-        if (context.Series.GlucoseAt(start) is not { } startGlucose
-            || context.Series.GlucoseAt(meal.Mills) is not { } mealGlucose
-            || context.Series.GlucoseAt(end) is not { } endGlucose)
+        if (context.Series.ReadingAt(meal.Mills) is not { } atMeal
+            || GlucoseDrop.Over(context.Series, start, end) is not { } drop)
             return (null, SettingsEvidenceRule.MissingGlucose);
+        var (startGlucose, endGlucose) = (drop.Start.Mgdl, drop.End.Mgdl);
         if (startGlucose is < StartLowMgdl or > StartHighMgdl)
             return (null, SettingsEvidenceRule.StartOutOfRange);
-        if (!SettingsEvidenceCalculator.Stable(startGlucose, mealGlucose))
+        if (!SettingsEvidenceCalculator.Stable(startGlucose, atMeal.Mgdl))
             return (null, SettingsEvidenceRule.StartUnstable);
         var (acted, uncovered) = context.InsulinActed(start, end, baseline);
         if (acted is not { } insulin)
@@ -140,6 +141,8 @@ public static class ObservedCarbRatio
 
         if (conversion.At(context, meal.Mills) is not { } converted)
             return (null, SettingsEvidenceRule.NoSensitivity);
+        if (drop.IsEstimate || atMeal.OutsideSensorRange is not null)
+            return (null, SettingsEvidenceRule.PastSensorRange);
         var (isf, isfDependent) = converted;
         var needed = insulin.Acted + (endGlucose - startGlucose) / isf;
         if (needed < SettingsEvidenceCalculator.MinimumInsulinUnits)

@@ -100,6 +100,7 @@ fails. The page shows how many it did not use for each reason.
 - Insulin on board is not known at the start or the end of the block.
 - The insulin on board at the start and the end comes from different sources.
 - There is no reading near the start or the end of the block.
+- The sensor showed LOW or HIGH at the start or the end of the block.
 - The block is outside your filters.
 
 **Corrections:**
@@ -113,6 +114,8 @@ fails. The page shows how many it did not use for each reason.
 - The insulin on board was already more than the bolus, or it was negative by
   more than the bolus.
 - Glucose went below 70 mg/dL (3.9 mmol/L) in the window.
+- The sensor showed LOW or HIGH at the start or the end of the window, or
+  15 minutes before the bolus.
 - Less than 0.5 U of insulin acted.
 - Readings, delivery records or insulin on board are missing, or the insulin on
   board at the start and the end comes from different sources.
@@ -125,10 +128,16 @@ fails. The page shows how many it did not use for each reason.
 - Glucose at the start was below 70 mg/dL or above 180 mg/dL (3.9 or
   10.0 mmol/L), or it moved more than 15 mg/dL (0.8 mmol/L) in the 15 minutes
   before the meal.
+- The sensor showed LOW or HIGH at the start or the end of the window, or at the
+  meal.
 - The meal needed less than 0.5 U of insulin.
 - Readings, delivery records or insulin on board are missing, or the insulin on
   board at the start and the end comes from different sources.
 - The window is outside your filters, or not fully in the range.
+
+When the sensor shows LOW or HIGH, glucose is past the range that the sensor can
+measure. The report cannot know how much glucose changed, so it does not
+calculate a figure from that reading.
 
 The page shows a figure only when it has 5 days or more (basal) or 3 events or
 more (ISF and carb ratio).
@@ -158,6 +167,9 @@ that the figure is correct. These are the concerns:
 - 15% or more of the corrections went below 70 mg/dL (3.9 mmol/L), so the
   report did not use them. So the ISF can show less effect for each unit than
   the true value.
+- The report did not use 15% or more of the days or events, because the sensor
+  showed LOW or HIGH at the start or the end. So the figure does not include some
+  of the largest glucose changes.
 
 ## Why figures for more insulin need more evidence
 
@@ -168,6 +180,7 @@ a figure comes from another estimate, its confidence decreases by one level.
 Other estimates are the ISF that converts glucose changes, the basal that the
 report measures insulin above, and the insulin on board at the start and the
 end of the window. Many corrections that went low have the same effect on an
-ISF. The page shows this as a concern. An error in this direction can cause a low.
+ISF. Many days or events that the report did not use because of LOW or HIGH have
+the same effect on each figure. The page shows this as a concern. An error in this direction can cause a low.
 So the report needs stronger evidence for it.
 

@@ -36,6 +36,10 @@ describe("spanHoursText", () => {
 describe("ruleText", () => {
   afterEach(() => applyPreferences({ glucoseUnits: "mg/dl" }));
 
+  it.each(Object.values(SettingsEvidenceRule))("says why %s left a candidate out", (rule) => {
+    expect(ruleText(rule, {})).not.toBe("Not used");
+  });
+
   it("writes the start range as one range in the viewer's unit", () => {
     const rules = { startLowMgdl: 70, startHighMgdl: 180 };
     expect(ruleText(SettingsEvidenceRule.StartOutOfRange, rules)).toBe(

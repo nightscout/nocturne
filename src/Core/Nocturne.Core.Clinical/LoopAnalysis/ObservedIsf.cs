@@ -69,6 +69,7 @@ public static class ObservedIsf
         SettingsEvidenceRule.IobSourceChanged,
         SettingsEvidenceRule.InsulinUncovered,
         SettingsEvidenceRule.WentLow,
+        SettingsEvidenceRule.PastSensorRange,
         SettingsEvidenceRule.TooLittleInsulin,
     ];
 
@@ -121,17 +122,17 @@ public static class ObservedIsf
             return (null, activity);
         if (context.Outside(start, end) is { } outside)
             return (null, outside);
-        if (context.Series.GlucoseAt(start - SettingsEvidenceCalculator.StableSpanMs) is not { } beforeGlucose
+        if (context.Series.ReadingAt(start - SettingsEvidenceCalculator.StableSpanMs) is not { } before
             || GlucoseDrop.Over(context.Series, start, end) is not { } drop)
             return (null, SettingsEvidenceRule.MissingGlucose);
-        var (startGlucose, endGlucose) = drop;
+        var (startGlucose, endGlucose) = (drop.Start.Mgdl, drop.End.Mgdl);
         if (context.Inputs.Series.TargetAt?.Invoke(start) is not { } startTarget)
             return (null, SettingsEvidenceRule.NoTarget);
         if (context.TherapyAt(start).FindSensitivityAt(start) is not { } profileSensitivity)
             return (null, SettingsEvidenceRule.NoSensitivity);
         if (startGlucose <= startTarget.High)
             return (null, SettingsEvidenceRule.NotAboveTarget);
-        if (!SettingsEvidenceCalculator.Stable(beforeGlucose, startGlucose))
+        if (!SettingsEvidenceCalculator.Stable(before.Mgdl, startGlucose))
             return (null, SettingsEvidenceRule.StartUnstable);
         if (context.Series.IobBefore(start) is not { } iobBefore)
             return (null, SettingsEvidenceRule.IobUnknown);
@@ -142,6 +143,8 @@ public static class ObservedIsf
             return (null, uncovered);
         if (context.LowestGlucose(start, end) < LowMgdl)
             return (null, SettingsEvidenceRule.WentLow);
+        if (drop.IsEstimate || before.OutsideSensorRange is not null)
+            return (null, SettingsEvidenceRule.PastSensorRange);
         if (insulin.Acted < SettingsEvidenceCalculator.MinimumInsulinUnits)
             return (null, SettingsEvidenceRule.TooLittleInsulin);
 

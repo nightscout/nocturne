@@ -87,6 +87,14 @@ public enum SettingsEvidenceConfidenceReason
     /// furthest per unit, so the median of the rest reads low, towards more insulin.
     /// </summary>
     ManyWentLow,
+
+    /// <summary>
+    /// A material share of the episodes were rejected for a reading past the sensor's range
+    /// (<see cref="SettingsEvidenceRule.PastSensorRange"/>). They are mostly the ones glucose moved
+    /// furthest in, so the rest can read either way: with the meals and nights that ended at LOW
+    /// left out, towards more insulin.
+    /// </summary>
+    ManyPastSensorRange,
 }
 
 /// <summary>Why a figure has no observed value.</summary>
@@ -192,6 +200,13 @@ public enum SettingsEvidenceRule
 
     /// <summary>No reading stands for glucose at the start or end of the window.</summary>
     MissingGlucose,
+
+    /// <summary>
+    /// A reading the glucose change is taken from, or its stability at the start is judged by, was past
+    /// the sensor's range (<see cref="V4.SensorRangeSide"/>), so how far glucose moved is not known. A
+    /// correction that ended at LOW is counted as <see cref="WentLow"/>.
+    /// </summary>
+    PastSensorRange,
 
     /// <summary>The pump's records cover too little of the window's basal to total its insulin.</summary>
     InsulinUncovered,
