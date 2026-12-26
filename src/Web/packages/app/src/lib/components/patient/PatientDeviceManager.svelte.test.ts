@@ -1,8 +1,13 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  pendingQuery,
+  remoteForm,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
 
 // Mock the generated remote functions before importing the component. DeviceListState reads
 // getDevices()/getDiscoveredSources() as reactive queries (`.current`) and calls reorderDevices()
@@ -19,11 +24,13 @@ const { reorderDevices, deleteDevice, createDevice, setPrimaryCgm, clearPrimaryC
 );
 
 let devicesCurrent: unknown[] = [];
+/** Stands in for the read of the devices when it has no answer. */
+let unread: unknown;
 let discoveredCurrent: unknown[] = [];
 let primaryCurrent: unknown;
 
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
-  getDevices: () => remoteQuery(() => devicesCurrent),
+  getDevices: () => unread ?? remoteQuery(() => devicesCurrent),
   getDiscoveredSources: () => remoteQuery(() => discoveredCurrent),
   createDevice: remoteForm((data: unknown) => createDevice(data)),
   updateDevice: remoteForm(),
@@ -484,5 +491,35 @@ describe("PatientDeviceManager", () => {
       await page.getByRole("button", { name: "No primary CGM" }).click();
       expect(clearPrimaryCgm).toHaveBeenCalledOnce();
     });
+  });
+});
+
+describe.each(["inline", "dialog"] as const)("a list that is not read, %s", (variant) => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(PatientDeviceManager, { variant });
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText(/devices added yet/).elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(PatientDeviceManager, { variant });
+
+    await expect.element(page.getByText(/Could not load the devices/)).toBeVisible();
+    expect(page.getByText(/devices added yet/).elements()).toHaveLength(0);
+  });
+
+  it("keeps the list when only a later read failed", async () => {
+    unread = remoteQuery(() => [makeDevice("d1")], { error: () => new Error("no answer") });
+    await render(PatientDeviceManager, { variant });
+
+    await expect.element(page.getByText(/G7/).first()).toBeVisible();
+    expect(page.getByText(/Could not load/).elements()).toHaveLength(0);
   });
 });

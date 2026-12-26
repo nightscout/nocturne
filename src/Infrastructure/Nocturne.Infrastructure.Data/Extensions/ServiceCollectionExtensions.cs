@@ -239,6 +239,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddTransient<IJobLedger, JobLedgerRepository>();
         services.AddTransient<IDeletionAttribution, DeletionAttributionRepository>();
+        services.AddTransient<IDeletedTreatmentsReader, DeletedTreatmentsReader>();
         services.AddTransient<ITenantUsageReader, TenantUsageReader>();
         services.AddTransient<IPageViewCountStore, PageViewCountRepository>();
         services.AddScoped<SourceOwnedDataRepository>();

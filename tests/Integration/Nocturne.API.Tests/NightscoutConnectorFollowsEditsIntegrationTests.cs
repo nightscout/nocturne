@@ -722,6 +722,9 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             var (_, carbs) = await TheMealAsync(id, at, carbs: 45);
             (await FoodsAsync(carbs.Id)).Should().Equal("bread");
         }
+
+        var restorable = await AuthenticatedClient.GetStringAsync("/api/v4/treatment-log/deleted?limit=1000");
+        restorable.Should().NotContain(id, "a restored copy would count the meal twice");
     }
 
     [Theory]

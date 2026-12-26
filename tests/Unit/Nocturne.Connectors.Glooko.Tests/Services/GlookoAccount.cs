@@ -4,7 +4,7 @@ using System.Net;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
@@ -20,6 +20,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Services;
@@ -94,7 +95,7 @@ internal sealed class GlookoAccount
         _service = new GlookoConnectorService(
             new HttpClient(_glooko),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
-            NullLogger<GlookoConnectorService>.Instance,
+            new LoggerFactory([Log]).CreateLogger<GlookoConnectorService>(),
             Mock.Of<IRetryDelayStrategy>(),
             new StaticGlookoTokenProvider(Clock),
             Clock,
@@ -105,6 +106,8 @@ internal sealed class GlookoAccount
             endpointPause: TimeSpan.Zero,
             therapySettings: settings.Object);
     }
+
+    public ListLoggerProvider Log { get; } = new();
 
     /// <summary>What Glooko answers, by path. A path that is missing holds no records.</summary>
     public Dictionary<string, string> Answers { get; init; } = [];
@@ -290,6 +293,9 @@ internal sealed class GlookoAccount
                         { Id = Guid.CreateVersion7(), ExternalEntryId = food.ExternalEntryId, Carbs = food.Carbs, Status = status })]
                     : []);
             }
+
+            if (returned == typeof(Task<IReadOnlyDictionary<string, string?>>))
+                return Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
 
             if (returned == typeof(Task<IReadOnlyDictionary<string, CarbIntake>>))
                 return _account.CarbLookupFails

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -139,6 +140,115 @@ public class GlookoRepeatedHourTests
     public void A_fixed_offset_repeats_no_hour() =>
         Map(new GlookoBatchData { ScheduledBasals = [Basal("01:00", 0.5), Basal("01:00", 0.9)] }, OneZoneGlookoTime.Unzoned())
             .Should().OnlyContain(span => span.StartTimestamp.Hour == 1);
+
+    private static GlookoBasal WithPump(string wall, string pump, string? offset = null)
+    {
+        var basal = Basal(wall, 0.5, offset: offset);
+        basal.PumpTimestamp = $"2026-11-01T{pump}:00.000Z";
+        return basal;
+    }
+
+    private static GlookoTempBasals MapAll(params GlookoBasal[] basals) =>
+        new GlookoTempBasalMapper("glooko-connector", NewYork, NullLogger.Instance)
+            .TransformV2ToTempBasals(new GlookoBatchData { ScheduledBasals = basals });
+
+    private static string Id(string wall, bool again = false) => GlookoTempBasalId.V2Scheduled.Of(Raw(wall), again);
+
+    private static string Hour(DateTime at) => at.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    private static IEnumerable<(string, string?)> Placed(GlookoTempBasals mapped) =>
+        mapped.Spans.Select(span => (Hour(span.StartTimestamp), span.LegacyId));
+
+    [Fact]
+    public void A_pump_whose_clock_was_not_set_back_keeps_two_basals_under_two_ids_and_says_where_each_was_stored()
+    {
+        var mapped = MapAll(WithPump("01:00", "01:05"), WithPump("01:00", "02:00"));
+
+        Placed(mapped).Should().Equal(("05:05", Id("01:00")), ("07:00", Id("01:00", again: true)));
+        mapped.GeneralStarts.Select(start => (start.Key, Hour(start.Value))).Should().BeEquivalentTo(
+            new[] { (Id("01:00"), "05:00"), (Id("01:00", again: true), "06:00") });
+    }
+
+    [Fact]
+    public void The_pump_clock_places_a_basal_in_the_repeated_hour_and_the_general_time_gives_the_id()
+    {
+        var mapped = MapAll(WithPump("02:00", "01:00"), WithPump("03:00", "01:00"), WithPump("04:00", "01:30", offset: "-05:00"));
+
+        Placed(mapped).Should().Equal(("05:00", Id("02:00")), ("06:00", Id("03:00")), ("06:30", Id("04:00")));
+        mapped.GeneralStarts.Should().BeEmpty("the pump shows each time twice, and the stored row can be the other one");
+    }
+
+    /// <summary>The stored span with its id can be that of the first hour, which would move to the second.</summary>
+    [Fact]
+    public void A_basal_that_is_alone_in_a_repeated_general_hour_moves_no_stored_one()
+    {
+        var mapped = MapAll(WithPump("01:00", "02:00"));
+
+        Placed(mapped).Should().Equal(("07:00", Id("01:00")));
+        mapped.GeneralStarts.Should().BeEmpty();
+    }
+
+    /// <summary>
+    ///     The measured clock of the pump repeats no hour, but the general time still does, so the two basals have two ids.
+    /// </summary>
+    [Fact]
+    public void A_measured_pump_clock_does_not_hide_that_the_general_hour_came_twice()
+    {
+        var time = OneZoneGlookoTime.Unzoned();
+        time.UseTimeline(new TimezoneTimeline(
+            [new TimezoneTimelineEntry { Timezone = "America/New_York", EffectiveFrom = DateTime.MinValue }],
+            deviceClockSegments:
+            [
+                new DeviceClockSegment { FromUtc = new DateTime(2026, 11, 1, 3, 0, 0, DateTimeKind.Utc), OffsetMinutes = -240 },
+            ]));
+        var mapper = new GlookoTempBasalMapper("glooko-connector", time, NullLogger.Instance);
+        var deleted = WithPump("01:00", "02:00");
+        deleted.SoftDeleted = true;
+
+        var mapped = mapper.TransformV2ToTempBasals(
+            new GlookoBatchData { ScheduledBasals = [WithPump("01:00", "01:00"), WithPump("01:00", "02:00")] });
+
+        Placed(mapped).Should().Equal(("05:00", Id("01:00")), ("06:00", Id("01:00", again: true)));
+        mapped.GeneralStarts.Should().NotContainKey(Id("01:00"));
+        mapper.TransformV2ToTempBasals(new GlookoBatchData { ScheduledBasals = [deleted] }).DeletedIds.Should().BeEmpty();
+        mapper.UnsettledFrom([WithPump("01:00", "02:00")]).Should().Be(new DateTime(Raw("01:00")));
+    }
+
+    [Fact]
+    public void Two_basals_with_one_id_and_two_starts_move_no_stored_one() =>
+        MapAll(WithPump("04:00", "03:00"), WithPump("04:00", "05:00")).GeneralStarts.Should().BeEmpty();
+
+    [Fact]
+    public void A_second_showing_by_one_clock_moves_no_stored_basal() =>
+        MapAll(Basal("01:00", 0.5), Basal("01:00", 0.9), Basal("01:30", 0.9, offset: "-05:00")).GeneralStarts.Should().BeEmpty();
+
+    [Theory]
+    [InlineData("01:00", "03:00", false, "01:00")]
+    [InlineData("03:00", "01:00", false, "01:00")]
+    [InlineData("04:00", "03:00", true, "04:00")]
+    [InlineData("04:00", "03:00", false, null)]
+    public void A_batch_of_changes_is_not_settled_from_the_earlier_time_of_a_repeated_or_deleted_basal(
+        string general, string pump, bool deleted, string? from)
+    {
+        var basal = WithPump(general, pump);
+        basal.SoftDeleted = deleted;
+
+        new GlookoTempBasalMapper("glooko-connector", NewYork, NullLogger.Instance).UnsettledFrom([basal])
+            .Should().Be(from is null ? null : new DateTime(Raw(from)));
+    }
+
+    [Fact]
+    public void A_deleted_basal_is_known_by_the_id_of_its_general_time_or_of_the_only_time_it_has()
+    {
+        var (both, alone) = (WithPump("03:00", "02:00"), WithPump("03:00", "04:00"));
+        both.SoftDeleted = alone.SoftDeleted = true;
+        alone.Timestamp = "";
+
+        var pumpHourTwice = WithPump("05:00", "01:00");
+        pumpHourTwice.SoftDeleted = true;
+
+        MapAll(both, alone, pumpHourTwice).DeletedIds.Should().BeEquivalentTo(Id("03:00"), Id("04:00"));
+    }
 
     [Fact]
     public void A_suspension_is_the_same_time_as_a_temp_basal_and_as_a_pump_mode()
