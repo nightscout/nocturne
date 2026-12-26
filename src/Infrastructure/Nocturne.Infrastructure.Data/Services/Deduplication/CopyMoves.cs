@@ -7,13 +7,19 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 internal readonly record struct CopyMoves(
     IReadOnlyCollection<Guid> Hidden, IReadOnlyCollection<Guid> Promoted, IReadOnlyCollection<Guid> Joined)
 {
+    /// <summary>The stored glucose readings the linking made canonical.</summary>
+    public IReadOnlyCollection<Guid> StreamPromoted { get; init; } = [];
+
     public static CopyMoves None { get; } = new([], [], []);
 
     /// <summary>These moves with those of <paramref name="later"/>, which decides about a record in both.</summary>
     public CopyMoves Then(CopyMoves later) => new(
         [.. Hidden.Except(later.Promoted).Union(later.Hidden)],
         [.. Promoted.Except(later.Hidden).Union(later.Promoted)],
-        [.. Joined.Union(later.Joined)]);
+        [.. Joined.Union(later.Joined)])
+    {
+        StreamPromoted = [.. StreamPromoted.Union(later.StreamPromoted)],
+    };
 
     /// <summary><see cref="Hidden"/> with <paramref name="copies"/>, whose flags were read before the moves.</summary>
     public IReadOnlyCollection<Guid> HiddenWith(IEnumerable<Guid> copies) => [.. Hidden.Union(copies.Except(Promoted))];

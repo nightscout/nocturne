@@ -118,16 +118,16 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
 
     /// <inheritdoc />
     protected override async Task<int> SaveWriteAsync(
-        NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct)
+        NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct)
     {
         await JoinCalculationsAsync(ctx, [written], ct);
-        return await base.SaveWriteAsync(ctx, written, vacatedAt, promoted, ct);
+        return await base.SaveWriteAsync(ctx, written, vacatedAt, flips, ct);
     }
 
     /// <inheritdoc />
     protected override async Task OnBulkSavedAsync(
         NocturneDbContext ctx, IReadOnlyList<BolusEntity> written, IReadOnlyList<DateTime> vacatedAt,
-        List<Guid> promoted, CancellationToken ct)
+        StreamFlips flips, CancellationToken ct)
     {
         if (await JoinCalculationsAsync(ctx, written, ct))
             await ctx.SaveChangesAsync(ct);

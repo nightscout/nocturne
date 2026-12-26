@@ -21,6 +21,8 @@ public class GlookoDeletedBasalSyncTests
 
     private static readonly long Ten = GlookoAccount.Utc("10:00", 0).Ticks;
 
+    private static string Key(string feed, SyncDataType type) => GlookoConstants.Ssv2CursorKey(feed, type);
+
     private static readonly string[] BasalIds =
         [GlookoTempBasalId.V2Scheduled.Of(Ten), GlookoTempBasalId.V2Temporary.Of(Ten), GlookoTempBasalId.V2Suspend.Of(Ten)];
 
@@ -124,7 +126,7 @@ public class GlookoDeletedBasalSyncTests
         await account.SyncAsync();
 
         account.Removed.Should().Equal(SuspensionId);
-        account.State.Vendor.Should().NotContainKey(GlookoConstants.ScheduledBasalsPath);
+        account.State.Vendor.Should().NotContainKey(Key(GlookoConstants.ScheduledBasalsPath, SyncDataType.TempBasals));
 
         account.Fails.Clear();
         await account.SyncAsync();
@@ -132,7 +134,7 @@ public class GlookoDeletedBasalSyncTests
     }
 
     [Fact]
-    public async Task Only_the_basal_feeds_are_asked_for_deleted_records()
+    public async Task Only_the_feeds_whose_deletions_are_followed_are_asked_for_deleted_records()
     {
         var account = Account(ssv2: true, Record(deleted: false));
 
@@ -140,7 +142,12 @@ public class GlookoDeletedBasalSyncTests
 
         account.Requests.Where(uri => uri.Query.Contains("sendSoftDeleted=true")).Select(uri => uri.AbsolutePath).Distinct()
             .Should().BeEquivalentTo(
-                [GlookoConstants.ScheduledBasalsPath, GlookoConstants.TemporaryBasalsPath, GlookoConstants.SuspendBasalsPath]);
+                [
+                    GlookoConstants.ScheduledBasalsPath, GlookoConstants.TemporaryBasalsPath, GlookoConstants.SuspendBasalsPath,
+                    GlookoConstants.NormalBolusesPath, GlookoConstants.FoodsPath, GlookoConstants.Ssv2ExtendedBolusesPath,
+                    GlookoConstants.Ssv2InjectionBolusesPath, GlookoConstants.Ssv2InjectionBasalsPath,
+                    GlookoConstants.Ssv2InsulinEventsPath, GlookoConstants.Ssv2CarbsEventsPath,
+                ]);
         account.Requests.Should().Contain(uri => uri.Query.Contains("sendSoftDeleted=false"));
     }
 
@@ -158,8 +165,8 @@ public class GlookoDeletedBasalSyncTests
 
         account.Of<Bolus>().Should().HaveCount(boluses);
         account.Of<CarbIntake>().Select(intake => intake.Carbs).Should().Equal(Enumerable.Repeat(45.0, carbs));
-        account.State.Vendor.ContainsKey(GlookoConstants.Ssv2ExtendedBolusesPath).Should().Be(boluses > 0);
-        account.State.Vendor.ContainsKey(GlookoConstants.Ssv2ExtendedCarbsCursorKey).Should().Be(carbs > 0);
+        account.State.Vendor.ContainsKey(Key(GlookoConstants.Ssv2ExtendedBolusesPath, SyncDataType.Boluses)).Should().Be(boluses > 0);
+        account.State.Vendor.ContainsKey(Key(GlookoConstants.Ssv2ExtendedBolusesPath, SyncDataType.CarbIntake)).Should().Be(carbs > 0);
 
         await account.SyncAsync(only);
         (account.Of<Bolus>().Count, account.Of<CarbIntake>().Count).Should().Be((boluses, carbs), "the feed is read on from its cursor");
@@ -183,7 +190,7 @@ public class GlookoDeletedBasalSyncTests
         (await account.SyncAsync()).Success.Should().BeFalse();
 
         account.State.Vendor.Should().NotContainKeys(
-            GlookoConstants.Ssv2ExtendedBolusesPath, GlookoConstants.Ssv2ExtendedCarbsCursorKey);
+            Key(GlookoConstants.Ssv2ExtendedBolusesPath, SyncDataType.Boluses), Key(GlookoConstants.Ssv2ExtendedBolusesPath, SyncDataType.CarbIntake));
     }
 
     private static string PageAt(string guid, params string[] records) =>
@@ -210,8 +217,65 @@ public class GlookoDeletedBasalSyncTests
 
         (await account.SyncAsync(SyncDataType.TempBasals)).Success.Should().BeTrue();
 
-        account.Removed.Should().Equal(BasalIds[0]);
-        account.Of<TempBasal>().Select(span => (span.LegacyId, span.Rate)).Should().Equal((BasalIds[0], 3));
+        account.Removed.Should().BeEmpty();
+        account.Corrected.Select(span => (span.LegacyId, span.Rate)).Last().Should().Be((BasalIds[0], 3));
+    }
+
+    /// <summary>A basal of an hour that came twice can have the id of the one before it that was not read.</summary>
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public async Task A_cut_off_read_corrects_no_stored_basal_of_the_repeated_hour(bool inFull, int corrected)
+    {
+        var account = Account(ssv2: false);
+        account.Answers[GlookoConstants.ScheduledBasalsPath] =
+            Page("scheduledBasals", Record(deleted: false, Night), Record(deleted: false, "2025-11-02T09:00:00.000Z"))
+                .Replace("\"lastPage\":true", $"\"lastPage\":{(inFull ? "true" : "false")}");
+
+        await account.SyncAsync(new SyncRequest
+        {
+            From = new DateTime(2025, 11, 1, 0, 0, 0, DateTimeKind.Utc),
+            To = new DateTime(2025, 11, 4, 0, 0, 0, DateTimeKind.Utc),
+            DataTypes = [SyncDataType.TempBasals],
+        });
+
+        account.Corrected.Should().HaveCount(corrected);
+    }
+
+    /// <summary>
+    /// The basal of an hour ends a day after the end of the request, up to where a read goes, and Glooko may cut it off.
+    /// </summary>
+    [Theory]
+    [InlineData(30, 0)]
+    [InlineData(60, 0)]
+    [InlineData(90, 1)]
+    public async Task A_basal_that_comes_up_to_the_end_of_the_window_corrects_no_stored_one(int secondsLeft, int corrected)
+    {
+        var account = Account(ssv2: false);
+        account.Answers[GlookoConstants.ScheduledBasalsPath] = Page("scheduledBasals", Record(deleted: false, "2025-10-21T10:00:00.000Z"));
+        var end = new DateTime(2025, 10, 20, 15, 0, 0, DateTimeKind.Utc);
+
+        await account.SyncAsync(new SyncRequest
+        {
+            From = end.AddDays(-2),
+            To = end.AddSeconds(secondsLeft),
+            DataTypes = [SyncDataType.TempBasals],
+        });
+
+        account.Of<TempBasal>().Should().ContainSingle();
+        account.Corrected.Should().HaveCount(corrected);
+    }
+
+    [Fact]
+    public async Task A_correction_the_store_refused_fails_the_run_and_the_feed_is_read_again()
+    {
+        var account = Account(ssv2: true, Record(deleted: false));
+        account.RefusesCorrections = true;
+
+        (await account.SyncAsync(SyncDataType.TempBasals)).Success.Should().BeFalse();
+
+        account.Of<TempBasal>().Should().NotBeEmpty();
+        account.State.Vendor.Should().NotContainKey(Key(GlookoConstants.ScheduledBasalsPath, SyncDataType.TempBasals));
     }
 
     [Fact]
@@ -252,7 +316,7 @@ public class GlookoDeletedBasalSyncTests
 
         account.Removed.Should().Equal(BasalIds[0]);
         account.Asked(GlookoConstants.ScheduledBasalsPath, "startDate")[^1].Should().Be("2026-07-19T00:00:00.000Z");
-        account.State.Vendor[GlookoConstants.ScheduledBasalsPath].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("c2");
+        account.State.Vendor[Key(GlookoConstants.ScheduledBasalsPath, SyncDataType.TempBasals)].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("c2");
     }
 
     [Theory]
@@ -362,7 +426,7 @@ public class GlookoDeletedBasalSyncTests
 
         result.Errors.Should().Equal("Glooko sent only a part of TempBasals");
         account.Removed.Should().BeEmpty();
-        account.State.Vendor[GlookoConstants.ScheduledBasalsPath].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("c1");
+        account.State.Vendor[Key(GlookoConstants.ScheduledBasalsPath, SyncDataType.TempBasals)].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("c1");
     }
 
     [Fact]

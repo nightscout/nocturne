@@ -44,6 +44,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var hidden = new HashSet<Guid>();
         var promoted = new HashSet<Guid>();
         var joined = new List<Guid>();
+        var streamPromoted = new HashSet<Guid>();
 
         foreach (var chunk in TimeOrderedChunks(records, r => r.Mills))
         {
@@ -58,6 +59,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             hidden.UnionWith(result.Hidden);
             promoted.UnionWith(result.Promoted);
             joined.AddRange(result.Joined);
+            streamPromoted.UnionWith(result.StreamPromoted);
         }
 
         return new DeduplicationBatchResult(processed, groupsCreated, recordsLinked, duplicateGroups)
@@ -65,6 +67,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             Hidden = [.. hidden],
             Promoted = [.. promoted.Except(records.Select(r => r.RecordId))],
             Joined = joined,
+            StreamPromoted = [.. streamPromoted],
         };
     }
 
@@ -684,6 +687,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var recordTypeStr = RecordTypeKeys.Key(recordType);
 
         // 6. Bulk insert
+        IReadOnlyList<Guid> streamPromoted = [];
         if (newLinks.Count > 0)
         {
             if (ArrayInsertScope.IsOpen)
@@ -696,7 +700,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 await db.SaveChangesAsync(ct);
                 db.ChangeTracker.Clear();
             }
-            await DuplicateGroupPrimaries.FlagInsertedLinksAsync(
+            streamPromoted = await DuplicateGroupPrimaries.FlagInsertedLinksAsync(
                 db, recordType, [.. newLinks.Where(l => !l.IsPrimary).Select(l => l.RecordId)], ct);
         }
 
@@ -732,6 +736,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             ],
             Promoted = [.. repicked.Live.Union(tells).Except(records.Select(r => r.RecordId))],
             Joined = joined,
+            StreamPromoted = [.. streamPromoted.Union(repicked.StreamPromoted)],
         };
     }
 }
