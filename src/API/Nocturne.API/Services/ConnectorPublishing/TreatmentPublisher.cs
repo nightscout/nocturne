@@ -182,20 +182,20 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         return changed.Count;
     }
 
-    /// <inheritdoc />
     /// <remarks>
     /// Each row is sent before the next is deleted: a retry does not find a deleted row, so one deleted before a failure
     /// would keep its document in Nightscout.
     /// </remarks>
-    public async Task<int> DeleteUnchangedBolusesAsync(
-        IReadOnlyList<Bolus> rows, string source, CancellationToken cancellationToken = default)
+    private async Task<int> DeleteUnchangedAsync<TRecord>(
+        IReadOnlyList<TRecord> rows, Func<TRecord, Task<bool>> delete)
+        where TRecord : class, IV4Record
     {
         var deleted = 0;
         foreach (var row in rows)
         {
             using (PushSystemAudit())
             {
-                if (!await _repositories.Boluses.DeleteUnchangedAsync(source, row, WriteOrigin.Live, cancellationToken))
+                if (!await delete(row))
                     continue;
             }
 
@@ -205,6 +205,18 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
         return deleted;
     }
+
+    /// <inheritdoc />
+    public Task<int> DeleteUnchangedBolusesAsync(
+        IReadOnlyList<Bolus> rows, string source, CancellationToken cancellationToken = default)
+        => DeleteUnchangedAsync(
+            rows, row => _repositories.Boluses.DeleteUnchangedAsync(source, row, WriteOrigin.Live, cancellationToken));
+
+    /// <inheritdoc />
+    public Task<int> DeleteUnchangedCarbIntakesAsync(
+        IReadOnlyList<CarbIntake> rows, string source, CancellationToken cancellationToken = default)
+        => DeleteUnchangedAsync(
+            rows, row => _repositories.CarbIntakes.DeleteUnchangedAsync(source, row, WriteOrigin.Live, cancellationToken));
 
     public Task<bool> PublishCarbIntakesAsync(
         IEnumerable<CarbIntake> records,

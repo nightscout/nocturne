@@ -69,6 +69,7 @@ describe("A1c presentation", () => {
     expect(formatA1c({ percent: 6.54, mmolMol: 48 })).toBe("6,54\u00a0%");
     applyPreferences({ a1cUnits: "mmol/mol" });
     expect(formatA1cZone(39, 46, false)).toBe("39.0–46.0 mmol/mol");
+    expect(formatA1cZone(48, 130, true)).toBe("> 48.0 mmol/mol");
   });
 
   it("writes a GMI to one place as a percent, whatever the A1c unit", () => {

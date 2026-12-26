@@ -202,6 +202,13 @@ describe("renderClockElementValue", () => {
     ).toBe(text);
   });
 
+  it.each([
+    ["insulin on board", "iob", { iob: 0 }, "0U"],
+    ["basal rate", "basal", { basal: { rate: 0 } }, "0 U/h"],
+  ])("renders a known %s of 0 as 0, not as unknown", (_name, type, data, text) => {
+    expect(render(el({ type }), mgdl12, glucose, data)).toBe(text);
+  });
+
   it("marks a forecast that starts from a reading past the sensor's range as an estimate", () => {
     const data = { ...faceData, forecasts: [{ minutesAhead: 30, mgdl: 390, isEstimate: true }] };
     expect(render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, data)).toBe(

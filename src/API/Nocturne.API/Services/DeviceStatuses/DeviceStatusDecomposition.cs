@@ -16,14 +16,20 @@ internal sealed class DeviceStatusDecomposition : GroupedDecomposition
     internal void AddInvalidated(DeviceStatus status) => _invalidated.Add(status);
 
     /// <summary>
-    /// The id reads serve the status at <paramref name="index"/> under when no snapshot was stored for it: that of its
-    /// extras, which hold no uploaded id.
+    /// The row reads find the status at <paramref name="index"/> by when it was stored under no id: that of its first
+    /// snapshot, or of its extras when no snapshot was stored for it.
     /// </summary>
-    internal string? ExtrasIdOf(int index) =>
-        index < Groups.Count
-            ? CreatedRecords.Concat(UnchangedRecords).OfType<DeviceStatusExtras>()
-                .FirstOrDefault(extras => GroupOf(extras) == Groups[index])?.Id.ToString()
-            : null;
+    internal string? RowIdOf(int index)
+    {
+        if (index >= Groups.Count)
+            return null;
+
+        var rows = StoredRecords.Where(record => GroupOf(record) == Groups[index]).ToList();
+        return (rows.OfType<ApsSnapshot>().FirstOrDefault()?.Id
+            ?? rows.OfType<PumpSnapshot>().FirstOrDefault()?.Id
+            ?? rows.OfType<UploaderSnapshot>().FirstOrDefault()?.Id
+            ?? rows.OfType<DeviceStatusExtras>().FirstOrDefault()?.Id)?.ToString();
+    }
 
     /// <summary>The statuses refused whole, of which nothing was written, each with why.</summary>
     internal IReadOnlyDictionary<DeviceStatus, string> Rejected => _rejected;
