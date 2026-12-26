@@ -606,6 +606,7 @@ installer_env() {
   for name in "${INSTALLER_SETTINGS[@]}"; do
     [[ -z "${!name:-}" ]] || printf '%s=%s\n' "$name" "${!name}"
   done
+  printf 'NOCTURNE_INSTALL_TYPE=proxmox\n'
   [[ -z "$INSTALL_PROXY_BIND" ]] || printf 'PROXY_BIND=%s\n' "$INSTALL_PROXY_BIND"
   [[ -z "$REQUESTED_PROXY_PORT" ]] || printf 'PROXY_PORT=%s\n' "$REQUESTED_PROXY_PORT"
 }

@@ -18,7 +18,8 @@ public class HomeAssistantAppTests
     private static readonly Dictionary<string, string> Defaults = new()
     {
         ["POSTGRES_USERNAME"] = "nocturne",
-        ["PAGE_COUNTS_ENABLED"] = "false",
+        ["PAGE_COUNTS_ENABLED"] = "",
+        ["NOCTURNE_INSTALL_TYPE"] = "docker",
     };
 
     private const string Caddyfile = """
@@ -45,6 +46,7 @@ public class HomeAssistantAppTests
               WEB_URL: "http://nocturne-web:8000"
               BASE_DOMAIN: "${BASE_DOMAIN}"
               Telemetry__PageCounts__Enabled: "${PAGE_COUNTS_ENABLED}"
+              NOCTURNE_INSTALL_TYPE: "${NOCTURNE_INSTALL_TYPE}"
               ReleaseCheck__Watchtower__Token: "${WATCHTOWER_API_TOKEN}"
             expose: ["8080"]
           nocturne-web:
@@ -132,9 +134,13 @@ public class HomeAssistantAppTests
     [Fact]
     public void ASettingWithAPublishedDefaultTakesIt()
     {
-        Env(Render()["api.env"])["Telemetry__PageCounts__Enabled"].Should().Be("false");
+        Env(Render()["api.env"])["Telemetry__PageCounts__Enabled"].Should().BeEmpty();
         Env(Render()["postgres.env"])["POSTGRES_USER"].Should().Be("nocturne");
     }
+
+    [Fact]
+    public void TheAppReportsHomeAssistantAsItsInstallType()
+        => Env(Render()["api.env"])["NOCTURNE_INSTALL_TYPE"].Should().Be("home-assistant");
 
     [Fact]
     public void AFeatureTheAppDoesNotOfferRunsEmpty()

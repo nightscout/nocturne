@@ -325,14 +325,19 @@ class Program
                 "Allowed frame ancestors",
                 "Space-separated origins allowed to embed the signed-in app in an iframe, e.g. https://ha.example.com:8123 for a Home Assistant dashboard. Leave empty to forbid it; share links can always be embedded.");
 
-        // Aggregate page counts (docs/operations/page-counts.md). One value for both containers, so
-        // the API never counts what the web app does not send, and the web app never sends what the
-        // API would ignore.
-        var pageCountsEnabled = builder.AddParameter("page-counts-enabled", "false", secret: false)
+        // One value for both containers, so the web app never sends what the settings turn off in the API.
+        // Blank leaves the choice to the switch on the platform admin page.
+        var pageCountsEnabled = builder.AddParameter("page-counts-enabled", "", secret: false)
             .WithPublishMetadata(
                 "Count page views",
-                "true to count how often each page of the app is opened per day, summed across all sites, with nothing about who opened it. Off by default; update your privacy policy before turning it on.",
-                defaultValue: "false");
+                "Leave empty to count how often each page of the app is opened per day, summed across all sites, with nothing about who opened it, until an administrator opts out of usage tracking. false never counts; true keeps counting on this server after an opt-out.",
+                defaultValue: "");
+
+        var installType = builder.AddParameter("nocturne-install-type", "docker", secret: false)
+            .WithPublishMetadata(
+                "Install type",
+                "How this server was installed, for the usage report. Leave as-is; Podman is detected.",
+                defaultValue: "docker");
 
         // Chat platform credentials. All optional — a deployment that only
         // uses Discord shouldn't need to supply Telegram/Slack/WhatsApp
@@ -447,6 +452,8 @@ class Program
         apiEnvironment.WithEnvironment(ServiceNames.ConfigKeys.InstanceKey, instanceKey);
         apiEnvironment.WithEnvironment(ServiceNames.ConfigKeys.DataProtectionKey, dataProtectionKey);
         apiEnvironment.WithEnvironment("Telemetry__PageCounts__Enabled", pageCountsEnabled);
+        if (builder.ExecutionContext.IsPublishMode)
+            apiEnvironment.WithEnvironment(ServiceNames.ConfigKeys.InstallType, installType);
 
         // Operator-supplied OTLP export (publish mode only — run mode uses
         // Aspire's auto-injected dashboard endpoint). Empty endpoint = disabled.

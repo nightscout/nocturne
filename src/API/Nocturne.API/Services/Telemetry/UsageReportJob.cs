@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.API.Services.Telemetry;

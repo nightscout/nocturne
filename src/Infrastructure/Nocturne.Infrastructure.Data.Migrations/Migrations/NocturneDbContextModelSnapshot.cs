@@ -8950,6 +8950,41 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("ui_settings");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.UsageReportStateEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly?>("AttemptedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("attempted_on");
+
+                    b.Property<string>("LastReport")
+                        .HasColumnType("text")
+                        .HasColumnName("last_report");
+
+                    b.Property<DateTime?>("LastSentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_sent_at");
+
+                    b.Property<DateOnly>("PageViewsSettledThrough")
+                        .HasColumnType("date")
+                        .HasColumnName("page_views_settled_through");
+
+                    b.Property<int>("SendSecond")
+                        .HasColumnType("integer")
+                        .HasColumnName("send_second");
+
+                    b.Property<Guid>("ServerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("server_id");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("usage_report_state");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.UserFoodFavoriteEntity", b =>
                 {
                     b.Property<Guid>("Id")

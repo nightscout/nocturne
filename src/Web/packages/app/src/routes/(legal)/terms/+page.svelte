@@ -111,8 +111,8 @@
     have access to it.
   </li>
   <li>
-    <strong>No data collection:</strong> The Nocturne software does not send data to us without your
-    explicit consent.
+    <strong>No health data:</strong> The Nocturne software does not send your health data to us. A
+    server sends us only the usage report that the privacy policy describes.
   </li>
   <li>
     <strong>You are in control:</strong> You decide where to host Nocturne, who has access, and how
@@ -174,4 +174,4 @@
 
 <hr />
 
-<p class="text-sm text-muted-foreground">These terms are effective as of December 24, 2026.</p>
+<p class="text-sm text-muted-foreground">These terms are effective as of December 26, 2026.</p>

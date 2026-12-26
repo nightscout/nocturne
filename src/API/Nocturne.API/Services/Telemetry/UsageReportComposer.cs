@@ -15,6 +15,7 @@ using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Telemetry;
 
+/// <param name="Report">The report to send.</param>
 /// <param name="SettledThrough">The last UTC day whose page views the report holds, or that had none to hold.</param>
 public sealed record ComposedUsageReport(UsageReport Report, DateOnly? SettledThrough);
 

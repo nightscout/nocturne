@@ -1,0 +1,64 @@
+---
+title: Usage report
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+# Usage report
+
+Once a day, a Nocturne server sends a small report to the Nocturne project, at
+a time of day that each server chooses at random. A part of the report is always
+sent. The rest is usage tracking, which is on by default. An administrator can
+opt out of it.
+
+<Callout type="info" title="No health data and no personal data">
+
+  The report never has glucose readings, doses, other health values, names,
+  email addresses, text that people write, or the domain of a site.
+
+</Callout>
+
+## What is in the report
+
+The report is one JSON document. The server sends it with `POST` to
+`https://reports.nocturne.run/v1/reports`.
+
+| Field | Sent | What it is |
+|-------|------|------------|
+| `schema` | Always | The version of the report format, `1`. |
+| `id` | Always | A random ID that the server makes once and keeps. |
+| `version` | Always | The version of Nocturne that runs, for example `0.5.0`. |
+| `activeTenants` | Always | The number of active sites. Deactivated sites and the demo are not counted. |
+| `domain` | Only with more than 20 active sites | The base domain of the server. |
+| `installType` | With usage tracking | `docker`, `podman`, `helm`, `home-assistant`, `proxmox`, or `other`. |
+| `connectors` | With usage tracking | How many active sites use each connector. |
+| `uploaders` | With usage tracking | How many active sites got data from each known uploader app in the last 30 days. |
+| `pageViews` | With usage tracking | How many times each page of the app was opened each day, for all sites together. See [Page counts](/docs/page-counts). |
+
+Servers with more than 20 active sites also send their domain, so that the
+project can contact the people who run large servers.
+
+## Opt out of usage tracking
+
+1. Sign in as a platform administrator.
+2. Open **Administration** and select **Usage report**.
+3. Turn on **Opt out of usage tracking**.
+
+The next report then has only the fields that are always sent. The server also
+stops the count of page views, unless
+[its settings turn the count on](/docs/page-counts).
+
+## See what was sent
+
+The same page shows the exact text of the last report, and when the server sent
+it. The privacy policy of your server lists what is sent, and says if usage
+tracking is on. It is at `/privacy`, and everybody can open it.
+
+## When the report cannot be sent
+
+The server tries again the next day. Nothing else on the server waits for the
+report. The page views of the missed days go with the next report.
+
+Demo servers and development servers send no report.

@@ -15,14 +15,17 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Bot from "@lucide/svelte/icons/bot";
   import ListChecks from "@lucide/svelte/icons/list-checks";
+  import Send from "@lucide/svelte/icons/send";
   import * as rolesRemote from "#lib/api/generated/roles.generated.remote.js";
   import * as oidcRemote from "#lib/api/generated/oidcProviderAdmins.generated.remote.js";
   import * as platformSettingsRemote from "#lib/api/generated/platformSettings.generated.remote.js";
   import * as jobLedgerRemote from "#lib/api/generated/jobLedgers.generated.remote.js";
+  import * as usageReportRemote from "#lib/api/generated/usageReportAdmins.generated.remote.js";
   import * as relayRemote from "#lib/api/generated/relayAdmins.generated.remote.js";
   import IntegrationsTabContent from "#lib/components/admin/IntegrationsTabContent.svelte";
   import OidcProvidersTabContent from "#lib/components/admin/OidcProvidersTabContent.svelte";
   import JobsTabContent from "#lib/components/admin/JobsTabContent.svelte";
+  import UsageReportTabContent from "#lib/components/admin/UsageReportTabContent.svelte";
   import OidcProviderDialog from "#lib/components/admin/OidcProviderDialog.svelte";
   import { withLockoutOverride } from "#lib/components/admin/lockout-override.svelte.js";
   import { runProviderAction } from "#lib/components/admin/provider-action.svelte.js";
@@ -34,6 +37,7 @@
     CreateOidcProviderRequest,
     JobLedgerListing,
     RelayStatus,
+    UsageReportStatus,
   } from "#lib/api/index.js";
   import { RelayConnectionPhase } from "#lib/api/index.js";
   import { fresh } from "#lib/api/fresh-query.js";
@@ -42,7 +46,9 @@
   // State
   const requestedTab = page.url.searchParams.get("tab");
   let activeTab = $state(
-    requestedTab === "integrations" || requestedTab === "jobs" ? requestedTab : "identity-providers"
+    requestedTab === "integrations" || requestedTab === "jobs" || requestedTab === "usage-report"
+      ? requestedTab
+      : "identity-providers"
   );
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -171,6 +177,28 @@
     }
   }
 
+  let usageReport = $state<UsageReportStatus | null>(null);
+  let usageReportLoading = $state(false);
+  let usageReportError = $state<string | null>(null);
+
+  async function loadUsageReport() {
+    usageReportLoading = true;
+    usageReportError = null;
+    try {
+      usageReport = await fresh(usageReportRemote.getUsageReport());
+    } catch (err) {
+      console.error("Failed to load the usage report:", err);
+      usageReportError = remoteErrorMessage(err, "Could not load the usage report.");
+    } finally {
+      usageReportLoading = false;
+    }
+  }
+
+  async function setUsageTrackingOptOut(optedOut: boolean) {
+    await usageReportRemote.setUsageTrackingOptOut({ optedOut });
+    await loadUsageReport();
+  }
+
   // Load data
   async function loadData() {
     loading = true;
@@ -248,6 +276,13 @@
       });
   });
 
+  $effect(() => {
+    if (activeTab === "usage-report")
+      untrack(() => {
+        if (usageReport === null && !usageReportLoading) void loadUsageReport();
+      });
+  });
+
   // ============================================================================
   // Platform settings handlers
   // ============================================================================
@@ -282,7 +317,7 @@
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Administration</h1>
       <p class="text-muted-foreground">
-        Manage identity providers, integrations, and background jobs
+        Manage identity providers, integrations, background jobs, and the usage report
       </p>
     </div>
   </div>
@@ -319,6 +354,10 @@
           <ListChecks class="h-4 w-4" />
           Jobs
         </Tabs.Trigger>
+        <Tabs.Trigger value="usage-report">
+          <Send class="h-4 w-4" />
+          Usage report
+        </Tabs.Trigger>
       </Tabs.List>
 
       <OidcProvidersTabContent
@@ -346,6 +385,14 @@
         loading={jobsLoading}
         error={jobsError}
         onRefresh={loadJobs}
+      />
+
+      <UsageReportTabContent
+        status={usageReport}
+        loading={usageReportLoading}
+        error={usageReportError}
+        onSetOptOut={setUsageTrackingOptOut}
+        onRetry={loadUsageReport}
       />
     </Tabs.Root>
   {/if}
