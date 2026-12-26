@@ -9,11 +9,13 @@ using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Treatments;
 
@@ -38,7 +40,8 @@ internal static class WritingTreatmentService
         IDataEventSink<Treatment>? events = null,
         HiddenTreatmentCopies? hiddenCopies = null,
         OverlappingWrites? overlapping = null,
-        Between? between = null)
+        Between? between = null,
+        IServiceProvider? services = null)
     {
         IV4ToLegacyProjectionService projection = contexts is null
             ? new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups().AnswersSpanIdsPerId().AnswersProjectedSpansPerId().Object
@@ -82,7 +85,17 @@ internal static class WritingTreatmentService
             rowChanges: contexts is null
                 ? null
                 : new ServedRowChanges(
-                    projection, events, Mock.Of<IServiceProvider>(), NullLogger<ServedRowChanges>.Instance, overlapping));
+                    projection, events, services ?? TurnOfItsOwn(), NullLogger<ServedRowChanges>.Instance, overlapping));
+    }
+
+    /// <summary>
+    /// Services with a tenant no other test has. The writes of a tenant take turns in the whole process, and one that waits
+    /// too long goes on without its turn (<see cref="ServedRowChanges"/>).
+    /// </summary>
+    public static IServiceProvider TurnOfItsOwn()
+    {
+        var tenant = SettableTenantAccessor.Resolved(Guid.CreateVersion7());
+        return Mock.Of<IServiceProvider>(services => services.GetService(typeof(ITenantAccessor)) == tenant);
     }
 
     /// <summary>The store, in which <paramref name="between"/> runs before a create and after its read-back.</summary>

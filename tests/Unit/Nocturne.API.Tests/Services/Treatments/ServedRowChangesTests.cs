@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -97,9 +98,11 @@ public sealed class ServedRowChangesTests : IDisposable
                 boluses: _boluses, carbIntakes: _carbs, bgChecks: checks, notes: _notes, deviceEvents: events,
                 tempBasals: tempBasals, bolusCalculations: _calculations),
             foods.Object, _contexts, NullLogger<V4ToLegacyProjectionService>.Instance);
-        _changes = new ServedRowChanges(_projection, sink, Mock.Of<IServiceProvider>(), NullLogger<ServedRowChanges>.Instance);
+        var services = WritingTreatmentService.TurnOfItsOwn();
+        _changes = new ServedRowChanges(_projection, sink, services, NullLogger<ServedRowChanges>.Instance);
         _service = WritingTreatmentService.Over(
-            decomposer, tempBasals, _boluses, _carbs, checks, _notes, events, _calculations, _contexts, foods.Object, sink, hiddenCopies);
+            decomposer, tempBasals, _boluses, _carbs, checks, _notes, events, _calculations, _contexts, foods.Object, sink, hiddenCopies,
+            services: services);
     }
 
     public void Dispose() => _db.Dispose();
@@ -320,116 +323,120 @@ public sealed class ServedRowChangesTests : IDisposable
         await Task.WhenAll(one, other);
     }
 
-    /// <summary>Every order of the steps of two writes, each its read, commit, read back and send.</summary>
-    private static List<string> Orders()
+    /// <summary>
+    /// Two writes of one treatment that both go on without their turn, in every order of their steps. A pair that starts
+    /// live is deleted and restored together; otherwise one part is deleted while the other is restored, and back.
+    /// </summary>
+    [Theory]
+    [InlineData("Meal Bolus", true)]
+    [InlineData("Meal Bolus", false)]
+    [InlineData("Correction Bolus", true)]
+    [InlineData("Correction Bolus", false)]
+    [InlineData("Bolus Wizard", true)]
+    [InlineData("Bolus Wizard", false)]
+    public async Task Two_writes_of_a_treatment_out_of_turn_are_told_as_reads_serve_it(string eventType, bool together)
     {
+        var treatment = eventType == "Bolus Wizard" ? Wizard() : Dose(eventType, First);
+        treatment.Notes = eventType == "Correction Bolus" ? "before lunch" : null;
+        await UploadAsync(treatment);
+        var dose = new Part<Bolus>(_boluses, await SingleIdAsync(db => db.Boluses.Select(b => b.Id)));
+        IPart other = eventType switch
+        {
+            "Meal Bolus" => new Part<CarbIntake>(_carbs, await SingleIdAsync(db => db.CarbIntakes.Select(c => c.Id))),
+            "Correction Bolus" => new Part<Note>(_notes, await SingleIdAsync(db => db.Notes.Select(n => n.Id))),
+            _ => new Part<BolusCalculation>(_calculations, await SingleIdAsync(db => db.BolusCalculations.Select(c => c.Id))),
+        };
+        if (!together)
+            await DeleteAsync(other.Model, other.Id, other.WriteAsync);
+
+        foreach (var order in OrdersOfTwoWrites())
+        {
+            foreach (var served in together ? new[] { 0, 1 } : [1, 1])
+            {
+                _sent.Clear();
+                await OutOfTurnAsync(order, dose, other);
+
+                var told = $"in order {order} clients were told {string.Join(", ", _sent)}";
+                await HoldsWhatReadsServeAsync(served, told);
+                Held().Sum(t => t.Insulin ?? 0).Should().Be(dose.Live ? 2.35 : 0, told);
+                Held().Sum(t => t.Carbs ?? 0).Should().Be(other is Part<CarbIntake> { Live: true } ? 24 : 0, told);
+            }
+        }
+    }
+
+    /// <summary>The first and the second write as <c>a</c> and <c>b</c>, each for its read, commit, second read and send.</summary>
+    private static List<string> OrdersOfTwoWrites()
+    {
+        const int steps = 4;
         List<string> orders = [""];
-        for (var step = 0; step < 8; step++)
-            orders = [.. orders.SelectMany(o => "ab".Where(w => o.Count(c => c == w) < 4).Select(w => o + w))];
+        for (var step = 0; step < 2 * steps; step++)
+            orders = [.. orders.SelectMany(o => "ab".Where(write => o.Count(c => c == write) < steps).Select(write => o + write))];
         return orders;
     }
 
-    public static TheoryData<string, bool, bool, bool> Pairs()
+    private async Task OutOfTurnAsync(string order, IPart first, IPart second)
     {
-        var data = new TheoryData<string, bool, bool, bool>();
-        foreach (var pair in new[] { "meal", "dose+note", "carbs+note", "dose+calculation" })
-            foreach (var one in new[] { true, false })
-                foreach (var other in new[] { true, false })
-                    foreach (var noted in new[] { true, false })
-                        data.Add(pair, one, other, noted);
-        return data;
+        var a = new Steps(steps => OutOfTurnAsync(steps, first));
+        var b = new Steps(steps => OutOfTurnAsync(steps, second));
+        foreach (var write in order)
+            await (write == 'a' ? a : b).NextAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.WhenAll(a.Write, b.Write);
     }
 
-    [Theory]
-    [MemberData(nameof(Pairs))]
-    public async Task Probe(string pair, bool one, bool other, bool noted)
-    {
-        var wrong = new List<string>();
-        foreach (var order in Orders())
-        {
-            using var test = new ServedRowChangesTests();
-            var (first, second) = await test.PairAsync(pair);
-            if (!one)
-                await test.DeleteAsync(first.Model, first.Id, () => first.Write(true));
-            if (!other)
-                await test.DeleteAsync(second.Model, second.Id, () => second.Write(true));
-            test._sent.Clear();
-            await test.InOrderAsync(order, noted, first with { Live = one }, second with { Live = other });
-            try
-            {
-                await test.HoldsWhatReadsServeAsync(one || other ? (one && other ? 0 : 1) : (await test._service.GetTreatmentsAsync(find: null, count: 9)).Count());
-            }
-            catch (Xunit.Sdk.XunitException)
-            {
-                wrong.Add($"{pair} {one} {other} {noted} {order} v1 {string.Join(", ", test._v1.Select(d => JsonSerializer.Deserialize<Treatment>(d.Json)!).Select(t => $"{t.EventType} {t.Insulin}U/{t.Carbs}g/{t.Notes}"))} sent {string.Join(",", test._sent.Select(x => x.Action + x.Id[^3..]))}");
-            }
-        }
-
-        wrong.Should().BeEmpty("\n" + string.Join("\n", wrong) + "\n");
-    }
-
-    private sealed record Part(Type Model, Guid Id, Func<bool, Task> Write, bool Live = true);
-
-    private async Task<(Part, Part)> PairAsync(string pair)
-    {
-        var dose = pair switch
-        {
-            "meal" => Dose("Meal Bolus", First),
-            "dose+note" => Dose("Correction Bolus", First),
-            "carbs+note" => Dose("Carb Correction", First),
-            "dose+calculation" => Wizard(),
-            _ => Dose("Bolus Wizard", First),
-        };
-        if (pair == "carbs+calculation")
-            (dose.Insulin, dose.InsulinOnBoard) = (null, 0.7);
-        if (pair.EndsWith("note"))
-            dose.Notes = "before lunch";
-        await UploadAsync(dose);
-        async Task<Part> Bolus() { var id = await SingleIdAsync(db => db.Boluses.Select(b => b.Id)); return new(typeof(Bolus), id, d => d ? _boluses.DeleteAsync(id, WriteOrigin.Live) : _boluses.RestoreAsync(id, WriteOrigin.Live)); }
-        async Task<Part> Carbs() { var id = await SingleIdAsync(db => db.CarbIntakes.Select(b => b.Id)); return new(typeof(CarbIntake), id, d => d ? _carbs.DeleteAsync(id, WriteOrigin.Live) : _carbs.RestoreAsync(id, WriteOrigin.Live)); }
-        async Task<Part> Notes() { var id = await SingleIdAsync(db => db.Notes.Select(b => b.Id)); return new(typeof(Note), id, d => d ? _notes.DeleteAsync(id, WriteOrigin.Live) : _notes.RestoreAsync(id, WriteOrigin.Live)); }
-        async Task<Part> Calc() { var id = await SingleIdAsync(db => db.BolusCalculations.Select(b => b.Id)); return new(typeof(BolusCalculation), id, d => d ? _calculations.DeleteAsync(id, WriteOrigin.Live) : _calculations.RestoreAsync(id, WriteOrigin.Live)); }
-        return (pair.StartsWith("carbs") ? await Carbs() : await Bolus(), pair == "meal" ? await Carbs() : pair.EndsWith("note") ? await Notes() : await Calc());
-    }
-
-    private async Task InOrderAsync(string order, bool noted, Part one, Part other)
-    {
-        var a = new Steps();
-        var b = new Steps();
-        a.Task = StepwiseAsync(a, one.Model, one.Id, noted, () => one.Write(one.Live));
-        b.Task = StepwiseAsync(b, other.Model, other.Id, noted, () => other.Write(other.Live));
-        foreach (var step in order)
-            await (step == 'a' ? a : b).NextAsync();
-        await Task.WhenAll(a.Task, b.Task).WaitAsync(TimeSpan.FromSeconds(20));
-    }
-
-    private async Task StepwiseAsync(Steps steps, Type model, Guid id, bool noted, Func<Task> write)
+    /// <summary>A request's write, which has a turn of its own and so waits for no other.</summary>
+    private async Task OutOfTurnAsync(Steps steps, IPart part)
     {
         var overlapping = new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance);
-        var services = new Mock<IServiceProvider>();
-        services.Setup(s => s.GetService(typeof(ITenantAccessor))).Returns(SettableTenantAccessor.Resolved(Guid.NewGuid()));
-        var changes = new ServedRowChanges(_projection, new PausedSend(_sink, steps), services.Object, NullLogger<ServedRowChanges>.Instance, overlapping);
-        await steps.PauseAsync();
-        await changes.AnnounceAsync(
-            () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([new StoredTreatmentRow(model, id)]),
-            async () =>
-            {
-                await steps.PauseAsync();
-                await write();
-                if (noted)
-                    overlapping.Note([id]);
-                await steps.PauseAsync();
-                return true;
-            },
-            CancellationToken.None);
+        await new ServedRowChanges(
+                _projection, new PausedSend(_sink, steps), WritingTreatmentService.TurnOfItsOwn(),
+                NullLogger<ServedRowChanges>.Instance, overlapping)
+            .AnnounceAsync(
+                () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([new StoredTreatmentRow(part.Model, part.Id)]),
+                async () =>
+                {
+                    await steps.PauseAsync();
+                    await part.WriteAsync();
+                    await steps.PauseAsync();
+                    return true;
+                },
+                CancellationToken.None);
     }
 
+    private interface IPart
+    {
+        Type Model { get; }
+
+        Guid Id { get; }
+
+        /// <summary>Deletes the row, or restores it when it is deleted.</summary>
+        Task WriteAsync();
+    }
+
+    private sealed class Part<T>(IV4Repository<T> repository, Guid id) : IPart
+        where T : class, IV4Record
+    {
+        public Type Model => typeof(T);
+
+        public Guid Id => id;
+
+        public bool Live { get; private set; } = true;
+
+        public Task WriteAsync()
+        {
+            Live = !Live;
+            return Live ? repository.RestoreAsync(id, WriteOrigin.Live) : repository.DeleteAsync(id, WriteOrigin.Live);
+        }
+    }
+
+    /// <summary>Runs a write from one pause to the next.</summary>
     private sealed class Steps
     {
-        private TaskCompletionSource _go = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private TaskCompletionSource _paused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private TaskCompletionSource _go = NewSignal();
+        private TaskCompletionSource _paused = NewSignal();
 
-        public Task Task { get; set; } = Task.CompletedTask;
+        public Steps(Func<Steps, Task> write) => Write = StartAsync(write);
+
+        public Task Write { get; }
 
         public async Task PauseAsync()
         {
@@ -438,28 +445,39 @@ public sealed class ServedRowChangesTests : IDisposable
             await go.Task;
         }
 
+        /// <summary>Ends at the next pause, or with the write.</summary>
         public async Task NextAsync()
         {
-            await Task.WhenAny(_paused.Task, Task);
-            if (Task.IsCompleted)
+            if (Write.IsCompleted)
                 return;
+
+            await _paused.Task;
             var go = _go;
-            (_go, _paused) = (new(TaskCreationOptions.RunContinuationsAsynchronously), new(TaskCreationOptions.RunContinuationsAsynchronously));
+            (_go, _paused) = (NewSignal(), NewSignal());
             go.SetResult();
-            await Task.WhenAny(_paused.Task, Task);
+            await Task.WhenAny(_paused.Task, Write);
         }
+
+        private async Task StartAsync(Func<Steps, Task> write)
+        {
+            await PauseAsync();
+            await write(this);
+        }
+
+        private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
+    /// <summary>Pauses before the first send, and lets the corrections after it go.</summary>
     private sealed class PausedSend(IDataEventSink<Treatment> sink, Steps steps) : IDataEventSink<Treatment>
     {
-        private bool _sent;
+        private bool _paused;
 
         public async Task OnServedChangedAsync(
             IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, IReadOnlyList<Treatment> removed, CancellationToken ct)
         {
-            if (!_sent)
+            if (!_paused)
             {
-                _sent = true;
+                _paused = true;
                 await steps.PauseAsync();
             }
 
@@ -875,12 +893,12 @@ public sealed class ServedRowChangesTests : IDisposable
 
     private List<Treatment> Held() => [.. _v3.Values.Select(json => JsonSerializer.Deserialize<Treatment>(json)!)];
 
-    private async Task HoldsWhatReadsServeAsync(int count)
+    private async Task HoldsWhatReadsServeAsync(int count, string because = "")
     {
         var served = (await _service.GetTreatmentsAsync(find: null, count: 5_000)).Select(Wire).ToList();
-        served.Should().HaveCount(count);
-        _v1.Select(d => d.Json).Should().BeEquivalentTo(served, "a v1 client applied each event");
-        _v3.Values.Should().BeEquivalentTo(served, "a v3 client applied each event");
+        served.Should().HaveCount(count, because);
+        _v1.Select(d => d.Json).Should().BeEquivalentTo(served, $"a v1 client applied each event {because}");
+        _v3.Values.Should().BeEquivalentTo(served, $"a v3 client applied each event {because}");
     }
 
     private static string Wire(Treatment document) => JsonSerializer.Serialize(document);

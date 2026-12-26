@@ -52,7 +52,7 @@ internal sealed class ServedRowChanges(
 
     /// <summary>
     /// How long a write waits for the one before it, which can be waiting for an upstream. It then goes on: a delete is
-    /// worth more than the order of its events.
+    /// worth more than the order of its events, which <see cref="ServedTreatmentEvents"/> corrects.
     /// </summary>
     private static readonly TimeSpan TurnWithin = TimeSpan.FromSeconds(10);
 
