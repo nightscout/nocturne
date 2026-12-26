@@ -11,6 +11,7 @@
     type GlucoseUnits,
   } from "#lib/stores/appearance-store.svelte.js";
   import { chartFormat, getUnitLabel } from "#lib/utils/formatting.js";
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { glucoseChartLabels } from "./chart-labels.svelte";
@@ -32,6 +33,7 @@
   let { engine, glucoseUnits, rangePalette, basalHidden, ...rest }: Props = $props();
 
   const print = new PrintMode();
+  const zone = getRecordZone();
   const units = $derived(glucoseUnits ?? glucoseUnitsPreference.current);
 </script>
 
@@ -41,7 +43,7 @@
   glucoseUnits={units}
   rangePalette={rangePalette ?? glucoseRangePalette.current}
   labels={glucoseChartLabels(basalHidden)}
-  format={chartFormat()}
+  format={{ ...chartFormat(), timeZone: zone.current }}
   printing={print.active}
   {...rest}
 />
