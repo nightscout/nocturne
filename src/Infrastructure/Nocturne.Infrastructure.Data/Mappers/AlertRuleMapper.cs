@@ -24,7 +24,8 @@ public static class AlertRuleMapper
         r.ManagedBy,
         r.ReviewReason,
         r.Channels.OrderBy(c => c.SortOrder).Select(ToSnapshot).ToList(),
-        UnreadableValuesOf(r));
+        UnreadableValuesOf(r),
+        r.StarterKind);
 
     /// <summary>The rule as evaluated, with the <see cref="Readable(AlertRuleSeverity)"/> stand-ins.</summary>
     public static AlertRuleSnapshot ToSnapshot(AlertRuleEntity r) => new(

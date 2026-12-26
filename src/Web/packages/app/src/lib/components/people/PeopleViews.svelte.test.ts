@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import { flushSync } from "svelte";
 import { error } from "@sveltejs/kit";
 import { page as pageState } from "$app/state";
@@ -2008,6 +2009,21 @@ describe("managing views", () => {
     await expect.element(page.getByTestId("people-view-draft")).toBeVisible();
     await expect.element(dialog().getByRole("textbox", { name: "Name" })).toHaveFocus();
   }
+
+  describe("on a phone", () => {
+    onPhone();
+
+    it("puts the buttons of a view below its name", async () => {
+      await openAt("");
+      await manage();
+      const row = page.getByTestId("people-view-row").first();
+      const buttons = row.getByRole("button").elements();
+      const name = row.element().querySelector("span")!;
+
+      expect(buttons).toHaveLength(4);
+      for (const button of buttons) expect(isBelow(button, name)).toBe(true);
+    });
+  });
 
   it("offers in the editor's Sort what the toolbar menu offers", async () => {
     state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));

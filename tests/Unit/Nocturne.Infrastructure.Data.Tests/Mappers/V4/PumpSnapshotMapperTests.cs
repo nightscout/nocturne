@@ -160,4 +160,33 @@ public class PumpSnapshotMapperTests
         entity.Clock.Should().Be("2024-06-15T14:00:00Z");
         entity.SysUpdatedAt.Should().BeAfter(originalCreatedAt);
     }
+
+    private static PumpSnapshot FromAaps(double rate) => new()
+    {
+        AdditionalProperties = new Dictionary<string, object?>
+        {
+            ["BaseBasalRate"] = rate,
+            ["ActiveProfile"] = "Day@@@@@1",
+            ["uploaded:pump"] = new { status = new { timestamp = "2026-08-01T12:00:00Z" } },
+        },
+    };
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void WhatAapsSaysOfItsPump_FillsItsColumns_AndFollowsAnUpdate()
+    {
+        var entity = PumpSnapshotMapper.ToEntity(FromAaps(0.8));
+        Columns().Should().Be((0.8, "Day@@@@@1", new DateTime(2026, 8, 1, 12, 0, 0, DateTimeKind.Utc)));
+
+        PumpSnapshotMapper.UpdateEntity(entity, FromAaps(0));
+        Columns().Should().Be((null, "Day@@@@@1", new DateTime(2026, 8, 1, 12, 0, 0, DateTimeKind.Utc)));
+
+        PumpSnapshotMapper.UpdateEntity(entity, new PumpSnapshot());
+        Columns().Should().Be((null, null, null));
+
+        PumpSnapshotMapper.UpdateEntity(entity, FromAaps(0.7));
+        Columns().Should().Be((0.7, "Day@@@@@1", new DateTime(2026, 8, 1, 12, 0, 0, DateTimeKind.Utc)));
+
+        (double?, string?, DateTime?) Columns() => (entity.ScheduledBasalRate, entity.ActiveProfileName, entity.LastPumpContactAt);
+    }
 }

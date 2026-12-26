@@ -109,6 +109,7 @@ public sealed class MealReadService : IMealReadService
             Foods = foods,
             ConnectorEntries = carbIntakes.SelectMany(c => entriesByCarbIntake[c.Id]).OrderBy(e => e.ConsumedAt).ToArray(),
             TotalCarbs = totalCarbs,
+            TotalCarbsIsMinimum = foods.Any(f => f.CarbsUnknown),
             AttributedCarbs = attributedCarbs,
             UnspecifiedCarbs = totalCarbs - attributedCarbs,
             TotalInsulin = boluses.Sum(b => BolusDelivery.GivenBy(b, nowMills).Insulin),

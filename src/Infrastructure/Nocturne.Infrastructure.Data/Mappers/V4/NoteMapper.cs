@@ -37,6 +37,7 @@ public static class NoteMapper
             EventType = entity.EventType,
             IsAnnouncement = entity.IsAnnouncement,
             SyncIdentifier = entity.SyncIdentifier,
+            CreatedBySubjectId = entity.CreatedBySubjectId,
         }.WithHeaderFrom(entity);
     }
 

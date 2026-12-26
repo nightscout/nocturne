@@ -37,12 +37,6 @@ internal static class DuplicateMatching
         (long)(WideMatchingWindow.TotalMilliseconds * 0.6);
 
     /// <summary>
-    /// Value equality epsilon for the wide path, which admits no tolerance: a tolerance-based
-    /// match minutes away from the record risks hiding a distinct real dose.
-    /// </summary>
-    internal const double ExactValueEpsilon = 1e-6;
-
-    /// <summary>
     /// How far two sources' temp basal durations may disagree and still describe one delivery.
     /// Unlike a value, a duration is a measurement each source rounds for itself: mylife reports
     /// the pump's raw clock quantised to ten seconds while Glooko re-anchors and reports to the
@@ -455,8 +449,9 @@ internal static class DuplicateMatching
 
     /// <summary>
     /// Per-type value comparison shared by the tight and wide paths. With <paramref name="exact"/>
-    /// the criteria tolerances are replaced by <see cref="ExactValueEpsilon"/> and each type adds
-    /// whatever the wide window needs to keep the comparison meaningful over ten minutes.
+    /// the criteria tolerances are replaced by equality, since a tolerance-based match minutes
+    /// away from the record risks hiding a distinct real dose, and each type adds whatever the wide
+    /// window needs to keep the comparison meaningful over ten minutes.
     /// <para>
     /// Internal so the exact-mode type guard can be pinned directly: every caller reaches it
     /// through a <see cref="WideMatchableTypes"/> check already, so the guard is unreachable from
@@ -468,8 +463,8 @@ internal static class DuplicateMatching
         if (exact && !WideMatchableTypes.Contains(recordType))
             return false;
 
-        double Tolerance(double aTolerance, double bTolerance) =>
-            exact ? ExactValueEpsilon : Math.Max(aTolerance, bTolerance);
+        bool Agree(double aValue, double bValue, double aTolerance, double bTolerance) =>
+            PumpStep.Within(aValue, bValue, exact ? 0 : Math.Max(aTolerance, bTolerance));
 
         return recordType switch
         {
@@ -478,19 +473,19 @@ internal static class DuplicateMatching
             // still never pairs an open-ended temp with a timed one: a legacy cancel maps to an
             // open-ended 0 U/h, which a real timed 0 U/h temp beside it would otherwise absorb.
             RecordType.TempBasal => a.Rate.HasValue && b.Rate.HasValue
-                && Math.Abs(a.Rate.Value - b.Rate.Value) <= Tolerance(a.RateTolerance, b.RateTolerance)
+                && Agree(a.Rate.Value, b.Rate.Value, a.RateTolerance, b.RateTolerance)
                 && (exact ? DurationsAgree(a.Duration, b.Duration) : a.Duration.HasValue == b.Duration.HasValue),
             RecordType.SensorGlucose or RecordType.BGCheck => a.GlucoseValue.HasValue && b.GlucoseValue.HasValue
-                && Math.Abs(a.GlucoseValue.Value - b.GlucoseValue.Value) <= Tolerance(a.GlucoseTolerance, b.GlucoseTolerance),
+                && Agree(a.GlucoseValue.Value, b.GlucoseValue.Value, a.GlucoseTolerance, b.GlucoseTolerance),
             RecordType.Bolus => a.Insulin.HasValue && b.Insulin.HasValue
-                && Math.Abs(a.Insulin.Value - b.Insulin.Value) <= Tolerance(a.InsulinTolerance, b.InsulinTolerance),
+                && Agree(a.Insulin.Value, b.Insulin.Value, a.InsulinTolerance, b.InsulinTolerance),
             RecordType.CarbIntake => a.Carbs.HasValue && b.Carbs.HasValue
-                && Math.Abs(a.Carbs.Value - b.Carbs.Value) <= Tolerance(a.CarbsTolerance, b.CarbsTolerance),
+                && Agree(a.Carbs.Value, b.Carbs.Value, a.CarbsTolerance, b.CarbsTolerance),
             // A correction-only calculation has no carb input, which the mapper reports as 0, so
             // every such calculation in a ten-minute span would compare exactly equal to every
             // other. Only a calculation that actually carries carbs can wide-match.
             RecordType.BolusCalculation => a.Carbs.HasValue && b.Carbs.HasValue
-                && Math.Abs(a.Carbs.Value - b.Carbs.Value) <= Tolerance(a.CarbsTolerance, b.CarbsTolerance)
+                && Agree(a.Carbs.Value, b.Carbs.Value, a.CarbsTolerance, b.CarbsTolerance)
                 && (!exact || (a.Carbs.Value > 0 && b.Carbs.Value > 0)),
             // The event type is the whole value here, so an absent one leaves nothing to compare and
             // every such event in the window would read as equal to every other.

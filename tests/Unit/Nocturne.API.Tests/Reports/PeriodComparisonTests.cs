@@ -8,6 +8,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using static Nocturne.API.Tests.Reports.RecordDatasetTests;
+using static Nocturne.API.Tests.Reports.ReportSpecs;
 
 namespace Nocturne.API.Tests.Reports;
 
@@ -19,9 +20,6 @@ public class PeriodComparisonTests
         Assert.IsType<PeriodComparisonParameters>(Spec($$"""
             { "version": 1, "panels": [ { "dataset": { "name": "period_comparison", {{json}} }, "kind": "comparison" } ] }
             """).Panels[0].Dataset);
-
-    private static ReportSpec Spec(string json) =>
-        Validator.Validate(JsonDocument.Parse(json).RootElement).Spec ?? throw new InvalidOperationException("invalid spec");
 
     [Theory]
     [InlineData("last7-prior7", "Prior 7 days", "2026-10-16", "2026-10-22", "Last 7 days", "2026-10-23", "2026-10-29")]
@@ -123,6 +121,24 @@ public class PeriodComparisonTests
             .ToDictionary(r => (string)r["metric"]!);
 
     [Fact]
+    public void A_figure_that_one_period_cannot_give_is_neither_better_nor_worse()
+    {
+        var a = Side(60, 160, 38);
+        a.Analysis.Analysis.GlycemicVariability!.MeanAmplitudeGlycemicExcursions = 80;
+
+        var rows = Rows(a, Side(70, 150, 34), treatments: false);
+
+        rows["mage"].Should().Contain(new Dictionary<string, object?>
+        {
+            ["a"] = 80.0,
+            ["b"] = null,
+            ["delta"] = null,
+            ["direction"] = null,
+            ["verdict"] = null,
+        });
+    }
+
+    [Fact]
     public void Each_figure_is_a_row_with_both_values_the_change_and_a_verdict_only_where_one_way_is_better()
     {
         var rows = Rows(Side(60, 160, 38), Side(70, 150, 34), treatments: false);
@@ -146,6 +162,22 @@ public class PeriodComparisonTests
         rows["mean"]["unit"].Should().Be("mg/dL");
         rows.Keys.Should().NotContain(["insulinPerDay", "basalPerDay", "basalPercent", "bolusesPerDay", "carbsPerDay", "icr", "inOwnRange"]);
         rows.Values.Where(r => r["color"] is not null).Select(r => r["metric"]).Should().Equal("veryLow", "low", "inRange", "high", "veryHigh");
+    }
+
+    [Fact]
+    public void A_median_that_is_a_stand_in_carries_its_word_and_no_change()
+    {
+        var a = Side(60, 160, 38);
+        a.Analysis.Analysis.BasicStats.Percentiles.OutsideSensorRange = new GlucosePercentileSides { P50 = SensorRangeSide.Above };
+
+        var rows = Rows(a, Side(70, 150, 34), treatments: false);
+
+        rows["median"]["aSensorRange"].Should().Be("HIGH");
+        rows["median"]["bSensorRange"].Should().BeNull();
+        rows["median"]["delta"].Should().BeNull();
+        rows["median"]["changePercent"].Should().BeNull();
+        rows["mean"]["aSensorRange"].Should().BeNull();
+        rows["mean"]["delta"].Should().Be(-10.0);
     }
 
     [Fact]

@@ -157,7 +157,7 @@ public class BasalInjectionController(
         IReadOnlyList<BasalInjection> models, IReadOnlyList<CreateBasalInjectionRequest> requests, CancellationToken ct) =>
         (await Repository.FindHiddenInsulinsAsync(
             [.. models.Where((_, i) => requests[i].PatientInsulinId is not null)], ct))
-            .ToDictionary(h => h.Sent, ReferenceEqualityComparer.Instance);
+            .ToDictionary<HiddenInsulin<BasalInjection>, object>(h => h.Sent, ReferenceEqualityComparer.Instance);
 
     /// <summary>
     /// <see cref="ApplyInsulinContextAsync"/> for a create. One that lands on an injection the caller may not see keeps

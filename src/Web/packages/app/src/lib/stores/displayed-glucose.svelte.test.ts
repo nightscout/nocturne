@@ -37,6 +37,8 @@ const source = $state({
   currentBG: 0,
   direction: "",
   statusRevision: 0,
+  newestReadings: "",
+  heldReading: null,
   glucoseFailed: false,
   readFailed: (list: string) => list === "glucose" && source.glucoseFailed,
   glucoseRefused: false,

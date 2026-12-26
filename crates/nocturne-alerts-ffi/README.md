@@ -661,7 +661,7 @@ Request:
 Response:
 
 ```jsonc
-{ "schema_version": 1, "ok": true, "scope_class": "low" }
+{ "schema_version": 1, "ok": true, "scope_class": "low", "alerts_on": ["low"] }
 ```
 
 `scope_class` is one of `low | high | composite | undirected`. Unlike
@@ -670,6 +670,10 @@ an error** — `classify` silent-fails to `undirected` (all-only), the safe
 default that never lets a scoped mute silence an unclassifiable rule. Only a
 structurally malformed *envelope* (bad JSON, wrong `schema_version`) comes back
 as the error envelope.
+
+`alerts_on` lists what the rule has conditions on, whatever its class: `low`, `high`, `fall`, `rise`.
+"Below 70, or down more than 30 in 15 minutes" is `undirected`, so no scoped mute silences it, and it
+still alerts on `low` and `fall`.
 
 ## References wall clock (`nocturne_alerts_references_wall_clock`)
 

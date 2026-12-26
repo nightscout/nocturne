@@ -1,5 +1,7 @@
 <script lang="ts">
   /** What one profile change changed, and the glucose of seven days either side of it. */
+  import { estimated } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { type GlucoseAroundChange, type ProfileChange } from "#lib/api/index.js";
   import {
@@ -9,6 +11,7 @@
     bgText,
     wholePercent,
   } from "#lib/utils/formatting.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import { profileActivationSource } from "#lib/utils/profile-activation-label.js";
   import {
     attributeUnit,
@@ -61,7 +64,7 @@
       {isSwitch(change) ? "Profile switch" : "Profile edit"}
     </h3>
     <p class="mt-1 text-sm text-muted-foreground">
-      {formatMediumDateTime(new Date(change.mills ?? 0))}
+      {formatMediumDateTime(change.mills ?? 0, reportTimeZone())}
     </p>
     {#if isSwitch(change)}
       <p class="mt-2 flex flex-wrap items-center gap-x-2 text-sm">
@@ -140,13 +143,15 @@
               <dt class="text-2xs text-muted-foreground">
                 {side.label}
                 <span class="block">
-                  {formatShortDate(new Date(side.window?.startMills ?? 0))} –
-                  {formatShortDate(new Date(side.window?.endMills ?? 0))}
+                  {formatShortDate(side.window?.startMills ?? 0, false, reportTimeZone())} –
+                  {formatShortDate(side.window?.endMills ?? 0, false, reportTimeZone())}
                 </span>
               </dt>
               {#if side.window?.readings}
                 <dd class="m-0 mt-1 text-sm tabular-nums">
-                  <span class="font-semibold">{bgText(side.window.average ?? 0)}</span>
+                  <span class="font-semibold">
+                    {estimated(bgText(side.window.average ?? 0), !!side.window.outsideSensorRange)}
+                  </span>
                   <span class="text-xs text-muted-foreground">{bgLabel()} average</span>
                 </dd>
                 <dd class="m-0 text-sm tabular-nums">
@@ -156,6 +161,9 @@
                 <dd class="m-0 text-2xs text-muted-foreground tabular-nums">
                   {side.window.readings} readings
                 </dd>
+                {#if side.window.outsideSensorRange}
+                  <dd class="m-0"><SensorRangeNote share={side.window.outsideSensorRange} /></dd>
+                {/if}
               {:else}
                 <dd class="m-0 mt-1 text-sm text-muted-foreground">No readings</dd>
               {/if}
