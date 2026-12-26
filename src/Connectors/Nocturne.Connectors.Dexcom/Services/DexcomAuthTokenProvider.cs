@@ -42,8 +42,7 @@ public class DexcomAuthTokenProvider(
             async attempt =>
             {
                 _logger.LogInformation(
-                    "Authenticating with Dexcom Share for account: {Username} (attempt {Attempt}/{MaxRetries})",
-                    config.Username,
+                    "Authenticating with Dexcom Share (attempt {Attempt}/{MaxRetries})",
                     attempt + 1,
                     maxRetries);
 

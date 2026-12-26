@@ -48,8 +48,7 @@ public class TidepoolAuthTokenProvider(
             async attempt =>
             {
                 _logger.LogInformation(
-                    "Authenticating with Tidepool for account: {Username} (attempt {Attempt}/{MaxRetries})",
-                    config.Username,
+                    "Authenticating with Tidepool (attempt {Attempt}/{MaxRetries})",
                     attempt + 1,
                     maxRetries);
 
