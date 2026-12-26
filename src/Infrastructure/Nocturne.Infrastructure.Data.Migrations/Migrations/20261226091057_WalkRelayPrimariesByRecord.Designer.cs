@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261226105038_RetireStoredDoseMergeJobV1")]
-    partial class RetireStoredDoseMergeJobV1
+    [Migration("20261226091057_WalkRelayPrimariesByRecord")]
+    partial class WalkRelayPrimariesByRecord
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -6440,11 +6440,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("original_id");
 
-                    b.Property<string>("LegacyIdHash")
-                        .HasMaxLength(24)
-                        .HasColumnType("character varying(24)")
-                        .HasColumnName("legacy_id_hash");
-
                     b.Property<string>("MetadataJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("metadata");
@@ -6512,10 +6507,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_state_spans_tenant_legacy_id")
                         .HasFilter("original_id IS NOT NULL AND deleted_at IS NULL");
-
-                    b.HasIndex("TenantId", "LegacyIdHash")
-                        .HasDatabaseName("ix_state_spans_tenant_legacy_id_hash")
-                        .HasFilter("legacy_id_hash IS NOT NULL");
 
                     b.HasIndex("TenantId", "StartTimestamp")
                         .IsDescending(false, true)
@@ -9465,11 +9456,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
-                    b.Property<string>("LegacyIdHash")
-                        .HasMaxLength(24)
-                        .HasColumnType("character varying(24)")
-                        .HasColumnName("legacy_id_hash");
-
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -9529,10 +9515,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_bg_checks_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
-
-                    b.HasIndex("TenantId", "LegacyIdHash")
-                        .HasDatabaseName("ix_bg_checks_tenant_legacy_id_hash")
-                        .HasFilter("legacy_id_hash IS NOT NULL");
 
                     b.HasIndex("TenantId", "Timestamp")
                         .IsDescending(false, true)
@@ -9933,11 +9915,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
-                    b.Property<string>("LegacyIdHash")
-                        .HasMaxLength(24)
-                        .HasColumnType("character varying(24)")
-                        .HasColumnName("legacy_id_hash");
-
                     b.Property<double?>("PreBolus")
                         .HasColumnType("double precision")
                         .HasColumnName("pre_bolus");
@@ -9999,10 +9976,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_bolus_calculations_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
-
-                    b.HasIndex("TenantId", "LegacyIdHash")
-                        .HasDatabaseName("ix_bolus_calculations_tenant_legacy_id_hash")
-                        .HasFilter("legacy_id_hash IS NOT NULL");
 
                     b.HasIndex("TenantId", "Timestamp")
                         .IsDescending(false, true)
@@ -10143,11 +10116,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
-                    b.Property<string>("LegacyIdHash")
-                        .HasMaxLength(24)
-                        .HasColumnType("character varying(24)")
-                        .HasColumnName("legacy_id_hash");
-
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
                         .HasColumnName("patient_device_id");
@@ -10235,10 +10203,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_boluses_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
-
-                    b.HasIndex("TenantId", "LegacyIdHash")
-                        .HasDatabaseName("ix_boluses_tenant_legacy_id_hash")
-                        .HasFilter("legacy_id_hash IS NOT NULL");
 
                     b.HasIndex("TenantId", "Timestamp")
                         .IsDescending(false, true)
@@ -10495,19 +10459,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
-                    b.Property<string>("LegacyIdHash")
-                        .HasMaxLength(24)
-                        .HasColumnType("character varying(24)")
-                        .HasColumnName("legacy_id_hash");
-
                     b.Property<double?>("ProteinGrams")
                         .HasColumnType("double precision")
                         .HasColumnName("protein_grams");
-
-                    b.Property<string>("SplitCarbsHash")
-                        .HasMaxLength(24)
-                        .HasColumnType("character varying(24)")
-                        .HasColumnName("split_carbs_hash");
 
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
@@ -10563,14 +10517,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_carb_intakes_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
-
-                    b.HasIndex("TenantId", "LegacyIdHash")
-                        .HasDatabaseName("ix_carb_intakes_tenant_legacy_id_hash")
-                        .HasFilter("legacy_id_hash IS NOT NULL");
-
-                    b.HasIndex("TenantId", "SplitCarbsHash")
-                        .HasDatabaseName("ix_carb_intakes_tenant_split_carbs_hash")
-                        .HasFilter("split_carbs_hash IS NOT NULL");
 
                     b.HasIndex("TenantId", "Timestamp")
                         .IsDescending(false, true)
@@ -10872,11 +10818,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
-                    b.Property<string>("LegacyIdHash")
-                        .HasMaxLength(24)
-                        .HasColumnType("character varying(24)")
-                        .HasColumnName("legacy_id_hash");
-
                     b.Property<string>("Notes")
                         .HasColumnType("text")
                         .HasColumnName("notes");
@@ -10943,10 +10884,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_device_events_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
-
-                    b.HasIndex("TenantId", "LegacyIdHash")
-                        .HasDatabaseName("ix_device_events_tenant_legacy_id_hash")
-                        .HasFilter("legacy_id_hash IS NOT NULL");
 
                     b.HasIndex("TenantId", "Timestamp")
                         .IsDescending(false, true)
@@ -11267,11 +11204,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
-                    b.Property<string>("LegacyIdHash")
-                        .HasMaxLength(24)
-                        .HasColumnType("character varying(24)")
-                        .HasColumnName("legacy_id_hash");
-
                     b.Property<string>("SyncIdentifier")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -11328,10 +11260,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_notes_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
-
-                    b.HasIndex("TenantId", "LegacyIdHash")
-                        .HasDatabaseName("ix_notes_tenant_legacy_id_hash")
-                        .HasFilter("legacy_id_hash IS NOT NULL");
 
                     b.HasIndex("TenantId", "Timestamp")
                         .IsDescending(false, true)
@@ -11760,11 +11688,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
-                    b.Property<string>("LegacyIdHash")
-                        .HasMaxLength(24)
-                        .HasColumnType("character varying(24)")
-                        .HasColumnName("legacy_id_hash");
-
                     b.Property<string>("Origin")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -11865,10 +11788,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_profile_activations_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
-
-                    b.HasIndex("TenantId", "LegacyIdHash")
-                        .HasDatabaseName("ix_profile_activations_tenant_legacy_id_hash")
-                        .HasFilter("legacy_id_hash IS NOT NULL");
 
                     b.HasIndex("TenantId", "Timestamp")
                         .IsDescending(false, true)
@@ -13132,11 +13051,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
-                    b.Property<string>("LegacyIdHash")
-                        .HasMaxLength(24)
-                        .HasColumnType("character varying(24)")
-                        .HasColumnName("legacy_id_hash");
-
                     b.Property<string>("Origin")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -13240,10 +13154,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_temp_basals_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
-
-                    b.HasIndex("TenantId", "LegacyIdHash")
-                        .HasDatabaseName("ix_temp_basals_tenant_legacy_id_hash")
-                        .HasFilter("legacy_id_hash IS NOT NULL");
 
                     b.HasIndex("TenantId", "Timestamp")
                         .IsDescending(false, true)
