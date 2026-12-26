@@ -77,7 +77,10 @@ public abstract partial class BaseConnectorService<TConfig>
     ///     Where each family of the pump or person <paramref name="account"/> names has to start again, because a run stored
     ///     some of its types from there on and others not. The newest record of one type would lead past those of the others.
     /// </summary>
-    /// <remarks>Not best effort: a run that does not know of a held start would store records past it and lose it.</remarks>
+    /// <remarks>
+    ///     Neither the read nor the write before records are stored is best effort: a run that goes on without the held
+    ///     start stores records past it and loses it.
+    /// </remarks>
     protected async Task<IReadOnlyDictionary<ResumeFamily, DateTime>> HeldStartsAsync(
         string account, CancellationToken cancellationToken) =>
         await VendorStateAsync<Dictionary<ResumeFamily, DateTime>>(HeldStartsKey(account), cancellationToken) ?? [];
@@ -94,8 +97,5 @@ public abstract partial class BaseConnectorService<TConfig>
     /// <summary>Stores <paramref name="starts"/> as what <see cref="HeldStartsAsync"/> gives.</summary>
     protected Task HoldStartsAsync(
         string account, IReadOnlyDictionary<ResumeFamily, DateTime> starts, CancellationToken cancellationToken) =>
-        WriteStateBestEffortAsync(
-            "record where the next sync has to start",
-            () => SetVendorStateAsync(HeldStartsKey(account), starts.Count > 0 ? starts : null, cancellationToken),
-            cancellationToken);
+        SetVendorStateAsync(HeldStartsKey(account), starts.Count > 0 ? starts : null, cancellationToken);
 }

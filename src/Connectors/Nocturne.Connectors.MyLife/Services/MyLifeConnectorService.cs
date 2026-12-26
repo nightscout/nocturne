@@ -227,14 +227,17 @@ public class MyLifeConnectorService(
                     foreach (var (types, since) in treatmentReads)
                         await PublishTreatmentsAsync(types, since, batch, earlier, later, earlierUnread, laterUnread);
 
-                    // The next sync does not need this month again when only the one after it could not be read.
+                    // The next sync does not need this month again when only the one after it could not be read, but for
+                    // its last meals: the other half of one can be in that month.
                     if (result.Success && laterUnread)
-                        await HoldAsync(family => TimeBounds.Later(request.Resume.Point(family)!.Value, MonthOf(batch).AddMonths(1)));
+                        await MoveHoldAsync(family => TimeBounds.Later(
+                            request.Resume.Point(family)!.Value,
+                            MonthOf(batch).AddMonths(1).AddMilliseconds(-MyLifeTimeConstants.CarbSuppressionWindowMs)));
                 }
 
                 // A range can end before the newest stored record, so it moves an earlier hold only to its own end.
                 if (result.Success)
-                    await HoldAsync(family => request.To is { } end && heldBefore.TryGetValue(family, out var before)
+                    await MoveHoldAsync(family => request.To is { } end && heldBefore.TryGetValue(family, out var before)
                         ? TimeBounds.Later(before, end)
                         : null);
             }
@@ -278,6 +281,9 @@ public class MyLifeConnectorService(
                 await PublishRecordTypeAsync(result, activeTypes,
                     activations, config, cancellationToken, "from pump settings");
             }
+
+            Task MoveHoldAsync(Func<ResumeFamily, DateTime?> startOf) => WriteStateBestEffortAsync(
+                "record where the next sync has to start", () => HoldAsync(startOf), cancellationToken);
 
             async Task HoldAsync(Func<ResumeFamily, DateTime?> startOf)
             {

@@ -29,7 +29,8 @@ public class MyLifeReadThroughTests
     private readonly List<Bolus> _boluses = [];
     private readonly List<TempBasal> _basals = [];
     private readonly List<SensorGlucose> _readings = [];
-    private readonly InMemoryConnectorStateStore _state = new();
+    private readonly InMemoryConnectorStateStore _state;
+    private int _stateWritesLeft = int.MaxValue;
     private readonly MyLifeConnectorConfiguration _config = new MyLifeConnectorConfiguration
     {
         Username = "user@example.com",
@@ -45,6 +46,14 @@ public class MyLifeReadThroughTests
 
     public MyLifeReadThroughTests()
     {
+        _state = new InMemoryConnectorStateStore
+        {
+            BeforeWrite = _ =>
+            {
+                if (_stateWritesLeft-- <= 0)
+                    throw new ConnectorStoreUnavailableException("the store is down", new TimeoutException());
+            },
+        };
         var treatments = new Mock<ITreatmentPublisher>();
         treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _boluses.Count > 0 ? _boluses.Max(bolus => bolus.Timestamp) : null);
@@ -361,6 +370,35 @@ public class MyLifeReadThroughTests
         _source.Since.Should().BeCloseTo(Now.AddDays(-1) - TempBasal.MaxDuration, TimeSpan.FromMinutes(10));
     }
 
+    /// <summary>Without its start on record, a sync that stores a part would hide the rest from the next one.</summary>
+    [Fact]
+    public async Task A_sync_that_cannot_record_its_start_stores_nothing()
+    {
+        _config.Only(SyncDataType.Boluses, SyncDataType.StateSpans);
+        await ScheduledAsync(succeeds: true);
+        _events.AddRange([BasalAt(Now.AddHours(-20)), BolusAt(Now.AddHours(-1))]);
+        _stateWritesLeft = 0;
+        _storesBasals = _ => false;
+        await ScheduledAsync(succeeds: false);
+        _stateWritesLeft = int.MaxValue;
+        _storesBasals = _ => true;
+
+        await ScheduledAsync(succeeds: true);
+
+        _basals.Should().Contain(basal => basal.StartTimestamp == Now.AddHours(-20));
+    }
+
+    [Fact]
+    public async Task A_sync_that_stored_everything_succeeds_when_its_start_cannot_be_let_go()
+    {
+        // One for each month from December to June.
+        _stateWritesLeft = 7;
+
+        await ScheduledAsync(succeeds: true);
+
+        _state.Vendor.Keys.Should().Contain(key => key.StartsWith("held-starts", StringComparison.Ordinal));
+    }
+
     /// <summary>Only the months from the first one that was not stored on are needed again.</summary>
     [Fact]
     public async Task The_months_that_were_stored_before_the_failure_are_not_read_again()
@@ -389,10 +427,10 @@ public class MyLifeReadThroughTests
         await ScheduledAsync(succeeds: false);
 
         _boluses.Should().ContainSingle();
-        _source.Since.Should().Be(new DateTime(2026, 5, 1));
+        _source.Since.Should().Be(new DateTime(2026, 5, 1).AddMinutes(-2), "a meal can have its other half in the next month");
     }
 
-    /// <summary>The start a person gave is the way past a month that stays broken, for the syncs after it too.</summary>
+    /// <summary>The start a person gave is the way past a month that stays broken, for the syncs after it too once each family has a record.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
