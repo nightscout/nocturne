@@ -172,6 +172,7 @@ public class AuthorizationController : ControllerBase
     [DenyDemoSubject]
     [NightscoutEndpoint("/api/v2/authorization/subjects")]
     [RemoteForm(Invalidates = ["GetAllSubjects"])]
+        ForbidStoringToken();
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(Subject), 200)]
     [ProducesResponseType(400)]
@@ -213,6 +214,7 @@ public class AuthorizationController : ControllerBase
             createdSubject.Name,
             createdSubject.Id
         );
+        ForbidStoringToken();
         return Ok(createdSubject);
     }
 
@@ -225,7 +227,6 @@ public class AuthorizationController : ControllerBase
     [RequireSuperuser]
     [NightscoutEndpoint("/api/v2/authorization/subjects")]
     [RemoteForm(Invalidates = ["GetAllSubjects"])]
-    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(Subject), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(401)]
@@ -261,6 +262,7 @@ public class AuthorizationController : ControllerBase
         }
 
         _logger.LogDebug("Successfully updated subject: {Id}", updatedSubject.Id);
+        ForbidStoringToken();
         return Ok(updatedSubject);
     }
 
@@ -286,6 +288,12 @@ public class AuthorizationController : ControllerBase
         _logger.LogDebug("Delete subject {Id}: {Deleted}", id, deleted);
         return Ok(new { });
     }
+
+    /// <summary>
+    /// Marks a write's answer that carries a token. A <see cref="ResponseCacheAttribute"/> would mark the
+    /// refusals too, and tell a deactivated caller's from an anonymous one's.
+    /// </summary>
+    private void ForbidStoringToken() => Response.Headers.CacheControl = "no-store";
 
     // Role management endpoints
     /// <summary>
