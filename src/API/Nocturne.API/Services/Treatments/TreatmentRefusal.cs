@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Configuration;
@@ -31,58 +32,99 @@ internal static class TreatmentRefusal
     /// Words a treatment stored without the doses that cannot be read (<see cref="UnreadDoseFields.LeftOut"/>) for the
     /// rejected uploads. It holds a copy, since naming the stored treatment changes the id of the one written.
     /// </summary>
-    internal static BulkWriteRejection<Treatment> StoredInPart(ILogger logger, int index, Treatment treatment)
+    internal static BulkWriteRejection<Treatment> StoredInPart(ILogger logger, int index, Treatment treatment) =>
+        StoredInPart(logger, index, treatment, UnreadDoseFields.LeftOut(treatment));
+
+    /// <summary>
+    /// The same for a patch, by the doses it <paramref name="lost"/> (<see cref="UnreadDoseFields.LostOfSent"/>).
+    /// </summary>
+    internal static BulkWriteRejection<Treatment> PatchedInPart(ILogger logger, Treatment treatment, IReadOnlyList<string> lost) =>
+        StoredInPart(logger, 0, treatment, lost) with { Change = string.Join(",", lost) };
+
+    internal static BulkWriteRejection<Treatment> StoredInPart(
+        ILogger logger, int index, Treatment treatment, IReadOnlyList<string> lost)
     {
-        var fields = string.Join(" and ", UnreadDoseFields.LeftOut(treatment));
+        var fields = string.Join(" and ", lost);
         logger.LogWarning("Stored a treatment from {Origin} without its {Fields}, sent as no number", LogText.Sanitize(treatment.DataSource ?? "api"), fields);
         return new BulkWriteRejection<Treatment>(
             index, treatment.ShallowCopy(), $"Nocturne could not read the {fields} as a number and left it out; the rest of the treatment is stored");
     }
 
+    /// <summary>The most treatments one upload may hold. The rest of a longer one is refused for its length, whatever it holds.</summary>
+    private const int MaxUpload = 1000;
+
     /// <summary>
-    /// The treatments in <paramref name="body"/>, a refused upload of one or a list of them, that hold a dose that is no
+    /// The treatments in <paramref name="body"/>, a refused upload of one or a list of them, that lose a dose that is no
     /// number, worded for the rejected uploads. They are read as v1 reads them, which leaves out what cannot be read.
     /// One that deletes a treatment (<c>isValid: false</c>) loses no dose.
     /// </summary>
-    internal static IReadOnlyList<BulkWriteRejection<Treatment>> Unread(ILogger logger, JsonElement body)
+    /// <param name="logger">Told of each, without what was sent.</param>
+    /// <param name="body">The upload.</param>
+    /// <param name="readWith">What it was refused by.</param>
+    /// <param name="id">The id the request names the treatment by, over any in the body.</param>
+    internal static IReadOnlyList<BulkWriteRejection<Treatment>> Unread(
+        ILogger logger, JsonElement body, JsonSerializerOptions readWith, string? id = null)
     {
         JsonElement[] documents = body.ValueKind switch
         {
             JsonValueKind.Object => [body],
-            JsonValueKind.Array => [.. body.EnumerateArray().Where(document => document.ValueKind == JsonValueKind.Object)],
+            JsonValueKind.Array when body.GetArrayLength() <= MaxUpload =>
+                [.. body.EnumerateArray().Where(document => document.ValueKind == JsonValueKind.Object)],
             _ => [],
         };
-        return
-        [
-            .. documents
-                .Select(document => NightscoutUploadBody.ReadObject<Treatment>(document, (treatment, identifier) => treatment.Id = identifier))
-                .OfType<Treatment>()
-                .Where(treatment => treatment.IsValid != false && treatment.UnreadDosesAsSent is not null)
-                .Select((treatment, index) => Unread(logger, index, treatment, "refused the treatment")),
-        ];
+        var refused = new List<BulkWriteRejection<Treatment>>();
+        foreach (var document in documents)
+        {
+            if (NightscoutUploadBody.ReadObject<Treatment>(document, (read, identifier) => read.Id = identifier) is not { } treatment
+                || treatment.IsValid == false)
+                continue;
+            treatment.Id = id ?? treatment.Id;
+            UnreadDoseFields.KeepSent(treatment, document, field => Refuses(readWith, field));
+            if (Refused(logger, refused.Count, treatment, "refused the upload; nothing of it is stored") is { } rejection)
+                refused.Add(rejection);
+        }
+
+        return refused;
     }
 
     /// <summary>
     /// <paramref name="stored"/> with the doses that are no number of a refused <paramref name="change"/> to it, worded for
-    /// the rejected uploads, or null when the change holds none.
+    /// the rejected uploads, or null when the change loses none.
     /// </summary>
-    internal static BulkWriteRejection<Treatment>? Unread(ILogger logger, Treatment stored, JsonElement change)
+    internal static BulkWriteRejection<Treatment>? UnreadChange(
+        ILogger logger, Treatment stored, JsonElement change, JsonSerializerOptions readWith)
     {
         if (change.ValueKind != JsonValueKind.Object)
             return null;
 
         var shown = stored.ShallowCopy();
-        UnreadDoseFields.KeepSent(shown, change);
-        return shown.UnreadDosesAsSent is null
-            ? null
-            : Unread(logger, 0, shown, "refused the change; the stored treatment is as it was");
+        UnreadDoseFields.KeepSent(shown, change, field => Refuses(readWith, field));
+        return Refused(logger, 0, shown, "refused the change; the stored treatment is as it was") is { } refused
+            ? refused with { Change = string.Join(",", UnreadDoseFields.LostOfSent(shown)) }
+            : null;
     }
 
     /// <remarks>The log names the fields and never what was sent in them.</remarks>
-    private static BulkWriteRejection<Treatment> Unread(ILogger logger, int index, Treatment treatment, string outcome)
+    private static BulkWriteRejection<Treatment>? Refused(ILogger logger, int index, Treatment treatment, string outcome)
     {
-        var fields = string.Join(" and ", UnreadDoseFields.NamesOf(treatment.UnreadDosesAsSent!));
+        if (UnreadDoseFields.LostOfSent(treatment) is not { Count: > 0 } lost)
+            return null;
+
+        var fields = string.Join(" and ", lost);
         logger.LogWarning("Refused a treatment from {Origin} for its {Fields}, sent as no number", LogText.Sanitize(treatment.DataSource ?? "api"), fields);
         return new BulkWriteRejection<Treatment>(index, treatment, $"Nocturne could not read the {fields} as a number and {outcome}");
+    }
+
+    private static bool Refuses(JsonSerializerOptions reader, JsonProperty field)
+    {
+        try
+        {
+            new JsonObject { [field.Name] = JsonNode.Parse(field.Value.GetRawText()) }.Deserialize<Treatment>(reader);
+            return false;
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
     }
 }

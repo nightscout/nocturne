@@ -340,10 +340,12 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
     }
 
     /// <summary>A patch keeps the stored length for one that is no number, and answers as Nightscout does.</summary>
-    [Fact]
-    public async Task A_length_that_cannot_be_read_in_a_v3_patch_is_shown_to_the_owner()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1_800_000L)]
+    public async Task A_length_that_cannot_be_read_in_a_v3_patch_is_shown_to_the_owner(long? exactly)
     {
-        await PostAsync("treatments", new { _id = Id, eventType = "Temp Basal", absolute = 1.5, duration = 30, created_at = Recent });
+        await PostAsync("treatments", new { _id = Id, eventType = "Temp Basal", absolute = 1.5, duration = 30, durationInMilliseconds = exactly, created_at = Recent });
 
         using var response = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{Id}", new { duration = "45 min" });
 
@@ -355,7 +357,7 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
         Kept(rejected).GetProperty("absolute").GetDouble().Should().Be(1.5);
         (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle().Which.GetProperty("duration").GetDouble().Should().Be(30);
 
-        using var readable = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{Id}", new { duration = 45, rate = "abc" });
+        using var readable = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{Id}", new { duration = 45, notes = "abc" });
         readable.StatusCode.Should().Be(HttpStatusCode.OK);
         (await RejectedAsync()).Should().ContainSingle().Which.Occurrences.Should().Be(1, "this one lost no dose");
     }
@@ -401,7 +403,7 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
                 "v3" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", body),
                 "v3 bulk" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments/bulk", new JsonArray(
                     new JsonObject { ["eventType"] = "Note", ["notes"] = "hi", ["created_at"] = RecentText }, body.DeepClone())),
-                "v3 replace" => await AuthenticatedClient.PutAsJsonAsync($"/api/v3/treatments/{Id}", body),
+                "v3 replace" => await AuthenticatedClient.PutAsJsonAsync($"/api/v3/treatments/{Id}", WithoutIds(body)),
                 "v3 patch" => await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{Id}", change),
                 _ => null,
             };
@@ -432,9 +434,63 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
         kept.GetProperty(field == "insulin" ? "carbs" : "insulin").GetDouble().Should().Be(field == "insulin" ? 20 : 2);
         kept.GetProperty("eventType").GetString().Should().Be("Meal Bolus");
         kept.TryGetProperty("notes", out var notes).Should().Be(notes.ValueKind == JsonValueKind.Null, "a refused change changes nothing");
+        kept.GetProperty("_id").GetString().Should().Be(Id);
         var served = (await GetAsync("treatments")).EnumerateArray().ToList();
         served.Should().HaveCount(changes ? 1 : 0);
         served.Should().OnlyContain(t => !t.GetRawText().Contains(sent) && !t.GetRawText().Contains("changed"));
+
+        static JsonObject WithoutIds(JsonObject document)
+        {
+            var copy = document.DeepClone().AsObject();
+            copy.Remove("_id");
+            copy.Remove("identifier");
+            return copy;
+        }
+    }
+
+    /// <summary>A change does not repeat what an earlier write lost, so it does not take the place of that in the list.</summary>
+    [Fact]
+    public async Task A_refused_change_leaves_the_rejected_upload_of_the_same_treatment()
+    {
+        await PostAsync("treatments", new { _id = Id, eventType = "Meal Bolus", insulin = "2,5U", carbs = 20, created_at = Recent });
+
+        using var response = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{Id}", new { carbs = "20 g" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var kept = (await RejectedAsync()).Select(Kept).ToList();
+        kept.Should().HaveCount(2);
+        kept.Should().ContainSingle(k => k.GetProperty("insulin").ToString() == "2,5U");
+        kept.Should().ContainSingle(k => k.GetProperty("carbs").ToString() == "20 g");
+    }
+
+    [Fact]
+    public async Task A_rate_that_a_socket_update_sends_as_no_number_is_shown_to_the_owner()
+    {
+        await PostAsync("treatments", new { _id = Id, eventType = "Temp Basal", absolute = 1.5, duration = 30, durationInMilliseconds = 1_800_000, created_at = Recent });
+
+        await WithTenantScopeAsync(async services =>
+        {
+            var treatments = services.GetServices<ILegacySocketCollection>().Single(c => c.Name == "treatments");
+            var document = await treatments.FindAsync(Id, CancellationToken.None);
+            return await document!.ChangeAsync(new JsonObject { ["rate"] = "abc" }, [], CancellationToken.None);
+        });
+
+        Kept((await RejectedAsync()).Should().ContainSingle().Subject).GetProperty("rate").GetString().Should().Be("abc");
+    }
+
+    /// <summary>A text that is no UTF-8 is answered as before, and tells nothing.</summary>
+    [Fact]
+    public async Task A_v3_body_that_is_no_utf8_is_refused()
+    {
+        using var content = new ByteArrayContent(Encoding.Latin1.GetBytes(
+            $$"""{"eventType":"Correction Bolus","insulin":"7 units","notes":"caf\u00e9","date":{{Recent.ToUnixTimeMilliseconds()}},"app":"synthetic"}"""
+                .Replace("\\u00e9", "\u00e9")));
+        content.Headers.ContentType = new("application/json");
+
+        using var response = await AuthenticatedClient.PostAsync("/api/v3/treatments", content);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await RejectedAsync()).Should().BeEmpty();
     }
 
     /// <summary>A body refused for another field, one that is no JSON and one that deletes lose no dose. A caller who may not write tells the owner nothing.</summary>

@@ -63,33 +63,66 @@ public static class UnreadDoseFields
     /// Keeps the dose fields of <paramref name="document"/>, which <paramref name="treatment"/> was read from or changed
     /// by, that are no number (<see cref="Treatment.UnreadDosesAsSent"/>).
     /// </summary>
-    public static void KeepSent(Treatment treatment, JsonElement document)
+    /// <param name="treatment">The treatment.</param>
+    /// <param name="document">The document.</param>
+    /// <param name="isRefused">
+    /// Whether the reader that refused the document refuses this field of it. It reads fewer forms of a number than this
+    /// does, and the first of two fields with one name is enough for it.
+    /// </param>
+    public static void KeepSent(Treatment treatment, JsonElement document, Func<JsonProperty, bool>? isRefused = null)
     {
         Dictionary<string, JsonElement>? sent = null;
+        var read = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var refused = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var property in document.EnumerateObject())
         {
-            if (NameOf(property) is not { } name || !DoseFields.Contains(name))
+            if (NameOf(property) is not { } name || !DoseFields.Contains(name) || refused.Contains(name))
                 continue;
-            if (IsNoNumber(property.Value))
+            if (isRefused?.Invoke(property) == true)
+                refused.Add(name);
+            if (refused.Contains(name) || IsNoNumber(property.Value))
+            {
                 (sent ??= new(StringComparer.OrdinalIgnoreCase))[name] = property.Value.Clone();
+                read.Remove(name);
+            }
             else if (IsGiven(property.Value))
+            {
                 sent?.Remove(name);
+                read.Add(name);
+            }
         }
 
         treatment.UnreadDosesAsSent = sent is { Count: > 0 } ? sent : null;
+        treatment.ReadDosesAsSent = read;
     }
 
-    /// <summary>The fields of <paramref name="sent"/> (<see cref="Treatment.UnreadDosesAsSent"/>), as <see cref="LeftOut"/> words them.</summary>
-    public static IReadOnlyList<string> NamesOf(IReadOnlyDictionary<string, JsonElement> sent) =>
-    [
-        .. sent.Keys.Select(name => name.ToLowerInvariant() switch
-        {
-            "amount" => "insulin",
-            "absolute" or "percent" or "rate" => "basal rate",
-            "durationinmilliseconds" => "duration",
-            var field => field,
-        }).Distinct().Order(StringComparer.Ordinal),
-    ];
+    /// <summary>
+    /// The doses <see cref="KeepSent"/> kept of <paramref name="treatment"/> that no other field of the same write gives, as
+    /// <see cref="LeftOut"/> words them. A write that changes a stored treatment is judged by this: what it could not read is
+    /// not missing from the treatment, which holds the stored value.
+    /// </summary>
+    public static IReadOnlyList<string> LostOfSent(Treatment treatment)
+    {
+        if (treatment.UnreadDosesAsSent is not { } unread)
+            return [];
+
+        var isTempBasal = TreatmentTypes.IsTempBasal(treatment.EventType);
+        List<string> lost = [];
+        if (IsLost("insulin", "amount") && !(isTempBasal && IsRead(RateFields)))
+            lost.Add("insulin");
+        if (IsLost("carbs"))
+            lost.Add("carbs");
+        if (isTempBasal && IsLost(RateFields))
+            lost.Add("basal rate");
+        if (isTempBasal && IsLost("duration", "durationInMilliseconds"))
+            lost.Add("duration");
+        return lost;
+
+        bool IsLost(params string[] fields) => fields.Any(unread.ContainsKey) && !IsRead(fields);
+        bool IsRead(string[] fields) => fields.Any(field => treatment.ReadDosesAsSent.Contains(field, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static readonly string[] RateFields = ["absolute", "rate", "percent"];
 
     /// <summary>The name of <paramref name="property"/>, or null for one with half a surrogate pair, which cannot be read.</summary>
     private static string? NameOf(JsonProperty property)

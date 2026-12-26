@@ -1033,9 +1033,11 @@ internal class TreatmentService : ITreatmentService
 
         await AnnounceEditAsync(updated, treatment.Id, began);
 
-        if (treatment.IsValid == false || UnreadDoseFields.LeftOut(treatment).Count == 0)
+        // A socket update is merged onto the stored treatment, which then lacks nothing the update could not read.
+        IReadOnlyList<string> lost = [.. UnreadDoseFields.LeftOut(treatment).Union(UnreadDoseFields.LostOfSent(treatment))];
+        if (treatment.IsValid == false || lost.Count == 0)
             return updated;
-        var inPart = TreatmentRefusal.StoredInPart(_logger, 0, treatment);
+        var inPart = TreatmentRefusal.StoredInPart(_logger, 0, treatment, lost);
         await RecordRejectedAsync([inPart]);
         return TreatmentEcho.StoredInPart(updated, inPart.Reason);
     }
@@ -1091,7 +1093,7 @@ internal class TreatmentService : ITreatmentService
         }
         catch (UnreadablePatchException)
         {
-            await RecordUnreadChangeAsync(id, patchData);
+            await RecordUnreadChangeAsync(id, patchData, JsonSerializerOptions.Default);
             throw;
         }
     }
@@ -1128,25 +1130,25 @@ internal class TreatmentService : ITreatmentService
 
         await AnnounceEditAsync(served, existing.Id, began);
 
-        // What the stored treatment lacked before is not of this patch.
-        if (merged is { UnreadDosesAsSent: not null } && UnreadDoseFields.LeftOut(merged).Count > 0)
-            await RecordRejectedAsync([TreatmentRefusal.StoredInPart(_logger, 0, merged)]);
+        if (merged is not null && UnreadDoseFields.LostOfSent(merged) is { Count: > 0 } lost)
+            await RecordRejectedAsync([TreatmentRefusal.PatchedInPart(_logger, merged, lost)]);
 
         return served;
     }
 
     /// <inheritdoc />
     /// <remarks>The treatment is read again, as a change that failed part way has changed the one it was applied to.</remarks>
-    public async Task RecordUnreadChangeAsync(string id, JsonElement change)
+    public async Task RecordUnreadChangeAsync(string id, JsonElement change, JsonSerializerOptions readWith)
     {
-        if (await _store.GetToEditAsync(id, CancellationToken.None) is { } stored
-            && TreatmentRefusal.Unread(_logger, stored, change) is { } refused)
+        if ((await _store.GetToEditAsync(id, CancellationToken.None)
+                ?? (await _store.GetUploadAsync(id, CancellationToken.None))?.Treatment) is { } stored
+            && TreatmentRefusal.UnreadChange(_logger, stored, change, readWith) is { } refused)
             await RecordRejectedAsync([refused]);
     }
 
     /// <inheritdoc />
-    public Task RecordUnreadUploadAsync(JsonElement body) =>
-        RecordRejectedAsync(TreatmentRefusal.Unread(_logger, body));
+    public Task RecordUnreadUploadAsync(JsonElement body, JsonSerializerOptions readWith, string? id = null) =>
+        RecordRejectedAsync(TreatmentRefusal.Unread(_logger, body, readWith, id));
 
     /// <inheritdoc />
     /// <remarks>
@@ -1518,7 +1520,7 @@ internal class TreatmentService : ITreatmentService
 
         var before = UploadedRest.StandingOf(treatment);
         var fields = JsonMergePatch.NamesOf(patchData);
-        if (!LegacyRetime.Change(treatment, fields, () => JsonMergePatch.ApplyClientPatch(treatment, patchData, UnreadDoseFields.KeepSent), processing))
+        if (!LegacyRetime.Change(treatment, fields, () => JsonMergePatch.ApplyClientPatch(treatment, patchData, (patched, patch) => UnreadDoseFields.KeepSent(patched, patch)), processing))
             throw new UnreadablePatchException("The patch leaves created_at with no time.");
         processing.SanitizeNamed(treatment, fields);
         treatment.SettleEditedLength(fields);

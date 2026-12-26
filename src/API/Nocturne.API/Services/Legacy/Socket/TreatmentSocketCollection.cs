@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.API.Configuration;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
@@ -43,7 +44,9 @@ public sealed class TreatmentSocketCollection(
     protected override void KeepSent(Treatment record, JsonElement sent) => UnreadDoseFields.KeepSent(record, sent);
 
     protected override Task OnUnreadAsync(string? id, JsonElement sent) =>
-        id is null ? treatments.RecordUnreadUploadAsync(sent) : treatments.RecordUnreadChangeAsync(id, sent);
+        id is null
+            ? treatments.RecordUnreadUploadAsync(sent, NightscoutJsonBody.Options)
+            : treatments.RecordUnreadChangeAsync(id, sent, NightscoutJsonBody.Options);
 
     /// <summary>
     /// Moves the treatment as <see cref="LegacyRetime"/> does on every path. A change that leaves no time

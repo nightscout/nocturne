@@ -392,13 +392,19 @@ public interface ITreatmentService
     /// the rejected uploads when it holds a dose that is no number: the stored treatment, with that dose as it was sent. A
     /// patch keeps its own.
     /// </summary>
-    Task RecordUnreadChangeAsync(string id, JsonElement change);
+    /// <param name="id">The treatment.</param>
+    /// <param name="change">The fields to set.</param>
+    /// <param name="readWith">What refused the change.</param>
+    Task RecordUnreadChangeAsync(string id, JsonElement change, JsonSerializerOptions readWith);
 
     /// <summary>
     /// Keeps each treatment in <paramref name="body"/>, one or a list of them refused as it could not be read, in the
     /// rejected uploads when it holds a dose that is no number.
     /// </summary>
-    Task RecordUnreadUploadAsync(JsonElement body);
+    /// <param name="body">The upload.</param>
+    /// <param name="readWith">What refused the body.</param>
+    /// <param name="id">The id the request names the treatment by, if any.</param>
+    Task RecordUnreadUploadAsync(JsonElement body, JsonSerializerOptions readWith, string? id = null);
 
     /// <summary>
     /// Delete a treatment with WebSocket broadcasting
