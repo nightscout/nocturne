@@ -46,6 +46,7 @@ public class TreatmentPublisherRedateTests
             Mock.Of<IPatientInsulinRepository>(),
             _basalRates.Object,
             Mock.Of<IPatientDeviceStamper>(),
+            TestAuditHorizon.NeverPurged(),
             new AuditContext(),
             new PublishSkipTally(),
             new SettableTenantAccessor(),

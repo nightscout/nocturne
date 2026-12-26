@@ -57,6 +57,13 @@ public interface ISystemEventRepository
         string id,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Deletes the events of <paramref name="source"/> under <paramref name="originalIds"/>.</summary>
+    /// <returns>How many were deleted.</returns>
+    Task<int> DeleteFromSourceAsync(
+        string source,
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default);
+
     Task<long> DeleteBySourceAsync(
         string source,
         CancellationToken cancellationToken = default);

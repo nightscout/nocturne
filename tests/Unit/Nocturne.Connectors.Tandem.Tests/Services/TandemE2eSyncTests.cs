@@ -2363,7 +2363,7 @@ public partial class TandemE2eSyncTests
         public Task<int> CorrectTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(0);
 
-        public Task<int> WithdrawDosesAsync(SyncDataType type, string source, IReadOnlySet<string> keys, CancellationToken ct = default) =>
+        public Task<int> WithdrawTreatmentsAsync(SyncDataType type, string source, IReadOnlySet<string> keys, CancellationToken ct = default) =>
             Task.FromResult(0);
 
         public Task<int> DeleteBolusesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
@@ -2432,6 +2432,16 @@ public partial class TandemE2eSyncTests
             OpenStateSpanReads.Add(category);
             return Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>(OpenStateSpans));
         }
+        public Task<int> WithdrawActivitiesAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default) =>
+            Task.FromResult(0);
+        public Task<int> WithdrawBodyWeightsAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default) =>
+            Task.FromResult(0);
+        public Task<int> WithdrawStepCountsAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default) =>
+            Task.FromResult(0);
+        public Task<int> WithdrawHeartRatesAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default) =>
+            Task.FromResult(0);
+        public Task<int> WithdrawSystemEventsAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default) =>
+            Task.FromResult(0);
         public Task<int> WithdrawStateSpansAsync(string source, IReadOnlySet<string> originalIds, CancellationToken ct = default) =>
             Task.FromResult(0);
 

@@ -64,7 +64,7 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
         await Boluses(tenant).BulkCreateAsync([Bolus("a"), Bolus("b"), Bolus("c", source: DataSources.TwiistConnector)], WriteOrigin.Backfill);
         await Boluses(other).BulkCreateAsync([Bolus("a")], WriteOrigin.Backfill);
 
-        var gone = await Boluses(tenant).WithdrawUneditedAsync(Source, ["a", "c", "unknown"], WriteOrigin.Live);
+        var gone = await Boluses(tenant).WithdrawUneditedAsync(Source, ["a", "c", "unknown"], auditedSince: null, WriteOrigin.Live);
 
         gone.Should().ContainSingle().Which.LegacyId.Should().Be("a");
         (await LiveAsync(tenant)).Should().Equal("b", "c");
@@ -85,7 +85,7 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
             await ctx.SaveChangesAsync();
         }
 
-        (await Boluses(tenant).WithdrawUneditedAsync(Source, ["a", "b"], WriteOrigin.Live)).Should().ContainSingle();
+        (await Boluses(tenant).WithdrawUneditedAsync(Source, ["a", "b"], auditedSince: null, WriteOrigin.Live)).Should().ContainSingle();
 
         (await LiveAsync(tenant)).Should().Equal("a");
     }
@@ -99,9 +99,9 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
         await Carbs(tenant).BulkCreateAsync(
             [new CarbIntake { Timestamp = Noon, DataSource = Source, LegacyId = "food", Carbs = 30 }], WriteOrigin.Backfill);
 
-        (await Boluses(tenant).WithdrawUneditedAsync(Source, ["first"], WriteOrigin.Live)).Should().BeEmpty();
-        (await Boluses(tenant).WithdrawUneditedAsync(Source, ["changed"], WriteOrigin.Live)).Should().ContainSingle();
-        (await Carbs(tenant).WithdrawUneditedAsync(Source, ["food"], WriteOrigin.Live)).Should().ContainSingle();
+        (await Boluses(tenant).WithdrawUneditedAsync(Source, ["first"], auditedSince: null, WriteOrigin.Live)).Should().BeEmpty();
+        (await Boluses(tenant).WithdrawUneditedAsync(Source, ["changed"], auditedSince: null, WriteOrigin.Live)).Should().ContainSingle();
+        (await Carbs(tenant).WithdrawUneditedAsync(Source, ["food"], auditedSince: null, WriteOrigin.Live)).Should().ContainSingle();
     }
 
     [Fact]
@@ -112,9 +112,9 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
             [new BasalInjection { Timestamp = Noon, DataSource = Source, SyncIdentifier = "pen", LegacyId = "pen", Units = 20 }],
             WriteOrigin.Backfill);
 
-        (await Injections(tenant).WithdrawUneditedAsync(Source, ["pen"], WriteOrigin.Live)).Should().ContainSingle();
-        (await Injections(tenant).WithdrawUneditedAsync(Source, ["pen"], WriteOrigin.Live)).Should().BeEmpty();
-        (await Injections(tenant).WithdrawUneditedAsync(Source, [], WriteOrigin.Live)).Should().BeEmpty();
+        (await Injections(tenant).WithdrawUneditedAsync(Source, ["pen"], auditedSince: null, WriteOrigin.Live)).Should().ContainSingle();
+        (await Injections(tenant).WithdrawUneditedAsync(Source, ["pen"], auditedSince: null, WriteOrigin.Live)).Should().BeEmpty();
+        (await Injections(tenant).WithdrawUneditedAsync(Source, [], auditedSince: null, WriteOrigin.Live)).Should().BeEmpty();
 
         await Injections(tenant).BulkCreateAsync(
             [
@@ -125,7 +125,7 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
                 },
             ],
             WriteOrigin.Backfill);
-        (await Injections(tenant).WithdrawUneditedAsync(Source, ["edited"], WriteOrigin.Live)).Should().BeEmpty();
+        (await Injections(tenant).WithdrawUneditedAsync(Source, ["edited"], auditedSince: null, WriteOrigin.Live)).Should().BeEmpty();
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
                 database.AppConnectionString, tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))),
             Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<BolusRepository>.Instance);
 
-        var gone = await retrying.WithdrawUneditedAsync(Source, ["a"], WriteOrigin.Live);
+        var gone = await retrying.WithdrawUneditedAsync(Source, ["a"], auditedSince: null, WriteOrigin.Live);
 
         fault.Fired.Should().BeTrue();
         gone.Should().ContainSingle();
@@ -181,6 +181,6 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
             await ctx.SaveChangesAsync();
         }
 
-        (await Carbs(tenant).WithdrawUneditedAsync(Source, ["food"], WriteOrigin.Live)).Should().HaveCount(gone);
+        (await Carbs(tenant).WithdrawUneditedAsync(Source, ["food"], auditedSince: null, WriteOrigin.Live)).Should().HaveCount(gone);
     }
 }

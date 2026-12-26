@@ -48,11 +48,7 @@ public class GlookoPumpEventMapper
             var date = ParseTimestamp(evt.PumpTimestamp);
             if (date == null) continue;
 
-            // Stable across timezone re-correction: prefer Glooko's guid, else the raw fake-UTC string.
-            var key = !string.IsNullOrEmpty(evt.Guid)
-                ? LegacyIds.Of("event", evt.Guid)
-                : LegacyIds.Of("event_raw", evt.Type, evt.PumpTimestamp);
-
+            var key = IdOf(evt);
             results.Add(new DeviceEvent
             {
                 Timestamp = date.Value,
@@ -73,6 +69,19 @@ public class GlookoPumpEventMapper
 
         return results;
     }
+
+    /// <summary>The ids of the device events that Glooko deleted.</summary>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoPumpEvent> events) => GlookoDeletions.RowIds(events, IdOf);
+
+    /// <inheritdoc cref="GlookoDeletions.UnsettledFrom{T}"/>
+    public DateTime? UnsettledFrom(IEnumerable<GlookoPumpEvent?> events) =>
+        GlookoDeletions.UnsettledFrom(events, evt => _timeMapper.GetRawGlookoDate(evt.PumpTimestamp ?? string.Empty, null));
+
+    /// <remarks>Stable across timezone re-correction: Glooko's guid, else the raw fake-UTC string.</remarks>
+    private static string IdOf(GlookoPumpEvent evt) =>
+        !string.IsNullOrEmpty(evt.Guid)
+            ? LegacyIds.Of("event", evt.Guid)
+            : LegacyIds.Of("event_raw", evt.Type, evt.PumpTimestamp);
 
     private DateTime? ParseTimestamp(string? timestamp)
     {

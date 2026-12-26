@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.Uploads;
 using Nocturne.API.Services.V4;
@@ -34,6 +35,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     private readonly IPatientInsulinRepository _patientInsulinRepository;
     private readonly IBasalRateResolver _basalRateResolver;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
+    private readonly MutationAuditHorizon _auditHorizon;
 
     public TreatmentPublisher(
         ITreatmentService treatmentService,
@@ -42,6 +44,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         IPatientInsulinRepository patientInsulinRepository,
         IBasalRateResolver basalRateResolver,
         IPatientDeviceStamper patientDeviceStamper,
+        MutationAuditHorizon auditHorizon,
         IAuditContext auditContext,
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
@@ -56,6 +59,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         _patientInsulinRepository = patientInsulinRepository ?? throw new ArgumentNullException(nameof(patientInsulinRepository));
         _basalRateResolver = basalRateResolver ?? throw new ArgumentNullException(nameof(basalRateResolver));
         _patientDeviceStamper = patientDeviceStamper ?? throw new ArgumentNullException(nameof(patientDeviceStamper));
+        _auditHorizon = auditHorizon ?? throw new ArgumentNullException(nameof(auditHorizon));
     }
 
     /// <remarks>
@@ -213,21 +217,30 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <inheritdoc />
-    public Task<int> WithdrawDosesAsync(
+    public Task<int> WithdrawTreatmentsAsync(
         SyncDataType type, string source, IReadOnlySet<string> keys, CancellationToken cancellationToken = default)
         => type switch
         {
             SyncDataType.Boluses => WithdrawAsync(_repositories.Boluses, source, keys, cancellationToken),
             SyncDataType.CarbIntake => WithdrawAsync(_repositories.CarbIntakes, source, keys, cancellationToken),
             SyncDataType.BasalInjections => WithdrawAsync(_basalInjectionRepository, source, keys, cancellationToken),
-            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a dose or carbs."),
+            SyncDataType.ManualBG => WithdrawAsync(_repositories.BGChecks, source, keys, cancellationToken),
+            SyncDataType.Notes => WithdrawAsync(_repositories.Notes, source, keys, cancellationToken),
+            SyncDataType.DeviceEvents => WithdrawAsync(_repositories.DeviceEvents, source, keys, cancellationToken),
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a treatment that a source withdraws."),
         };
 
-    private Task<int> WithdrawAsync<TRecord>(
+    private async Task<int> WithdrawAsync<TRecord>(
         ISyncKeyedRepository<TRecord> repository, string source, IReadOnlySet<string> keys, CancellationToken cancellationToken)
         where TRecord : class, IV4Record
-        => DeletingAsync(async () =>
-            (await repository.WithdrawUneditedAsync(source, keys, WriteOrigin.Live, cancellationToken)).Count);
+    {
+        var auditedSince = await _auditHorizon.CompleteSinceAsync(cancellationToken);
+        var deleted = await DeletingAsync(
+            () => repository.WithdrawUneditedAsync(source, keys, auditedSince, WriteOrigin.Live, cancellationToken));
+        if (deleted.OfType<DeviceEvent>().Select(deviceEvent => deviceEvent.Id).ToList() is { Count: > 0 } events)
+            await _treatmentService.SettleWithdrawnPumpEventsAsync(events, auditedSince);
+        return deleted.Count;
+    }
 
     /// <inheritdoc />
     public Task<int> DeleteUnchangedBolusesAsync(
