@@ -726,6 +726,39 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await FoodsAsync(carbs.Id)).Should().Equal(food);
     }
 
+    /// <summary>A withdrawn food entry names its meal, so that a later import matches it again.</summary>
+    [Theory]
+    [InlineData(ConnectorFoodEntryStatus.Matched)]
+    [InlineData(ConnectorFoodEntryStatus.Deleted)]
+    public async Task A_food_entry_that_names_the_copy_names_the_row_that_stays(ConnectorFoodEntryStatus status)
+    {
+        var (id, at) = await StoreMealMovedByThreeDaysAsync();
+        await PublishMealAsync(id, at);
+        await AddFoodAsync(id, "bread");
+        var entry = Guid.CreateVersion7();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
+            {
+                Id = entry,
+                TenantId = Fixture.TenantId,
+                ConnectorSource = "myfitnesspal-connector",
+                ExternalEntryId = entry.ToString(),
+                ConsumedAt = at,
+                Carbs = 5,
+                Status = status,
+                MatchedCarbIntakeId = (await DosesAsync(id)).Carbs.Single().Id,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await ReadLastHoursAsync();
+
+        var (_, carbs) = await TheMealAsync(id, at);
+        await using var check = Fixture.CreateDbContext(Fixture.TenantId);
+        (await check.ConnectorFoodEntries.SingleAsync(e => e.Id == entry)).MatchedCarbIntakeId.Should().Be(carbs.Id);
+    }
+
     private const int PreBolusMinutes = 15;
 
     /// <summary>

@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -8,8 +7,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 internal static class FoodMoveExtensions
 {
     /// <summary>
-    /// Attaches <paramref name="lines"/> and those of <paramref name="entries"/> that are matched to the carb intake
-    /// <paramref name="to"/>.
+    /// Attaches <paramref name="lines"/> and <paramref name="entries"/> to the carb intake <paramref name="to"/>. Give it
+    /// the withdrawn entries too: one names the meal it was matched to, so that a later import can match it again.
     /// </summary>
     /// <returns>How many entries were attached.</returns>
     public static async Task<int> MoveFoodsAsync(
@@ -21,7 +20,7 @@ internal static class FoodMoveExtensions
             s => s.SetProperty(line => line.CarbIntakeId, to)
                 .SetProperty(line => line.SysUpdatedAt, now.UtcDateTime),
             ct);
-        return await entries.Where(entry => entry.Status == ConnectorFoodEntryStatus.Matched).ExecuteUpdateAsync(
+        return await entries.ExecuteUpdateAsync(
             s => s.SetProperty(entry => entry.MatchedCarbIntakeId, to)
                 .SetProperty(entry => entry.ResolvedAt, now)
                 .SetProperty(entry => entry.SysUpdatedAt, now.UtcDateTime),
