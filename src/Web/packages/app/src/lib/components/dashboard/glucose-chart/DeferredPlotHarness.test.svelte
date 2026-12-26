@@ -18,12 +18,14 @@
     glucoseUnits?: GlucoseUnits;
     carbMarkers?: { time: number; carbs: number; mealPeriod?: MealPeriod }[];
     bgCheckMarkers?: { time: number; glucose: number }[];
-    bolusMarkers?: { time: number; insulin: number }[];
+    bolusMarkers?: { time: number; insulin: number; extendedPartInBasal?: boolean }[];
     basalSeries?: {
       timestamp: number;
       rate: number;
       scheduledRate: number;
       origin?: BasalDeliveryOrigin;
+      pumpRate?: number;
+      countedByBolus?: { treatmentId: string; time: number; insulin: number };
     }[];
     iobSeries?: { timestamp: number; value: number }[];
     cobSeries?: { timestamp: number; value: number }[];
