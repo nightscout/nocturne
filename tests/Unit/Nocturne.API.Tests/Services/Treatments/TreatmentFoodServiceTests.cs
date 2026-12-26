@@ -87,6 +87,49 @@ public class TreatmentFoodServiceTests
     }
 
     [Fact]
+    public async Task AnUnknownCatalogFood_GivesNoEntry()
+    {
+        (await _service.BuildEntryAsync(CarbId, new CarbIntakeFoodValues("missing", 1m, 10m), existing: null)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CarbsWithoutAFood_NeedNoCatalogLookup()
+    {
+        var entry = await _service.BuildEntryAsync(CarbId, new CarbIntakeFoodValues(Carbs: 15m), existing: null);
+
+        (entry!.FoodId, entry.Carbs, entry.Portions).Should().Be((null, 15m, 0m));
+        _foods.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(25, 2.5)]
+    [InlineData(2.5, 0.25)]
+    [InlineData(0.4, 0.04)]
+    public async Task ChangedCarbsOfACatalogFood_GiveItsPortionsAgain(double carbs, double portions)
+    {
+        var existing = new TreatmentFood { Id = Guid.NewGuid(), FoodId = FoodId, Portions = 1m, Carbs = 10m, TimeOffsetMinutes = 30 };
+        _foods.Setup(f => f.GetCatalogFoodAsync(FoodId, It.IsAny<CancellationToken>())).ReturnsAsync(new CatalogFoodPortion(FoodId, 10.0));
+
+        var entry = await _service.BuildEntryAsync(
+            CarbId, new CarbIntakeFoodValues(Carbs: carbs.ToDecimal(), InputMode: CarbIntakeFoodInputMode.Carbs), existing);
+
+        (entry!.Portions, entry.Carbs, entry.TimeOffsetMinutes).Should().Be((portions.ToDecimal(), carbs.ToDecimal(), 30));
+    }
+
+    [Theory]
+    [InlineData(null, 0, true)]
+    [InlineData(12, 12, false)]
+    [InlineData(0, 0, false)]
+    public async Task UnknownCarbs_StayUnknownUntilSomebodyGivesThem(int? given, int carbs, bool unknown)
+    {
+        var existing = new TreatmentFood { Id = Guid.NewGuid(), Portions = 1, CarbsUnknown = true, Note = "soup" };
+
+        var entry = await _service.BuildEntryAsync(CarbId, new CarbIntakeFoodValues(Carbs: given, TimeOffsetMinutes: 5), existing);
+
+        (entry!.Carbs, entry.CarbsUnknown, entry.TimeOffsetMinutes, entry.Note).Should().Be((carbs, unknown, 5, "soup"));
+    }
+
+    [Fact]
     public async Task AFoodThatIsNoLongerInTheCatalog_GivesNoEntryForNewCarbs()
     {
         var existing = new TreatmentFood { Id = Guid.NewGuid(), FoodId = FoodId, Portions = 1m, Carbs = 10m };

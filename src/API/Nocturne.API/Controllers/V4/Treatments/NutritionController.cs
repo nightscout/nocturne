@@ -6,7 +6,6 @@ using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Validators.V4;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
