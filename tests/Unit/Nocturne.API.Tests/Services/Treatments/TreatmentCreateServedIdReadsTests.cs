@@ -53,6 +53,17 @@ public class TreatmentCreateServedIdReadsTests
     }
 
     [Fact]
+    public async Task ReadingBackFiftyCarbsWhoseBolusHasAnotherTimeReadsWhatReadingBackOneReads()
+    {
+        await CreateCarbsAsync(1);
+        var one = _readBackReads;
+        var fifty = await CreateCarbsAsync(50);
+
+        _readBackReads.Should().Be(one);
+        _readBack!.Served.Select(t => t?.Id).Should().Equal(fifty.Served.Select(b => b.Id.ToString()));
+    }
+
+    [Fact]
     public async Task ACreateOfFiftyOverridesReadsWhatACreateOfOneReads()
     {
         var one = (await CreateOverridesAsync(1)).Reads;
@@ -100,6 +111,8 @@ public class TreatmentCreateServedIdReadsTests
     }
 
     private Mock<IBolusRepository>? _bolusReads;
+    private TreatmentReadBack? _readBack;
+    private int _readBackReads;
 
     private async Task<int> ReadsAsync(int count)
     {
@@ -196,7 +209,19 @@ public class TreatmentCreateServedIdReadsTests
         var stored = new List<StoredTreatment>();
         var created = await service.CreateAsync(treatments, WriteOrigin.Live, CancellationToken.None, stored);
 
-        return (_stores.Sum(s => s.Invocations.Count), [.. created], stored);
+        var reads = _stores.Sum(s => s.Invocations.Count);
+        projection.Setup(p => p.GetProjectedOfCorrelationsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> groups, CancellationToken _) =>
+            [
+                .. (meals ?? []).OfType<Bolus>().Where(b => groups.Contains(b.CorrelationId!.Value)).Select(b => new Treatment
+                {
+                    Id = b.Id.ToString(), RecordId = b.Id,
+                    CarbsRecordId = meals!.OfType<CarbIntake>().Single(c => c.CorrelationId == b.CorrelationId).Id,
+                }),
+            ]);
+        _readBack = await service.ReadBackAsync(stored, CancellationToken.None);
+        _readBackReads = _stores.Sum(s => s.Invocations.Count) - reads;
+        return (reads, [.. created], stored);
     }
 
     private Mock<T> Store<T>() where T : class

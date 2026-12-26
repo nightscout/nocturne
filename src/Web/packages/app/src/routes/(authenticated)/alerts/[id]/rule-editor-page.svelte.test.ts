@@ -16,7 +16,7 @@ const OTHER_RULE_ID = "22222222-2222-2222-2222-222222222222";
 
 // Module-level so every read hands back the same object; a fresh value per access
 // would re-run the effects that derive from it.
-let rule = {
+const original = {
   id: RULE_ID,
   name: "Nighttime low",
   isEnabled: true,
@@ -25,13 +25,15 @@ let rule = {
   conditionParams: { operator: "<", value: 70 },
   channels: [],
 } as unknown as AlertRuleResponse;
-let otherRule = {
-  ...rule,
+let rule = $state.raw(original);
+const originalOther = {
+  ...original,
   id: OTHER_RULE_ID,
   name: "Other rule",
 } as unknown as AlertRuleResponse;
+let otherRule = originalOther;
 const lastCover = {
-  ...rule,
+  ...original,
   coversLow: true,
   isLastLowCover: true,
 } as unknown as AlertRuleResponse;
@@ -135,9 +137,6 @@ function openRule(id: string, effectivePermissions = ["alerts.readwrite"]) {
   (pageState.params as Record<string, string>).id = id;
   pageState.data = { effectivePermissions };
 }
-
-const original = rule;
-const originalOther = otherRule;
 
 describe("alert rule editor", () => {
   beforeEach(async () => {
@@ -293,6 +292,34 @@ describe("alert rule editor", () => {
     await expect
       .element(page.getByTestId("alert-history-count"))
       .toMatchTextContent("This alert would have started 2 times in the last 14 days.");
+  });
+
+  it("checks the history again when the closing condition changes", async () => {
+    rule = {
+      ...original,
+      autoResolveEnabled: true,
+      autoResolveParams: { type: "threshold", threshold: { operator: ">", value: 80 } },
+    } as unknown as AlertRuleResponse;
+    openRule(RULE_ID);
+
+    await render(RuleEditorPage, {});
+    await expect.poll(() => refusal.searched).toHaveLength(1);
+    await page
+      .getByTestId("alert-auto-resolve-card")
+      .getByRole("spinbutton", { name: "Value" })
+      .fill("90");
+
+    await expect.poll(() => refusal.searched, { timeout: 5000 }).toHaveLength(2);
+    expect(refusal.searched[1]).toMatchObject({
+      rule: {
+        autoResolveEnabled: true,
+        autoResolveParams: JSON.stringify({
+          schema_version: 2,
+          type: "threshold",
+          threshold: { operator: ">", value: 90 },
+        }),
+      },
+    });
   });
 
   describe("an edit while a save runs", () => {
@@ -479,6 +506,25 @@ describe("alert rule editor", () => {
 
     await expect.element(minutes).toHaveValue(20);
   });
+
+  it.each([
+    ["info", 1],
+    ["warning", 1],
+    ["critical", 0],
+  ])(
+    "offers the choice to pass Do Not Disturb to info and warning alerts only: %s",
+    async (severity, offered) => {
+      rule = { ...original, severity } as unknown as AlertRuleResponse;
+      openRule(RULE_ID);
+
+      await render(RuleEditorPage, {});
+
+      await expect.element(page.getByLabelText("Severity")).toBeVisible();
+      expect(
+        page.getByRole("checkbox", { name: "Also alert during Do Not Disturb" }).elements()
+      ).toHaveLength(offered);
+    }
+  );
 
   // A seeded condition replaced the engine's own rule (extend only while glucose moves back
   // toward range) with one the person did not choose: a low alert kept snoozing while falling.
@@ -1165,6 +1211,30 @@ describe("alert rule editor", () => {
 
       await page.getByRole("button", { name: "Disable", exact: true }).click();
       await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    });
+
+    it("asks before turning off a rule that became the last cover when it was turned on here", async () => {
+      rule = { ...lastCover, isEnabled: false, isLastLowCover: false };
+      const saved = vi.fn(async () => {
+        rule = lastCover;
+      });
+      refusal.update = saved;
+      openRule(RULE_ID);
+
+      await render(RuleEditorPage, {});
+
+      const enabled = page.getByTestId("alert-enabled");
+      const save = page.getByRole("button", { name: "Save" });
+      await enabled.click();
+      await save.click();
+      await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+      await expect.element(save).toBeDisabled();
+
+      await enabled.click();
+      await save.click();
+
+      await expect.element(warning()).toBeVisible();
+      expect(saved).toHaveBeenCalledOnce();
     });
 
     it("saves other changes to it without asking", async () => {

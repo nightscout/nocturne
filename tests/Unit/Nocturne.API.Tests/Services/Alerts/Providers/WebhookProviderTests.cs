@@ -29,7 +29,7 @@ public class WebhookProviderTests
         var (provider, handler, encryption) = CreateProvider();
 
         await provider.SendAsync(
-            WebhookTestHarness.Url, encryption.Encrypt(PlaintextSecret), Payload(), CancellationToken.None);
+            WebhookTestHarness.Url, encryption.Encrypt(PlaintextSecret), Payload(), null, CancellationToken.None);
 
         handler.Signature.Should()
             .Be(WebhookSignature.Create(PlaintextSecret, handler.CapturedBody!, handler.Timestamp));
@@ -55,7 +55,7 @@ public class WebhookProviderTests
             NullLogger<WebhookProvider>.Instance);
 
         await provider.SendAsync(
-            WebhookTestHarness.Url, encryption.Encrypt(PlaintextSecret), Payload(), CancellationToken.None);
+            WebhookTestHarness.Url, encryption.Encrypt(PlaintextSecret), Payload(), null, CancellationToken.None);
 
         handler.Timestamp.Should().Be(at.ToUnixTimeSeconds());
     }
@@ -67,7 +67,7 @@ public class WebhookProviderTests
         var (provider, handler, _) = CreateProvider();
 
         var send = () => provider.SendAsync(
-            $"{WebhookTestHarness.Url},https://169.254.169.254/hook", null, Payload(), CancellationToken.None);
+            $"{WebhookTestHarness.Url},https://169.254.169.254/hook", null, Payload(), null, CancellationToken.None);
 
         await send.Should().ThrowAsync<InvalidOperationException>().WithMessage("*1 of 2*");
         handler.CapturedBody.Should().NotBeNull("the other address still gets the alert");
@@ -78,7 +78,7 @@ public class WebhookProviderTests
     {
         var (provider, handler, _) = CreateProvider();
 
-        await provider.SendAsync(WebhookTestHarness.Url, null, Payload(), CancellationToken.None);
+        await provider.SendAsync(WebhookTestHarness.Url, null, Payload(), null, CancellationToken.None);
 
         handler.CapturedBody.Should().NotBeNull();
         handler.Signature.Should().BeNull();
@@ -90,7 +90,7 @@ public class WebhookProviderTests
         var (provider, handler, _) = CreateProvider();
 
         var send = () => provider.SendAsync(
-            WebhookTestHarness.Url, "not-valid-ciphertext", Payload(), CancellationToken.None);
+            WebhookTestHarness.Url, "not-valid-ciphertext", Payload(), null, CancellationToken.None);
 
         await send.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*could not be decrypted*");
@@ -107,7 +107,7 @@ public class WebhookProviderTests
             NullLogger<WebhookProvider>.Instance);
 
         var send = () => provider.SendAsync(
-            WebhookTestHarness.Url, "stored-ciphertext", Payload(), CancellationToken.None);
+            WebhookTestHarness.Url, "stored-ciphertext", Payload(), null, CancellationToken.None);
 
         await send.Should().ThrowAsync<SecretEncryptionNotConfiguredException>()
             .WithMessage("Secret encryption is not configured. Ensure instance key is set.");
@@ -124,7 +124,7 @@ public class WebhookProviderTests
         var provider = new WebhookProvider(
             WebhookTestHarness.Sender(handler), WebhookTestHarness.Encryption(), NullLogger<WebhookProvider>.Instance);
 
-        var send = () => provider.SendAsync(url, null, Payload(), CancellationToken.None);
+        var send = () => provider.SendAsync(url, null, Payload(), null, CancellationToken.None);
 
         await send.Should().ThrowAsync<Exception>();
         (handler.CapturedBody is not null).Should().Be(reached);

@@ -86,6 +86,8 @@ display_path() {
 
 # shellcheck source=lib/slots.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/slots.sh" || exit 2
+# shellcheck source=lib/test-solution.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/test-solution.sh" || exit 2
 
 mapfile -t SLOT_DIRS < <(for i in $(seq 1 "$HEAVY_SLOTS"); do echo "$SLOT_ROOT/slot-$i"; done)
 
@@ -253,17 +255,19 @@ resolve_path() {
 }
 
 summarize_dotnet() {
-  local log=$1
+  local log
+  # The test runner colors its lines whatever NO_COLOR says.
+  log=$(sed -E 's/\x1b\[[0-9;]*m//g' "$1")
   # Build errors, deduplicated (MSBuild repeats each one in its summary).
-  grep -E ': error [A-Z]*[0-9]* ?:' "$log" | sed -E 's/ \[[^]]*\.csproj\]$//' | sort -u | head -n 30
+  grep -E ': error [A-Z]*[0-9]* ?:' <<<"$log" | sed -E 's/ \[[^]]*\.csproj\]$//' | sort -u | head -n 30
   # Each failing test, with the first line of its message.
   awk '
     /^[[:space:]]+Failed [^!]/ { name = $0; sub(/^[[:space:]]+Failed /, "", name); sub(/ \[[^]]*\]$/, "", name); want = 1; next }
     want && /Error Message:/ { getline msg; gsub(/^[[:space:]]+/, "", msg); print "FAIL " name " :: " msg; want = 0; next }
     want && /^[[:space:]]+(Passed|Failed|Skipped) / { print "FAIL " name; want = 0 }
     END { if (want) print "FAIL " name }
-  ' "$log" | head -n 50
-  grep -E '^(Passed|Failed|Skipped)! +-|No test matches the given testcase filter|Test Run Aborted|The active test run was aborted|Build FAILED' "$log" | sort -u
+  ' <<<"$log" | head -n 50
+  grep -E '^(Passed|Failed|Skipped)! +-|No test matches the given testcase filter|Test Run Aborted|The active test run was aborted|Build FAILED' <<<"$log" | sort -u
 }
 
 summarize_vitest() {
@@ -447,15 +451,11 @@ run_guards() {
   else
     sln_dir="$LOG_DIR/guards-$$"
     mkdir -p "$sln_dir"
-    {
-      echo '<Solution>'
-      for project in "${projects[@]}"; do echo "  <Project Path=\"$(display_path "$project")\" />"; done
-      echo '</Solution>'
-    } > "$sln_dir/guards.slnx"
     guards_build_current "${projects[@]}" && build=no-build
     say "guards in ${#projects[@]} projects ($([ "$build" = build ] && echo "building them" || echo "no source changed since the last guards build"))"
-    run_logged guards "dotnet test --filter Category=Guard (${#projects[@]} projects)" \
-      guards_dotnet "$sln_dir/guards.slnx" "$build"
+    write_test_solution "$sln_dir/guards.slnx" "${projects[@]}" \
+      && run_logged guards "dotnet test --filter Category=Guard (${#projects[@]} projects)" \
+        guards_dotnet "$sln_dir/guards.slnx" "$build"
     status=$?
     rm -rf "$sln_dir"
     [ "$status" -eq "$SLOT_NESTED_STATUS" ] && return "$status"
@@ -507,10 +507,9 @@ case "$mode" in
     # The unit and integration projects, as CI runs them: nocturne.sln also carries the benchmarks
     # and the Windows-only Desktop and Widget projects.
     sln_dir="$LOG_DIR/full-dotnet-$$"
-    rm -rf "$sln_dir"
-    (cd "$REPO_ROOT" && dotnet new sln -n full -o "$(display_path "$sln_dir")" --format slnx >/dev/null \
-      && dotnet sln "$(display_path "$sln_dir/full.slnx")" add --include-references false \
-        tests/Unit/*/*.csproj tests/Integration/*/*.csproj >/dev/null) || { say "could not assemble the test solution"; exit 1; }
+    mkdir -p "$sln_dir"
+    write_test_solution "$sln_dir/full.slnx" "$REPO_ROOT"/tests/{Unit,Integration}/*/*.csproj \
+      || { rm -rf "$sln_dir"; exit 1; }
     run_logged full-dotnet "dotnet test tests/Unit + tests/Integration (full backend suite)" \
       dotnet test "$(display_path "$sln_dir/full.slnx")" -p:GenerateNSwagClient=false "$@"
     status=$?

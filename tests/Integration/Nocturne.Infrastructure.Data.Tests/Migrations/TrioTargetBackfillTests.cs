@@ -1,32 +1,27 @@
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Migrations;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 
 /// <summary>
-/// Runs <c>BackfillTrioTarget</c> on a real PostgreSQL as the migrator, which row level security binds, over two
-/// tenants; then runs its SQL again on the rows it left empty, two to a page.
+/// Runs <see cref="TrioTargetBackfill"/> on a real PostgreSQL as the API's role, over two tenants: from one tenant for
+/// the other, then for each, two rows to a page and each page a call of its own, then again.
 /// </summary>
-public class BackfillTrioTargetFixture : IAsyncLifetime
+public class TrioTargetBackfillFixture() : MigratedDatabase("trio_target_backfill")
 {
-    private const string PriorMigration = "20261223191059_ClearUploaderNameSourceOnImportedStateSpans";
-    private const string Migration = "20261223212212_BackfillTrioTarget";
-
     private const string Earlier = "2026-12-01T12:00:00.000Z";
     private const string Later = "2026-12-01T12:05:00.000Z";
 
     /// <param name="Suggested">The stored <c>suggested_json</c>.</param>
     /// <param name="Enacted">The stored <c>enacted_json</c>.</param>
-    /// <param name="Expected">The <c>target_bg</c> after the migration.</param>
+    /// <param name="Expected">The <c>target_bg</c> after the backfill.</param>
     /// <param name="Stored">The <c>target_bg</c> before it.</param>
     /// <param name="System">The stored <c>aps_system</c>.</param>
     /// <param name="Deleted">Whether the row is soft-deleted.</param>
-    /// <param name="SqlOnly">The migration leaves a row empty that an upload would fill.</param>
+    /// <param name="SqlOnly">The backfill leaves a row empty that an upload would fill.</param>
     internal sealed record Case(
         string? Suggested, string? Enacted, double? Expected,
         double? Stored = null, string System = "Trio", bool Deleted = false, bool SqlOnly = false);
@@ -71,21 +66,20 @@ public class BackfillTrioTargetFixture : IAsyncLifetime
     private static readonly Guid TenantA = Guid.Parse("a5123000-4444-7444-8444-444444444444");
     private static readonly Guid TenantB = Guid.Parse("b5123000-4444-7444-8444-444444444444");
 
-    private string _migrator = string.Empty;
-
     internal Dictionary<(Guid Tenant, string Case), (double? Target, DateTime UpdatedAt)> Seeded { get; private set; } = [];
-    internal Dictionary<(Guid Tenant, string Case), (double? Target, DateTime UpdatedAt)> AfterUp { get; private set; } = [];
-    internal Dictionary<(Guid Tenant, string Case), (double? Target, DateTime UpdatedAt)> AfterPagedRun { get; private set; } = [];
+    internal Dictionary<(Guid Tenant, string Case), (double? Target, DateTime UpdatedAt)> Filled { get; private set; } = [];
+    internal int CrossTenantChanged { get; private set; }
+    internal int Changed { get; private set; }
+    internal int RerunChanged { get; private set; }
 
-    public async Task InitializeAsync()
+    public override async Task InitializeAsync()
     {
-        var database = await SharedPostgres.CreateDatabaseAtMigrationAsync(PriorMigration, "backfill_trio_target");
-        _migrator = database.MigratorConnectionString;
+        await base.InitializeAsync();
 
         foreach (var tenant in new[] { TenantA, TenantB })
         {
-            await NpgsqlTestCommands.SeedTenantAsync(_migrator, tenant, $"trio-{tenant:N}", "trio");
-            await NpgsqlTestCommands.ExecuteAsTenantAsync(_migrator, tenant, string.Join('\n', Cases.Select(c => $"""
+            await NpgsqlTestCommands.SeedTenantAsync(MigratorConnectionString, tenant, $"trio-{tenant:N}", "trio");
+            await NpgsqlTestCommands.ExecuteAsTenantAsync(MigratorConnectionString, tenant, string.Join('\n', Cases.Select(c => $"""
                 INSERT INTO aps_snapshots
                     (id, tenant_id, "timestamp", aps_system, enacted, device, suggested_json, enacted_json, target_bg,
                      deleted_at, deleted_by_user)
@@ -97,18 +91,28 @@ public class BackfillTrioTargetFixture : IAsyncLifetime
         }
 
         Seeded = await ReadAsync();
-        await using (var context = new NocturneDbContext(TestContexts.MigrationsOptions(_migrator)))
-            await context.GetService<IMigrator>().MigrateAsync(Migration);
-        AfterUp = await ReadAsync();
-
-        foreach (var tenant in new[] { TenantA, TenantB })
-            await NpgsqlTestCommands.ExecuteAsTenantAsync(
-                _migrator, tenant, "UPDATE aps_snapshots SET target_bg = NULL WHERE device <> 'already set';");
-        await NpgsqlTestCommands.ExecuteAsync(_migrator, BackfillTrioTarget.UpSql(pageSize: 2));
-        AfterPagedRun = await ReadAsync();
+        CrossTenantChanged = await FillAsync(pinnedTo: TenantA, tenant: TenantB, pageSize: 500);
+        Changed = await FillAsync(TenantA, TenantA, pageSize: 2) + await FillAsync(TenantB, TenantB, pageSize: 2);
+        Filled = await ReadAsync();
+        RerunChanged = await FillAsync(TenantA, TenantA, pageSize: 500) + await FillAsync(TenantB, TenantB, pageSize: 500);
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    private async Task<int> FillAsync(Guid pinnedTo, Guid tenant, int pageSize)
+    {
+        var changed = 0;
+        (DateTime At, Guid Id)? after = null;
+        do
+        {
+            await using var db = TestContexts.Context(AppConnectionString, pinnedTo);
+            var pass = await TrioTargetBackfill.FillTenantAsync(
+                db, tenant, after, maxPages: 1, pageSize, TimeSpan.Zero, TimeSpan.Zero, CancellationToken.None);
+            changed += pass.Changed;
+            after = pass.Next;
+        }
+        while (after is not null);
+
+        return changed;
+    }
 
     private static string Jsonb(string? json) => json is null ? "NULL" : $"'{json}'::jsonb";
 
@@ -117,7 +121,7 @@ public class BackfillTrioTargetFixture : IAsyncLifetime
         var rows = new Dictionary<(Guid, string), (double?, DateTime)>();
         foreach (var tenant in new[] { TenantA, TenantB })
         {
-            await using var conn = await NpgsqlTestCommands.OpenAsync(_migrator);
+            await using var conn = await NpgsqlTestCommands.OpenAsync(MigratorConnectionString);
             await conn.PinTenantAsync(tenant);
             foreach (var (name, target, updatedAt) in await conn.QueryAsync(
                 "SELECT device, target_bg, sys_updated_at FROM aps_snapshots",
@@ -129,25 +133,25 @@ public class BackfillTrioTargetFixture : IAsyncLifetime
 }
 
 [Trait("Category", "Integration")]
-public class BackfillTrioTargetTests(BackfillTrioTargetFixture fixture) : IClassFixture<BackfillTrioTargetFixture>
+public class TrioTargetBackfillTests(TrioTargetBackfillFixture fixture) : IClassFixture<TrioTargetBackfillFixture>
 {
-    public static TheoryData<string> CaseNames => [.. BackfillTrioTargetFixture.Cases.Keys];
+    public static TheoryData<string> CaseNames => [.. TrioTargetBackfillFixture.Cases.Keys];
 
     [Theory]
     [MemberData(nameof(CaseNames))]
-    public void Up_gives_each_row_of_every_tenant_its_target(string name)
+    public void The_backfill_gives_each_row_of_every_tenant_its_target(string name)
     {
-        var expected = BackfillTrioTargetFixture.Cases[name].Expected;
+        var expected = TrioTargetBackfillFixture.Cases[name].Expected;
 
-        fixture.AfterUp.Where(row => row.Key.Case == name).Select(row => row.Value.Target)
+        fixture.Filled.Where(row => row.Key.Case == name).Select(row => row.Value.Target)
             .Should().Equal(expected, expected);
     }
 
     [Theory]
     [MemberData(nameof(CaseNames))]
-    public void Up_reads_a_stored_command_as_an_upload_is_read(string name)
+    public void The_backfill_reads_a_stored_command_as_an_upload_is_read(string name)
     {
-        var row = BackfillTrioTargetFixture.Cases[name];
+        var row = TrioTargetBackfillFixture.Cases[name];
         if (row is not { System: "Trio", Stored: null, Deleted: false, SqlOnly: false })
             return;
 
@@ -157,15 +161,55 @@ public class BackfillTrioTargetTests(BackfillTrioTargetFixture fixture) : IClass
     }
 
     [Fact]
-    public void Up_leaves_the_change_time_of_every_row()
+    public void The_backfill_leaves_the_change_time_of_every_row()
     {
-        fixture.AfterUp.ToDictionary(row => row.Key, row => row.Value.UpdatedAt)
+        fixture.Filled.ToDictionary(row => row.Key, row => row.Value.UpdatedAt)
             .Should().Equal(fixture.Seeded.ToDictionary(row => row.Key, row => row.Value.UpdatedAt));
     }
 
     [Fact]
-    public void Small_pages_reach_every_row()
+    public void Only_a_row_that_got_a_target_counts_and_a_rerun_writes_nothing()
     {
-        fixture.AfterPagedRun.Should().Equal(fixture.AfterUp);
+        var filled = TrioTargetBackfillFixture.Cases.Values.Count(row => row.Expected is not null && row.Stored is null);
+
+        fixture.Changed.Should().Be(2 * filled);
+        fixture.RerunChanged.Should().Be(0);
+    }
+
+    [Fact]
+    public void A_context_pinned_to_one_tenant_fills_none_of_anothers_rows()
+    {
+        fixture.CrossTenantChanged.Should().Be(0);
+    }
+
+    /// <summary>
+    /// The fill waits on the row an upload holds, then reads the target from the upload's command, not from the one it
+    /// replaced.
+    /// </summary>
+    [Fact]
+    public async Task A_row_an_upload_changes_meanwhile_gets_the_target_of_the_upload()
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(fixture.MigratorConnectionString, tenant, $"trio-{tenant:N}", "trio");
+        await NpgsqlTestCommands.ExecuteAsTenantAsync(fixture.MigratorConnectionString, tenant, $$"""
+            INSERT INTO aps_snapshots (id, tenant_id, "timestamp", aps_system, enacted, suggested_json)
+            VALUES (gen_random_uuid(), '{{tenant}}', now(), 'Trio', false, '{"current_target":110}');
+            """);
+        await using var upload = await NpgsqlTestCommands.OpenAsync(fixture.MigratorConnectionString);
+        await upload.PinTenantAsync(tenant);
+        await using var transaction = await upload.BeginTransactionAsync();
+        await upload.ExecuteAsync("""UPDATE aps_snapshots SET suggested_json = '{"current_target":140}';""");
+
+        var fill = Task.Run(async () =>
+        {
+            await using var db = TestContexts.Context(fixture.AppConnectionString, tenant);
+            return await TrioTargetBackfill.FillTenantAsync(
+                db, tenant, after: null, maxPages: 1, pageSize: 500, TimeSpan.Zero, TimeSpan.Zero, CancellationToken.None);
+        });
+        await PostgresLockWaits.UntilBlockedAsync(fixture.SuperuserConnectionString, fill);
+        await transaction.CommitAsync();
+
+        (await fill).Changed.Should().Be(1);
+        (await upload.QueryAsync("SELECT target_bg FROM aps_snapshots", r => r.GetDouble(0))).Should().Equal(140);
     }
 }

@@ -100,6 +100,38 @@ internal sealed class LegacyTreatmentStore(
             : null;
     }
 
+    /// <inheritdoc cref="ITreatmentStore.GetUploadBesideDoseAsync"/>
+    internal async Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct)
+    {
+        // An id that a temp basal shares with a dose reads the temp basal.
+        if (dose is not { LegacyId: { Length: > 0 } legacyId } || dose.EventType == eventType || TreatmentTypes.IsTempBasal(eventType))
+            return null;
+
+        if (await _projection.GetUploadedStateSpanTreatmentAsync(legacyId, ct) is { } span && span.EventType == eventType)
+        {
+            span.SrvModified = Math.Max(span.SrvModified ?? 0, dose.SrvModified ?? 0);
+            return span;
+        }
+
+        var key = new LegacyRecordKey.LegacyId(legacyId);
+        foreach (var table in TablesBesideDose)
+        {
+            if (await table.Records.FindAsync(_repositories, key, ct) is not { } record
+                || table.Project(record, CarbFoodIndex.Empty).EventType != eventType)
+                continue;
+
+            var upload = dose.ShallowCopy();
+            upload.EventType = eventType;
+            return upload;
+        }
+
+        return null;
+    }
+
+    /// <summary>The tables of <see cref="LegacyTreatmentTables.ByServedPrecedence"/> whose record a dose is read in place of.</summary>
+    private static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> TablesBesideDose =
+        [.. LegacyTreatmentTables.ByServedPrecedence.SkipWhile(t => t.Model != typeof(CarbIntake)).Skip(1)];
+
     /// <summary>The deleted records and state spans a client-sent treatment id names.</summary>
     internal async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct)
     {
@@ -337,20 +369,59 @@ internal sealed class LegacyTreatmentStore(
             .Where(t => t.Id is not null)
             .DistinctBy(t => t.Id)
             .ToDictionary(t => t.Id!, StringComparer.Ordinal);
+        var whole = await ProjectedWholeAsync(named, ct);
 
         var served = new List<Treatment?>(stored.Count);
+        var withoutCarbsApart = new Dictionary<int, Treatment>();
         foreach (var treatment in stored)
         {
+            var atInstant = treatment is StoredTreatment.Named { ServedId: { } servedId } ? projected.GetValueOrDefault(servedId) : null;
+            if (treatment.NamedBy is { } row && whole.TryGetValue(row.Id, out var meal)
+                && (atInstant is null || atInstant.CarbsRecordId != meal.CarbsRecordId))
+            {
+                if (atInstant is not null)
+                    withoutCarbsApart[served.Count] = atInstant;
+                served.Add(meal);
+                continue;
+            }
+
             served.Add(treatment switch
             {
                 StoredTreatment.Served s => tempBasals.TryGetValue(s.RecordId, out var tempBasal) ? Served(tempBasal.Record, notes) : null,
-                StoredTreatment.Named { ServedId: { } id } when projected.TryGetValue(id, out var found) => found,
+                _ when atInstant is not null => atInstant,
                 { Created.Id: { } id } => await ReadAsync(id, ct),
                 _ => null,
             });
         }
 
-        return new TreatmentReadBack(served, tempBasals.Values.Where(t => t.BesideCopy).Select(t => t.Record.Id).ToHashSet());
+        return new TreatmentReadBack(served, tempBasals.Values.Where(t => t.BesideCopy).Select(t => t.Record.Id).ToHashSet())
+        {
+            WithoutCarbsApart = withoutCarbsApart,
+        };
+    }
+
+    /// <summary>
+    /// The meals of <paramref name="named"/> that a read of one instant can lack the carbs of, by each row served in one.
+    /// </summary>
+    /// <remarks>
+    /// A bolus stored by the write alone, as most uploads are, costs no read: other carbs join one only after it is stored.
+    /// </remarks>
+    private async Task<IReadOnlyDictionary<Guid, Treatment>> ProjectedWholeAsync(
+        IReadOnlyList<StoredTreatment.Named> named, CancellationToken ct)
+    {
+        var groups = named
+            .Where(n => n.NamedBy is { } row && (n.ServedId is null
+                || (row.Model == typeof(Bolus) && n.Records.Any(record => !n.InsertedRows.Contains(record.Id)))))
+            .Select(n => n.Records.FirstOrDefault(record => record.Id == n.NamedBy!.Value.Id)?.CorrelationId)
+            .OfType<Guid>()
+            .ToHashSet();
+        if (groups.Count == 0)
+            return new Dictionary<Guid, Treatment>();
+
+        return (await _projection.GetProjectedOfCorrelationsAsync(groups, ct))
+            .SelectMany(t => new[] { t.RecordId, t.CarbsRecordId, t.CalculationRecordId }.OfType<Guid>().Select(row => (Row: row, Treatment: t)))
+            .DistinctBy(part => part.Row)
+            .ToDictionary(part => part.Row, part => part.Treatment);
     }
 
     private static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> ServingTables =
