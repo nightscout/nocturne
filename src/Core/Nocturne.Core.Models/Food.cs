@@ -191,6 +191,19 @@ public class Food
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [NocturneOnly]
     public string? DataSource { get; set; }
+
+    /// <summary>
+    /// The other top-level fields of the food as sent, such as the <c>app</c> of a v3 upload. Null when the writer
+    /// knows none, and a write then keeps those stored; empty when the document has none.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    /// <summary>
+    /// Whether a field <see cref="ExtensionData"/> holds under <paramref name="name"/> is stored: not a credential,
+    /// which every reader of the food would see, and not <c>identifier</c>, which each reader takes from the record.
+    /// </summary>
+    public static bool KeepsField(string name) => name is not ("secret" or "token" or "identifier");
 }
 
 /// <summary>

@@ -35,7 +35,7 @@ public static class FoodMapper
             Hidden = food.Hidden,
             Position = food.Position,
             ExternalSource = food.DataSource,
-            AdditionalPropertiesJson = WithUploadTime(null, food),
+            AdditionalPropertiesJson = WithUploadedFields(null, food),
         };
     }
 
@@ -67,6 +67,9 @@ public static class FoodMapper
             DataSource = entity.ExternalSource,
             Date = date,
             UtcOffset = LongOf(uploaded, UtcOffsetKey),
+            ExtensionData = uploaded?[ExtensionDataKey] is JsonObject extension
+                ? extension.Deserialize<Dictionary<string, JsonElement>>()
+                : null,
             // Nightscout's v3 create sets created_at from the date; a food with none has the time it was stored
             CreatedAt = date is { } mills ? IsoTimestamp.FromUnixMilliseconds(mills) : IsoTimestamp.Format(entity.SysCreatedAt),
             SrvModified = entity.SysUpdatedAt.ToMills(),
@@ -95,26 +98,47 @@ public static class FoodMapper
         entity.HideAfterUse = food.HideAfterUse;
         entity.Hidden = food.Hidden;
         entity.Position = food.Position;
-        entity.AdditionalPropertiesJson = WithUploadTime(entity.AdditionalPropertiesJson, food);
+        entity.AdditionalPropertiesJson = WithUploadedFields(entity.AdditionalPropertiesJson, food);
     }
 
     private const string DateKey = "date";
     private const string UtcOffsetKey = "utcOffset";
 
     /// <summary>
-    /// The additional properties with the time <paramref name="food"/> was dated. A food that states none, as an edit in
-    /// Nocturne does not, leaves the one stored.
+    /// Where <see cref="Food.ExtensionData"/> is kept: nested, so that no key another writer puts in the additional
+    /// properties is served as an uploaded field.
     /// </summary>
-    private static string? WithUploadTime(string? stored, Food food)
+    private const string ExtensionDataKey = "extensionData";
+
+    /// <summary>
+    /// The additional properties with the time <paramref name="food"/> was dated and its
+    /// <see cref="Food.ExtensionData"/>. A food that states one of them not, as an edit in Nocturne does not, leaves
+    /// the one stored.
+    /// </summary>
+    private static string? WithUploadedFields(string? stored, Food food)
     {
         // A time no date can hold could not be served as created_at
-        if (food.Date is not { } date || date > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() || date < 0)
+        var date = food.Date is { } mills && mills >= 0 && mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() ? food.Date : null;
+        if (date is null && food.ExtensionData is null)
             return stored;
 
         var properties = MapperHelpers.DeserializeJson<JsonObject>(stored) ?? [];
-        properties[DateKey] = date;
-        properties[UtcOffsetKey] = food.UtcOffset ?? 0;
-        return properties.ToJsonString();
+        if (date is not null)
+        {
+            properties[DateKey] = date;
+            properties[UtcOffsetKey] = food.UtcOffset ?? 0;
+        }
+
+        if (food.ExtensionData is { } sent)
+        {
+            var kept = sent.Where(field => Food.KeepsField(field.Key)).ToDictionary();
+            if (kept.Count > 0)
+                properties[ExtensionDataKey] = JsonSerializer.SerializeToNode(kept);
+            else
+                properties.Remove(ExtensionDataKey);
+        }
+
+        return properties.Count > 0 ? properties.ToJsonString() : null;
     }
 
     private static long? LongOf(JsonObject? properties, string key) =>
