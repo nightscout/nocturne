@@ -28,6 +28,9 @@ internal interface IV4ToLegacyProjectionService
         CancellationToken ct = default
     );
 
+    /// <inheritdoc cref="ITreatmentService.GetDosesByRangeAsync"/>
+    Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
+
     /// <summary>
     /// The treatments that start exactly at one of <paramref name="instants"/>, each served as a read
     /// of its instant alone serves it: a bolus and a carb intake at different instants are not paired.
@@ -86,11 +89,10 @@ internal interface IV4ToLegacyProjectionService
     Task<bool> HoldsStateSpanTreatmentIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// For each of <paramref name="records"/> that a by-id read, update or delete naming it does not reach
-    /// itself, keyed by its id, the id of the record it reaches: the primary of the duplicate group served
-    /// under its identity. One read per table.
+    /// The live duplicate group of each of <paramref name="records"/> that is in one, keyed by the record's id. One
+    /// read per table.
     /// </summary>
-    Task<IReadOnlyDictionary<Guid, Guid>> GetServedPrimaryIdsAsync(
+    Task<IReadOnlyDictionary<Guid, ServedGroup>> GetServedGroupsAsync(
         IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
 
     /// <summary>
@@ -123,8 +125,35 @@ internal interface IV4ToLegacyProjectionService
         LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default);
 
     /// <summary>
-    /// <see cref="GetStateSpanTreatmentIdAsync"/> for each of <paramref name="ids"/> some span has, one
-    /// read per span table.
+    /// <paramref name="records"/>, the records one upload stored, as that upload: their own values under their own id,
+    /// where reads show another copy of one, or fill it from one.
+    /// </summary>
+    /// <returns>The upload, or null when it is served as no treatment.</returns>
+    Task<StoredUpload?> GetUploadAsync(
+        IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live records reads can serve of the duplicate groups <paramref name="rows"/> are in, those rows included. A row
+    /// linked with no other gives none.
+    /// </summary>
+    Task<IReadOnlyList<GroupCopy>> GetCopiesAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
+
+    /// <summary>
+    /// The treatment the span that <paramref name="id"/> names was written from, under the id of that span. For a span
+    /// written from none, that of the span its duplicate group is shown as. Null when no span has the id.
+    /// </summary>
+    Task<Treatment?> GetUploadedStateSpanTreatmentAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Every upload stored at <paramref name="mills"/>, as <see cref="GetUploadAsync"/> gives one, those behind another copy
+    /// included.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default);
+
+    /// <summary>
+    /// The treatment id the span each of <paramref name="ids"/> names was written under, for a span written from a
+    /// treatment; else that of the span its duplicate group is shown as (<see cref="GetStateSpanTreatmentIdAsync"/>).
+    /// The reads are batched per span table.
     /// </summary>
     Task<IReadOnlyDictionary<string, string>> GetStateSpanTreatmentIdsAsync(
         IReadOnlyCollection<string> ids, CancellationToken ct = default);
@@ -148,6 +177,18 @@ internal interface IV4ToLegacyProjectionService
     Task<long> CountProjectedTreatmentsAsync(
         DateTime? from,
         DateTime? to,
+        CancellationToken ct = default
+    );
+
+    /// <summary>
+    /// How many of the treatments <see cref="GetProjectedTreatmentsAsync"/> serves over the window
+    /// <paramref name="matches"/> passes, however many there are, with one page of them in memory at a time.
+    /// </summary>
+    Task<long> CountMatchingTreatmentsAsync(
+        DateTime? from,
+        DateTime? to,
+        bool includeDeleted,
+        Func<Treatment, bool> matches,
         CancellationToken ct = default
     );
 }

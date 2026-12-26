@@ -6,9 +6,8 @@ namespace Nocturne.Core.Models.V4;
 /// Numeric trend value corresponding to CGM trend arrows.
 /// </summary>
 /// <remarks>
-/// Integer values map 1:1 to <see cref="GlucoseDirection"/>. The computed property
-/// <see cref="SensorGlucose.Trend"/> casts a <see cref="GlucoseDirection"/> value to
-/// this enum by ordinal.
+/// The Dexcom scale, which has no number for a triple arrow or a sensor error:
+/// <see cref="DirectionExtensions.ToTrendNumber"/> says what those become.
 /// </remarks>
 /// <seealso cref="GlucoseDirection"/>
 /// <seealso cref="SensorGlucose"/>

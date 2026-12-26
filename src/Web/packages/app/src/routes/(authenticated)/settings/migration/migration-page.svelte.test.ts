@@ -157,6 +157,20 @@ describe("settings/migration history", () => {
     await expect.element(summary).toHaveClass("text-destructive");
   });
 
+  it("gives the number of records a run could not import, and none for a run that took all", async () => {
+    history = [
+      entry({ documentsFailed: 3 }),
+      entry({ id: "22222222-2222-2222-2222-222222222222", documentsFailed: 0 }),
+    ];
+
+    await render(MigrationPage, {});
+    await openHistory();
+
+    await expect.element(page.getByText("3 records could not be imported.")).toBeVisible();
+    expect(page.getByText(/could not be imported/).elements()).toHaveLength(1);
+    await expect.element(page.getByText(/Start the import again/)).not.toBeInTheDocument();
+  });
+
   // A server of an earlier build may still send the stored text. The page shows its own sentence.
   it("shows one fixed sentence for a failed run, not text the server sent", async () => {
     history = [

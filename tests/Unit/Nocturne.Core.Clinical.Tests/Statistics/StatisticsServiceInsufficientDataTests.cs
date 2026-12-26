@@ -27,10 +27,11 @@ public class StatisticsServiceInsufficientDataTests
         result.Should().NotBeNull();
         typeof(GlycemicVariability)
             .GetProperties()
-            .Where(p => p.PropertyType == typeof(double))
-            .Select(p => (Name: p.Name, Value: (double)p.GetValue(result)!))
+            .Select(p => p.GetValue(result))
+            .OfType<double>()
             .Should()
-            .OnlyContain(metric => double.IsFinite(metric.Value));
+            .NotBeEmpty()
+            .And.OnlyContain(value => double.IsFinite(value));
         result!.CoefficientOfVariation.Should().Be(28.6);
     }
 

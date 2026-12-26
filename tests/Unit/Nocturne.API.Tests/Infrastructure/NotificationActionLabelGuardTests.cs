@@ -12,7 +12,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// The same holds for the <c>title</c> and <c>subtitle</c> a notification is created with: an argument of
 /// <c>CreateNotificationAsync</c> or <c>CreateNotificationUnlessActiveAsync</c> found by the parameter it is
 /// passed to (named or by position), or a value given to <c>InAppNotification.Title</c> or
-/// <c>InAppNotification.Subtitle</c>, fails unless <see cref="KeptInEnglish"/> names its method. English is a
+/// <c>InAppNotification.Subtitle</c>, fails. English is a
 /// string literal or an interpolated string, a constant of any type whose value is a string, or a local, a
 /// <c>const</c> field or a <c>static readonly</c> field that is the whole argument, or a branch of it, and
 /// whose initialiser holds English. A title or subtitle read from a parameter, another member or a call
@@ -101,26 +101,11 @@ public class NotificationActionLabelGuardTests
     public void ALabelItCannotBindFails() =>
         Of("new Missing { Label = \"x\" }").Unbound.Should().NotBeEmpty();
 
-    private const string MirroredToDesktop = "mirrored to desktop, which cannot show keys (#5746)";
-
-    private static readonly IReadOnlyDictionary<(string File, string Member), string> KeptInEnglish =
-        new Dictionary<(string, string), string>
-        {
-            [("src/API/Nocturne.API/Middleware/Handlers/ApiKeyHandler.cs", "SendRotationNudgeAsync")] = MirroredToDesktop,
-        };
-
     [Fact]
     public void NoNotificationTitleOrSubtitleIsEnglishText()
     {
-        Src.Value.Copy.Where(hit => !KeptInEnglish.ContainsKey((hit.File, hit.Member))).Select(hit => hit.ToString())
+        Src.Value.Copy.Select(hit => hit.ToString())
             .Should().BeEmpty("store NotificationLabel.X.ToWireString() and add the key to the web label map");
-    }
-
-    [Fact]
-    public void EveryAllowedSiteStillHoldsEnglishCopy()
-    {
-        var found = Src.Value.Copy.Select(hit => (hit.File, hit.Member)).ToHashSet();
-        KeptInEnglish.Keys.Where(site => !found.Contains(site)).Should().BeEmpty("delete the entry once the site is keyed");
     }
 
     [Fact]

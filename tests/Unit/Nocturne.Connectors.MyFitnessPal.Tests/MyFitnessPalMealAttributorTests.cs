@@ -23,7 +23,7 @@ public class MyFitnessPalMealAttributorTests
         };
 
     private static MfpDiaryItem Meal(
-        string name, decimal calories, decimal protein, string unit = "calories") => new()
+        string name, decimal calories, decimal protein, string? unit = "calories") => new()
         {
             Type = "diary_meal",
             Date = "2025-05-23",
@@ -76,17 +76,20 @@ public class MyFitnessPalMealAttributorTests
         result["m-and-ms"].Should().Be("Snacks");
     }
 
-    [Fact]
-    public void Attribute_UsesProteinToBreakACalorieTie()
+    [Theory]
+    [InlineData(9, 2, "Lunch", "Breakfast")]
+    [InlineData(2, 9, "Breakfast", "Lunch")]
+    public void Attribute_UsesProteinToBreakACalorieTie(
+        int breakfastProtein, int lunchProtein, string mealOfA, string mealOfB)
     {
         // Both items have the same calories, so calories alone cannot say which meal they went to.
         List<MfpFoodDiaryEntryNode> entries = [Item("a", 100, 2), Item("b", 100, 9)];
-        List<MfpDiaryItem> meals = [Meal("Breakfast", 100, 9), Meal("Lunch", 100, 2)];
+        List<MfpDiaryItem> meals = [Meal("Breakfast", 100, breakfastProtein), Meal("Lunch", 100, lunchProtein)];
 
         var result = MyFitnessPalMealAttributor.Attribute(entries, meals);
 
-        result["a"].Should().Be("Lunch");
-        result["b"].Should().Be("Breakfast");
+        result["a"].Should().Be(mealOfA);
+        result["b"].Should().Be(mealOfB);
     }
 
     [Fact]
@@ -148,10 +151,24 @@ public class MyFitnessPalMealAttributorTests
     }
 
     [Fact]
-    public void Attribute_ReturnsNothing_WhenOnlyTheEnergyAddsUp()
+    public void Attribute_CountsANutrientWithNoValueAsZero()
+    {
+        var quickAdd = Item("quick-add", 300, 0, carbs: 40);
+        quickAdd.ConsumedNutrientSet!.Protein = null;
+        var shake = Item("shake", 0, 5);
+        shake.ConsumedNutrientSet!.Calories = null;
+
+        MyFitnessPalMealAttributor.Attribute([quickAdd, shake], [Meal("Dinner", 300, 0), Meal("Snacks", 0, 5)])
+            .Should().Equal(new Dictionary<string, string> { ["quick-add"] = "Dinner", ["shake"] = "Snacks" });
+    }
+
+    [Theory]
+    [InlineData(5, 30)]
+    [InlineData(30, 10)]
+    public void Attribute_ReturnsNothing_WhenOnlyTheEnergyAddsUp(int breakfastProtein, int lunchProtein)
     {
         List<MfpFoodDiaryEntryNode> entries = [Item("a", 100, 5), Item("b", 250, 10)];
-        List<MfpDiaryItem> meals = [Meal("Breakfast", 100, 5), Meal("Lunch", 250, 30)];
+        List<MfpDiaryItem> meals = [Meal("Breakfast", 100, breakfastProtein), Meal("Lunch", 250, lunchProtein)];
 
         MyFitnessPalMealAttributor.Attribute(entries, meals).Should().BeEmpty();
     }
@@ -170,6 +187,39 @@ public class MyFitnessPalMealAttributorTests
 
         MyFitnessPalMealAttributor.Attribute([first, second], [Meal("Breakfast", 200, 10), Meal("Dinner", 200, 10)])
             .Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Each entry is twice the one after it, so one split alone fits. Without skipping a meal that has no room
+    /// left, the search would need more steps than its limit.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Attribute_NamesADayOfManyEntries_ThatOnlyTheEnergyOrOnlyTheProteinTellsApart(bool byEnergy)
+    {
+        string[] names = ["Breakfast", "Lunch", "Dinner", "Snacks"];
+        var entries = Enumerable.Range(0, 20)
+            .Select(i => byEnergy ? Item($"e{i}", 4194304 >> i, 0) : Item($"e{i}", 100, 4194304 >> i))
+            .ToList();
+        var meals = names.Select((name, m) =>
+        {
+            var eaten = entries.Where((_, i) => i % names.Length == m).Select(e => e.ConsumedNutrientSet!).ToList();
+            return Meal(name, eaten.Sum(n => n.Calories!.Value), eaten.Sum(n => n.Protein!.Value));
+        }).ToList();
+
+        MyFitnessPalMealAttributor.Attribute(entries, meals).Should().Equal(
+            Enumerable.Range(0, entries.Count).ToDictionary(i => $"e{i}", i => names[i % names.Length]));
+    }
+
+    /// <summary>The energy fits in more ways than can be tried, and the protein fits in none.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task Attribute_GivesUp_OnADayWithTooManyWaysToTry()
+    {
+        var entries = Enumerable.Range(0, 24).Select(i => Item($"e{i}", 10, 1)).ToList();
+        var meals = Enumerable.Range(0, 6).Select(i => Meal($"Meal {i}", 40, 6)).ToList();
+
+        (await Task.Run(() => MyFitnessPalMealAttributor.Attribute(entries, meals))).Should().BeEmpty();
     }
 
     /// <summary>
@@ -261,6 +311,71 @@ public class MyFitnessPalMealAttributorTests
         MyFitnessPalMealAttributor.Attribute(entries, meals).Should().BeEmpty();
     }
 
+    [Fact]
+    public void Attribute_ReturnsNothing_WhenOnlyTheCarbsDiffer_OnADayThatAlsoHoldsEqualEntries()
+    {
+        List<MfpFoodDiaryEntryNode> entries =
+        [
+            Item("banana-1", 100, 1, carbs: 27, foodId: "banana"),
+            Item("banana-2", 100, 1, carbs: 27, foodId: "banana"),
+            Item("apple", 95, 0.5m, carbs: 25),
+            Item("cordial", 95, 0.5m, carbs: 0),
+        ];
+
+        MyFitnessPalMealAttributor.Attribute(entries, [Meal("Breakfast", 195, 1.5m), Meal("Lunch", 195, 1.5m)])
+            .Should().BeEmpty();
+    }
+
+    /// <summary>The ids run against the order of the meals, which is how equal entries are given out.</summary>
+    [Theory]
+    [InlineData(300, 10, 500, 10)]
+    [InlineData(300, 5, 300, 20)]
+    public void Attribute_NamesEntriesOfOneFoodByTheirOwnEnergyAndProtein(
+        int breakfastCalories, int breakfastProtein, int dinnerCalories, int dinnerProtein)
+    {
+        var breakfast = Item("b", breakfastCalories, breakfastProtein, carbs: 25, foodId: "stew");
+        var dinner = Item("a", dinnerCalories, dinnerProtein, carbs: 25, foodId: "stew");
+
+        MyFitnessPalMealAttributor.Attribute(
+                [breakfast, dinner],
+                [Meal("Breakfast", breakfastCalories, breakfastProtein), Meal("Dinner", dinnerCalories, dinnerProtein)])
+            .Should().Equal(new Dictionary<string, string> { ["b"] = "Breakfast", ["a"] = "Dinner" });
+    }
+
+    /// <summary>Either could be the one eaten at breakfast, and the import carries the difference.</summary>
+    [Theory]
+    [InlineData("carbs")]
+    [InlineData("fat")]
+    [InlineData("quantity")]
+    [InlineData("serving amount")]
+    [InlineData("serving unit")]
+    public void Attribute_ReturnsNothing_WhenEntriesOfOneFoodDifferInOneValue(string differing)
+    {
+        static MfpFoodDiaryEntryNode Milk(string id)
+        {
+            var entry = Item(id, 200, 10, carbs: 25, foodId: "milk");
+            entry.Quantity = 1;
+            entry.ConsumedNutrientSet!.Fat = 5;
+            entry.ServingSize = new MfpServingSize { Amount = 1, Unit = "cup", NutritionMultiplier = 1 };
+            return entry;
+        }
+
+        var other = Milk("b");
+        switch (differing)
+        {
+            case "carbs": other.ConsumedNutrientSet!.Carbs = 45; break;
+            case "fat": other.ConsumedNutrientSet!.Fat = 8; break;
+            case "quantity": other.Quantity = 2; break;
+            case "serving amount": other.ServingSize!.Amount = 2; break;
+            case "serving unit": other.ServingSize!.Unit = "glass"; break;
+        }
+
+        List<MfpDiaryItem> meals = [Meal("Breakfast", 200, 10), Meal("Dinner", 200, 10)];
+
+        MyFitnessPalMealAttributor.Attribute([Milk("a"), Milk("b")], meals).Should().HaveCount(2);
+        MyFitnessPalMealAttributor.Attribute([Milk("a"), other], meals).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("08:00:00", "18:00:00", false)]
     [InlineData("08:00:00", "08:00:00", true)]
@@ -305,8 +420,12 @@ public class MyFitnessPalMealAttributorTests
         var first = MyFitnessPalMealAttributor.Attribute(entries, meals);
         var reordered = MyFitnessPalMealAttributor.Attribute(
             [entries[2], entries[0], entries[1]], meals);
+        var otherFoodFirst = MyFitnessPalMealAttributor.Attribute(
+            [entries[1], entries[2], entries[0]], meals);
 
+        first.Should().HaveCount(3);
         reordered.Should().BeEquivalentTo(first);
+        otherFoodFirst.Should().BeEquivalentTo(first);
     }
 
     [Fact]
@@ -323,8 +442,16 @@ public class MyFitnessPalMealAttributorTests
         MyFitnessPalMealAttributor.Attribute(entries, meals)["toast"].Should().Be("Breakfast");
     }
 
+    [Fact]
+    public void Attribute_ReadsAMealTotalWithNoUnitAsCalories()
+    {
+        MyFitnessPalMealAttributor.Attribute([Item("toast", 200, 6, carbs: 30)], [Meal("Breakfast", 200, 6, unit: null)])
+            ["toast"].Should().Be("Breakfast");
+    }
+
     [Theory]
     [InlineData("kilojoules")]
+    [InlineData("Kilojoules")]
     [InlineData("kJ")]
     public void Attribute_ConvertsKilojouleUnitVariants(string unit)
     {

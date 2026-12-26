@@ -18,8 +18,8 @@ public class IobCobSeriesWindowTests
         Window.InsulinReadStart.Should().Be(FirstTick - 24 * Hour);
 
     [Fact]
-    public void Carbs_AreReadFromEightHoursBeforeTheFirstTick() =>
-        Window.CarbReadStart.Should().Be(FirstTick - 8 * Hour);
+    public void Carbs_AreReadFromADayBeforeTheFirstTick() =>
+        Window.CarbReadStart.Should().Be(FirstTick - 24 * Hour);
 
     [Fact]
     public void TempBasals_AreReadFromADayBeforeTheInsulinLookBack() =>
@@ -40,6 +40,14 @@ public class IobCobSeriesWindowTests
     [Fact]
     public void AWindowMovedLater_ReadsTreatmentsToItsNewLastTick() =>
         (Window with { LastTick = LastTick + Hour }).ReadEnd.Should().Be(LastTick + Hour);
+
+    /// <summary>A chart of 90 days reads 91 days of insulin.</summary>
+    [Theory]
+    [InlineData(1, 12_000)]
+    [InlineData(7, 2 * 8 * 1440)]
+    [InlineData(90, 2 * 91 * 1440)]
+    public void TheTreatmentLimit_HoldsTwoEachMinuteOfTheWindowAndItsLookBack(int days, int limit) =>
+        new IobCobSeriesWindow(FirstTick, FirstTick + days * 24 * Hour, 5 * Minute).TreatmentLimit.Should().Be(limit);
 
     [Fact]
     public void DeviceSnapshots_AreReadFromHalfAnHourBeforeTheFirstTick() =>

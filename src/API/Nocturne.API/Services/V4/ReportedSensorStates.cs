@@ -6,8 +6,9 @@ using V4Models = Nocturne.Core.Models.V4;
 namespace Nocturne.API.Services.V4;
 
 /// <summary>
-/// The sensor state a device status states outright (docs/alerts/engine-semantics.md §4, sensor
-/// state). Two sources say it: CareLink's <c>cgm.sensorState</c> for Medtronic Guardian sensors, and
+/// What a device status states outright about its CGM sensor. Any app's <c>cgm.transmitterBattery</c>
+/// (percent) and <c>cgm.sessionTimeRemaining</c> (minutes) are read. The sensor state
+/// (docs/alerts/engine-semantics.md §4, sensor state) is said by two sources: CareLink's <c>cgm.sensorState</c> for Medtronic Guardian sensors, and
 /// the <c>xdripjs.state</c> session code that Lookout, Logger and xdrip-js send for Dexcom G5 and G6.
 /// Both are read through an allowlist. An entry is added only from a real upload.
 /// </summary>
@@ -53,16 +54,24 @@ internal static class ReportedSensorStates
         [0x12] = SensorState.Error,
     };
 
+    /// <summary>Longer than any CGM sensor is worn, implanted ones included.</summary>
+    private const int MostSensorLifeMinutes = 400 * 24 * 60;
+
     /// <summary>
-    /// The report of the state <paramref name="ds"/> states, written under its
-    /// <paramref name="extras"/>' correlation id, time and source; null when it states no value in
-    /// either field. The first value an allowlist maps decides, CareLink's read first; with none, the
-    /// first value stated writes a report with no state.
+    /// The report of what <paramref name="ds"/> states of its sensor, written under its
+    /// <paramref name="extras"/>' correlation id, time and source; null when it states nothing. Of the
+    /// states, the first value an allowlist maps decides, CareLink's read first; with none, the first
+    /// value stated writes a report with no state. A battery or a sensor life that cannot be true is
+    /// left out.
     /// </summary>
     public static V4Models.SensorStateReport? Of(DeviceStatus ds, V4Models.DeviceStatusExtras extras, string? source)
     {
         var careLink = ds.Cgm?.SensorState is { } stated && !string.IsNullOrWhiteSpace(stated) ? stated : null;
         var code = ds.XDripJs?.State;
+        var battery = ds.Cgm?.TransmitterBattery is >= 0 and <= 100 and var percent ? percent : (int?)null;
+        var lifeLeft = ds.Cgm?.SessionTimeRemaining is >= 0 and <= MostSensorLifeMinutes and not ushort.MaxValue and var minutes
+            ? minutes
+            : (int?)null;
         if (careLink is not null && CareLink.TryGetValue(careLink, out var reported))
             return Report(reported, V4Models.SensorStateReport.CareLinkField, careLink);
         if (code is { } mapped && XDripJs.TryGetValue(mapped, out var session))
@@ -71,7 +80,7 @@ internal static class ReportedSensorStates
             return Report(null, V4Models.SensorStateReport.CareLinkField, careLink);
         if (code is { } unmapped)
             return Report(null, V4Models.SensorStateReport.XDripJsField, Decimal(unmapped));
-        return null;
+        return battery is null && lifeLeft is null ? null : Report(null, string.Empty, string.Empty);
 
         static string Decimal(int value) => value.ToString(CultureInfo.InvariantCulture);
 
@@ -85,6 +94,8 @@ internal static class ReportedSensorStates
             State = state,
             ReportedField = field,
             ReportedValue = value,
+            TransmitterBatteryPercent = battery,
+            SensorLifeLeftMinutes = lifeLeft,
         };
     }
 }

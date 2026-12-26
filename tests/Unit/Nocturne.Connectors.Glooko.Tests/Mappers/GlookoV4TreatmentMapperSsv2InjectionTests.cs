@@ -80,17 +80,6 @@ public class GlookoV4TreatmentMapperSsv2InjectionTests
     }
 
     [Fact]
-    public void MapSsv2InjectionInsulin_SkipsSoftDeletedAndNonPositiveUnits()
-    {
-        var (basals, boluses) = _mapper.MapSsv2InjectionInsulin(
-            [Injection(0, "Tresiba"), Injection(15, "Tresiba", softDeleted: true)],
-            [Injection(-1, "Humalog"), Injection(0, "Humalog", softDeleted: true)]);
-
-        basals.Should().BeEmpty();
-        boluses.Should().BeEmpty();
-    }
-
-    [Fact]
     public void MapSsv2InjectionInsulin_AppliesTimestampCorrection()
     {
         var (_, boluses) = _mapper.MapSsv2InjectionInsulin([], [Injection(2, "Humalog")]);

@@ -21,6 +21,8 @@
     totalInsulin: number;
     carbIntakes?: CarbIntake[];
     onBolusClick?: (bolus: Bolus) => void;
+    /** The zone its times are read in; the viewer's when not given. */
+    timeZone?: string;
   }
 
   let {
@@ -34,6 +36,7 @@
     totalInsulin,
     carbIntakes = [],
     onBolusClick,
+    timeZone,
   }: Props = $props();
 
   type Level = "all" | "basal" | "bolus" | "manual";
@@ -195,7 +198,7 @@
             const linkedCarb = bolus.correlationId
               ? carbByCorrelation.get(bolus.correlationId)
               : undefined;
-            const time = bolus.mills ? formatClock(bolus.mills) : undefined;
+            const time = bolus.mills ? formatClock(bolus.mills, { timeZone }) : undefined;
             return {
               key: `bolus-${i}`,
               label: `Bolus${time ? ` @ ${time}` : ""}`,

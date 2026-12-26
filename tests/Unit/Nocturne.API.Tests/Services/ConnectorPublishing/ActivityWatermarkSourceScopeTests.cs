@@ -98,10 +98,10 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             stateSpanRepository, NullLogger<StateSpanService>.Instance);
 
         var heartRateService = new HeartRateService(
-            new HeartRateRepository(_context.AsFactory(), TimeProvider.System), processing.Object, Mock.Of<ISignalRBroadcastService>());
+            new HeartRateRepository(_context.AsFactory(), TimeProvider.System), processing.Object, Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources());
 
         var stepCountService = new StepCountService(
-            new StepCountRepository(_context.AsFactory(), TimeProvider.System), processing.Object, Mock.Of<ISignalRBroadcastService>());
+            new StepCountRepository(_context.AsFactory(), TimeProvider.System), processing.Object, Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources());
 
         var sleepService = Mock.Of<ISleepService>();
         var activityService = new ActivityService(
@@ -135,6 +135,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IBasalScheduleRepository>(),
+            Mock.Of<ITherapySettingsRepository>(),
             new AuditContext(),
             new PublishSkipTally(),
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);
