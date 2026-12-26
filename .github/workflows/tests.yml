@@ -868,7 +868,7 @@ jobs:
           dotnet sln "$sln" add --include-references false \
             tests/Integration/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj \
             tests/Integration/Nocturne.Connectors.Tests/Nocturne.Connectors.Tests.csproj
-          dotnet test "$sln" $DOTNET_TEST_HANG --no-build \
+          .github/scripts/with-test-disk-use.sh dotnet test "$sln" $DOTNET_TEST_HANG --no-build \
             --logger "trx;LogFileName=integration-db.trx" \
             -p:GenerateNSwagClient=false \
             --settings tests/coverage.runsettings \
@@ -879,7 +879,7 @@ jobs:
       - name: API unit project, real Postgres
         if: matrix.part == 'unit-projects'
         run: |
-          dotnet test tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG \
+          .github/scripts/with-test-disk-use.sh dotnet test tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG \
             --no-build \
             --filter "Category=Integration" \
             --logger "trx;LogFileName=integration-api.trx" \
@@ -891,7 +891,7 @@ jobs:
       - name: Infrastructure.Data unit project, real Postgres
         if: ${{ !cancelled() && matrix.part == 'unit-projects' }}
         run: |
-          dotnet test tests/Unit/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj $DOTNET_TEST_HANG \
+          .github/scripts/with-test-disk-use.sh dotnet test tests/Unit/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj $DOTNET_TEST_HANG \
             --no-build \
             --filter "Category=Integration" \
             --logger "trx;LogFileName=integration-data-unit.trx" \
@@ -1023,7 +1023,7 @@ jobs:
           filter="CiRunner=$RUNNER_INDEX"
           quarantined=$(tests/quarantine.sh exclude)
           [ -z "$quarantined" ] || filter+="&$quarantined"
-          dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG --no-build \
+          .github/scripts/with-test-disk-use.sh dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG --no-build \
             --filter "$filter" \
             --logger "trx;LogFileName=integration-api.trx" \
             --settings tests/coverage.runsettings \
