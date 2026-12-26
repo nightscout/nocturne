@@ -23,9 +23,9 @@ public readonly record struct SourceConnection(Guid TenantId, string ConnectorId
 ///     <para>
 ///     A refusal does not say whether the limit is the address's or the account's. A tenant speaks for the
 ///     address with the first of its limited syncs in a row, once in <see cref="EaseAfter"/> at most, which
-///     holds the others for a short time. The slots spread
-///     only when enough tenants spoke that the limit is taken for the address's, so a few accounts that are
-///     limited, always or now and then, wait by themselves, longer with each limited sync in a row.
+///     holds the others for a short time. The slots spread only when enough tenants spoke that the limit is
+///     taken for the address's, so a few accounts that are limited, always or now and then, wait by
+///     themselves, longer with each limited sync in a row.
 ///     </para>
 ///     <para>
 ///     Only the start of a scheduled sync waits. One that a real-time listener asks for takes the next free
@@ -353,8 +353,8 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
         }
 
         /// <summary>
-        ///     Whether the refusals are the address's: a quarter of its tenants spoke lately, or three were
-        ///     refused with no answer to anyone in between. Of two tenants, both are needed and enough.
+        ///     Whether the refusals are the address's: a quarter of its tenants, and at least two, spoke lately,
+        ///     or three were refused with no answer to anyone in between. Of two tenants, both are needed.
         /// </summary>
         private bool IsOfAddress(DateTimeOffset now)
         {
