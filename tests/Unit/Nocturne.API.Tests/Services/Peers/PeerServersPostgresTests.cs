@@ -18,6 +18,7 @@ using Nocturne.API.Services.Peers;
 using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.Peers;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
@@ -2272,6 +2273,51 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
             p.Status == PeerStatus.Suspended && p.KeyIds.Single() == peer.Keys.Single().Kid);
     }
 
+    [Theory]
+    [InlineData("pin", PeerPolicy.Off)]
+    [InlineData("pin", PeerPolicy.ListedOnly)]
+    [InlineData("refresh", PeerPolicy.Off)]
+    [InlineData("refresh", PeerPolicy.ListedOnly)]
+    [InlineData("reinstate", PeerPolicy.Off)]
+    [InlineData("reinstate", PeerPolicy.ListedOnly)]
+    public async Task APolicyChangeMadeWhileAPeerIsBeingWrittenWaitsAndTheAnswerIsWhatWasStored(
+        string path, PeerPolicy policy)
+    {
+        Func<Task<PeerLookup>> act = () => _home.PinAsync(_person.Address);
+        if (path != "pin")
+        {
+            var peer = await _home.LinkToAsync(_person);
+            act = () => _home.ReconcileAsync(_person.Address);
+            if (path == "reinstate")
+            {
+                var shown = (await SuspendPersonAtHomeAsync()).Keys.Single().Kid;
+                act = () => _home.ReinstateAsync(peer.Id, [shown]);
+            }
+        }
+
+        Task<PeerLookup> acting;
+        Task<PlatformPolicy> changing;
+        await using (var holder = new NpgsqlConnection(databases.Home.SuperuserConnectionString))
+        {
+            await holder.OpenAsync();
+            await using var held = await holder.BeginTransactionAsync();
+            // Reads of the keys pass and the first write of one waits, which is after the peer was judged.
+            await using (var hold = new NpgsqlCommand("LOCK TABLE peer_keys IN SHARE MODE", holder, held))
+                await hold.ExecuteNonQueryAsync();
+
+            acting = act();
+            await PostgresLockWaits.UntilBlockedAsync(databases.Home.SuperuserConnectionString, acting);
+            changing = _home.SetPolicyAsync(policy);
+            await PostgresLockWaits.UntilWaitingAsync(databases.Home.SuperuserConnectionString, 2, acting, changing);
+        }
+
+        (await acting).Refusal.Should().BeNull("the peer was judged under the policy that was in force until the commit");
+        (await changing).PeerPolicy.Should().Be(policy);
+        (await _home.ListAsync()).Single().Status.Should().Be(PeerStatus.Active);
+        (await _home.FindAsync(_person.Address)).Should().Be(PeerLookup.Refused(
+            policy == PeerPolicy.Off ? PeerRefusal.PolicyOff : PeerRefusal.NotListed));
+    }
+
     [Fact]
     public async Task TwoReinstatementsAtTheSameMomentLiftTheSuspensionOnce()
     {
@@ -2514,6 +2560,29 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         (await _home.ListAsync()).Single().SuspensionReason.Should().Be(
             PeerSuspensionReason.KeyLimitReached, "a withdrawn key is a row like any other");
         (await PinnedKeysAsync(databases.Home)).Should().HaveCount(PeerDirectory.MaxKeysPerPeer);
+    }
+
+    [Fact]
+    public async Task AReinstatementThatOnlyAWithdrawnKeyTakesPastTheLimitIsRefused()
+    {
+        var (peer, inUse) = await PeerWithKeysHeldAsync(PeerDirectory.MaxKeysPerPeer);
+        var (_, withdrawn) = PeerJws.GenerateKey();
+        var document = new PeerIdentityDocument { Address = _person.Address, ProtocolVersions = [1], Keys = [inUse.Public] };
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
+        var held = await PinnedKeysAsync(databases.Home);
+
+        _network.Serve(_person.Address, document with
+        {
+            KeyAnnouncements = [PeerKeyAnnouncements.Sign(inUse.Private, inUse.Public.Kid, _person.Address, withdrawn, Start)],
+        });
+        (await _home.ReinstateAsync(peer.Id, [inUse.Public.Kid])).Should().Be(PeerLookup.Refused(PeerRefusal.TooManyKeys));
+        (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(held);
+        (await _home.ListAsync()).Single().Status.Should().Be(PeerStatus.Suspended);
+
+        _network.Serve(_person.Address, document);
+        (await _home.ReinstateAsync(peer.Id, [inUse.Public.Kid])).Peer.Should().NotBeNull(
+            "without the withdrawn key the peer has exactly as many as it may");
+        (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(held);
     }
 
     [Fact]

@@ -5,6 +5,7 @@ using Nocturne.Core.Models.Peers;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
@@ -112,6 +113,41 @@ public class PlatformPolicyRepositoryPostgresTests(PlatformPolicyRepositoryPostg
                 second.Before.Should().Be(first.After, "the second change replaced what the first one wrote");
                 (await Policies().GetAsync(default)).Should().Be(second.After);
             }
+        }
+        finally
+        {
+            await Policies().UpdateAsync(new PlatformPolicyUpdate(PeerPolicy: PeerPolicy.Open), default);
+        }
+    }
+
+    /// <summary>
+    /// The lock is spelt out here because processes of two versions exclude each other during an
+    /// update only while it stays the same.
+    /// </summary>
+    [Fact]
+    public async Task Only_a_change_of_the_peer_policy_waits_for_the_peer_lock_and_it_holds_no_row_meanwhile()
+    {
+        await Policies().UpdateAsync(new PlatformPolicyUpdate(false, false, PeerPolicy.Open), default);
+        try
+        {
+            Task<PlatformPolicy> changing;
+            await using (var holder = new NpgsqlConnection(database.AppConnectionString))
+            {
+                await holder.OpenAsync();
+                await using var held = await holder.BeginTransactionAsync();
+                await using (var hold = new NpgsqlCommand(
+                    "SELECT pg_advisory_xact_lock(x'4E504144'::int, hashtext('peer-admission'))", holder, held))
+                    await hold.ExecuteNonQueryAsync();
+
+                changing = Policies().UpdateAsync(new PlatformPolicyUpdate(PeerPolicy: PeerPolicy.Off), default);
+                await PostgresLockWaits.UntilBlockedByAsync(database.AppConnectionString, holder.ProcessID, changing);
+
+                (await Policies().UpdateAsync(new PlatformPolicyUpdate(AllowOwnerSlugChange: true), default)
+                        .WaitAsync(TimeSpan.FromSeconds(30)))
+                    .Should().Be(new PlatformPolicy(true, false, PeerPolicy.Open));
+            }
+
+            (await changing).Should().Be(new PlatformPolicy(true, false, PeerPolicy.Off));
         }
         finally
         {
