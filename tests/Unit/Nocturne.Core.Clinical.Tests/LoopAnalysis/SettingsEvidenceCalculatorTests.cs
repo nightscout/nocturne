@@ -355,6 +355,7 @@ public class SettingsEvidenceCalculatorTests
         public long To => From + Days * Day;
         public Func<long, double> Glucose { get; set; } = _ => 120;
         public Func<long, bool> Reading { get; set; } = _ => true;
+        public Func<long, SensorRangeSide?> Side { get; set; } = _ => null;
         public Func<long, double?> Iob { get; set; } = _ => null;
         public Func<long, double> Cob { get; set; } = _ => 0;
         public Func<long, bool> Tick { get; set; } = _ => true;
@@ -416,7 +417,7 @@ public class SettingsEvidenceCalculatorTests
             for (var t = start; t < end; t += 5 * Minute)
             {
                 if (Reading(t))
-                    glucose.Add(new GlucoseSample(t, Glucose(t)));
+                    glucose.Add(new GlucoseSample(t, Glucose(t), Side(t)));
                 if (Tick(t))
                     ticks.Add(new IobCobTick(t, Iob(t) ?? DoseIob(t), IobSource(t), Cob(t), IobCobSource.Device));
                 if (Basal(t) is { } basal)
@@ -501,7 +502,7 @@ public class SettingsEvidenceCalculatorTests
         block.ConfidenceReasons.Should().Equal(
             SettingsEvidenceConfidenceReason.FewEpisodes,
             SettingsEvidenceConfidenceReason.FastingUnverifiable);
-        block.Rejections.Select(r => r.Rule).Should().HaveCount(17).And.OnlyHaveUniqueItems();
+        block.Rejections.Select(r => r.Rule).Should().HaveCount(18).And.OnlyHaveUniqueItems();
         block.Rejections.Should().OnlyContain(r => r.Count == 0);
         var day = block.Days.First();
         day.Date.Should().Be("2024-06-03");
@@ -516,6 +517,7 @@ public class SettingsEvidenceCalculatorTests
         SettingsEvidenceRule.ManualBolus, SettingsEvidenceRule.CarbsOnBoard, SettingsEvidenceRule.Filtered,
         SettingsEvidenceRule.ManualDelivery, SettingsEvidenceRule.InferredDelivery, SettingsEvidenceRule.InsulinUncovered,
         SettingsEvidenceRule.IobUnknown, SettingsEvidenceRule.IobSourceChanged, SettingsEvidenceRule.MissingGlucose,
+        SettingsEvidenceRule.PastSensorRange,
     ];
 
     [Theory]
@@ -543,6 +545,7 @@ public class SettingsEvidenceCalculatorTests
             case SettingsEvidenceRule.IobUnknown: week.Tick = t => t < start - 10 * Minute || t > start; break;
             case SettingsEvidenceRule.IobSourceChanged: week.IobSource = t => t == start ? IobCobSource.Calculated : IobCobSource.Device; break;
             case SettingsEvidenceRule.MissingGlucose: week.Reading = t => Math.Abs(t - end) > 5 * Minute; break;
+            case SettingsEvidenceRule.PastSensorRange: week.Side = t => t == end ? SensorRangeSide.Above : null; break;
         }
 
         var block = BasalBlock(week.Run(), 2);
@@ -733,7 +736,7 @@ public class SettingsEvidenceCalculatorTests
         SettingsEvidenceRule.Exercise, SettingsEvidenceRule.Illness, SettingsEvidenceRule.Filtered,
         SettingsEvidenceRule.MissingGlucose, SettingsEvidenceRule.NoTarget, SettingsEvidenceRule.NotAboveTarget, SettingsEvidenceRule.StartUnstable,
         SettingsEvidenceRule.IobUnknown, SettingsEvidenceRule.IobAtBolus, SettingsEvidenceRule.IobSourceChanged,
-        SettingsEvidenceRule.InsulinUncovered, SettingsEvidenceRule.WentLow, SettingsEvidenceRule.TooLittleInsulin,
+        SettingsEvidenceRule.InsulinUncovered, SettingsEvidenceRule.WentLow, SettingsEvidenceRule.PastSensorRange, SettingsEvidenceRule.TooLittleInsulin,
     ];
 
     [Theory]
@@ -763,6 +766,7 @@ public class SettingsEvidenceCalculatorTests
             case SettingsEvidenceRule.InsulinUncovered: week.Basal = t => t >= inside && t < inside + Hour ? null : (1, BasalDeliveryOrigin.Algorithm); break;
             case SettingsEvidenceRule.IobSourceChanged: week.IobSource = t => t == end ? IobCobSource.Calculated : IobCobSource.Device; break;
             case SettingsEvidenceRule.WentLow: { var glucose = week.Glucose; week.Glucose = t => Math.Abs(t - (bolus + 2 * Hour)) <= 5 * Minute ? 65 : glucose(t); break; }
+            case SettingsEvidenceRule.PastSensorRange: week.Side = t => t == bolus ? SensorRangeSide.Above : null; break;
             case SettingsEvidenceRule.TooLittleInsulin: week.Iob = t => t == end ? 1.6 : null; break;
         }
 
@@ -863,7 +867,7 @@ public class SettingsEvidenceCalculatorTests
         SettingsEvidenceRule.Exercise, SettingsEvidenceRule.Illness, SettingsEvidenceRule.Filtered,
         SettingsEvidenceRule.MissingGlucose, SettingsEvidenceRule.StartOutOfRange, SettingsEvidenceRule.StartUnstable,
         SettingsEvidenceRule.IobUnknown, SettingsEvidenceRule.IobSourceChanged, SettingsEvidenceRule.InsulinUncovered,
-        SettingsEvidenceRule.TooLittleInsulin,
+        SettingsEvidenceRule.PastSensorRange, SettingsEvidenceRule.TooLittleInsulin,
     ];
 
     [Theory]
@@ -888,6 +892,7 @@ public class SettingsEvidenceCalculatorTests
             case SettingsEvidenceRule.IobUnknown: week.Tick = t => t != start; break;
             case SettingsEvidenceRule.IobSourceChanged: week.IobSource = t => t == start ? IobCobSource.Calculated : IobCobSource.Device; break;
             case SettingsEvidenceRule.InsulinUncovered: week.Basal = t => t >= inside && t < inside + Hour ? null : (1, BasalDeliveryOrigin.Algorithm); break;
+            case SettingsEvidenceRule.PastSensorRange: week.Side = t => t == meal + 4 * Hour ? SensorRangeSide.Above : null; break;
             case SettingsEvidenceRule.TooLittleInsulin: week.Doses.RemoveAll(d => d.Mills == meal); break;
         }
 
@@ -1885,6 +1890,238 @@ public class SettingsEvidenceCalculatorTests
         week.Glucose = _ => 70;
 
         CarbRatio(week.Run(), SettingsEvidenceBlock.Morning).N.Should().Be(7);
+    }
+
+    #endregion
+
+    #region Readings past the sensor's range
+
+    /// <summary>The week as a sensor that measures 40 to 400 mg/dL shows it: past either end, a stand-in one step out.</summary>
+    private static void Clip(Week week)
+    {
+        var real = week.Glucose;
+        week.Glucose = t => Math.Clamp(real(t), 39, 401);
+        week.Side = t => real(t) < 40 ? SensorRangeSide.Below : real(t) > 400 ? SensorRangeSide.Above : null;
+    }
+
+    private static SettingsEvidenceRange ReadAsMeasured(Week week)
+    {
+        var side = week.Side;
+        week.Side = _ => null;
+        var range = week.Run();
+        week.Side = side;
+        return range;
+    }
+
+    /// <summary>
+    /// 4 U at 14:00 every day, each unit lowering glucose by 50 mg/dL: on the first
+    /// <paramref name="fromHigh"/> days from 480, which the sensor shows as HIGH, on the others from 350.
+    /// </summary>
+    private static Week CorrectionsFromHigh(int fromHigh, int fromMeasured)
+    {
+        var week = new Week { Days = fromHigh + fromMeasured, Isf = 50 };
+        for (var d = 0; d < week.Days; d++)
+            week.Doses.Add(new InsulinDose(week.At(d, 14), 4, Automatic: false));
+        week.Glucose = t =>
+        {
+            var hour = LocalSlotBinning.LocalTime(t, Sydney).TimeOfDay.TotalHours;
+            var start = (t - week.From) / Day < fromHigh ? 480 : 350;
+            return hour is < 13 or > 19 ? 120 : start - 50 * Math.Clamp(hour - 14, 0, 4);
+        };
+        Clip(week);
+        return week;
+    }
+
+    [Fact]
+    public void ACorrectionFromHigh_IsLeftOut_SoItsStandInDoesNotLowerTheIsf()
+    {
+        var week = CorrectionsFromHigh(fromHigh: 5, fromMeasured: 4);
+
+        Isf(ReadAsMeasured(week), SettingsEvidenceBlock.Midday).Observed.Should().Be(30.25, "401 to 280 over 4 U is not the drop from 480");
+
+        var isf = Isf(week.Run(), SettingsEvidenceBlock.Midday);
+        isf.Observed.Should().Be(50);
+        isf.N.Should().Be(4);
+        Rejected(isf, SettingsEvidenceRule.PastSensorRange).Should().Be(5);
+        isf.TowardsMoreInsulin.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// 40 g and 4 U at 08:00 every day, from 120 mg/dL. The first <paramref name="pastRange"/> days end
+    /// at <paramref name="end"/>, the others where they started, which is a carb ratio of 10.
+    /// </summary>
+    private static Week MealsEndingAt(double end, int pastRange, int measured)
+    {
+        var week = Meals(pastRange + measured);
+        week.Glucose = t =>
+        {
+            var hour = LocalSlotBinning.LocalTime(t, Sydney).TimeOfDay.TotalHours;
+            return (t - week.From) / Day < pastRange && hour is >= 8 and <= 13 ? 120 + (end - 120) * Math.Min(1, (hour - 8) / 4) : 120;
+        };
+        Clip(week);
+        return week;
+    }
+
+    [Theory]
+    [InlineData(480, 3.628)]
+    [InlineData(20, 20.253)]
+    public void AMealThatEndsAtHighOrLow_IsLeftOut(double end, double asMeasured)
+    {
+        var week = MealsEndingAt(end, pastRange: 5, measured: 4);
+
+        CarbRatio(ReadAsMeasured(week), SettingsEvidenceBlock.Morning).Observed.Should().BeApproximately(asMeasured, 0.001);
+
+        var morning = CarbRatio(week.Run(), SettingsEvidenceBlock.Morning);
+        morning.Observed.Should().Be(10);
+        morning.N.Should().Be(4);
+        Rejected(morning, SettingsEvidenceRule.PastSensorRange).Should().Be(5);
+    }
+
+    [Fact]
+    public void ANightThatStartsAtHigh_IsLeftOut()
+    {
+        var week = new Week { Days = 10 };
+        // Three nights hold at 450 until 02:00 and fall to 390 by 04:00.
+        week.Glucose = t =>
+        {
+            var local = LocalSlotBinning.LocalTime(t, Sydney);
+            var hour = local.TimeOfDay.TotalHours;
+            return (t - week.From) / Day < 3 && hour < 6 ? 450 - 30 * Math.Clamp(hour - 2, 0, 2) : 120;
+        };
+        week.Carbs.Add(new CarbEvent(week.At(0, 12), 20));
+        Clip(week);
+
+        BasalBlock(ReadAsMeasured(week), 2).Observed.Should().BeApproximately(0.959, 0.001, "401 to 390 counts as a need of 0.86 U/h, not 0.25");
+
+        var night = BasalBlock(week.Run(), 2);
+        night.Observed.Should().Be(1);
+        night.N.Should().Be(7);
+        Rejected(night, SettingsEvidenceRule.PastSensorRange).Should().Be(3);
+        night.ConfidenceReasons.Should().Contain(SettingsEvidenceConfidenceReason.LeftOutPastSensorRange);
+    }
+
+    [Theory]
+    [InlineData(-15, true)]
+    [InlineData(0, true)]
+    [InlineData(120, false)]
+    [InlineData(210, true)]
+    [InlineData(240, true)]
+    public void ACorrection_IsLeftOutForTheReadingsItRestsOn_NotForOneBetweenThem(int minute, bool leftOut)
+    {
+        var week = Corrections();
+        week.Side = t => t == week.At(3, 14, minute) ? SensorRangeSide.Above : null;
+
+        Rejected(Isf(week.Run(), SettingsEvidenceBlock.Midday), SettingsEvidenceRule.PastSensorRange).Should().Be(leftOut ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(-15, true)]
+    [InlineData(0, true)]
+    [InlineData(120, false)]
+    [InlineData(210, true)]
+    [InlineData(240, true)]
+    public void AMeal_IsLeftOutForTheReadingsItRestsOn_NotForOneBetweenThem(int minute, bool leftOut)
+    {
+        var week = Meals();
+        week.Side = t => t == week.At(3, 8, minute) ? SensorRangeSide.Above : null;
+
+        Rejected(CarbRatio(week.Run(), SettingsEvidenceBlock.Morning), SettingsEvidenceRule.PastSensorRange).Should().Be(leftOut ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(60, false)]
+    [InlineData(120, true)]
+    public void ANight_IsLeftOutForTheReadingsAtItsEnds_NotForOneBetweenThem(int minute, bool leftOut)
+    {
+        var week = new Week();
+        week.Side = t => t == week.At(3, 2, minute) ? SensorRangeSide.Below : null;
+
+        Rejected(BasalBlock(week.Run(), 2), SettingsEvidenceRule.PastSensorRange).Should().Be(leftOut ? 1 : 0);
+    }
+
+    [Fact]
+    public void ACorrectionThatEndsAtLow_IsCountedAsWentLow()
+    {
+        var week = Corrections();
+        var (glucose, end) = (week.Glucose, week.At(3, 18));
+        week.Glucose = t => t == end ? 39 : glucose(t);
+        week.Side = t => t == end ? SensorRangeSide.Below : null;
+
+        var midday = Isf(week.Run(), SettingsEvidenceBlock.Midday);
+
+        Rejected(midday, SettingsEvidenceRule.WentLow).Should().Be(1, "the lows left out are what lowers the confidence in a low ISF");
+        Rejected(midday, SettingsEvidenceRule.PastSensorRange).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(1, 7, false)]
+    [InlineData(3, 17, true)]
+    public void EpisodesLeftOutForLowOrHigh_AreAReasonFromFifteenPercentOn(int leftOut, int kept, bool reason)
+    {
+        var isf = Isf(CorrectionsFromHigh(leftOut, kept).Run(), SettingsEvidenceBlock.Midday);
+        var carbRatio = CarbRatio(MealsEndingAt(20, leftOut, kept).Run(), SettingsEvidenceBlock.Morning);
+
+        foreach (var figure in new SettingsEvidenceFigure[] { isf, carbRatio })
+        {
+            (figure.N, Rejected(figure, SettingsEvidenceRule.PastSensorRange)).Should().Be((kept, leftOut));
+            figure.ConfidenceReasons.Contains(SettingsEvidenceConfidenceReason.LeftOutPastSensorRange).Should().Be(reason);
+        }
+    }
+
+    [Fact]
+    public void ABasalNeedTowardsMoreInsulin_IsLessSure_WhenEvenOneNightThatFellToLowIsLeftOut()
+    {
+        // The loop adds 0.2 U/h every night, and glucose falls from 150 to below 40 by 04:00 on the low nights.
+        Week Nights(int low)
+        {
+            var week = new Week { Days = 14 };
+            for (var d = 0; d < 14; d += 2)
+                week.Carbs.Add(new CarbEvent(week.At(d, 12), 20));
+            week.Basal = _ => (1.2, BasalDeliveryOrigin.Algorithm);
+            week.Glucose = t =>
+            {
+                var hour = LocalSlotBinning.LocalTime(t, Sydney).TimeOfDay.TotalHours;
+                return (t - week.From) / Day < low && hour < 6 ? 150 - 60 * Math.Clamp(hour - 2, 0, 2) : 120;
+            };
+            Clip(week);
+            return week;
+        }
+
+        BasalBlock(ReadAsMeasured(Nights(2)), 2).Observed.Should().BeApproximately(1.002, 0.001);
+        var all = BasalBlock(Nights(0).Run(), 2);
+        var kept = BasalBlock(Nights(1).Run(), 2);
+
+        Rejected(kept, SettingsEvidenceRule.PastSensorRange).Should().Be(1);
+        kept.Observed.Should().Be(1.2);
+        (all.TowardsMoreInsulin, all.Confidence).Should().Be((true, SettingsEvidenceConfidence.High));
+        (kept.TowardsMoreInsulin, kept.Confidence).Should().Be((true, SettingsEvidenceConfidence.Low));
+        kept.ConfidenceReasons.Should().Equal(
+            SettingsEvidenceConfidenceReason.LeftOutPastSensorRange,
+            SettingsEvidenceConfidenceReason.MoreInsulinOnBorrowedInput);
+    }
+
+    [Fact]
+    public void ACarbRatioTowardsMoreInsulin_IsLessSure_WhenTheMealsThatEndedAtLowAreLeftOut()
+    {
+        // 5 U for 40 g every other night at 03:00; the other nights give the block a basal need of its own, so nothing is borrowed.
+        CarbRatioEvidenceBlock Overnight(int low)
+        {
+            var week = new Week { Days = 28 };
+            var meals = Enumerable.Range(0, 14).Select(i => week.At(2 * i + 1, 3)).ToList();
+            week.Carbs.AddRange(meals.Select(m => new CarbEvent(m, 40)));
+            week.Doses.AddRange(meals.Select(m => new InsulinDose(m, 5, Automatic: false)));
+            week.Side = t => meals.Take(low).Any(m => t == m + 4 * Hour) ? SensorRangeSide.Below : null;
+            return CarbRatio(week.Run(), SettingsEvidenceBlock.Overnight);
+        }
+
+        var (all, kept) = (Overnight(0), Overnight(3));
+
+        (all.TowardsMoreInsulin, all.Confidence).Should().Be((true, SettingsEvidenceConfidence.High));
+        (kept.N, kept.TowardsMoreInsulin, kept.Confidence).Should().Be((11, true, SettingsEvidenceConfidence.Low));
+        kept.ConfidenceReasons.Should().Equal(
+            SettingsEvidenceConfidenceReason.LeftOutPastSensorRange,
+            SettingsEvidenceConfidenceReason.MoreInsulinOnBorrowedInput);
     }
 
     #endregion
