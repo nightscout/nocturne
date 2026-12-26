@@ -56,9 +56,6 @@ public class LibreConnectorService(
     /// <summary>Whether the last connections lookup was refused with a 401, LibreLinkUp's answer to a session it ended.</summary>
     private bool _connectionsRefusedSession;
 
-    /// <summary>Whether the run has replaced a refused session; see <see cref="SignInAgainAsync"/>.</summary>
-    private bool _signedInAgain;
-
     private Dictionary<string, string>? RequestHeaders
     {
         get
@@ -81,6 +78,8 @@ public class LibreConnectorService(
     }
 
     public override string ServiceName => "LibreLinkUp";
+
+    protected override bool RefusesSession(HttpRequestException ex) => ex.StatusCode == HttpStatusCode.Unauthorized;
 
     private async Task ApplyTokenAsync(
         LibreLinkUpConnectorConfiguration config, string token, CancellationToken cancellationToken)
@@ -148,20 +147,12 @@ public class LibreConnectorService(
     }
 
     /// <summary>
-    ///     Replaces a session LibreLinkUp refused, whichever request it refused, once in a run: a
-    ///     refusal of the new session is not about the session.
+    ///     Replaces a session LibreLinkUp refused, whichever request it refused, and chooses the person again.
     /// </summary>
     /// <returns>Whether the sign-in was accepted.</returns>
-    /// <exception cref="SourceRefusedAccessException">The run had already signed in again.</exception>
     private async Task<bool> SignInAgainAsync(
         LibreLinkUpConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
     {
-        if (_signedInAgain)
-            throw new SourceRefusedAccessException(
-                AccessRefusedMessage,
-                new HttpRequestException("LibreLinkUp refused a new session", null, HttpStatusCode.Unauthorized));
-
-        _signedInAgain = true;
         _selectedConnection = null;
         if (!await session.ReauthenticateAsync())
             return false;
@@ -198,7 +189,6 @@ public class LibreConnectorService(
             return result;
         }
 
-        _signedInAgain = false;
         if (session.Token != _bearerToken || _selectedConnection == null)
         {
             _logger.LogInformation("Token renewed or missing connection, loading the account's connections");
