@@ -775,7 +775,7 @@ internal class TreatmentService : ITreatmentService
 
     /// <summary>What the create answered, under the id reads serve it by when that is another than its app was given.</summary>
     private static Treatment UnderHeldId(StoredTreatment stored, Treatment created) =>
-        stored is StoredTreatment.Named { ServedId: { } held } ? Under(created, held) : created;
+        stored is StoredTreatment.Named { ServedId: { } held } ? ServedTreatmentEvents.Under(created, held) : created;
 
     /// <returns><c>null</c> when the read failed.</returns>
     /// <remarks>The write has committed, so a failed read-back announces the treatments as written.</remarks>
@@ -1168,7 +1168,7 @@ internal class TreatmentService : ITreatmentService
             return (null, true);
 
         // Upstream finds the document of a record without a legacy id by its own id.
-        await _events.OnUpdatedAsync(Under(document, document.OwnId()), CancellationToken.None);
+        await _events.OnUpdatedAsync(ServedTreatmentEvents.Under(document, document.OwnId()), CancellationToken.None);
         return (document, false);
 
         async Task<bool> IsSentApartAsync(Treatment treatment, IReadOnlyList<V4TreatmentChanges.Row> taken) =>

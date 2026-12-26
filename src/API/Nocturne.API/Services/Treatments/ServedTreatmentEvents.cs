@@ -101,7 +101,7 @@ internal sealed class ServedTreatmentEvents(
             .Select(id => Under(deleted, id));
     }
 
-    private static Treatment Under(Treatment treatment, string? id)
+    internal static Treatment Under(Treatment treatment, string? id)
     {
         if (treatment.Id == id)
             return treatment;
