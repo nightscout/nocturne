@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
@@ -31,7 +32,7 @@ internal static class TreatmentRefusal
     internal static BulkWriteRejection<Treatment> StoredInPart(ILogger logger, int index, Treatment treatment)
     {
         var fields = string.Join(" and ", UnreadDoseFields.LeftOut(treatment));
-        logger.LogWarning("Stored a treatment from {Origin} without its {Fields}, sent as no number", treatment.DataSource ?? "api", fields);
+        logger.LogWarning("Stored a treatment from {Origin} without its {Fields}, sent as no number", LogText.Sanitize(treatment.DataSource ?? "api"), fields);
         return new BulkWriteRejection<Treatment>(
             index, treatment.ShallowCopy(), $"Nocturne could not read the {fields} as a number and left it out; the rest of the treatment is stored");
     }
