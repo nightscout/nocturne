@@ -16,9 +16,9 @@
   import { customReportLabels } from "#lib/components/reports/custom/custom-report-labels.svelte.js";
   import SpecErrorList from "#lib/components/reports/custom/SpecErrorList.svelte";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
-  import { chartFormat } from "#lib/utils/formatting.js";
+  import { chartFormat, formatMediumDay } from "#lib/utils/formatting.js";
   import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
-  import { dueDate, pinHead } from "./goal-phrases.svelte.js";
+  import { pinHead } from "./goal-phrases.svelte.js";
   import {
     forCard,
     GOAL_LAYER,
@@ -66,7 +66,7 @@
         due !== undefined && goal.dueOn
           ? {
               at: due,
-              label: `Due ${dueDate(goal.dueOn)}`,
+              label: `Due ${formatMediumDay(goal.dueOn)}`,
               pin: { layer: GOAL_LAYER, head: pinHead(goal) },
             }
           : undefined,

@@ -395,7 +395,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 .. WithRatesFilled(stored.Where(pair => !ends.ContainsKey(pair.Key)), rates),
                 .. WithEndsFilled(stored, ends),
             ];
-            if (resumedAt is { } resumed && await ResumedAsync(read, source, resumed, cancellationToken) is { } suspension)
+            if (resumedAt is { } resumed && await ResumedAsync(read, stored.Values, source, resumed, cancellationToken) is { } suspension)
                 completed.Add(suspension);
             if (completed.Count == 0)
                 return true;
@@ -468,8 +468,10 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// <see cref="ITreatmentPublisher.CompleteTempBasalsAsync"/>.
     /// </summary>
     private async Task<TempBasal?> ResumedAsync(
-        List<TempBasal> read, string source, DateTime resumedAt, CancellationToken cancellationToken)
+        List<TempBasal> read, IReadOnlyCollection<TempBasal> stored, string source, DateTime resumedAt,
+        CancellationToken cancellationToken)
     {
+        var readsTheSameAround = ScheduleAround(stored);
         var newest = await _repositories.TempBasals.GetNewestFromSourceAsync(
             source, resumedAt - TempBasal.MaxDuration, cancellationToken);
         if (newest is not { Origin: TempBasalOrigin.Suspended, EndTimestamp: null }
@@ -479,8 +481,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
         // The interval the pump resumed in starts before the Resume and can have a rate.
         bool DeliversBetween(TempBasal record, DateTime suspendedAt) =>
-            record is { Origin: not TempBasalOrigin.Suspended, Rate: not 0 }
-            && record.StartTimestamp > suspendedAt && record.EndTimestamp <= resumedAt;
+            record.Origin != TempBasalOrigin.Suspended
+            && record.StartTimestamp > suspendedAt && record.EndTimestamp <= resumedAt
+            && (record.Rate != 0 || !readsTheSameAround(record));
 
         newest.EndTimestamp = resumedAt;
         return newest;

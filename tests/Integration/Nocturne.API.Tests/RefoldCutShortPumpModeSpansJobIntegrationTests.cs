@@ -583,7 +583,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
     [Theory]
     [InlineData("S0 U10 U25 | S1 S11 S20 S26", "0-10 11-open")]
     [InlineData("S0 U10 U25 S1 S11 S20 S26 |", "0-10 11-open")]
-    [InlineData("S0 U10 U25 S26 S11 D30 |", "0-10 11-26 26-30")]
+    [InlineData("S0 U10 U25 S26 S11 D30 |", "0-10 11-26 26-26.25")]
     [InlineData("S0 U10 U25 S23 D22 D12 |", "0-10 23-open")]
     [InlineData("S0 S5 S10 S15 S20 U45 | D1", "0-1 5-24")]
     public async Task A_rebuild_of_statuses_that_arrived_after_a_suspension_expired_rebuilds_the_spans_their_folds_stored(
