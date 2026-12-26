@@ -3,8 +3,8 @@ using Nocturne.Core.Contracts.Repositories;
 namespace Nocturne.Infrastructure.Data.Abstractions;
 
 /// <summary>
-/// The tenant's consumable lock, which writers that create a tracker for a piece of hardware take in
-/// turn, so each finds what the one before it created.
+/// The tenant's consumable lock, which writers that create a tracker for a piece of hardware, or delete
+/// a tracker, take in turn, so each finds what the one before it did.
 /// </summary>
 public interface ITrackerConsumableLock
 {

@@ -77,6 +77,12 @@ public interface IAlertRuleRepository
     /// <summary>The rules whose <c>ManagedBy</c> tag is <paramref name="managedBy"/>, by id.</summary>
     Task<IReadOnlyDictionary<Guid, AlertRuleRecord>> GetManagedRulesAsync(string managedBy, CancellationToken ct);
 
+    /// <summary>
+    /// Clears the rule's <c>ManagedBy</c> tag, so a person can delete it as a rule of their own. False when the rule is
+    /// not of the tenant.
+    /// </summary>
+    Task<bool> ReleaseAsync(Guid ruleId, CancellationToken ct);
+
     /// <summary>Each <c>ManagedBy</c> tag the tenant's rules carry, once.</summary>
     Task<IReadOnlyList<string>> GetManagersAsync(CancellationToken ct);
 

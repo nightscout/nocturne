@@ -41,7 +41,9 @@ public interface ITrackerAlertRuleSyncService
     /// <summary>
     /// Deletes the managed alert rules of <paramref name="definitionId"/> on the caller's
     /// <paramref name="unit"/> and inside its transaction, so the rules go with the definition or stay
-    /// with it: once the definition is gone, no person can delete them. The caller calls it before it
+    /// with it: once the definition is gone, no person can delete them. A rule that another rule names is
+    /// turned off instead, and is then no longer managed, so a person can delete it or turn it on again.
+    /// The caller calls it before it
     /// deletes the definition, since a sync takes the relation lock first and the definition's rows
     /// after it, and passes the result to <see cref="FinishDeleteAsync"/> once it commits.
     /// </summary>
@@ -60,8 +62,7 @@ public interface ITrackerAlertRuleSyncService
     Task DeleteRulesForDefinitionAsync(Guid definitionId, CancellationToken ct = default);
 
     /// <summary>
-    /// The definitions that are gone and still have managed rules: one deleted before its rules went with
-    /// it, or one with a rule that was kept, turned off, because another rule names it.
+    /// The definitions that are gone and still have managed rules, which a delete that stopped halfway left.
     /// </summary>
     Task<IReadOnlyList<Guid>> GetDeletedDefinitionsWithRulesAsync(CancellationToken ct = default);
 }
@@ -305,6 +306,8 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         var disabled = new List<Guid>();
         var deleted = new List<Guid>();
         await RemoveOrDisableAsync(rules, managed, disabled, deleted, ct);
+        foreach (var kept in managed.Select(r => r.Rule.Id).Except(deleted))
+            await rules.ReleaseAsync(kept, ct);
         // AlertRuleRetirement's remarks: a delete closes before the save that removes the rule.
         if (deleted.Count > 0)
             await _retirement.CloseAsync(deleted, unit.Context.TenantId, ct);
