@@ -1670,14 +1670,22 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// Audited soft-delete of <paramref name="rows"/>, with <paramref name="scope"/> naming the key
-    /// the delete was issued against on the audit row.
+    /// the delete was issued against on the audit row and <paramref name="longestList"/> the length of the longest id
+    /// list that filters the rows (<see cref="ArrayFilterPlans"/>).
     /// </summary>
     /// <returns>The number of rows soft-deleted.</returns>
     protected async Task<int> AuditedSoftDeleteAndBroadcastAsync(
         NocturneDbContext ctx, IQueryable<TEntity> rows, string scope, DuplicateDelete duplicates,
-        WriteOrigin origin, CancellationToken ct)
+        WriteOrigin origin, CancellationToken ct, int longestList = 0)
     {
-        var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(rows, AuditContext, scope, duplicates, ct: ct);
+        var result = await ctx.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await ctx.PlanForEachArrayAsync(longestList, token);
+                return await ctx.AuditedSoftDeleteWithEntitiesAsync(rows, AuditContext, scope, duplicates, ct: token);
+            },
+            standsWithoutCheck: _ => false,
+            ct: ct);
         await BroadcastDeleteAsync(ctx, result, origin, ct);
         return result.Count;
     }
