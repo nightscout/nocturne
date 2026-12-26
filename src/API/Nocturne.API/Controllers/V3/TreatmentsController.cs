@@ -68,9 +68,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         var parameters = ParseV3QueryParameters();
 
         // Convert V3 filter criteria (field$op=value) to MongoDB-style JSON query
-        var findQuery =
-            ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-            ?? ConvertV3FilterToV1Find(parameters.Filter);
+        var findQuery = FindOf(parameters);
 
         var treatments = await _treatmentService.QueryTreatmentsAsync(
             new TreatmentQuery
@@ -445,10 +443,31 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ErrorEnvelope]
     public Task<ActionResult> GetTreatmentHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    )
-        =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get treatments written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of treatments to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/treatments/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.TreatmentsRead)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetTreatmentHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3ClockHistoryResponseAsync(
             "treatment",
             lastModified,
