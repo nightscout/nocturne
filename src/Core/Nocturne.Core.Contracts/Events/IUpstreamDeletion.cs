@@ -5,8 +5,8 @@ namespace Nocturne.Core.Contracts.Events;
 /// </summary>
 /// <remarks>
 /// The counterpart of <see cref="ITreatmentUpstreamDeletion"/> for records an upstream finds by one id. The
-/// caller wraps each single delete in it and no other: a bulk delete, a source's sweep and any other system
-/// delete stay local. A failure upstream, or in reading its configuration, is logged and never reaches the
+/// caller wraps each single delete in it and no other: a bulk delete stays local, and what a connector deletes goes
+/// through <see cref="RemoveAsync"/>. A failure upstream, or in reading its configuration, is logged and never reaches the
 /// caller; a failure of the delete itself does.
 /// </remarks>
 /// <typeparam name="T">The document the records go upstream as.</typeparam>

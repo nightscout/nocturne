@@ -226,6 +226,19 @@ public static class AuditedBulkDeleteExtensions
         (await context.SoftDeleteWithSummaryAsync(query, auditContext, scope, duplicates, reopened, ct)).Count;
 
     /// <summary>
+    /// As <see cref="AuditedSoftDeleteAsync{T}"/>, but returns the id of every soft-deleted record its count holds, however
+    /// many there are, for a caller that reads a few of them. The type has to be one that is linked into duplicate groups.
+    /// </summary>
+    public static async Task<IReadOnlyList<Guid>> AuditedSoftDeleteListingIdsAsync<T>(
+        this NocturneDbContext context,
+        IQueryable<T> query,
+        IAuditContext? auditContext,
+        string scope,
+        CancellationToken ct = default) where T : class, ISoftDeletable, IDuplicateFlagged =>
+        (await context.SoftDeleteWithSummaryAsync(
+            query, auditContext, scope, DuplicateDelete.PromoteSurvivor, reopened: null, ct)).Entities;
+
+    /// <summary>
     /// As <see cref="AuditedSoftDeleteAsync{T}"/>, recorded as the same one summary row, but returns the ids of the
     /// soft-deleted records the caller's history clamp shows it; none over <see cref="BroadcastMaterializationCap"/>,
     /// as <see cref="AuditedSoftDeleteWithIdsAsync{T}"/>.

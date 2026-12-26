@@ -27,6 +27,8 @@ internal sealed class CopiedRecords(
     ITempBasalRepository tempBasals,
     IBasalInjectionRepository basalInjections,
     ISensorGlucoseRepository sensorGlucose,
+    ITreatmentService treatments,
+    WithdrawnReadings withdrawn,
     MutationAuditHorizon auditHorizon,
     IAuditContext auditContext,
     PublishSkipTally skips,
@@ -88,8 +90,12 @@ internal sealed class CopiedRecords(
         where T : class, IV4Record
     {
         using (PushSystemAudit())
-            return await RepositoryOf<T>().DeleteUneditedFromSourceAsync(
-                source, legacyIds, await auditHorizon.CompleteSinceAsync(cancellationToken), WriteOrigin.Live, cancellationToken);
+            return typeof(T) == typeof(SensorGlucose)
+                ? await withdrawn.DeletingAsync(source, legacyIds, DeleteStoredAsync)
+                : await treatments.DeletingByConnectorAsync(DeleteStoredAsync);
+
+        async Task<int> DeleteStoredAsync() => await RepositoryOf<T>().DeleteUneditedFromSourceAsync(
+            source, legacyIds, await auditHorizon.CompleteSinceAsync(cancellationToken), WriteOrigin.Live, cancellationToken);
     }
 
     private ILegacyKeyedRepository<T> RepositoryOf<T>() where T : class, IV4Record =>

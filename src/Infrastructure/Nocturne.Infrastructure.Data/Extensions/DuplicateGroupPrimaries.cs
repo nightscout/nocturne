@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -153,6 +154,7 @@ internal static class DuplicateGroupPrimaries
             return [];
 
         await LockGroupsAsync(ctx, recordType, canonicals, ct);
+        await StayedCopies.KeepAsync(ctx, recordType, recordIds, ct);
         await ctx.LinkedRecords
             .Where(lr => lr.RecordType == key && recordIds.Contains(lr.RecordId))
             .ExecuteDeleteAsync(ct);

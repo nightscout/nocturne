@@ -140,15 +140,35 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
             async token =>
             {
                 await ctx.PlanForEachArrayAsync(keep.Length, token);
-                return await ctx.AuditedSoftDeleteAsync(
+                return await ctx.AuditedSoftDeleteListingIdsAsync(
                     AbsentFromSource(ctx, source, from, to, keep),
-                    AuditContext, $"data_source={source};timestamp={from:O}..{to:O}", ct: token);
+                    AuditContext, $"data_source={source};timestamp={from:O}..{to:O}", token);
             },
             standsWithoutCheck: _ => false,
             ct: ct);
-        if (deleted > 0)
-            await ReportWrittenAsync();
-        return deleted;
+        if (deleted.Count > 0)
+            await ReportSweptAsync(await HeldUpstreamAsync(ctx, [.. deleted], ct));
+        return deleted.Count;
+    }
+
+    /// <summary>
+    /// Those of the deleted <paramref name="ids"/> that upstream may hold a document for: one it accepted a send of, and one
+    /// that another record shares a duplicate group with, whose document can have stayed for it. A sweep can delete a
+    /// whole history, so no other row is read.
+    /// </summary>
+    private async Task<IReadOnlyList<TempBasal>> HeldUpstreamAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct)
+    {
+        var rows = ctx.TempBasals.IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id));
+        var held = await ctx.LookUpPlannedForAsync(
+            ids.Length, token => rows.WhereSendAccepted().Select(e => e.Id).ToListAsync(token), ct);
+        held.AddRange((await DuplicateGroupPrimaries.GroupLinksAsync(ctx, RecordType.TempBasal, ids, ct))
+            .GroupBy(link => link.CanonicalId)
+            .Where(group => group.Count() > 1)
+            .SelectMany(group => group.Select(link => link.RecordId)));
+        Guid[] read = [.. held.Intersect(ids)];
+        return read.Length == 0
+            ? []
+            : [.. (await rows.Where(e => read.Contains(e.Id)).ToListAsync(ct)).Select(ToDomain)];
     }
 
     /// <inheritdoc />

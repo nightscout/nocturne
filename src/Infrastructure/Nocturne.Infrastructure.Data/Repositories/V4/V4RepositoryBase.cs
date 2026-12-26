@@ -101,6 +101,13 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary><see cref="ReportWrittenAsync()"/> for each of <paramref name="recordTypes"/>.</summary>
     protected Task ReportWrittenAsync(IEnumerable<Type> recordTypes) => _changes.PublishWrittenAsync(recordTypes);
 
+    /// <summary>
+    /// <see cref="ReportWrittenAsync()"/> of a sweep, with those of the records it deleted that upstream may hold a document
+    /// for. It is a <see cref="WriteOrigin.Backfill"/>, so no client is told of a record.
+    /// </summary>
+    protected Task ReportSweptAsync(IReadOnlyList<TModel> heldUpstream) =>
+        PublishAsync([], [], heldUpstream, [], [], [], [], WriteOrigin.Backfill, CancellationToken.None);
+
     private Task PublishAsync(
         IReadOnlyList<TModel> created,
         IReadOnlyList<TModel> updated,

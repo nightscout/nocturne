@@ -31,11 +31,13 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
     private readonly ICalibrationRepository _calibrationRepository;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
     private readonly IDecomposedEntryKeys _entryKeys;
+    private readonly WithdrawnReadings _withdrawn;
     private readonly TimeProvider _time;
 
     public GlucosePublisher(
         IEntryService entryService,
         IDecomposedEntryKeys entryKeys,
+        WithdrawnReadings withdrawn,
         ISensorGlucoseRepository sensorGlucoseRepository,
         IMeterGlucoseRepository meterGlucoseRepository,
         ICalibrationRepository calibrationRepository,
@@ -55,6 +57,7 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
         _meterGlucoseRepository = meterGlucoseRepository ?? throw new ArgumentNullException(nameof(meterGlucoseRepository));
         _calibrationRepository = calibrationRepository ?? throw new ArgumentNullException(nameof(calibrationRepository));
         _patientDeviceStamper = patientDeviceStamper ?? throw new ArgumentNullException(nameof(patientDeviceStamper));
+        _withdrawn = withdrawn ?? throw new ArgumentNullException(nameof(withdrawn));
         _entryKeys = entryKeys ?? throw new ArgumentNullException(nameof(entryKeys));
     }
 
@@ -185,9 +188,10 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
     {
         using (PushSystemAudit())
         {
-            return await _sensorGlucoseRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
+            return await _withdrawn.DeletingAsync(source, legacyIds, async () =>
+                await _sensorGlucoseRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
                 + await _meterGlucoseRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
-                + await _calibrationRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
+                + await _calibrationRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken));
         }
     }
 

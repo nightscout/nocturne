@@ -12,7 +12,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.CarbIntake
 /// </summary>
 [Table("carb_intakes")]
-public class CarbIntakeEntity : V4TimeSeriesEntityBase, ISyncDedupable, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IPersonEditedEntity, IWireHashedKey
+public class CarbIntakeEntity : V4TimeSeriesEntityBase, ISyncDedupable, IUpstreamFingerprinted, IDuplicateFlagged, IKeepsStayedCopies, IPersonEditedEntity, IWireHashedKey
 {
     /// <inheritdoc />
     [AuditIgnored]
@@ -49,6 +49,11 @@ public class CarbIntakeEntity : V4TimeSeriesEntityBase, ISyncDedupable, IUpstrea
     [AuditIgnored]
     [Column("write_back_sent_fingerprint")]
     public string? WriteBackSentFingerprint { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("stayed_copy_ids")]
+    public Guid[]? StayedCopyIds { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]

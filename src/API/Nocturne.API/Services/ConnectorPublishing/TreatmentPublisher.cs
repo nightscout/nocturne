@@ -668,8 +668,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 }
             }
 
-            await _repositories.TempBasals.SoftDeleteAbsentBySourceAndDateRangeAsync(
-                source, from, to, incomingLegacyIds, cancellationToken);
+            await DeletingAsync(() => _repositories.TempBasals.SoftDeleteAbsentBySourceAndDateRangeAsync(
+                source, from, to, incomingLegacyIds, cancellationToken));
         }
 
         var reclassifiedCount = await ReportedTempBasals.SettleAsync(_basalRateResolver, recordList, cancellationToken);
