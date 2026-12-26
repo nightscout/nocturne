@@ -1251,9 +1251,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("TenantId", "Id");
 
-                    b.HasIndex("SysCreatedAt")
-                        .HasDatabaseName("ix_body_weights_sys_created_at");
-
                     b.HasIndex("TenantId", "DataSource")
                         .HasDatabaseName("ix_body_weights_tenant_source")
                         .HasFilter("deleted_at IS NULL");
@@ -1919,9 +1916,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("Status")
                         .HasDatabaseName("ix_connector_food_entries_status");
 
-                    b.HasIndex("SysCreatedAt")
-                        .HasDatabaseName("ix_connector_food_entries_sys_created_at");
-
                     b.HasIndex("TenantId", "FoodId");
 
                     b.HasIndex("TenantId", "ConnectorSource", "ExternalEntryId")
@@ -2493,9 +2487,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("TenantId", "Id");
 
-                    b.HasIndex("SysCreatedAt")
-                        .HasDatabaseName("ix_fluid_intakes_sys_created_at");
-
                     b.HasIndex("TenantId", "Timestamp")
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_fluid_intakes_tenant_timestamp");
@@ -2662,9 +2653,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasIndex("Name")
                         .HasDatabaseName("ix_foods_name");
-
-                    b.HasIndex("SysCreatedAt")
-                        .HasDatabaseName("ix_foods_sys_created_at");
 
                     b.HasIndex("Type")
                         .HasDatabaseName("ix_foods_type");
@@ -3048,9 +3036,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("writer_grant_id");
 
                     b.HasKey("TenantId", "Id");
-
-                    b.HasIndex("SysCreatedAt")
-                        .HasDatabaseName("ix_heart_rates_sys_created_at");
 
                     b.HasIndex("TenantId", "OriginalId")
                         .HasDatabaseName("ix_heart_rates_tenant_original_id")
@@ -6009,9 +5994,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsDescending()
                         .HasDatabaseName("ix_settings_mills");
 
-                    b.HasIndex("SysCreatedAt")
-                        .HasDatabaseName("ix_settings_sys_created_at");
-
                     b.HasIndex("TenantId", "Key")
                         .IsUnique()
                         .HasDatabaseName("ix_settings_tenant_id_key");
@@ -6650,9 +6632,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("writer_grant_id");
 
                     b.HasKey("TenantId", "Id");
-
-                    b.HasIndex("SysCreatedAt")
-                        .HasDatabaseName("ix_step_counts_sys_created_at");
 
                     b.HasIndex("TenantId", "OriginalId")
                         .HasDatabaseName("ix_step_counts_tenant_original_id")
@@ -8885,9 +8864,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasIndex("CarbIntakeId")
                         .HasDatabaseName("ix_treatment_foods_carb_intake_id");
-
-                    b.HasIndex("SysCreatedAt")
-                        .HasDatabaseName("ix_treatment_foods_sys_created_at");
 
                     b.HasIndex("TenantId", "FoodId")
                         .HasDatabaseName("ix_treatment_foods_tenant_id_food_id");

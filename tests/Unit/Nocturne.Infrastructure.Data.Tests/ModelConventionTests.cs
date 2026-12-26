@@ -86,7 +86,6 @@ public class ModelConventionTests
     /// <summary>
     /// An index that does not lead with the tenant holds the rows of every tenant, and the planner can walk the others'
     /// to reach one tenant's. A foreign key's own index is exempt: a delete of the row it points at probes it by a uuid.
-    /// So is one on <c>sys_created_at</c>, which no read of a tenant's records orders or filters by alone.
     /// </summary>
     [Fact]
     public void NoIndexOfARecordTable_LeavesOutTheTenant()
@@ -94,9 +93,26 @@ public class ModelConventionTests
         var model = Model();
         V4RecordTables.All.Select(t => t.Entity).Append(typeof(StateSpanEntity)).Distinct()
             .SelectMany(type => model.FindEntityType(type)!.GetIndexes()
-                .Where(i => Columns(i).First() is not (nameof(ITenantScoped.TenantId) or nameof(ISystemCreated.SysCreatedAt)))
+                .Where(i => Columns(i).First() is not nameof(ITenantScoped.TenantId))
                 .Where(i => !i.Properties.Any(p => p.IsForeignKey() || p.ClrType == typeof(Guid?)))
                 .Select(i => i.GetDatabaseName()))
+            .Should().BeEmpty();
+    }
+
+    /// <summary>Holds for every tenant table, the ones that are no record table included.</summary>
+    [Fact]
+    public void NoIndexOfATenantTable_LeadsWithTheCreationTime()
+    {
+        var created = Model().GetEntityTypes()
+            .Where(e => typeof(ITenantScoped).IsAssignableFrom(e.ClrType)
+                && e.FindProperty(nameof(ISystemCreated.SysCreatedAt)) is not null)
+            .ToList();
+        created.Select(e => e.ClrType).Should().Contain(
+            [typeof(TreatmentFoodEntity), typeof(FoodEntity), typeof(ConnectorFoodEntryEntity), typeof(SettingsEntity)]);
+
+        created.SelectMany(e => e.GetIndexes())
+            .Where(i => Columns(i).First() == nameof(ISystemCreated.SysCreatedAt))
+            .Select(i => i.GetDatabaseName())
             .Should().BeEmpty();
     }
 
