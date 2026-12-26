@@ -597,6 +597,14 @@ internal static class HomeAssistantApp
         public int Segments => Prefix.Split('/', StringSplitOptions.RemoveEmptyEntries).Length;
     }
 
+    private sealed class GatewayRouteState
+    {
+        public string? Path { get; set; }
+        public string? Cluster { get; set; }
+        public bool CookieAbsent { get; set; }
+        public SortedDictionary<int, Dictionary<string, string>> Transforms { get; } = [];
+    }
+
     /// <summary>
     /// The gateway's routes as Caddy <c>handle</c> blocks, most specific first, which is the order
     /// YARP matches them in: more literal segments first, and an exact path before a catch-all
@@ -605,9 +613,8 @@ internal static class HomeAssistantApp
     private static string Routes(YamlMappingNode gateway, IReadOnlyDictionary<string, Ports> servicePorts)
     {
         var env = RawEnvironment(gateway);
-        var routes = new Dictionary<string, (string? Path, string? Cluster)>(StringComparer.Ordinal);
+        var routes = new Dictionary<string, GatewayRouteState>(StringComparer.Ordinal);
         var clusters = new Dictionary<string, string>(StringComparer.Ordinal);
-        var transforms = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 
         foreach (var (key, value) in env.Where(pair => pair.Key.StartsWith("REVERSEPROXY__", StringComparison.Ordinal)))
         {
@@ -616,16 +623,39 @@ internal static class HomeAssistantApp
             if (route.Success)
             {
                 var id = route.Groups["id"].Value;
-                var current = routes.GetValueOrDefault(id);
+                if (!routes.TryGetValue(id, out var current))
+                    routes[id] = current = new GatewayRouteState();
                 var rest = route.Groups["rest"].Value;
+                var headerMatch = Regex.Match(rest, @"^MATCH__HEADERS__(?<index>\d+)__(?<name>.+)$");
                 var transform = Regex.Match(rest, @"^TRANSFORMS__(?<index>\d+)__(?<name>.+)$");
                 if (rest == "MATCH__PATH")
-                    routes[id] = (value, current.Cluster);
+                    current.Path = value;
                 else if (rest == "CLUSTERID")
-                    routes[id] = (current.Path, value);
+                    current.Cluster = value;
+                else if (headerMatch.Success)
+                {
+                    if (headerMatch.Groups["index"].Value != "0")
+                        throw new InvalidOperationException($"[home-assistant-app] Gateway route {id} has a header match the app's Caddy routes do not reproduce.");
+                    switch (headerMatch.Groups["name"].Value)
+                    {
+                        case "NAME" when value == "Cookie":
+                            current.CookieAbsent = true;
+                            break;
+                        case "MODE" when value == "NotExists":
+                            current.CookieAbsent = true;
+                            break;
+                        case "ISCASESENSITIVE" when value == "False":
+                            current.CookieAbsent = true;
+                            break;
+                        default:
+                            throw new InvalidOperationException($"[home-assistant-app] Gateway route {id} has a header match the app's Caddy routes do not reproduce.");
+                    }
+                }
                 else if (transform.Success)
                 {
-                    var set = transforms.TryGetValue(id, out var existing) ? existing : transforms[id] = [];
+                    var index = int.Parse(transform.Groups["index"].Value, System.Globalization.CultureInfo.InvariantCulture);
+                    if (!current.Transforms.TryGetValue(index, out var set))
+                        current.Transforms[index] = set = new Dictionary<string, string>(StringComparer.Ordinal);
                     set[transform.Groups["name"].Value] = value;
                 }
                 else
@@ -647,46 +677,64 @@ internal static class HomeAssistantApp
             ["HeaderPrefix"] = "X-Forwarded-",
             ["RequestHeaderOriginalHost"] = "True",
         };
-        foreach (var (id, set) in transforms)
+        var parsed = routes.Select(pair =>
         {
-            if (!set.OrderBy(pair => pair.Key).SequenceEqual(edge.OrderBy(pair => pair.Key)))
+            var state = pair.Value;
+            if (state.Path is null || state.Cluster is null)
+                throw new InvalidOperationException($"[home-assistant-app] Gateway route {pair.Key} has no path or no cluster.");
+            if (!Regex.IsMatch(state.Path, @"^(/[\w.-]+)*(/{\*\*[\w-]+})?$|^/{\*\*[\w-]+}$"))
                 throw new InvalidOperationException(
-                    $"[home-assistant-app] Gateway route {id} has transforms {string.Join(", ", set.Select(pair => $"{pair.Key}={pair.Value}"))}, which the app's Caddy routes do not reproduce.");
-        }
+                    $"[home-assistant-app] Gateway route {pair.Key} matches \"{state.Path}\"; the app's Caddy routes take literal paths with an optional trailing catch-all.");
+            var allTransforms = state.Transforms.Values.SelectMany(items => items).ToArray();
+            var removals = allTransforms.Where(item => item.Key == "RequestHeaderRemove").Select(item => item.Value).Order(StringComparer.Ordinal).ToArray();
+            var forwarded = allTransforms.Where(item => item.Key != "RequestHeaderRemove").ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal);
+            if ((allTransforms.Length > 0 && !forwarded.OrderBy(item => item.Key).SequenceEqual(edge.OrderBy(item => item.Key))) ||
+                removals.Any(header => header is not ("X-Instance-Key" or "X-Instance-Service" or "X-Nocturne-Client-Ip" or "X-Nocturne-Client-Ip-Signature")))
+                throw new InvalidOperationException(
+                    $"[home-assistant-app] Gateway route {pair.Key} has transforms Caddy does not reproduce.");
+            return (Route: new Route(state.Path, state.Cluster), state.CookieAbsent, RemoveHeaders: removals);
+        }).OrderByDescending(item => item.Route.Segments)
+          .ThenBy(item => item.Route.IsCatchAll)
+          .ThenBy(item => item.Route.Prefix, StringComparer.Ordinal)
+          .ThenByDescending(item => item.CookieAbsent)
+          .ToList();
 
         var upstreams = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        string Upstream(string clusterId)
+        string Upstream(string clusterId, IReadOnlyList<string> removeHeaders)
         {
             if (!clusters.TryGetValue(clusterId, out var address))
                 throw new InvalidOperationException($"[home-assistant-app] The gateway routes to {clusterId}, which has no destination.");
             var service = Regex.Match(address, @"^http://(?<service>[\w-]+)$").Groups["service"].Value;
             if (!servicePorts.TryGetValue(service, out var ports))
                 throw new InvalidOperationException($"[home-assistant-app] The gateway routes to {address}, which the app does not run.");
-            var snippet = "to_" + service.Replace('-', '_');
-            upstreams[snippet] = $"{Loopback}:{ports.App}";
+            var suffix = removeHeaders.Count == 0 ? "" : "_" + string.Join("_", removeHeaders.Select(header => header.Replace("X-", "", StringComparison.Ordinal).Replace('-', '_')));
+            var snippet = "to_" + service.Replace('-', '_') + suffix;
+            var blocks = new StringBuilder("reverse_proxy ").Append(Loopback).Append(':').Append(ports.App).Append(" {\n\t\theader_up X-Forwarded-For {http.request.client_ip}\n");
+            foreach (var header in removeHeaders)
+                blocks.Append("\t\theader_up -").Append(header).Append('\n');
+            blocks.Append("\t}\n");
+            upstreams[snippet] = blocks.ToString();
             return snippet;
         }
 
-        var parsed = routes.Select(pair =>
-        {
-            var (path, cluster) = pair.Value;
-            if (path is null || cluster is null)
-                throw new InvalidOperationException($"[home-assistant-app] Gateway route {pair.Key} has no path or no cluster.");
-            if (!Regex.IsMatch(path, @"^(/[\w.-]+)*(/\{\*\*[\w-]+\})?$|^/\{\*\*[\w-]+\}$"))
-                throw new InvalidOperationException(
-                    $"[home-assistant-app] Gateway route {pair.Key} matches \"{path}\"; the app's Caddy routes take literal paths with an optional trailing catch-all.");
-            return new Route(path, cluster);
-        })
-        .OrderByDescending(route => route.Segments)
-        .ThenBy(route => route.IsCatchAll)
-        .ThenBy(route => route.Prefix, StringComparer.Ordinal)
-        .ToList();
-
         var handles = new StringBuilder();
         var emitted = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var route in parsed)
+        var matcherIndex = 0;
+        foreach (var item in parsed)
         {
-            var snippet = Upstream(route.Cluster);
+            var route = item.Route;
+            var snippet = Upstream(route.Cluster, item.RemoveHeaders);
+            if (item.CookieAbsent)
+            {
+                var matcher = "route_" + matcherIndex++;
+                var paths = route.IsCatchAll ? $"{route.Prefix} {route.Prefix}/*" : route.Prefix;
+                handles.Append("\t\t@").Append(matcher).Append(" {\n\t\t\tpath ").Append(paths)
+                    .Append("\n\t\t\tnot header Cookie *\n")
+                    .Append("\t\t\tnot path_regexp traversal_").Append(matcher)
+                    .Append(" (?i)(^|/)(\\.|%2e){1,2}(/|$)\n\t\t}\n")
+                    .Append("\t\thandle @").Append(matcher).Append(" {\n\t\t\timport ").Append(snippet).Append("\n\t\t}\n");
+                continue;
+            }
             // A handle takes one path matcher, so a catch-all, which YARP also matches on its bare
             // prefix, is two handles in a row.
             string[] matchers = route switch
@@ -701,16 +749,15 @@ internal static class HomeAssistantApp
                 handles.Append("\t\thandle").Append(matcher).Append(" {\n\t\t\timport ").Append(snippet).Append("\n\t\t}\n");
         }
 
-        if (parsed.Count == 0 || parsed[^1] is not { IsCatchAll: true, Prefix: "" })
+        if (parsed.Count == 0 || parsed[^1].Route is not { IsCatchAll: true, Prefix: "" })
             throw new InvalidOperationException("[home-assistant-app] The gateway has no route for every other path, so the app's Caddy would answer 404 for the web app.");
 
         var text = new StringBuilder(GeneratedNotice);
         text.Append("# The gateway's routes. Caddy is the only hop in the app, so it names the client as the\n");
         text.Append("# bundled Caddy does in front of the gateway.\n");
-        foreach (var (snippet, address) in upstreams)
+        foreach (var (snippet, reverseProxy) in upstreams)
         {
-            text.Append('(').Append(snippet).Append(") {\n\treverse_proxy ").Append(address).Append(" {\n");
-            text.Append("\t\theader_up X-Forwarded-For {http.request.client_ip}\n\t}\n}\n\n");
+            text.Append('(').Append(snippet).Append(") {\n\t").Append(reverseProxy).Append("}\n\n");
         }
         text.Append("(nocturne_routes) {\n\troute {\n").Append(handles).Append("\t}\n}\n");
         return text.ToString();

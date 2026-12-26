@@ -18,9 +18,11 @@
             <PrivateAssets>all</PrivateAssets>
         </PackageReference>
         <PackageReference Include="FluentAssertions" />
+        <PackageReference Include="YamlDotNet" />
     </ItemGroup>
     <ItemGroup>
         <FrameworkReference Include="Microsoft.AspNetCore.App" />
         <ProjectReference Include="..\..\..\src\Gateway\Nocturne.Gateway\Nocturne.Gateway.csproj" />
+        <ProjectReference Include="..\..\Shared\Nocturne.Tests.RepoTree\Nocturne.Tests.RepoTree.csproj" />
     </ItemGroup>
 </Project>

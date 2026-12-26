@@ -67,6 +67,18 @@ public class HomeAssistantAppTests
               REVERSEPROXY__ROUTES__route2__CLUSTERID: "cluster_nocturne-web"
               REVERSEPROXY__ROUTES__route3__MATCH__PATH: "/pebble"
               REVERSEPROXY__ROUTES__route3__CLUSTERID: "cluster_nocturne-api"
+              REVERSEPROXY__ROUTES__route4__MATCH__PATH: "/api/v1/{**catch-all}"
+              REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__NAME: "Cookie"
+              REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__MODE: "NotExists"
+              REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__ISCASESENSITIVE: "False"
+              REVERSEPROXY__ROUTES__route4__CLUSTERID: "cluster_nocturne-api"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__0__X-Forwarded: "Off"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__2__RequestHeaderRemove: "X-Instance-Key"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__3__RequestHeaderRemove: "X-Instance-Service"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__4__RequestHeaderRemove: "X-Nocturne-Client-Ip"
+              REVERSEPROXY__ROUTES__route4__TRANSFORMS__5__RequestHeaderRemove: "X-Nocturne-Client-Ip-Signature"
               REVERSEPROXY__CLUSTERS__cluster_nocturne-api__DESTINATIONS__destination1__ADDRESS: "http://nocturne-api"
               REVERSEPROXY__CLUSTERS__cluster_nocturne-web__DESTINATIONS__destination1__ADDRESS: "http://nocturne-web"
               NOCTURNE_API_HTTP: "http://nocturne-api:8080"
@@ -224,7 +236,7 @@ public class HomeAssistantAppTests
         var compose = Compose
             .Replace(
                 "      REVERSEPROXY__ROUTES__route3__MATCH__PATH: \"/pebble\"",
-                "      REVERSEPROXY__ROUTES__route3__MATCH__PATH: \"/pebble\"\n      REVERSEPROXY__ROUTES__route4__MATCH__PATH: \"/pebble/{**rest}\"\n      REVERSEPROXY__ROUTES__route4__CLUSTERID: \"cluster_nocturne-web\"");
+                "      REVERSEPROXY__ROUTES__route3__MATCH__PATH: \"/pebble\"\n      REVERSEPROXY__ROUTES__route5__MATCH__PATH: \"/pebble/{**rest}\"\n      REVERSEPROXY__ROUTES__route5__CLUSTERID: \"cluster_nocturne-web\"");
 
         var routes = Render(compose)["routes.caddy"];
 
@@ -473,6 +485,7 @@ public class HomeAssistantAppTests
         handles.Should().Equal(
             "/api/oauth -> to_nocturne_api",
             "/api/oauth/* -> to_nocturne_api",
+            "@route_0 -> to_nocturne_api_Instance_Key_Instance_Service_Nocturne_Client_Ip_Nocturne_Client_Ip_Signature",
             "/pebble -> to_nocturne_api",
             "/api -> to_nocturne_web",
             "/api/* -> to_nocturne_web",
@@ -493,6 +506,34 @@ public class HomeAssistantAppTests
         var render = () => Render(compose);
 
         render.Should().Throw<InvalidOperationException>().WithMessage("*route0 has transforms*");
+    }
+
+    [Fact]
+    public void CookieFreeLegacyRoutesKeepTheirMatcherAndEveryHeaderRemoval()
+    {
+        var caddy = Render()["routes.caddy"];
+
+        caddy.Should().Contain("path /api/v1 /api/v1/*\n\t\t\tnot header Cookie *\n\t\t\tnot path_regexp traversal");
+        caddy.Should().Contain("header_up -X-Instance-Key");
+        caddy.Should().Contain("header_up -X-Instance-Service");
+        caddy.Should().Contain("header_up -X-Nocturne-Client-Ip");
+        caddy.Should().Contain("header_up -X-Nocturne-Client-Ip-Signature");
+        caddy.IndexOf("handle @route_", StringComparison.Ordinal).Should().BeLessThan(
+            caddy.IndexOf("handle /api/*", StringComparison.Ordinal));
+        caddy.Should().Contain("handle /api/*", "the cookie-bearing request still falls through to the web route");
+    }
+
+    [Fact]
+    public void AnUnknownHeaderMatchFailsThePublish()
+    {
+        var compose = Compose.Replace(
+            "REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__NAME: \"Cookie\"",
+            "REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__NAME: \"Authorization\"",
+            StringComparison.Ordinal);
+
+        var render = () => Render(compose);
+
+        render.Should().Throw<InvalidOperationException>().WithMessage("*header match*");
     }
 
     [Fact]
