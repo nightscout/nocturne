@@ -57,7 +57,7 @@ public abstract partial class BaseConnectorService<TConfig>
 
     private void CountUnread(SyncResult result)
     {
-        result.ItemsUnreadable = Unread.LeftOut.Count(record => record.Kind is UnreadRecordKind.Record);
+        result.ItemsUnreadable = Unread.LeftOut.Count(record => record.Kind is UnreadRecordKind.Record) + Unread.CountedOnly;
         result.DosesUnreadable = Unread.LeftOut.Count(record => record.Kind is UnreadRecordKind.Carbs or UnreadRecordKind.Insulin);
         result.UnreadableBasalPrograms.Clear();
         result.UnreadableBasalPrograms.AddRange(Unread.LeftOut

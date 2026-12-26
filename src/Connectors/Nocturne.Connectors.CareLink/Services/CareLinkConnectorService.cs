@@ -305,13 +305,17 @@ public class CareLinkConnectorService
 
         try
         {
-            var served = new List<FeedRecord>();
+            var undated = new List<DateTime>();
             var silentSince = CareLinkPumpSilence.SilentSince(data, Clock.GetUtcNow());
-            var readings = _sgMapper.Map(data, pumpOffsetMs, silentSince, firstSeen, served);
-            if (Unread.Take(UnreadRecordKind.Record, served) is > 0 and var undated)
+            var readings = _sgMapper.Map(data, pumpOffsetMs, silentSince, firstSeen, undated);
+            if (undated.Count > 0)
+            {
+                // Most are stored from before the silence, and the connection list shows the last upload.
+                Unread.CountedOnly += undated.Count;
                 _logger.LogWarning(
                     "[{ConnectorSource}] Left out {Count} readings: the pump time stood still since the last pump upload at {LastUpload:o}, so it cannot date them",
-                    ConnectorSource, undated, silentSince);
+                    ConnectorSource, undated.Count, silentSince);
+            }
 
             await PublishRecordTypeAsync(result, activeTypes, readings, config, cancellationToken);
         }

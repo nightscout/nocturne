@@ -2,7 +2,6 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Models;
 using Nocturne.Connectors.CareLink.Utilities;
-using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -21,8 +20,8 @@ public class CareLinkSensorGlucoseMapper(ILogger logger)
     /// <param name="pumpOffsetMs">The offset the sync reads pump times with.</param>
     /// <param name="silentSince">When a silent pump last uploaded (<see cref="CareLinkPumpSilence.SilentSince"/>), or null.</param>
     /// <param name="firstSeen">What an earlier sync kept of the same upload, or null.</param>
-    /// <param name="served">
-    /// Takes each usable reading, unread when it is left out because the pump's clock stood still. A reading of a
+    /// <param name="undated">
+    /// Takes the time of each usable reading left out because the pump's clock stood still. A reading of a
     /// silent pump dated after its last upload is left out too, and not added: a fast clock dates it so.
     /// </param>
     public List<SensorGlucose> Map(
@@ -30,16 +29,16 @@ public class CareLinkSensorGlucoseMapper(ILogger logger)
         double pumpOffsetMs,
         DateTime? silentSince = null,
         ConnectorLastUpload? firstSeen = null,
-        List<FeedRecord>? served = null)
+        List<DateTime>? undated = null)
     {
-        var dated = new List<(DateTime Timestamp, int Mgdl, string PumpTime)>();
+        var dated = new List<(DateTime Timestamp, int Mgdl)>();
         foreach (var sg in data.Sgs ?? [])
         {
             if (sg is not { Kind: "SG" } || string.IsNullOrEmpty(sg.Datetime))
                 continue;
 
             if (CareLinkTimestampParser.ParseSgTimestamp(sg.Datetime, pumpOffsetMs) is { } timestamp)
-                dated.Add((timestamp, sg.Sg, sg.Datetime));
+                dated.Add((timestamp, sg.Sg));
             else if (sg.Sg > 0)
                 _logger.LogWarning("Could not parse CareLink SG timestamp: {Timestamp}", sg.Datetime);
         }
@@ -52,14 +51,13 @@ public class CareLinkSensorGlucoseMapper(ILogger logger)
         {
             if (CareLinkPumpSilence.ClockStoodStill(data, dated.Max(reading => reading.Timestamp), pumpOffsetMs, firstSeen))
             {
-                served?.AddRange(usable.Select(reading => Served(reading.PumpTime, isUnread: true)));
+                undated?.AddRange(usable.Select(reading => reading.Timestamp));
                 return [];
             }
 
             usable.RemoveAll(reading => reading.Timestamp > lastUpload);
         }
 
-        served?.AddRange(usable.Select(reading => Served(reading.PumpTime, isUnread: false)));
         var deviceName = $"CareLink {data.MedicalDeviceFamily ?? "Unknown"}";
         var trendAt = CareLinkTimestampParser.ParseSgTimestamp(data.LastSG?.Datetime, pumpOffsetMs);
 
@@ -77,8 +75,5 @@ public class CareLinkSensorGlucoseMapper(ILogger logger)
         if (silentSince is not null)
             readings.ForEach(StoredAfterSilence.Mark);
         return readings;
-
-        // By the pump time as it was sent: while that clock stands still, the time read from it moves at every sync.
-        static FeedRecord Served(string pumpTime, bool isUnread) => new(UnreadRecord.KeyOf("sg", pumpTime), At: null, isUnread);
     }
 }

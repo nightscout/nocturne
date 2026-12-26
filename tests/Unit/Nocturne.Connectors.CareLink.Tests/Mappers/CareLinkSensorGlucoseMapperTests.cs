@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.CareLink.Mappers;
 using Nocturne.Connectors.CareLink.Models;
 using Nocturne.Connectors.CareLink.Utilities;
-using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -179,14 +178,14 @@ public class CareLinkSensorGlucoseMapperTests
     private (string[] Stored, string[] Undated) MapSilent(
         CareLinkData data, ConnectorLastUpload? firstSeen = null, double? offsetMs = null)
     {
-        var served = new List<FeedRecord>();
+        var undated = new List<DateTime>();
         var stored = _mapper.Map(
             data,
             offsetMs ?? CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, null)!.Ms,
             CareLinkPumpSilence.SilentSince(data, DateTimeOffset.FromUnixTimeMilliseconds(data.CurrentServerTime)),
             firstSeen,
-            served);
-        return ([.. stored.Select(r => $"{r.Timestamp:HH:mm}")], [.. served.Where(r => r.IsUnread).Select(r => r.Key[^8..^3])]);
+            undated);
+        return ([.. stored.Select(r => $"{r.Timestamp:HH:mm}")], [.. undated.Select(t => $"{t:HH:mm}")]);
     }
 
     /// <summary>What a sync at <paramref name="seenAt"/> (UTC) kept of the pump's upload at 12:30.</summary>

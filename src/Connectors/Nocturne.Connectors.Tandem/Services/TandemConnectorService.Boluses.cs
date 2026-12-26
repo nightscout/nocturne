@@ -102,6 +102,21 @@ public partial class TandemConnectorService
         return settled;
     }
 
+    /// <summary>
+    /// <paramref name="doses"/> without each unread one that is in none of <paramref name="read"/> and has a stored row:
+    /// an earlier sync read that bolus, and the end of its extended part came without the day it was requested on.
+    /// </summary>
+    private async Task<List<FeedRecord>> WithoutStoredAsync(
+        List<FeedRecord> doses, IReadOnlyList<Bolus> read, CancellationToken cancellationToken)
+    {
+        var ids = doses.Where(dose => dose.IsUnread).Select(dose => dose.Key).Except(read.Select(bolus => bolus.LegacyId!)).ToList();
+        if (ids.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+            return doses;
+
+        var stored = await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, ids, cancellationToken);
+        return [.. doses.Where(dose => !dose.IsUnread || !ids.Contains(dose.Key) || !stored.ContainsKey(dose.Key))];
+    }
+
     private static HashSet<string> EventsOf(Bolus bolus) =>
         [.. (bolus.PumpRecordId ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)];
 

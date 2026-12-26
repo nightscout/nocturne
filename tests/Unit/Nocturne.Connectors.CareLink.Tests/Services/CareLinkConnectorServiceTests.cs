@@ -574,11 +574,8 @@ public partial class CareLinkConnectorServiceTests
 
         silent.ItemsSynced[SyncDataType.Glucose].Should().Be(0);
         silent.ItemsUnreadable.Should().Be(1);
-        (await SyncAt(45, "2026-01-01T10:00:00")).ItemsUnreadable.Should().Be(1);
-        store.Unread.Standing.Should().ContainSingle("the later sync reads another time from the same reading")
-            .Which.Value.At.Should().BeNull();
+        store.Unread.Standing.Should().BeEmpty("the reading was stored before the silence");
         (await SyncAt(30, "2026-01-01T10:28:00")).ItemsSynced[SyncDataType.Glucose].Should().Be(1, "this clock ran on");
-        store.Unread.Standing.Should().BeEmpty();
     }
 
     [Fact]

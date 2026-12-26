@@ -413,10 +413,12 @@ public partial class TandemE2eSyncTests
         System.Text.RegularExpressions.Regex.Replace(logEvent, "\"pumpDateTime\": \"[^\"]*\"", "\"pumpDateTime\": null");
 
     /// <summary>One run over 14 to 18 May whose log is <paramref name="log"/> as it stands, with times that cannot be read.</summary>
-    private static async Task<(Fixture Fixture, SyncResult Result)> RunOverAsync(params string[] log)
+    private static Task<(Fixture Fixture, SyncResult Result)> RunOverAsync(params string[] log) => RunOverAsync(null, log);
+
+    private static async Task<(Fixture Fixture, SyncResult Result)> RunOverAsync(StoringConnectorPublisher? store, string[] log)
     {
         var fixture = new Fixture(
-            PumperUpTo("2026-05-18T10:00:00", first: "2026-05-10T00:00:00"), clock: At(5, 18, 15), timezoneOffset: 0, timeZoneId: "UTC")
+            PumperUpTo("2026-05-18T10:00:00", first: "2026-05-10T00:00:00"), publisher: store, clock: At(5, 18, 15), timezoneOffset: 0, timeZoneId: "UTC")
         {
             Answers = request => request.Contains("pump-logs")
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(PumpLogsOf(log), Encoding.UTF8, "application/json") }
@@ -444,10 +446,7 @@ public partial class TandemE2eSyncTests
     public async Task What_the_log_left_out_stands_under_one_key_until_a_sync_reads_it()
     {
         var store = new StoringConnectorPublisher();
-        Task<SyncResult> SyncAsync(params string[] log) => new Fixture(
-                PumperUpTo("2026-05-18T10:00:00", first: "2026-05-10T00:00:00"), PumpLogsOf(log), publisher: store,
-                clock: At(5, 18, 15), timezoneOffset: 0, timeZoneId: "UTC")
-            .RunAsync(new SyncRequest { From = Utc(2026, 5, 14, 0, 0, 0) });
+        async Task SyncAsync(params string[] log) => (await RunOverAsync(store, log)).Result.Success.Should().BeTrue();
         var bolus = Completed(20, 1110, "2026-05-15T22:01:00", 1);
         var end = Completed(21, 1300, "2026-05-16T01:01:00", 3);
         var reading = Logs.Cgm(1000, "2026-05-15T09:00:00", "2026-05-15T09:00:00", 120);
@@ -464,8 +463,26 @@ public partial class TandemE2eSyncTests
             store.Unread.Standing[dose.Key].At.Should().BeNull();
         }
 
-        (await SyncAsync(bolus, end, reading)).Success.Should().BeTrue();
+        await SyncAsync(bolus, end, reading);
         store.Unread.Standing.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task The_end_of_an_extended_bolus_read_alone_is_no_missing_dose_when_the_bolus_is_stored(bool stored, int missing)
+    {
+        var store = new StoringConnectorPublisher();
+        async Task<SyncResult> SyncAsync(params string[] log) => (await RunOverAsync(store, log)).Result;
+        if (stored)
+            await SyncAsync(
+                [.. Request(1100, "2026-05-15T22:00:00", 0, 0, options: 1, percentNow: 25, minutes: 180),
+                 Completed(20, 1110, "2026-05-15T22:01:00", 1)]);
+
+        var result = await SyncAsync(Completed(21, 1300, "2026-05-16T01:01:00", 3));
+
+        result.DosesUnreadable.Should().Be(missing);
+        store.Unread.Standing.Should().HaveCount(missing);
     }
 
     [Fact]

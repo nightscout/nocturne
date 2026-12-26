@@ -895,7 +895,8 @@ public partial class TandemConnectorService
             List<FeedRecord> doses =
                 [.. decomposed.Doses.Where(dose => dose.At is not { } at || window is not { } bounds || bounds.Holds(at))];
             if (activeTypes.Contains(SyncDataType.Boluses)
-                && Unread.Take(UnreadRecordKind.Insulin, doses) is > 0 and var leftOut)
+                && Unread.Take(
+                    UnreadRecordKind.Insulin, await WithoutStoredAsync(doses, decomposed.Boluses, cancellationToken)) is > 0 and var leftOut)
                 _logger.LogWarning(
                     "[{Source}] Left out {Count} doses with no delivered amount, no readable time or no bolus in the pump log",
                     ConnectorSource, leftOut);
