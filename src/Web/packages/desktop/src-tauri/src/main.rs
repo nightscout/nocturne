@@ -4,7 +4,8 @@
 // redirect and login is CAPTCHA-gated, so a plain web flow cannot receive the auth code.
 // This app opens the CareLink login in its own webview, lets the user solve the captcha,
 // intercepts the custom-scheme redirect via on_navigation, and relays the captured code
-// to the Nocturne server, which owns the PKCE exchange and stores the connector secrets.
+// to the Nocturne server, which owns the PKCE exchange and stores the connector secrets once the
+// user confirms the account.
 //
 // The app authenticates to Nocturne with a short-lived link code minted by the web UI
 // (nocturne-connect://link?server=…&token=…), either pasted in or opened from the browser through
@@ -16,6 +17,7 @@
 mod alert_actuation;
 mod app_dir;
 mod auth;
+mod carelink_flow;
 mod client_devices;
 mod device_capabilities;
 mod glucose_file;
@@ -51,7 +53,7 @@ type SessionState = Mutex<Session>;
 
 /// Error shape returned to the frontend; `status` carries the upstream HTTP status when the
 /// failure came from the Nocturne API (401 ⇒ the link code expired).
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CommandError {
     status: Option<u16>,
@@ -87,14 +89,6 @@ struct LinkInfo {
 struct StartResponse {
     authorize_url: Option<String>,
     state: Option<String>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CompleteResponse {
-    success: bool,
-    username: Option<String>,
-    country: Option<String>,
 }
 
 fn http_client() -> CommandResult<reqwest::Client> {
@@ -276,48 +270,23 @@ async fn start_connect(region: String, app: tauri::AppHandle) -> CommandResult<(
     Ok(())
 }
 
-/// Relays the captured code to the server, which exchanges it (PKCE) and stores the
-/// connector secrets for the linked tenant.
+/// Relays the captured code to the server (`carelink_flow::complete`).
 #[tauri::command]
-async fn complete_connect(code: String, app: tauri::AppHandle) -> CommandResult<CompleteResponse> {
-    let (server_url, token, flow_state) = {
-        let session = app.state::<SessionState>();
-        let session = session.lock().unwrap();
-        match (&session.server_url, &session.token, &session.flow_state) {
-            (Some(s), Some(t), Some(f)) => (s.clone(), t.clone(), f.clone()),
-            _ => return Err(CommandError::new("No sign-in in progress.")),
-        }
-    };
+async fn complete_connect(
+    code: String,
+    app: tauri::AppHandle,
+) -> CommandResult<carelink_flow::CompleteResponse> {
+    carelink_flow::complete(&app.state::<SessionState>(), code).await
+}
 
-    let response = http_client()?
-        .post(format!(
-            "{server_url}/api/v4/connectors/carelink/connect/complete"
-        ))
-        .bearer_auth(&token)
-        .json(&serde_json::json!({ "code": code, "state": flow_state }))
-        .send()
-        .await
-        .map_err(|e| CommandError::new(format!("Could not reach {server_url}: {e}")))?;
-
-    let status = response.status().as_u16();
-    if !response.status().is_success() {
-        return Err(CommandError::http(
-            status,
-            format!("The server rejected the sign-in (HTTP {status})."),
-        ));
-    }
-
-    let body: CompleteResponse = response
-        .json()
-        .await
-        .map_err(|e| CommandError::new(format!("Unexpected response from the server: {e}")))?;
-
-    {
-        let session = app.state::<SessionState>();
-        session.lock().unwrap().flow_state = None;
-    }
-
-    Ok(body)
+/// Relays whether the linked site uses the account that signed in (`carelink_flow::confirm`).
+#[tauri::command]
+async fn confirm_connect(
+    use_account: bool,
+    username: Option<String>,
+    app: tauri::AppHandle,
+) -> CommandResult<carelink_flow::ConfirmResponse> {
+    carelink_flow::confirm(&app.state::<SessionState>(), use_account, username).await
 }
 
 /// Closes the login webview if it is open (user cancelled).
@@ -726,6 +695,7 @@ fn main() {
             discard_pending_link,
             start_connect,
             complete_connect,
+            confirm_connect,
             cancel_login,
             companion_link_start,
             companion_is_linked,

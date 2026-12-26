@@ -42,6 +42,13 @@ public interface IConnectorConfigurationRepository
         string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy, CancellationToken ct);
 
     /// <summary>
+    /// <see cref="SaveConfigurationAsync"/> together with <see cref="SaveSecretsAsync"/>, in one write.
+    /// </summary>
+    Task<ConnectorConfigurationRecord> SaveConfigurationWithSecretsAsync(
+        string connectorName, string configurationJson, string? encryptedAddressesJson, string secretsJson, string? modifiedBy,
+        CancellationToken ct);
+
+    /// <summary>
     /// Replaces the connector's configuration and full addresses while its configuration is still
     /// <paramref name="readConfigurationJson"/>, leaving who modified it and when as they are; false
     /// when the row is gone or its configuration has changed since it was read.
