@@ -143,16 +143,8 @@ internal sealed class ServedRowChanges(
             async projection =>
             {
                 List<ServedRows> served = [];
-                foreach (var read in before)
-                {
-                    var first = await projection.GetServedNowAsync(read, CancellationToken.None);
-                    // A treatment another write sent can hold a row of this one beside rows of its own.
-                    var others = clients.RowsOf(clients.Of([first]).Values).Except(first.Around).ToList();
-                    served.Add(others.Count == 0
-                        ? first
-                        : await projection.GetServedNowAsync(first with { Around = [.. first.Around, .. others] }, CancellationToken.None));
-                }
-
+                foreach (var around in before)
+                    served.Add(await projection.GetServedNowAsync(around, CancellationToken.None));
                 return served;
             },
             null);

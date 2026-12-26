@@ -334,6 +334,7 @@ public sealed class ServedRowChangesTests : IDisposable
     [InlineData(Setup.MealWithACopyOfItsBolus)]
     [InlineData(Setup.MealWithACopyOfItsCarbs)]
     [InlineData(Setup.MealWithTwoCarbs)]
+    [InlineData(Setup.MealOfTwoSources)]
     [InlineData(Setup.DoseWithNotes)]
     [InlineData(Setup.DoseWithItsCalculation)]
     public async Task Two_writes_out_of_turn_are_told_as_reads_serve_them(Setup setup)
@@ -400,6 +401,7 @@ public sealed class ServedRowChangesTests : IDisposable
         MealWithACopyOfItsBolus,
         MealWithACopyOfItsCarbs,
         MealWithTwoCarbs,
+        MealOfTwoSources,
         DoseWithNotes,
         DoseWithItsCalculation,
     }
@@ -419,6 +421,8 @@ public sealed class ServedRowChangesTests : IDisposable
             await UploadAsync(Dose("Correction Bolus", Second));
         if (setup == Setup.MealWithACopyOfItsCarbs)
             await UploadAsync(Dose("Carb Correction", Second));
+        if (setup == Setup.MealOfTwoSources)
+            await UploadAsync(Dose("Meal Bolus", Second));
         if (setup == Setup.MealWithTwoCarbs)
         {
             var bolus = await _boluses.GetByIdAsync(await SingleIdAsync(db => db.Boluses.Select(b => b.Id)));
@@ -435,7 +439,12 @@ public sealed class ServedRowChangesTests : IDisposable
             .. (await db.Notes.Select(n => n.Id).ToListAsync()).Select(id => new Row<Note>(_notes, id)),
             .. (await db.BolusCalculations.Select(c => c.Id).ToListAsync()).Select(id => new Row<BolusCalculation>(_calculations, id)),
         ];
-        rows.Should().HaveCount(setup is Setup.MealWithACopyOfItsBolus or Setup.MealWithACopyOfItsCarbs or Setup.MealWithTwoCarbs ? 3 : 2);
+        rows.Should().HaveCount(setup switch
+        {
+            Setup.MealOfTwoSources => 4,
+            Setup.MealWithACopyOfItsBolus or Setup.MealWithACopyOfItsCarbs or Setup.MealWithTwoCarbs => 3,
+            _ => 2,
+        });
         await ReloadAsync();
         return rows;
     }

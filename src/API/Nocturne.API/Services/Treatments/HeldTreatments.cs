@@ -14,7 +14,7 @@ namespace Nocturne.API.Services.Treatments;
 internal sealed class HeldTreatments
 {
     private readonly Lock _gate = new();
-    private readonly Dictionary<Guid, StoredTreatmentRow> _known = [];
+    private readonly HashSet<Guid> _known = [];
     private readonly Dictionary<string, Treatment> _held = new(StringComparer.Ordinal);
     private int _writes;
 
@@ -48,12 +48,11 @@ internal sealed class HeldTreatments
         {
             foreach (var treatment in before.Treatments)
             {
-                if (treatment.Id is { } id && !(treatment.RecordId is { } record && _known.ContainsKey(record)))
+                if (treatment.Id is { } id && !(treatment.RecordId is { } record && _known.Contains(record)))
                     _held.TryAdd(id, treatment);
             }
 
-            foreach (var row in before.Around)
-                _known.TryAdd(row.Id, row);
+            _known.UnionWith(before.Around.Select(row => row.Id));
         }
     }
 
@@ -64,13 +63,6 @@ internal sealed class HeldTreatments
         var rows = read.SelectMany(r => r.Around).Select(row => row.Id).ToHashSet();
         lock (_gate)
             return _held.Where(held => treatments.Contains(held.Key) || PartsOf(held.Value).Any(rows.Contains)).ToDictionary(StringComparer.Ordinal);
-    }
-
-    /// <summary>The known rows <paramref name="treatments"/> were served from.</summary>
-    public IReadOnlyList<StoredTreatmentRow> RowsOf(IEnumerable<Treatment> treatments)
-    {
-        lock (_gate)
-            return [.. treatments.SelectMany(PartsOf).Where(_known.ContainsKey).Select(id => _known[id]).Distinct()];
     }
 
     /// <summary>
@@ -95,7 +87,7 @@ internal sealed class HeldTreatments
                     continue;
                 }
 
-                var known = served.RecordId is { } record && _known.ContainsKey(record);
+                var known = served.RecordId is { } record && _known.Contains(record);
                 var created = !_held.ContainsKey(id) && (known || change.Created);
                 if (created || _held.ContainsKey(id))
                     _held[id] = served;
