@@ -232,12 +232,8 @@ public class RecentTreatmentRepublishTests : IDisposable
     {
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = _context.TenantId,
-            LegacyId = "t-1",
-            DataSource = Source,
-            Carbs = 40,
-            Timestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc),
+            Id = Guid.CreateVersion7(), TenantId = _context.TenantId, LegacyId = "t-1", DataSource = Source,
+            Carbs = 40, Timestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc),
         });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
@@ -253,13 +249,8 @@ public class RecentTreatmentRepublishTests : IDisposable
     {
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = _context.TenantId,
-            LegacyId = "t-1",
-            DataSource = Source,
-            Carbs = 35,
-            Timestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc),
-            DeletedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(), TenantId = _context.TenantId, LegacyId = "t-1", DataSource = Source,
+            Carbs = 35, Timestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc), DeletedAt = DateTime.UtcNow,
         });
         _context.Entry(_context.CarbIntakes.Local.Single()).Property("DeletedByUser").CurrentValue = true;
         await _context.SaveChangesAsync();
@@ -512,31 +503,16 @@ public class RecentTreatmentRepublishTests : IDisposable
 
     private static Treatment AapsRequest() => new()
     {
-        Id = "aaps-request",
-        EventType = "Profile Switch",
-        Mills = RequestMills,
-        EnteredBy = "openaps://AndroidAPS",
-        Profile = "Rhys (110%,1h)",
-        OriginalProfileName = "Rhys",
-        OriginalDuration = 3_600_000,
-        Percentage = 110,
-        Timeshift = 3_600_000,
-        Duration = 60,
-        DataSource = Source,
+        Id = "aaps-request", EventType = "Profile Switch", Mills = RequestMills, EnteredBy = "openaps://AndroidAPS",
+        Profile = "Rhys (110%,1h)", OriginalProfileName = "Rhys", OriginalDuration = 3_600_000, Percentage = 110,
+        Timeshift = 3_600_000, Duration = 60, DataSource = Source,
     };
 
     private static Treatment AapsEffective(int durationMs) => new()
     {
-        Id = "aaps-effective",
-        EventType = "Note",
-        Mills = RequestMills + 90_000,
-        EnteredBy = "openaps://AndroidAPS",
-        Notes = $"Rhys (110%,{durationMs / 60_000}m)",
-        OriginalProfileName = "Rhys",
-        OriginalPercentage = 110,
-        OriginalTimeshift = 3_600_000,
-        OriginalDuration = durationMs,
-        OriginalEnd = RequestMills + durationMs,
+        Id = "aaps-effective", EventType = "Note", Mills = RequestMills + 90_000, EnteredBy = "openaps://AndroidAPS",
+        Notes = $"Rhys (110%,{durationMs / 60_000}m)", OriginalProfileName = "Rhys", OriginalPercentage = 110,
+        OriginalTimeshift = 3_600_000, OriginalDuration = durationMs, OriginalEnd = RequestMills + durationMs,
         DataSource = Source,
     };
 
@@ -544,12 +520,8 @@ public class RecentTreatmentRepublishTests : IDisposable
 
     private static Treatment ProfileSwitch(string id, DateTime at, string profile, double duration = 0) => new()
     {
-        Id = id,
-        EventType = "Profile Switch",
-        Profile = profile,
-        Duration = duration,
-        Created_at = at.ToString("yyyy-MM-ddTHH:mm:ss.000Z"),
-        DataSource = Source,
+        Id = id, EventType = "Profile Switch", Profile = profile, Duration = duration,
+        Created_at = at.ToString("yyyy-MM-ddTHH:mm:ss.000Z"), DataSource = Source,
     };
 
     private Task<List<ProfileActivationEntity>> ActivationsAsync() =>
@@ -560,12 +532,8 @@ public class RecentTreatmentRepublishTests : IDisposable
 
     private static Treatment Override(double duration) => new()
     {
-        Id = "ov-1",
-        EventType = "Temporary Override",
-        Duration = duration,
-        ReasonDisplay = "Exercise",
-        Created_at = "2026-03-01T12:00:00.000Z",
-        DataSource = Source,
+        Id = "ov-1", EventType = "Temporary Override", Duration = duration, ReasonDisplay = "Exercise",
+        Created_at = "2026-03-01T12:00:00.000Z", DataSource = Source,
     };
 
     private static Treatment OverrideWithBolus(double duration)
@@ -578,24 +546,14 @@ public class RecentTreatmentRepublishTests : IDisposable
 
     private static Treatment LoopSuspension(double duration) => new()
     {
-        Id = "ov-1",
-        EventType = "OpenAPS Offline",
-        Duration = duration,
-        Reason = "OTHER",
-        Created_at = "2026-03-01T12:00:00.000Z",
-        DataSource = Source,
+        Id = "ov-1", EventType = "OpenAPS Offline", Duration = duration, Reason = "OTHER",
+        Created_at = "2026-03-01T12:00:00.000Z", DataSource = Source,
     };
 
     private static Treatment TemporaryTarget(double duration) => new()
     {
-        Id = "ov-1",
-        EventType = "Temporary Target",
-        Duration = duration,
-        TargetTop = 140,
-        TargetBottom = 140,
-        Units = "mg/dl",
-        Created_at = "2026-03-01T12:00:00.000Z",
-        DataSource = Source,
+        Id = "ov-1", EventType = "Temporary Target", Duration = duration, TargetTop = 140, TargetBottom = 140,
+        Units = "mg/dl", Created_at = "2026-03-01T12:00:00.000Z", DataSource = Source,
     };
 
     private Task<StateSpanEntity> StoredSpanAsync() =>
@@ -607,11 +565,8 @@ public class RecentTreatmentRepublishTests : IDisposable
 
     private static Treatment Treatment(double carbs) => new()
     {
-        Id = "t-1",
-        EventType = "Carb Correction",
-        Carbs = carbs,
-        Created_at = "2026-03-01T12:00:00.000Z",
-        DataSource = Source,
+        Id = "t-1", EventType = "Carb Correction", Carbs = carbs,
+        Created_at = "2026-03-01T12:00:00.000Z", DataSource = Source,
     };
 
     private static Treatment UploadedBy(string source, double carbs)
