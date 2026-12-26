@@ -85,7 +85,9 @@ public class PredictionAsOfTests
     [InlineData(true)]
     public async Task CarbsBesideInsulinTheClampHides_AreNotCountedInTheForecast(bool lacksHiddenCarbs)
     {
-        var forecast = await new Run(lacksHiddenCarbs).Service.GetPredictionsAsync(asOf: AsOf);
+        var enoughForCob = Enumerable.Range(0, 60).Select(i => new Entry { Mgdl = 150, Mills = AsOfMills - i * 5 * Minute }).ToArray();
+
+        var forecast = await new Run(lacksHiddenCarbs, enoughForCob).Service.GetPredictionsAsync(asOf: AsOf);
 
         (forecast.Cob is null, forecast.CarbsNotCounted).Should().Be((lacksHiddenCarbs, lacksHiddenCarbs));
     }
