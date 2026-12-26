@@ -36,7 +36,7 @@ public class RepeatedTandemProfileReadsTests(ApiIntegrationTestFixture fixture, 
     private static readonly DateTime Start = new(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc);
 
     private sealed record Answers(
-        string Default, string Weekday, string Other, double? Sens, double? CarbRatio, double? Basal, (double, double) Targets, double? Dia);
+        string Default, string Weekday, string Other, double? Sens, double? CarbRatio, double? Basal, (double, double)? Targets, double? Dia);
 
     [Theory]
     [MemberData(nameof(Seeds))]
@@ -161,7 +161,7 @@ public class RepeatedTandemProfileReadsTests(ApiIntegrationTestFixture fixture, 
                     await services.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(at),
                     await services.GetRequiredService<ICarbRatioResolver>().GetCarbRatioAsync(at),
                     await services.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(at),
-                    await services.GetRequiredService<ITargetRangeResolver>().GetBGTargetRangeAsync(at),
+                    await services.GetRequiredService<ITargetRangeResolver>().FindBGTargetRangeAsync(at),
                     await services.GetRequiredService<ITherapySettingsResolver>().GetDIAAsync(at));
             }));
         return answers;
