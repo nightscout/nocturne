@@ -659,7 +659,7 @@ public class CareLinkConnectorService
     /// </summary>
     private void NoteEndpointFailure(ConnectorSyncReason? cause)
     {
-        if (cause is not null && RequestFailure == ConnectorSyncReason.FetchFailed)
+        if (cause is not null && RequestFailure.Reason == ConnectorSyncReason.FetchFailed)
             NoteRequestFailure(cause);
     }
 

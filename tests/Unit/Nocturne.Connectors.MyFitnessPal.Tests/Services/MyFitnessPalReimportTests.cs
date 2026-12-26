@@ -86,13 +86,6 @@ public class MyFitnessPalReimportTests
             new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
     }
 
-    private Task<SyncResult> SyncFromAsync(DateTimeOffset from, params MyFitnessPalDiaryEntry[] entries)
-    {
-        var fixture = Fixture(MyFitnessPalDiary.Of(entries));
-        return fixture.Service.SyncDataAsync(
-            new SyncRequest { From = from.UtcDateTime, DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
-    }
-
     private void Stored(params string[] ids)
     {
         foreach (var id in ids)
@@ -204,7 +197,7 @@ public class MyFitnessPalReimportTests
     }
 
     [Fact]
-    public async Task A_stored_entry_that_now_has_no_carbs_value_is_not_sent_and_is_counted_as_unreadable()
+    public async Task A_stored_entry_that_now_has_no_carbs_value_is_sent_with_unknown_carbs()
     {
         Stored("no-carbs", "stored");
 
@@ -212,19 +205,21 @@ public class MyFitnessPalReimportTests
             [Entry("no-carbs") with { Carbs = false }, Entry("stored"), Entry("new") with { Carbs = false }]));
 
         result.Success.Should().BeTrue();
-        result.ItemsUnreadable.Should().Be(1);
-        _imported.Select(e => e.ExternalEntryId).Should().Equal("stored");
+        result.ItemsUnreadable.Should().Be(0);
+        _imported.Select(e => (e.ExternalEntryId, e.Carbs)).Should().Equal(("no-carbs", null), ("stored", 30m));
     }
 
-    [Fact]
-    public async Task An_entry_with_no_carbs_value_stands_until_a_sync_reads_one_or_the_source_deletes_it()
-    {
-        await ScheduledAsync(MyFitnessPalDiary.Of(
-            [Entry("fixed") with { Carbs = false }, Entry("deleted") with { Carbs = false }, Entry("same") with { Carbs = false }]));
-        _unread.Standing.Keys.Should().BeEquivalentTo("entry:fixed", "entry:deleted", "entry:same");
+    private static MyFitnessPalDiaryEntry Undated(string id) => new(id, "someday");
 
-        await ScheduledAsync(MyFitnessPalDiary.Of(
-            [Entry("fixed"), Entry("deleted", deleted: true), Entry("same") with { Carbs = false }]));
+    [Fact]
+    public async Task A_stored_entry_with_no_usable_date_stands_until_a_sync_reads_one_or_the_source_no_longer_has_it()
+    {
+        Stored("fixed", "deleted", "gone", "same");
+        await ReimportAsync(MyFitnessPalDiary.Of([Undated("fixed"), Undated("deleted"), Undated("gone"), Undated("same")]));
+        _unread.Standing.Keys.Should().BeEquivalentTo("entry:fixed", "entry:deleted", "entry:gone", "entry:same");
+
+        await ScheduledAsync(MyFitnessPalDiary.Of([Entry("fixed"), Entry("deleted", deleted: true), Undated("same")]));
+
         _unread.Standing.Keys.Should().Equal("entry:same");
     }
 
@@ -232,13 +227,14 @@ public class MyFitnessPalReimportTests
     public async Task What_the_diary_left_out_stands_until_a_read_of_it_all_finds_every_entry_with_an_id()
     {
         const string noId = """{"node":{"date":"2026-07-18"}}""";
-        const string noCarbs = """{"node":{"id":"x","date":"2026-07-18"}}""";
+        const string undated = """{"node":{"id":"x","date":"someday"}}""";
         static FakeHttpHandler Diary(params string[] edges) => Page("false", edges);
         static FakeHttpHandler Page(string hasPrevious, params string[] edges) => MyFitnessPalDiary.Answering(
             """{"data":{"batchSync":{"foodDiaryEntries":{"edges":[EDGES],"pageInfo":{"hasPreviousPage":MORE}}}}}"""
                 .Replace("MORE", hasPrevious).Replace("EDGES", string.Join(',', [.. edges, """{"node":{"id":"kept","date":"2026-07-18","consumedNutrientSet":{"totalCarbohydrates":30}}}"""])));
+        Stored("x");
 
-        (await ScheduledAsync(Diary(noId, noCarbs))).ItemsUnreadable.Should().Be(2);
+        (await ReimportAsync(Diary(noId, undated))).ItemsUnreadable.Should().Be(2);
         _unread.Standing.Keys.Should().BeEquivalentTo("entry-without-id:1", "entry:x");
 
         _state.Resume.Clear();
@@ -255,41 +251,24 @@ public class MyFitnessPalReimportTests
     }
 
     [Fact]
-    public async Task An_entry_moved_out_of_the_window_with_no_carbs_value_stands_until_a_sync_reads_one()
+    public async Task An_entry_left_out_for_its_date_does_not_stand_once_a_sync_moves_it_to_a_day_outside_the_window()
     {
         Stored("moved");
-        var moved = Entry("moved") with { Date = "2024-07-18", Carbs = false };
-
-        (await ScheduledAsync(MyFitnessPalDiary.Of(moved))).ItemsUnreadable.Should().Be(1);
+        await ReimportAsync(MyFitnessPalDiary.Of(Undated("moved")));
         _unread.Standing.Keys.Should().Equal("entry:moved");
 
-        (await ScheduledAsync(MyFitnessPalDiary.Of(moved with { Carbs = true }))).ItemsUnreadable.Should().Be(0);
+        await ScheduledAsync(MyFitnessPalDiary.Of(Entry("moved") with { Date = "2024-07-18" }));
+
         _unread.Standing.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task An_entry_the_whole_diary_no_longer_holds_does_not_stand()
+    public async Task An_entry_with_no_carbs_value_is_stored_and_leaves_no_note()
     {
-        await ScheduledAsync(MyFitnessPalDiary.Of([Entry("gone") with { Carbs = false }, Entry("same") with { Carbs = false }]));
+        (await ScheduledAsync(MyFitnessPalDiary.Of(Entry("no-carbs") with { Carbs = false }))).ItemsUnreadable.Should().Be(0);
 
-        _state.Resume.Clear();
-        await ScheduledAsync(MyFitnessPalDiary.Of([Entry("same") with { Carbs = false }]));
-
-        _unread.Standing.Keys.Should().Equal("entry:same");
-    }
-
-    [Fact]
-    public async Task A_corrected_entry_before_the_window_still_stands_because_it_is_not_sent()
-    {
-        var at = Now.AddDays(-5);
-        MyFitnessPalDiaryEntry Dated(bool carbs) => new("old", at.ToString("yyyy-MM-dd"), "12:00:00") { Carbs = carbs };
-        await SyncFromAsync(Now.AddDays(-10), Dated(false));
-        _unread.Standing.Keys.Should().Equal("entry:old");
-
-        await SyncFromAsync(Now.AddDays(-1), Dated(true));
-
-        _imported.Should().BeEmpty();
-        _unread.Standing.Keys.Should().Equal("entry:old");
+        _imported.Should().ContainSingle().Which.Carbs.Should().BeNull();
+        _unread.Standing.Should().BeEmpty();
     }
 
     [Fact]

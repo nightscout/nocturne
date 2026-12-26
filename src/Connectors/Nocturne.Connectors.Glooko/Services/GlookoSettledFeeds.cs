@@ -11,8 +11,8 @@ namespace Nocturne.Connectors.Glooko.Services;
 internal sealed class GlookoSettledFeeds
 {
     private readonly HashSet<string> _feeds = new(StringComparer.Ordinal);
-    private Dictionary<SyncDataType, int> _settled = [];
-    private Dictionary<SyncDataType, int> _seen = [];
+    private Counts _settled = Counts.None;
+    private Counts _seen = Counts.None;
 
     internal bool Any => _feeds.Count > 0;
 
@@ -21,26 +21,40 @@ internal sealed class GlookoSettledFeeds
     /// <summary>Settles <paramref name="feeds"/> with all that was counted since the last call of this or <see cref="Pass"/>.</summary>
     internal void Settle(SyncResult result, IEnumerable<string> feeds)
     {
-        var now = new Dictionary<SyncDataType, int>(result.ItemsSynced);
+        var now = Counts.Of(result);
         _feeds.UnionWith(feeds);
-        _settled = Combine(_settled, Combine(now, _seen, -1), 1);
+        _settled = _settled.Plus(now.Minus(_seen));
         _seen = now;
     }
 
     /// <summary>Leaves what was counted since the last call to the pass that reads those feeds again.</summary>
-    internal void Pass(SyncResult result) => _seen = new(result.ItemsSynced);
+    internal void Pass(SyncResult result) => _seen = Counts.Of(result);
 
     /// <summary>Takes from <paramref name="result"/> every count but those of the settled feeds.</summary>
     internal void ResetTo(SyncResult result)
     {
         result.ItemsSynced.Clear();
-        foreach (var (type, count) in _settled)
+        foreach (var (type, count) in _settled.Synced)
             result.ItemsSynced[type] = count;
+        result.FoodsNotToldApart = _settled.FoodsNotToldApart;
         _seen = _settled;
     }
 
-    private static Dictionary<SyncDataType, int> Combine(
-        IReadOnlyDictionary<SyncDataType, int> counts, IReadOnlyDictionary<SyncDataType, int> other, int sign) =>
-        counts.Keys.Union(other.Keys).ToDictionary(
-            type => type, type => counts.GetValueOrDefault(type) + sign * other.GetValueOrDefault(type));
+    private sealed record Counts(IReadOnlyDictionary<SyncDataType, int> Synced, int FoodsNotToldApart)
+    {
+        internal static readonly Counts None = new(new Dictionary<SyncDataType, int>(), 0);
+
+        internal static Counts Of(SyncResult result) =>
+            new(new Dictionary<SyncDataType, int>(result.ItemsSynced), result.FoodsNotToldApart);
+
+        internal Counts Plus(Counts other) => Combine(other, 1);
+
+        internal Counts Minus(Counts other) => Combine(other, -1);
+
+        private Counts Combine(Counts other, int sign) => new(
+            Synced.Keys.Union(other.Synced.Keys).ToDictionary(
+                type => type,
+                type => Synced.GetValueOrDefault(type) + sign * other.Synced.GetValueOrDefault(type)),
+            FoodsNotToldApart + sign * other.FoodsNotToldApart);
+    }
 }

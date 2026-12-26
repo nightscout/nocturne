@@ -136,8 +136,7 @@ public class MyFitnessPalConnectorService
         var storedMealNames = stored is null
             ? await StoredMealNamesOfMovedAsync(read.Entries, clock, from, to, mealNames, cancellationToken)
             : stored.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal);
-        var withoutCarbs = new List<FeedRecord>();
-        var foodEntryImports = _mapper.Map(entries, clock, from, to, mealNames, storedMealNames, withoutCarbs);
+        var foodEntryImports = _mapper.Map(entries, clock, from, to, mealNames, storedMealNames);
         foreach (var id in foodEntryImports.Select(import => import.ExternalEntryId).Concat(read.Deleted))
             Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(id));
         if (read is { CoversDiary: true, Unreadable: 0 })
@@ -162,8 +161,6 @@ public class MyFitnessPalConnectorService
         if (owedFrom is not null && request.IsCatchUp)
             foreach (var import in foodEntryImports.Where(import => import.ConsumedAt < AsUtc(lookbackStart)))
                 import.IsHistory = true;
-
-        TakeWithoutCarbs(withoutCarbs);
 
         await PublishRecordTypeAsync(result, activeTypes, foodEntryImports,
             config, cancellationToken,
@@ -475,13 +472,6 @@ public class MyFitnessPalConnectorService
         public bool CoversDiary => WalkedEntireDiary && Ids.Count > 0;
     }
 
-    private void TakeWithoutCarbs(List<FeedRecord> withoutCarbs)
-    {
-        if (Unread.Take(UnreadRecordKind.Record, withoutCarbs) > 0)
-            _logger.LogWarning(
-                "[{ConnectorSource}] Left out {Count} food entries with no carbs value", ConnectorSource, withoutCarbs.Count);
-    }
-
     /// <summary>
     /// Takes the entries stored in the window that the diary now has outside it off their old day: one the person
     /// moved is not imported, and <see cref="DiaryRead.Present"/> keeps it from being withdrawn.
@@ -532,13 +522,11 @@ public class MyFitnessPalConnectorService
             .ToDictionary(StringComparer.Ordinal);
         var mealNames = await ResolveMealNamesAsync(
             read.Entries, clock, DateTimeOffset.MinValue, headroom, rows, cancellationToken);
-        var withoutCarbs = new List<FeedRecord>();
         var imports = _mapper.Map(
             read.Entries.Where(e => rows.ContainsKey(e.Id)), clock, DateTimeOffset.MinValue, headroom, mealNames,
-            rows.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal), withoutCarbs);
+            rows.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal));
         foreach (var import in imports)
             Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(import.ExternalEntryId));
-        TakeWithoutCarbs(withoutCarbs);
         await PublishRecordTypeAsync(result, activeTypes, imports, config, cancellationToken, context: "moved to another day");
 
         // An inferred time can be hours off, so one is outside only when its whole day is.

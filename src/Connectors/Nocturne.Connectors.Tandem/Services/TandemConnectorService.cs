@@ -1153,7 +1153,7 @@ public partial class TandemConnectorService
                 operationName: "FetchPumpEvents",
                 cancellationToken: cancellationToken);
             _pumpLogAnswered |= response is not null;
-            return new WindowAnswer(response, response is null && IsFault(RequestFailure) ? RequestFailure : null, asked);
+            return new WindowAnswer(response, response is null && IsFault(RequestFailure.Reason) ? RequestFailure.Reason : null, asked);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
         {

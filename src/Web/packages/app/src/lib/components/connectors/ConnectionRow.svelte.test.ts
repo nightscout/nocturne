@@ -5,6 +5,7 @@ import {
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
+  ConnectorRead,
   ConnectorSourceEnd,
   ConnectorSyncReason,
   type Connection,
@@ -41,6 +42,29 @@ describe("ConnectionRow", () => {
     expect(statusItem).not.toBe(textColumn);
     expect(textColumn!.contains(status)).toBe(false);
     expect(statusItem!.nextElementSibling?.classList.contains("lucide-chevron-right")).toBe(true);
+  });
+
+  it.each([
+    [{ read: ConnectorRead.Profiles, status: 400 }, "Try again later. (Profiles, 400)"],
+    [{ read: ConnectorRead.Profiles }, "Try again later. (Profiles)"],
+    [undefined, "Try again later."],
+  ])("names the read %j that failed after the error", async (errorRead, ending) => {
+    await render(ConnectionRow, {
+      connection: {
+        ...connection,
+        status: ConnectionStatus.Error,
+        errorReason: ConnectorSyncReason.FetchFailed,
+        errorRead,
+      },
+      windowDays: 30,
+      onclick: () => {},
+    });
+
+    await expect
+      .element(
+        page.getByText(`Nocturne could not fetch data from the service. ${ending}`, { exact: true })
+      )
+      .toBeVisible();
   });
 
   it("says that the source ended beside why the sync failed", async () => {

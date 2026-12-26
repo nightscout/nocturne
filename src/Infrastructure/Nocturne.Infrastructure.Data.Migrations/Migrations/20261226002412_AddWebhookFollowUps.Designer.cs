@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261226000730_AddConnectorUnreadRecords")]
-    partial class AddConnectorUnreadRecords
+    [Migration("20261226002412_AddWebhookFollowUps")]
+    partial class AddWebhookFollowUps
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -222,6 +222,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool?>("ReceiptConfirmed")
                         .HasColumnType("boolean")
                         .HasColumnName("receipt_confirmed");
+
+                    b.Property<DateTime?>("ResolvedToldAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_told_at");
 
                     b.Property<int>("RetryCount")
                         .ValueGeneratedOnAdd()
@@ -750,6 +754,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(1536)
                         .HasColumnType("character varying(1536)")
                         .HasColumnName("secret");
+
+                    b.Property<bool>("SendsFollowUps")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sends_follow_ups");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
@@ -1943,74 +1951,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ix_connector_reset_jobs_tenant");
 
                     b.ToTable("connector_reset_jobs");
-                });
-
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.ConnectorUnreadRecordEntity", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<DateTime?>("AnnouncedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("announced_at");
-
-                    b.Property<Guid>("ConnectorConfigurationId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("connector_configuration_id");
-
-                    b.Property<DateTime?>("DismissedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("dismissed_at");
-
-                    b.Property<DateTime>("FirstLeftOutAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("first_left_out_at");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_active");
-
-                    b.Property<bool>("KeepsEarlierVersion")
-                        .HasColumnType("boolean")
-                        .HasColumnName("keeps_earlier_version");
-
-                    b.Property<string>("Kind")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("kind");
-
-                    b.Property<string>("Name")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("name");
-
-                    b.Property<string>("RecordKey")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)")
-                        .HasColumnName("record_key");
-
-                    b.Property<DateTime?>("RecordedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("recorded_at");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TenantId")
-                        .HasDatabaseName("ix_connector_unread_records_tenant_id");
-
-                    b.HasIndex("ConnectorConfigurationId", "RecordKey")
-                        .IsUnique()
-                        .HasDatabaseName("ux_connector_unread_records_configuration_key");
-
-                    b.ToTable("connector_unread_records");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.DataSourceMetadataEntity", b =>
@@ -14092,23 +14032,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Food");
-                });
-
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.ConnectorUnreadRecordEntity", b =>
-                {
-                    b.HasOne("Nocturne.Infrastructure.Data.Entities.ConnectorConfigurationEntity", "ConnectorConfiguration")
-                        .WithMany()
-                        .HasForeignKey("ConnectorConfigurationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("ConnectorConfiguration");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.DataSourceMetadataEntity", b =>
