@@ -217,6 +217,8 @@ public static class RecreationBlockStore
             var keys = new List<(string, string)> { (RecreationBlockKind.Id, "d.id::text") };
             if (Column(nameof(ILegacyIdentified.LegacyId)) is { } legacyId)
                 keys.Add((RecreationBlockKind.LegacyId, $"NULLIF({legacyId}, '')"));
+            if (typeof(IWireHashedKey).IsAssignableFrom(type.ClrType))
+                keys.AddRange(WireNames(Column).Select(name => (RecreationBlockKind.LegacyId, name)));
             if (Column(nameof(IOriginalIdentified.OriginalId)) is { } originalId)
                 keys.Add((RecreationBlockKind.OriginalId, $"NULLIF({originalId}, '')"));
             // A sleep session has both, and its key is (Source, OriginalId): its data_source is only the connector.
@@ -238,6 +240,28 @@ public static class RecreationBlockStore
             return new Source(table, keys, dataSource ?? "NULL::text", device ?? "NULL::text", writer ?? "NULL::uuid",
                 columns.Distinct(StringComparer.Ordinal).ToList());
         }
+
+        /// <summary>
+        /// The ids Nightscout may hold a treatment under beside its legacy id: the hash of that id, the prefix of a uuid,
+        /// the hash its split-off carbs go under, and the row's own uuid and its prefix. A block of the legacy id kind holds
+        /// each, since a pull that finds no row for such an id writes the document under that id itself.
+        /// </summary>
+        /// <remarks><see cref="Services.WireHashBackfill"/> gives the blocks stored before this the same ids.</remarks>
+        private static IEnumerable<string> WireNames(Func<string, string?> column)
+        {
+            yield return column(nameof(IWireHashedKey.LegacyIdHash))!;
+            yield return UuidPrefix(column(nameof(ILegacyIdentified.LegacyId))!);
+            yield return "d.id::text";
+            yield return UuidPrefix("d.id::text");
+            if (column(nameof(CarbIntakeEntity.SplitCarbsHash)) is { } splitCarbs)
+                yield return splitCarbs;
+        }
+
+        /// <summary><see cref="MongoObjectId.FromGuid"/> of a uuid in either spelling, or null for any other id.</summary>
+        /// <remarks>It holds no brace, which the statements around it would read as a parameter.</remarks>
+        private static string UuidPrefix(string sql) =>
+            $"CASE WHEN length({sql}) IN (32, 36) AND length(replace({sql}, '-', '')) = 32 AND replace({sql}, '-', '') ~* '^[0-9a-f]+$' "
+            + $"THEN left(replace(lower({sql}), '-', ''), 24) END";
 
         /// <summary>
         /// An <c>INSERT</c> of a block for each identity of the rows of <paramref name="from"/>, aliased
