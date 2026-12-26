@@ -183,6 +183,7 @@ public class V4WriteScopeGatingTests
             ["PlatformPolicyController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PeerAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["RelayAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["UsageReportAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantNotificationsController"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
