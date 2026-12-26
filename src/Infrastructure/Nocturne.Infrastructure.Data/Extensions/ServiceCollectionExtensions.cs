@@ -28,6 +28,7 @@ using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts;
+using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Treatments;
@@ -247,6 +248,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISourceOwnedDataPurge>(sp => sp.GetRequiredService<SourceOwnedDataRepository>());
         services.AddScoped<IDemoDataPurge, DemoDataPurgeRepository>();
         services.AddScoped<ICollectionLastModifiedReader, CollectionLastModifiedReader>();
+        services.AddScoped<IDataOverviewReader, DataOverviewReader>();
 
         // Register avatar storage
         services.AddScoped<IAvatarStore, DatabaseAvatarStore>();
