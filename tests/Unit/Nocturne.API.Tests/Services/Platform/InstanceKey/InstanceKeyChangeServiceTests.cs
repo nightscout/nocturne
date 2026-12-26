@@ -76,6 +76,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         services.AddTransient<IConnectorConfigurationRepository, ConnectorConfigurationRepository>();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IAlertRuleRepository, AlertRuleRepository>();
+        services.AddScoped<ITenantAlertSettingsRepository, TenantAlertSettingsRepository>();
         services.AddTransient<UndecryptableSecretScanner>();
         _provider = services.BuildServiceProvider();
     }
@@ -146,10 +147,30 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         var affected = _database.ContextFactory.AsNocturneFactory(Affected);
         var found = await new UndecryptableSecretScanner(
-            affected, new ConnectorConfigurationRepository(affected, time: TimeProvider.System), new AlertRuleRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
+            affected, new ConnectorConfigurationRepository(affected, time: TimeProvider.System), new AlertRuleRepository(affected, TimeProvider.System),
+            new TenantAlertSettingsRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
 
         found.AlertChannels.Select(c => (c.RuleName, c.Destination)).Should().Equal(
             ("Bare", ""), ("Mixed", "a.example.com"));
+    }
+
+    [Fact]
+    public async Task AFallbackWebhookWhoseSecretDoesNotDecryptIsListedWithNoRule()
+    {
+        var affected = _database.ContextFactory.AsNocturneFactory(Affected);
+        var settings = new TenantAlertSettingsRepository(affected, TimeProvider.System);
+        await settings.SetRelayFallbackChannelsAsync(
+            [
+                new(ChannelType.Webhook, "https://old.example.com/a?token=x", _oldKey.Encrypt("one")),
+                new(ChannelType.Webhook, "https://new.example.com/b", _newKey.Encrypt("two")),
+                new(ChannelType.Webhook, "https://unsigned.example.com/c"),
+            ], CancellationToken.None);
+
+        var found = await new UndecryptableSecretScanner(
+            affected, new ConnectorConfigurationRepository(affected, time: TimeProvider.System), new AlertRuleRepository(affected, TimeProvider.System),
+            settings, _newKey).ScanTenantAsync(CancellationToken.None);
+
+        found.AlertChannels.Should().Equal(new UndecryptableAlertChannel(null, null, "old.example.com"));
     }
 
     [Fact]
@@ -171,7 +192,8 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         var affected = _database.ContextFactory.AsNocturneFactory(Affected);
         var found = await new UndecryptableSecretScanner(
-            affected, new ConnectorConfigurationRepository(affected, time: TimeProvider.System), new AlertRuleRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
+            affected, new ConnectorConfigurationRepository(affected, time: TimeProvider.System), new AlertRuleRepository(affected, TimeProvider.System),
+            new TenantAlertSettingsRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
 
         found.Connectors.Select(c => c.ConnectorName).Should().Equal("nightscout");
     }

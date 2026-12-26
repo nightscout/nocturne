@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
@@ -39,7 +40,7 @@ public class AlertDeliveryServiceRelayFallbackTests
         _owners.Setup(o => o.GetOwnerSubjectIdsAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync([Owner.ToString()]);
     }
 
-    private AlertDeliveryService Service()
+    private AlertDeliveryService Service(IRelayFallbackChannels? fallback = null)
     {
         var services = new ServiceCollection()
             .AddSingleton(new WebhookProvider(
@@ -55,8 +56,11 @@ public class AlertDeliveryServiceRelayFallbackTests
             SettableTenantAccessor.Resolved(Tenant),
             providers: services,
             relay: _relay,
-            fallback: new RelayFallbackChannels(new TenantAlertSettingsRepository(contexts, TimeProvider.System), _owners.Object));
+            fallback: fallback ?? Fallback());
     }
+
+    private RelayFallbackChannels Fallback() =>
+        new(new TenantAlertSettingsRepository(_factory.AsNocturneFactory(), TimeProvider.System), _owners.Object, WebhookTestHarness.Encryption());
 
     private static AlertRuleChannelSnapshot Discord() =>
         new(Guid.NewGuid(), Guid.NewGuid(), ChannelType.DiscordChannel, "1234567890", null, 0);
@@ -190,6 +194,91 @@ public class AlertDeliveryServiceRelayFallbackTests
         fallback.AlertRuleChannelId.Should().BeNull();
         VerifyOwnerTold(Times.Once());
         _relay.Sends.Should().BeEmpty("a send held back never reached the relay");
+    }
+
+    [Theory]
+    [InlineData("shared", true)]
+    [InlineData(null, false)]
+    public async Task A_fallback_webhook_is_signed_with_the_secret_it_was_given(string? secret, bool signed)
+    {
+        _relay.Health = TestRelayGate.NotReachableSince(DateTimeOffset.UtcNow.AddMinutes(-3));
+        var (instance, excursion) = await SeedAsync();
+        await Fallback().SaveAsync([new(ChannelType.Webhook, WebhookTestHarness.Url, secret)], CancellationToken.None);
+
+        await Service().DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
+
+        _webhook.CapturedBody.Should().NotBeNull();
+        _webhook.Signature.Should().Be(signed ? WebhookSignature.Create("shared", _webhook.CapturedBody!, _webhook.Timestamp) : null);
+    }
+
+    [Fact]
+    public async Task A_fallback_webhook_the_sweep_sends_is_signed_too()
+    {
+        var (instance, _) = await SeedAsync();
+        await Fallback().SaveAsync([new(ChannelType.Webhook, WebhookTestHarness.Url, "shared")], CancellationToken.None);
+        var unsent = await AddDeliveryAsync(instance, d =>
+        {
+            d.ChannelType = ChannelType.Webhook;
+            d.Destination = WebhookTestHarness.Url;
+            d.ViaRelay = false;
+            d.FallbackForDeliveryId = Guid.CreateVersion7();
+            d.FallbackReason = "no_status";
+        });
+
+        await Service().DispatchFallbackAsync(unsent.Id, CancellationToken.None);
+
+        _webhook.CapturedBody.Should().NotBeNull();
+        _webhook.Signature.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_fallback_whose_channel_cannot_be_read_is_sent_by_a_later_sweep()
+    {
+        var (instance, _) = await SeedAsync();
+        var unsent = await AddUnsentFallbackAsync(instance, Owner);
+        var broken = new Mock<IRelayFallbackChannels>();
+        broken.Setup(f => f.ChannelsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+
+        await Service(broken.Object).Awaiting(s => s.DispatchFallbackAsync(unsent.Id, CancellationToken.None))
+            .Should().ThrowAsync<TimeoutException>();
+        VerifyOwnerTold(Times.Never());
+        await Service().DispatchFallbackAsync(unsent.Id, CancellationToken.None);
+
+        VerifyOwnerTold(Times.Once());
+    }
+
+    [Fact]
+    public async Task Of_two_secrets_stored_for_one_destination_none_is_kept()
+    {
+        var settings = new TenantAlertSettingsRepository(_factory.AsNocturneFactory(), TimeProvider.System);
+        await settings.SetRelayFallbackChannelsAsync(
+            [new(ChannelType.Webhook, WebhookTestHarness.Url, "one"), new(ChannelType.Webhook, WebhookTestHarness.Url, "two")],
+            CancellationToken.None);
+
+        await Fallback().SaveAsync([new(ChannelType.Webhook, WebhookTestHarness.Url)], CancellationToken.None);
+
+        (await Fallback().ReadAsync(CancellationToken.None)).Single().Secret.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_save_stores_a_new_secret_as_ciphertext_keeps_one_not_sent_and_removes_a_blank_one()
+    {
+        const string other = "https://203.0.113.11/hook";
+        async Task<List<string?>> SaveAsync(params RelayFallbackChannel[] channels)
+        {
+            await Fallback().SaveAsync(channels, CancellationToken.None);
+            return [.. (await Fallback().ReadAsync(CancellationToken.None)).Select(c => c.Secret)];
+        }
+
+        var stored = (await SaveAsync(new RelayFallbackChannel(ChannelType.Webhook, WebhookTestHarness.Url, " shared "))).Single();
+        stored.Should().NotBeNull().And.NotContain("shared");
+        WebhookTestHarness.Encryption().TryDecrypt(stored!, out var plain).Should().BeTrue();
+        plain.Should().Be("shared");
+
+        (await SaveAsync(new(ChannelType.Webhook, other), new(ChannelType.Webhook, WebhookTestHarness.Url)))
+            .Should().Equal(null, stored);
+        (await SaveAsync(new RelayFallbackChannel(ChannelType.Webhook, WebhookTestHarness.Url, "")))
+            .Should().Equal((string?)null);
     }
 
     /// <summary>The fallback channels carry the alert at the level of the relay channel, so no higher level is reached.</summary>

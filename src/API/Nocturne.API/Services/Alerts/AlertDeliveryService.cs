@@ -905,7 +905,12 @@ internal sealed class AlertDeliveryService(
 
         var payload = JsonSerializer.Deserialize<AlertPayload>(row.Payload)
             ?? throw new InvalidOperationException($"Delivery {deliveryId} has no payload");
-        var channel = new AlertRuleChannelSnapshot(Guid.Empty, Guid.Empty, row.ChannelType, row.Destination, null, 0);
+        // Read before the hand-over, so that a read that fails leaves the row for the next sweep. A channel
+        // removed since still gets the alert it was owed, with no secret to sign it.
+        var key = ChannelDestinations.Key(row.ChannelType, row.Destination);
+        var channel = (await fallbackChannels.ChannelsAsync(row.TenantId, ct))
+                      .FirstOrDefault(c => ChannelDestinations.Key(c.ChannelType, c.Destination) == key)
+                      ?? new AlertRuleChannelSnapshot(Guid.Empty, Guid.Empty, row.ChannelType, row.Destination, null, 0);
         var states = await StatesAsync([channel], ct);
         if (!await HandOverAsync(deliveryId, ct))
             return;

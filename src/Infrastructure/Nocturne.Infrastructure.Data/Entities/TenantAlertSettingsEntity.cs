@@ -41,7 +41,7 @@ public class TenantAlertSettingsEntity : ITenantScoped
 
     /// <summary>
     /// The channels an alert goes to when a channel on Nocturne Relay cannot deliver it, as a JSON
-    /// array of <c>{ "channelType", "destination" }</c>. Empty means the owners' in-app notifications.
+    /// array of <c>{ "channelType", "destination", "secret" }</c>, the secret a webhook's as ciphertext. Empty means the owners' in-app notifications.
     /// </summary>
     [Column("fallback_channels", TypeName = "jsonb")]
     public string FallbackChannels { get; set; } = "[]";

@@ -340,7 +340,7 @@ public class TenantAlertSettingsControllerTests
     [InlineData(Scope.AlertsReadWrite, true)]
     public async Task Only_a_caller_who_may_change_the_fallback_channels_gets_where_they_go(string scope, bool sent)
     {
-        RelayFallbackChannel[] stored = [.. RelayFallbackChannel.Allowed.Select(t => new RelayFallbackChannel(t, $"address-of-{t}"))];
+        RelayFallbackChannel[] stored = [.. RelayFallbackChannel.Allowed.Select(t => new RelayFallbackChannel(t, $"address-of-{t}", t == ChannelType.Webhook ? "ciphertext" : null))];
         var fallback = new Mock<IRelayFallbackChannels>();
         fallback.Setup(f => f.ReadAsync(It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         var http = new DefaultHttpContext();
@@ -359,6 +359,9 @@ public class TenantAlertSettingsControllerTests
         var channels = body["channels"]!.AsArray().Select(c => c!.AsObject()).ToList();
         channels.Select(c => c["channelType"]!.GetValue<string>())
             .Should().Equal(stored.Select(c => EnumWireNames<ChannelType>.Of(c.ChannelType)));
+        body.ToJsonString().Should().NotContain("ciphertext");
+        channels.Where(c => c["hasSecret"]!.GetValue<bool>()).Select(c => c["channelType"]!.GetValue<string>())
+            .Should().Equal(sent ? ["webhook"] : []);
         if (sent)
             channels.Select(c => c["destination"]!.GetValue<string>()).Should().Equal(stored.Select(c => c.Destination));
         else
@@ -366,6 +369,32 @@ public class TenantAlertSettingsControllerTests
             channels.Should().OnlyContain(c => !c.ContainsKey("destination"));
             body.ToJsonString().Should().NotContain("address-of-");
         }
+    }
+
+    [Fact]
+    public async Task A_save_hands_on_each_secret_as_absent_blank_or_typed()
+    {
+        var fallback = new Mock<IRelayFallbackChannels>();
+        fallback.Setup(f => f.ReadAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var controller = new TenantAlertSettingsController(
+            Mock.Of<ITenantAlertSettingsRepository>(), Mock.Of<IDoNotDisturbNow>(), fallback.Object,
+            Mock.Of<ITenantMembershipRepository>(), Mock.Of<ITenantAccessor>(), TimeProvider.System);
+        string?[] secrets = [null, "", "typed"];
+
+        await controller.UpdateRelayFallback(new UpdateRelayFallbackChannelsRequest
+        {
+            Channels =
+            [
+                .. secrets.Select((s, i) => new RelayFallbackChannelDto
+                {
+                    ChannelType = ChannelType.Webhook, Destination = $"https://example.test/{i}", Secret = s,
+                }),
+            ],
+        }, CancellationToken.None);
+
+        fallback.Verify(f => f.SaveAsync(
+            It.Is<IReadOnlyList<RelayFallbackChannel>>(c => c.Select(x => x.Secret).SequenceEqual(secrets)),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static TenantAlertSettingsResponse OkValue(ActionResult<TenantAlertSettingsResponse> result)

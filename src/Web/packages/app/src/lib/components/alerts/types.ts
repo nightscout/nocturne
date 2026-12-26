@@ -1213,9 +1213,7 @@ export function toChannelRequest(c: ChannelDef): CreateAlertRuleChannelRequest {
     // device_action carries its selected capabilities as a JSON object;
     // the server serialises it to JSONB. Omit for channels without metadata.
     metadata: c.metadata ?? undefined,
-    // Omitted keeps the stored secret, empty clears it — the editor only ever
-    // knows whether one exists, never what it is.
-    secret: c.secret ? c.secret : c.hasSecret ? undefined : "",
+    secret: channelSecretToSave(c),
     sendsFollowUps: c.channelType === ChannelType.Webhook ? (c.sendsFollowUps ?? false) : undefined,
   };
 }
@@ -1262,7 +1260,7 @@ export function isDestinationWithheld(channel: Pick<ChannelDef, "destination">):
  * Whether the row still is the channel the API stored. Its id, state and recipient describe the
  * stored destination, so they say nothing about another one typed or picked in its place.
  */
-export function isStoredChannel(channel: ChannelDef): boolean {
+export function isStoredChannel(channel: Partial<ChannelDef>): boolean {
   return channel.storedDestination === channel.destination;
 }
 
@@ -1272,13 +1270,29 @@ export function currentChannelState(channel: ChannelDef): ChannelState {
 }
 
 /**
- * Applies a destination edit to a channel row. A stored secret is held against the channel's type
- * and destination, so retyping the destination leaves it behind — the row must stop reporting a
- * saved secret unless the editor is carrying a replacement the user typed. Another address is also
- * another receiver, so end and acknowledge messages chosen for the stored one turn off.
+ * The signing secret to send with a channel: omitted it keeps the stored one, and empty it clears
+ * it. An editor knows only whether one is stored, never what it is.
  */
-export function applyChannelDestination(channel: ChannelDef, destination: string): void {
-  if (channel.hasSecret && !channel.secret && destination !== channel.destination) {
+export function channelSecretToSave({
+  secret,
+  hasSecret,
+}: Pick<ChannelDef, "hasSecret" | "secret">): string | undefined {
+  return secret ? secret : hasSecret ? undefined : "";
+}
+
+/**
+ * Applies a destination edit to a channel row. A stored secret is held against the channel's type
+ * and destination, so retyping the destination leaves it behind, and the row must stop reporting a
+ * saved secret. A replacement the user typed stays. Another address is also another receiver, so
+ * end and acknowledge messages chosen for the stored one turn off.
+ */
+export function applyChannelDestination(
+  channel: Pick<ChannelDef, "hasSecret" | "secret" | "storedDestination" | "sendsFollowUps"> & {
+    destination?: string;
+  },
+  destination: string
+): void {
+  if (channel.hasSecret && destination !== channel.destination) {
     channel.hasSecret = false;
   }
   if (

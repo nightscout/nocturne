@@ -79,6 +79,7 @@ public class TenantAlertSettingsController : ControllerBase
                 {
                     ChannelType = c.ChannelType,
                     Destination = mayEdit ? c.Destination : null,
+                    HasSecret = mayEdit && c.Secret is not null,
                 }),
             ],
             AllowedChannelTypes = [.. RelayFallbackChannel.Allowed],
@@ -110,7 +111,7 @@ public class TenantAlertSettingsController : ControllerBase
         }
 
         await _fallbackChannels.SaveAsync(
-            [.. request.Channels.Select(c => new RelayFallbackChannel(c.ChannelType, c.Destination.Trim()))], ct);
+            [.. request.Channels.Select(c => new RelayFallbackChannel(c.ChannelType, c.Destination.Trim(), c.Secret))], ct);
         return await GetRelayFallback(ct);
     }
 
@@ -250,6 +251,12 @@ public class RelayFallbackChannelDto
 
     /// <summary>A member's subject id for <c>in_app</c>, a URL for a webhook, an email address, or a chat channel.</summary>
     public string Destination { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The signing secret of a webhook. Absent keeps the one stored for the same destination, and an empty one
+    /// removes it.
+    /// </summary>
+    public string? Secret { get; set; }
 }
 
 public class RelayFallbackChannelResponse
@@ -263,6 +270,9 @@ public class RelayFallbackChannelResponse
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Destination { get; set; }
+
+    /// <summary>Whether a signing secret is stored. It is never sent, and is false for a caller who may not edit alert rules.</summary>
+    public bool HasSecret { get; set; }
 }
 
 public class RelayFallbackChannelsResponse

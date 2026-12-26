@@ -7,6 +7,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Abstractions;
@@ -47,7 +48,8 @@ internal static class DeliveryServices
             tenant,
             relay ?? TestRelayGate.Off,
             fallback ?? new RelayFallbackChannels(
-                new TenantAlertSettingsRepository(contexts, clock ?? TimeProvider.System), Mock.Of<ITenantOwnerResolver>()),
+                new TenantAlertSettingsRepository(contexts, clock ?? TimeProvider.System), Mock.Of<ITenantOwnerResolver>(),
+                Mock.Of<ISecretEncryptionService>()),
             watch ?? new RelayDeliveryWatch(
                 Mock.Of<IServiceScopeFactory>(), clock ?? TimeProvider.System, Mock.Of<IRuleScopeClassifier>(), NullLogger<RelayDeliveryWatch>.Instance),
             broadcast ?? Mock.Of<ISignalRBroadcastService>(),

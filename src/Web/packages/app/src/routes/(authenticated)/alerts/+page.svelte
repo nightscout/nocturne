@@ -425,9 +425,7 @@
       </CardContent>
     </Card>
 
-    {#if anyRelayed}
-      <RelayFallbackCard canEdit={canManageAlerts} />
-    {/if}
+    <RelayFallbackCard canEdit={canManageAlerts} used={anyRelayed} />
 
     <!-- Lives here because it answers this page's "where you're notified". -->
     <Card>
