@@ -1,5 +1,7 @@
+using System.Data.Common;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.API.Services.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -8,8 +10,7 @@ using Xunit;
 namespace Nocturne.API.Tests.Services.V4;
 
 /// <summary>
-/// How much <see cref="RawMmolProfileDetector"/> reads for a tenant with a long history under one profile name, on
-/// statistics from before that history, which say that a tenant and a profile name have few rows together.
+/// How much <see cref="RawMmolProfileDetector"/> reads for a tenant with a long history under one profile name.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class RawMmolProfileDetectorPlanTests(RawMmolProfileDetectorPlanTests.Database database)
@@ -40,23 +41,61 @@ public sealed class RawMmolProfileDetectorPlanTests(RawMmolProfileDetectorPlanTe
     [InlineData("values to compare with the targets of their upload", """[{"Value":12}]""", "correlation_id")]
     public async Task ALongHistoryOfOneProfile_IsReadInAFewPasses(string history, string isf, string key)
     {
-        Guid tenant;
+        var tenant = await HistoryAsync(Documents, isf, key);
+
+        await AssertAFewPassesAsync(tenant, Documents, "SELECT 1", $"{history}, on statistics from before the history");
+    }
+
+    /// <summary>The least <c>work_mem</c> stands for a history far longer than the test's.</summary>
+    [Theory]
+    [InlineData("legacy_id")]
+    [InlineData("correlation_id")]
+    public async Task AHistoryTooLongForTheDefaultHashMemory_IsReadInAFewPasses(string key)
+    {
+        const int documents = 4 * Documents;
+        var tenant = await HistoryAsync(documents, """[{"Value":12}]""", key);
         await using (var migrator = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await migrator.OpenAsync();
-            tenant = await SeedAsync(migrator, Documents, "'Default'", isf, key);
+            await ExecuteAsync(migrator, string.Concat(Tables.Select(t => $"ANALYZE {t};")));
         }
 
+        await AssertAFewPassesAsync(tenant, documents, "SET work_mem = '64kB'", "on statistics that know the history");
+    }
+
+    private async Task<Guid> HistoryAsync(int documents, string isf, string key)
+    {
+        await using var migrator = new NpgsqlConnection(database.MigratorConnectionString);
+        await migrator.OpenAsync();
+        return await SeedAsync(migrator, documents, "'Default'", isf, key);
+    }
+
+    private async Task AssertAFewPassesAsync(Guid tenant, int documents, string setting, string because)
+    {
         await using var conn = new NpgsqlConnection(database.AppConnectionString);
         await conn.OpenAsync();
         await conn.PinTenantAsync(tenant);
-        var capture = new QueryPlans.LastReaderCapture();
-        await using var db = TestContexts.ContextOver(conn, tenant, capture);
+        await ExecuteAsync(conn, setting);
+        var explained = new ExplainEachRead();
+        await using var db = TestContexts.ContextOver(conn, tenant, explained);
         (await new RawMmolProfileDetector(new TestNocturneDbContextFactory(db)).DetectAsync()).Should().BeEmpty();
 
-        var plan = await QueryPlans.ExplainAnalyzeAsync(conn, capture.Commands.Should().ContainSingle().Subject);
+        var plan = explained.Plans.Should().ContainSingle().Subject;
+        RowsHandled(plan).Should().BeLessThan(100 * documents, $"{because}, and one pass per row is {documents} passes: {plan}");
+    }
 
-        RowsHandled(plan).Should().BeLessThan(100 * Documents, $"{history}, and one pass per row is {Documents} passes: {plan}");
+    /// <summary>Explains a read where it is sent, so under the settings of its transaction.</summary>
+    private sealed class ExplainEachRead : DbCommandInterceptor
+    {
+        public List<JsonElement> Plans { get; } = [];
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Plans.Add(await QueryPlans.ExplainAnalyzeAsync((NpgsqlConnection)command.Connection!, (NpgsqlCommand)command));
+            return result;
+        }
     }
 
     /// <summary>The rows every node of the plan returned or filtered out, over all of its loops.</summary>

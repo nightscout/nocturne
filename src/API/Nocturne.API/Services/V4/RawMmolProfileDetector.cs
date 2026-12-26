@@ -53,9 +53,10 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
 
     /// <summary>
     /// Whether the store of <paramref name="row"/> has a row in <paramref name="live"/>, a <c>FROM</c> and
-    /// <c>WHERE</c> over the alias <paramref name="of"/>. Each key is looked up in a set the planner hashes. An
-    /// <c>EXISTS</c> over the two keys is planned from how many rows a tenant has under one profile name, and
-    /// where that is guessed too low it reads the whole history of the profile for every row.
+    /// <c>WHERE</c> over the alias <paramref name="of"/>. Each key is looked up in a set, which
+    /// <see cref="HashEverySet"/> has the planner hash. An <c>EXISTS</c> over the two keys is planned from how many
+    /// rows a tenant has under one profile name, and where that is guessed too low it reads the whole history of
+    /// the profile for every row.
     /// </summary>
     /// <remarks>A null inside a hashed row comparison is searched for row by row, so both sides leave it out.</remarks>
     private static string InStoreOf(string row, string of, string live) => $"""
@@ -107,6 +108,12 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
                            OR si.id IN ({IsfWithOtherTargets("correlation_id", "k.correlation_id, k.profile_name")}))))
         """;
 
+    /// <summary>
+    /// PostgreSQL hashes a set only when it expects it to fit <c>work_mem</c> times this, and else searches it end
+    /// to end for every row. At the default of 2 that starts near 100,000 schedules. It is a limit, not a reservation.
+    /// </summary>
+    private const string HashEverySet = "SET LOCAL hash_mem_multiplier = 64";
+
     private static readonly string DetectSql = LiveRows.Expand($"""
         SELECT 'TargetRange' AS "Kind", tr.id AS "Id", tr.profile_name AS "ProfileName", tr.timestamp AS "Timestamp",
                tr.legacy_id AS "LegacyId", tr.correlation_id AS "CorrelationId", false AS "CanDismiss",
@@ -130,9 +137,13 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
     public async Task<IReadOnlyList<RawMmolSchedule>> DetectAsync(CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
-        var rows = await db.Database
-            .SqlQueryRaw<Row>(DetectSql, new NpgsqlParameter("tenant", db.TenantId))
-            .ToListAsync(ct);
+        var rows = await db.ExecuteInTransactionAsync(async token =>
+        {
+            await db.Database.ExecuteSqlRawAsync(HashEverySet, token);
+            return await db.Database
+                .SqlQueryRaw<Row>(DetectSql, new NpgsqlParameter("tenant", db.TenantId))
+                .ToListAsync(token);
+        }, ct: ct);
 
         return rows.Select(row => new RawMmolSchedule
         {
