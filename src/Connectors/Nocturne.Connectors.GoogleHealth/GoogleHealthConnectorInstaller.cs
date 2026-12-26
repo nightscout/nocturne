@@ -27,16 +27,16 @@ public sealed class GoogleHealthConnectorInstaller : IConnectorInstaller
         services.AddHttpClient<GoogleHealthClient>(client =>
         {
             client.MaxResponseContentBufferSize = 16 * 1024 * 1024;
-        }).ConfigureConnectorClient(null, timeout: RequestTimeout, pacedByAddress: false);
+        }).ConfigureConnectorClient(null, timeout: RequestTimeout);
 
         services.AddHttpClient<GoogleHealthAuthTokenProvider>()
-            .ConfigureConnectorClient(null, timeout: RequestTimeout, pacedByAddress: false);
+            .ConfigureConnectorClient(null, timeout: RequestTimeout);
         services.AddConnectorTokenProvider<GoogleHealthAuthTokenProvider>();
         services.AddScoped<GoogleHealthSessionStore>();
         services.AddScoped<IConnectorPurgeGuard, GoogleHealthPurgeGuard>();
 
         services.AddHttpClient<GoogleHealthConnectorService>()
-            .ConfigureConnectorClient(null, timeout: RequestTimeout, pacedByAddress: false);
+            .ConfigureConnectorClient(null, timeout: RequestTimeout);
         services.AddConnectorSyncExecutor<ConnectorSyncExecutor<
             GoogleHealthConnectorService,
             GoogleHealthConnectorConfiguration>>();

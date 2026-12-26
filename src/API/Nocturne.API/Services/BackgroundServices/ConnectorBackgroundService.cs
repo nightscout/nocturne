@@ -340,12 +340,45 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     }
 
     /// <summary>
-    /// Whether the sync failed on a limit of the source while the glucose it brought is still current, which
-    /// is not shown as a failed connection: the next turn most often ends it.
+    /// Whether the sync failed on a limit of the source that is short so far, which is not shown as a failed
+    /// connection: the glucose is current, and the last sync that brought everything is no older than
+    /// <see cref="ConnectorMaxBackoff"/> either, so data other than glucose cannot stay away unnoticed.
     /// </summary>
+    /// <param name="scopeProvider">The tenant-scoped provider the sync ran in.</param>
+    /// <param name="tenantSlug">Names the tenant in the log.</param>
+    /// <param name="reason">What the sync says ended it.</param>
+    /// <param name="wasLimited">Whether the pace saw it limited, which some connectors name otherwise.</param>
+    /// <param name="ct">Cancellation token.</param>
     private async Task<bool> IsShortLimitAsync(
-        IServiceProvider scopeProvider, string tenantSlug, ConnectorSyncReason reason, CancellationToken ct) =>
-        reason == ConnectorSyncReason.RateLimited && await GlucoseIsCurrentAsync(scopeProvider, tenantSlug, ct);
+        IServiceProvider scopeProvider, string tenantSlug, ConnectorSyncReason reason, bool wasLimited, CancellationToken ct)
+    {
+        if (reason != ConnectorSyncReason.RateLimited && !(wasLimited && CanHideLimit(reason)))
+            return false;
+
+        try
+        {
+            var health = await scopeProvider.GetRequiredService<IConnectorConfigurationService>()
+                .GetHealthStateAsync(ConnectorName, ct);
+            return health?.LastSuccessfulSync is { } worked
+                   && UtcNow - worked.AsUtc() <= ConnectorMaxBackoff
+                   && await GlucoseIsCurrentAsync(scopeProvider, tenantSlug, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(
+                ex,
+                "Could not read the last {ConnectorName} sync of tenant {TenantSlug} that worked; showing the limit",
+                ConnectorName, tenantSlug);
+            return false;
+        }
+    }
+
+    /// <summary>The reasons under which a connector reports a request that got no usable answer.</summary>
+    private static bool CanHideLimit(ConnectorSyncReason reason) => reason
+        is ConnectorSyncReason.SignInUnavailable
+        or ConnectorSyncReason.SourceUnavailable
+        or ConnectorSyncReason.SourceUnreachable
+        or ConnectorSyncReason.FetchFailed;
 
     private static Task<DateTime?> NewestReadingAsync(
         IGlucosePublisher publisher, DateTime now, CancellationToken cancellationToken) =>
@@ -728,10 +761,11 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             if (!await holds.StartIfRefusedAsync(config, refusal, hold))
                 refusal = null;
 
+            var retryAt = pace.RetryAt(connection);
             var reason = refusal ?? (timedOut
                 ? ConnectorSyncReason.TimedOut
                 : ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.Failed);
-            if (!shuttingDown && !await IsShortLimitAsync(run.Services, tenantSlug, reason, shutdownToken))
+            if (!shuttingDown && !await IsShortLimitAsync(run.Services, tenantSlug, reason, retryAt is not null, shutdownToken))
             {
                 await UpdateHealthStateAsync(
                     run.Services,
@@ -742,8 +776,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     cancellationToken: shutdownToken);
             }
 
-            if (reason == ConnectorSyncReason.RateLimited && pace.RetryAt(connection) is { } nextTurn)
-                return JobOutcome.Resume(null, nextTurn);
+            if (!shuttingDown && retryAt is { } thrownTurn)
+                return JobOutcome.Resume(null, thrownTurn);
 
             throw;
         }
@@ -817,7 +851,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             ConnectorName, tenantSlug, errorMessage);
 
         var failureReason = signInFailure ?? result.Reason ?? ConnectorSyncReason.Failed;
-        if (!await IsShortLimitAsync(run.Services, tenantSlug, failureReason, stoppingToken))
+        var nextTurn = pace.RetryAt(connection);
+        if (!await IsShortLimitAsync(run.Services, tenantSlug, failureReason, nextTurn is not null, stoppingToken))
             await UpdateHealthStateAsync(
                 run.Services,
                 isHealthy: false,
@@ -826,9 +861,6 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                 lastErrorRead: signInFailure is null ? result.FailedRead : null,
                 lastErrorAt: UtcNow,
                 cancellationToken: stoppingToken);
-
-        if (failureReason == ConnectorSyncReason.RateLimited && pace.RetryAt(connection) is { } retryAt)
-            return JobOutcome.Resume(null, retryAt);
 
         // A longer wait would only delay the readings and the alerts on them. A source that limits the
         // rate asked for the wait.
@@ -844,6 +876,9 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     connection,
                     TimeBounds.Earlier(intervalDue, await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken))));
         }
+
+        if (nextTurn is { } at)
+            return JobOutcome.Resume(null, at);
 
         var failedInARow = _failedResultsByTenant.AddOrUpdate(tenantId, 1, (_, n) => n + 1);
         return JobOutcome.Resume(

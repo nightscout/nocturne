@@ -44,6 +44,18 @@ public sealed class ConnectorCall
 
     public string ConnectorId { get; }
 
+    /// <summary>
+    /// Whether the sync ends on a 429 instead of trying again: a scheduled one at an address other tenants ask
+    /// too, which <see cref="SourcePace"/> brings back at its turn and which leaves its scheduler slot free.
+    /// </summary>
+    public bool EndsOnLimit { get; internal set; }
+
+    /// <summary>
+    /// Whether the last answer was a 429 on which the sync <see cref="EndsOnLimit"/>, so no retry handler or
+    /// loop asks again. The sync still asks for the other things it needs, each once.
+    /// </summary>
+    public bool IsLimited { get; internal set; }
+
     /// <summary>Whether the scheduler runs the sync, and so brings it back, and no person waits for it.</summary>
     public bool IsScheduled { get; }
 

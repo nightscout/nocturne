@@ -22,6 +22,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Outbound;
@@ -97,50 +98,61 @@ public class SharedSourceSyncTests
         paced.Share.Asked.Should().HaveCountGreaterThan(before.Share.Asked.Count * 9 / 10, "it asks about as often");
     }
 
-    /// <summary>A limit of one account is that account's: the others go on as at an open address.</summary>
-    [Fact]
-    public async Task AnAccountRefusedForHours_SlowsNoOther()
+    /// <summary>
+    /// A limit of an account is that account's, however many have one: the others go on as at an open address
+    /// after a short time.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public async Task AccountsRefusedForHours_SlowNoOther(int limited)
     {
         var world = new World(Connections, limit: null);
-        world.Share.AnswerFirst = (person, now) => person == 1 && now > Start.AddMinutes(20) ? ShareStandIn.TooMany(null) : null;
+        world.Share.AnswerFirst = (person, now) =>
+            person <= limited && now > Start.AddMinutes(20) ? ShareStandIn.TooMany(null) : null;
 
         await world.RunAsync(Simulated);
 
-        world.LongestWait(except: 1).Should().BeLessThan(TimeSpan.FromMinutes(2));
+        world.LongestWait(limited).Should().BeLessThan(TimeSpan.FromMinutes(8));
+        world.LongestWait(limited, after: TimeSpan.FromMinutes(60)).Should().BeLessThan(TimeSpan.FromMinutes(2));
         world.FailuresShownTo(1).Should().BePositive("its readings are older than 15 minutes");
-        world.Share.Asked.Count(a => a.Person == 1 && a.Refused).Should().BeLessThan(60, "it asks less and less often");
+        world.Share.Asked.Count(a => a.Person == 1 && a.Refused).Should().BeLessThan(40, "it asks less and less often");
+    }
+
+    /// <summary>Accounts that are limited half of the time look most like an address that is.</summary>
+    [Fact]
+    public async Task AccountsRefusedNowAndThen_LeaveEveryoneATurnInTenMinutes()
+    {
+        var world = new World(Connections, limit: null);
+        world.Share.AnswerFirst = (person, now) =>
+            person <= 4 && (now.Minute / 3 + person) % 2 == 0 ? ShareStandIn.TooMany(null) : null;
+
+        await world.RunAsync(Simulated);
+
+        world.LongestWait(limited: 4).Should().BeLessThan(TimeSpan.FromMinutes(10));
     }
 
     /// <summary>
-    /// How long a source answers a connection that is alone with a 429, in seconds, with the honest wait or
-    /// without one.
+    /// How long a source answers a connection that is alone with a 429, in seconds, and the
+    /// <c>Retry-After</c> it sends, which need not be honest.
     /// </summary>
-    public static TheoryData<int, bool> LimitsOfOne
+    public static TheoryData<int, int?> LimitsOfOne => new()
     {
-        get
-        {
-            var limits = new TheoryData<int, bool>();
-            foreach (var seconds in new[] { 0, 10, 45, 100, 200, 320, 700, 1500 })
-            {
-                limits.Add(seconds, false);
-                limits.Add(seconds, true);
-            }
-
-            return limits;
-        }
-    }
+        { 0, null }, { 10, null }, { 100, null }, { 320, null }, { 1500, null },
+        { 10, 10 }, { 45, 60 }, { 300, 3600 }, { 700, 5 },
+    };
 
     [Theory]
     [MemberData(nameof(LimitsOfOne))]
-    public async Task AConnectionThatIsAlone_GetsNoReadingLaterThanWithoutThePace(int limitedSeconds, bool sendsRetryAfter)
+    public async Task AConnectionThatIsAlone_SyncsExactlyAsWithoutThePace(int limitedSeconds, int? retryAfterSeconds)
     {
         async Task<World> SyncAsync(bool paced)
         {
             var world = new World(1, limit: null, paced);
             var from = Start.AddMinutes(20);
-            var until = from.AddSeconds(limitedSeconds);
-            world.Share.AnswerFirst = (_, now) => now >= from && now < until
-                ? ShareStandIn.TooMany(sendsRetryAfter ? until - now : null)
+            world.Share.AnswerFirst = (_, now) => now >= from && now < from.AddSeconds(limitedSeconds)
+                ? ShareStandIn.TooMany(retryAfterSeconds is { } wait ? TimeSpan.FromSeconds(wait) : null)
                 : null;
             await world.RunAsync(TimeSpan.FromHours(1.5));
             return world;
@@ -149,11 +161,8 @@ public class SharedSourceSyncTests
         var paced = await SyncAsync(paced: true);
         var before = await SyncAsync(paced: false);
 
-        if (!sendsRetryAfter || limitedSeconds == 0)
-            paced.Share.Asked.Should().Equal(before.Share.Asked, "it syncs as often and at the same times as before");
-        var arrived = paced.Arrivals(1);
-        foreach (var (reading, at) in before.Arrivals(1))
-            arrived[reading].Should().BeOnOrBefore(at);
+        paced.Share.Asked.Should().Equal(before.Share.Asked);
+        paced.Arrivals(1).Should().Equal(before.Arrivals(1));
     }
 
     private sealed class AddressLimit(string kind, int perInterval, bool sendsRetryAfter)
@@ -301,13 +310,16 @@ public class SharedSourceSyncTests
 
         public int FailuresShownTo(int person) => _people[person - 1].FailuresShown;
 
-        /// <summary>The longest a reading that the source held was not stored, those that never were included.</summary>
-        public TimeSpan LongestWait(int? except = null, TimeSpan? after = null)
+        /// <summary>
+        /// The longest a reading that the source held was not stored, those that never were included, of
+        /// everyone but the first <paramref name="limited"/>.
+        /// </summary>
+        public TimeSpan LongestWait(int limited = 0, TimeSpan? after = null)
         {
             var now = _clock.GetUtcNow();
             return _people.SelectMany((person, index) => ShareStandIn.Readings(index + 1, now)
                     .TakeWhile(taken => taken > Start + (after ?? WarmUp))
-                    .Where(_ => index + 1 != except)
+                    .Where(_ => index >= limited)
                     .Select(taken => person.Arrived.GetValueOrDefault(taken, now) - ShareStandIn.UploadedAt(index + 1, taken)))
                 .Max();
         }
@@ -372,6 +384,16 @@ public class SharedSourceSyncTests
                     It.IsAny<CancellationToken>()))
                 .Callback(() => person.FailuresShown += _clock.GetUtcNow() > Start + WarmUp ? 1 : 0)
                 .Returns(Task.CompletedTask);
+            DateTime? worked = null;
+            configurations
+                .Setup(c => c.UpdateHealthStateAsync(
+                    It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsNotNull<DateTime?>(), It.IsAny<string?>(),
+                    It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
+                    It.IsAny<CancellationToken>()))
+                .Callback(() => worked = _clock.GetUtcNow().UtcDateTime)
+                .Returns(Task.CompletedTask);
+            configurations.Setup(c => c.GetHealthStateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => new ConnectorHealthStateDto { LastSuccessfulSync = worked });
             services.AddSingleton(configurations.Object);
 
             var glucose = new Mock<IGlucosePublisher>();

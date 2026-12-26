@@ -24,50 +24,39 @@ public class SourcePaceTests
     {
         foreach (var id in people)
         {
+            _pace.NotBefore(Person(id));
             _pace.Asking(Person(id), Address);
             _pace.Answered(Person(id), Now);
+            _pace.NextTurn(Person(id), Now);
         }
     }
 
-    private void Refuse(int id, TimeSpan? retryAfter = null, string address = Address)
+    /// <summary>A scheduled sync, once its turn is there, that ends on a 429.</summary>
+    private void Refuse(int id, TimeSpan? retryAfter = null)
     {
-        _pace.Asking(Person(id), address);
+        while (_pace.NotBefore(Person(id)) is { } turn)
+            _clock.SetUtcNow(turn);
+        _pace.Asking(Person(id), Address);
         _pace.Refused(Person(id), Now, retryAfter);
     }
 
-    [Fact]
-    public void AConnectionThatIsAlone_HasNoTurnAndNoHoldOfItsOwnMaking()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(70)]
+    public void ATenantThatIsAlone_HasNoTurnAndNoHold(int? retryAfterSeconds)
     {
+        var second = Person(1) with { ConnectorId = "gluroo" };
         Answer(1);
+        _pace.Asking(second, Address);
         var wanted = Now.AddSeconds(123.4);
         _pace.NextTurn(Person(1), wanted).Should().Be(wanted);
 
-        Refuse(1);
+        Refuse(1, retryAfterSeconds is { } wait ? TimeSpan.FromSeconds(wait) : null);
 
         _pace.RetryAt(Person(1)).Should().BeNull("the retry loop and the scheduler keep their own waits");
         _pace.NotBefore(Person(1)).Should().BeNull();
-        _pace.Asking(Person(1), Address).Should().BeNull();
-    }
-
-    [Fact]
-    public void AConnectionThatIsAlone_WaitsAsRetryAfterSays()
-    {
-        Refuse(1, TimeSpan.FromSeconds(70));
-
-        _pace.RetryAt(Person(1)).Should().Be(Now.AddSeconds(70));
-        _pace.Asking(Person(1), Address).Should().Be(Now.AddSeconds(70));
-
-        _clock.Advance(TimeSpan.FromSeconds(70));
-        _pace.Asking(Person(1), Address).Should().BeNull();
-        _pace.NotBefore(Person(1)).Should().BeNull();
-    }
-
-    [Fact]
-    public void AnAbsurdRetryAfter_IsNotFollowedForLongerThanAnHour()
-    {
-        Refuse(1, TimeSpan.FromDays(30));
-
-        _pace.RetryAt(Person(1)).Should().Be(Now + SourcePace.MaxRetryAfter);
+        _pace.NotBefore(second).Should().BeNull();
+        _pace.Asking(Person(1), Address).Should().BeFalse();
     }
 
     [Fact]
@@ -90,45 +79,99 @@ public class SourcePaceTests
         Refuse(1);
 
         _pace.NotBefore(Person(2)).Should().BeOnOrAfter(Now + SourcePace.FirstHold);
-        _pace.Asking(Person(3), Address).Should().Be(Now + SourcePace.FirstHold);
         _clock.Advance(SourcePace.FirstHold);
-        _pace.NotBefore(Person(2)).Should().BeNull("one refusal does not say that the address is limited");
+        _pace.NotBefore(Person(3)).Should().BeNull("one refusal does not say that the address is limited");
     }
 
     [Fact]
-    public void ALongRetryAfterOfOneConnection_HoldsTheOthersForAMinuteAtMost()
+    public void ALongRetryAfterOfOneConnection_HoldsTheOthersForAMinuteAtMost_AndItselfForAQuarterAtMost()
     {
         Answer(1, 2);
 
-        Refuse(1, TimeSpan.FromMinutes(20));
+        Refuse(1, TimeSpan.FromDays(1));
 
-        _pace.Asking(Person(2), Address).Should().Be(Now + SourcePace.MaxUnprovenHold);
-        _pace.RetryAt(Person(1)).Should().BeOnOrAfter(Now.AddMinutes(20));
-    }
-
-    [Fact]
-    public void AnAccountRefusedAgainAndAgain_NoLongerHoldsTheOthers()
-    {
-        Answer(1, 2);
-        Refuse(1);
-        _clock.Advance(TimeSpan.FromMinutes(1));
-
-        Refuse(1);
-
+        _pace.RetryAt(Person(1)).Should().BeOnOrAfter(Now + SourcePace.MaxRetryAfter).And.BeBefore(Now.AddMinutes(16));
+        _clock.Advance(SourcePace.MaxUnprovenHold);
         _pace.NotBefore(Person(2)).Should().BeNull();
-        _pace.RetryAt(Person(1)).Should().BeOnOrAfter(Now + 2 * SourcePace.FirstHold, "it waits longer with each refusal");
+    }
+
+    /// <summary>Also when each of its syncs gets some answers before the refusal.</summary>
+    [Fact]
+    public void AnAccountRefusedAgainAndAgain_WaitsLongerEachTime_AndNoLongerHoldsTheOthers()
+    {
+        Answer(1, 2);
+        var waits = new List<TimeSpan>();
+        for (var sync = 0; sync < 8; sync++)
+        {
+            while (_pace.NotBefore(Person(1)) is { } turn)
+                _clock.SetUtcNow(turn);
+            _pace.Asking(Person(1), Address);
+            _pace.Answered(Person(1), Now);
+            _pace.Refused(Person(1), Now, null);
+            _pace.Refused(Person(1), Now, null);
+
+            waits.Add(_pace.RetryAt(Person(1))!.Value - Now);
+            if (sync > 0)
+                _pace.NotBefore(Person(2)).Should().BeNull();
+        }
+
+        waits.Should().BeInAscendingOrder();
+        waits[2].Should().BeGreaterThan(3 * SourcePace.FirstHold);
+        waits[^1].Should().BeGreaterThanOrEqualTo(SourcePace.MaxRetryAfter);
     }
 
     [Fact]
-    public void TwoConnectionsRefusedInARow_HoldTheAddressAsRetryAfterSays()
+    public void ASyncThatMetNoLimit_EndsTheConnectionsOwnHoldAndCount()
+    {
+        Answer(1, 2);
+        Refuse(1);
+        Refuse(1);
+        Answer(2);
+        while (_pace.NotBefore(Person(1)) is { } turn)
+            _clock.SetUtcNow(turn);
+        Answer(1);
+
+        _pace.RetryAt(Person(1)).Should().BeNull();
+        Refuse(1);
+
+        _pace.RetryAt(Person(1)).Should().BeOnOrBefore(Now + SourcePace.FirstHold + SourcePace.MaxOpenSlot);
+    }
+
+    /// <summary>A sync that brought its data comes back when it wants to, or glucose would wait for what is limited.</summary>
+    [Fact]
+    public void ALimitMetByASyncThatBroughtItsData_DoesNotHoldItsNextTurn()
+    {
+        Answer(1, 2);
+        Refuse(1, TimeSpan.FromMinutes(14));
+        var wanted = Now.AddMinutes(5);
+
+        _pace.NextTurn(Person(1), wanted).Should().BeOnOrBefore(wanted + SourcePace.MaxOpenSlot);
+        _clock.Advance(TimeSpan.FromMinutes(5) + SourcePace.MaxOpenSlot);
+
+        _pace.NotBefore(Person(1)).Should().BeNull();
+    }
+
+    [Fact]
+    public void TwoTenantsRefusedInARow_HoldTheAddressAsRetryAfterSays()
     {
         Answer(1, 2, 3);
         Refuse(1, TimeSpan.FromMinutes(4));
-        _clock.Advance(SourcePace.MaxUnprovenHold);
-
         Refuse(2, TimeSpan.FromMinutes(3));
 
-        _pace.Asking(Person(3), Address).Should().Be(Now.AddMinutes(3));
+        _pace.NotBefore(Person(3)).Should().BeOnOrAfter(Now.AddMinutes(3));
+    }
+
+    [Fact]
+    public void TwoConnectionsOfOneTenant_DoNotSpeakForTheAddress()
+    {
+        Answer(1, 2, 3);
+        var second = Person(1) with { ConnectorId = "gluroo" };
+        Refuse(1);
+        _pace.Asking(second, Address);
+        _pace.Refused(second, Now, null);
+        _clock.Advance(SourcePace.MaxUnprovenHold);
+
+        _pace.NotBefore(Person(3)).Should().BeNull("a limited address would give it a slot");
     }
 
     [Fact]
@@ -138,7 +181,6 @@ public class SourcePaceTests
         Answer(people);
         Refuse(1);
         Refuse(2);
-        _clock.Advance(SourcePace.FirstHold);
         Refuse(3);
         _clock.Advance(SourcePace.MaxAddressHold);
 
@@ -156,13 +198,11 @@ public class SourcePaceTests
     }
 
     [Fact]
-    public void ARefusedConnection_GoesBeforeThoseThatWereAnsweredAfterIt()
+    public void ARefusedConnection_GoesBeforeThoseThatWorkedAfterIt()
     {
         Answer(1);
         _clock.Advance(TimeSpan.FromMinutes(1));
         Answer(2, 3, 4);
-        foreach (var id in new[] { 2, 3, 4 })
-            _pace.NextTurn(Person(id), Now);
 
         Refuse(1);
 
@@ -174,14 +214,15 @@ public class SourcePaceTests
     [Fact]
     public void RequestsRefusedTogether_CountAsOneRefusalOfTheAddress()
     {
-        Answer(1, 2, 3, 4);
+        Answer(1, 2, 3, 4, 5);
         var askedAt = Now;
         _clock.Advance(TimeSpan.FromSeconds(1));
 
         foreach (var id in new[] { 1, 2, 3, 4 })
             _pace.Refused(Person(id), askedAt, null);
 
-        _pace.Asking(Person(1), Address).Should().BeOnOrBefore(Now + SourcePace.FirstHold);
+        var round = SourcePace.Interval / 2;
+        _pace.NotBefore(Person(5)).Should().BeOnOrBefore(Now + SourcePace.FirstHold + round);
     }
 
     [Fact]
@@ -198,14 +239,28 @@ public class SourcePaceTests
     }
 
     [Fact]
-    public void AConnectionNotSeenForLongerThanAnyInterval_NoLongerCounts()
+    public void NewSettings_OweNothingToTheHoldOfTheOldOnes()
+    {
+        Answer(1, 2, 3);
+        Refuse(1, TimeSpan.FromMinutes(10));
+
+        _pace.Invalidate("Dexcom", Person(1).TenantId);
+
+        _pace.NotBefore(Person(1)).Should().BeNull();
+        _pace.NotBefore(Person(2)).Should().NotBeNull("the address is still held for the others");
+    }
+
+    [Fact]
+    public void AConnectionOrAddressNotSeenForLongerThanAnyInterval_IsForgotten()
     {
         Answer(1, 2);
-        _pace.IsShared(Person(1)).Should().BeTrue();
+        _pace.Asking(Person(1), Address).Should().BeTrue();
+        _pace.Asking(Person(3), "old.example.org");
 
         _clock.Advance(SourcePace.CountedFor + TimeSpan.FromSeconds(1));
-        Answer(1);
 
-        _pace.IsShared(Person(1)).Should().BeFalse();
+        _pace.Asking(Person(1), Address).Should().BeFalse();
+        _pace.Asking(Person(3), "new.example.org");
+        _pace.AddressCount.Should().Be(2);
     }
 }

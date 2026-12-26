@@ -1,5 +1,6 @@
+using System.Net;
 using Microsoft.Extensions.Http.Resilience;
-using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Infrastructure.Outbound;
 using Polly;
@@ -63,17 +64,15 @@ public static class RepeatableRequest
         return ValueTask.FromResult(
             IsRepeatable(request)
                 && HasSendsLeft(request!, args.AttemptNumber)
+                && !EndsOnLimit(args.Outcome)
                 && !ConnectorFaults.IsFinalRefusal(args.Outcome.Exception)
-                && IsTransient(args.Outcome)
+                && HttpClientResiliencePredicates.IsTransient(args.Outcome)
         );
     }
 
-    /// <summary>
-    ///     Whether another send may be answered otherwise. A <see cref="SourceFetchException"/> from beneath
-    ///     the handler is <see cref="SourcePaceHandler"/>'s, which ends the sync.
-    /// </summary>
-    internal static bool IsTransient(Outcome<HttpResponseMessage> outcome) =>
-        outcome.Exception is not SourceFetchException && HttpClientResiliencePredicates.IsTransient(outcome);
+    /// <inheritdoc cref="ConnectorCall.IsLimited"/>
+    private static bool EndsOnLimit(Outcome<HttpResponseMessage> outcome) =>
+        outcome.Result?.StatusCode is HttpStatusCode.TooManyRequests && ConnectorCall.Current is { EndsOnLimit: true };
 
     /// <summary>
     ///     Records on each request that it went through the retry handler. Sits just ahead of the

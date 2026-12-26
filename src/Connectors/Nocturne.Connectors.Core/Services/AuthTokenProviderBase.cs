@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -61,6 +60,9 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     already retried.
     /// </summary>
     private bool _attemptSpentByRetryHandler;
+
+    /// <summary>Whether the current login attempt was answered with a 429 last.</summary>
+    private bool _attemptLimited;
 
     /// <summary>
     ///     Default token lifetime buffer in minutes.
@@ -133,6 +135,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             _logger.LogDebug("Token expired or missing, acquiring new token for {ProviderName}", GetType().Name);
 
             _signInFailure = null;
+            _attemptLimited = false;
             _tokenCache.SetSignInFailure(ConnectorName, tenantId, null);
             var result = await AcquireTokenAsync(config, cancellationToken);
 
@@ -168,12 +171,6 @@ public abstract class AuthTokenProviderBase<TConfig>(
             _logger.LogError(ex, "Error acquiring token for {ProviderName}", GetType().Name);
             if (RethrowTokenAcquisitionExceptions)
                 throw;
-            if (ConnectorFaults.ReasonOf(ex) is ConnectorSyncReason.RateLimited)
-            {
-                _signInFailure = ConnectorSyncReason.RateLimited;
-                _tokenCache.SetSignInFailure(ConnectorName, tenantId, _signInFailure);
-            }
-
             return null;
         }
         finally
@@ -188,11 +185,13 @@ public abstract class AuthTokenProviderBase<TConfig>(
     /// </summary>
     /// <remarks>
     ///     Unlike the cached sign-in failure, a login that ran out of attempts or threw is reported
-    ///     here too, as <see cref="ConnectorSyncReason.SignInUnavailable"/>: that run did fail, and
+    ///     here too, as <see cref="ConnectorSyncReason.SignInUnavailable"/>, or as
+    ///     <see cref="ConnectorSyncReason.RateLimited"/> when a 429 ended it: that run did fail, and
     ///     only a refusal may send the tenant to their credentials. Read it only right after the null
     ///     token it explains.
     /// </remarks>
-    public ConnectorSyncReason SignInFailureReason => _signInFailure ?? ConnectorSyncReason.SignInUnavailable;
+    public ConnectorSyncReason SignInFailureReason =>
+        _signInFailure ?? (_attemptLimited ? ConnectorSyncReason.RateLimited : ConnectorSyncReason.SignInUnavailable);
 
     /// <summary>
     ///     Attempts a live authentication with the supplied configuration, bypassing the
@@ -210,6 +209,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         TConfig config, CancellationToken cancellationToken = default)
     {
         _signInFailure = null;
+        _attemptLimited = false;
         try
         {
             var result = await AcquireTokenAsync(config, cancellationToken);
@@ -293,16 +293,12 @@ public abstract class AuthTokenProviderBase<TConfig>(
     /// <summary>
     ///     Records a failed status: 401 is the only answer about the credentials themselves. A 403 also
     ///     comes from a firewall in front of a source, and no vendor is known to answer a wrong password
-    ///     with it. A 429 is a limit, which passes. Every other status says the source could not be signed in to, which is not the same
+    ///     with it. Every other status says the source could not be signed in to, which is not the same
     ///     claim. A refusal stops the scheduled sign-ins (<see cref="ConnectorSignInHold"/>), so a doubtful
     ///     answer must not read as one.
     /// </summary>
-    protected void RecordLoginAnswer(HttpStatusCode status) => _attemptRefusal = status switch
-    {
-        HttpStatusCode.Unauthorized => ConnectorSyncReason.SignInCredentialsRefused,
-        HttpStatusCode.TooManyRequests => ConnectorSyncReason.RateLimited,
-        _ => null,
-    };
+    protected void RecordLoginAnswer(HttpStatusCode status) =>
+        RecordLoginAnswer(status is HttpStatusCode.Unauthorized);
 
     /// <summary>
     ///     Records that the source refused the sign-in, for an acquisition that ends with a null token
@@ -346,6 +342,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             async (attempt, _) =>
             {
                 _attemptRefusal = null;
+                _attemptLimited = false;
                 _attemptSpentByRetryHandler = false;
                 try
                 {
@@ -372,13 +369,6 @@ public abstract class AuthTokenProviderBase<TConfig>(
                     EndLoginOnRefusal();
                     return RetryStep<T>.Complete(default);
                 }
-                catch (SourceFetchException ex)
-                {
-                    _logger.LogWarning(
-                        "{OperationName} attempt {Attempt} ended: {Reason}", operationName, attempt + 1, ex.Message);
-                    _signInFailure = ex.Reason;
-                    return RetryStep<T>.Complete(default);
-                }
                 catch (HttpRequestException ex)
                 {
                     // A status is the source's verdict on the request, so a rejected credential
@@ -386,6 +376,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
                     // all — a transport failure, which another attempt can change.
                     var shouldRetry = ex.StatusCode is not { } status
                                       || HttpResponseExtensions.IsRetryableStatusCode(status);
+                    _attemptLimited = ex.StatusCode is HttpStatusCode.TooManyRequests;
 
                     _logger.Log(
                         shouldRetry ? LogLevel.Warning : LogLevel.Error,
@@ -394,11 +385,10 @@ public abstract class AuthTokenProviderBase<TConfig>(
                         operationName,
                         attempt + 1);
 
-                    if (ex.StatusCode is { } answer)
-                        RecordLoginAnswer(answer);
                     if (shouldRetry)
                         return RetryOrStop();
 
+                    RecordLoginAnswer(ex.StatusCode!.Value);
                     _signInFailure = _attemptRefusal ?? ConnectorSyncReason.SignInUnavailable;
 
                     return RetryStep<T>.Complete(default);
@@ -419,7 +409,6 @@ public abstract class AuthTokenProviderBase<TConfig>(
             attempts =>
             {
                 _logger.LogError("{OperationName} failed after {MaxRetries} attempts", operationName, attempts);
-                NameLimit();
                 return null;
             },
             cancellationToken);
@@ -430,14 +419,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
                 return RetryStep<T>.RetryAfterDelay;
 
             _logger.LogError("{OperationName} failed after its retry handler stopped retrying", operationName);
-            NameLimit();
             return RetryStep<T>.Complete(default);
-        }
-
-        void NameLimit()
-        {
-            if (_attemptRefusal is ConnectorSyncReason.RateLimited)
-                _signInFailure = ConnectorSyncReason.RateLimited;
         }
     }
 
@@ -483,6 +465,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         CancellationToken cancellationToken)
     {
         RecordLoginAnswer(response.StatusCode);
+        _attemptLimited = response.StatusCode is HttpStatusCode.TooManyRequests;
         var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
 
         if (response.IsRetryableError())

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.Core.Extensions;
@@ -27,90 +26,72 @@ public class SourcePaceHandlerTests
             BaseAddress = new Uri("https://source.example.org/"),
         };
 
-    private async Task<HttpResponseMessage> AskAsync(int person, bool scheduled = true)
+    private static IDisposable Sync(int person, bool scheduled = true) =>
+        ConnectorCall.Enter(new Guid(person, 0, 0, new byte[8]), new Config(), scheduled);
+
+    private void Answer(HttpStatusCode status) => _source.Otherwise = _ => FakeHttpHandler.Status(status);
+
+    private async Task ShareAsync(params int[] people)
     {
-        using var call = ConnectorCall.Enter(new Guid(person, 0, 0, new byte[8]), new Config(), scheduled);
-        return await _client.GetAsync("readings");
+        foreach (var person in people)
+        {
+            using var call = Sync(person);
+            await _client.GetAsync("readings");
+        }
     }
 
-    private void Limit(TimeSpan? retryAfter = null) => _source.Otherwise = _ =>
-    {
-        var response = FakeHttpHandler.Status(HttpStatusCode.TooManyRequests);
-        if (retryAfter is { } wait)
-            response.Headers.RetryAfter = new RetryConditionHeaderValue(wait);
-        return response;
-    };
-
-    private void Open() => _source.Otherwise = _ => FakeHttpHandler.Status(HttpStatusCode.OK);
-
+    /// <summary>
+    /// A connector meets the 429 as it came and each other thing it asks for is still sent, so nobody
+    /// else's limit costs it data or changes what it reports.
+    /// </summary>
     [Fact]
-    public async Task AScheduledSyncAtASharedAddress_EndsOnThe429_AndTheOthersAreNotSent()
+    public async Task EveryRequestIsSent_AndEveryAnswerHandedOn()
     {
-        await AskAsync(1);
-        await AskAsync(2);
-        Limit();
+        await ShareAsync(1, 2);
+        Answer(HttpStatusCode.TooManyRequests);
+        using (Sync(1))
+            (await _client.GetAsync("treatments")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        Answer(HttpStatusCode.OK);
 
-        var refused = await FluentActions.Awaiting(() => AskAsync(1)).Should().ThrowAsync<SourceFetchException>();
-        refused.Which.Reason.Should().Be(ConnectorSyncReason.RateLimited);
-        refused.Which.Status.Should().Be(429);
-        var sent = _source.Requests.Count;
-
-        await FluentActions.Awaiting(() => AskAsync(2)).Should().ThrowAsync<SourceFetchException>();
-        _source.Requests.Should().HaveCount(sent, "the address is held");
+        using (Sync(1))
+            (await _client.GetAsync("readings")).StatusCode.Should().Be(HttpStatusCode.OK);
+        using (Sync(2))
+            (await _client.GetAsync("readings")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
-    [Fact]
-    public async Task ASyncAPersonWaitsFor_GetsThe429_AndItsNextAttemptWaitsOutTheHold()
+    [Theory]
+    [InlineData(true, true, 1)]
+    [InlineData(true, false, 3)]
+    [InlineData(false, true, 3)]
+    public async Task OnlyAScheduledSyncAtASharedAddress_AsksOnceForWhatIsLimited(bool shared, bool scheduled, int asked)
     {
-        await AskAsync(2);
-        Limit();
-        (await AskAsync(1, scheduled: false)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-        Open();
-        var sent = _source.Requests.Count;
+        await ShareAsync(shared ? [1, 2] : [1]);
+        Answer(HttpStatusCode.TooManyRequests);
+        using var call = Sync(1, scheduled);
+        var before = _source.Requests.Count;
 
-        var again = AskAsync(1, scheduled: false);
-        again.IsCompleted.Should().BeFalse();
-        _source.Requests.Should().HaveCount(sent);
-        _clock.Advance(SourcePace.FirstHold);
+        var spent = await ConnectorRetryLoop.RunAsync<string>(
+            async (_, _) =>
+            {
+                await _client.GetAsync("readings");
+                return RetryStep<string>.RetryAfterDelay;
+            },
+            new RecordingRetryDelayStrategy(), maxAttempts: 3, onAttemptsExhausted: attempts => $"{attempts} spent", default);
 
-        (await again).StatusCode.Should().Be(HttpStatusCode.OK);
-    }
-
-    [Fact]
-    public async Task AConnectionThatIsAlone_GetsThe429_AndWaitsForWhatIsLeftOfRetryAfter()
-    {
-        Limit(TimeSpan.FromSeconds(60));
-        (await AskAsync(1)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-        Open();
-        _clock.Advance(TimeSpan.FromSeconds(30));
-
-        var again = AskAsync(1);
-        _clock.Advance(TimeSpan.FromSeconds(29));
-        again.IsCompleted.Should().BeFalse();
-        _clock.Advance(TimeSpan.FromSeconds(1));
-
-        (await again).StatusCode.Should().Be(HttpStatusCode.OK);
+        (_source.Requests.Count - before).Should().Be(asked);
+        spent.Should().Be($"{asked} spent", "the loop reports the limit as it does when its attempts run out");
     }
 
     [Fact]
-    public async Task ARetryAfterTooLongToWaitOut_EndsTheSyncWithoutARequest()
+    public async Task AfterALimit_AnotherFailureIsStillTriedAgain()
     {
-        Limit(TimeSpan.FromMinutes(10));
-        await AskAsync(1);
+        await ShareAsync(1, 2);
+        using var call = Sync(1);
+        Answer(HttpStatusCode.TooManyRequests);
+        await _client.GetAsync("treatments");
+        Answer(HttpStatusCode.ServiceUnavailable);
+        await _client.GetAsync("readings");
 
-        await FluentActions.Awaiting(() => AskAsync(1)).Should().ThrowAsync<SourceFetchException>();
-
-        _source.Requests.Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task ARequestOutsideASync_IsNotPaced()
-    {
-        await AskAsync(1);
-        await AskAsync(2);
-        Limit();
-        await FluentActions.Awaiting(() => AskAsync(1)).Should().ThrowAsync<SourceFetchException>();
-
-        (await _client.GetAsync("verify")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        ConnectorCall.Current!.IsLimited.Should().BeFalse();
     }
 }

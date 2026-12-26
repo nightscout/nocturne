@@ -468,23 +468,27 @@ public class ConnectorBackgroundServiceTests
     }
 
     /// <summary>
-    /// A limit most often ends at the next turn, so it is a failed connection only once the readings are old.
+    /// A limit most often ends at the next turn, so it is a failed connection only once the readings, or the
+    /// last sync that brought everything, are old.
     /// Any other failure is shown at once.
     /// </summary>
     [Theory]
-    [InlineData(ConnectorSyncReason.RateLimited, 14, false, false)]
-    [InlineData(ConnectorSyncReason.RateLimited, 14, true, false)]
-    [InlineData(ConnectorSyncReason.RateLimited, 16, false, true)]
-    [InlineData(ConnectorSyncReason.RateLimited, 16, true, true)]
-    [InlineData(ConnectorSyncReason.RateLimited, null, false, true)]
-    [InlineData(ConnectorSyncReason.SourceUnavailable, 14, false, true)]
-    [InlineData(ConnectorSyncReason.SourceUnavailable, 14, true, true)]
+    [InlineData(ConnectorSyncReason.RateLimited, 14, 14, false, false)]
+    [InlineData(ConnectorSyncReason.RateLimited, 14, 14, true, false)]
+    [InlineData(ConnectorSyncReason.RateLimited, 16, 14, false, true)]
+    [InlineData(ConnectorSyncReason.RateLimited, 16, 14, true, true)]
+    [InlineData(ConnectorSyncReason.RateLimited, 14, 16, false, true)]
+    [InlineData(ConnectorSyncReason.RateLimited, null, 14, false, true)]
+    [InlineData(ConnectorSyncReason.SourceUnavailable, 14, 14, false, true)]
+    [InlineData(ConnectorSyncReason.SourceUnavailable, 14, 14, true, true)]
     public async Task ALimit_IsShownAsAFailureOnlyOnceTheReadingsAreOld(
-        ConnectorSyncReason reason, int? newestMinutesAgo, bool throws, bool shown)
+        ConnectorSyncReason reason, int? newestMinutesAgo, int workedMinutesAgo, bool throws, bool shown)
     {
         var (tenant, db) = Tenant();
         using var _ = db;
         var health = BuildEnabledConfigMock();
+        health.Setup(h => h.GetHealthStateAsync("TestConnector", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorHealthStateDto { LastSuccessfulSync = Start.UtcDateTime.AddMinutes(-workedMinutesAgo) });
         var clock = new FakeTimeProvider(Start);
         var sut = new TestConnectorBackgroundService(
             new SyncResult { Success = false, Reason = reason },
