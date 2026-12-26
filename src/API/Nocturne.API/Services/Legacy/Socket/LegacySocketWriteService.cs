@@ -68,7 +68,7 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
-        var documents = LegacySocketConditions.Documents(data).Select(Object).ToList();
+        var documents = LegacySocketConditions.Documents(data).Select(Object).Select(WithoutCredentials).ToList();
         foreach (var document in documents)
         {
             ApplyDefaults(collection.Name, document);
@@ -83,7 +83,7 @@ public sealed class LegacySocketWriteService(
             {
                 foreach (var stored in await collection.AddAsync(document, cancellationToken))
                     answer.Add(stored.Written ? Echo(stored.Document, document)
-                        : permissions.Read ? stored.Document
+                        : permissions.Read ? WithoutCredentials(stored.Document)
                         : Echo(stored.Document, document, ["_id"]));
             }
             catch (JsonException ex)
@@ -163,7 +163,7 @@ public sealed class LegacySocketWriteService(
         if (await collection.FindAsync(id, cancellationToken) is not { } found)
             return Result("success");
 
-        var stored = found.Body;
+        var stored = WithoutCredentials(found.Body);
         stored.Remove(ComputedTime);
         if (!change(stored))
             return Result(UnableToUpdate);
@@ -257,6 +257,14 @@ public sealed class LegacySocketWriteService(
                 echo[field] = value?.DeepClone();
         }
         return echo;
+    }
+
+    /// <summary><paramref name="document"/> without its <see cref="UploadedCredentials"/>, which no ack holds and no update starts from.</summary>
+    private static JsonObject WithoutCredentials(JsonObject document)
+    {
+        foreach (var name in UploadedCredentials.Names)
+            document.Remove(name);
+        return document;
     }
 
     private static JsonObject Object(JsonElement element) =>

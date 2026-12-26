@@ -92,6 +92,20 @@ public class LegacySocketWriteServiceTests
     }
 
     [Fact]
+    public async Task DbAdd_neither_stores_nor_answers_the_credentials_of_a_document()
+    {
+        const string sent = """{"collection":"food","data":[{"created_at":"2026-01-01","secret":"s","token":"t","kept":1},{"created_at":"2026-01-02","token":"t"}]}""";
+
+        (await Handle(LegacySocketEvent.DbAdd, sent)).ToJsonString().Should().NotContainAny("secret", "token");
+        _food.Added.Select(document => document.ToJsonString()).Should().Equal(
+            """{"created_at":"2026-01-01","kept":1}""", """{"created_at":"2026-01-02"}""");
+
+        _food.Answer = _ => [new LegacySocketStored(JsonNode.Parse("""{"_id":"abc","secret":"s","token":"t"}""")!.AsObject(), Written: false)];
+        (await Handle(LegacySocketEvent.DbAdd, """{"collection":"food","data":{"name":"Toast"}}"""))
+            .ToJsonString().Should().Be("""[{"_id":"abc"}]""");
+    }
+
+    [Fact]
     public async Task DbAdd_answers_a_match_with_only_the_stored_id_to_a_socket_that_may_not_read()
     {
         _treatments.Answer = _ => [new LegacySocketStored(JsonNode.Parse("""{"_id":"abc","notes":"stored","srvCreated":1,"srvModified":2}""")!.AsObject(), Written: false)];

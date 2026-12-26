@@ -123,7 +123,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     [
         a.Type, a.CreatedAt, a.Timestamp, a.Mills, a.UtcOffset, a.Description, a.Duration, a.Intensity,
         a.Notes, a.EnteredBy, a.Distance, a.DistanceUnits, a.Energy, a.EnergyUnits, a.Name,
-        a.AdditionalProperties?.Where(p => !XDripStepKeys.IsRepeated(a, p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new[] { p.Key, p.Value }).ToArray(),
+        UploadedCredentials.AsSent(a, a.AdditionalProperties)?.Where(p => !XDripStepKeys.IsRepeated(a, p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new[] { p.Key, p.Value }).ToArray(),
     ]);
 
     /// <summary>

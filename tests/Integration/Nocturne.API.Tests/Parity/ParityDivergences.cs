@@ -72,6 +72,18 @@ public static class ParityDivergences
     private const string UndatedDeviceIob =
         "(E) NIGHTSCOUT-COMPAT safety departure: Nightscout 15.0.9 dates a device IOB with no time of its own at the time of the request (moment(undefined) in fromDeviceStatus of lib/plugins/iob.js), so an undated IOB of an old status sorts as the newest and looks current; Nocturne dates it by its status, as Nightscout already dates an undated COB, so the dated IOB of a newer status holds.";
 
+    private const string RefusedTokenOnStatus =
+        "(E) NIGHTSCOUT-COMPAT: Nightscout 15.0.9 answers 401 to a wrong token on v1 status only where AUTH_DEFAULT_ROLES gives an anonymous caller nothing, and this one runs with readable (200). A Nocturne tenant host never gives an anonymous caller data, so it answers as the first does.";
+
+    private const string V2ErrorFormat =
+        "(E) A path v2 answers itself keeps the general web error format (application/problem+json) for a 401, where Nightscout 15.0.9 answers its v1 body {status, message, description}.";
+
+    private const string SecretInBody =
+        "(E) NIGHTSCOUT-COMPAT departure: Nightscout 15.0.9 signs a request in with a secret or token of its body (lib/authorization/index.js); Nocturne reads no credential from a body, so it answers 401 and stores nothing (UploadedCredentials).";
+
+    private const string SecretStored =
+        "(E) NIGHTSCOUT-COMPAT departure: Nightscout 15.0.9 removes the secret of a body only when neither the header nor the query has one, so with the header it stores and serves it; Nocturne always removes it (UploadedCredentials).";
+
     /// <summary>A divergence: the test and request it applies to, and what Nocturne answers.</summary>
     /// <param name="Test">The test, as <c>{version}.{class}.{method}</c>.</param>
     /// <param name="Request">
@@ -128,6 +140,7 @@ public static class ParityDivergences
         new("V1.NotificationsParityTests.PostAdminNotify_Simple_ReturnsSameShape", "POST /api/v1/adminnotifies", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V1.NotificationsParityTests.PostAdminNotify_WithGroup_ReturnsSameShape", "POST /api/v1/adminnotifies", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V1.ProfileParityTests.GetProfile_NonExistentId_ReturnsSameShape", "GET /api/v1/profile/nonexistent123", 200, JsonValueKind.Array, NoNightscoutRoute),
+        new("V1.StatusParityTests.GetStatus_WrongToken_IsRefused", "GET /api/v1/status.json", 401, JsonValueKind.Object, RefusedTokenOnStatus),
         new("V1.TimeQueryParityTests.GetSliceWithPrefix_ReturnsSameShape", "GET /api/v1/slice/entries/date/sgv/*", 200, JsonValueKind.Array, SliceMongoError),
         new("V1.TimeQueryParityTests.GetSliceWithRegex_ReturnsSameShape", "GET /api/v1/slice/entries/date/sgv/*", 200, JsonValueKind.Array, SliceMongoError),
         new("V1.TimeQueryParityTests.GetSliceWithType_EntriesDateMbg_ReturnsSameShape", "GET /api/v1/slice/entries/date/mbg", 200, JsonValueKind.Array, SliceMongoError),
@@ -137,6 +150,9 @@ public static class ParityDivergences
         new("V1.TimeQueryParityTests.GetSlice_InvalidStorage_ReturnsSameShape", "GET /api/v1/slice/nonexistent/date", 400, JsonValueKind.String, SliceMongoError),
         new("V1.TimeQueryParityTests.GetSlice_TreatmentsCreatedAt_ReturnsSameShape", "GET /api/v1/slice/treatments/created_at", 200, JsonValueKind.Array, SliceMongoError),
         new("V1.TimeQueryParityTests.GetSlice_WithCount_ReturnsSameShape", "GET /api/v1/slice/entries/date", 200, JsonValueKind.Array, SliceMongoError),
+        new("V1.TreatmentsParityTests.PostTreatment_SecretOnlyInBody_IsRefused", "POST /api/v1/treatments", 401, JsonValueKind.Object, SecretInBody),
+        new("V1.TreatmentsParityTests.GetTreatments_UploadedWithCredentials_ReturnsSameShape", "GET /api/v1/treatments", 200, JsonValueKind.Array, SecretStored, ["Body[0].secret"]),
+        new("V2.AuthorizationParityTests.RequestToken_Unknown_IsRefused", "GET /api/v2/authorization/request/*", 401, JsonValueKind.Object, V2ErrorFormat),
         new("V2.DDataParityTests.GetDDataAt_FutureTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/*", 400, JsonValueKind.Object, InternalServerError),
         new("V2.DDataParityTests.GetDDataAt_InvalidTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/invalid", 400, JsonValueKind.Object, InternalServerError),
         new("V2.DDataParityTests.GetDDataAt_UnixTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/*", 200, JsonValueKind.Object, InternalServerError),

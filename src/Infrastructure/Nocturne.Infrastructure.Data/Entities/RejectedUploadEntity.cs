@@ -32,6 +32,7 @@ public class RejectedUploadEntity : ITenantScoped, IAuditable
     [MaxLength(64)]
     public string Identity { get; set; } = string.Empty;
 
+    [HoldsUploadedFields]
     [Column("payload", TypeName = "jsonb")]
     public string Payload { get; set; } = "{}";
 

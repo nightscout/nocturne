@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
@@ -91,6 +92,44 @@ public class AuthenticationControllerTests : IClassFixture<AuthenticationTestFac
         message.CanWrite.Should().BeFalse();
         message.IsAdmin.Should().BeFalse();
     }
+
+    /// <summary>The scopes a token of the seeded role <c>readable</c> holds, which is all that Nightscout has data for.</summary>
+    private static readonly string[] ReadsNightscout =
+    [
+        Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.FoodRead, Scope.TherapyRead,
+        Scope.HeartRateRead, Scope.StepCountRead, Scope.SleepRead,
+    ];
+
+    public static TheoryData<string> ScopesOfNightscoutsData() => [.. ReadsNightscout];
+
+    [Fact]
+    public void VerifyAuth_TokenOfTheReadableRole_CanRead()
+    {
+        var scopes = ScopeTranslator.FromPermissions(
+        [
+            "api:entries:read", "api:treatments:read", "api:devicestatus:read", "api:profile:read",
+            "api:food:read", "api:activity:read", "api:trackers:read",
+        ]);
+
+        scopes.Should().BeEquivalentTo(ReadsNightscout);
+        Verify(AuthType.DirectGrant, scopes).CanRead.Should().BeTrue();
+        LegacySocketPermissions.Of(scopes, authenticated: true).Read.Should().BeTrue();
+    }
+
+    [Theory]
+    [MemberData(nameof(ScopesOfNightscoutsData))]
+    public void VerifyAuth_TokenWithoutOneOfNightscoutsScopes_CannotRead(string missing)
+    {
+        var scopes = ReadsNightscout.Where(scope => scope != missing).ToHashSet();
+
+        Verify(AuthType.DirectGrant, scopes).CanRead.Should().BeFalse();
+        LegacySocketPermissions.Of(scopes, authenticated: true).Read.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ReadEverythingPermission_StillGrantsWhatNightscoutHasNoDataForToo() =>
+        ScopeTranslator.FromPermissions(["*:*:read"]).Should().BeEquivalentTo(
+            [.. ReadsNightscout, Scope.AlertsRead, Scope.ReportsRead, Scope.IdentityRead]);
 
     [Fact]
     public void VerifyAuth_WriteEverythingWithoutFullAccess_IsNotAdmin()

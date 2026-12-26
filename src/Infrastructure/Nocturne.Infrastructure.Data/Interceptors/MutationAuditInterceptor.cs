@@ -25,6 +25,8 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
     private static readonly ConcurrentDictionary<(Type EntityType, string PropertyName), AuditPropertyBehavior>
         PropertyBehaviorCache = new();
 
+    private static readonly ConcurrentDictionary<(Type EntityType, string PropertyName), bool> UploadedFieldsCache = new();
+
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = false,
@@ -163,8 +165,8 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
             if (!prop.IsModified)
                 continue;
 
-            var oldValue = Recorded(prop, prop.OriginalValue);
-            var newValue = Recorded(prop, prop.CurrentValue);
+            var oldValue = Recorded(entry, prop, prop.OriginalValue);
+            var newValue = Recorded(entry, prop, prop.CurrentValue);
 
             if (Equals(oldValue, newValue))
                 continue;
@@ -227,7 +229,7 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
             else
                 snapshot[prop.Metadata.Name] = behavior == AuditPropertyBehavior.Redacted
                     ? "[redacted]"
-                    : Recorded(prop, read(prop));
+                    : Recorded(entry, prop, read(prop));
         }
 
         return JsonSerializer.Serialize(snapshot, JsonOptions);
@@ -239,12 +241,18 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
 
     /// <summary>
     /// The value as recorded: a stored value its converter could not read is not known, so it is
-    /// recorded as such rather than as what the converter read it as.
+    /// recorded as such rather than as what the converter read it as. A <see cref="HoldsUploadedFieldsAttribute"/>
+    /// one is recorded without the credentials an old upload left in it.
     /// </summary>
-    private static object? Recorded(PropertyEntry prop, object? value) =>
-        prop.Metadata.GetValueConverter() is Converters.IUnreadableValues converter && converter.IsUnreadable(value)
-            ? "[unreadable]"
-            : value;
+    private static object? Recorded(EntityEntry entry, PropertyEntry prop, object? value) =>
+        prop.Metadata.GetValueConverter() is Converters.IUnreadableValues converter && converter.IsUnreadable(value) ? "[unreadable]"
+        : value is string json && HoldsUploadedFields(entry.Entity.GetType(), prop.Metadata.Name) ? HoldsUploadedFieldsAttribute.WithoutCredentials(json)
+        : value;
+
+    private static bool HoldsUploadedFields(Type entityType, string propertyName) =>
+        UploadedFieldsCache.GetOrAdd((entityType, propertyName), key =>
+            key.EntityType.GetProperty(key.PropertyName, BindingFlags.Public | BindingFlags.Instance)?
+                .GetCustomAttribute<HoldsUploadedFieldsAttribute>() is not null);
 
     private static AuditJsonDiffAttribute JsonDiffOf(EntityEntry entry, PropertyEntry prop) =>
         JsonDiffCache.GetOrAdd((entry.Entity.GetType(), prop.Metadata.Name), key =>

@@ -57,6 +57,7 @@ A rule stands once, in the comment on the code it is about. When you add one, wr
 - Writes that must commit together: `src/Infrastructure/Nocturne.Infrastructure.Data/DbUnitOfWork.cs` (`DbUnitOfWork`)
 - Opening a DI scope, work outside a request or for other tenants: `src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantJobScope.cs` (`TenantJobScope`)
 - What a share or clamp setting means: `src/Core/Nocturne.Core.Contracts/Multitenancy/ICategoryReadContext.cs` (`ICategoryReadContext`)
+- A legacy write that stores an uploaded document, a credential in it: `src/Core/Nocturne.Core.Models/UploadedCredentials.cs` (`UploadedCredentials`)
 - SignalR hubs: `src/API/Nocturne.API/Hubs/TenantHubFilter.cs` (`TenantHubFilter`)
 - PostgreSQL roles: `src/Aspire/Nocturne.Aspire.Hosting/NocturneDatabaseExtensions.cs` (`NocturneDatabaseExtensions`)
 - Session settings, pool: `src/Infrastructure/Nocturne.Infrastructure.Data/Interceptors/TenantConnectionInterceptor.cs` (`TenantConnectionInterceptor`)

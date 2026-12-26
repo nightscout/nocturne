@@ -31,6 +31,15 @@ public abstract class ProcessableDocumentBase : IProcessableDocument
 
     private string? _upstreamIdentifier;
 
+    /// <summary>
+    /// The credentials removed from the document (<see cref="UploadedCredentials"/>), for
+    /// <see cref="UploadedCredentials.AsSent"/> alone.
+    /// </summary>
+    internal IReadOnlyDictionary<string, object>? TakenCredentials { get; private set; }
+
+    /// <summary>Notes <paramref name="taken"/> as the credentials the document was sent with.</summary>
+    public void NoteTakenCredentials(IReadOnlyDictionary<string, object> taken) => TakenCredentials = taken;
+
     /// <inheritdoc />
     /// <remarks>
     /// Ignored for the same reason as <see cref="Id"/>: it would be written as a camelCase
