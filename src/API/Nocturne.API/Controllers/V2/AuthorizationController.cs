@@ -134,13 +134,15 @@ public class AuthorizationController : ControllerBase
 
     // Subject management endpoints
     /// <summary>
-    /// Get all subjects (users/devices)
+    /// Get all subjects (users/devices), newest first. A subject carries its access token when the
+    /// caller could create that token, and has no <c>accessToken</c> otherwise.
     /// </summary>
     /// <returns>List of all subjects</returns>
     [HttpGet("subjects")]
     [RequireSuperuser]
     [NightscoutEndpoint("/api/v2/authorization/subjects")]
     [RemoteQuery]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(List<Subject>), 200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
@@ -149,7 +151,8 @@ public class AuthorizationController : ControllerBase
     {
         _logger.LogDebug("Get all subjects requested");
 
-        var subjects = await _authorizationService.GetAllSubjectsAsync();
+        var subjects = await _authorizationService.GetAllSubjectsAsync(
+            await HttpContext.SubjectTokenCeilingAsync(HttpContext.RequestAborted));
 
         _logger.LogDebug("Successfully returned {Count} subjects", subjects.Count);
         return Ok(subjects);
@@ -162,14 +165,14 @@ public class AuthorizationController : ControllerBase
     /// <returns>Created subject</returns>
     [HttpPost("subjects")]
     [RequireSuperuser]
-    // A subject minted here carries a plaintext access token and any global role named in
+    // A subject minted here carries its access token and any global role named in
     // the body, and its own is_demo_subject is false — so without this the shared demo
     // account could launder itself into an unflagged credential that [DenyDemoSubject]
     // waves through.
     [DenyDemoSubject]
     [NightscoutEndpoint("/api/v2/authorization/subjects")]
     [RemoteForm(Invalidates = ["GetAllSubjects"])]
-    [ProducesResponseType(typeof(Subject), 201)]
+    [ProducesResponseType(typeof(Subject), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
@@ -195,7 +198,9 @@ public class AuthorizationController : ControllerBase
         try
         {
             createdSubject = await _authorizationService.CreateSubjectAsync(
-                subject, await HttpContext.CredentialMakerAsync(HttpContext.RequestAborted));
+                subject,
+                await HttpContext.CredentialMakerAsync(HttpContext.RequestAborted),
+                HttpContext.GetApiSecretHash());
         }
         catch (MemberAccessChangedException)
         {
@@ -207,7 +212,8 @@ public class AuthorizationController : ControllerBase
             createdSubject.Name,
             createdSubject.Id
         );
-        return CreatedAtAction(nameof(GetAllSubjects), createdSubject);
+        ForbidStoringToken();
+        return Ok(createdSubject);
     }
 
     /// <summary>
@@ -244,7 +250,8 @@ public class AuthorizationController : ControllerBase
             return Problem(detail: "Subject ID is required for update", statusCode: 400, title: "Bad Request");
         }
 
-        var updatedSubject = await _authorizationService.UpdateSubjectAsync(subject);
+        var updatedSubject = await _authorizationService.UpdateSubjectAsync(
+            subject, await HttpContext.SubjectTokenCeilingAsync(HttpContext.RequestAborted));
 
         if (updatedSubject == null)
         {
@@ -253,6 +260,7 @@ public class AuthorizationController : ControllerBase
         }
 
         _logger.LogDebug("Successfully updated subject: {Id}", updatedSubject.Id);
+        ForbidStoringToken();
         return Ok(updatedSubject);
     }
 
@@ -260,15 +268,14 @@ public class AuthorizationController : ControllerBase
     /// Delete a subject by ID
     /// </summary>
     /// <param name="id">Subject ID to delete</param>
-    /// <returns>Success response</returns>
+    /// <returns>An empty object, also when no subject has the ID, as Nightscout answers</returns>
     [HttpDelete("subjects/{id}")]
     [RequireSuperuser]
     [NightscoutEndpoint("/api/v2/authorization/subjects/:id")]
     [RemoteCommand(Invalidates = ["GetAllSubjects"])]
-    [ProducesResponseType(204)]
+    [ProducesResponseType(typeof(object), 200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
-    [ProducesResponseType(404)]
     [ErrorEnvelope]
     public async Task<IActionResult> DeleteSubject(string id)
     {
@@ -276,15 +283,15 @@ public class AuthorizationController : ControllerBase
 
         var deleted = await _authorizationService.DeleteSubjectAsync(id);
 
-        if (!deleted)
-        {
-            _logger.LogDebug("Subject not found for deletion: {Id}", id);
-            return NotFound();
-        }
-
-        _logger.LogDebug("Successfully deleted subject: {Id}", id);
-        return NoContent();
+        _logger.LogDebug("Delete subject {Id}: {Deleted}", id, deleted);
+        return Ok(new { });
     }
+
+    /// <summary>
+    /// Marks a write's answer that carries a token. A <see cref="ResponseCacheAttribute"/> would mark the
+    /// refusals too, and tell a deactivated caller's from an anonymous one's.
+    /// </summary>
+    private void ForbidStoringToken() => Response.Headers.CacheControl = "no-store";
 
     // Role management endpoints
     /// <summary>
@@ -319,7 +326,7 @@ public class AuthorizationController : ControllerBase
     [RequireInstanceStanding]
     [NightscoutEndpoint("/api/v2/authorization/roles")]
     [RemoteCommand(Invalidates = ["GetAllRoles"])]
-    [ProducesResponseType(typeof(Role), 201)]
+    [ProducesResponseType(typeof(Role), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
@@ -343,7 +350,7 @@ public class AuthorizationController : ControllerBase
             createdRole.Name,
             createdRole.Id
         );
-        return CreatedAtAction(nameof(GetAllRoles), createdRole);
+        return Ok(createdRole);
     }
 
     /// <summary>
@@ -394,19 +401,18 @@ public class AuthorizationController : ControllerBase
     }
 
     /// <summary>
-    /// Delete a role by ID
+    /// Delete a role by ID. A built-in role is kept.
     /// </summary>
     /// <param name="id">Role ID to delete</param>
-    /// <returns>Success response</returns>
+    /// <returns>An empty object, also when nothing was deleted, as Nightscout answers</returns>
     [HttpDelete("roles/{id}")]
     [RequireSuperuser]
     [RequireInstanceStanding]
     [NightscoutEndpoint("/api/v2/authorization/roles/:id")]
     [RemoteCommand(Invalidates = ["GetAllRoles"])]
-    [ProducesResponseType(204)]
+    [ProducesResponseType(typeof(object), 200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
-    [ProducesResponseType(404)]
     [ErrorEnvelope]
     public async Task<IActionResult> DeleteRole(string id)
     {
@@ -414,14 +420,8 @@ public class AuthorizationController : ControllerBase
 
         var deleted = await _authorizationService.DeleteRoleAsync(id);
 
-        if (!deleted)
-        {
-            _logger.LogDebug("Role not found for deletion: {Id}", id);
-            return NotFound();
-        }
-
-        _logger.LogDebug("Successfully deleted role: {Id}", id);
-        return NoContent();
+        _logger.LogDebug("Delete role {Id}: {Deleted}", id, deleted);
+        return Ok(new { });
     }
 
     /// <summary>

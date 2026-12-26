@@ -4309,9 +4309,17 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("limit_to_24_hours");
 
+                    b.Property<string>("Notes")
+                        .HasColumnType("text")
+                        .HasColumnName("notes");
+
                     b.Property<DateTime?>("RevokedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");
+
+                    b.PrimitiveCollection<List<string>>("RoleNames")
+                        .HasColumnType("text[]")
+                        .HasColumnName("role_names");
 
                     b.PrimitiveCollection<List<string>>("Scopes")
                         .IsRequired()

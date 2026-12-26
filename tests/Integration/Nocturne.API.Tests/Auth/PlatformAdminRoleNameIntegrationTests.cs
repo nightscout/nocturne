@@ -108,7 +108,7 @@ public partial class PlatformAdminRoleNameIntegrationTests : ApiIntegrationTestB
         {
             var created = await owner.PostAsJsonAsync(
                 "/api/v2/authorization/roles", new { name = original, permissions = Array.Empty<string>() });
-            created.StatusCode.Should().Be(HttpStatusCode.Created);
+            created.StatusCode.Should().Be(HttpStatusCode.OK);
             var id = (await AuthTestHelpers.RoleIdAsync(conn, original)).ToString();
 
             var invalid = await RefusalOfAsync(await owner.PutAsJsonAsync(

@@ -35,10 +35,28 @@ public class RoleServiceTests
 
         var created = await service.InitializeDefaultRolesAsync();
 
-        created.Should().Be(5);
+        created.Should().Be(7);
+        roles.Verify(r => r.CreateAsync(It.Is<NewRole>(n => n.Name == "devicestatus-upload" && n.Permissions.SequenceEqual(new[] { "api:devicestatus:create" })), It.IsAny<CancellationToken>()), Times.Once);
+        roles.Verify(r => r.CreateAsync(It.Is<NewRole>(n => n.Name == "activity" && n.Permissions.SequenceEqual(new[] { "api:activity:create" })), It.IsAny<CancellationToken>()), Times.Once);
         roles.Verify(r => r.CreateAsync(It.Is<NewRole>(n => n.Name == "admin" && n.IsSystemRole), It.IsAny<CancellationToken>()), Times.Once);
         roles.Verify(r => r.CreateAsync(It.Is<NewRole>(n => n.Name == "readable"), It.IsAny<CancellationToken>()), Times.Never);
         roles.Verify(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteRole_KeepsABuiltInRoleAndItsAssignments(bool isSystemRole)
+    {
+        var role = new Role { Id = Guid.CreateVersion7(), Name = "readable", IsSystemRole = isSystemRole };
+        var roles = new Mock<IRoleRepository>();
+        roles.Setup(r => r.GetAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync(role);
+        roles.Setup(r => r.DeleteAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        var service = new RoleService(roles.Object, NullLogger<RoleService>.Instance);
+
+        (await service.DeleteRoleAsync(role.Id)).Should().Be(!isSystemRole);
+
+        roles.Verify(r => r.DeleteAsync(role.Id, It.IsAny<CancellationToken>()), isSystemRole ? Times.Never() : Times.Once());
     }
 
     [Theory]

@@ -92,6 +92,18 @@ public class OAuthGrantRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ADigestIsReadOnItsOwnTenantAndOnlyForTheGrantsAskedFor()
+    {
+        var adopted = await AdoptedAsync(_member);
+        var other = await AdoptedAsync(_member);
+        var plain = await CreateAsync(Direct(_member, "h1"));
+
+        (await Grants().GetLegacyTokenDigestsAsync([adopted, plain], CancellationToken.None))
+            .Should().Equal(new Dictionary<Guid, string> { [adopted] = Digest });
+        (await Grants(_otherTenant).GetLegacyTokenDigestsAsync([adopted, other], CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ThePinDecidesTheTenantAndTheExpiryInstantDoesNotAuthenticate()
     {
         var grant = await GetAsync(await CreateAsync(Direct(_member, "h1", expiresAt: Now)));

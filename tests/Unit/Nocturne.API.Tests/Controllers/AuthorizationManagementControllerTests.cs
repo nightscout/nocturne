@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V2;
 using Nocturne.API.Extensions;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Xunit;
@@ -53,7 +54,7 @@ public class AuthorizationManagementControllerTests
                 AccessToken = "token2",
             },
         };
-        _mockAuthorizationService.Setup(s => s.GetAllSubjectsAsync()).ReturnsAsync(subjects);
+        _mockAuthorizationService.Setup(s => s.GetAllSubjectsAsync(It.IsAny<SubjectTokenCeiling?>())).ReturnsAsync(subjects);
 
         // Act
         var result = await _controller.GetAllSubjects();
@@ -63,6 +64,18 @@ public class AuthorizationManagementControllerTests
         var returnedSubjects = Assert.IsType<List<Subject>>(okResult.Value);
         Assert.Equal(2, returnedSubjects.Count);
         Assert.Equal("Test Subject 1", returnedSubjects[0].Name);
+    }
+
+    [Fact]
+    public async Task GetAllSubjects_ByACallerWhoseGrantWasRevokedDuringTheRequest_ShowsNoToken()
+    {
+        _controller.HttpContext.PresentRevokedGrant(Guid.CreateVersion7());
+        _mockAuthorizationService.Setup(s => s.GetAllSubjectsAsync(null)).ReturnsAsync([]);
+
+        var result = await _controller.GetAllSubjects();
+
+        Assert.IsType<OkObjectResult>(result.Result);
+        _mockAuthorizationService.Verify(s => s.GetAllSubjectsAsync(null), Times.Once);
     }
 
     [Fact]
@@ -84,14 +97,14 @@ public class AuthorizationManagementControllerTests
             Modified = DateTime.UtcNow,
         };
         _mockAuthorizationService
-            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>()))
+            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>(), It.IsAny<string?>()))
             .ReturnsAsync(createdSubject);
 
         // Act
         var result = await _controller.CreateSubject(inputSubject);
 
         // Assert
-        var createdResult = Assert.IsType<CreatedAtActionResult>(result.Result);
+        var createdResult = Assert.IsType<OkObjectResult>(result.Result);
         var returnedSubject = Assert.IsType<Subject>(createdResult.Value);
         Assert.Equal("New Subject", returnedSubject.Name);
         Assert.Equal("generated-token", returnedSubject.AccessToken);
@@ -102,7 +115,7 @@ public class AuthorizationManagementControllerTests
     public async Task CreateSubject_ByAMakerRemovedBeforeTheTokenIsStored_Returns403()
     {
         _mockAuthorizationService
-            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>()))
+            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>(), It.IsAny<string?>()))
             .ThrowsAsync(new MemberAccessChangedException());
 
         var result = await _controller.CreateSubject(new Subject { Name = "Removed" });
@@ -139,7 +152,7 @@ public class AuthorizationManagementControllerTests
             Roles = new List<string> { "user" },
         };
         _mockAuthorizationService
-            .Setup(s => s.UpdateSubjectAsync(It.IsAny<Subject>()))
+            .Setup(s => s.UpdateSubjectAsync(It.IsAny<Subject>(), It.IsAny<SubjectTokenCeiling?>()))
             .ReturnsAsync(subjectToUpdate);
 
         // Act
@@ -172,7 +185,7 @@ public class AuthorizationManagementControllerTests
         // Arrange
         var subjectToUpdate = new Subject { Id = "nonexistent", Name = "Test Subject" };
         _mockAuthorizationService
-            .Setup(s => s.UpdateSubjectAsync(It.IsAny<Subject>()))
+            .Setup(s => s.UpdateSubjectAsync(It.IsAny<Subject>(), It.IsAny<SubjectTokenCeiling?>()))
             .ReturnsAsync((Subject?)null);
 
         // Act
@@ -182,34 +195,18 @@ public class AuthorizationManagementControllerTests
         Assert.IsType<NotFoundResult>(result.Result);
     }
 
-    [Fact]
-    public async Task DeleteSubject_WithExistingId_ReturnsNoContent()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteSubject_ReturnsAnEmptyObjectWhetherOrNotItExisted(bool existed)
     {
-        // Arrange
-        var subjectId = "12345";
-        _ = _mockAuthorizationService
-            .Setup(s => s.DeleteSubjectAsync(subjectId))
-            .ReturnsAsync(true);
+        _mockAuthorizationService.Setup(s => s.DeleteSubjectAsync("12345")).ReturnsAsync(existed);
 
-        // Act
-        var result = await _controller.DeleteSubject(subjectId);
+        var result = await _controller.DeleteSubject("12345");
 
-        // Assert
-        Assert.IsType<NoContentResult>(result);
-    }
-
-    [Fact]
-    public async Task DeleteSubject_WithNonExistentId_ReturnsNotFound()
-    {
-        // Arrange
-        var subjectId = "nonexistent";
-        _mockAuthorizationService.Setup(s => s.DeleteSubjectAsync(subjectId)).ReturnsAsync(false);
-
-        // Act
-        var result = await _controller.DeleteSubject(subjectId);
-
-        // Assert
-        Assert.IsType<NotFoundResult>(result);
+        var ok = Assert.IsType<OkObjectResult>(result);
+        Assert.Equal("{}", System.Text.Json.JsonSerializer.Serialize(ok.Value));
+        _mockAuthorizationService.Verify(s => s.DeleteSubjectAsync("12345"), Times.Once);
     }
 
     #endregion
@@ -272,7 +269,7 @@ public class AuthorizationManagementControllerTests
         var result = await _controller.CreateRole(inputRole);
 
         // Assert
-        var createdResult = Assert.IsType<CreatedAtActionResult>(result.Result);
+        var createdResult = Assert.IsType<OkObjectResult>(result.Result);
         var returnedRole = Assert.IsType<Role>(createdResult.Value);
         Assert.Equal("moderator", returnedRole.Name);
         Assert.NotNull(returnedRole.Id);
@@ -364,32 +361,18 @@ public class AuthorizationManagementControllerTests
         Assert.IsType<NotFoundResult>(result.Result);
     }
 
-    [Fact]
-    public async Task DeleteRole_WithExistingId_ReturnsNoContent()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteRole_ReturnsAnEmptyObjectWhetherOrNotItExisted(bool existed)
     {
-        // Arrange
-        var roleId = "67890";
-        _mockAuthorizationService.Setup(s => s.DeleteRoleAsync(roleId)).ReturnsAsync(true);
+        _mockAuthorizationService.Setup(s => s.DeleteRoleAsync("67890")).ReturnsAsync(existed);
 
-        // Act
-        var result = await _controller.DeleteRole(roleId);
+        var result = await _controller.DeleteRole("67890");
 
-        // Assert
-        Assert.IsType<NoContentResult>(result);
-    }
-
-    [Fact]
-    public async Task DeleteRole_WithNonExistentId_ReturnsNotFound()
-    {
-        // Arrange
-        var roleId = "nonexistent";
-        _mockAuthorizationService.Setup(s => s.DeleteRoleAsync(roleId)).ReturnsAsync(false);
-
-        // Act
-        var result = await _controller.DeleteRole(roleId);
-
-        // Assert
-        Assert.IsType<NotFoundResult>(result);
+        var ok = Assert.IsType<OkObjectResult>(result);
+        Assert.Equal("{}", System.Text.Json.JsonSerializer.Serialize(ok.Value));
+        _mockAuthorizationService.Verify(s => s.DeleteRoleAsync("67890"), Times.Once);
     }
 
     #endregion

@@ -4,6 +4,7 @@ namespace Nocturne.Core.Models.Authorization;
 /// A grant to store: an app consent, a direct token or a guest link. The tenant is the context's;
 /// the hashes are the caller's, already computed.
 /// </summary>
+/// <param name="Id">The id to store the grant under, when a hash was computed from it; null for a new one.</param>
 public sealed record NewOAuthGrant(
     Guid? ClientEntityId,
     Guid SubjectId,
@@ -15,7 +16,11 @@ public sealed record NewOAuthGrant(
     DateTime? ExpiresAt,
     bool LimitTo24Hours,
     bool ApprovedByDeviceCode = false,
-    Guid? CreatedBySubjectId = null);
+    Guid? CreatedBySubjectId = null,
+    string? LegacyTokenDigest = null,
+    Guid? Id = null,
+    IReadOnlyList<string>? RoleNames = null,
+    string? Notes = null);
 
 /// <summary>
 /// A credential the instance did not mint, taken on as a direct grant: a classic Nightscout
@@ -77,7 +82,9 @@ public sealed record OAuthGrantRecord(
     string? ActivatedIp,
     string? ActivatedUserAgent,
     bool LimitTo24Hours,
-    bool IsMigrated)
+    bool IsMigrated,
+    IReadOnlyList<string>? RoleNames = null,
+    string? Notes = null)
 {
     public bool IsRevoked => RevokedAt.HasValue;
 
@@ -103,7 +110,9 @@ public sealed record OAuthGrantEdit(
     string? Label = null,
     IReadOnlyList<string>? Scopes = null,
     bool? LimitTo24Hours = null,
-    bool ApprovedByDeviceCode = false);
+    bool ApprovedByDeviceCode = false,
+    IReadOnlyList<string>? RoleNames = null,
+    string? Notes = null);
 
 /// <summary>Where and by what a grant was presented.</summary>
 public sealed record GrantPresentation(string? IpAddress, string? UserAgent);
@@ -142,7 +151,7 @@ public abstract record DirectGrantLookup
     /// <summary>A legacy <c>api-secret</c> by the SHA-1 the client sends.</summary>
     public sealed record ByLegacySecretHash(string Hash) : DirectGrantLookup;
 
-    /// <summary>An imported Nightscout token by a validated hex prefix of its digest.</summary>
+    /// <summary>A token of Nightscout's form by a validated hex prefix of its digest.</summary>
     public sealed record ByLegacyTokenDigestPrefix(string Prefix) : DirectGrantLookup;
 }
 
