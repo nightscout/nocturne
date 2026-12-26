@@ -106,4 +106,7 @@ public record ChatRelayNoticeDispatch
 
     /// <summary>The site's IANA time zone, for <see cref="Since"/>; null when it has none.</summary>
     public string? TimeZone { get; init; }
+
+    /// <summary>As <see cref="ChatDisplay.TimeFormat"/> for a group.</summary>
+    public TimeFormatPreference? TimeFormat { get; init; }
 }

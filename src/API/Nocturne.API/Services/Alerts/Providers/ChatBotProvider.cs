@@ -123,13 +123,13 @@ internal sealed class ChatBotProvider(
         }, ct);
 
     /// <summary>
-    /// Sends a relay notice, with the site's <paramref name="timeZone"/> for its time. It goes to a route of
+    /// Sends a relay notice, with the site's <paramref name="display"/> for its time. It goes to a route of
     /// its own, which a web app from before it answers 404 and so never shows as an alert. The bot reports
     /// <paramref name="deliveryId"/> as it reports an alert's.
     /// </summary>
     /// <inheritdoc cref="SendAsync"/>
     public Task SendNoticeAsync(
-        Guid deliveryId, ChannelType channelType, string destination, RelayNoticeMessage notice, string? timeZone, CancellationToken ct) =>
+        Guid deliveryId, ChannelType channelType, string destination, RelayNoticeMessage notice, ChatDisplay display, CancellationToken ct) =>
         PostAsync("notice", deliveryId, channelType, tenantSlug => new ChatRelayNoticeDispatch
         {
             DeliveryId = deliveryId,
@@ -138,7 +138,8 @@ internal sealed class ChatBotProvider(
             Kind = notice.Kind,
             Site = notice.Site,
             Since = notice.Since,
-            TimeZone = timeZone,
+            TimeZone = display.TimeZone,
+            TimeFormat = display.TimeFormat,
             TenantSlug = tenantSlug,
         }, ct);
 

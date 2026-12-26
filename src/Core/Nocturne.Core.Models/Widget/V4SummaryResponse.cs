@@ -53,8 +53,8 @@ public class V4SummaryResponse
 
     /// <summary>
     /// When <see cref="IobKnown"/> is false because the calculation lacked settings, every one it
-    /// lacked; null when IOB is known, no insulin stood in the window, the calculation failed,
-    /// or insulin the 24-hour limit hides from the caller could still act.
+    /// lacked; null when IOB is known, no insulin stood in the window, the calculation failed, or older insulin
+    /// that the reader may not see could still act.
     /// </summary>
     [JsonPropertyName("iobMissingSettings")]
     public IReadOnlyList<MissingTherapySetting>? IobMissingSettings { get; set; }

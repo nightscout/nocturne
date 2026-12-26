@@ -243,11 +243,16 @@ describe("parseChatRelayNotice", () => {
     site: "Alex at home",
     since: "2026-12-25T08:01:00Z",
     timeZone: "America/New_York",
+    timeFormat: "24",
   };
 
   it("reads a notice the API sends", () => {
-    expect(parseChatRelayNotice(notice)).toEqual(notice);
-    expect(parseChatRelayNotice({ ...notice, timeZone: null })?.timeZone).toBeUndefined();
+    const { timeZone, timeFormat: _, ...rest } = notice;
+    expect(parseChatRelayNotice(notice)).toEqual({
+      ...rest,
+      clock: { timeZone, hourCycle: "h23" },
+    });
+    expect(parseChatRelayNotice({ ...rest, timeZone: null, timeFormat: null })?.clock).toEqual({});
   });
 
   it.each([

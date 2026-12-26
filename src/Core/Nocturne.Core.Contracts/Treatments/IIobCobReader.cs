@@ -114,9 +114,9 @@ public sealed record IobCobReading(IobResult Iob, CobResult? Cob, IobCobInputs I
     public bool HasIob => Iob.Iob is not null && (Iob.ReportedByDevice || InsulinInWindow);
 
     /// <summary>
-    /// The settings whose absence made <see cref="Iob"/> unknown; null when it is known, or unknown for
-    /// <see cref="IobCobInputs.LacksHiddenInsulin"/>. Only a missing insulin action time does (no insulin, or one with no action time), while insulin with no curve
-    /// of its own is on board.
+    /// The settings whose absence made <see cref="Iob"/> unknown; null when it is known, or when
+    /// <see cref="IobCobInputs.LacksHiddenInsulin"/>. Only a missing insulin action time does (no insulin, or
+    /// one with no action time), while insulin with no curve of its own is on board.
     /// </summary>
     public IReadOnlyList<MissingTherapySetting>? IobMissingSettings =>
         Iob.Iob is null && !Inputs.LacksHiddenInsulin ? [MissingTherapySetting.InsulinActionTime] : null;

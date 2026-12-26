@@ -6,7 +6,7 @@ import type {
   ChatRelayNoticeDispatch,
   MetPoint,
 } from "../types.js";
-import { readerDisplay, type ReaderDisplay } from "../lib/reader-display.js";
+import { readerClock, readerDisplay, type ReaderDisplay } from "../lib/reader-display.js";
 
 const field = (source: object, name: string): unknown =>
   name in source ? Reflect.get(source, name) : undefined;
@@ -136,6 +136,9 @@ export function parseChatRelayNotice(body: unknown): ChatRelayNoticeDispatch | u
   ) {
     return undefined;
   }
-  const timeZone = asString(field(body, "timeZone"));
-  return { deliveryId, channelType, destination, tenantSlug, site, since, kind, timeZone };
+  const clock = readerClock({
+    timeZone: asString(field(body, "timeZone")),
+    timeFormat: asString(field(body, "timeFormat")),
+  });
+  return { deliveryId, channelType, destination, tenantSlug, site, since, kind, clock };
 }

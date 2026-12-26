@@ -226,7 +226,7 @@ internal sealed class RelayNoticeOutbox(
 
             var display = await services.GetRequiredService<ChatDisplays>().ResolveAsync(readerId: null, ct);
             await services.GetRequiredService<ChatBotProvider>()
-                .SendNoticeAsync(id, row.ChannelType, row.Destination, notice, display.TimeZone, ct);
+                .SendNoticeAsync(id, row.ChannelType, row.Destination, notice, display, ct);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
