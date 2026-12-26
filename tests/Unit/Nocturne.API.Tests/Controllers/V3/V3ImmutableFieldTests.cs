@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V3;
 using Nocturne.API.Services.Legacy;
@@ -93,6 +94,8 @@ public class V3ImmutableFieldTests
     private TreatmentsController Treatments(Treatment? stored, string? body = null, string contentType = "application/json")
     {
         _treatments.Setup(s => s.GetTreatmentToEditAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _treatments.Setup(s => s.GetUploadedTreatmentAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _treatments.Setup(s => s.GetUploadsAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _treatments.Setup(s => s.GetTreatmentTombstonesAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _treatments.Setup(s => s.PatchTreatmentAsync(Id, It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
@@ -189,6 +192,39 @@ public class V3ImmutableFieldTests
         var result = await Treatments(stored).PatchTreatment(Id, Json("""{"device":"pump"}"""));
 
         ShouldRefuse(result, "device");
+    }
+
+    [Fact]
+    public async Task A_treatment_patch_restating_the_identifier_reads_serve_is_applied_under_another_id_of_the_treatment()
+    {
+        var row = Guid.CreateVersion7();
+        var stored = TheStoredTreatment();
+        stored.Id = row.ToString();
+
+        var result = await Treatments(stored)
+            .PatchTreatment(Id, Json($$"""{"identifier":"{{MongoObjectId.FromGuid(row)}}","notes":"x"}"""));
+
+        result.Should().BeOfType<OkObjectResult>();
+        TreatmentPatched(Times.Once());
+    }
+
+    /// <summary>A <c>Last-Modified</c> header has whole seconds, and <c>srvModified</c> has milliseconds.</summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-1, false)]
+    public async Task A_treatment_patch_conditioned_on_the_second_the_treatment_was_last_written_in_is_applied(
+        int secondsAfterTheWrite, bool applied)
+    {
+        var stored = TheStoredTreatment();
+        stored.SrvModified = At + 500;
+        var controller = Treatments(stored);
+        controller.Request.Headers.IfUnmodifiedSince =
+            DateTimeOffset.FromUnixTimeMilliseconds(At).AddSeconds(secondsAfterTheWrite).ToString("R");
+
+        var result = await controller.PatchTreatment(Id, Json("""{"notes":"x"}"""));
+
+        result.Should().BeAssignableTo<IStatusCodeActionResult>().Which.StatusCode.Should().Be(applied ? 200 : 412);
+        TreatmentPatched(applied ? Times.Once() : Times.Never());
     }
 
     [Theory]
@@ -403,6 +439,7 @@ public class V3ImmutableFieldTests
         };
         _entries.Setup(s => s.CheckForDuplicateEntryAsync(device, "sgv", At, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _entries.Setup(s => s.GetEntryByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _entries.Setup(s => s.GetUploadedEntryAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _entries.Setup(s => s.PatchEntryAsync(Id, It.IsAny<JsonElement>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _entries.Setup(s => s.UpdateEntryAsync(Id, It.IsAny<Entry>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         var documents = new Mock<IDocumentProcessingService>();
@@ -506,6 +543,7 @@ public class V3ImmutableFieldTests
             ExtensionData = readOnly ? new() { ["isReadOnly"] = JsonDocument.Parse("true").RootElement.Clone() } : null,
         };
         _deviceStatuses.Setup(s => s.GetDeviceStatusByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _deviceStatuses.Setup(s => s.GetDeviceStatusByUploadedIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _deviceStatuses.Setup(s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         return WithRequest(new DeviceStatusController(
@@ -899,6 +937,20 @@ public class V3ImmutableFieldTests
         ShouldDeduplicate(result);
         TreatmentRewritten(Times.Once());
         TreatmentCreated(Times.Never());
+    }
+
+    [Fact]
+    public async Task A_treatment_post_resending_the_stored_document_is_a_deduplication_whatever_time_it_is_conditioned_on()
+    {
+        var stored = TheStoredTreatment(app: "AAPS");
+        stored.SrvModified = At;
+        var controller = Treatments(stored, TreatmentPost());
+        controller.Request.Headers.IfUnmodifiedSince = DateTimeOffset.UnixEpoch.ToString("R");
+
+        var result = await controller.CreateTreatment(new Treatment { Id = Id, EventType = "Correction Bolus", Insulin = 1 });
+
+        ShouldDeduplicate(result);
+        TreatmentRewritten(Times.Once());
     }
 
     [Theory]

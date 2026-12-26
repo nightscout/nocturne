@@ -1,7 +1,9 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
-import type { LogRecord } from "#lib/constants/entry-categories.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BolusType, GlucoseUnit } from "#lib/api/index.js";
+import type { EntryRecord, LogRecord } from "#lib/constants/entry-categories.js";
+import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { formatDateTimeCompact } from "#lib/utils/formatting.js";
 import TreatmentsDataTable from "./TreatmentsDataTable.svelte";
 
@@ -42,6 +44,29 @@ describe("TreatmentsDataTable", () => {
       .toMatchTextContent(`Until ${formatDateTimeCompact(new Date(end).toISOString())}`);
   });
 
+  it.each([
+    [0.05, "0.05U"],
+    [0.25, "0.25U"],
+    [1.25, "1.25U"],
+    [0.04, "0.04U"],
+    [2.03, "2.03U"],
+  ])("shows %s units with two decimals", async (units, text) => {
+    const injection: LogRecord = {
+      kind: "basalInjection",
+      data: { id: "injection-1", units, mills: start },
+    };
+    await render(TreatmentsDataTable, {
+      rows: [{ kind: "bolus", data: { id: "bolus-1", insulin: units, mills: start } }, injection],
+    });
+
+    await expect
+      .element(rowOf("Bolus").getByRole("cell", { name: text, exact: true }))
+      .toBeVisible();
+    await expect
+      .element(rowOf("Long-acting injection").getByRole("cell", { name: text, exact: true }))
+      .toBeVisible();
+  });
+
   it("hands an override to the delete", async () => {
     const onDelete = vi.fn();
     await render(TreatmentsDataTable, { rows: [bolus, override], onDelete });
@@ -56,7 +81,7 @@ describe("TreatmentsDataTable", () => {
     await render(TreatmentsDataTable, { rows: [bolus, override], onRowClick });
 
     await rowOf("Jogging").getByText("Jogging").click();
-    await rowOf("Bolus").getByText("3U").click();
+    await rowOf("Bolus").getByText("3.00U").click();
 
     expect(onRowClick).toHaveBeenCalledExactlyOnceWith(bolus);
   });
@@ -72,7 +97,7 @@ describe("TreatmentsDataTable", () => {
     async function selectBoth() {
       const onBulkDelete = vi.fn();
       await render(TreatmentsDataTable, { rows: [bolus, carbs, unselected], onBulkDelete });
-      await rowOf("3U").getByRole("checkbox").click();
+      await rowOf("3.00U").getByRole("checkbox").click();
       await rowOf("45g").getByRole("checkbox").click();
       await expect.element(page.getByText("2 records selected")).toBeVisible();
       return onBulkDelete;
@@ -112,5 +137,82 @@ describe("TreatmentsDataTable", () => {
       await deleteSelected.click();
       expect(onBulkDelete.mock.calls).toEqual([[[bolus, carbs]]]);
     });
+  });
+});
+
+const mills = Date.UTC(2026, 2, 1, 8, 30);
+const automatic: EntryRecord = {
+  kind: "bolus",
+  data: { id: "b1", mills, insulin: 2.5, programmed: 5, automatic: true, dataSource: "glooko" },
+};
+const manual: EntryRecord = {
+  kind: "bolus",
+  data: {
+    id: "b2",
+    mills: mills - 60_000,
+    insulin: 4,
+    programmed: 5,
+    bolusType: BolusType.Normal,
+    dataSource: "manual",
+  },
+};
+const carbs: EntryRecord = {
+  kind: "carbs",
+  data: { id: "c1", mills: mills - 120_000, carbs: 12.5, dataSource: "glooko" },
+};
+const bgCheck: EntryRecord = {
+  kind: "bgCheck",
+  data: { id: "g1", mills: mills - 180_000, glucose: 5.5, units: GlucoseUnit.Mmol, mgdl: 99 },
+};
+const rows = [automatic, manual, carbs, bgCheck];
+const row = (index: number) => page.getByTestId("treatment-row").nth(index);
+
+describe("TreatmentsDataTable entries", () => {
+  beforeEach(() => {
+    glucoseUnits.current = "mmol";
+  });
+  afterEach(() => {
+    glucoseUnits.current = "mg/dl";
+  });
+
+  it("shows the insulin given, the carbs, and the glucose in the unit of the reader", async () => {
+    await render(TreatmentsDataTable, { rows });
+
+    const value = (index: number, text: string | RegExp) =>
+      row(index).getByRole("cell", { name: text, exact: true });
+    await expect.element(value(0, /^2\.50?U$/)).toBeVisible();
+    await expect.element(value(1, /^4(\.0+)?U$/)).toBeVisible();
+    await expect.element(value(2, "12.5g")).toBeVisible();
+    await expect.element(value(3, "5.5 mmol/L")).toBeVisible();
+  });
+
+  it("marks only the bolus that a system gave as automatic", async () => {
+    await render(TreatmentsDataTable, { rows });
+
+    await expect.element(row(0).getByRole("cell", { name: "Auto", exact: true })).toBeVisible();
+    await expect.element(row(1).getByRole("cell", { name: "Normal", exact: true })).toBeVisible();
+  });
+
+  it("deletes the selected rows only", async () => {
+    const onBulkDelete = vi.fn();
+    await render(TreatmentsDataTable, { rows, onBulkDelete });
+
+    await row(1).getByRole("checkbox").click();
+    await row(2).getByRole("checkbox").click();
+    await expect.element(page.getByText("2 records selected")).toBeVisible();
+    await page.getByRole("button", { name: "Delete selected" }).click();
+
+    expect(onBulkDelete.mock.calls).toEqual([[[manual, carbs]]]);
+  });
+
+  it("leaves the rows of the source that was chosen", async () => {
+    await render(TreatmentsDataTable, { rows });
+
+    await page.getByRole("button", { name: "Source" }).click();
+    await page.getByRole("option", { name: "glooko" }).click();
+
+    await expect.element(row(2)).not.toBeInTheDocument();
+    await expect.element(row(0)).toMatchTextContent(/2\.50?U/);
+    await expect.element(row(1)).toMatchTextContent("12.5g");
   });
 });

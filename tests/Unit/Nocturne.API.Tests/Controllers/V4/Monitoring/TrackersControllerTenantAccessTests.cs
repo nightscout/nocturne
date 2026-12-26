@@ -45,7 +45,7 @@ public class TrackersControllerTenantAccessTests
     public TrackersControllerTenantAccessTests()
     {
         _alerts
-            .Setup(a => a.GetUnacknowledgedExcursionIdsAsync(
+            .Setup(a => a.GetOpenExcursionIdsAsync(
                 It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _repository

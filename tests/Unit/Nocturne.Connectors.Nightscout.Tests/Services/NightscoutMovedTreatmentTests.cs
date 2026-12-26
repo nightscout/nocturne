@@ -8,6 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -28,7 +29,6 @@ public class NightscoutMovedTreatmentTests
     private const string Canary = "aaaaaaaaaaaaaaaaaaaaaaa1";
     private const string Subject = "aaaaaaaaaaaaaaaaaaaaaaa2";
     private const string HashedKey = "pump-history-42";
-    private const string HashedUpstreamId = "bbbbbbbbbbbbbbbbbbbbbbb2";
 
     private static readonly DateTimeOffset Now = new(2026, 3, 1, 12, 30, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset StoredAt = Now.AddHours(-2);
@@ -53,11 +53,38 @@ public class NightscoutMovedTreatmentTests
         harness.AddBoth(Subject);
         harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddHours(hours)));
 
-        (await harness.SyncAsync()).Success.Should().BeTrue();
+        var result = await harness.SyncAsync();
 
+        result.Success.Should().BeTrue();
+        result.DosesUnreadable.Should().Be(0);
         harness.Store[Subject].Should().Be(StoredAt.AddHours(hours).UtcDateTime);
         harness.Deleted.Should().BeEmpty();
         harness.Upstream.Writes.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The treatment is outside the window when the crawl reads it, and near its stored time when it is looked up. 15.0.8
+    /// finds a 24-hex string <c>_id</c> by no plain find, so the read around that time is the first to serve it, and the
+    /// search of every date is not sent.
+    /// </summary>
+    [Fact]
+    public async Task A_treatment_the_read_around_its_stored_time_finds_takes_its_new_time()
+    {
+        var harness = new Harness();
+        harness.AddBoth(Subject, asObjectId: false);
+        harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddDays(-10)));
+        harness.Upstream.BeforeAnswer = (query, _) =>
+        {
+            if (query.EndsWith($"find[_id]={Subject}", StringComparison.Ordinal))
+                harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddMinutes(-50)));
+            return Task.CompletedTask;
+        };
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Upstream.IdReads.Should().NotContain(q => q.Contains("[$regex]", StringComparison.Ordinal));
+        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddMinutes(-50));
+        harness.Deleted.Should().BeEmpty();
     }
 
     /// <summary>
@@ -110,11 +137,13 @@ public class NightscoutMovedTreatmentTests
 
     /// <summary>The source keeps a treatment Nocturne sent under an <c>_id</c> of its own, with the stored key as <c>identifier</c>.</summary>
     [Fact]
-    public async Task A_moved_treatment_stored_under_the_key_write_back_sent_is_found_by_its_identifier()
+    public async Task A_moved_treatment_stored_under_the_key_write_back_sent_is_found_by_its_identifier_and_a_deleted_one_goes()
     {
         const string upstreamId = "bbbbbbbbbbbbbbbbbbbbbbb1";
+        const string gone = "dddddddddddddddddddddddd";
         var harness = new Harness();
         harness.Store[Subject] = StoredAt.UtcDateTime;
+        harness.Store[gone] = StoredAt.UtcDateTime;
         harness.Upstream.Add(upstreamId, StoredAt.AddDays(-10), t =>
         {
             Carbs(t);
@@ -125,72 +154,31 @@ public class NightscoutMovedTreatmentTests
 
         harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
         harness.Store.Should().NotContainKey(upstreamId);
-        harness.Deleted.Should().BeEmpty();
+        harness.Deleted.Should().Equal(gone);
     }
 
     /// <summary>
-    /// The store cannot turn the hash back into the row's key at a time so far from the row. The row moves, and no second
-    /// one is stored under the document's own <c>_id</c>.
+    /// A treatment found under its own <c>_id</c> is no copy of its row, whatever key its <c>identifier</c> names: one its
+    /// uploader gave it, the <c>_id</c> itself, or the hash of the <c>_id</c>.
     /// </summary>
-    [Fact]
-    public async Task A_moved_treatment_that_names_its_row_by_a_hash_moves_that_row()
+    [Theory]
+    [InlineData(Subject, "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f")]
+    [InlineData(Subject, Subject)]
+    [InlineData(HashedKey, null)]
+    public async Task A_moved_treatment_under_its_own_id_keeps_its_row_whatever_its_identifier_is(string id, string? identifier)
     {
         var harness = new Harness();
-        harness.AddHashed(StoredAt.AddHours(-40));
-
-        await harness.SyncAsync();
-        await harness.SyncAsync();
-
-        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedKey);
-        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime.AddHours(-40));
-        harness.Deleted.Should().BeEmpty();
-    }
-
-    /// <summary>
-    /// The crawl reads the new time and stores the document under its own <c>_id</c>. The row under the key takes the
-    /// new time and the crawl's copy goes, since the store resolves the hash to the key from then on.
-    /// </summary>
-    [Fact]
-    public async Task A_treatment_the_crawl_stored_under_its_own_id_goes_once_the_row_its_hash_names_has_moved()
-    {
-        var harness = new Harness();
-        harness.AddHashed(StoredAt.AddHours(40));
-
-        await harness.SyncAsync();
-
-        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedKey);
-        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime.AddHours(40));
-        harness.Deleted.Should().Equal(HashedUpstreamId);
-    }
-
-    [Fact]
-    public async Task The_copy_of_a_row_named_by_a_hash_stays_while_the_store_refuses_the_move()
-    {
-        var harness = new Harness { Refuses = HashedKey };
-        harness.AddHashed(StoredAt.AddHours(40));
-
-        (await harness.SyncAsync()).Success.Should().BeFalse();
-        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedKey, HashedUpstreamId);
-        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime);
-        harness.Deleted.Should().BeEmpty();
-
-        harness.Refuses = null;
-        (await harness.SyncAsync()).Success.Should().BeTrue();
-        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedKey);
-        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime.AddHours(40));
-    }
-
-    /// <summary>A publish can succeed and write nothing, as for a row stored without a fingerprint.</summary>
-    [Fact]
-    public async Task The_copy_of_a_row_named_by_a_hash_stays_when_the_publish_did_not_move_the_row()
-    {
-        var harness = new Harness { LeavesAsStored = HashedKey };
-        harness.AddHashed(StoredAt.AddHours(40));
+        harness.GiveCanaryAUuid();
+        harness.AddBoth(id, asObjectId: id == Subject);
+        harness.Upstream.Edit(id, t =>
+        {
+            t["identifier"] = identifier ?? MongoObjectId.Coerce(id);
+            MoveTo(t, StoredAt.AddDays(-10));
+        });
 
         (await harness.SyncAsync()).Success.Should().BeTrue();
 
-        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime);
-        harness.Store.Should().ContainKey(HashedUpstreamId);
+        harness.Store[id].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
         harness.Deleted.Should().BeEmpty();
     }
 
@@ -272,6 +260,137 @@ public class NightscoutMovedTreatmentTests
         harness.Republished.Should().BeEquivalentTo(moved, "each is written once");
         harness.Deleted.Should().BeEmpty();
         harness.Upstream.IdReads.Should().OnlyContain(q => q.Split("[$in]", StringSplitOptions.None).Length - 1 <= 20);
+    }
+
+    /// <summary>Twelve moved treatments whose row has the key that the source holds in <paramref name="field"/> alone.</summary>
+    private static (Harness Harness, string[] Moved) WithManyMovedUnder(string field, string version = "15.0.8", bool objectIds = false)
+    {
+        var harness = new Harness(version);
+        harness.Upstream.Edit(Canary, t => t["id"] = "5b0d6c1e-7a52-4d0e-9c1b-3f6a2e8d4c10");
+        string[] keys = [.. Enumerable.Range(0, 12).Select(i => objectIds ? $"dddddddddddddddddddd{i:x4}" : $"aaaaaaaa-bbbb-4ccc-8ddd-{i:x12}")];
+        foreach (var (i, key) in keys.Index())
+        {
+            harness.Store[key] = StoredAt.UtcDateTime.AddMinutes(i);
+            harness.Upstream.Add($"eeeeeeeeeeeeeeeeeeee{i:x4}", StoredAt.AddDays(-10), t =>
+            {
+                Carbs(t);
+                t[field] = key;
+            });
+        }
+
+        return (harness, keys);
+    }
+
+    [Theory]
+    [InlineData("identifier", "15.0.8", false)]
+    [InlineData("identifier", "15.0.6", true)]
+    [InlineData("identifier", "15.0.8", true)]
+    [InlineData("id", "15.0.8", false)]
+    public async Task Many_moved_treatments_the_source_holds_under_another_field_are_followed(string field, string version, bool objectIds)
+    {
+        var (harness, moved) = WithManyMovedUnder(field, version, objectIds);
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+        harness.Upstream.IdReads.Where(q => q.Contains("find[id]") || q.Contains("find[identifier]"))
+            .Should().NotBeEmpty().And.OnlyContain(q => q.Contains("find[created_at][$gte]=1970-01-01"), "the source searches four days without a bound");
+        for (var sync = 0; sync < 2; sync++)
+            (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        var offered = field == "id" ? harness.Store.Keys.Where(k => k.StartsWith("eeee", StringComparison.Ordinal)) : harness.Republished;
+        offered.Should().HaveCount(moved.Length);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>Neither field is indexed, so ten treatments a sync are asked for by them, and each not again for six hours.</summary>
+    [Fact]
+    public async Task Treatments_the_source_lost_are_searched_for_by_the_other_fields_ten_a_sync_and_once_a_period()
+    {
+        var harness = new Harness();
+        for (var i = 0; i < 25; i++)
+            harness.Store[$"aaaaaaaa-bbbb-4ccc-8ddd-{i:x12}"] = StoredAt.UtcDateTime;
+
+        var sent = new List<int>();
+        for (var sync = 0; sync < 5; sync++)
+        {
+            var before = harness.Upstream.IdReads.Count();
+            await harness.SyncAsync();
+            sent.Add(harness.Upstream.IdReads.Skip(before).Count(q => !q.Contains("find[_id]")));
+        }
+
+        sent.Should().Equal(4, 4, 2, 0, 0);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>A source too slow for the fields without an index still answers the finds by <c>_id</c>.</summary>
+    [Fact]
+    public async Task A_search_by_the_other_fields_that_is_cut_off_stops_no_search_by_id()
+    {
+        var (harness, _) = WithManyMovedUnder("identifier");
+        var slow = 0;
+        harness.Upstream.BeforeAnswer = async (query, ct) =>
+        {
+            if (query.Contains("find[_id]") || !query.Contains("1970-01-01"))
+                return;
+            slow++;
+            harness.Clock.Advance(TimeSpan.FromSeconds(10));
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        };
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        const string late = "dddddddddddddddddddd0001";
+        harness.AddBoth(late);
+        harness.Upstream.Edit(late, t => MoveTo(t, StoredAt.AddDays(-10)));
+        harness.Clock.Advance(TimeSpan.FromMinutes(5));
+        await harness.SyncAsync();
+
+        harness.Republished.Should().Equal(late);
+        slow.Should().Be(1, "the slow search is not sent again for six hours");
+        harness.Clock.Advance(TimeSpan.FromHours(6));
+        harness.Upstream.BeforeAnswer = null;
+        await harness.SyncAsync();
+        harness.Republished.Should().HaveCountGreaterThan(1);
+    }
+
+    /// <summary>
+    /// Only the hourly full check reads as far back as these treatments, and 15.0.6 finds an ObjectId only alone. A
+    /// source that takes long over each is asked for fewer, and its search is not cut off.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 60, 20)]
+    [InlineData(400, 13, 13)]
+    [InlineData(700, 10, 10)]
+    public async Task Treatments_only_the_full_check_sees_are_asked_for_many_at_a_time(int millisecondsEach, int first, int second)
+    {
+        var harness = new Harness("15.0.6");
+        harness.State.Resume.Remove(harness.FullReconcileKey);
+        for (var i = 0; i < 70; i++)
+            harness.Store[$"cccccccccccccccccccc{i:x4}"] = Now.UtcDateTime.AddHours(-20);
+        for (var i = 0; i < 10; i++)
+        {
+            var id = $"dddddddddddddddddddd{i:x4}";
+            harness.Store[id] = Now.UtcDateTime.AddHours(-19);
+            harness.Upstream.Add(id, Now.AddDays(-10), Carbs);
+        }
+        harness.Upstream.BeforeAnswer = (query, _) =>
+        {
+            if (query.Contains("find[_id]="))
+                harness.Clock.Advance(TimeSpan.FromMilliseconds(millisecondsEach));
+            return Task.CompletedTask;
+        };
+
+        var alone = new List<int>();
+        for (var hour = 0; hour < 2; hour++)
+        {
+            var before = harness.Upstream.IdReads.Count();
+            (await harness.SyncAsync()).Success.Should().BeTrue();
+            alone.Add(harness.Upstream.IdReads.Skip(before).Count(q => q.Contains("find[_id]=")));
+            harness.Clock.Advance(TimeSpan.FromMinutes(61));
+        }
+
+        alone.Should().Equal(first, second);
+        if (millisecondsEach == 0)
+            harness.Republished.Should().HaveCount(10);
+        harness.Deleted.Should().BeEmpty();
     }
 
     /// <summary>A control: the lookups cost nothing while no row is missing.</summary>
@@ -379,11 +498,15 @@ public class NightscoutMovedTreatmentTests
         harness.Republished.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_moved_treatment_that_cannot_be_read_keeps_its_row()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_moved_treatment_that_cannot_be_read_keeps_its_row_and_a_deleted_one_goes(bool asObjectId)
     {
+        const string gone = "dddddddddddddddddddddddd";
         var harness = new Harness();
-        harness.AddBoth(Subject);
+        harness.AddBoth(Subject, asObjectId);
+        harness.Store[gone] = StoredAt.UtcDateTime;
         harness.Upstream.Edit(Subject, t =>
         {
             t["boluscalc"] = "synthetic text";
@@ -392,7 +515,7 @@ public class NightscoutMovedTreatmentTests
 
         await harness.SyncAsync();
 
-        harness.Deleted.Should().BeEmpty();
+        harness.Deleted.Should().Equal(gone);
         harness.Store[Subject].Should().Be(StoredAt.UtcDateTime);
     }
 
@@ -425,11 +548,7 @@ public class NightscoutMovedTreatmentTests
         var harness = new Harness { Refuses = Subject };
         harness.Store[Subject] = storedAt.UtcDateTime;
         harness.Upstream.Add(Subject, movedTo, Carbs);
-        harness.State.Resume["KeptDosesRecorded"] = Now.UtcDateTime.AddHours(-1);
-        harness.State.Vendor["KeptDoses"] = JsonSerializer.SerializeToNode(new[]
-        {
-            new { Id = Subject, SourceId = Subject, StoredAt = storedAt.UtcDateTime, DocumentAt = Now.UtcDateTime.AddMinutes(-40) },
-        })!;
+        harness.KeepDose(Subject, Subject, storedAt, Now.AddMinutes(-40));
 
         (await harness.SyncAsync()).Success.Should().BeFalse();
         harness.Store[Subject].Should().Be(storedAt.UtcDateTime);
@@ -438,6 +557,92 @@ public class NightscoutMovedTreatmentTests
         (await harness.SyncAsync()).Success.Should().BeTrue();
         harness.Store[Subject].Should().Be(movedTo.UtcDateTime);
         harness.State.Vendor.Should().NotContainKey("KeptDoses");
+    }
+
+    /// <summary>
+    /// The store finds the row of such a document by its <c>syncIdentifier</c>, so the note is all that names the two
+    /// together. It goes only once the document can be read.
+    /// </summary>
+    [Theory]
+    [InlineData(-30, -1, true)]
+    [InlineData(-30, -1, false)]
+    [InlineData(-2, -120, true)]
+    public async Task A_moved_document_of_a_kept_dose_is_offered_under_its_own_id_and_the_row_is_not_deleted(int rowHours, int documentHours, bool canBeRead)
+    {
+        const string documentId = "bbbbbbbbbbbbbbbbbbbbbbb4";
+        var harness = new Harness();
+        harness.Store[Subject] = Now.UtcDateTime.AddHours(rowHours);
+        harness.KeepDose(Subject, documentId, Now.AddHours(rowHours), Now.AddHours(documentHours));
+        harness.Upstream.Add(documentId, Now.AddDays(-10), t =>
+        {
+            Carbs(t);
+            t["syncIdentifier"] = "synthetic-dose-1";
+            if (!canBeRead)
+                t["carbs"] = "2,5";
+        });
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Deleted.Should().BeEmpty();
+        harness.Republished.Should().Equal(documentId);
+        harness.State.Vendor.ContainsKey("KeptDoses").Should().Be(!canBeRead);
+    }
+
+    /// <summary>15.0.6 answers a plain find of a uuid with an error, which would keep the row for good.</summary>
+    [Fact]
+    public async Task A_kept_dose_whose_document_had_an_upper_case_uuid_goes_with_that_document()
+    {
+        const string key = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness("15.0.6");
+        harness.GiveCanaryAUuid();
+        harness.Store[key] = Now.UtcDateTime.AddHours(-30);
+        harness.KeepDose(key, key.ToUpperInvariant(), Now.AddHours(-30), Now.AddHours(-1));
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Deleted.Should().Equal(key);
+    }
+
+    /// <summary>Both moved out of the window, but no further than the first finds reach, which serve them together.</summary>
+    [Fact]
+    public async Task Of_two_moved_copies_of_one_record_found_together_only_the_id_copy_moves_its_row()
+    {
+        var harness = new Harness();
+        harness.AddBoth(Subject, asObjectId: false);
+        harness.Upstream.Edit(Subject, t =>
+        {
+            t["identifier"] = Subject;
+            MoveTo(t, Now.AddHours(-14.5));
+        });
+        harness.Upstream.Add("bbbbbbbbbbbbbbbbbbbbbbb3", Now.AddHours(-15), t =>
+        {
+            Carbs(t);
+            t["identifier"] = Subject;
+        });
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Republished.Should().Equal(Subject);
+        harness.Store[Subject].Should().Be(Now.UtcDateTime.AddHours(-14.5));
+    }
+
+    [Fact]
+    public async Task A_moved_treatment_under_a_string_id_takes_the_time_of_its_own_document_and_not_of_one_whose_uploader_id_names_it()
+    {
+        const string copy = "bbbbbbbbbbbbbbbbbbbbbbb3";
+        var harness = new Harness();
+        harness.AddBoth(Subject, asObjectId: false);
+        harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddDays(-10)));
+        harness.Upstream.Add(copy, StoredAt.AddDays(-9), t =>
+        {
+            Carbs(t);
+            t["id"] = Subject;
+        });
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
+        harness.Store.Should().NotContainKey(copy);
     }
 
     /// <summary>The window serves the record under its own <c>_id</c>; its copy, stored as a row too, moved out of it.</summary>
@@ -478,7 +683,7 @@ public class NightscoutMovedTreatmentTests
     /// </summary>
     private sealed class Harness
     {
-        private readonly NightscoutLookups _lookups = new();
+        private readonly RecordLookups _lookups = new();
         private readonly NightscoutConnectorConfiguration _config = new()
         {
             Url = $"https://{Guid.NewGuid():N}.ns.example",
@@ -512,9 +717,6 @@ public class NightscoutMovedTreatmentTests
         /// <summary>The id of the treatment the store refuses.</summary>
         public string? Refuses { get; set; }
 
-        /// <summary>The id of the treatment the store accepts and does not write.</summary>
-        public string? LeavesAsStored { get; init; }
-
         /// <summary>A treatment of two hours ago that the source and the store both hold.</summary>
         public void AddBoth(string id, bool asObjectId = true)
         {
@@ -522,19 +724,20 @@ public class NightscoutMovedTreatmentTests
             Store[id] = StoredAt.UtcDateTime;
         }
 
+        /// <summary>A key that is not an ObjectId is looked up only while the source serves another such key.</summary>
+        public void GiveCanaryAUuid() => Upstream.Edit(Canary, t => t["id"] = "5b0d6c1e-7a52-4d0e-9c1b-3f6a2e8d4c10");
+
         /// <summary>
-        /// A row of two hours ago under <see cref="HashedKey"/>, whose document of <paramref name="at"/> names it by the
-        /// hash alone. The canary gets a uuid, since a key that is not an ObjectId is looked up only beside another.
+        /// An earlier sync noted that the row <paramref name="id"/> keeps a dose, whose document it read at
+        /// <paramref name="documentAt"/>.
         /// </summary>
-        public void AddHashed(DateTimeOffset at)
+        public void KeepDose(string id, string sourceId, DateTimeOffset storedAt, DateTimeOffset documentAt)
         {
-            Upstream.Edit(Canary, t => t["id"] = "5b0d6c1e-7a52-4d0e-9c1b-3f6a2e8d4c10");
-            Store[HashedKey] = StoredAt.UtcDateTime;
-            Upstream.Add(HashedUpstreamId, at, t =>
+            State.Resume["KeptDosesRecorded"] = Now.UtcDateTime.AddHours(-1);
+            State.Vendor["KeptDoses"] = JsonSerializer.SerializeToNode(new[]
             {
-                Carbs(t);
-                t["identifier"] = MongoObjectId.Coerce(HashedKey);
-            });
+                new { Id = id, SourceId = sourceId, StoredAt = storedAt.UtcDateTime, DocumentAt = documentAt.UtcDateTime },
+            })!;
         }
 
         public Task<SyncResult> SyncAsync(SyncRequest? request = null) =>
@@ -548,7 +751,7 @@ public class NightscoutMovedTreatmentTests
             if (treatments.Any(t => t.Id == Refuses))
                 return false;
 
-            foreach (var treatment in treatments.Where(t => t.Id != LeavesAsStored))
+            foreach (var treatment in treatments)
             {
                 var id = treatment.UpstreamIdentifier is { } key && Store.ContainsKey(key) ? key : treatment.Id!;
                 var at = DateTimeOffset.Parse(treatment.CreatedAt!, CultureInfo.InvariantCulture).UtcDateTime;

@@ -310,9 +310,10 @@ public partial class SensorContextEnricherTests
             _tempBasalRepository,
             new TempBasal { StartTimestamp = halfHourAgo, EndTimestamp = Now.AddMinutes(30), Rate = 2, ScheduledRate = 1 });
 
-        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+        _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = [50, 50, 50], IobOnly = [50, 50, 50], Cob = [50, 50, 50] },
             });
@@ -338,8 +339,8 @@ public partial class SensorContextEnricherTests
         PumpIsFresh();
         _reservoirEstimator.Setup(e => e.GetEstimateAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ReservoirEstimate(10m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false, Floor: null));
-        _uploaderSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UploaderSnapshot { Timestamp = Now.AddMinutes(-2), Battery = 15 });
+        _uploaderSnapshotRepository.Setup(r => r.GetWeakestBatteryAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(15);
         _uploaderSnapshotRepository
             .Setup(r => r.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UploaderSnapshot

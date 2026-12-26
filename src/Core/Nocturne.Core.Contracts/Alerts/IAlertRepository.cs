@@ -72,11 +72,11 @@ public interface IAlertRepository
     Task<int> CountRulesAsync(CancellationToken ct);
 
     /// <summary>
-    /// Returns the open, unacknowledged excursions of the rules whose <c>ManagedBy</c> tag is
+    /// Returns the open excursions, acknowledged or not, of the rules whose <c>ManagedBy</c> tag is
     /// <paramref name="managedBy"/>.
     /// </summary>
     /// <remarks>Callers are bound as for <see cref="GetRulesAsync"/>.</remarks>
-    Task<IReadOnlyList<Guid>> GetUnacknowledgedExcursionIdsAsync(string managedBy, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> GetOpenExcursionIdsAsync(string managedBy, CancellationToken ct);
 
     /// <summary>
     /// The instance <paramref name="excursionId"/>'s opening raised, created <c>triggered</c> at
@@ -361,7 +361,8 @@ public interface IAlertRepository
     /// (<see cref="RecordRepeatAsync"/>, <see cref="EndLapsedSnoozeAsync"/> and
     /// <see cref="EndSilenceAsync"/> with a <c>renotifyAt</c>) clear it. A re-notification Do Not
     /// Disturb covers is not recorded, so it leaves the mark, and marks an instance never sent. The one after a long gap is recorded before
-    /// Do Not Disturb is read, and marks the instance again when it is covered.
+    /// Do Not Disturb is read, and marks the instance again when it is covered. On a notice about a rule,
+    /// which sounds no alarm, the mark stays.
     /// <para>
     /// Does nothing to an instance with a delivery row: its dispatch may have reached a channel, and
     /// a late run of its opening (the sweep finishing an opening or a snooze's re-notification that
@@ -381,7 +382,7 @@ public interface IAlertRepository
     /// </summary>
     /// <returns>
     /// The notice standing for the version, new or not, and whether it was dispatched (its
-    /// opening owes no work, and it has a delivery row or Do Not Disturb suppressed it); null when
+    /// opening owes no work, and it has a delivery row), which one that Do Not Disturb silenced was not; null when
     /// the rule is not enabled, or its stored body, auto-resolve tree or client configuration is no
     /// longer the one in <paramref name="rule"/>.
     /// </returns>
@@ -431,6 +432,19 @@ public interface IAlertRepository
     /// <summary>The tenant's rules whose stored tracker state records a hold.</summary>
     Task<IReadOnlyList<HeldRuleState>> GetHeldRuleStatesAsync(CancellationToken ct);
 
+    /// <summary>The alerts that hold back each of the tenant's rules now, the longest first.</summary>
+    Task<ILookup<Guid, AlertHoldBack>> GetHoldBacksAsync(CancellationToken ct);
+
+    /// <summary>
+    /// The periods in which an alert held back <paramref name="ruleId"/>, or any rule when null, the newest first,
+    /// and how many there are in all.
+    /// </summary>
+    Task<(IReadOnlyList<AlertHoldBackPeriod> Items, int TotalCount)> GetHoldBackPeriodsAsync(
+        Guid? ruleId, int skip, int take, CancellationToken ct);
+
+    /// <summary>Ends the open hold-backs of each of <paramref name="ruleIds"/>.</summary>
+    Task EndHoldBacksAsync(IReadOnlyCollection<Guid> ruleIds, DateTime at, CancellationToken ct);
+
     /// <summary>Whether an excursion of the rule's condition was open at <paramref name="at"/>.</summary>
     Task<bool> HadExcursionOpenAtAsync(Guid ruleId, DateTime at, CancellationToken ct);
 
@@ -453,8 +467,8 @@ public interface IAlertRepository
     /// </summary>
     /// <returns>
     /// Dictionary keyed by alert rule id. Each value's <see cref="ActiveAlertSnapshot.State"/> is
-    /// always <c>"firing"</c>; downstream evaluators decide acknowledgement state from
-    /// <see cref="ActiveAlertSnapshot.AcknowledgedAt"/>.
+    /// always <c>"firing"</c>; downstream evaluators decide the other states from
+    /// <see cref="ActiveAlertSnapshot.AcknowledgedAt"/> and <see cref="ActiveAlertSnapshot.DeliveredAt"/>.
     /// </returns>
     Task<IReadOnlyDictionary<Guid, ActiveAlertSnapshot>> GetActiveAlertSnapshotsAsync(CancellationToken ct);
 }
@@ -521,4 +535,4 @@ public sealed record RelaySendOwingFallback(
     bool Pending,
     string? FallbackReason,
     AlertRuleSeverity Severity,
-    RuleScopeClass ScopeClass);
+    RuleScope Rule);

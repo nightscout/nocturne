@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -27,7 +28,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     private TConfig _currentConfig;
     private string? _apiSecretHash;
     private NightscoutAddress? _address;
-    private readonly NightscoutLookups _lookups;
+    private readonly RecordLookups _lookups;
     private readonly ITenantAccessor _tenant;
 
     public NightscoutConnectorServiceBase(
@@ -36,7 +37,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         ILogger logger,
         IRetryDelayStrategy retryDelayStrategy,
         IConnectorRegistration<TConfig> registration,
-        NightscoutLookups lookups,
+        RecordLookups lookups,
         ITenantAccessor tenant,
         TimeProvider timeProvider,
         IConnectorPublisher? publisher = null
@@ -172,6 +173,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// </summary>
     private const string ProfileHistoryStamp = "ProfileHistory";
 
+    /// <summary>
+    ///     What a read of the profile history that did not reach its end is remembered as. Until
+    ///     <see cref="LookUpAgainAfter"/> after it the syncs read the newest few.
+    /// </summary>
+    private const string ProfileHistoryCut = "profile history cut";
+
     private static readonly SyncDataType[] TreatmentTypes =
     [
         SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.ManualBG,
@@ -179,16 +186,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ];
 
     /// <summary>
-    ///     Each active family's point on an open-ended run; an explicit range reads none. Glucose
-    ///     resumes from its point only on a scheduled run (<see cref="BaseConnectorService{TConfig}.GlucoseFromAsync"/>).
+    ///     Each active family's point, a range's too: what the range leaves out above it is recorded as owed.
     /// </summary>
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, TConfig config)
     {
-        if (request.To is not null)
-            yield break;
-
         var activeTypes = ResolveActiveTypes(request, config);
-        if (request.Resume.Scheduled && activeTypes.Contains(SyncDataType.Glucose))
+        if (activeTypes.Contains(SyncDataType.Glucose))
             yield return ResumeFamily.Glucose;
         if (activeTypes.Overlaps(TreatmentTypes))
             yield return ResumeFamily.Treatments;
@@ -207,6 +210,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         _unreadable.Clear();
         _unreadDoses.Clear();
         _movedFinds = new FindAllowance();
+        _spanFinds = new FindAllowance();
         _lookups.Prune(LookupSource, Clock.GetUtcNow().UtcDateTime);
 
         var activeTypes = ResolveActiveTypes(request, config);
@@ -241,7 +245,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Glucose", ex);
+                RecordTypeSyncError(result, ConnectorRead.Glucose, ex);
             }
         }
 
@@ -276,7 +280,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Treatments", ex);
+                RecordTypeSyncError(result, ConnectorRead.Treatments, ex);
             }
         }
 
@@ -284,24 +288,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         {
             try
             {
-                var wholeHistory = !openEnded || await ReadStateBestEffortAsync(
-                    "read when the profile history was last read", (DateTime?)null,
-                    () => ResumeStampAsync(ProfileHistoryStamp, cancellationToken), cancellationToken) is null;
-                var readAt = Clock.GetUtcNow().UtcDateTime;
-
-                var profiles = await FetchProfilesAsync(wholeHistory, cancellationToken);
-                var published = await PublishRecordTypeAsync(result, activeTypes,
-                    profiles?.ToList() ?? [], config, cancellationToken);
-
-                if (wholeHistory && profiles is not null && (published || profiles.Count == 0))
-                    await WriteStateBestEffortAsync(
-                        "record that the profile history was read",
-                        () => SetResumeStampAsync(ProfileHistoryStamp, readAt, cancellationToken),
-                        cancellationToken);
+                await SyncProfilesAsync(result, activeTypes, openEnded, config, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Profiles", ex);
+                RecordTypeSyncError(result, ConnectorRead.Profiles, ex);
             }
         }
 
@@ -324,7 +315,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "DeviceStatus", ex);
+                RecordTypeSyncError(result, ConnectorRead.DeviceStatus, ex);
             }
         }
 
@@ -338,7 +329,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Food", ex);
+                RecordTypeSyncError(result, ConnectorRead.Food, ex);
             }
         }
 
@@ -361,7 +352,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Activity", ex);
+                RecordTypeSyncError(result, ConnectorRead.Activity, ex);
             }
         }
 
@@ -1144,23 +1135,21 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         var source = goneUpstream(publisher);
         var stillHeld = new HashSet<string>(StringComparer.Ordinal);
         var gone = await DeleteGoneUpstreamAsync(
-            source, recent.WindowStart, recent.Served, recent.Unreadable, kept, stillHeld, cancellationToken);
+            source, recent.WindowStart, recent.Served, recent.Unreadable, kept, stillHeld, recent.Full, cancellationToken);
 
         string[] named = [.. stillHeld, .. kept.Where(k => stillHeld.Contains(k.Id)).Select(k => k.SourceId)];
         var found = FoundUpstream(source, named, recent);
         Treatment[] foundTreatments = [.. found.OfType<Treatment>()];
-        // Both read the source's ids, which what follows rewrites.
+        // Both read the source's ids, which the publish rewrites.
         CountUnreadDoses([.. foundTreatments.Where(t => t.UnreadDoses != UnreadDoses.None)], "FollowMovedTreatments");
         var readable = foundTreatments.Where(t => t.UnreadDoses == UnreadDoses.None)
             .Select(t => LegacyIdCase.Stored(t.Id)!).ToHashSet(StringComparer.Ordinal);
-        var pointed = PointAtHashedRows(foundTreatments, named);
         var followed = await PublishRecentAsync(found, config, cancellationToken);
         var left = recent is RecentRecords<Treatment> read
             ? await PublishRecentAsync(OtherDocuments(read, deleted: gone.Count > 0), config, cancellationToken)
             : new PagedCrawlOutcome(0, true);
         if (followed.Success)
         {
-            await DeleteCopiesOfHashedRowsAsync(source, pointed, cancellationToken);
             var until = Clock.GetUtcNow().UtcDateTime + LookUpAgainAfter;
             foreach (var id in stillHeld)
                 _lookups.Remember(LookupSource, id, until);
@@ -1204,6 +1193,14 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         ///     (<see cref="FoundUpstream{T}"/>).
         /// </summary>
         public required List<ProcessableDocumentBase> Found { get; init; }
+
+        /// <summary>
+        ///     Each the path of a find, at any date, of a list of ids by a field other than <c>_id</c>, given the most
+        ///     documents to serve, for <see cref="FindMovedAsync"/>. None of these fields is indexed, so a find can read
+        ///     the whole collection. A search sends no more of them than the delete pass sends for the few missing
+        ///     (<see cref="FindAtAnyDateAsync{T}"/>), in the same limit of time. Device statuses have none (<see cref="DeviceStatusesGoneUpstream"/>).
+        /// </summary>
+        public IReadOnlyList<Func<string[], int, string>> ClientKeyFinds { get; init; } = [];
     }
 
     /// <summary>Adds what a lookup served to <paramref name="found"/>.</summary>
@@ -1234,6 +1231,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             FindOnceAsync<Treatment>)
         {
             Found = found,
+            ClientKeyFinds =
+            [
+                (ids, count) => BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, count)
+                    + FindAny("id", [.. ids.SelectMany(LegacyIdCase.UpstreamForms)]),
+                (ids, count) => BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, count) + FindIdentifiers(ids),
+            ],
         };
     }
 
@@ -1255,6 +1258,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             FindOnceAsync<Entry>)
         {
             Found = found,
+            ClientKeyFinds = [(ids, count) => BuildEntriesUrl(DateTime.UnixEpoch, null, count) + FindIdentifiers(ids)],
         };
     }
 
@@ -1273,12 +1277,16 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             FindOnceAsync<Activity>)
         {
             Found = found,
+            ClientKeyFinds =
+                [(ids, count) => BuildCreatedAtUrl("activity", DateTime.UnixEpoch, null, count) + FindIdentifiers(ids)],
         };
     }
 
     /// <remarks>
     ///     Only an ObjectId can be asked for, as for <see cref="EntriesGoneUpstream"/>. The <c>identifier</c> is asked for
-    ///     near the stored time alone: it is not indexed, and this is the largest collection of a site.
+    ///     near the stored time alone, also when many are missing: it is not indexed, and this is the largest collection
+    ///     of a site. A status is held under it alone only once write-back sent an edit of it, or an uploader copied it,
+    ///     so of many that moved few are. Such a one keeps its row at the old time.
     /// </remarks>
     private GoneUpstream DeviceStatusesGoneUpstream(IConnectorPublisher publisher)
     {
@@ -1387,6 +1395,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     <see cref="KeptDoseLookupsPerSync"/> and not towards the limits on missing records.
     /// </param>
     /// <param name="held">Takes the ids a lookup did not find gone, also when a later lookup fails.</param>
+    /// <param name="full">Whether this is the full reconcile (<see cref="RecentRecords{T}.Full"/>).</param>
+    /// <param name="cancellationToken">Cancels the lookups.</param>
     /// <returns>The ids confirmed gone, whose rows are deleted.</returns>
     private async Task<IReadOnlySet<string>> DeleteGoneUpstreamAsync(
         GoneUpstream gone,
@@ -1395,6 +1405,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         IReadOnlySet<string> unreadable,
         IReadOnlyList<KeptDose> kept,
         ISet<string> held,
+        bool full,
         CancellationToken cancellationToken)
     {
         var none = new HashSet<string>();
@@ -1422,7 +1433,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             _logger.LogWarning(
                 "[{ConnectorSource}] {Missing} of {Stored} stored {Collection} since {Since:u} are missing from the source; deleting none",
                 ConnectorSource, candidates.Count, judged, gone.Collection, windowStart);
-            await FindMovedAsync(gone, candidates, held, cancellationToken);
+            await FindMovedAsync(gone, candidates, held, full, cancellationToken);
             return none;
         }
 
@@ -1582,7 +1593,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             || around.Unreadable.Any(d => MayBe(d, id));
     }
 
-    private NightscoutLookupSource LookupSource => new(_tenant.TenantId, ServiceName, _address?.Base ?? string.Empty);
+    private RecordLookupSource LookupSource => new(_tenant.TenantId, ServiceName, _address?.Base ?? string.Empty);
 
     /// <summary>
     ///     What an id is remembered as when only the finds of the delete pass for it were cut off. It is a key of its own,
@@ -1666,19 +1677,30 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
     /// <summary>
     ///     The site's profile documents: every one when <paramref name="wholeHistory"/>, else the
-    ///     newest few. <c>null</c> when the site has no profile route.
+    ///     newest few. <c>null</c> when the site has no profile route. <c>Cut</c> says that older ones could not be read.
     /// </summary>
-    private async Task<IReadOnlyList<Profile>?> FetchProfilesAsync(bool wholeHistory, CancellationToken cancellationToken)
+    private async Task<(IReadOnlyList<Profile>? Profiles, bool Cut)> FetchProfilesAsync(bool wholeHistory, CancellationToken cancellationToken)
     {
         const string operation = "FetchProfiles";
-        var documents = wholeHistory
+        var history = wholeHistory
             ? await NightscoutProfileHistory.ReadAllAsync(
                 (path, ct) => path == NightscoutProfileHistory.UnpagedPath
                     ? FetchCollectionAsync(path, operation, ct)
                     : FetchProfilePageAsync(path, ct),
                 cancellationToken)
-            : await FetchCollectionAsync(NightscoutProfileHistory.LatestPath, operation, cancellationToken);
-        var profiles = documents is null ? null : ReadPublished(documents, operation, new NightscoutDocumentReader<Profile>());
+            : await FetchCollectionAsync(NightscoutProfileHistory.LatestPath, operation, cancellationToken) is { } latest
+                ? new NightscoutProfileHistory.History(latest)
+                : null;
+        if (history?.Cut is { } cut)
+        {
+            if (!ConnectorFaults.IsSourceFailure(cut, cancellationToken))
+                ExceptionDispatchInfo.Throw(cut);
+            _logger.LogWarning(cut,
+                "[{ConnectorSource}] The profile history could not be read to its end; storing what was read and reading it again later",
+                ConnectorSource);
+        }
+
+        var profiles = history is null ? null : ReadPublished(history.Documents, operation, new NightscoutDocumentReader<Profile>());
 
         _logger.LogInformation(
             "[{ConnectorSource}] Retrieved {Count} profiles from Nightscout ({Read})",
@@ -1686,7 +1708,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             profiles?.Length ?? 0,
             wholeHistory ? "whole history" : "newest");
 
-        return profiles;
+        return (profiles, history?.Cut is not null);
     }
 
     /// <summary>
@@ -1849,28 +1871,30 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     }
 
     /// <summary>
-    ///     Detects WAF challenge pages (Cloudflare, Akamai, etc.) that block server-to-server API requests.
-    ///     These return HTML instead of JSON and typically include challenge scripts.
+    ///     Whether a firewall in front of the site (a WAF such as Cloudflare's) answered an API request with a page of
+    ///     its own that blocks it or asks for a challenge.
     /// </summary>
+    /// <remarks>
+    ///     Cloudflare names itself on every answer it passes on, also on a page of the site and on its own page for a
+    ///     site that is down. It can add a script under <c>challenge-platform</c> to any of them. Those come with a 404
+    ///     or a server error, where only what a challenge alone has counts.
+    /// </remarks>
     private static bool IsWafChallengePage(HttpResponseMessage response, string body)
     {
-        // Check for Cloudflare server header
-        if (response.Headers.TryGetValues("server", out var serverValues) &&
-            serverValues.Any(v => v.Contains("cloudflare", StringComparison.OrdinalIgnoreCase)))
-        {
-            // Cloudflare returning non-JSON (challenge page) for an API request
-            var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
-            if (contentType.Contains("html", StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-
-        // Check for cf-ray header (Cloudflare) with HTML body containing challenge markers
-        if (response.Headers.Contains("cf-ray") &&
-            body.Contains("challenge-platform", StringComparison.OrdinalIgnoreCase))
+        if (HeaderContains(response, "cf-mitigated", "challenge") || body.Contains("_cf_chl_", StringComparison.Ordinal))
             return true;
 
-        return false;
+        if (response.StatusCode is HttpStatusCode.NotFound or >= HttpStatusCode.InternalServerError)
+            return false;
+
+        var isHtml = response.Content.Headers.ContentType?.MediaType?.Contains("html", StringComparison.OrdinalIgnoreCase) == true;
+        return (isHtml && HeaderContains(response, "server", "cloudflare"))
+            || (response.Headers.Contains("cf-ray") && body.Contains("challenge-platform", StringComparison.OrdinalIgnoreCase));
     }
+
+    private static bool HeaderContains(HttpResponseMessage response, string name, string value) =>
+        response.Headers.TryGetValues(name, out var values)
+        && values.Any(v => v.Contains(value, StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>
@@ -1884,7 +1908,7 @@ public class NightscoutConnectorService : NightscoutConnectorServiceBase<Nightsc
         ILogger<NightscoutConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         IConnectorRegistration<NightscoutConnectorConfiguration> registration,
-        NightscoutLookups lookups,
+        RecordLookups lookups,
         ITenantAccessor tenant,
         TimeProvider timeProvider,
         IConnectorPublisher? publisher = null

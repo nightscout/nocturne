@@ -47,6 +47,7 @@ public class DeviceStatusPredictionService : IPredictionService
     public async Task<GlucosePredictionResponse> GetPredictionsAsync(
         string? profileId = null,
         DateTimeOffset? asOf = null,
+        SensorGlucose? latest = null,
         CancellationToken cancellationToken = default)
     {
         // For replay we want the snapshot active at-or-before the anchor — the AID system
@@ -58,7 +59,7 @@ public class DeviceStatusPredictionService : IPredictionService
         var anchor = asOf ?? _time.GetUtcNow();
         var snapshots = await _apsSnapshots.GetAsync(
             from: anchor.UtcDateTime.AddMilliseconds(-DeviceReportedValues.RecencyThresholdMs),
-            to: asOf?.UtcDateTime,
+            to: asOf?.UtcDateTime ?? DeviceClockSkew.LatestCredible(anchor.UtcDateTime),
             device: null,
             source: null,
             limit: 1,
@@ -66,16 +67,16 @@ public class DeviceStatusPredictionService : IPredictionService
             descending: true,
             ct: cancellationToken);
 
-        var latest = snapshots.FirstOrDefault();
-        if (latest == null)
+        var snapshot = snapshots.FirstOrDefault();
+        if (snapshot == null)
         {
             throw new NoForecastToGiveException("No device status data available for predictions");
         }
 
         // OpenAPS / AAPS / Trio all use the same prediction column layout
-        return latest.AidAlgorithm == AidAlgorithm.Loop
-            ? ExtractFromLoopSnapshot(latest)
-            : ExtractFromOpenApsSnapshot(latest);
+        return snapshot.AidAlgorithm == AidAlgorithm.Loop
+            ? ExtractFromLoopSnapshot(snapshot)
+            : ExtractFromOpenApsSnapshot(snapshot);
     }
 
     private GlucosePredictionResponse ExtractFromOpenApsSnapshot(ApsSnapshot snapshot)

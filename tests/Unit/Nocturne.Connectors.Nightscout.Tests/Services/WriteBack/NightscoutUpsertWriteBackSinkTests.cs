@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Xunit;
@@ -23,7 +24,7 @@ public class NightscoutUpsertWriteBackSinkTests
     {
         var upstream = new HeldUpstream();
         var sink = new NightscoutFoodWriteBackSink(
-            upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutFoodWriteBackSink>.Instance);
+            upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentIds<Food>>(), NullLogger<NightscoutFoodWriteBackSink>.Instance);
 
         await sink.OnCreatedAsync([new Food { Id = Id, Name = "Porridge" }, new Food { Id = "local-1", Name = "Apple" }, new Food { Name = "Pear" }]);
 
@@ -43,7 +44,7 @@ public class NightscoutUpsertWriteBackSinkTests
     {
         var upstream = new HeldUpstream();
         var sink = new NightscoutProfileWriteBackSink(
-            upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutProfileWriteBackSink>.Instance);
+            upstream.Client, upstream.Configuration, upstream.Breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentIds<Profile>>(), NullLogger<NightscoutProfileWriteBackSink>.Instance);
 
         await sink.OnCreatedAsync(new Profile { Id = id, DefaultProfile = "Default" });
 

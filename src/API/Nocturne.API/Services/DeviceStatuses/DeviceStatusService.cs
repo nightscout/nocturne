@@ -24,7 +24,8 @@ internal sealed class DeviceStatusService(
     IDataEventSink<DeviceStatus> events,
     IDocumentProcessingService processing,
     ILogger<DeviceStatusService> logger,
-    IRejectedUploadRecorder? rejected = null) : IDeviceStatusService
+    IRejectedUploadRecorder? rejected = null,
+    IUpstreamDeletion<DeviceStatus>? upstreamDeletion = null) : IDeviceStatusService
 {
     private const int BulkDeleteLimit = 10_000;
 
@@ -38,6 +39,9 @@ internal sealed class DeviceStatusService(
 
     public Task<DeviceStatus?> GetDeviceStatusByIdAsync(string id, CancellationToken cancellationToken) =>
         store.GetByIdAsync(id, cancellationToken);
+
+    public Task<DeviceStatus?> GetDeviceStatusByUploadedIdAsync(string id, CancellationToken cancellationToken) =>
+        store.GetByUploadedIdAsync(id, cancellationToken);
 
     public Task<IReadOnlyList<StoredTombstone>> GetDeviceStatusTombstonesAsync(
         string id, CancellationToken cancellationToken = default) =>
@@ -99,7 +103,7 @@ internal sealed class DeviceStatusService(
 
         (statuses, var refused) = await RefuseUnstorableAsync(statuses, source);
         var result = await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
-        result.RefusedAlone += refused.Count;
+        result.RefusedAlone += refused.Count + result.Rejected.Count;
         return result;
     }
 
@@ -187,14 +191,24 @@ internal sealed class DeviceStatusService(
         return updated;
     }
 
+    public Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default) =>
+        DeleteAsync(id, upstreamDeletion, cancellationToken);
+
+    public Task<bool> DeleteDeviceStatusHereAsync(string id, CancellationToken cancellationToken = default) =>
+        DeleteAsync(id, upstream: null, cancellationToken);
+
     /// <remarks>
     /// The id may be only the wire form of the stored one; the status read under it is also what the
     /// delete announces.
     /// </remarks>
-    public async Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default)
+    private async Task<bool> DeleteAsync(string id, IUpstreamDeletion<DeviceStatus>? upstream, CancellationToken cancellationToken)
     {
         if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId } deleted
-            || await decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken) == 0)
+            || await upstream.AroundAsync(
+                storedId,
+                () => decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken),
+                count => count > 0,
+                cancellationToken) == 0)
             return false;
 
         await PublishAsync(deleted: [deleted]);
@@ -251,7 +265,7 @@ internal sealed class DeviceStatusService(
         for (var i = 0; i < statuses.Count; i++)
         {
             var read = await ReadBackAsync(statuses[i].Id)
-                ?? await ReadBackAsync(result.ExtrasIdOf(i))
+                ?? await ReadBackAsync(wrote.Count == statuses.Count ? result.RowIdOf(i) : null)
                 ?? statuses[i];
             served.Add(read);
             if (wrote.Count != statuses.Count || !wrote[i])
@@ -280,7 +294,7 @@ internal sealed class DeviceStatusService(
         var named = new Dictionary<DeviceStatus, DeviceStatus>(ReferenceEqualityComparer.Instance);
         foreach (var status in statuses.Where(s => s.IsValid == false && !string.IsNullOrEmpty(s.Id)))
         {
-            if (await store.GetByIdAsync(status.Id!, cancellationToken) is { } stored)
+            if (await store.GetByUploadedIdAsync(status.Id!, cancellationToken) is { } stored)
                 named[status] = stored;
         }
 
@@ -329,7 +343,7 @@ internal sealed class DeviceStatusService(
 
         try
         {
-            return await store.GetByIdAsync(id, CancellationToken.None);
+            return await store.GetByUploadedIdAsync(id, CancellationToken.None);
         }
         catch (Exception ex)
         {
