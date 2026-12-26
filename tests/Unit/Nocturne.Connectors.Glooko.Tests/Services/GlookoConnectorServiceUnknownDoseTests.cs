@@ -58,23 +58,25 @@ public class GlookoConnectorServiceUnknownDoseTests
     [InlineData(null, 0)]
     public async Task A_recorrection_counts_a_v3_bolus_as_moved_only_when_its_row_is_found(string? storedUnits, int redated)
     {
+        // One window for both: the handler dates the bolus by the start of the window, and its id holds that time.
+        var to = DateTime.UtcNow;
+        var from = to.AddDays(-3);
         if (storedUnits is not null)
         {
-            await SyncAsync(
-                new GlookoEndpointHandler(
-                    withBolusAndGlucose: true, v3BolusAmounts: $"\"programmedUnits\":6.0,\"deliveredUnits\":{storedUnits}"),
-                useV3Api: true, types: [SyncDataType.Boluses]);
+            await RunAsync(
+                $"\"programmedUnits\":6.0,\"deliveredUnits\":{storedUnits}",
+                new SyncRequest { DataTypes = [SyncDataType.Boluses], From = from, To = to });
             Stored<Bolus>().Should().Be(1);
         }
 
-        var result = await GlookoSyncHarness.Service(
-                new GlookoEndpointHandler(withBolusAndGlucose: true, v3BolusAmounts: "\"programmedUnits\":6.0"), publisher: _store)
-            .SyncDataAsync(
-                SyncRequest.Recorrection(DateTime.UtcNow.AddDays(-3), DateTime.UtcNow),
-                GlookoSyncHarness.Config(useV3Api: true), CancellationToken.None);
+        var result = await RunAsync("\"programmedUnits\":6.0", SyncRequest.Recorrection(from, to));
 
         result.Success.Should().BeTrue();
         (result.DosesUnreadable, result.DosesRedated).Should().Be((1, redated));
+
+        Task<SyncResult> RunAsync(string amounts, SyncRequest request) =>
+            GlookoSyncHarness.Service(new GlookoEndpointHandler(withBolusAndGlucose: true, v3BolusAmounts: amounts), publisher: _store)
+                .SyncDataAsync(request, GlookoSyncHarness.Config(useV3Api: true), CancellationToken.None);
     }
 
     [Fact]
