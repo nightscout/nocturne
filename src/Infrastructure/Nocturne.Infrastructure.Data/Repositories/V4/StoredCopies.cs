@@ -142,11 +142,18 @@ public static class StoredCopies
         {
             var ofKept = StandingIn(db.Entry(kept), changes[kept.Id], name => corrections.Values.ContainsKey((kept.Id, name)));
             var ofCopy = StandingIn(db.Entry(copy), changes[copy.Id], _ => false);
+            if (kept is StateSpanEntity)
+            {
+                AddMarked(ofKept, kept);
+                AddMarked(ofCopy, copy);
+            }
+
             bool KeptIsLater(IReadOnlyList<string> properties) =>
                 properties.Max(p => LastAt(ofKept, p)) is { } keptAt
                 && (properties.Max(p => LastAt(ofCopy, p)) is not { } copyAt || keptAt > copyAt);
 
-            if (kept is IPersonEditedEntity)
+            // The document is written between the two, by the marks the row has, which must not hold its values for the copy's.
+            if (kept is IPersonEditedEntity && (written || kept is not StateSpanEntity))
                 PersonEdits.Take(kept, copy, KeptIsLater);
             if (PersonEdits.MarksEveryEdit(typeof(T)))
                 continue;
@@ -281,6 +288,13 @@ public static class StoredCopies
         }
     }
 
+    /// <summary>Adds the properties a person changed on <paramref name="row"/> before what the audit log still holds.</summary>
+    private static void AddMarked(Dictionary<string, DateTime> changes, object row)
+    {
+        foreach (var property in PersonEdits.PropertiesMarked(row))
+            changes.TryAdd(property, DateTime.MinValue);
+    }
+
     private static DateTime? LastAt(Dictionary<string, DateTime> changes, string property) =>
         changes.TryGetValue(property, out var at) ? at : null;
 
@@ -387,7 +401,7 @@ public static class StoredCopies
         string.IsNullOrEmpty(json) ? null : JsonNode.Parse(json) as JsonObject;
 
     /// <summary>The creates and updates of <paramref name="rows"/> the audit log holds of persons.</summary>
-    private static async Task<List<MutationAuditLogEntity>> PersonWritesAsync<T>(NocturneDbContext db, Guid[] rows, CancellationToken ct)
+    internal static async Task<List<MutationAuditLogEntity>> PersonWritesAsync<T>(NocturneDbContext db, Guid[] rows, CancellationToken ct)
         where T : class
     {
         var type = MutationAuditInterceptor.EntityName(typeof(T));
@@ -436,6 +450,9 @@ public static class StoredCopies
                 yield return ($"{property}{KeySeparator}{key}", has ? JsonSerializer.SerializeToElement(value) : null);
         }
     }
+
+    /// <summary>Whether <paramref name="property"/> says which record a row is or who wrote it, and is no person's to change.</summary>
+    internal static bool FollowsTheRow(string property) => Provenance.Contains(property);
 
     private static readonly HashSet<string> Provenance =
     [

@@ -12,6 +12,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
 
@@ -207,7 +208,8 @@ public static class PersonEdits
     ];
 
     /// <remarks>
-    /// The start and the length are two fields, as on a temp basal. An end another span gave the row
+    /// A person sets the start, the end or both. An end they set stands for the length, so it follows the source to another
+    /// start; with their start alone, the end is the one the source sends. An end another span gave the row
     /// (<see cref="StateSpanEntity.SupersededById"/>), or lost it, is no edit. The category owns the metadata whole, which
     /// means something else in another one.
     /// </remarks>
@@ -216,19 +218,19 @@ public static class PersonEdits
         Of<StateSpanEntity, DateTime>(
             nameof(V4RecordBase.Timestamp),
             e => e.StartTimestamp,
-            (e, v) => (e.StartTimestamp, e.EndTimestamp) = (v, e.EndTimestamp + (v - e.StartTimestamp)),
+            (e, v) => (e.StartTimestamp, e.EndTimestamp) = (v, e.EndTimestamp < v ? v + (e.EndTimestamp - e.StartTimestamp) : e.EndTimestamp),
             IsAnotherTime) with
         {
             Properties = [nameof(StateSpanEntity.StartTimestamp)],
         },
-        Of<StateSpanEntity, (TimeSpan? Length, Guid? EndedBy)>(
+        Of<StateSpanEntity, (TimeSpan? Length, DateTime? End, Guid? EndedBy)>(
             nameof(StateSpanEntity.EndTimestamp),
-            e => (e.EndTimestamp - e.StartTimestamp, e.SupersededById),
+            e => (e.EndTimestamp - e.StartTimestamp, e.EndTimestamp, e.SupersededById),
             (e, v) => e.EndTimestamp = v.EndedBy is null ? e.StartTimestamp + v.Length : e.EndTimestamp,
-            (before, after) => after.EndedBy is null && before.Length != after.Length && !(before.EndedBy is not null && after.Length is null),
-            (before, after) => before.Length != after.Length) with
+            (before, after) => after.EndedBy is null && IsAnotherEnd(before.End, after.End) && !(before.EndedBy is not null && after.End is null),
+            (before, after) => IsAnotherEnd(before.End, after.End)) with
         {
-            Properties = [nameof(StateSpanEntity.StartTimestamp), nameof(StateSpanEntity.EndTimestamp)],
+            Properties = [nameof(StateSpanEntity.EndTimestamp)],
         },
         Of<StateSpanEntity, string>(nameof(StateSpan.State), e => e.State, (e, v) => e.State = v),
         Of<StateSpanEntity, (string Category, string? Metadata)>(
@@ -244,9 +246,20 @@ public static class PersonEdits
 
     private const string MetadataPrefix = nameof(StateSpan.Metadata) + "/";
 
-    /// <summary>Keys that say how long the span was uploaded or how it ended, which follow its times, not a person.</summary>
-    private static readonly string[] MetadataOfTheTimes =
-        [StateSpanMetadataExtensions.UploadedDurationKey, UploadedLength.ExactKey, StateSpanMetadataExtensions.ExpiredEndKey];
+    /// <summary>
+    /// Keys that are never a person's: how long the span was uploaded or how it ended, which follow its times, and which
+    /// record it came from, who sent it and when.
+    /// </summary>
+    private static readonly string[] MetadataOfTheSource =
+    [
+        StateSpanMetadataExtensions.UploadedDurationKey, UploadedLength.ExactKey, StateSpanMetadataExtensions.ExpiredEndKey,
+        StateSpanMetadataExtensions.CollectionKey, StateSpanMetadataExtensions.OriginSourceKey, StateSpanMetadataExtensions.UtcOffsetKey,
+        UploadedAppFields.EnteredByKey, "createdAt", "dateString", "timestamp",
+    ];
+
+    /// <summary>Whether a client that sends the end in whole minutes and a start gives another one.</summary>
+    private static bool IsAnotherEnd(DateTime? before, DateTime? after) =>
+        before is { } end && after is { } other ? (end - other).Duration() >= TimeSpan.FromSeconds(1) : before != after;
 
     /// <summary>
     /// <see cref="StateSpanFields"/> and a field for each key of the metadata that <paramref name="metadata"/> or
@@ -261,7 +274,7 @@ public static class PersonEdits
         return
         [
             .. StateSpanFields,
-            .. keys.Where(key => !MetadataOfTheTimes.Contains(key) && !key.Contains(',')).Order(StringComparer.Ordinal).Select(MetadataField),
+            .. keys.Where(key => !MetadataOfTheSource.Contains(key) && !key.Contains(',')).Order(StringComparer.Ordinal).Select(MetadataField),
         ];
     }
 
@@ -279,7 +292,7 @@ public static class PersonEdits
                     fields[key] = JsonNode.Parse(v);
                 e.MetadataJson = fields.Count == 0 ? null : fields.ToJsonString();
             },
-            IsAnotherValue,
+            (before, after) => after is not null && IsAnotherValue(before, after),
             IsAnotherValue) with
         {
             Properties = [$"{nameof(StateSpanEntity.MetadataJson)}/{key}"],
@@ -384,7 +397,8 @@ public static class PersonEdits
     /// <summary>
     /// Writes onto <paramref name="kept"/> the fields a person changed on <paramref name="copy"/>, a second row of the
     /// same record, and marks them there. A field a person changed on both keeps the value of <paramref name="kept"/>
-    /// when <paramref name="keptIsLater"/> says so of the properties it is stored in.
+    /// when <paramref name="keptIsLater"/> says so of the properties it is stored in. Of a time span only the marks are
+    /// taken: its times are settled with its neighbours, and <see cref="StoredCopies"/> gives it the values.
     /// </summary>
     internal static void Take(object kept, object copy, Func<IReadOnlyList<string>, bool> keptIsLater)
     {
@@ -398,9 +412,57 @@ public static class PersonEdits
             case (TempBasalEntity row, TempBasalEntity from): Take(row, from, TempBasalFields, keptIsLater); break;
             case (BasalInjectionEntity row, BasalInjectionEntity from): Take(row, from, BasalInjectionFields, keptIsLater); break;
             case (SensorGlucoseEntity row, SensorGlucoseEntity from): Take(row, from, SensorGlucoseFields, keptIsLater); break;
-            case (StateSpanEntity row, StateSpanEntity from): Take(row, from, FieldsOf(from.EditedFields), keptIsLater); break;
+            case (StateSpanEntity row, StateSpanEntity { EditedFields: { } edited }):
+                row.EditedFields = [.. (row.EditedFields ?? []).Union(edited).Order(StringComparer.Ordinal)];
+                break;
+            case (StateSpanEntity, StateSpanEntity): break;
             default: throw new ArgumentException($"{kept.GetType().Name} and {copy.GetType().Name} keep no edits of one record.", nameof(kept));
         }
+    }
+
+    /// <summary>The properties that the marked fields of <paramref name="row"/> are stored in, as the audit log names them.</summary>
+    internal static IReadOnlySet<string> PropertiesMarked(object row)
+    {
+        return row switch
+        {
+            BolusEntity bolus => Of(bolus, BolusFields),
+            CarbIntakeEntity carbIntake => Of(carbIntake, CarbIntakeFields),
+            BGCheckEntity check => Of(check, BGCheckFields),
+            DeviceEventEntity deviceEvent => Of(deviceEvent, DeviceEventFields),
+            NoteEntity note => Of(note, NoteFields),
+            TempBasalEntity { EditedFields: { } edited } tempBasal when edited.Contains(nameof(TempBasalEntity.Timestamp)) =>
+                Of(tempBasal, TempBasalFields).Append(nameof(TempBasalEntity.EndTimestamp)).ToHashSet(),
+            TempBasalEntity tempBasal => Of(tempBasal, TempBasalFields),
+            BasalInjectionEntity injection => Of(injection, BasalInjectionFields),
+            SensorGlucoseEntity reading => Of(reading, SensorGlucoseFields),
+            StateSpanEntity span => Of(span, FieldsOf(span.EditedFields)),
+            _ => new HashSet<string>(),
+        };
+
+        static HashSet<string> Of<T>(T row, Field<T>[] fields) where T : IPersonEditedEntity =>
+            [.. fields.Where(f => row.EditedFields?.Contains(f.Name) == true).SelectMany(f => f.Properties)];
+    }
+
+    /// <summary>The properties an audited update changed.</summary>
+    internal static IReadOnlyList<string> PropertiesIn(string changesJson)
+    {
+        using var changes = JsonDocument.Parse(changesJson);
+        return [.. changes.RootElement.EnumerateObject().Select(change => change.Name)];
+    }
+
+    /// <summary>
+    /// Whether <paramref name="row"/>, which a person edited, may hold an edit that no mark names: the log names one
+    /// (<paramref name="logged"/>, the properties persons changed), or let go of what was done to the row before
+    /// <paramref name="auditedSince"/>.
+    /// </summary>
+    internal static bool MayHoldUnmarkedEdit<T>(T row, IEnumerable<string> logged, DateTime? auditedSince)
+        where T : class, ISystemTimestamped
+    {
+        if (row is not IPersonEditedEntity { EditedFields.Length: > 0 } || (row.SysCreatedAt < auditedSince && row.SysUpdatedAt > row.SysCreatedAt))
+            return true;
+
+        var marked = PropertiesMarked(row);
+        return logged.Any(property => !marked.Contains(property) && !StoredCopies.FollowsTheRow(property));
     }
 
     private static void Take<T>(T kept, T copy, Field<T>[] fields, Func<IReadOnlyList<string>, bool> keptIsLater)

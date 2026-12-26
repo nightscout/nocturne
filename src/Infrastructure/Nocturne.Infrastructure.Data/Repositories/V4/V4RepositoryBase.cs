@@ -1668,6 +1668,29 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         return [.. newest.Select(e => new CopiedRecord(e.LegacyId!, e.Timestamp, edited.Contains(e.Id)))];
     }
 
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetUnmarkedEditsAsync" />
+    public async Task<IReadOnlySet<string>> GetUnmarkedEditsAsync(
+        string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, CancellationToken ct = default)
+    {
+        if (legacyIds.Count == 0 || PersonEdits.MarksEveryEdit(typeof(TEntity)))
+            return new HashSet<string>();
+
+        string[] keys = [.. legacyIds.Distinct(StringComparer.Ordinal)];
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var edited = await ctx.Set<TEntity>().AsNoTracking().FromSource(source, keys)
+            .WhereEdited(ctx, edited: true, auditedSince).ToListAsync(ct);
+        if (edited.Count == 0)
+            return new HashSet<string>();
+
+        var logged = (await StoredCopies.PersonWritesAsync<TEntity>(ctx, [.. edited.Select(e => e.Id)], ct))
+            .Where(a => a is { Action: "update", ChangesJson: not null })
+            .ToLookup(a => a.EntityId!.Value, a => PersonEdits.PropertiesIn(a.ChangesJson!));
+        return edited
+            .Where(e => PersonEdits.MayHoldUnmarkedEdit(e, logged[e.Id].SelectMany(names => names), auditedSince))
+            .Select(e => e.LegacyId!)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetChangedByPersonAsync" />
     public async Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync(
         string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default)

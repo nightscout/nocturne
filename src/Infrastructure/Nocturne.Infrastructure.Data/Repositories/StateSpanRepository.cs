@@ -884,8 +884,6 @@ public class StateSpanRepository : IStateSpanRepository
         IReadOnlySet<StateSpanCategory>? writable = null)
     {
         var guarded = (keyed || UpstreamFingerprintScope.IsConnectorPublish) && !NightscoutPull.IsUnderWay;
-        // Only a rebuild of the folds keeps the metadata, and it works for Nocturne.
-        var writer = keepsMetadata ? null : _auditContext;
         AtRecordTime(stateSpans);
         var originalIds = stateSpans
             .Select(s => s.OriginalId)
@@ -935,13 +933,14 @@ public class StateSpanRepository : IStateSpanRepository
                     _logger.LogWarning(
                         "State span {LegacyId} from {Source} was not written: row {RowId} of {StoredSource} holds its legacy id",
                         stateSpan.OriginalId, stateSpan.Source, governing.Id, governing.Source);
-                    _held?.AddHeldByAnotherSource(1);
                     written.Add((governing, stateSpan, null, true));
                     continue;
                 }
 
                 if (activities && !IsWritersOwn(governing, stateSpan))
                     KeepExerciseOpen(governing, stateSpan);
+                // A fold opens the pump modes, for Nocturne and not for the person in whose request it can run.
+                var writer = !keyed && stateSpan.Category == StateSpanCategory.PumpMode ? null : _auditContext;
                 var (sent, endBy) = PersonEdits.Onto(
                     governing, write == KeyedWrite.TimesAndState ? TimesAndStateOf(governing, stateSpan) : stateSpan,
                     writer, SpanEndBy.Upload);
@@ -1063,6 +1062,8 @@ public class StateSpanRepository : IStateSpanRepository
             using var untold = UntoldGroups.Watch(origin);
             await using var db = await _contexts.CreateAsync(cancellationToken);
             var upsert = await UpsertBatchAsync(db, stateSpans, keyed, activities, keepsMetadata: false, cancellationToken, writable);
+            if (upsert.Committed.Count(span => span.HeldByAnotherSource) is > 0 and var held)
+                _held?.AddHeldByAnotherSource(held);
             await LinkAndPublishAsync(db, upsert, origin, cancellationToken);
             return upsert.Committed;
         });
@@ -1509,11 +1510,14 @@ public class StateSpanRepository : IStateSpanRepository
     /// Its group is locked before its flag is read, since a relink or a repick can hide or show it at any time, and is
     /// given a live primary after (<see cref="DuplicateGroupPrimaries.RepointAwayFromAsync"/>).
     /// </remarks>
-    public async Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
+    public Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
         string id,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
-    )
+    ) => AgainAfterAnEditAsync(() => WithdrawStoredAsync(id, origin, cancellationToken));
+
+    private async Task<IReadOnlyList<StateSpan>> WithdrawStoredAsync(
+        string id, WriteOrigin origin, CancellationToken cancellationToken)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var entity = await FindByIdAsync(db.StateSpans, id, cancellationToken);
@@ -1572,7 +1576,8 @@ public class StateSpanRepository : IStateSpanRepository
                     $"SELECT 1 FROM state_spans WHERE tenant_id = {db.TenantId} AND id = {recordId} FOR UPDATE", token);
 
             var withdrawn = db.StateSpans.IncludingDeleted().Where(s =>
-                s.Id == recordId && s.DeletedAt != null && !EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty));
+                s.Id == recordId && s.DeletedAt != null && s.EditedFields == null
+                && !EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty));
             if (!await withdrawn.AnyAsync(token)
                 || await AuditRowsOf(db, [recordId]).AnyAsync(IsEditByAPerson, token)
                 || await db.StateSpans.PurgeAsync(s => s.Id == recordId && s.DeletedAt != null, token) == 0)
@@ -1602,7 +1607,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// <summary>
     /// Those of <paramref name="spanIds"/> whose category a person changed. An uploader can change the type of its own
     /// treatment, so a category that differs from the one sent does not tell who set it. The audit log does, for as long
-    /// as the tenant keeps it: past that, the upstream type wins again.
+    /// as the tenant keeps it, and on the span of a connector its mark does for good (<see cref="PersonEdits"/>).
     /// </summary>
     private static async Task<HashSet<Guid>> MovedByAPersonAsync(NocturneDbContext db, Guid[] spanIds, CancellationToken ct)
     {
@@ -1861,15 +1866,20 @@ public class StateSpanRepository : IStateSpanRepository
     /// included. The duplicate links of the spans added are written after it, as after any upsert, and before anything
     /// is announced: a rebuild run again finds the spans stored and links nothing.
     /// </remarks>
-    public async Task WriteRefoldedPumpModeSpansAsync(
+    public Task WriteRefoldedPumpModeSpansAsync(
         IReadOnlyList<StateSpan> changed,
         IReadOnlyList<StateSpan> opened,
         WriteOrigin origin,
         PumpFoldSpans spans = PumpFoldSpans.Suspensions,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AgainAfterAnEditAsync(() => WriteRefoldedAsync(changed, opened, origin, spans, cancellationToken));
+
+    private async Task<bool> WriteRefoldedAsync(
+        IReadOnlyList<StateSpan> changed, IReadOnlyList<StateSpan> opened, WriteOrigin origin, PumpFoldSpans spans,
+        CancellationToken cancellationToken)
     {
         if (changed.Count == 0 && opened.Count == 0)
-            return;
+            return false;
 
         var arrivals = opened.Where(s => !string.IsNullOrEmpty(s.OriginalId) && s.CreatedAt is not null)
             .GroupBy(s => s.OriginalId!, StringComparer.Ordinal)
@@ -1896,6 +1906,7 @@ public class StateSpanRepository : IStateSpanRepository
             await PublishAsync(update.Change(origin));
         if (carried.Count > 0)
             await PublishAsync(ChangeOf(origin, updated: carried));
+        return true;
     }
 
     /// <inheritdoc />

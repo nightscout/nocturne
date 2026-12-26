@@ -73,7 +73,10 @@ public class MarkEarlierEditsOfReadingsAndSpansTests(MarkEarlierEditsOfReadingsA
         return row.Id;
     }
 
-    private static TestAuditActor Person() => new() { SubjectId = Guid.NewGuid(), AuthType = "SessionCookie", TokenId = Guid.NewGuid() };
+    private static TestAuditActor Person(string endpoint = "PUT /api/v4/state-spans/1") => new()
+    {
+        SubjectId = Guid.NewGuid(), AuthType = "SessionCookie", TokenId = Guid.NewGuid(), Endpoint = endpoint,
+    };
 
     private async Task MarkAsync()
     {
@@ -113,6 +116,12 @@ public class MarkEarlierEditsOfReadingsAndSpansTests(MarkEarlierEditsOfReadingsA
     public async Task A_field_of_a_span_that_still_holds_what_a_person_gave_it_is_marked()
     {
         var moved = await EditAsync(Ride(), Person(), s => (s.StartTimestamp, s.EndTimestamp) = (Noon.AddHours(3), Noon.AddHours(4)));
+        var started = await EditAsync(Ride(), Person("PUT /api/v3/treatments/1"), s => s.StartTimestamp = Noon.AddMinutes(-15));
+        var folded = await EditAsync(Ride(), Person("DELETE /api/v4/observations/device-events/1"), s => s.EndTimestamp = null);
+        var suspension = Ride();
+        suspension.Category = "PumpMode";
+        var resumed = await EditAsync(suspension, Person("POST /api/v1/treatments"), s => s.EndTimestamp = null);
+        var leftOut = await EditAsync(Ride(), Person(), s => s.MetadataJson = """{"duration":60,"enteredBy":"me"}""");
         var shortened = await EditAsync(
             Ride(), Person(), s => (s.EndTimestamp, s.MetadataJson) = (Noon.AddMinutes(30), """{"calories":300}"""));
         var opened = await EditAsync(Ride(), Person(), s => s.EndTimestamp = null);
@@ -126,12 +135,13 @@ public class MarkEarlierEditsOfReadingsAndSpansTests(MarkEarlierEditsOfReadingsA
         await MarkAsync();
         await MarkAsync();
 
-        (await MarksAsync<StateSpanEntity>(moved)).Should().Be("Timestamp");
+        (await MarksAsync<StateSpanEntity>(moved)).Should().Be("EndTimestamp,Timestamp");
+        (await MarksAsync<StateSpanEntity>(started)).Should().Be("Timestamp");
         (await MarksAsync<StateSpanEntity>(shortened)).Should().Be("EndTimestamp");
         (await MarksAsync<StateSpanEntity>(opened)).Should().Be("EndTimestamp");
         (await MarksAsync<StateSpanEntity>(changed)).Should().Be("Category,State");
         (await MarksAsync<StateSpanEntity>(counted)).Should().Be("Metadata/calories,Metadata/shoes");
-        foreach (var id in new[] { overwritten, uploaded, own })
+        foreach (var id in new[] { overwritten, uploaded, own, folded, resumed, leftOut })
             (await MarksAsync<StateSpanEntity>(id)).Should().BeNull();
     }
 }

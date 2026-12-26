@@ -12,7 +12,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <remarks>
     /// A field is marked when the row still holds what the person gave it: a sync may have written over it since, and a
     /// mark would then hold the source's value. The rows keep <c>sys_updated_at</c>, since no value of them changes. An
-    /// edit that the audit log no longer holds stays unmarked. FORCE ROW LEVEL SECURITY hides a tenant's rows from the
+    /// edit that the audit log no longer holds stays unmarked. A fold writes spans in the request of a person who deletes a
+    /// pump event, so only a span changed through a route that edits spans is a person's. FORCE ROW LEVEL SECURITY hides a tenant's rows from the
     /// migrator until its tenant is set. Running it again changes nothing.
     /// </remarks>
     [NotOverlapSafe("Marks existing rows a person edited. An edit made through a build still serving after this pass leaves a reading or a time span unmarked, and a later sync can undo it.")]
@@ -75,26 +76,29 @@ namespace Nocturne.Infrastructure.Data.Migrations
                             CASE WHEN p.changes ? 'EndTimestamp' THEN CASE WHEN p.changes -> 'EndTimestamp' ->> 'new' ~ '^\d{4}-' THEN (p.changes -> 'EndTimestamp' ->> 'new')::timestamptz END ELSE r.end_timestamp END AS new_at) e
                         CROSS JOIN LATERAL (VALUES
                             ('Category', (p.changes ? 'Category' AND p.changes -> 'Category' ->> 'new' = r.category)),
-                            ('EndTimestamp', (p.changes ?| ARRAY['StartTimestamp', 'EndTimestamp'] AND r.superseded_by_id IS NULL
+                            ('EndTimestamp', (p.changes ? 'EndTimestamp' AND r.superseded_by_id IS NULL
                                 AND NOT p.changes ? 'SupersededById'
                                 AND e.new_at - s.new_at IS NOT DISTINCT FROM r.end_timestamp - r.start_timestamp
-                                AND e.new_at - s.new_at IS DISTINCT FROM e.old_at - s.old_at)),
+                                AND e.new_at IS DISTINCT FROM e.old_at)),
                             ('State', (p.changes ? 'State' AND p.changes -> 'State' ->> 'new' = r.state)),
                             ('Timestamp', (p.changes ? 'StartTimestamp' AND date_trunc('milliseconds', s.new_at)
                                 = date_trunc('milliseconds', r.start_timestamp)))
                             UNION ALL
-                            SELECT 'Metadata/' || k.key, (d.new -> k.key) IS NOT DISTINCT FROM (r.metadata -> k.key)
+                            SELECT 'Metadata/' || k.key, (d.new -> k.key) = (r.metadata -> k.key)
                                 AND (d.new -> k.key) IS DISTINCT FROM (d.old -> k.key)
                             FROM (SELECT CASE WHEN left(p.changes -> 'MetadataJson' ->> 'old', 1) = '{' THEN (p.changes -> 'MetadataJson' ->> 'old')::jsonb ELSE '{}'::jsonb END AS old,
                                 CASE WHEN left(p.changes -> 'MetadataJson' ->> 'new', 1) = '{' THEN (p.changes -> 'MetadataJson' ->> 'new')::jsonb ELSE '{}'::jsonb END AS new) d
                             CROSS JOIN LATERAL (SELECT jsonb_object_keys(d.old || d.new)) k(key)
                             WHERE p.changes ? 'MetadataJson' AND NOT p.changes ? 'Category'
-                              AND k.key NOT IN ('duration', 'durationInMilliseconds', 'expiredEnd') AND position(',' IN k.key) = 0) f(name, holds)
+                              AND k.key NOT IN ('duration', 'durationInMilliseconds', 'expiredEnd', 'collection', 'originSource', 'utcOffset', 'enteredBy',
+                                  'createdAt', 'dateString', 'timestamp') AND position(',' IN k.key) = 0) f(name, holds)
                         WHERE a.tenant_id = t.id AND a.entity_type = 'StateSpan' AND a.action = 'update'
                           AND a.actor_subject_id IS NOT NULL
                           AND (a.auth_type IN ('SessionCookie', 'RemoteSession', 'PlatformAccess')
                                OR (a.auth_type = 'LegacyJwt' AND a.token_id IS NULL))
                           AND r.deleted_at IS NULL AND r.edited_fields IS NULL AND r.source ILIKE '%-connector'
+                          AND (a.endpoint ILIKE '%/state-spans%' OR a.endpoint ILIKE '%/activity%'
+                               OR (a.endpoint ILIKE '%/treatments%' AND r.category <> 'PumpMode'))
                           AND f.holds
                         GROUP BY r.id) m
                     WHERE b.tenant_id = t.id AND b.id = m.id;

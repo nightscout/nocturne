@@ -452,10 +452,10 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         static DateTime Start(TempBasal span) => RecordTime.AtMillisecond(span.StartTimestamp);
     }
 
-    /// <inheritdoc cref="ICopiedRecords.GetLeftWholeAsync{T}"/>
+    /// <summary><see cref="ICopiedRecords.GetLeftWholeAsync{T}"/>, for the types <see cref="IPartlyMarkedEdits"/> says to read so.</summary>
     private async Task<IReadOnlySet<string>> LeftWholeAsync<T>(IReadOnlyCollection<T> records, CancellationToken ct)
         where T : class, IV4Record =>
-        typeof(IPartlyMarkedEdits).IsAssignableFrom(typeof(T)) && records.Count > 0 && Publisher is { IsAvailable: true } publisher
+        typeof(IPartlyMarkedEdits).IsAssignableFrom(typeof(T)) && typeof(T) != typeof(SensorGlucose) && records.Count > 0 && Publisher is { IsAvailable: true } publisher
             ? await publisher.Copied.GetLeftWholeAsync<T>([.. records.Select(record => record.LegacyId!)], ConnectorSource, ct)
             : new HashSet<string>();
 

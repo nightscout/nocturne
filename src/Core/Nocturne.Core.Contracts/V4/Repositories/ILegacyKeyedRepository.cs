@@ -424,6 +424,14 @@ public interface ILegacyKeyedRepository<TRecord>
     Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync(
         string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default);
 
+    /// <summary>
+    /// Those of <paramref name="legacyIds"/> whose live record of <paramref name="source"/> may hold an edit of a person
+    /// that no mark names, so that a write by the marks could undo it.
+    /// </summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    Task<IReadOnlySet<string>> GetUnmarkedEditsAsync(
+        string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, CancellationToken ct = default);
+
     /// <summary>As <see cref="DeleteFromSourceAsync"/>, but a record a person edited stays.</summary>
     /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
     /// <returns>Number of records deleted.</returns>

@@ -244,11 +244,11 @@ public class NocturneRemoteFollowsDeletesTests
     }
 
     /// <summary>
-    /// The marks of these types do not name every edit, so a crawl that reads such a record again would write over one. Its
+    /// The marks of the doses and notes do not name every edit, so a crawl that reads such a record again would write over one. Its
     /// temp basal is still at the remote, so the sweep of the page does not take it.
     /// </summary>
     [Theory]
-    [InlineData(SyncDataType.Glucose, NocturneRemoteConstants.SensorGlucose, true)]
+    [InlineData(SyncDataType.Glucose, NocturneRemoteConstants.SensorGlucose, false)]
     [InlineData(SyncDataType.TempBasals, NocturneRemoteConstants.TempBasals, true)]
     [InlineData(SyncDataType.BasalInjections, NocturneRemoteConstants.BasalInjections, true)]
     [InlineData(SyncDataType.Notes, NocturneRemoteConstants.Notes, true)]

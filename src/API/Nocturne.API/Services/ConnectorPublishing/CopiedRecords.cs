@@ -67,12 +67,12 @@ internal sealed class CopiedRecords(
         Purify(records);
         return await RedateAsync(
             records, RepositoryOf<T>(), source, CopiedValues.Take, cancellationToken,
-            beforeWrite: MarksEveryEdit<T>() ? null : LeaveEditedAsync, origin: WriteOrigin.Live);
+            beforeWrite: LeaveUnmarkedEditsAsync, origin: WriteOrigin.Live);
 
         // After the rows are read, so an edit saved since is not written over.
-        async Task LeaveEditedAsync(List<T> rows, CancellationToken ct)
+        async Task LeaveUnmarkedEditsAsync(List<T> rows, CancellationToken ct)
         {
-            var edited = await EditedAsync<T>([.. rows.Select(r => r.LegacyId!)], source, ct);
+            var edited = await GetLeftWholeAsync<T>([.. rows.Select(r => r.LegacyId!)], source, ct);
             rows.RemoveAll(row => edited.Contains(row.LegacyId!));
         }
     }
@@ -80,21 +80,8 @@ internal sealed class CopiedRecords(
     public async Task<IReadOnlySet<string>> GetLeftWholeAsync<T>(
         IReadOnlyCollection<string> legacyIds, string source, CancellationToken cancellationToken = default)
         where T : class, IV4Record =>
-        MarksEveryEdit<T>() ? new HashSet<string>() : await EditedAsync<T>(legacyIds, source, cancellationToken);
-
-    private static bool MarksEveryEdit<T>() =>
-        typeof(IPersonEditable).IsAssignableFrom(typeof(T)) && !typeof(IPartlyMarkedEdits).IsAssignableFrom(typeof(T));
-
-    private async Task<HashSet<string>> EditedAsync<T>(IReadOnlyCollection<string> legacyIds, string source, CancellationToken ct)
-        where T : class, IV4Record
-    {
-        var times = (await RepositoryOf<T>().GetByLegacyIdsAsync(legacyIds, ct)).Select(r => r.Timestamp).ToList();
-        if (times.Count == 0)
-            return [];
-
-        var changed = await GetChangedByPersonAsync<T>(source, times.Min(), times.Max(), ct);
-        return [.. legacyIds.Where(changed.ContainsKey)];
-    }
+        await RepositoryOf<T>().GetUnmarkedEditsAsync(
+            source, legacyIds, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
 
     public async Task<int> DeleteAsync<T>(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)

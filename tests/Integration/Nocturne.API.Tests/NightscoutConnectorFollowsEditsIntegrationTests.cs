@@ -1352,6 +1352,43 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (kept.Start, kept.End).Should().Be(startToo ? (start, end) : (at.UtcDateTime, at.UtcDateTime.AddMinutes(10)));
     }
 
+    /// <summary>The override before the joined one runs until the start the person gave, not until the one it had when it was stored.</summary>
+    [Fact]
+    public async Task A_start_a_person_gave_the_copy_of_an_override_ends_the_one_before_it_there()
+    {
+        var id = MongoObjectId.NewObjectId();
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Temporary Override";
+            t["duration"] = 30;
+            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+        });
+        Treatment OverrideOf(string key, DateTimeOffset when, double? minutes) => new()
+        {
+            Id = key,
+            EventType = "Temporary Override",
+            Duration = minutes,
+            DurationType = minutes is null ? "indefinite" : null,
+            CreatedAt = when.ToString("O"),
+            DataSource = NightscoutSource,
+        };
+        var before = MongoObjectId.NewObjectId();
+        await PublishAsync(OverrideOf(before, _started.AddHours(-1), null));
+        await PublishAsync(OverrideOf(HashedKey, _started, 30));
+        (await IntervalsAsync()).Single(i => i.LegacyId == before).End.Should().Be(_started.UtcDateTime);
+        await PublishAsync(OverrideOf(id, at, 30));
+        var copy = (await IntervalsAsync()).Single(i => i.LegacyId == id);
+        await PutAsync($"/api/v4/state-spans/{id}", new { startMills = at.AddMinutes(20).ToUnixTimeMilliseconds() });
+
+        await ReadLastHoursAsync();
+
+        var stored = await IntervalsAsync();
+        stored.Should().HaveCount(2);
+        stored.Single(i => i.LegacyId == HashedKey).Start.Should().Be(copy.Start.AddMinutes(20));
+        stored.Single(i => i.LegacyId == before).End.Should().Be(copy.Start.AddMinutes(20));
+    }
+
     /// <summary>A temp basal moved whole follows the length its source gives it later.</summary>
     [Theory]
     [InlineData(true)]

@@ -113,7 +113,7 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
         var row = await EditAsync(Person(), span =>
         {
             if (fields.Contains("Timestamp"))
-                (span.StartTimestamp, span.EndTimestamp) = (span.StartTimestamp.AddMinutes(-20), span.EndTimestamp!.Value.AddMinutes(-20));
+                span.StartTimestamp = span.StartTimestamp.AddMinutes(-20);
             if (fields.Contains("EndTimestamp"))
                 span.EndTimestamp = span.EndTimestamp!.Value.AddMinutes(-15);
             if (fields.Contains("State"))
@@ -133,7 +133,8 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
         var stored = await RowAsync();
         var start = fields.Contains("Timestamp") ? Noon.AddMinutes(-20) : Noon.AddHours(2);
         stored.StartTimestamp.Should().Be(start);
-        stored.EndTimestamp.Should().Be(start.AddMinutes(fields.Contains("EndTimestamp") ? 45 : 90));
+        stored.EndTimestamp.Should().Be(!fields.Contains("EndTimestamp") ? Noon.AddHours(2).AddMinutes(90)
+            : fields.Contains("Timestamp") ? Noon.AddMinutes(45) : start.AddMinutes(45));
         stored.State.Should().Be(fields.Contains("State") ? "Running" : "Swimming");
         stored.MetadataJson.Should().Contain(fields.Contains("Metadata/calories") ? "450" : "500").And.Contain("race");
         stored.EditedFields.Should().Equal(fields);
@@ -151,6 +152,66 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
         var stored = await RowAsync();
         stored.EndTimestamp.Should().Be(Noon.AddMinutes(30));
         stored.MetadataJson.Should().NotContain("duration").And.Contain("calories");
+    }
+
+    [Theory]
+    [InlineData(-0.25, 0, -0.25, 2)]
+    [InlineData(0.25, 0, 0.25, 2)]
+    [InlineData(-0.25, -5, -0.25, 1.75)]
+    public async Task A_span_of_which_a_person_set_the_start_alone_ends_where_the_source_ends_it(
+        double start, double sentStart, double expectedStart, double expectedEnd)
+    {
+        await SyncAsync(Path.Span, Ride(minutes: null));
+        (await EditAsync(Person(), span => span.StartTimestamp = Noon.AddHours(start))).EditedFields.Should().Equal("Timestamp");
+
+        foreach (var path in Enum.GetValues<Path>())
+        {
+            await SyncAsync(path, Ride(start: sentStart, minutes: 120));
+
+            var stored = await RowAsync();
+            (stored.StartTimestamp, stored.EndTimestamp).Should().Be(
+                (Noon.AddHours(expectedStart), Noon.AddHours(expectedEnd)));
+        }
+    }
+
+    /// <summary>A client that sends the metadata whole can leave out what it does not know.</summary>
+    [Fact]
+    public async Task A_metadata_key_an_edit_leaves_out_comes_back_with_the_source()
+    {
+        StateSpan Sent()
+        {
+            var ride = Ride();
+            (ride.Metadata!["collection"], ride.Metadata["reason"]) = ("treatments", "race");
+            return ride;
+        }
+
+        await SyncAsync(Path.Span, Sent());
+        (await EditAsync(Person(), span => span.Metadata = new() { ["calories"] = 450, ["enteredBy"] = "me" }))
+            .EditedFields.Should().Equal("Metadata/calories");
+
+        await SyncAsync(Path.Span, Sent());
+
+        (await RowAsync()).MetadataJson.Should().Contain("450").And.Contain("treatments").And.Contain("race");
+    }
+
+    /// <summary>A pump event a person records can end the suspension of a connector, which is the fold's work.</summary>
+    [Fact]
+    public async Task A_pump_mode_a_fold_writes_in_a_persons_request_is_no_edit()
+    {
+        StateSpan Suspension(double minutes) => new()
+        {
+            Category = StateSpanCategory.PumpMode, State = "Suspended", StartTimestamp = Noon, EndTimestamp = Noon.AddMinutes(minutes),
+            Source = Source, OriginalId = Key,
+        };
+        await SyncAsync(Path.Batch, Suspension(10));
+
+        await Spans(Person()).BulkUpsertAsync([Suspension(20)], WriteOrigin.Live);
+        var span = Suspension(30);
+        span.Id = Key;
+        await Spans(Person()).UpdateStateSpansAsync([span], WriteOrigin.Live);
+
+        var row = await RowAsync();
+        (row.EndTimestamp, row.EditedFields).Should().Be((Noon.AddMinutes(30), null));
     }
 
     [Fact]
@@ -269,6 +330,7 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
     [Theory]
     [InlineData(Path.Span)]
     [InlineData(Path.Activity)]
+    [InlineData(Path.Batch)]
     [InlineData(Path.Fold)]
     public async Task A_sync_an_edit_overtakes_keeps_the_edit_and_writes_the_rest(Path path)
     {
@@ -284,11 +346,28 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
             await sync.UpsertStateSpanAsync(sent, WriteOrigin.Live);
         else if (path == Path.Activity)
             await sync.CreateActivitiesAsStateSpansAsync([sent], WriteOrigin.Live);
+        else if (path == Path.Batch)
+            await sync.BulkUpsertAsync([sent], WriteOrigin.Live);
         else
             await sync.UpdateStateSpansAsync([sent], WriteOrigin.Live);
 
         var stored = await RowAsync();
         (stored.State, stored.StartTimestamp).Should().Be(("Running", Noon.AddHours(1)));
         stored.EditedFields.Should().Equal("State");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_delete_an_edit_overtakes_deletes_the_span(bool withdraw)
+    {
+        await SyncAsync(Path.Span, Ride());
+        var rival = new BeforeTheSpanIsSaved(() => EditAsync(Person(), span => span.State = "Running"));
+        var spans = new StateSpanRepository(
+            new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, _tenant, [rival], _ => { })),
+            Mock.Of<IDuplicateLinker>(), Connector, NullLogger<StateSpanRepository>.Instance);
+
+        (withdraw ? await spans.WithdrawStateSpanAsync(Key, WriteOrigin.Live) : await spans.DeleteStateSpanAsync(Key, WriteOrigin.Live))
+            .Should().ContainSingle();
     }
 }
