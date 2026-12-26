@@ -2660,6 +2660,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDefaultValue("g")
                         .HasColumnName("unit");
 
+                    b.Property<string>("WriteBackSentId")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_id");
+
                     b.HasKey("TenantId", "Id");
 
                     b.HasIndex("Category")
@@ -9416,6 +9420,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
 
+                    b.Property<string>("WriteBackSentId")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_id");
+
                     b.Property<Guid?>("WriterGrantId")
                         .HasColumnType("uuid")
                         .HasColumnName("writer_grant_id");
@@ -11133,6 +11141,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
 
+                    b.Property<string>("WriteBackSentId")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_id");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CorrelationId")
@@ -12149,6 +12161,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
+
+                    b.Property<string>("WriteBackSentId")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_id");
 
                     b.Property<Guid?>("WriterGrantId")
                         .HasColumnType("uuid")
@@ -13528,6 +13544,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
 
+                    b.Property<string>("WriteBackSentId")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_id");
+
                     b.Property<Guid?>("WriterGrantId")
                         .HasColumnType("uuid")
                         .HasColumnName("writer_grant_id");
@@ -13686,6 +13706,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
+
+                    b.Property<string>("WriteBackSentId")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_id");
 
                     b.Property<Guid?>("WriterGrantId")
                         .HasColumnType("uuid")

@@ -49,6 +49,7 @@ public class NightscoutPullGuardTests
         typeof(IWriteBackSends),
         typeof(IWriteBackSentRecords),
         typeof(IWriteBackSentKeys),
+        typeof(IWriteBackSentIds<>),
         typeof(IDecomposedEntryKeys),
         typeof(IDecomposedActivityKeys),
     ];

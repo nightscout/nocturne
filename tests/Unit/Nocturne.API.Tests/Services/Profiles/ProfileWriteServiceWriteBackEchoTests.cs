@@ -51,6 +51,7 @@ public class ProfileWriteServiceWriteBackEchoTests
             loader.Object,
             new NightscoutCircuitBreaker(new FakeTimeProvider()),
             Mock.Of<ITenantAccessor>(),
+            Mock.Of<IWriteBackSentIds<Profile>>(),
             NullLogger<NightscoutProfileWriteBackSink>.Instance);
 
         var projection = new Mock<IProfileProjectionService>();
