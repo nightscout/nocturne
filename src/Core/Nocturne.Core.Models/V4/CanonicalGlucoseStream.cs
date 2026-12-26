@@ -26,7 +26,8 @@ namespace Nocturne.Core.Models.V4;
 /// <para>
 /// A stream is a registered <see cref="PatientDevice"/> when the reading carries
 /// <see cref="SensorGlucose.PatientDeviceId"/>, otherwise a pseudo-device keyed by
-/// <c>(DataSource, Device)</c>. Registered devices order by <see cref="PatientDevicePriority"/>.
+/// <c>(DataSource, Device)</c>. A reading shown for its duplicate group carries the device of a copy it hides when it
+/// has none of its own; the caller gives it that device. Registered devices order by <see cref="PatientDevicePriority"/>.
 /// Pseudo-devices rank below every registered device, a relay's (<see cref="DataSources.IsGlucoseRelay"/>)
 /// below every other, then by key for determinism. A user with a single stream, the common case, gets their readings back unchanged.
 /// </para>

@@ -55,6 +55,14 @@ public static class SharedPostgres
     /// </summary>
     public const string ServerVariable = "NOCTURNE_TEST_PG";
 
+    /// <summary>
+    /// The planner setting the shipped PostgreSQL runs with, which every database of this class gets, so a
+    /// plan test sees the plan an installation runs. No test plans at PostgreSQL's default of 4, which an
+    /// external database may keep: a second run of every plan test is not worth its time. It is set on each database and not on the server, so it
+    /// also holds on a server that was started before or by someone else.
+    /// </summary>
+    public const string RandomPageCost = "1.1";
+
     /// <summary>PostgreSQL's identifier limit; a longer database name is silently truncated.</summary>
     private const int MaxIdentifierBytes = 63;
 
@@ -542,13 +550,14 @@ public static class SharedPostgres
                 await conn.OpenAsync();
                 // FILE_COPY rather than the default WAL_LOG, which writes every page of the template
                 // through the WAL; with fsync off the copy and its checkpoint cost next to nothing.
-                // Database-level grants live on the database object, which a template copy does
-                // not carry; everything inside it (schema owner, default privileges) it does.
+                // Database-level grants and settings live on the database object, which a template copy
+                // does not carry; everything inside it (schema owner, default privileges) it does.
                 await using var cmd = new NpgsqlCommand(
                     $"""
                     CREATE DATABASE "{name}" TEMPLATE "{template}" OWNER nocturne_migrator STRATEGY = FILE_COPY;
                     GRANT CONNECT ON DATABASE "{name}" TO nocturne_app;
                     GRANT CONNECT ON DATABASE "{name}" TO nocturne_web;
+                    ALTER DATABASE "{name}" SET random_page_cost = {RandomPageCost};
                     """,
                     conn);
                 await cmd.ExecuteNonQueryAsync();

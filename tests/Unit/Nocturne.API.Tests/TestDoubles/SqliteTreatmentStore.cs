@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -53,6 +54,10 @@ internal sealed class SqliteTreatmentStore : IDisposable
             .Returns(async (string source, IReadOnlySet<string> ids, CancellationToken ct) =>
                 await boluses.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct)
                 + await carbIntakes.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct));
+        treatments
+            .Setup(t => t.SendChangedByConnectorAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<IReadOnlyCollection<IV4Record>>()))
+            .Callback((IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> _) => SentToWriteBack.AddRange(changed))
+            .Returns(Task.CompletedTask);
         Publisher = new TreatmentPublisher(
             treatments.Object,
             TestLegacyRepositories.Of(
@@ -79,6 +84,8 @@ internal sealed class SqliteTreatmentStore : IDisposable
 
     /// <summary>What the temp basal writes announced.</summary>
     public RecordingRecordChanges Changes { get; } = new();
+
+    public List<IV4Record> SentToWriteBack { get; } = [];
 
     /// <summary>Runs while the publisher looks up the scheduled rates of spans it is about to write.</summary>
     public Func<Task>? WhileSettling { get; set; }

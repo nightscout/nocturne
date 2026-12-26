@@ -89,6 +89,12 @@
       </ul>
     </li>
     <li data-install-step="5">
+      The Docker Compose bundle reports the disk of its own server, which does not hold your
+      database. On <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">nocturne-api</code>, set
+      <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DbSize__DataPath: ""</code>. Otherwise,
+      administrators see the free space of the wrong disk.
+    </li>
+    <li data-install-step="6">
       Start Nocturne. If a role is missing or misconfigured, the startup error will inline the exact
       SQL needed to fix it.
     </li>

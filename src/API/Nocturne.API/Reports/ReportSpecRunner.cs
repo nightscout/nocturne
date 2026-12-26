@@ -238,7 +238,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         var companions = catalogue.Where(f => f.Companion && f.Name != ReportField.StartsRunField).Select(f => f.Name);
         var fields = bound.Concat(colours).Concat(companions).Distinct(StringComparer.Ordinal)
             .Where(name => !omitted.Contains(name))
-            .Select(name => Labelled(catalogue.Single(f => f.Name == name).ResolveUnit(useMmol, run.Context.A1cMmolMol), output))
+            .Select(name => OfRun(catalogue.Single(f => f.Name == name).ResolveUnit(useMmol, run.Context.A1cMmolMol), output))
             .ToList();
 
         var result = new ReportPanelResult
@@ -268,8 +268,12 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         return limited ? result with { Summary = result.Summary + '\n' + LimitedNote, Limited = true } : result;
     }
 
-    private static ReportField Labelled(ReportField field, ReportDatasetOutput output) =>
-        output.FieldLabels?.GetValueOrDefault(field.Name) is { } label ? field with { Label = label } : field;
+    /// <summary><paramref name="field"/> with what <paramref name="output"/> says of it for this run: its label and its axis limit.</summary>
+    private static ReportField OfRun(ReportField field, ReportDatasetOutput output) => field with
+    {
+        Label = output.FieldLabels?.GetValueOrDefault(field.Name) ?? field.Label,
+        AxisMax = output.AxisMaxima.TryGetValue(field.Name, out var max) ? max : null,
+    };
 
     private static IReadOnlyList<ReportFact> Facts(ReportDatasetOutput output) =>
         output.Facts.Count > ReportFacts.Max ? [.. output.Facts.Take(ReportFacts.Max)] : output.Facts;
@@ -637,7 +641,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
             });
         var fields = boundNames.Concat(colours).Concat(companions).Distinct(StringComparer.Ordinal)
             .Where(n => !omitted.Contains(n))
-            .Select(n => Labelled(catalogue.Single(f => f.Name == n).ResolveUnit(useMmol, run.Context.A1cMmolMol), output))
+            .Select(n => OfRun(catalogue.Single(f => f.Name == n).ResolveUnit(useMmol, run.Context.A1cMmolMol), output))
             .ToList();
         // A fold reads only the fields it is given from each row, so a read's rows go to it as they are: a whole read
         // is every row of the range, and a copy of each would double what the run holds.

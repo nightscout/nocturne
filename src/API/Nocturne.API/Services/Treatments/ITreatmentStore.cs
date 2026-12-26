@@ -30,6 +30,9 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="ITreatmentService.GetTreatmentToEditAsync"/>
     Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetUploadBesideDoseAsync"/>
+    Task<Treatment?> GetUploadBesideDoseAsync(Treatment dose, string eventType, CancellationToken ct = default);
+
     /// <summary>
     /// The upload stored under <paramref name="id"/>, as its own records hold it, or none. Reads may serve the id with
     /// the values of another source's copy of the dose.
@@ -79,6 +82,9 @@ internal interface ITreatmentStore
     /// <param name="ct">The cancellation token.</param>
     Task<IReadOnlyList<Treatment>> GetByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetDosesByRangeAsync"/>
+    Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
+
     /// <summary>
     /// Returns treatments modified after the given timestamp, for incremental sync (v3 API).
     /// </summary>
@@ -121,8 +127,9 @@ internal interface ITreatmentStore
     /// What <see cref="GetByIdAsync"/> serves for each of <paramref name="stored"/> once the batch is
     /// written, in order. Every <see cref="StoredTreatment.Served"/> is found in one read of their
     /// records, and every <see cref="StoredTreatment.Named"/> in one read of the instants they start
-    /// at, however many there are. A <see cref="StoredTreatment.Unnamed"/>, and a named one that read
-    /// does not serve under its id, is resolved by its id alone, as <see cref="GetByIdAsync"/> resolves it.
+    /// at, however many there are. The meals among them that may have carbs of another time are found in
+    /// one more. A <see cref="StoredTreatment.Unnamed"/>, and a named one these reads do not serve
+    /// under its id, is resolved by its id alone, as <see cref="GetByIdAsync"/> resolves it.
     /// </summary>
     Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default);
@@ -263,6 +270,12 @@ internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string
 
     /// <summary>The id of the treatment left of a meal whose carbs alone were deleted, or <c>null</c>.</summary>
     public string? LeftId { get; init; }
+
+    /// <summary>
+    /// The treatment of <see cref="LeftId"/> when reads show another source's copy in its place, or <c>null</c>: only
+    /// upstream holds its document.
+    /// </summary>
+    public Treatment? LeftHidden { get; init; }
 }
 
 /// <param name="Row">The stored row.</param>

@@ -422,7 +422,10 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     private async Task<DeviceStatus?> FindStoredAsync(DeviceStatus status, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(status.Id))
+        {
+            await _deviceStatuses.SettleServedIdsAsync([status], ct);
             return await _deviceStatuses.GetDeviceStatusByUploadedIdAsync(status.Id, ct);
+        }
 
         var mills = status.Date is > 0 and var date ? date : ParseCreatedAtMills(status.CreatedAt);
         if (status.IsValid == false || mills is null)

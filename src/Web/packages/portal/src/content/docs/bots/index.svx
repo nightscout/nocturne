@@ -140,6 +140,11 @@ that no member linked. The units of the site are the units that its owner select
 
 Times are in the time zone of the site. The message names that time zone, for example
 "10:05 PM, New York time". If the site has no time zone set, times are in UTC.
+If a time is on another day than the message, the message also shows the date.
+
+A direct message uses the 12-hour or 24-hour clock that the recipient selected in Nocturne. If the
+recipient did not select a clock, the message uses the clock that the owner of the site selected. So
+do all other messages.
 
 ## See also
 
