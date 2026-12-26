@@ -85,21 +85,27 @@ public class GlookoNullRecordTests
     }
 
     [Fact]
-    public void TransformDeviceSettingsToProfiles_NullSnapshotAndBasalProfile_MapsTheOthers()
+    public void DeviceSettingsMappers_NullOrUndatedSnapshotAndNullBasalProfile_MapTheOthers()
     {
         var settings = Deserialize<GlookoV3DeviceSettingsResponse>(
             """
             {"deviceSettings":{"pumps":{"pump-1":{
               "2026-01-09T00:00:00Z":null,
+              "not a time":{
+                "basalSettings":{"activeBasalProgram":"Other"},
+                "pumpProfilesBasal":[{"segments":{"profileName":"Other","data":[{"segmentStart":0.0,"duration":24.0,"value":0.7}]}}]},
               "2026-01-10T00:00:00Z":{
                 "basalSettings":{"activeBasalProgram":"Default"},
                 "pumpProfilesBasal":[null,{"segments":{"profileName":"Default","current":true,
                   "data":[null,{"segmentStart":0.0,"duration":24.0,"value":0.8}]}}]}}}}}
             """);
+        var mapper = new GlookoProfileMapper(Source, NullLogger.Instance);
 
-        var profiles = new GlookoProfileMapper(Source, NullLogger.Instance).TransformDeviceSettingsToProfiles(settings);
+        var profiles = mapper.TransformDeviceSettingsToProfiles(settings);
 
         profiles.Should().ContainSingle().Which.Store["Default"].Basal.Should().ContainSingle();
+        mapper.TransformDeviceSettingsToProfileActivations(settings).Should().ContainSingle()
+            .Which.BaseProfileName.Should().Be("Default");
     }
 
     [Fact]
@@ -116,6 +122,19 @@ public class GlookoNullRecordTests
 
         mapper.TransformDeviceSettingsToProfiles(settings).Should().ContainSingle();
         mapper.TransformDeviceSettingsToProfileActivations(settings).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void GraphMappers_AnswerWithoutSeries_MapNothing()
+    {
+        var graph = Deserialize<GlookoV3GraphResponse>("{}");
+        var spans = new GlookoStateSpanMapper(Source, _timeMapper, NullLogger.Instance);
+
+        spans.TransformV3ToStateSpans(graph).Should().BeEmpty();
+        spans.TransformV3ToProfileActivations(graph).Should().BeEmpty();
+        new GlookoSystemEventMapper(Source, _timeMapper, NullLogger.Instance).TransformV3ToSystemEvents(graph).Should().BeEmpty();
+        Treatments().MapV3CarbAll(graph).Should().BeEmpty();
+        Treatments().MapV3DeviceEvents(graph).Should().BeEmpty();
     }
 
     private GlookoV4TreatmentMapper Treatments() => new(Source, _timeMapper, NullLogger.Instance);

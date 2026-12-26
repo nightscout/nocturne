@@ -85,14 +85,14 @@ public class MyLifeUnreadableAnswerTests
 
         ShouldReportAnUnreadableAnswer(result, $"month {October}");
         StoredBoluses().Should().Equal(InSeptember);
-        _mylife.Asked.Should().Equal(September, October);
+        _mylife.AskedMonths.Should().Equal(September, October);
 
-        _mylife.Asked.Clear();
+        _mylife.AskedMonths.Clear();
         _mylife.Charsets.Clear();
         _mylife.Answers[October] = Answer(Events, Bolus(InOctober));
 
         (await ScheduledAsync()).Success.Should().BeTrue();
-        _mylife.Asked.Should().Equal(September, October, November);
+        _mylife.AskedMonths.Should().Equal(September, October, November);
         StoredBoluses().Should().Equal(InSeptember, InOctober, InNovember);
     }
 
@@ -107,7 +107,7 @@ public class MyLifeUnreadableAnswerTests
 
         var result = await service.SyncDataAsync(Config(), CancellationToken.None);
 
-        mylife.Asked.Should().Equal(September);
+        mylife.AskedMonths.Should().Equal(September);
         result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
     }
 
@@ -168,7 +168,7 @@ public class MyLifeUnreadableAnswerTests
 
         var result = await RangeAsync(StartOfNovember);
 
-        _mylife.Asked.Should().Equal(October, November);
+        _mylife.AskedMonths.Should().Equal(October, November);
         ShouldReportAnUnreadableAnswer(result, $"month {October}");
         StoredBoluses().Should().Equal(InNovember);
         _store.Offered.Keys.Should().Contain(nameof(Profile));

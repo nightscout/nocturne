@@ -74,6 +74,14 @@ internal static class MyLifeSyncHarness
 internal sealed class SoapStubHandler(
     bool loginSucceeds, HttpStatusCode syncStatus = HttpStatusCode.OK) : HttpMessageHandler
 {
+    private static readonly XNamespace Service = "http://tempuri.org/";
+
+    /// <summary>The patients the account can see, as the JSON mylife answers with.</summary>
+    public string Patients { get; init; } = "[{\"OnlinePatientId\":\"patient-1\",\"EmailNewPatient\":\"user@example.com\"}]";
+
+    /// <summary>The patient and the token that each request for the data of a patient named.</summary>
+    public List<(string Operation, string PatientId, string AuthToken)> Asked { get; } = [];
+
     /// <summary>The key of the pump settings in <see cref="Answers"/>.</summary>
     public const string PumpSettings = "pump-settings";
 
@@ -84,7 +92,7 @@ internal sealed class SoapStubHandler(
     public Dictionary<string, string> Charsets { get; } = [];
 
     /// <summary>The months asked for, in order.</summary>
-    public List<string> Asked { get; } = [];
+    public List<string> AskedMonths { get; } = [];
 
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
@@ -93,13 +101,16 @@ internal sealed class SoapStubHandler(
             ? values.FirstOrDefault() ?? string.Empty
             : string.Empty;
 
+        var sent = XDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+        if (sent.Descendants(Service + "patientId").SingleOrDefault() is { } patient)
+            Asked.Add((patient.Parent!.Name.LocalName, patient.Value, patient.Parent.Element(Service + "authToken")!.Value));
+
         var (status, body) = Respond(action);
         var key = PumpSettings;
         if (action.EndsWith("/SyncEvents", StringComparison.Ordinal))
         {
-            var sent = XDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
-            key = sent.Descendants().Single(element => element.Name.LocalName == "month").Value;
-            Asked.Add(key);
+            key = sent.Descendants(Service + "month").Single().Value;
+            AskedMonths.Add(key);
         }
 
         if (action.Contains("SyncEvents") || action.Contains("SyncPumpSettings"))
@@ -121,8 +132,7 @@ internal sealed class SoapStubHandler(
                 $"{{\"Country20\":{{\"ServiceUrl\":\"{MyLifeSyncHarness.ServiceUrl}\",\"RestServiceUrl\":\"https://rest.example\"}}}}"));
 
         if (action.Contains("SyncPatientList"))
-            return (HttpStatusCode.OK, Envelope("SyncPatientListResult",
-                "[{\"OnlinePatientId\":\"patient-1\",\"EmailNewPatient\":\"user@example.com\"}]"));
+            return (HttpStatusCode.OK, Envelope("SyncPatientListResult", Patients));
 
         if (action.Contains("Login"))
             return loginSucceeds
