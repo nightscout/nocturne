@@ -40,7 +40,10 @@ public static class CareLinkTreatmentMapper
     /// </summary>
     private const int MaxAutoBasalIntervalMinutes = DefaultAutoBasalIntervalMinutes + 1;
 
-    /// <param name="served">Takes every bolus marker with a time. One with no known delivered amount is left out.</param>
+    /// <param name="served">
+    /// Takes every bolus marker. One with no known delivered amount is left out, and so is one that delivered something at
+    /// a time that cannot be read.
+    /// </param>
     public static List<Bolus> MapBoluses(
         CareLinkData data, double pumpOffsetMs, ICollection<FeedRecord>? served = null)
     {
@@ -53,19 +56,16 @@ public static class CareLinkTreatmentMapper
         foreach (var marker in data.Markers.Where(m => IsType(m, InsulinMarker)))
         {
             var timestamp = CareLinkTimestampParser.ParseSgTimestamp(marker.DateTime, pumpOffsetMs);
-            if (timestamp == null)
-                continue;
-
             var bolusType = MapBolusType(marker.BolusType);
-            var isUnread = !DeliveredAmountKnown(marker, bolusType);
+            var programmed = (marker.ProgrammedFastAmount ?? 0) + (marker.ProgrammedExtendedAmount ?? 0);
+            var delivered = (marker.DeliveredFastAmount ?? 0) + (marker.DeliveredExtendedAmount ?? 0);
+            var isUnread = !DeliveredAmountKnown(marker, bolusType) || (timestamp is null && delivered > 0);
             // The time as the pump sent it: the corrected one moves when the pump's offset is learned anew.
             served?.Add(new FeedRecord(
                 UnreadRecord.KeyOf("insulin", marker.Id?.ToString() ?? bolusType.ToString(), marker.DateTime), timestamp, isUnread));
-            if (isUnread)
+            if (isUnread || timestamp is null)
                 continue;
 
-            var programmed = (marker.ProgrammedFastAmount ?? 0) + (marker.ProgrammedExtendedAmount ?? 0);
-            var delivered = (marker.DeliveredFastAmount ?? 0) + (marker.DeliveredExtendedAmount ?? 0);
             if (programmed <= 0 && delivered <= 0)
                 continue;
 
@@ -130,7 +130,12 @@ public static class CareLinkTreatmentMapper
         return results;
     }
 
-    public static List<TempBasal> MapTempBasals(CareLinkData data, double pumpOffsetMs)
+    /// <param name="served">
+    /// Takes every automatic basal marker. One with no amount is left out, and so is one that is not known to have delivered
+    /// nothing at a time that cannot be read.
+    /// </param>
+    public static List<TempBasal> MapTempBasals(
+        CareLinkData data, double pumpOffsetMs, ICollection<FeedRecord>? served = null)
     {
         if (data.Markers is not { Count: > 0 })
             return [];
@@ -138,9 +143,16 @@ public static class CareLinkTreatmentMapper
         var deviceName = DeviceName(data);
 
         // One group for each start, because the start is the key: the deliveries of one instant are one record.
-        var basals = data.Markers
+        var markers = data.Markers
             .Where(m => IsType(m, AutoBasalMarker))
             .Select(m => (Marker: m, Timestamp: CareLinkTimestampParser.ParseSgTimestamp(m.DateTime, pumpOffsetMs)))
+            .ToList();
+        foreach (var (marker, timestamp) in markers)
+            served?.Add(new FeedRecord(
+                UnreadRecord.KeyOf("autobasal", marker.Id, marker.DateTime), timestamp,
+                IsUnread: marker.BolusAmount is null || (timestamp is null && marker.BolusAmount != 0)));
+
+        var basals = markers
             .Where(x => x.Timestamp != null)
             .GroupBy(x => x.Timestamp!.Value, x => x.Marker)
             .OrderBy(x => x.Key)
