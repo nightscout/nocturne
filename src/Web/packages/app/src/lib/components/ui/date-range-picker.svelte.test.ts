@@ -88,3 +88,31 @@ describe("DateRangePicker presets", () => {
     });
   });
 });
+
+describe("the today mark, for a viewer whose date differs from the patient's", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 2, 15, 10, 30) });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    pageState.data = {};
+  });
+
+  it.each([
+    ["Pacific/Kiritimati", "2026-03-16"],
+    ["Pacific/Niue", "2026-03-14"],
+  ])("is on the patient's today in %s", async (reportTimeZone, today) => {
+    pageState.data = { reportTimeZone };
+    Object.assign(url.params, { days: undefined, from: "2026-03-10", to: "2026-03-12" });
+    await render(DateRangePicker);
+    await page.getByRole("button", { name: /Mar/ }).click();
+
+    await vi.waitFor(() =>
+      expect(
+        [...document.querySelectorAll("[data-bits-day][data-today]")].map((day) =>
+          day.getAttribute("data-value")
+        )
+      ).toEqual([today])
+    );
+  });
+});

@@ -177,6 +177,7 @@ public class ConnectorConfigurationLoaderTests
                 It.IsAny<DateTime?>(),
                 It.IsAny<string>(),
                 ConnectorSyncReason.UnreadableSettings,
+                It.IsAny<ConnectorFailedRead?>(),
                 It.IsAny<DateTime?>(),
                 false,
                 It.IsAny<CancellationToken>()),
@@ -314,7 +315,7 @@ public class ConnectorConfigurationLoaderTests
         configService
             .Setup(s => s.UpdateHealthStateAsync(
                 ConnectorName, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
-                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException("statement timeout"));
 
         var config = await CreateAddressLoader(configService).LoadForTenantAsync(CancellationToken.None);
@@ -357,7 +358,7 @@ public class ConnectorConfigurationLoaderTests
     private static System.Linq.Expressions.Expression<Func<IConnectorConfigurationService, Task>> HealthWrite() =>
         s => s.UpdateHealthStateAsync(
             ConnectorName, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
-            It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>());
+            It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>());
 
     [Fact]
     public async Task LoadForTenantAsync_KeepsConnectorEnabled_WhenRequiredSecretProvided()
@@ -411,6 +412,7 @@ public class ConnectorConfigurationLoaderTests
                 It.IsAny<DateTime?>(),
                 It.Is<string>(m => m.Contains("ApiSecret") && m.Contains("required")),
                 ConnectorSyncReason.NotSetUp,
+                It.IsAny<ConnectorFailedRead?>(),
                 It.IsAny<DateTime?>(),
                 false,
                 It.IsAny<CancellationToken>()),
@@ -451,6 +453,7 @@ public class ConnectorConfigurationLoaderTests
                 It.IsAny<DateTime?>(),
                 It.IsAny<string>(),
                 It.IsAny<ConnectorSyncReason?>(),
+                It.IsAny<ConnectorFailedRead?>(),
                 now.UtcDateTime,
                 false,
                 It.IsAny<CancellationToken>()),
@@ -487,7 +490,7 @@ public class ConnectorConfigurationLoaderTests
 
         configService.Verify(s => s.UpdateHealthStateAsync(
                 It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
-                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -522,6 +525,7 @@ public class ConnectorConfigurationLoaderTests
                 It.IsAny<DateTime?>(),
                 "Not syncing: Username, ApiSecret are required but not configured.",
                 ConnectorSyncReason.NotSetUp,
+                It.IsAny<ConnectorFailedRead?>(),
                 It.IsAny<DateTime?>(),
                 false,
                 It.IsAny<CancellationToken>()),
@@ -539,7 +543,7 @@ public class ConnectorConfigurationLoaderTests
         config.UnreadableAddresses.Should().BeEmpty();
         configService.Verify(s => s.UpdateHealthStateAsync(
                 It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
-                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -572,6 +576,7 @@ public class ConnectorConfigurationLoaderTests
                 It.IsAny<DateTime?>(),
                 It.IsAny<string>(),
                 ConnectorSyncReason.UnreadableAddress,
+                It.IsAny<ConnectorFailedRead?>(),
                 It.IsAny<DateTime?>(),
                 false,
                 It.IsAny<CancellationToken>()),
@@ -589,7 +594,7 @@ public class ConnectorConfigurationLoaderTests
         config.Enabled.Should().BeFalse();
         configService.Verify(s => s.UpdateHealthStateAsync(
                 It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
-                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 

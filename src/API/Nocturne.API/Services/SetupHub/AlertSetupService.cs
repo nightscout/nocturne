@@ -669,8 +669,8 @@ public class AlertSetupService(
     private static bool SameChannels(
         IEnumerable<AlertRuleChannelSnapshot> channels, IEnumerable<AlertRuleChannelSnapshot> others)
     {
-        static HashSet<((ChannelType, string), int)> Of(IEnumerable<AlertRuleChannelSnapshot> channels) =>
-            [.. channels.Select(c => (ChannelDestinations.Key(c.ChannelType, c.Destination), c.FromLevel))];
+        static HashSet<((ChannelType, string), int, bool)> Of(IEnumerable<AlertRuleChannelSnapshot> channels) =>
+            [.. channels.Select(c => (ChannelDestinations.Key(c.ChannelType, c.Destination), c.FromLevel, c.SendsFollowUps))];
         return Of(channels).SetEquals(Of(others));
     }
 

@@ -192,6 +192,26 @@ describe("SkippedRecordsNote", () => {
       .toBeVisible();
   });
 
+  it("writes one food that cannot be told apart in the singular, and several in the plural", async () => {
+    const { rerender } = await render(SkippedRecordsNote, { foodsNotToldApart: 1 });
+    await expect
+      .element(
+        page.getByText(
+          "1 food was not added because Nocturne cannot tell it apart from a food with the same time and carbs."
+        )
+      )
+      .toBeVisible();
+
+    await rerender({ foodsNotToldApart: 2 });
+    await expect
+      .element(
+        page.getByText(
+          "2 foods were not added because Nocturne cannot tell them apart from foods with the same time and carbs."
+        )
+      )
+      .toBeVisible();
+  });
+
   it("names the days the source did not answer for", async () => {
     await render(SkippedRecordsNote, {
       unansweredDays: [{ from: "2026-03-29", through: "2026-04-25" }],

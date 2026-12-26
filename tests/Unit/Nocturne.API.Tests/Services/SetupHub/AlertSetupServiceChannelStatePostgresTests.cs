@@ -390,6 +390,19 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
     }
 
     [Fact]
+    public async Task A_starter_rule_whose_webhook_alone_hears_that_an_alert_ended_has_channels_of_its_own()
+    {
+        const string url = "https://hook.example.invalid/a";
+        var setup = await CreateAsync();
+        await setup.Service.SaveAsync(setup.Owner, null, Request(ChannelType.Webhook, url), CancellationToken.None);
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().BeEmpty();
+
+        await GiveAsync(setup, StarterAlertKind.High, Channel(ChannelType.Webhook, url) with { SendsFollowUps = true });
+
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().Equal(StarterAlertKind.High);
+    }
+
+    [Fact]
     public async Task A_starter_rule_that_sends_only_to_another_member_is_named_and_is_not_what_the_item_shows()
     {
         var setup = await CreateAsync();

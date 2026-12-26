@@ -46,7 +46,8 @@ public enum AlertThresholdSource
 /// ignored, and a save leaves its conditions and resolve condition as they are.
 /// </param>
 /// <param name="HasOwnChannels">
-/// Whether the saved rule has channels and sends elsewhere than the item shows: to other channels, or to them at other levels.
+/// Whether the saved rule has channels and sends elsewhere than the item shows: to other channels, or to them
+/// at other levels or with other follow-ups.
 /// A save that does not <see cref="SaveAlertSetupRequest.KeepChannels"/> replaces them.
 /// </param>
 /// <param name="OnlyToMembers">

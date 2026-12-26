@@ -157,6 +157,13 @@ public class AlertDeliveryEntity : ITenantScoped
     [Column("retry_at")]
     public DateTime? RetryAt { get; set; }
 
+    /// <summary>
+    /// On a delivered webhook send, when its channel was told that the alert ended, so that a close
+    /// that runs again does not tell it twice.
+    /// </summary>
+    [Column("resolved_told_at")]
+    public DateTime? ResolvedToldAt { get; set; }
+
     // Navigation
 
     /// <summary>

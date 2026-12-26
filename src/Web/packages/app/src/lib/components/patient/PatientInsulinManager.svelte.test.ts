@@ -1,9 +1,14 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  pendingQuery,
+  remoteForm,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
 import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
-import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 
 const { deleteInsulin, updateInsulin, createInsulin } = vi.hoisted(() => ({
@@ -13,11 +18,13 @@ const { deleteInsulin, updateInsulin, createInsulin } = vi.hoisted(() => ({
 }));
 
 let insulinsCurrent: unknown[] = [];
+/** Stands in for the read of the insulins when it has no answer. */
+let unread: unknown;
 let catalogCurrent: unknown[] = [];
 let nameMatches: Record<string, unknown> = {};
 
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
-  getInsulins: () => remoteQuery(() => insulinsCurrent),
+  getInsulins: () => unread ?? remoteQuery(() => insulinsCurrent),
   createInsulin: remoteForm((data: unknown) => createInsulin(data)),
   updateInsulin: remoteForm((data: unknown) => updateInsulin(data)),
   deleteInsulin: (...args: unknown[]) => deleteInsulin(...args),
@@ -272,6 +279,84 @@ describe("PatientInsulinManager", () => {
 
       await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
       expect(createInsulin.mock.calls[0][0].concentration).toBeUndefined();
+    });
+  });
+
+  describe("a value between the round ones", () => {
+    const dia = page.getByLabelText("Duration of insulin action");
+    const peak = page.getByLabelText("Peak");
+    const concentration = page.getByLabelText("Concentration");
+
+    it.each(["inline", "dialog"] as const)("is saved for a new insulin, %s", async (variant) => {
+      await render(PatientInsulinManager, { variant });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      if (variant === "dialog") await overlayFocused();
+      else {
+        await page.getByLabelText("Category").click();
+        await page.getByRole("option", { name: /Rapid acting/ }).click();
+      }
+      await page.getByLabelText("Brand / name").fill("Diluted");
+      await dia.fill("4.2");
+      await peak.fill("52");
+      await concentration.fill("40");
+      const add = variant === "dialog" ? "Add Insulin" : "Add insulin";
+      await page.getByRole("button", { name: add, exact: true }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0]).toMatchObject({
+        dia: 4.2,
+        peak: 52,
+        concentration: 40,
+      });
+    });
+
+    const stored = {
+      id: "0192f0e4-0000-7000-8000-000000000003",
+      name: "Diluted",
+      insulinCategory: "RapidActing",
+      role: "Bolus",
+      isOwnInsulin: true,
+    };
+
+    it.each([
+      { dia: 4.25, peak: 52, concentration: 10 },
+      { dia: 0, peak: 0, concentration: undefined },
+    ])("does not hold the save of another change, %o", async (values) => {
+      insulinsCurrent = [{ ...stored, ...values }];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await overlayFocused();
+      await expect.element(dia).toHaveValue(values.dia || null);
+      await expect.element(peak).toHaveValue(values.peak || null);
+      await page.getByLabelText("Notes").fill("Mixed at home");
+      await page.getByRole("button", { name: "Update Insulin" }).click();
+
+      await vi.waitFor(() => expect(updateInsulin).toHaveBeenCalledOnce());
+      const { request } = updateInsulin.mock.calls[0][0];
+      expect(request.notes).toBe("Mixed at home");
+      expect(request.dia).toBe(values.dia || undefined);
+      expect(request.peak).toBe(values.peak || undefined);
+      expect(request.concentration).toBe(values.concentration);
+    });
+
+    it.each([
+      [dia, "0.4"],
+      [dia, "49"],
+      [peak, "-5"],
+      [peak, "52.5"],
+      [concentration, "0"],
+      [concentration, "40.5"],
+    ])("is refused when the API cannot take it, %#", async (field, value) => {
+      insulinsCurrent = [{ ...stored, dia: 4, peak: 55, concentration: 100 }];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await overlayFocused();
+      await field.fill(value);
+
+      await expect.element(field).toBeInvalid();
     });
   });
 
@@ -716,6 +801,38 @@ describe("PatientInsulinManager", () => {
       await expect.element(page.getByLabelText("Brand / name")).toHaveValue("Tresiba");
       await expect.element(page.getByLabelText("Start date")).toHaveValue("2026-01-15");
     });
+  });
+});
+
+describe.each(["inline", "dialog"] as const)("a list that is not read, %s", (variant) => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(PatientInsulinManager, { variant });
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText(/insulins added yet/).elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(PatientInsulinManager, { variant });
+
+    await expect.element(page.getByText(/Could not load the insulins/)).toBeVisible();
+    expect(page.getByText(/insulins added yet/).elements()).toHaveLength(0);
+  });
+
+  it("keeps the list when only a later read failed", async () => {
+    unread = remoteQuery(() => [{ id: "i1", name: "Fiasp", insulinCategory: "RapidActing" }], {
+      error: () => new Error("no answer"),
+    });
+    await render(PatientInsulinManager, { variant });
+
+    await expect.element(page.getByText(/Fiasp/).first()).toBeVisible();
+    expect(page.getByText(/Could not load/).elements()).toHaveLength(0);
   });
 });
 

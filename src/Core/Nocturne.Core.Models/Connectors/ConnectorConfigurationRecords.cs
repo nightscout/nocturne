@@ -8,6 +8,7 @@ namespace Nocturne.Core.Models.Connectors;
 /// <see cref="ConfigurationJson"/> holds each in its shown form; null when none is held.
 /// </param>
 /// <param name="LastErrorReason">Why the last sync failed, for the web app to translate; <paramref name="LastErrorMessage"/> is detail for logs.</param>
+/// <param name="LastErrorRead">The read that <paramref name="LastErrorReason"/> is about, when it is about one.</param>
 /// <param name="VendorStateJson">The connector's vendor state, a JSON object keyed by the connector; null when none is held.</param>
 /// <param name="ResumeStateJson">The connector's resume state, a JSON map of named UTC times; null when none is held.</param>
 public sealed record ConnectorConfigurationRecord(
@@ -23,6 +24,7 @@ public sealed record ConnectorConfigurationRecord(
     DateTime? LastSuccessfulSync,
     string? LastErrorMessage,
     ConnectorSyncReason? LastErrorReason,
+    ConnectorFailedRead? LastErrorRead,
     DateTime? LastErrorAt,
     bool IsHealthy,
     string? VendorStateJson,
@@ -55,12 +57,17 @@ public sealed record ConnectorConfigurationRecord(
 /// The health fields a sync run reports. A null field is left as stored; a <c>Clear</c> flag empties
 /// its field and outranks the value beside it.
 /// </summary>
+/// <param name="LastErrorRead">
+/// The read <paramref name="LastErrorReason"/> is about. It is written and cleared with the reason, so a null
+/// beside a reason empties it.
+/// </param>
 public sealed record ConnectorHealthUpdate(
     DateTime? LastSyncAttempt = null,
     DateTime? LastSuccessfulSync = null,
     string? LastErrorMessage = null,
     bool ClearLastErrorMessage = false,
     ConnectorSyncReason? LastErrorReason = null,
+    ConnectorFailedRead? LastErrorRead = null,
     bool ClearLastErrorReason = false,
     DateTime? LastErrorAt = null,
     bool ClearLastErrorAt = false,
