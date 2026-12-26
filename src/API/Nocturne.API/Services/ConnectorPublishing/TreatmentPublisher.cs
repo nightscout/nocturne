@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Services.Uploads;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -9,6 +10,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -44,8 +46,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
-        ILogger<TreatmentPublisher> logger)
-        : base(auditContext, skips, tenantAccessor, processing, logger)
+        ILogger<TreatmentPublisher> logger,
+        IRejectedUploadRecorder? rejected = null)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected)
     {
         _treatmentService = treatmentService ?? throw new ArgumentNullException(nameof(treatmentService));
         _repositories = repositories ?? throw new ArgumentNullException(nameof(repositories));
@@ -159,14 +162,18 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         if (changes.Count == 0)
             return 0;
 
-        var records = changes.Select(change => change.Record).ToList();
-        Purify(records);
+        Purify(changes.Select(change => change.Record));
+        changes = await WithoutRefusedAsync(
+            changes, change => UnstorableText.ReasonFor(change.Record),
+            refused => UnstorableText.Of(new BulkWriteRejection<TRecord>(refused.Index, refused.Record.Record, refused.Reason), source));
+        if (changes.Count == 0)
+            return 0;
 
         IReadOnlyList<TRecord> changed;
         using (PushSystemAudit())
         {
             if (beforeWrite is not null)
-                await beforeWrite(records);
+                await beforeWrite([.. changes.Select(change => change.Record)]);
             changed = await repository.ReplaceChangedAsync(source, changes, origin, cancellationToken);
         }
 
@@ -218,6 +225,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
         try
         {
+            // Before the meals are settled: carbs that are not stored must not take the place of others.
+            list = await WithoutUnstorableAsync(list, source);
             var ids = entries.SelectMany(entry => entry.Boluses.Select(bolus => bolus.LegacyId).Append(entry.LegacyId))
                 .ToHashSet(StringComparer.Ordinal);
             var stored = await StoredRedate.ReadAsync(_repositories.CarbIntakes, ids, source, cancellationToken);

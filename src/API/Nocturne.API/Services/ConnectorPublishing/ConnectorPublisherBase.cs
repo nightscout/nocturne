@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Uploads;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
@@ -6,28 +7,32 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Logging;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
 
 /// <summary>
 /// The write shape every connector publisher shares: materialise the batch, skip an empty one,
 /// purify its free text, bulk-create it under system audit attribution, and report a store failure as
-/// <c>false</c>. Any other exception is a defect and reaches the connector's run.
+/// <c>false</c>. A record that can never be stored is refused alone (<see cref="RefuseAsync{TRecord}"/>). Any other exception is a defect and reaches the connector's run.
 /// </summary>
 internal abstract class ConnectorPublisherBase
 {
     private readonly IAuditContext _auditContext;
     private readonly PublishSkipTally _skips;
     private readonly IDocumentProcessingService _processing;
+    private readonly IRejectedUploadRecorder? _rejected;
 
     protected ConnectorPublisherBase(
         IAuditContext auditContext, PublishSkipTally skips, ITenantAccessor tenantAccessor,
-        IDocumentProcessingService processing, ILogger logger)
+        IDocumentProcessingService processing, ILogger logger, IRejectedUploadRecorder? rejected = null)
     {
+        _rejected = rejected;
         _processing = processing ?? throw new ArgumentNullException(nameof(processing));
         _auditContext = auditContext ?? throw new ArgumentNullException(nameof(auditContext));
         _skips = skips ?? throw new ArgumentNullException(nameof(skips));
@@ -62,6 +67,60 @@ internal abstract class ConnectorPublisherBase
     protected void RecordRefused(int count) => _skips.AddRefused(count);
 
     /// <summary>
+    /// Counts <paramref name="refused"/> in the sync and keeps the cause of each in the rejected uploads, where the
+    /// sync's own message sends the owner.
+    /// </summary>
+    protected async Task RefuseAsync<TRecord>(
+        IReadOnlyList<BulkWriteRejection<TRecord>> refused, Func<BulkWriteRejection<TRecord>, RefusedUpload> causeOf)
+    {
+        RecordRefused(refused.Count);
+        await UnstorableText.RecordAsync(refused, causeOf, _rejected);
+    }
+
+    /// <summary>
+    /// The records of <paramref name="records"/> that <paramref name="reasonFor"/> gives no reason to refuse. The others
+    /// are refused (<see cref="RefuseAsync{TRecord}"/>).
+    /// </summary>
+    protected async Task<List<TRecord>> WithoutRefusedAsync<TRecord>(
+        IReadOnlyList<TRecord> records, Func<TRecord, string?> reasonFor, Func<BulkWriteRejection<TRecord>, RefusedUpload> causeOf)
+    {
+        var (storable, refused) = UnstorableText.Split(records, reasonFor);
+        await RefuseAsync(refused, causeOf);
+        return storable;
+    }
+
+    /// <summary>
+    /// <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/> over <paramref name="records"/>, with each record
+    /// the store refuses refused (<see cref="RefuseAsync{TRecord}"/>).
+    /// </summary>
+    protected async Task<IReadOnlyList<TResult>> WriteRefusingAsync<TRecord, TResult>(
+        IReadOnlyList<TRecord> records, string source, Func<IReadOnlyList<TRecord>, Task<TResult>> write)
+    {
+        var refused = new List<BulkWriteRejection<TRecord>>();
+        try
+        {
+            return await StoreRefusal.WriteEachRefusedAloneAsync(records, write, (record, refusal) =>
+            {
+                var reason = StoreRefusal.ReasonFor(refusal)!;
+                Logger.LogRefused(typeof(TRecord).Name, reason, source, refusal);
+                refused.Add(new BulkWriteRejection<TRecord>(refused.Count, record, reason));
+            });
+        }
+        finally
+        {
+            await RefuseAsync(refused, r => UnstorableText.Of(r, source));
+        }
+    }
+
+    /// <summary><see cref="WriteRefusingAsync{TRecord, TResult}"/> for a write that takes one record.</summary>
+    protected Task WriteRefusingAsync<TRecord>(TRecord record, string source, Func<Task> write) =>
+        WriteRefusingAsync<TRecord, bool>([record], source, async _ =>
+        {
+            await write();
+            return true;
+        });
+
+    /// <summary>
     /// A failed publish reaches the connector only as <c>false</c>, so this is the one place the cause,
     /// and the tenant whose records did not land, are recorded.
     /// </summary>
@@ -75,7 +134,8 @@ internal abstract class ConnectorPublisherBase
             TenantAccessor.IsResolved ? TenantAccessor.TenantId : null);
 
     /// <summary>
-    /// <paramref name="records"/> are purified (<see cref="Purify{TRecord}"/>) before <paramref name="beforeWrite"/> runs.
+    /// <paramref name="records"/> are purified (<see cref="Purify{TRecord}"/>), and those with an identity that cannot be
+    /// stored refused, before <paramref name="beforeWrite"/> runs: what it deletes stays deleted when the write fails.
     /// <paramref name="beforeWrite"/> runs inside the system audit scope: a preparation step that
     /// writes (an auto-created insulin, a reconcile of the source's window) is attributed to the sync,
     /// and a user-attributed delete would permanently block re-import. <paramref name="afterWrite"/> runs in the same scope
@@ -90,6 +150,7 @@ internal abstract class ConnectorPublisherBase
         CancellationToken ct,
         Func<List<TRecord>, Task>? beforeWrite = null,
         Func<BulkWrite<TRecord>, Task>? afterWrite = null)
+        where TRecord : IV4Record
     {
         var recordType = typeof(TRecord).Name;
         var recordList = records.ToList();
@@ -98,13 +159,16 @@ internal abstract class ConnectorPublisherBase
             if (recordList.Count == 0) return true;
 
             Purify(recordList);
+            recordList = await WithoutUnstorableAsync(recordList, source);
+            if (recordList.Count == 0) return true;
 
             using (SystemAuditScope.Push(_auditContext))
             {
                 if (beforeWrite is not null)
                     await beforeWrite(recordList);
 
-                var written = await repository.BulkCreateAsync(recordList, origin, ct);
+                var written = Together(await WriteRefusingAsync(
+                    recordList, source, batch => repository.BulkCreateAsync(batch, origin, ct)));
                 _skips.AddSkippedDeleted(written.SkippedDeleted);
                 if (afterWrite is not null)
                     await afterWrite(written);
@@ -120,6 +184,24 @@ internal abstract class ConnectorPublisherBase
             return false;
         }
     }
+
+    /// <summary>
+    /// The records of <paramref name="records"/> whose identities fit their columns
+    /// (<see cref="UnstorableText.ReasonFor(IV4Record)"/>). The others are refused (<see cref="RefuseAsync{TRecord}"/>).
+    /// </summary>
+    protected Task<List<TRecord>> WithoutUnstorableAsync<TRecord>(IReadOnlyList<TRecord> records, string source)
+        where TRecord : IV4Record =>
+        WithoutRefusedAsync(records, r => UnstorableText.ReasonFor(r), r => UnstorableText.Of(r, source));
+
+    private static BulkWrite<TRecord> Together<TRecord>(IReadOnlyList<BulkWrite<TRecord>> writes) =>
+        writes is [var whole]
+            ? whole
+            : new BulkWrite<TRecord>([.. writes.SelectMany(w => w)], writes.Sum(w => w.SkippedDeleted))
+            {
+                Updated = [.. writes.SelectMany(w => w.Updated)],
+                Unchanged = [.. writes.SelectMany(w => w.Unchanged)],
+                HeldByAnother = [.. writes.SelectMany(w => w.HeldByAnother)],
+            };
 
     /// <summary>
     /// Moves each live row of <paramref name="source"/> that a record of <paramref name="records"/> names
