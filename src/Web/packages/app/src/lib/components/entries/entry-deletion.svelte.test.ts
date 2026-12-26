@@ -23,7 +23,12 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 }));
 
 const restored = vi.hoisted(() =>
-  vi.fn(async (_module: string, _ids: string[]): Promise<{ conflicts?: string[]; hidden?: string[] }> => ({}))
+  vi.fn(
+    async (
+      _module: string,
+      _ids: string[]
+    ): Promise<{ conflicts?: string[]; hidden?: string[] }> => ({})
+  )
 );
 const remote = vi.hoisted(() => (module: string) => ({
   remove: () => Promise.resolve(),

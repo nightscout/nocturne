@@ -272,7 +272,9 @@ export async function restore(
     kinds.map(async (kind) => {
       const ofKind = records.filter((record) => record.kind === kind);
       try {
-        const { conflicts = [], hidden = [] } = await RESTORE[kind](ofKind.map((record) => record.id));
+        const { conflicts = [], hidden = [] } = await RESTORE[kind](
+          ofKind.map((record) => record.id)
+        );
         replaced.push(...ofKind.filter((record) => conflicts.includes(record.id)));
         unseen.push(...ofKind.filter((record) => hidden.includes(record.id)));
       } catch (reason) {

@@ -259,7 +259,7 @@ public static class SoftDeleteRestoreExtensions
         var key = RecordTypeKeys.Key(recordType);
         var links = ctx.LinkedRecords.AsNoTracking().Where(l => l.RecordType == key);
         return await links
-            .Where(own => !own.IsPrimary && requested.Contains(own.RecordId)
+            .Where(own => requested.Contains(own.RecordId)
                 && links.Any(primary => primary.CanonicalId == own.CanonicalId && primary.IsPrimary
                     && !broughtBack.Contains(primary.RecordId)))
             .Select(own => own.RecordId)

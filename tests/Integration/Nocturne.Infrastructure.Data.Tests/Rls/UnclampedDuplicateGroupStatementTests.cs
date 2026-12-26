@@ -61,10 +61,11 @@ public class UnclampedDuplicateGroupStatementTests : IAsyncLifetime
         await store.Context.RestoreDeletedGroupAsync<NoteEntity>(recent, nameof(Note));
 
         store.Recorder.All.Should().HaveCount(
-            15,
+            16,
             "the row, the group read and lock, two reads of links, the deleted copies, the key check, one batch of updates, "
             + "then the repick's link read, lock, primaries, live rows and the links it ranks, "
-            + "then two reads of links to see whether a group kept its primary under another identity");
+            + "then two reads of links to see whether a group kept its primary under another identity, "
+            + "then one for the restored rows that are a copy of a record already shown");
         store.ShouldNotTouchTheClamp();
     }
 
@@ -95,7 +96,11 @@ public class UnclampedDuplicateGroupStatementTests : IAsyncLifetime
             new NoteEntity { Id = recent, Timestamp = now.AddHours(-1), Text = "recent" },
             new NoteEntity
             {
-                Id = copy, Timestamp = now.AddHours(-1), Text = "copy", DataSource = "pump", SyncIdentifier = copy.ToString(),
+                Id = copy,
+                Timestamp = now.AddHours(-1),
+                Text = "copy",
+                DataSource = "pump",
+                SyncIdentifier = copy.ToString(),
             });
         await DuplicateGroups.LinkAsync(seed, RecordType.Note, recent, copy);
         return (recent, copy);
