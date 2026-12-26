@@ -824,6 +824,8 @@ ensure_env() {
   sed -i 's/\r$//' .env
 
   set_env BASE_DOMAIN "$BASE_DOMAIN"
+  # Another installer names itself here, e.g. Proxmox's.
+  [[ -z "${NOCTURNE_INSTALL_TYPE:-}" ]] || set_env NOCTURNE_INSTALL_TYPE "$NOCTURNE_INSTALL_TYPE"
   # Compose reads COMPOSE_FILE from .env, so a bare docker compose here runs this edge.
   grep -q '^COMPOSE_FILE=' .env || printf 'COMPOSE_FILE=\n' >> .env
   set_env COMPOSE_FILE "$(compose_files | paste -sd :)"
@@ -1688,6 +1690,7 @@ installer_env() {
   for name in "${INSTALLER_SETTINGS[@]}"; do
     [[ -z "${!name:-}" ]] || printf '%s=%s\n' "$name" "${!name}"
   done
+  printf 'NOCTURNE_INSTALL_TYPE=proxmox\n'
   [[ -z "$INSTALL_PROXY_BIND" ]] || printf 'PROXY_BIND=%s\n' "$INSTALL_PROXY_BIND"
   [[ -z "$REQUESTED_PROXY_PORT" ]] || printf 'PROXY_PORT=%s\n' "$REQUESTED_PROXY_PORT"
 }

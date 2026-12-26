@@ -17,9 +17,12 @@ public class PageViewCounterTests
         new(Options.Create(new PageCountsOptions { Enabled = enabled }), _clock);
 
     [Fact]
-    public void Counts_are_off_by_default()
+    public void Counts_are_on_by_default_and_an_opt_out_ends_them()
     {
-        new PageCountsOptions().Enabled.Should().BeFalse();
+        var counter = new PageViewCounter(Options.Create(new PageCountsOptions()), _clock);
+
+        counter.Enabled.Should().BeTrue();
+        counter.OutlivesOptOut.Should().BeFalse();
     }
 
     [Fact]

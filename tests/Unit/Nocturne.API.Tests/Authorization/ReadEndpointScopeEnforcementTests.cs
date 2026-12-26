@@ -171,6 +171,7 @@ public class ReadEndpointScopeEnforcementTests
             ["JobLedgerController.List"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PageCountsAdminController.GetPageCounts"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PageCountsAdminController.GetPageRoutes"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["UsageReportAdminController.GetUsageReport"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantCreationInviteAdminController.GetOverview"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PlatformPolicyController.GetPolicy"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PeerAdminController.GetPeers"] = V4ScopeGuardExemptions.PlatformAdminRole,
