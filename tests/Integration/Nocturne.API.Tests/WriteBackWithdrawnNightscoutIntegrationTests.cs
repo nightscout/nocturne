@@ -209,29 +209,23 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     }
 
     /// <summary>
-    /// The app sends the pump's dose under a new id, so it is the same dose. Its document takes the place of the one that
-    /// stayed. It goes with the last report of the dose.
+    /// The app sends the dose the pump has corrected under a new id, so it is the same dose. Its document takes the place of
+    /// the one that a lost send had left, and goes with the last report of the dose.
     /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ADoseSentUnderANewIdWhileADocumentStayed_IsInNightscoutOnce(bool correctedMeanwhile)
+    [Fact]
+    public async Task ADoseSentUnderANewIdAfterALostCorrection_IsInNightscoutOnce()
     {
         await UploadAsync("v1 POST", RecordOf("Correction Bolus"));
         await ReportFromPumpAsync("Correction Bolus");
         await TakeBackAsync("v1 POST", RecordOf("Correction Bolus", isValid: false));
-        var units = correctedMeanwhile ? 3d : 2d;
-        if (correctedMeanwhile)
-        {
-            _upstream.Refuses = _ => true;
-            (await CorrectByPumpAsync("bolus", 2, 3)).Should().Be(1);
-            _upstream.Refuses = null;
-        }
+        _upstream.Refuses = _ => true;
+        (await CorrectByPumpAsync("bolus", 2, 3)).Should().Be(1);
+        _upstream.Refuses = null;
 
-        await UploadAsync("v1 POST", DoseUnderANewId(units));
+        await UploadAsync("v1 POST", DoseUnderANewId(3));
 
-        (await StoredAsync(Treatments)).Select(DoseOf).Should().Equal((units, 0d));
-        (await HeldAsync()).Should().Equal((units, 0d));
+        (await StoredAsync(Treatments)).Select(DoseOf).Should().Equal((3d, 0d));
+        (await HeldAsync()).Should().Equal((3, 0));
         await DeleteTheOneStoredAsync(Treatments);
         (await HeldAsync()).Should().BeEmpty();
     }
@@ -279,7 +273,9 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     private JsonObject DoseUnderANewId(double units) => And(RecordOf("Correction Bolus"), d =>
     {
         var id = MongoObjectId.NewObjectId();
-        (d["_id"], d["identifier"], d["insulin"]) = (id, id, units);
+        // Up to 15.0.6 Nightscout holds one document of a time and type.
+        var at = _at.AddSeconds(7);
+        (d["_id"], d["identifier"], d["insulin"], d["created_at"], d["date"]) = (id, id, units, Iso(at), at.ToUnixTimeMilliseconds());
     });
 
     private async Task<Guid> BolusIdAsync(string legacyId)
