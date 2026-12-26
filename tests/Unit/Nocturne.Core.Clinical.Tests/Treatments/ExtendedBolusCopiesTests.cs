@@ -301,11 +301,7 @@ public class ExtendedBolusCopiesTests
         extended.Device = device;
         var open = new TempBasal
         {
-            Id = Guid.NewGuid(),
-            StartTimestamp = Start.AddHours(1),
-            Rate = 0.5,
-            Origin = TempBasalOrigin.Algorithm,
-            Device = other,
+            Id = Guid.NewGuid(), StartTimestamp = Start.AddHours(1), Rate = 0.5, Origin = TempBasalOrigin.Algorithm, Device = other,
         };
 
         double After(IEnumerable<TempBasal> temps) => StatisticsService
