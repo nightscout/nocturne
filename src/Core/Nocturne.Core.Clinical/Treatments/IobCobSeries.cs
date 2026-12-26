@@ -210,7 +210,8 @@ public static class IobCobSeries
                 cob = deviceCob;
                 cobSource = IobCobSource.Device;
             }
-            else if (!VisibleHistory.CarbsReadableAt(t, insulinReadableFrom, sortedCarbs.GetRange(carbLo, carbHi - carbLo).Select(c => c.Mills)))
+            else if (historyVisibleFrom is not null
+                && !VisibleHistory.CarbsReadableAt(t, insulinReadableFrom, sortedCarbs.GetRange(carbLo, carbHi - carbLo).Select(c => c.Mills)))
             {
                 cob = null;
                 cobSource = IobCobSource.Calculated;
