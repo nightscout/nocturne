@@ -16,8 +16,8 @@ namespace Nocturne.API.Services.Analytics;
 /// </param>
 /// <param name="IsUnknown">
 /// Whether what runs is not known: the piece has no known rate, or none runs and the last one ended only because
-/// <see cref="TempBasal.MaxDuration"/> passed, with no record of its end, or one that the reader may not see could run (<see cref="VisibleHistory.BasalReadableFrom"/>).
-/// False with no piece means no temp basal runs.
+/// <see cref="TempBasal.MaxDuration"/> passed, with no record of its end, or one that the reader may not see could run
+/// (<see cref="VisibleHistory.BasalReadableFrom"/>). False with no piece means no temp basal runs.
 /// </param>
 public readonly record struct RunningTempBasal(TempBasal? Piece, bool IsUnknown);
 

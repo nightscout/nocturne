@@ -10,7 +10,7 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests.Integration.Analytics;
 
 /// <summary>
-/// Insulin on board for a history-clamped member beside the owner's, on PostgreSQL, whose policies hide a dose given just
+/// Insulin on board and the basal for a history-clamped member beside the owner's, on PostgreSQL, whose policies hide a dose given just
 /// before the 24-hour edge. The insulin action time is 4 hours.
 /// </summary>
 [Collection(ApiIntegrationShards.Five)]
@@ -46,6 +46,59 @@ public class ClampedOnBoardIntegrationTests(ApiIntegrationTestFixture fixture, I
         Absent(hourly.GetProperty("data")[0], "totalIOB").Should().BeTrue();
 
         (await GetOkAsync(clamped, "/api/v1/iob")).GetProperty("iob").GetDouble().Should().BeGreaterThan(0, "the present is whole");
+    }
+
+    [Fact]
+    public async Task A_clamped_member_is_not_shown_the_schedule_where_a_hidden_temp_basal_ran()
+    {
+        await SeedProfileAsync("UTC");
+        var now = DateTimeOffset.UtcNow;
+        await SeedTempBasalAsync(now.AddHours(-24).AddMinutes(-5), now.AddHours(-20), 3);
+        using var clamped = await CreateHistoryClampedClientAsync();
+        var hidden = now.AddHours(-23).ToUnixTimeMilliseconds();
+        var later = now.AddHours(-1).ToUnixTimeMilliseconds();
+
+        foreach (var (client, rateThen) in new (HttpClient, double?)[] { (AuthenticatedClient, 3), (clamped, null) })
+        {
+            var range = $"startTime={hidden}&endTime={now.ToUnixTimeMilliseconds()}";
+            foreach (var points in new[]
+            {
+                (await GetOkAsync(client, $"/api/v4/chartdata/dashboard?{range}&intervalMinutes=60")).GetProperty("basalSeries"),
+                (await GetOkAsync(client, $"/api/v4/chartdata/basal-series?{range}")).GetProperty("points"),
+            })
+            {
+                RateAt(points, hidden).Should().Be(rateThen);
+                RateAt(points, later).Should().Be(1);
+            }
+
+            BasalRate(await GetOkAsync(client, $"/api/v4/retrospective/at?time={hidden}")).Should().Be(rateThen);
+            BasalRate(await GetOkAsync(client, $"/api/v4/retrospective/at?time={later}")).Should().Be(1);
+        }
+    }
+
+    private static double? RateAt(JsonElement points, long mills)
+    {
+        var point = points.EnumerateArray().Last(p => p.GetProperty("timestamp").GetInt64() <= mills);
+        return Absent(point, "rate") ? null : point.GetProperty("rate").GetDouble();
+    }
+
+    private static double? BasalRate(JsonElement answer) =>
+        Absent(answer, "basal") ? null : answer.GetProperty("basal").GetProperty("rate").GetDouble();
+
+    private async Task SeedTempBasalAsync(DateTimeOffset start, DateTimeOffset end, double rate)
+    {
+        using var scope = TenantScope();
+        await using var context = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
+        context.TempBasals.Add(new TempBasalEntity
+        {
+            Id = Guid.NewGuid(),
+            StartTimestamp = start.UtcDateTime,
+            EndTimestamp = end.UtcDateTime,
+            Rate = rate,
+            Origin = "Algorithm",
+            DataSource = "test",
+        });
+        await context.SaveChangesAsync();
     }
 
     private static Dictionary<long, double?> Values(JsonElement chart) =>

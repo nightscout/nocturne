@@ -74,7 +74,7 @@ public class ExtendedBolusReportAgreementTests
     {
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(Day(), PumpSuspensions.None, To);
         var series = await new BasalSeriesBuilder(Segments(schedule), NullLogger<BasalSeriesBuilder>.Instance)
-            .BuildAsync(clipped, From, To, []);
+            .BuildAsync(clipped, From, To, [], null);
         var insulin = LoopAnalysisService.NetInsulinOf(
             NetInsulinAboveSchedule.DeliveredFromSeries(series, To, evidence),
             new ScheduledBasal(schedule, []).Segments(clipped), [], From, To, To, clipped);
@@ -147,7 +147,7 @@ public class ExtendedBolusReportAgreementTests
 
     private static async Task<BasalPoint> FirstPointAsync(BasalSegment[] schedule, TempBasal temp, long from) =>
         (await new BasalSeriesBuilder(Segments(schedule), NullLogger<BasalSeriesBuilder>.Instance)
-            .BuildAsync([temp], from, temp.EndMills!.Value, [])).Single();
+            .BuildAsync([temp], from, temp.EndMills!.Value, [], null)).Single();
 
     [Fact]
     public async Task TheChartSplitsTheExtendedBolusFromTheScheduleUnderIt()

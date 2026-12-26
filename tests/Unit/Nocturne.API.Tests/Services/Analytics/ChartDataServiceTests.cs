@@ -1,10 +1,12 @@
 using System.Text.Json;
+using Nocturne.Infrastructure.Data.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -1777,6 +1779,20 @@ public class ChartDataServiceTests
             response.Points.Should().Contain(p => p.Rate == 4.5);
         }
 
+        [Fact]
+        public async Task ForAClampedReader_TheScheduleStartsTwelveHoursAfterTheEdge()
+        {
+            const long hour = 60 * 60 * 1000;
+            var reads = new CategoryReadContext();
+            reads.ClampMemberHistory();
+            var time = new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(Start + 24 * hour));
+            var service = Service(Mock.Of<ITempBasalRepository>(), time, MockBasalSegments.Flat(1.0).Object, readContext: reads);
+
+            var series = await service.GetBasalSeriesAsync(Start, Start + 24 * hour);
+
+            series.Select(p => (p.Timestamp, p.Rate)).Should().Equal((Start, null), (Start + 12 * hour, 1.0));
+        }
+
         private static ChartDataService Service(
             ITempBasalRepository repository,
             TimeProvider timeProvider,
@@ -1784,7 +1800,8 @@ public class ChartDataServiceTests
             IStateSpanRepository? stateSpans = null,
             IBolusRepository? boluses = null,
             IPumpSnapshotRepository? pumpSnapshots = null,
-            IChartDataAssembler? assembler = null)
+            IChartDataAssembler? assembler = null,
+            ICategoryReadContext? readContext = null)
         {
             return new ChartDataService(
                 [],
@@ -1795,7 +1812,7 @@ public class ChartDataServiceTests
                 stateSpans ?? NoOverrides(),
                 segments ?? MockBasalSegments.None().Object,
                 InsulinDeliveryReaders.Over(repository, boluses: boluses, stateSpans: stateSpans, pumpSnapshots: pumpSnapshots),
-                timeProvider,
+                readContext ?? new CategoryReadContext(),                timeProvider,
                 NullLogger<ChartDataService>.Instance);
         }
     }
@@ -1847,6 +1864,7 @@ public class ChartDataServiceTests
                 NoOverrides(),
                 MockBasalSegments.None().Object,
                 InsulinDeliveryReaders.Over(),
+                new CategoryReadContext(),
                 new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(End)),
                 NullLogger<ChartDataService>.Instance);
 

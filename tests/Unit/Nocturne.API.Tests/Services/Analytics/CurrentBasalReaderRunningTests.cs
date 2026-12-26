@@ -1,9 +1,12 @@
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Analytics;
@@ -22,6 +25,25 @@ public class CurrentBasalReaderRunningTests
         CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(
             _temps.Object, boluses: _boluses.Object, stateSpans: _spans.Object,
             basalSegments: segments ?? MockBasalSegments.Flat(0.8).Object));
+
+    [Theory]
+    [InlineData(-24, true)]
+    [InlineData(-12.1, true)]
+    [InlineData(-12, false)]
+    [InlineData(0, false)]
+    public async Task For_a_clamped_reader_none_running_is_an_answer_from_twelve_hours_after_the_edge(double hour, bool unknown)
+    {
+        var reads = new CategoryReadContext();
+        reads.ClampMemberHistory();
+        var delivery = InsulinDeliveryReaders.Over(_temps.Object, boluses: _boluses.Object, stateSpans: _spans.Object);
+
+        async Task<RunningTempBasal> RunningAsync(ICategoryReadContext reader) =>
+            await CurrentBasalReaders.Over(delivery, reads: reader, time: new FakeTimeProvider(Now))
+                .ReadRunningAsync(Now.AddHours(hour), CancellationToken.None);
+
+        (await RunningAsync(reads)).Should().Be(new RunningTempBasal(null, unknown));
+        (await RunningAsync(new CategoryReadContext())).IsUnknown.Should().BeFalse();
+    }
 
     private static TempBasal Temp(double hoursAgo, double? endHoursAgo = null, double? rate = 1.2, string device = "loop") => new()
     {

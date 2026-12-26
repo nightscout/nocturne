@@ -68,8 +68,8 @@ public class LoopAnalysisServiceReadTests
             .ReturnsAsync([]);
         _series
             .Setup(b => b.BuildAsync(
-                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
-            .Callback((List<TempBasal> temps, long _, long _, IReadOnlyList<ScaleFactorInterval> overrides, CancellationToken _) =>
+                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .Callback((List<TempBasal> temps, long _, long _, IReadOnlyList<ScaleFactorInterval> overrides, long? _, CancellationToken _) =>
             {
                 _seriesTemps.AddRange(temps);
                 _seriesOverrides.AddRange(overrides);
@@ -393,6 +393,21 @@ public class LoopAnalysisServiceReadTests
         owner[60].Should().BeGreaterThan(0);
         clamped.Keys.Min().Should().Be(17 * 60, "12 hours for an extended bolus and the 5 of its action");
         clamped.Should().BeSubsetOf(owner);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheBasalSeriesGetsTheEdgeOfTheCallersHistory(bool clamped)
+    {
+        DateTime? visibleFrom = clamped ? From.AddHours(3) : null;
+        var filter = new LoopAnalysisFilter { From = From, To = To, Now = To, HistoryVisibleFrom = visibleFrom };
+
+        await Service().GetDailyProfileAsync(filter, Utc);
+
+        _series.Verify(b => b.BuildAsync(
+            It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(),
+            visibleFrom == null ? null : visibleFrom.Value.ToMills(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>The hours of the day at which the daily profile has an insulin on board, after a bolus at each of <paramref name="doseHours"/>.</summary>

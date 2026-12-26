@@ -9,10 +9,12 @@ internal static class CurrentBasalReaders
 {
     /// <summary>The current basal over the stores of <paramref name="delivery"/>, with no loop cycles unless <paramref name="aps"/> holds some.</summary>
     public static CurrentBasalReader Over(
-        InsulinDeliveryReader delivery, IApsSnapshotRepository? aps = null, bool isShare = false) =>
+        InsulinDeliveryReader delivery, IApsSnapshotRepository? aps = null, bool isShare = false,
+        ICategoryReadContext? reads = null, TimeProvider? time = null) =>
         new(
             delivery,
             aps ?? Mock.Of<IApsSnapshotRepository>(),
-            Mock.Of<ICategoryReadContext>(c => c.IsShare == isShare),
+            reads ?? Mock.Of<ICategoryReadContext>(c => c.IsShare == isShare),
+            time ?? TimeProvider.System,
             NullLogger<CurrentBasalReader>.Instance);
 }
