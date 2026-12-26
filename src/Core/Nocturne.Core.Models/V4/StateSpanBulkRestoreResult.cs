@@ -12,4 +12,10 @@ public class StateSpanBulkRestoreResult
     /// The ids, as sent, of spans left deleted because a live span holds their original id.
     /// </summary>
     public IReadOnlyList<string> Conflicts { get; init; } = [];
+
+    /// <summary>
+    /// The ids, as sent, of restored spans that reads do not show, because another source's copy of the
+    /// same span stands for them and was already shown.
+    /// </summary>
+    public IReadOnlyList<string> Hidden { get; init; } = [];
 }

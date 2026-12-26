@@ -22,6 +22,8 @@ export type RestorableKind = LogCategoryId | "tempBasal";
 interface RestoreAnswer {
   /** The records left deleted, because a newer record holds their place. */
   conflicts?: string[];
+  /** The records restored behind another source's copy, which was already shown. */
+  hidden?: string[];
 }
 
 /** Each call is written out, as `remote-invalidation-guard.test.ts` reads who calls a command. */
@@ -263,14 +265,16 @@ export async function restore(
 ): Promise<void> {
   // The app that uploaded a record can have sent it again since, and that one stays.
   const replaced: LoggedRecord[] = [];
+  const unseen: LoggedRecord[] = [];
   const failed: Failure<LoggedRecord>[] = [];
   const kinds = distinct(records.map((record) => record.kind));
   await Promise.all(
     kinds.map(async (kind) => {
       const ofKind = records.filter((record) => record.kind === kind);
       try {
-        const { conflicts = [] } = await RESTORE[kind](ofKind.map((record) => record.id));
+        const { conflicts = [], hidden = [] } = await RESTORE[kind](ofKind.map((record) => record.id));
         replaced.push(...ofKind.filter((record) => conflicts.includes(record.id)));
+        unseen.push(...ofKind.filter((record) => hidden.includes(record.id)));
       } catch (reason) {
         console.error("Failed to restore entries:", reason);
         // A newer record that arrives during the call refuses the whole call. The next one names it.
@@ -291,6 +295,13 @@ export async function restore(
     toast.error(`Nocturne did not restore ${names}, because newer records exist.`);
   }
 
+  if (unseen.length > 0) {
+    const names = namesOf(unseen);
+    toast.info(
+      `Nocturne restored ${names}. You see no change, because Nocturne already shows the same data from a different source.`
+    );
+  }
+
   const error = failureText(failed, (names) => `Nocturne did not restore ${names}. Try again.`);
   if (error) {
     toast.error(error, {
@@ -305,7 +316,7 @@ export async function restore(
       },
     });
   }
-  if (restored === records.length) {
+  if (restored === records.length && unseen.length === 0) {
     toast.success(plural(restored, ["Entry restored", "# entries restored"]));
   }
 }

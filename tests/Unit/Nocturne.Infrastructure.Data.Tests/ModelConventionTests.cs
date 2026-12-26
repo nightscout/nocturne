@@ -148,6 +148,27 @@ public class ModelConventionTests
                 && i.GetFilter() == $"{i.Properties[1].GetColumnName()} IS NOT NULL AND deleted_at IS NOT NULL");
 
     [Fact]
+    public void EveryDeletedListedTable_HasTheDeletedRowsIndex() =>
+        AssertDeletedRowsFamily(NocturneDbContext.DeletedListedEntities, "_tenant_deleted_at", "deleted_at IS NOT NULL");
+
+    [Fact]
+    public void EveryUserDeletedListedTable_HasTheUserDeletedRowsIndex() =>
+        AssertDeletedRowsFamily(NocturneDbContext.UserDeletedListedEntities, "_tenant_user_deleted_at", "deleted_by_user");
+
+    private static void AssertDeletedRowsFamily(IReadOnlyList<Type> entities, string suffix, string filter) =>
+        AssertFamily(
+            entities,
+            suffix,
+            i => Columns(i).SequenceEqual([
+                    nameof(ITenantScoped.TenantId),
+                    nameof(ISoftDeletable.DeletedAt),
+                    nameof(IIdentified.Id)])
+                && !i.IsUnique
+                && i.IsDescending is not null
+                && i.IsDescending.SequenceEqual([false, true, true])
+                && i.GetFilter() == filter);
+
+    [Fact]
     public void EverySyncDedupedTable_HasTheUserTombstoneSyncKeyIndex() =>
         AssertFamily(
             NocturneDbContext.SyncDedupedEntities,

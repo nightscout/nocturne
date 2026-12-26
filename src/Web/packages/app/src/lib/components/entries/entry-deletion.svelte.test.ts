@@ -6,9 +6,14 @@ const toasts = vi.hoisted(() => ({
   said: vi.fn((_message: string, _options: ToastOptions) => {}),
   error: vi.fn((_message: string, _options?: ToastOptions) => {}),
   success: vi.fn(),
+  info: vi.fn(),
 }));
 vi.mock("svelte-sonner", () => ({
-  toast: Object.assign(toasts.said, { success: toasts.success, error: toasts.error }),
+  toast: Object.assign(toasts.said, {
+    success: toasts.success,
+    error: toasts.error,
+    info: toasts.info,
+  }),
 }));
 
 const refreshAll = vi.hoisted(() => vi.fn(async () => {}));
@@ -18,7 +23,7 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 }));
 
 const restored = vi.hoisted(() =>
-  vi.fn(async (_module: string, _ids: string[]): Promise<{ conflicts?: string[] }> => ({}))
+  vi.fn(async (_module: string, _ids: string[]): Promise<{ conflicts?: string[]; hidden?: string[] }> => ({}))
 );
 const remote = vi.hoisted(() => (module: string) => ({
   remove: () => Promise.resolve(),
@@ -110,6 +115,24 @@ describe("the Undo of a delete", () => {
 
     expect(toasts.error.mock.calls).toEqual([
       ["Nocturne did not restore 5 U, because newer records exist."],
+    ]);
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(refreshAll).toHaveBeenCalledOnce();
+  });
+
+  it("says that a record another source already shows brings no change, in place of a success", async () => {
+    restored.mockResolvedValueOnce({ conflicts: [], hidden: ["b-2"] });
+    const { undo } = offer([
+      { kind: "bolus", id: "b-1", amount: 4 },
+      { kind: "bolus", id: "b-2", amount: 5 },
+    ]);
+
+    await undo();
+
+    expect(toasts.info.mock.calls).toEqual([
+      [
+        "Nocturne restored 5 U. You see no change, because Nocturne already shows the same data from a different source.",
+      ],
     ]);
     expect(toasts.success).not.toHaveBeenCalled();
     expect(refreshAll).toHaveBeenCalledOnce();

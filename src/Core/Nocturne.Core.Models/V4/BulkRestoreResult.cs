@@ -15,6 +15,12 @@ public class BulkRestoreResult<T>
     /// </summary>
     public IReadOnlyList<Guid> Conflicts { get; init; } = [];
 
+    /// <summary>
+    /// Ids of <see cref="Restored"/> records that reads do not show, because another source's copy of the
+    /// same record stands for them and was already shown: the restore changes nothing a person sees.
+    /// </summary>
+    public IReadOnlyList<Guid> Hidden { get; init; } = [];
+
     public BulkRestoreResult<TOut> Map<TOut>(Func<T, TOut> map)
-        => new() { Restored = Restored.Select(map).ToList(), Conflicts = Conflicts };
+        => new() { Restored = Restored.Select(map).ToList(), Conflicts = Conflicts, Hidden = Hidden };
 }

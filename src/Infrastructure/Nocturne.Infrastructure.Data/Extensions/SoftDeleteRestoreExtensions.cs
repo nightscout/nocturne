@@ -33,6 +33,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// The state spans whose end the restore wrote (<see cref="StateSpanSupersessionExtensions.SupersedeByArrivedAsync"/>),
 /// the restored ones included, read back as <paramref name="Promoted"/> are; empty for any other type.
 /// </param>
+/// <param name="Hidden">See <see cref="BulkRestoreResult{T}.Hidden"/>.</param>
 public sealed record GroupRestore<TEntity>(
     IReadOnlyList<TEntity> Restored,
     IReadOnlyList<Guid> Conflicts,
@@ -41,7 +42,8 @@ public sealed record GroupRestore<TEntity>(
     IReadOnlyList<Guid> Reidentified,
     IReadOnlyList<Guid> StreamPromoted,
     IReadOnlyList<Guid> Demoted,
-    IReadOnlyList<Guid> Settled);
+    IReadOnlyList<Guid> Settled,
+    IReadOnlyList<Guid> Hidden);
 
 /// <summary>
 /// Restore and trash-listing over <see cref="ISoftDeletable.DeletedAt"/>, for every tenant-scoped
@@ -113,7 +115,7 @@ public static class SoftDeleteRestoreExtensions
         where TEntity : class, ITenantScoped, ISoftDeletable
     {
         var restore = await ctx.RestoreDeletedGroupAsync<TEntity>(ids, recordType, ct);
-        return new BulkRestoreResult<TEntity> { Restored = restore.Restored, Conflicts = restore.Conflicts };
+        return new BulkRestoreResult<TEntity> { Restored = restore.Restored, Conflicts = restore.Conflicts, Hidden = restore.Hidden };
     }
 
     /// <summary>
@@ -237,8 +239,32 @@ public static class SoftDeleteRestoreExtensions
 
             return new GroupRestore<TEntity>(
                 restoring, conflicts, copies, repoint.Promoted, repoint.Reidentified, [.. repoint.StreamPromoted.Union(streamPromoted)],
-                repoint.Demoted, settled);
+                repoint.Demoted, settled,
+                dedup is { } linked
+                    ? await ctx.HiddenCopiesAsync(linked, [.. restoring.Select(ctx.IdOf)], [.. restoredIds.Union(repoint.Promoted)], token)
+                    : []);
         }, ct: ct);
+
+    /// <summary>
+    /// The rows of <paramref name="requested"/> that are a copy of a primary outside <paramref name="broughtBack"/>:
+    /// one that reads showed before the restore.
+    /// </summary>
+    private static async Task<IReadOnlyList<Guid>> HiddenCopiesAsync(
+        this NocturneDbContext ctx, RecordType recordType, Guid[] requested, Guid[] broughtBack, CancellationToken ct)
+    {
+        if (requested.Length == 0)
+            return [];
+
+        await ctx.PlanForEachArrayAsync(broughtBack.Length, ct);
+        var key = RecordTypeKeys.Key(recordType);
+        var links = ctx.LinkedRecords.AsNoTracking().Where(l => l.RecordType == key);
+        return await links
+            .Where(own => !own.IsPrimary && requested.Contains(own.RecordId)
+                && links.Any(primary => primary.CanonicalId == own.CanonicalId && primary.IsPrimary
+                    && !broughtBack.Contains(primary.RecordId)))
+            .Select(own => own.RecordId)
+            .ToListAsync(ct);
+    }
 
     /// <summary>
     /// The soft-deleted rows linked into the duplicate groups of <paramref name="restoring"/> whose
@@ -428,7 +454,7 @@ public static class SoftDeleteRestoreExtensions
         this NocturneDbContext ctx, int limit, int offset, CancellationToken ct = default)
         where TEntity : class, ITenantScoped, ISoftDeletable
         => ctx.DeletedRows<TEntity>()
-            .OrderByDescending(e => e.DeletedAt)
+            .OrderByDescending(e => e.DeletedAt).ThenByDescending(e => EF.Property<Guid>(e, IdProperty))
             .Skip(offset).Take(limit)
             .AsNoTracking()
             .ToListAsync(ct);

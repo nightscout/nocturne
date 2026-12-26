@@ -612,13 +612,16 @@ public class StateSpansController : ControllerBase
     /// <summary>
     /// Restore soft-deleted state spans by the IDs reads return for them. IDs that match no
     /// soft-deleted span are ignored. A span left deleted because a live span holds its original id
-    /// is listed in <c>conflicts</c> by the ID sent; the rest of the batch is still restored. Needs
-    /// write access to the category of every span restored.
+    /// is listed in <c>conflicts</c> by the ID sent; the rest of the batch is still restored. A restored
+    /// span that reads do not show, because another source's copy of it is already shown, is listed in
+    /// <c>hidden</c> by the ID sent. Needs write access to the category of every span restored.
     /// </summary>
     /// <remarks>
     /// IDs that match no soft-deleted span are ignored. A span left deleted because a live span holds
     /// its original id is listed in <c>conflicts</c> by the ID sent; the rest of the batch is still
-    /// restored. The caller needs write access to the category of every span restored.
+    /// restored. A restored span that reads do not show, because another source's copy of it is already
+    /// shown, is listed in <c>hidden</c> by the ID sent. The caller needs write access to the category of
+    /// every span restored.
     /// </remarks>
     [HttpPost("restore")]
     [RemoteCommand]
@@ -646,6 +649,7 @@ public class StateSpansController : ControllerBase
         {
             Restored = result.Restored,
             Conflicts = result.Conflicts.Select(rowId => deleted[rowId].SentId).ToList(),
+            Hidden = result.Hidden.Select(rowId => deleted[rowId].SentId).ToList(),
         });
     }
 

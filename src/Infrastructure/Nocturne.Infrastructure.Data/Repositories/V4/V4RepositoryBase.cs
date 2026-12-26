@@ -1490,6 +1490,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         {
             Restored = restore.Restored.Select(ToDomain).ToList(),
             Conflicts = restore.Conflicts,
+            Hidden = restore.Hidden,
         };
     }
 
