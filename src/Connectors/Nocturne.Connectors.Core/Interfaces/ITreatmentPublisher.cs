@@ -113,7 +113,8 @@ public interface ITreatmentPublisher
     /// An end is written as the source sent it, and not at all when it is before the start.
     /// <paramref name="resumedAt"/> names no suspension, so it ends one only when the newest temp basal the source has
     /// stored is an open suspension that started before it and that <paramref name="records"/> do not carry, and no
-    /// delivery in <paramref name="records"/> lies between the two. One that started more than
+    /// delivery in <paramref name="records"/> lies between the two. A rate of 0 worked out from a schedule that is not
+    /// known, by the rule above, can hide a delivery and counts as one. A suspension that started more than
     /// <see cref="TempBasal.MaxDuration"/> before it stays open. A closed suspension withholds basal up to its end,
     /// where readers can stop an open one sooner, so an end taken from another suspension's Resume would withhold
     /// too much.
