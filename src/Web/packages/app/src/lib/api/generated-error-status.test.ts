@@ -5,6 +5,7 @@ import { error, isHttpError } from "@sveltejs/kit";
 import config from "@nocturne/web-test-sources/remote-codegen-config";
 import {
   describeSubmitError,
+  errorAffectedUserCount,
   errorCode,
   errorFields,
   errorIssues,
@@ -132,6 +133,28 @@ const RATE_LIMIT_PROBLEM = {
   error_description: "Too many requests. Please try again later.",
 };
 const RATE_LIMIT_BODY = JSON.stringify(RATE_LIMIT_PROBLEM);
+
+describe("a refusal that counts the people it affects", () => {
+  const body = {
+    ...problemDetails(409, "Two people sign in only through this provider.", "Conflict"),
+    code: "would_lock_out_users",
+    affectedUserCount: 2,
+  };
+
+  it.each([
+    ["parsed", body],
+    ["unparsed", nswagApiException(409, JSON.stringify(body))],
+  ])("carries the number when the client left the body %s", async (_, thrown) => {
+    expect(errorAffectedUserCount(await crossTheBoundary(thrown))).toBe(2);
+  });
+
+  it("carries none when the body holds something else there", async () => {
+    const crossed = await crossTheBoundary({ ...body, affectedUserCount: "2" });
+
+    expect(errorAffectedUserCount(crossed)).toBeUndefined();
+    expect(errorCode(crossed)).toBe("would_lock_out_users");
+  });
+});
 
 describe("the status a generated remote function lets through", () => {
   it("forwards a 429 rather than flattening it to a 500", async () => {

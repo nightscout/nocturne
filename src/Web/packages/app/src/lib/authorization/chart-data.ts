@@ -1,16 +1,5 @@
+import { CHART_SCOPES } from "@nocturne/api-client/scope-rules";
 import { satisfiesScope } from "./scopes";
-
-/** The API's `ChartDataReadScopeGuard.AdmissionScopes`: any one of them opens the dashboard chart. */
-const CHART_SCOPES = [
-  "glucose.read",
-  "treatments.read",
-  "devices.read",
-  "therapy.read",
-  "heartrate.read",
-  "stepcount.read",
-  "sleep.read",
-  "food.read",
-];
 
 /**
  * Whether the dashboard chart has nothing to draw for the viewer, because the endpoint refuses

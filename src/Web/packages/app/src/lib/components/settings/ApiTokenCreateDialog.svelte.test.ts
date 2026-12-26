@@ -37,7 +37,6 @@ beforeEach(() => {
       "connectors.read",
       "connectors.readwrite",
     ],
-    coverage: [],
   }));
 });
 
@@ -134,7 +133,6 @@ describe("ApiTokenCreateDialog", () => {
         "connectors.read",
         "connectors.readwrite",
       ],
-      coverage: [{ scope: "health.readwrite", covers: ["health.read"] }],
     }));
     await render(ApiTokenCreateDialog, {
       ...prefilled,

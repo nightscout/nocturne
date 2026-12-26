@@ -104,13 +104,12 @@ public class DirectGrantController : ControllerBase
     }
 
     /// <summary>
-    /// The scopes the caller may put in a token, and the scopes each requestable scope already
-    /// grants, so a picker can show both before <see cref="Create"/> is called.
+    /// The scopes the caller may put in a token, so a picker can show them before <see cref="Create"/>
+    /// is called.
     /// </summary>
     /// <remarks>
-    /// Both lists come from <see cref="Scope.DelegableWithin"/>, which applies
-    /// <see cref="Scope.ValidateDelegation"/>, the check <see cref="Create"/> refuses by: the first
-    /// list against the caller's scopes, the second against what each scope expands to.
+    /// The list comes from <see cref="Scope.DelegableWithin"/>, which applies
+    /// <see cref="Scope.ValidateDelegation"/>, the check <see cref="Create"/> refuses by.
     /// </remarks>
     [HttpGet("scope-options")]
     [RemoteQuery]
@@ -129,19 +128,9 @@ public class DirectGrantController : ControllerBase
             return Challenge();
         }
 
-        var coverage = Scope.ValidRequestScopes
-            .Select(scope => new ScopeCoverage
-            {
-                Scope = scope,
-                Covers = Scope.DelegableWithin(Scope.Normalize([scope])).Where(s => s != scope).ToList(),
-            })
-            .Where(c => c.Covers.Count > 0)
-            .ToList();
-
         return Ok(new DirectGrantScopeOptions
         {
             DelegableScopes = Scope.DelegableWithin(HttpContext.GetGrantedScopes()),
-            Coverage = coverage,
         });
     }
 
@@ -328,18 +317,6 @@ public class DirectGrantScopeOptions
 {
     /// <summary>The requestable scopes the caller may put in a token.</summary>
     public List<string> DelegableScopes { get; set; } = [];
-
-    /// <summary>Each requestable scope that grants other requestable scopes, with those scopes.</summary>
-    public List<ScopeCoverage> Coverage { get; set; } = [];
-}
-
-/// <summary>
-/// The requestable scopes, other than <see cref="Scope"/> itself, that holding <see cref="Scope"/> grants.
-/// </summary>
-public class ScopeCoverage
-{
-    public string Scope { get; set; } = string.Empty;
-    public List<string> Covers { get; set; } = [];
 }
 
 #endregion

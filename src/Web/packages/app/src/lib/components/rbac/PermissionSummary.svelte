@@ -1,37 +1,16 @@
 <script lang="ts">
   import { scopeCategories } from "#lib/constants/scope-labels.svelte.js";
-
-  interface SummaryEntry {
-    name: string;
-    level: string;
-    scope: string;
-  }
+  import { levelsOf, rowState } from "./permission-categories.svelte";
 
   let { permissions = [] }: { permissions: string[] } = $props();
 
   const entries = $derived.by(() => {
-    const set = new Set(permissions);
-
     const categories = scopeCategories();
-    const fullAccess = categories.find((cat) => cat.full === "*");
-    if (fullAccess && set.has("*")) {
-      return [{ name: fullAccess.label, level: "Full access", scope: "*" }];
-    }
-
-    const held: SummaryEntry[] = [];
-    const covered: string[] = [];
-    for (const cat of categories.filter((c) => c.group !== "oauth")) {
-      if (cat.full && set.has(cat.full)) {
-        held.push({ name: cat.label, level: "Full access", scope: cat.full });
-        covered.push(...(cat.alsoGrants ?? []));
-      } else if (cat.readwrite && set.has(cat.readwrite)) {
-        held.push({ name: cat.label, level: "Read & write", scope: cat.readwrite });
-      } else if (cat.read && set.has(cat.read)) {
-        held.push({ name: cat.label, level: "Read", scope: cat.read });
-      }
-    }
-
-    return held.filter((entry) => !covered.includes(entry.scope));
+    const all = categories.filter((cat) => cat.full === "*" && permissions.includes("*"));
+    const shown = all.length > 0 ? all : categories.filter((cat) => cat.group !== "oauth");
+    return shown
+      .map((cat) => ({ name: cat.label, level: rowState(levelsOf(cat), permissions).shown }))
+      .filter(({ level }) => level.atoms.length > 0);
   });
 </script>
 
@@ -42,7 +21,7 @@
     {#each entries as entry (entry.name)}
       <div class="flex items-center justify-between text-sm py-0.5">
         <span>{entry.name}</span>
-        <span class="text-muted-foreground">{entry.level}</span>
+        <span class="text-muted-foreground">{entry.level.label}</span>
       </div>
     {/each}
   </div>

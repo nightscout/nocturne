@@ -644,31 +644,6 @@ public class DirectGrantControllerTests : IDisposable
         Assert.IsType<DirectGrantScopeOptions>(
             Assert.IsType<OkObjectResult>((await _controller.GetScopeOptions()).Result).Value);
 
-    private static IEnumerable<string> CoverageOf(DirectGrantScopeOptions options, string scope) =>
-        options.Coverage.Single(c => c.Scope == scope).Covers;
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task GetScopeOptions_gives_each_health_alias_the_scopes_it_expands_to()
-    {
-        var options = await ScopeOptionsAsync();
-
-        options.Coverage.Should().OnlyContain(c => c.Covers.Count > 0);
-        CoverageOf(options, Scope.HealthRead).Should().BeEquivalentTo(Scope.HealthReadExpansion);
-        CoverageOf(options, Scope.HealthReadWrite).Should().BeEquivalentTo(
-            Scope.HealthReadWriteExpansion.Concat(Scope.HealthReadExpansion).Append(Scope.HealthRead));
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task GetScopeOptions_gives_full_access_every_other_requestable_scope()
-    {
-        var options = await ScopeOptionsAsync();
-
-        CoverageOf(options, Scope.FullAccess).Should().BeEquivalentTo(
-            Scope.ValidRequestScopes.Where(s => s != Scope.FullAccess));
-    }
-
     [Fact]
     [Trait("Category", "Unit")]
     public async Task GetScopeOptions_lets_a_full_access_caller_delegate_every_requestable_scope()

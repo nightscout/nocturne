@@ -33,19 +33,8 @@ const requestable = [
   "*",
 ];
 
-const coverage = [
-  { scope: "health.read", covers: healthReads },
-  {
-    scope: "health.readwrite",
-    covers: [...healthReads, ...healthWrites, "health.read"],
-  },
-  { scope: "glucose.readwrite", covers: ["glucose.read"] },
-  { scope: "*", covers: requestable.filter((scope) => scope !== "*") },
-];
-
 const owner: DirectGrantScopeOptions = {
   delegableScopes: requestable,
-  coverage,
 };
 const caretaker: DirectGrantScopeOptions = {
   delegableScopes: [
@@ -55,7 +44,6 @@ const caretaker: DirectGrantScopeOptions = {
     "treatments.read",
     "treatments.readwrite",
   ],
-  coverage,
 };
 
 const onlyRead = /^\s*Read\s*$/;

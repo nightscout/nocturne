@@ -22,7 +22,7 @@ describe("scope labels", () => {
   it("groups only scopes that have a label", () => {
     const labels = scopeLabels();
     const grouped = scopeCategories().flatMap((cat) =>
-      [cat.read, cat.readwrite, cat.full, ...(cat.alsoGrants ?? [])].filter(Boolean)
+      [cat.read, cat.readwrite, cat.full].filter(Boolean)
     );
 
     expect(grouped.length).toBeGreaterThan(0);
