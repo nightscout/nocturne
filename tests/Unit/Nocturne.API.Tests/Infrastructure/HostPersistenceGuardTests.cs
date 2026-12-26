@@ -210,6 +210,8 @@ public class HostPersistenceGuardTests
                     "asks whether recent insulin and carbs are stored"),
                 new("src/API/Nocturne.API/Services/Treatments/LegacyTreatmentTables.cs",
                     "queries of the served treatments over the eight record tables, not yet behind a contract"),
+                new("src/API/Nocturne.API/Services/V4/SplitMeals.cs",
+                    "reads the carbs of a meal that Nightscout split, on the context the treatment decomposer opened"),
                 new("src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs",
                     "delete and key paths over the eight record tables, not yet behind a contract",
                     CoversMembers: true),
