@@ -282,24 +282,26 @@ public class MyFitnessPalReimportTests
     }
 
     [Fact]
-    public async Task A_scheduled_run_asks_only_for_the_entries_with_neither_a_time_nor_a_name_and_uses_the_name_on_another_day()
+    public async Task A_scheduled_run_asks_only_for_untimed_entries_with_no_name_or_an_hour_outside_the_window_and_uses_the_name_on_another_day()
     {
-        foreach (var id in (string[])["moved", "same-day", "named", "timed"])
+        foreach (var id in (string[])["moved", "same-day", "named", "timed", "named-after-the-window"])
             _stored[id] = "Dinner";
         _storedAt["moved"] = Now.AddDays(-4);
         var source = MyFitnessPalDiary.Of(
                 [new("moved", "2026-07-18"), new("same-day", "2026-07-18"), new("named", "2026-07-17"), new("timed", "2026-07-16", "09:13:00"),
-                 new("before-the-window", "2026-07-01")])
-            .NamingMeal("2026-07-17", "Breakfast");
+                 new("before-the-window", "2026-07-01"), new("named-after-the-window", "2026-07-21")])
+            .NamingMeal("2026-07-17", "Breakfast")
+            .NamingMeal("2026-07-21", "Lunch");
 
         await ScheduledAsync(source);
 
         StoredReadsShouldBe(Times.Never());
         _store.Verify(p => p.GetFoodEntriesByIdAsync(
-            It.Is<IReadOnlyCollection<string>>(ids => ids.ToHashSet().SetEquals(new[] { "moved", "same-day" })),
+            It.Is<IReadOnlyCollection<string>>(ids => ids.ToHashSet().SetEquals(new[] { "moved", "same-day", "named-after-the-window" })),
             It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
         _imported.Select(e => (e.ExternalEntryId, e.ConsumedAt.Hour, e.MealName, e.StoredMealName)).Should().Equal(
-            ("moved", 18, null, "Dinner"), ("same-day", 12, null, null), ("named", 8, "Breakfast", null), ("timed", 9, null, null));
+            ("moved", 18, null, "Dinner"), ("same-day", 12, null, null), ("named", 8, "Breakfast", null), ("timed", 9, null, null),
+            ("named-after-the-window", 12, "Lunch", null));
     }
 
     [Fact]
