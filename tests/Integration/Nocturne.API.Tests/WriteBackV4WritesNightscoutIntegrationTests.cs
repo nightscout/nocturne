@@ -664,7 +664,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     }
 
     [Fact]
-    public async Task AnEditThroughV4_OfAPulledRecord_IsSentOnceOverIt_AndItsDeleteLeavesIt()
+    public async Task AnEditThroughV4_OfAPulledRecord_IsSentOnceOverIt_AndItsDeleteRemovesIt()
     {
         await WriteUpstreamAsync(Treatments, Treatments.Document(_at, 2.5));
         await SyncAsync();
@@ -680,8 +680,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await AssertPullsBackAsEchoAsync();
 
         await DeleteAsync($"/api/v4/{Boluses}/{id}");
-        (await TreatmentsUpstreamAsync()).Should().ContainSingle();
-        _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
     }
 
     [Theory]

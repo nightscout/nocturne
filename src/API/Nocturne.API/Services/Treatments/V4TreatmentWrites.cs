@@ -190,7 +190,7 @@ internal sealed class V4TreatmentWrites(
             break;
         }
 
-        var absorbedByNone = await AbsorbDeletedAsync(outgoing, rows, unsure, changes, ct);
+        var absorbedByNone = await AbsorbDeletedAsync(outgoing, rows, connectors, unsure, changes, ct);
 
         // A v1 or v3 write can store new rows for a treatment upstream holds as another kind, so it looks for the document.
         var created = changes.Touched is not null
@@ -576,7 +576,7 @@ internal sealed class V4TreatmentWrites(
     /// </summary>
     /// <returns>The documents nothing takes the place of, each with the deleted row it goes with.</returns>
     private async Task<IReadOnlyList<(Row Row, SentDocument Document)>> AbsorbDeletedAsync(
-        List<Outgoing> outgoing, IReadOnlyList<Row> rows, List<Row> unsure, V4TreatmentChanges changes, CancellationToken ct)
+        List<Outgoing> outgoing, IReadOnlyList<Row> rows, HashSet<Guid> connectors, List<Row> unsure, V4TreatmentChanges changes, CancellationToken ct)
     {
         var gone = changes.Deleted.Values
             .Where(r => outgoing.All(o => o.Key != r.Key))
@@ -593,11 +593,15 @@ internal sealed class V4TreatmentWrites(
             if ((outgoing.FirstOrDefault(o => o.Rows.Any(r => r.Key == document.Id))
                 ?? outgoing.FirstOrDefault(o => o.Rows.Any(r => IsLeftOf(row, r)))) is { } left)
                 left.Absorbs.Add(document);
-            else if (!heldLive)
+            else if (!heldLive || IsOfConnectorsAlone(document.Id))
                 absorbedByNone.Add((row, document));
         }
 
         return absorbedByNone;
+
+        // A connector's own record is never sent, so the document under its id was the deleted half's.
+        bool IsOfConnectorsAlone(string key) =>
+            rows.Where(r => r.Key == key).Select(r => connectors.Contains(r.Id)).DefaultIfEmpty(false).All(own => own);
     }
 
     /// <summary>Whether <paramref name="other"/> shares a meal or a legacy id with <paramref name="deleted"/>.</summary>

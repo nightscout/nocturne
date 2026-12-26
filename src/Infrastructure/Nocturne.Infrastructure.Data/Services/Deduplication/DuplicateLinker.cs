@@ -89,7 +89,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
     private async Task<DeduplicationBatchResult> RelinkLockedAsync(
         NocturneDbContext db, RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct)
     {
-        var staying = await MatchingTheirGroupAsync(db, recordType, records, ct);
+        var (staying, deletedBeside) = await MatchingTheirGroupAsync(db, recordType, records, ct);
         var leaving = records.Where(r => !staying.Contains(r.RecordId)).ToList();
         Guid[] leavingIds = [.. leaving.Select(r => r.RecordId)];
 
@@ -112,6 +112,9 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             moved.UnionWith(linked.Promoted);
         }
 
+        foreach (var (recordId, deleted) in deletedBeside)
+            await DuplicateGroupPrimaries.BringDeletedAsync(db, recordType, recordId, deleted, ct);
+
         // Linking flags only the new copies, and a record that left a group as a copy still holds its flag.
         await DuplicateGroupPrimaries.RepairFlagsAsync(db, recordType, leavingIds, ct);
 
@@ -129,8 +132,11 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         };
     }
 
-    /// <summary>The ids of <paramref name="records"/> that match another live record of the group they are linked into.</summary>
-    private static async Task<HashSet<Guid>> MatchingTheirGroupAsync(
+    /// <returns>
+    /// <c>Staying</c>: the ids of <paramref name="records"/> that match another live record of the group they are linked
+    /// into. <c>DeletedBeside</c>: the deleted records in the group of each other one that no live record would be left with.
+    /// </returns>
+    private static async Task<(HashSet<Guid> Staying, Dictionary<Guid, Guid[]> DeletedBeside)> MatchingTheirGroupAsync(
         NocturneDbContext db, RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct)
     {
         var recordTypeStr = RecordTypeKeys.Key(recordType);
@@ -146,17 +152,22 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var info = await LinkedRecordTypes.LoadRecordInfoAsync(
             db, recordType, [.. members.Values.SelectMany(group => group).Select(m => m.RecordId)], ct);
 
-        return
-        [
-            .. records
-                .Where(record => groupOf[record.RecordId]
-                    .SelectMany(canonical => members.GetValueOrDefault(canonical, []))
-                    .Any(member => member.RecordId != record.RecordId
-                        && info.TryGetValue(member.RecordId, out var other)
-                        && !other.IsDeleted
-                        && CriteriaMatch(recordType, other.Criteria, record.Criteria)))
-                .Select(record => record.RecordId),
-        ];
+        var staying = new HashSet<Guid>();
+        var deletedBeside = new Dictionary<Guid, Guid[]>();
+        foreach (var record in records)
+        {
+            var others = groupOf[record.RecordId]
+                .SelectMany(canonical => members.GetValueOrDefault(canonical, []))
+                .Where(member => member.RecordId != record.RecordId && info.ContainsKey(member.RecordId))
+                .Select(member => (Id: member.RecordId, Info: info[member.RecordId]))
+                .ToList();
+            if (others.Any(other => !other.Info.IsDeleted && CriteriaMatch(recordType, other.Info.Criteria, record.Criteria)))
+                staying.Add(record.RecordId);
+            else if (others.Count > 0 && others.All(other => other.Info.IsDeleted))
+                deletedBeside[record.RecordId] = [.. others.Select(other => other.Id)];
+        }
+
+        return (staying, deletedBeside);
     }
 
     /// <summary>

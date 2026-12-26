@@ -167,6 +167,27 @@ internal static class DuplicateGroupPrimaries
         return live;
     }
 
+    /// <summary>
+    /// Links <paramref name="deletedIds"/>, the deleted records that <paramref name="recordId"/> left without a live one,
+    /// into the group it is in now. Write-back finds a document that stayed for a record by the deleted copy beside it.
+    /// </summary>
+    public static async Task BringDeletedAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid recordId, Guid[] deletedIds, CancellationToken ct)
+    {
+        RequireTransaction(ctx);
+        var key = RecordTypeKeys.Key(recordType);
+        var canonical = await ctx.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == key && lr.RecordId == recordId)
+            .Select(lr => (Guid?)lr.CanonicalId)
+            .FirstOrDefaultAsync(ct);
+        if (canonical is null)
+            return;
+
+        await ctx.LinkedRecords
+            .Where(lr => lr.RecordType == key && deletedIds.Contains(lr.RecordId))
+            .ExecuteUpdateAsync(u => u.SetProperty(lr => lr.CanonicalId, canonical.Value).SetProperty(lr => lr.IsPrimary, false), ct);
+    }
+
     private static async Task<GroupRepoint> StampAsync(
         NocturneDbContext ctx, RecordType recordType, Repicked repicked, IReadOnlyList<Guid> reidentified,
         DateTime touchAt, CancellationToken ct)

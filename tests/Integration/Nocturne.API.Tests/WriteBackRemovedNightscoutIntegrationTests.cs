@@ -55,13 +55,13 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
             .TakeBackTreatmentAsync((string)document["_id"]!))).Should().BeTrue();
     }
 
-    public static IEnumerable<object[]> ARecordTakenBack_LeavesNightscout_AndComesBackWhenItIsSentAgain_Cases => Cross(
+    public static IEnumerable<object[]> ARecordTakenBack_LeavesNightscout_AndComesBackWhenItsAppSendsItAgain_Cases => Cross(
         ["Carb Correction", "Temp Basal", "Temporary Target", "Temporary Override", "Profile Switch", "Note", "BG Check", "Site Change"],
         ["v1 POST", "v1 PUT", "v3 POST", "socket"]);
 
     [Theory]
-    [MemberData(nameof(ARecordTakenBack_LeavesNightscout_AndComesBackWhenItIsSentAgain_Cases))]
-    public async Task ARecordTakenBack_LeavesNightscout_AndComesBackWhenItIsSentAgain(string eventType, string over)
+    [MemberData(nameof(ARecordTakenBack_LeavesNightscout_AndComesBackWhenItsAppSendsItAgain_Cases))]
+    public async Task ARecordTakenBack_LeavesNightscout_AndComesBackWhenItsAppSendsItAgain(string eventType, string over)
     {
         await UploadAsync("v1 POST", RecordOf(eventType));
         (await TreatmentsUpstreamAsync()).Should().ContainSingle();
@@ -73,8 +73,9 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await SyncAsync();
         (await StoredAsync(Treatments)).Should().BeEmpty();
 
+        // Over the socket the app says that its person deleted the record, which no upload brings back.
         await UploadAsync("v1 POST", RecordOf(eventType));
-        (await TreatmentsUpstreamAsync()).Should().ContainSingle();
+        (await TreatmentsUpstreamAsync()).Should().HaveCount(over == "socket" ? 0 : 1);
     }
 
     private Task ReportFromPumpAsync(string eventType) => WithTenantScopeAsync(async services =>
@@ -345,7 +346,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         {
             Timestamp = _at.UtcDateTime, Carbs = grams, LegacyId = id, SyncIdentifier = id, DataSource = Pump, Device = Pump,
         };
-        MealEntry entry = new("meal", 30, Deleted: false, [new MealBolus("bolus-1", NamesCarbs: true, Deleted: false)]);
+        MealEntry entry = new("meal", 25, Deleted: false, [new MealBolus("bolus-1", NamesCarbs: true, Deleted: false)]);
         await WithTenantScopeAsync(services => services.GetRequiredService<ICarbIntakeRepository>().CreateAsync(Carbs("meal", 25), WriteOrigin.Live));
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
         {

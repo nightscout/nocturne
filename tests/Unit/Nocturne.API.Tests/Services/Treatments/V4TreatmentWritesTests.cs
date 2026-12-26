@@ -298,7 +298,7 @@ public class V4TreatmentWritesTests
         await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
 
         _updates.Should().ContainSingle();
-        _sent.Verify(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        _sent.Verify(s => s.GetDeletedDocumentsAsync(It.Is<IReadOnlyCollection<Guid>>(asked => asked.Count > 0), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]

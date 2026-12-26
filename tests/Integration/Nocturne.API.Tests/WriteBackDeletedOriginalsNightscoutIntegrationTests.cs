@@ -116,6 +116,15 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await WriteUpstreamAsync(Treatments, Treatments.Document(_at, 2.5));
         await SyncAsync();
         await ReportFromPumpAsync(2.5);
+        // A dose joins no copy of its own source, so the first is one an import brought.
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            await db.Boluses.Where(b => b.DataSource == DataSources.NightscoutConnector)
+                .ExecuteUpdateAsync(u => u.SetProperty(b => b.DataSource, DataSources.NightscoutApiImport));
+            await db.LinkedRecords.Where(l => l.DataSource == DataSources.NightscoutConnector)
+                .ExecuteUpdateAsync(u => u.SetProperty(l => l.DataSource, DataSources.NightscoutApiImport));
+        }
+
         await WriteUpstreamAsync(Treatments, And(Treatments.Document(_at.AddSeconds(8), 2.5), d => d["enteredBy"] = "third-app"));
         await SyncAsync();
         (await StoredAsync(Treatments)).Should().ContainSingle();
