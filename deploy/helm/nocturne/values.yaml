@@ -227,12 +227,13 @@ observability:
       enabled: false
 
 # Aggregate page counts: how often each page of the app is opened per UTC day, summed across
-# every tenant, with no tenant, user, IP or user agent stored. Off by default; update your privacy
-# policy before turning it on. Sets the API's Telemetry:PageCounts:Enabled and the web app's
-# PUBLIC_PAGE_COUNTS_ENABLED together. See docs/operations/page-counts.md.
+# every tenant, with no tenant, user, IP or user agent stored. Unset, the server counts until an
+# administrator opts out of usage tracking on the platform admin page. false never counts; true keeps
+# counting on this server after an opt-out. Sets the API's Telemetry:PageCounts:Enabled and the web
+# app's PUBLIC_PAGE_COUNTS_ENABLED together. See https://getnocturne.dev/docs/page-counts.
 telemetry:
   pageCounts:
-    enabled: false
+    enabled:
 
 demo:
   enabled: false

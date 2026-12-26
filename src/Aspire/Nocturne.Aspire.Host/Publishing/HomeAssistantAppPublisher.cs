@@ -343,6 +343,7 @@ internal static class HomeAssistantApp
                 env.Remove("HTTP_PORTS");
                 env["ASPNETCORE_URLS"] = $"http://{Loopback}:{AppPorts[Api]}";
                 env["DOTNET_RUNNING_IN_CONTAINER"] = "true";
+                env[Nocturne.Core.Constants.ServiceNames.ConfigKeys.InstallType] = "home-assistant";
                 env[PublishedStack.DiskProbeVariable] = Data;
                 break;
             case Web:

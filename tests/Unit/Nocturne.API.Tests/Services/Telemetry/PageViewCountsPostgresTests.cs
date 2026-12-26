@@ -15,6 +15,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -147,7 +148,8 @@ public sealed class PageViewCountsPostgresTests(PageViewCountsPostgresTests.Data
 
         var store = _provider.GetRequiredService<IPageViewCountStore>();
         var counter = new PageViewCounter(Options.Create(new PageCountsOptions { Enabled = enabled }), _clock);
-        var flusher = new PageViewCountFlusher(counter, store, _clock, NullLogger<PageViewCountFlusher>.Instance);
+        var flusher = new PageViewCountFlusher(
+            counter, store, new UsageReportStore(_provider.GetRequiredService<INocturneDbContextFactory>(), _clock), _clock, NullLogger<PageViewCountFlusher>.Instance);
         return (counter, flusher, store);
     }
 }

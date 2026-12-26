@@ -159,6 +159,8 @@ public class TenantResolutionMiddleware
         // The page-view beacon. Counts are summed over every tenant and the request's tenant is
         // never read, so the apex's login and dashboard pages are counted like any other.
         new TenantlessPath("/api/v4/telemetry/page-view", HttpMethods.Post),
+        // Whether usage tracking is on, for the privacy page of every host.
+        new TenantlessPath("/api/v4/telemetry/usage-tracking", HttpMethods.Get),
         "/api/v4/chat-identity/directory/resolve",
         "/api/v4/chat-identity/directory/pending-links",
         // OIDC login can be initiated from the apex (no subdomain) — e.g. the
@@ -263,6 +265,7 @@ public class TenantResolutionMiddleware
         new TenantlessPath("/api/v4/admin/tenants", Prefix: true),
         new TenantlessPath("/api/v4/admin/telemetry/page-counts", HttpMethods.Get),
         new TenantlessPath("/api/v4/admin/telemetry/page-routes", HttpMethods.Get),
+        new TenantlessPath("/api/v4/admin/telemetry/usage-report", Prefix: true),
         new TenantlessPath("/api/v4/dev-only/", Prefix: true),
         new TenantlessPath("/api/v4/platform/", Prefix: true),
         new TenantlessPath("/api/v4/setup/", Prefix: true),

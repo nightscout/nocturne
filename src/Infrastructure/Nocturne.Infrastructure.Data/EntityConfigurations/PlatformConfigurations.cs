@@ -83,6 +83,16 @@ internal sealed class InstanceKeyCheckEntityConfiguration : IEntityTypeConfigura
     }
 }
 
+internal sealed class UsageReportStateEntityConfiguration : IEntityTypeConfiguration<UsageReportStateEntity>
+{
+    public void Configure(EntityTypeBuilder<UsageReportStateEntity> entity)
+    {
+        entity
+            .Property(s => s.Id)
+            .ValueGeneratedNever();
+    }
+}
+
 internal sealed class PageViewCountEntityConfiguration : IEntityTypeConfiguration<PageViewCountEntity>
 {
     public void Configure(EntityTypeBuilder<PageViewCountEntity> entity)

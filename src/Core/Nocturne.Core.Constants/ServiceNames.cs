@@ -242,6 +242,11 @@ public static class ServiceNames
         public const string DataProtectionKey = "DATA_PROTECTION_KEY";
 
         /// <summary>
+        /// How the server was installed, which each published bundle and the chart set for themselves.
+        /// </summary>
+        public const string InstallType = "NOCTURNE_INSTALL_TYPE";
+
+        /// <summary>
         /// Site name reported by the legacy Nightscout <c>/status</c> endpoint.
         /// </summary>
         public const string NightscoutSiteName = "Nightscout:SiteName";

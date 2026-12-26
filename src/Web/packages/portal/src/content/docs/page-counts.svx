@@ -12,12 +12,13 @@ Page counts tell you how many times each page of the app was opened each day,
 added up across every site on your instance. Use them to see which reports and
 features people use, and which they do not.
 
-<Callout type="warning" title="Off by default. Update your privacy policy first.">
+<Callout type="info" title="On by default, as part of usage tracking.">
 
-  Page counts are off on every new install. If your privacy policy says that
-  your sites have no analytics, change it before you turn this on, and give your
-  users the notice that your policy requires. There is suggested wording at the
-  end of this page.
+  Page counts are on until an administrator opts out of usage tracking. Your
+  server sends the counts to the Nocturne project in its daily
+  <a href="/docs/usage-report">usage report</a>. If you host sites for other
+  people, tell them about it in your privacy policy. There is suggested wording
+  at the end of this page.
 
 </Callout>
 
@@ -32,8 +33,9 @@ database:
 | `route_id` | `/(authenticated)/reports/agp` | Which page of the app was opened. This is the page's name in the app's code, not its address. |
 | `count` | `140` | How many times that page was opened that day, on all sites together. |
 
-That is all. The rows stay in your database. Nocturne does not send them to the
-Nocturne project or to any other service.
+That is all. While usage tracking is on, the daily
+[usage report](/docs/usage-report) carries these rows to the Nocturne project,
+for whole days only. Nocturne sends them to no other service.
 
 ## What is not stored
 
@@ -63,21 +65,35 @@ page-count feature does not add anything to them.
 - The API keeps the counts in memory and writes them to the database every five
   minutes and when it stops. Today's counts can be up to five minutes behind.
 
-## Turn it on
+## Turn it off, or keep it for yourself
 
-Set the value to `true`, then restart the stack. The API and the web app read
-the same setting, so the web app sends nothing while the API would not count
-it.
+To stop page counts, opt out of usage tracking: open **Administration**, select
+**Usage report**, and turn on **Opt out of usage tracking**. No restart is
+necessary.
+
+A setting on the server wins over that switch:
+
+- **Empty** (the default): the server counts until an administrator opts out.
+- **`false`**: the server never counts page views, and the report has none.
+- **`true`**: the server continues to count after an opt-out. The counts then
+  stay in your database.
 
 | Install method | Setting |
 |----------------|---------|
-| [Install script](/docs/installation/install-script) or [Docker Compose](/docs/installation/docker-compose) | `PAGE_COUNTS_ENABLED=true` in the `.env` file |
-| [Portainer](/docs/installation/portainer) | **Count page views**: `true` |
-| Helm | `telemetry.pageCounts.enabled: true` |
-| Your own containers | `Telemetry__PageCounts__Enabled=true` on the API, and `PUBLIC_PAGE_COUNTS_ENABLED=true` on the web app |
+| [Install script](/docs/installation/install-script) or [Docker Compose](/docs/installation/docker-compose) | `PAGE_COUNTS_ENABLED` in the `.env` file |
+| [Portainer](/docs/installation/portainer) | **Count page views** |
+| Helm | `telemetry.pageCounts.enabled` |
+| Your own containers | `Telemetry__PageCounts__Enabled` on the API, and `PUBLIC_PAGE_COUNTS_ENABLED` on the web app |
 
-To turn it off, set the value back to `false` and restart. The app then sends
-nothing and the API counts nothing.
+After you change the setting, restart the stack.
+
+<Callout type="info" title="Servers installed before this setting could be empty">
+
+  Older `.env` files contain `PAGE_COUNTS_ENABLED=false`, and that server
+  continues to count nothing. To count page views, delete the value and restart
+  the stack.
+
+</Callout>
 
 ## Read the counts
 
@@ -139,4 +155,5 @@ for your location:
 > who opened the page, which site it was on, your IP address, your device or
 > browser, or any of your health data. We use these totals to learn which
 > features people use, so that we know where to put our effort. We keep them
-> for 400 days and then delete them.
+> for 400 days and then delete them. The server also sends these totals to the
+> Nocturne project, which makes the software.

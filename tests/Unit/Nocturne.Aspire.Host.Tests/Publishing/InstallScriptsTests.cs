@@ -1197,6 +1197,19 @@ public class InstallScriptsTests
         }
     }
 
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("", "docker")]
+    [InlineData("NOCTURNE_INSTALL_TYPE=proxmox", "proxmox")]
+    public void TheInstallTypeIsTheBundlesUnlessAnotherInstallerNamesItself(string settings, string expected)
+        => ShippedEnvFile($"EDGE=proxy {settings}", "BASE_DOMAIN=\nINSTANCE_KEY=\nPOSTGRES_PASSWORD=\nNOCTURNE_INSTALL_TYPE=docker\n")
+            .Should().Contain($"NOCTURNE_INSTALL_TYPE={expected}\n");
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxmoxInstallerNamesItselfToTheInstallerInTheContainer()
+        => ShippedProxmoxInstaller("installer_env").Should().Contain("NOCTURNE_INSTALL_TYPE=proxmox\n");
+
     private static string ShippedEnvFile(string settings, string template = "BASE_DOMAIN=\nINSTANCE_KEY=\nPOSTGRES_PASSWORD=\n")
     {
         var directory = Directory.CreateTempSubdirectory("nocturne-env-");

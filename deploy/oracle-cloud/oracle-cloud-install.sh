@@ -695,6 +695,7 @@ ensure_env() {
   sed -i 's/\r$//' .env
 
   set_env BASE_DOMAIN "$BASE_DOMAIN"
+  [[ -z "${NOCTURNE_INSTALL_TYPE:-}" ]] || set_env NOCTURNE_INSTALL_TYPE "$NOCTURNE_INSTALL_TYPE"
   grep -q '^COMPOSE_FILE=' .env || printf 'COMPOSE_FILE=\n' >> .env
   set_env COMPOSE_FILE "$(compose_files | paste -sd :)"
   if [[ "$EDGE" == proxy ]]; then
