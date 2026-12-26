@@ -152,7 +152,7 @@ If the providers are set in the configuration (`Oidc:Providers`), the reset did 
 
    ```sh
    nocturne_api -X PUT http://localhost:8080/api/v4/admin/oidc-providers/<provider id> \
-     --data '{"name": "...", "issuerUrl": "...", "clientId": "...", "clientSecret": "<client secret>", "scopes": [...], "claimMappings": {...}, "defaultRoles": [...], "isEnabled": true, "displayOrder": 0, "providerType": "Oidc", "oAuth2": null}'
+     --data '{"name": "...", "issuerUrl": "...", "clientId": "...", "clientSecret": "<client secret>", "scopes": [...], "defaultRoles": [...], "isEnabled": true, "displayOrder": 0, "providerType": "Oidc", "oAuth2": null}'
    ```
 
    The response is the provider, with `"clientSecretUnreadable": false`. Do this for each provider that needs its secret.

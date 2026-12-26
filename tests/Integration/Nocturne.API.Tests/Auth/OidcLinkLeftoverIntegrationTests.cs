@@ -41,9 +41,9 @@ public class OidcLinkLeftoverIntegrationTests : ApiIntegrationTestBase
         _otherProviderId = Guid.CreateVersion7();
         await using var conn = await OpenPostgresAsync();
         await conn.ExecuteAsync("""
-            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, claim_mappings, default_roles, created_at, updated_at)
-            VALUES (@provider, 'Leftover IdP', @issuer, @client, true, 0, '["openid"]'::jsonb, '{}'::jsonb, '[]'::jsonb, now(), now()),
-                   (@other, 'Other IdP', @otherIssuer, @otherClient, true, 0, '["openid"]'::jsonb, '{}'::jsonb, '[]'::jsonb, now(), now());
+            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, default_roles, created_at, updated_at)
+            VALUES (@provider, 'Leftover IdP', @issuer, @client, true, 0, '["openid"]'::jsonb, '[]'::jsonb, now(), now()),
+                   (@other, 'Other IdP', @otherIssuer, @otherClient, true, 0, '["openid"]'::jsonb, '[]'::jsonb, now(), now());
             """,
             ("provider", _providerId), ("issuer", _issuer), ("client", $"client-{_providerId:N}"),
             ("other", _otherProviderId), ("otherIssuer", _issuer + "/other"), ("otherClient", $"client-{_otherProviderId:N}"));

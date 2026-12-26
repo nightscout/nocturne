@@ -109,8 +109,6 @@ public class OidcProviderRepository : IOidcProviderRepository
         };
         if (provider.Scopes is not null)
             entity.Scopes = [.. provider.Scopes];
-        if (provider.ClaimMappingsJson is not null)
-            entity.ClaimMappingsJson = provider.ClaimMappingsJson;
         if (provider.DefaultRoles is not null)
             entity.DefaultRoles = [.. provider.DefaultRoles];
 
@@ -141,7 +139,6 @@ public class OidcProviderRepository : IOidcProviderRepository
             lease.Context.Entry(entity).Property(p => p.ClientSecretUnreadable).IsModified = true;
         }
         entity.Scopes = [.. edit.Scopes];
-        entity.ClaimMappingsJson = edit.ClaimMappingsJson;
         entity.DefaultRoles = [.. edit.DefaultRoles];
         entity.IsEnabled = edit.IsEnabled;
         entity.DisplayOrder = edit.DisplayOrder;
@@ -284,7 +281,6 @@ public class OidcProviderRepository : IOidcProviderRepository
                     target.ClientSecretEncrypted = null;
                     target.ClientSecretUnreadable = false;
                     target.Scopes = ["openid", "email", "profile"];
-                    target.ClaimMappingsJson = "{}";
                     target.DefaultRoles = [];
                     target.IsEnabled = enabled;
                     target.DisplayOrder = int.MaxValue;
@@ -480,7 +476,6 @@ public class OidcProviderRepository : IOidcProviderRepository
         p.DiscoveryDocumentJson,
         p.DiscoveryCachedAt,
         [.. p.Scopes],
-        p.ClaimMappingsJson,
         [.. p.DefaultRoles],
         p.IsEnabled,
         p.DisplayOrder,

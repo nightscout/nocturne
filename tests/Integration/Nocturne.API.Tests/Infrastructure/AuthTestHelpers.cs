@@ -178,8 +178,8 @@ public static class AuthTestHelpers
         var identity = Guid.CreateVersion7();
         await conn.ExecuteAsync(
             """
-            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, claim_mappings, default_roles, created_at, updated_at)
-            VALUES (@identity, 'Factor IdP', @issuer, 'nocturne', true, 0, '["openid"]'::jsonb, '{}'::jsonb, '[]'::jsonb, now(), now());
+            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, default_roles, created_at, updated_at)
+            VALUES (@identity, 'Factor IdP', @issuer, 'nocturne', true, 0, '["openid"]'::jsonb, '[]'::jsonb, now(), now());
             INSERT INTO subject_oidc_identities (id, subject_id, provider_id, oidc_subject_id, issuer, linked_at)
             VALUES (@identity, @subject, @identity, 'factor', @issuer, now());
             """,

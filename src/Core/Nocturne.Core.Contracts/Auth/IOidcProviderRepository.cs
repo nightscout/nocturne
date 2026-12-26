@@ -59,7 +59,7 @@ public interface IOidcProviderRepository
     /// provider kept, preferring a row whose issuer is already in stored form. The row it finds
     /// keeps its own id and its linked identities, and takes the configured values and its issuer
     /// in stored form. A provider with no row is added, and an enabled row not among them is
-    /// disabled, in one save. Stored secrets, claim mappings and discovery documents are left as
+    /// disabled, in one save. Stored secrets and discovery documents are left as
     /// they are. An existing row whose values are unchanged is recorded as updated at
     /// <paramref name="now"/>.
     /// </summary>

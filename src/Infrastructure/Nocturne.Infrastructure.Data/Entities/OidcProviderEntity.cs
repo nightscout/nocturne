@@ -93,13 +93,6 @@ public class OidcProviderEntity : IEntityTimestamped
     public List<string> Scopes { get; set; } = new() { "openid", "profile", "email" };
 
     /// <summary>
-    /// Claim mappings JSON (map OIDC claims to Nocturne claims)
-    /// Example: {"email": "email", "name": "preferred_username"}
-    /// </summary>
-    [Column("claim_mappings", TypeName = "jsonb")]
-    public string ClaimMappingsJson { get; set; } = "{}";
-
-    /// <summary>
     /// Default roles to assign to users from this provider (stored as JSON array)
     /// </summary>
     [Column("default_roles", TypeName = "jsonb")]

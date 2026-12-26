@@ -35,7 +35,7 @@ public class OidcProviderRepositoryTests : IDisposable
 
     private static NewOidcProvider Keycloak(Guid? id = null, bool enabled = true, int order = 0) => new(
         "Keycloak", "oidc", "https://issuer.example", "nocturne", Id: id, IsEnabled: enabled, DisplayOrder: order,
-        ClientSecretEncrypted: [1, 2, 3], Scopes: ["openid", "email"], ClaimMappingsJson: "{\"a\":\"b\"}", DefaultRoles: ["readable"]);
+        ClientSecretEncrypted: [1, 2, 3], Scopes: ["openid", "email"], DefaultRoles: ["readable"]);
 
     [Fact]
     public async Task OnlyTheRelayRowIsFoundAsTheRelay()
@@ -64,7 +64,6 @@ public class OidcProviderRepositoryTests : IDisposable
             IssuerUrl = "https://issuer.example",
             ClientId = "nocturne",
             ClientSecretEncrypted = new byte[] { 1, 2, 3 },
-            ClaimMappingsJson = "{\"a\":\"b\"}",
             IsEnabled = true,
         });
         provider!.Scopes.Should().Equal("openid", "email");
@@ -144,7 +143,7 @@ public class OidcProviderRepositoryTests : IDisposable
         await AgeAsync(id);
 
         var kept = await Providers().UpdateAsync(id, new OidcProviderEdit(
-            "KC", "oauth2", "{\"token\":\"t\"}", "https://issuer.example", "client2", null, ["read"], "{}", ["admin"], false, 3), CancellationToken.None);
+            "KC", "oauth2", "{\"token\":\"t\"}", "https://issuer.example", "client2", null, ["read"], ["admin"], false, 3), CancellationToken.None);
         kept!.UpdatedAt.Should().BeAfter(Past);
         kept.Should().BeEquivalentTo(new
         {
@@ -158,14 +157,14 @@ public class OidcProviderRepositoryTests : IDisposable
         });
 
         var replaced = await Providers().UpdateAsync(id, new OidcProviderEdit(
-            "KC", "oauth2", null, "https://issuer.example", "client2", [9], ["read"], "{}", ["admin"], true, 3), CancellationToken.None);
+            "KC", "oauth2", null, "https://issuer.example", "client2", [9], ["read"], ["admin"], true, 3), CancellationToken.None);
         replaced!.ClientSecretEncrypted.Should().Equal(9);
 
         await Providers().UpdateAsync(id, new OidcProviderEdit(
-            "KC", "oauth2", null, "https://issuer.example", "client2", null, ["read"], "{}", ["admin"], true, 3,
+            "KC", "oauth2", null, "https://issuer.example", "client2", null, ["read"], ["admin"], true, 3,
             RemovesClientSecret: true), CancellationToken.None);
         (await Providers().GetAsync(id, CancellationToken.None))!.ClientSecretEncrypted.Should().BeNull();
-        (await Providers().UpdateAsync(Guid.CreateVersion7(), new OidcProviderEdit("x", "oidc", null, "i", "c", null, [], "{}", [], true, 0), CancellationToken.None))
+        (await Providers().UpdateAsync(Guid.CreateVersion7(), new OidcProviderEdit("x", "oidc", null, "i", "c", null, [], [], true, 0), CancellationToken.None))
             .Should().BeNull();
     }
 
@@ -174,7 +173,7 @@ public class OidcProviderRepositoryTests : IDisposable
     {
         var id = await Providers().CreateAsync(Keycloak(), CancellationToken.None);
         OidcProviderEdit Edit(byte[]? secret) => new(
-            "KC", "oidc", null, "https://issuer.example", "nocturne", secret, ["openid"], "{}", [], true, 0);
+            "KC", "oidc", null, "https://issuer.example", "nocturne", secret, ["openid"], [], true, 0);
 
         (await Providers().ReplaceSecretAsync(id, [1, 2, 3], [1, 2, 3], unreadable: true, CancellationToken.None)).Should().BeTrue();
         (await Providers().UpdateAsync(id, Edit(null), CancellationToken.None))!.ClientSecretUnreadable.Should().BeTrue();
@@ -203,7 +202,7 @@ public class OidcProviderRepositoryTests : IDisposable
         await Providers().ReplaceSecretAsync(id, [1, 2, 3], [1, 2, 3], unreadable: true, CancellationToken.None);
 
         await new OidcProviderRepository(new SuppliedContextFactory(() => editing)).UpdateAsync(id, new OidcProviderEdit(
-            "KC", "oidc", null, "https://issuer.example", "nocturne", [9], ["openid"], "{}", [], true, 0), CancellationToken.None);
+            "KC", "oidc", null, "https://issuer.example", "nocturne", [9], ["openid"], [], true, 0), CancellationToken.None);
 
         (await Providers().GetAsync(id, CancellationToken.None))!.ClientSecretUnreadable.Should().BeFalse();
     }
@@ -267,8 +266,7 @@ public class OidcProviderRepositoryTests : IDisposable
             ClientId = "renamed",
             DisplayOrder = 7,
             ClientSecretEncrypted = new byte[] { 1, 2, 3 },
-            ClaimMappingsJson = "{\"a\":\"b\"}",
-        }, "the sync carries no secret or claim mapping, so the stored ones stay");
+        }, "the sync carries no secret, so the stored one stays");
         kept!.Scopes.Should().Equal("openid");
         (await Providers().GetAsync(stale, CancellationToken.None)).Should().BeEquivalentTo(new { IsEnabled = false });
         (await Providers().GetAsync(stale, CancellationToken.None))!.UpdatedAt.Should().BeAfter(Past);

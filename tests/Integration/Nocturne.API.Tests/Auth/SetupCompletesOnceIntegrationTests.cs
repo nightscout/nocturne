@@ -79,8 +79,8 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
         await conn.ExecuteAsync("""
             DELETE FROM passkey_credentials WHERE subject_id IN
                 (SELECT subject_id FROM tenant_members WHERE tenant_id = @tenant);
-            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, claim_mappings, default_roles, created_at, updated_at)
-            VALUES (@provider, 'Setup once IdP', @issuer, @client, true, 0, '["openid"]'::jsonb, '{}'::jsonb, '[]'::jsonb, now(), now());
+            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, default_roles, created_at, updated_at)
+            VALUES (@provider, 'Setup once IdP', @issuer, @client, true, 0, '["openid"]'::jsonb, '[]'::jsonb, now(), now());
             """,
             ("tenant", Fixture.TenantId), ("provider", _providerId), ("issuer", _issuer),
             ("client", $"client-{_providerId:N}"));
