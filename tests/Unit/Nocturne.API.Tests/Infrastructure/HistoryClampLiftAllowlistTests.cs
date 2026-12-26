@@ -141,6 +141,8 @@ public class HistoryClampLiftAllowlistTests
         // The meal endpoint's recreation check agrees with the lifted sync-key match it guards; it returns a
         // bool the write's own refusal already gives.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.IsRecreationBlockedAsync",
+        // The insulin of a hidden dose sent again decides only whether the write keeps the insulin settings of the row; no answer or refusal depends on it.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.FindHiddenInsulinsAsync",
         // A save of sleep asks which deleted night its id names, as the upsert after it matches; it returns only a bool.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/ActivityRecordRepository.cs: ActivityRecordRepository.IsSleepDeletedByUserAsync",
         // The stored times a sync-key upsert moves only key cache clears and never reach the caller.
