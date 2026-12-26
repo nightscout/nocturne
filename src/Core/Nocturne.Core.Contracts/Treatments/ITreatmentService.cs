@@ -84,6 +84,13 @@ public interface ITreatmentService
     Task<IEnumerable<Treatment>> QueryTreatmentsAsync(TreatmentQuery query, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The treatments of <see cref="GetTreatmentsByRangeAsync"/> that insulin or carbs were recorded for, with their time,
+    /// insulin and carbs alone sure to be as it gives them: their notes and foods are not read. In no order. A caller that
+    /// asks as of many instants shares the answers, so it may not change one.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Returns treatments whose <see cref="Treatment.Mills"/> falls within
     /// <c>[fromMills, toMills]</c>, for the current tenant. Useful for replay or other
     /// point-in-time evaluation needing a stable window that is independent of how many
