@@ -106,8 +106,8 @@ export function buildBotApiClient(api: ApiClient): BotApiClient {
           signal
         );
       },
-      getLinkDisplay: (linkId, platform, platformUserId, signal) =>
-        api.chatIdentityDirectory.getLinkDisplay(linkId, platform, platformUserId, signal),
+      getLinkDisplay: (linkId, platform, platformUserId, forGroup, signal) =>
+        api.chatIdentityDirectory.getLinkDisplay(linkId, platform, platformUserId, forGroup, signal),
     },
     pendingLinks: {
       create: async (platform, platformUserId, platformUserName, tenantSlug, source, signal) => {
