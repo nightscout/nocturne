@@ -155,6 +155,89 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
             .Pagination.Total.Should().Be(1);
     }
 
+    /// <summary>What is stored without its dose tells the uploader and the owner, by each way a v1 client writes it.</summary>
+    [Theory]
+    [InlineData("Correction Bolus", "insulin", "notes", "hi", false)]
+    [InlineData("Meal Bolus", "insulin", "carbs", 20, false)]
+    [InlineData("Meal Bolus", "insulin", "carbs", 20, true)]
+    [InlineData("Meal Bolus", "carbs", "insulin", 2, false)]
+    [InlineData("Temp Basal", "absolute", "duration", 30, false)]
+    [InlineData("Temp Basal", "duration", "absolute", 1.5, false)]
+    public async Task A_treatment_stored_without_its_dose_is_told_to_the_uploader_and_the_owner(
+        string eventType, string unreadable, string field, object value, bool put)
+    {
+        var sent = new Dictionary<string, object>
+        {
+            ["_id"] = Id, ["eventType"] = eventType, [unreadable] = "abc", [field] = value, ["created_at"] = RecentText,
+        };
+
+        // The second is a resend over what the first stored.
+        foreach (var _ in new[] { 1, 2 })
+        {
+            using var response = put
+                ? await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", sent)
+                : await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", sent);
+            var answer = await ReadAsync(response);
+            (answer.ValueKind == JsonValueKind.Array ? answer[0] : answer).GetProperty("nocturneError").GetString()
+                .Should().Contain(unreadable == "absolute" ? "rate" : unreadable).And.Contain("the rest of the treatment is stored");
+        }
+
+        (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle()
+            .Which.TryGetProperty("nocturneError", out _).Should().BeFalse();
+        var rejected = await RejectedAsync();
+        rejected.Should().ContainSingle().Which.Occurrences.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_treatment_whose_dose_is_read_from_another_field_or_sent_again_tells_nothing()
+    {
+        await PostAsync("treatments", new object[]
+        {
+            new { eventType = "Temp Basal", rate = "abc", absolute = 1.5, duration = 30, created_at = Recent },
+            new { _id = Id, eventType = "Meal Bolus", insulin = "abc", carbs = 20, created_at = Recent.AddMinutes(1) },
+            new { _id = Id, eventType = "Meal Bolus", insulin = 2, carbs = 20, created_at = Recent.AddMinutes(1) },
+            new { eventType = "Note", notes = "hi", duration = "abc", created_at = Recent.AddMinutes(5) },
+        });
+
+        (await RejectedAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_reason_stands_beside_the_treatment_it_is_about()
+    {
+        using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new object[]
+        {
+            new { _id = "65a1b2c3d4e5f60718293a41", eventType = "Correction Bolus", insulin = "abc", created_at = Recent },
+            new { _id = "65a1b2c3d4e5f60718293a42", eventType = "Correction Bolus", insulin = 1, created_at = Recent.AddMinutes(1) },
+            new { _id = "65a1b2c3d4e5f60718293a43", eventType = "Meal Bolus", insulin = 1, carbs = "abc", created_at = Recent.AddMinutes(2) },
+        });
+
+        (await ReadAsync(response)).EnumerateArray()
+            .Select(t => t.TryGetProperty("nocturneError", out var reason) ? reason.GetString()!.Contains("is stored") : (bool?)null)
+            .Should().Equal(false, null, true);
+    }
+
+    private async Task<IReadOnlyList<RejectedUpload>> RejectedAsync() =>
+        [.. (await WithTenantScopeAsync(services => services.GetRequiredService<IRejectedUploadStore>().GetAsync(10, 0, default))).Data];
+
+    [Fact]
+    public async Task A_meal_moved_with_a_dose_that_cannot_be_read_is_answered_as_the_next_read_serves_it()
+    {
+        await PostAsync("treatments", new { _id = Id, eventType = "Meal Bolus", insulin = 5, carbs = 40, created_at = RecentText });
+
+        using var response = await AuthenticatedClient.PutAsJsonAsync(
+            $"/api/v1/treatments/{Id}",
+            new { eventType = "Meal Bolus", insulin = "abc", carbs = 50, created_at = Recent.AddMinutes(10) });
+        var answer = await ReadAsync(response);
+
+        var served = (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle().Subject;
+        served.GetProperty("insulin").GetDouble().Should().Be(5);
+        served.GetProperty("carbs").GetDouble().Should().Be(50);
+        answer.GetProperty("insulin").GetDouble().Should().Be(5);
+        answer.GetProperty("carbs").GetDouble().Should().Be(50);
+        answer.GetProperty("created_at").GetString().Should().Be(served.GetProperty("created_at").GetString());
+    }
+
     [Fact]
     public async Task A_treatment_saved_by_id_keeps_a_text_with_half_a_surrogate_pair()
     {

@@ -23,4 +23,16 @@ internal static class TreatmentRefusal
         logger.LogRefused(nameof(Treatment), reason, treatment.DataSource ?? "api", refusal);
         return new BulkWriteRejection<Treatment>(index, treatment, $"{reason}; parts of the treatment may be stored");
     }
+
+    /// <summary>
+    /// Words a treatment stored without the doses that cannot be read (<see cref="UnreadDoseFields.LeftOut"/>) for the
+    /// rejected uploads. It holds a copy, since naming the stored treatment changes the id of the one written.
+    /// </summary>
+    internal static BulkWriteRejection<Treatment> StoredInPart(ILogger logger, int index, Treatment treatment)
+    {
+        var fields = string.Join(" and ", UnreadDoseFields.LeftOut(treatment));
+        logger.LogWarning("Stored a treatment from {Origin} without its {Fields}, sent as no number", treatment.DataSource ?? "api", fields);
+        return new BulkWriteRejection<Treatment>(
+            index, treatment.ShallowCopy(), $"The value of {fields} is not a number and was left out; the rest of the treatment is stored");
+    }
 }

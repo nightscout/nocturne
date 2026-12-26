@@ -117,7 +117,8 @@
         <p class="text-sm text-muted-foreground">
           Records an uploader sent that Nocturne answered but could not store, because a value in
           them could not be stored as sent. Most uploaders show them as saved, but they are not in
-          your data. Nocturne keeps a copy of a treatment, with long text made shorter. For other
+          your data. When the reason says that the rest of the treatment is stored, only the value it
+          names is not in your data. Nocturne keeps a copy of a treatment, with long text made shorter. For other
           records, Nocturne keeps only the cause and the number of records.
         </p>
       </div>
@@ -225,7 +226,7 @@
 >
   {#snippet description()}
     Remove the {formatNumber(rows.length)} rejected uploads on this page? Export them first to keep
-    a copy of what is listed. They are not in your data and cannot be recovered once cleared.
+    a copy of what is listed. You cannot recover this list after you clear it.
     Uploads not on this page are kept.
   {/snippet}
 </ConfirmDialog>

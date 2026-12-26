@@ -12,14 +12,15 @@ namespace Nocturne.API.Helpers;
 public static class TreatmentEcho
 {
     /// <summary>
-    /// The member a refused treatment's echo carries, saying why it was not stored. Namespaced so it
+    /// The member the echo of a refused treatment carries, saying why it was not stored, and the echo of one stored
+    /// without a dose, saying what was left out. Namespaced so it
     /// cannot be mistaken for a field a client sent.
     /// </summary>
     public const string RefusalMember = "nocturneError";
 
     /// <summary>
     /// The written treatments with each refused one put back at its position, as submitted and
-    /// carrying <see cref="RefusalMember"/>.
+    /// carrying <see cref="RefusalMember"/>, which one stored in part carries too.
     /// </summary>
     /// <remarks>
     /// NIGHTSCOUT-COMPAT: Nightscout stores any document, so v1 uploaders treat every element of a
@@ -29,14 +30,25 @@ public static class TreatmentEcho
     /// </remarks>
     public static Treatment[] InSubmittedOrder(BulkWrite<Treatment> written)
     {
-        if (written.Rejected.Count == 0)
+        if (written.Rejected.Count == 0 && written.StoredInPart.Count == 0)
             return [.. written];
 
         var echo = new List<Treatment>(written);
         foreach (var refused in written.Rejected.OrderBy(r => r.Index))
             echo.Insert(refused.Index, Refused(refused.Record, refused.Reason));
 
+        foreach (var stored in written.StoredInPart)
+            echo[stored.Index] = StoredInPart(echo[stored.Index], stored.Reason);
+
         return [.. echo];
+    }
+
+    /// <summary>A copy of <paramref name="treatment"/> carrying <see cref="RefusalMember"/>: write-back may still send the original.</summary>
+    public static Treatment StoredInPart(Treatment treatment, string reason)
+    {
+        var echo = treatment.ShallowCopy();
+        echo.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : [];
+        return Refused(echo, reason);
     }
 
     /// <summary><paramref name="treatment"/> as submitted, carrying <see cref="RefusalMember"/>.</summary>
