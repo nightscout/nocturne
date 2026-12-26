@@ -150,10 +150,13 @@ internal sealed class V4TreatmentWrites(
     private async Task<List<Outgoing>> SendKeptAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
     {
         await ReadAgainAsync(changes, ct);
+        // An app can have sent again since what it had taken back, and the document is that record's then.
+        var sentAgain = (await StoredUnderAsync([.. changes.Stayed.Values.SelectMany(stayed => stayed).Select(d => d.Id).Distinct()], ct))
+            .Select(row => row.Key).ToHashSet();
         if (changes.OnlySent)
         {
             var sent = await sentRecords.GetSentRowsAsync([.. changes.Written.Keys], ct);
-            foreach (var id in changes.Written.Keys.Where(id => !sent.Contains(id) && !changes.StoredAgain.ContainsKey(id) && !changes.Stayed.ContainsKey(id)))
+            foreach (var id in changes.Written.Keys.Where(id => !sent.Contains(id) && !changes.StoredAgain.ContainsKey(id) && StayedFor(id).All(stayed => sentAgain.Contains(stayed.Id))))
                 changes.Written.TryRemove(id, out _);
             Guid[] deleted = [.. changes.Deleted.Keys];
             var sentDeleted = (await sentRecords.GetSentDeletedRowsAsync(deleted, ct))
@@ -172,13 +175,10 @@ internal sealed class V4TreatmentWrites(
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
         var outgoing = await ToWriteAsync(OnePerKey(parts), rows, changes, ct);
         var kept = changes.AreTakenBack ? await KeepReportedAsync(rows, changes, ct) : [];
-        // An app can have sent again since what it had taken back, and the document is that record's then.
-        var storedAgain = (await StoredUnderAsync([.. changes.Stayed.Values.SelectMany(stayed => stayed).Select(d => d.Id).Distinct()], ct))
-            .Select(row => row.Key).ToHashSet();
         foreach (var document in outgoing)
         {
-            document.Absorbs.UnionWith(
-                document.Rows.SelectMany(r => changes.Stayed.GetValueOrDefault(r.Id) ?? []).Where(stayed => !storedAgain.Contains(stayed.Id)));
+            document.Absorbs.UnionWith(document.Rows.SelectMany(r => StayedFor(r.Id))
+                .Where(stayed => !sentAgain.Contains(stayed.Id) || document.Rows.Any(r => r.Key == stayed.Id)));
             // A calculation with a key of its own may have another app's document there. Kept as sent, it would have a
             // later send of its dose take the place of that document.
             document.Treatment.CarriedRows =
@@ -215,6 +215,8 @@ internal sealed class V4TreatmentWrites(
         await KeepStoredAgainAsync(
             changes, rows, [.. outgoing.SelectMany(o => o.Absorbs).Concat(absorbedByNone.Select(gone => gone.Document)).Select(d => d.Id).Distinct()], ct);
         return outgoing;
+
+        IReadOnlyList<SentDocument> StayedFor(Guid id) => changes.Stayed.GetValueOrDefault(id) ?? [];
     }
 
     /// <summary>

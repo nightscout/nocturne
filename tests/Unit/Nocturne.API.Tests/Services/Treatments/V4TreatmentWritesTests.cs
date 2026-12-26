@@ -591,8 +591,8 @@ public class V4TreatmentWritesTests
     }
 
     /// <summary>
-    /// A dose a pump never had sent takes the place of the app's document that had stayed for it, unless the app has sent
-    /// its own again since.
+    /// A dose a pump never had sent takes the place of the app's document that had stayed for it. Once the app has sent its
+    /// own again, that has the document, and the pump's is as little sent as any other of a connector.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -613,8 +613,34 @@ public class V4TreatmentWritesTests
 
         await SendAsync(changes, sentAgain ? [pump, other, again] : [pump, other]);
 
+        if (sentAgain)
+        {
+            _updates.Should().BeEmpty();
+            return;
+        }
+
         _updates.Should().ContainSingle().Which.Insulin.Should().Be(3);
-        _absorbed.Should().ContainSingle().Which.Should().Equal(sentAgain ? [] : [stayed]);
+        _absorbed.Should().ContainSingle().Which.Should().Equal(stayed);
+    }
+
+    /// <summary>The document sent carries what the app sent again, so the app's own would count that twice.</summary>
+    [Fact]
+    public async Task ACorrectionByAConnector_ThatCarriesWhatTheAppSentAgain_TakesThePlaceOfItsDocument()
+    {
+        var pump = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 3, LegacyId = "pump-1", DataSource = "pump-connector", CorrelationId = Guid.CreateVersion7() };
+        var again = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 20, LegacyId = "app-1", DataSource = "phone", CorrelationId = pump.CorrelationId };
+        _upstream.Setup(u => u.HoldsAnothersAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        SentDocument stayed = new("app-1", IsNocturnes: true);
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { OnlySent = true, Stayed = new Dictionary<Guid, IReadOnlyList<SentDocument>> { [pump.Id] = [stayed] } };
+        changes.Written[pump.Id] = V4TreatmentChanges.RowOf(pump)!;
+
+        await SendAsync(changes, pump, again);
+
+        var sent = _updates.Should().ContainSingle().Subject;
+        (sent.Insulin, sent.Carbs).Should().Be((3, 20));
+        _absorbed.Should().ContainSingle().Which.Should().Equal(stayed);
     }
 
     private static void Wrote(V4TreatmentChanges changes, params IV4Record[] records)
