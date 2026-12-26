@@ -38,7 +38,7 @@ namespace Nocturne.API.Tests.Integration;
 /// last minutes and reconciles only the last day. A change to the old override then reaches the store
 /// only through the read of open spans by id.
 /// </summary>
-[Collection(ApiIntegrationShards.Five)]
+[Collection(ApiIntegrationShards.Ten)]
 [Trait("Category", "Integration")]
 public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

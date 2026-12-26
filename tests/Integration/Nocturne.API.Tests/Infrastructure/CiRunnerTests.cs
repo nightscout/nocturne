@@ -34,7 +34,7 @@ public partial class CiRunnerTests
 
         var match = MatrixRunners().Match(workflow);
 
-        match.Success.Should().BeTrue("the integration-api job lists its runners as `runner: [1, 2]`");
+        match.Success.Should().BeTrue("the integration-api job lists its runners as `runner: [1, 2, 3]`");
         match.Groups["runners"].Value.Split(',').Select(runner => int.Parse(runner.Trim()))
             .Should().BeEquivalentTo(CiRunners.All, "a runner the matrix leaves out never runs its tests");
     }
