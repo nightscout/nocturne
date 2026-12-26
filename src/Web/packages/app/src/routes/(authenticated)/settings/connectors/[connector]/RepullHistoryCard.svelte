@@ -224,6 +224,7 @@
               foodsNotToldApart={result.foodsNotToldApart}
               carbsInExchanges={result.carbsInExchanges}
               unreadableBasalPrograms={result.unreadableBasalPrograms}
+              unansweredDays={result.unansweredDays}
               heldByAnotherSource={result.itemsHeldByAnotherSource}
               historyToCome={result.historyToCome}
             />

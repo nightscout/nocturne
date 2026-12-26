@@ -1,6 +1,6 @@
 import { least } from "d3";
 import { drawnSegmentEnd, type RunPoint } from "@nocturne/charts/core";
-import type { GlucoseTracePoint } from "#lib/api/index.js";
+import type { GlucoseTracePoint, SensorRangeSide } from "#lib/api/index.js";
 
 /** The radius, in pixels, of a dot in a run too short for a line. */
 export const DOT_RADIUS = 2;
@@ -11,6 +11,8 @@ export interface TracePoint extends RunPoint {
   v: number;
   low: number;
   high: number;
+  side?: SensorRangeSide;
+  isEstimate?: boolean;
 }
 
 export function tracePoints(trace: GlucoseTracePoint[] | null): TracePoint[] {
@@ -21,6 +23,8 @@ export function tracePoints(trace: GlucoseTracePoint[] | null): TracePoint[] {
     low: p.min ?? 0,
     high: p.max ?? 0,
     startsRun: p.startsRun,
+    side: p.outsideSensorRange,
+    isEstimate: p.isEstimate,
   }));
 }
 

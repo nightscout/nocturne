@@ -102,6 +102,7 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Controllers/V4/Monitoring/AlertRulesController.cs"] = (Reads.LivesWithSum, "stamps the caller's own alert channels with their end; the overlap check reads the profile only for a caller who may"),
         ["src/API/Nocturne.API/Controllers/V4/Monitoring/AlertsController.cs"] = (Reads.AccessCheck, "redacts what met an alert for a caller who may not read it"),
         ["src/API/Nocturne.API/Controllers/V4/Platform/ServicesController.cs"] = (Reads.LivesWithSum, "a saved secret stops with the credential maker's end; who may adopt one reads the ceiling"),
+        ["src/API/Nocturne.API/Controllers/V4/Profiles/AidConfigurationsController.cs"] = (Reads.AccessCheck, "does not call the history a clamped caller may not read unknown"),
         ["src/API/Nocturne.API/Controllers/V4/Profiles/ProfileHistoryController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Profiles/UISettingsController.cs"] = (Reads.AccessCheck, "gates a settings section on its read scope"),
         ["src/API/Nocturne.API/Controllers/V4/Realtime/LegacySocketController.cs"] = (Reads.AccessCheck, "gates a classic socket's write on the caller's own scopes"),

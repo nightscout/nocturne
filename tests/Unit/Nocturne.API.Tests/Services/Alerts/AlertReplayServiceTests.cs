@@ -331,8 +331,10 @@ public class AlertReplayServiceTests
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
         var import = Arriving(windowStart.AddMinutes(30), 130, TimeSpan.FromDays(1));
+        var afterSilence = Reading(windowStart.AddMinutes(2.5), 100);
+        StoredAfterSilence.Mark(afterSilence);
         SetupReadings(
-            Reading(windowStart.AddMinutes(2.5), 100),
+            afterSilence,
             Arriving(windowStart.AddMinutes(19), 110, TimeSpan.FromMinutes(6)),
             Arriving(windowStart.AddMinutes(23), 120, TimeSpan.FromSeconds(30)),
             import);
@@ -350,12 +352,15 @@ public class AlertReplayServiceTests
         engine.Input.Ticks.Select(t => ((t.At - windowStart).TotalMinutes, t.Reading, t.Context.LatestValue))
             .Should().Equal(new (double, bool, decimal?)[]
             {
-                (0, true, null), (2.5, true, 100m), (7.5, false, 100m), (12.5, false, 100m),
-                (17.5, false, 100m), (22.5, false, 100m), (23.5, true, 120m), (25, true, 120m),
+                (0, true, null), (2.5, true, null), (7.5, false, null), (12.5, false, null),
+                (17.5, false, null), (22.5, false, null), (23.5, true, 120m), (25, true, 120m),
                 (30, true, 130m), (35, false, 130m),
             });
         var imported = engine.Input.Ticks.Single(t => t.At == windowStart.AddMinutes(30)).Context;
         imported.LatestReceivedAt.Should().BeNull("imported history was not received by live as it came");
+        engine.Input.Ticks.Single(t => t.At == windowStart.AddMinutes(2.5)).Context.LastReadingAt
+            .Should().Be(windowStart.AddMinutes(2.5), "it is still the last signal");
+        engine.Input.Ticks.Single(t => t.At == windowStart.AddMinutes(2.5)).Context.LatestSource.Should().NotBeNull();
         engine.Input.Ticks.Single(t => t.At == windowStart.AddMinutes(23.5)).Context.LatestReceivedAt
             .Should().Be(windowStart.AddMinutes(23.5));
     }

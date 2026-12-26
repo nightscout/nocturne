@@ -18,8 +18,11 @@ public sealed record ServedRecord<TModel>(TModel Record, Guid RecordId, Guid Id,
     public bool ServedAsAnother => Id != RecordId;
 }
 
-/// <summary>A duplicate group with two or more live <paramref name="Members"/> and its live <paramref name="Primary"/>, one of them.</summary>
-public sealed record LiveDuplicateGroup<TEntity>(TEntity Primary, IReadOnlyList<TEntity> Members);
+/// <summary>
+/// A duplicate group with two or more live <paramref name="Members"/>, its live <paramref name="Primary"/> and the
+/// <paramref name="Identity"/> it is served under, both among them.
+/// </summary>
+public sealed record LiveDuplicateGroup<TEntity>(TEntity Primary, TEntity Identity, IReadOnlyList<TEntity> Members);
 
 /// <summary>
 /// What v1 and v3 served before a delete took records of a duplicate group, or a record linked with no other.
@@ -383,7 +386,7 @@ public static class DuplicateGroupServing
         [
             .. groups.Values.Distinct()
                 .Where(g => g.Primary is not null)
-                .Select(g => new LiveDuplicateGroup<TEntity>(g.Primary!, g.Members)),
+                .Select(g => new LiveDuplicateGroup<TEntity>(g.Primary!, g.Identity, g.Members)),
         ];
     }
 

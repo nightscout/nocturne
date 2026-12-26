@@ -1673,6 +1673,9 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.RedatedTempBasals.Should().BeEmpty();
     }
 
+    private static string NewestSpan(Fixture fixture) =>
+        fixture.Publisher.RedatedTempBasals.MaxBy(span => span.StartTimestamp)!.LegacyId!;
+
     [Fact]
     public async Task A_recorrection_moves_every_stored_record_it_fetched_and_keeps_the_end_of_the_newest_span()
     {
@@ -1685,7 +1688,7 @@ public partial class TandemE2eSyncTests
             fixture.Publisher.TempBasals.Select(b => b.LegacyId));
         fixture.Publisher.RedatedBolusCalculations.Should().ContainSingle();
         fixture.Publisher.RedatedBoluses.Should().ContainSingle();
-        fixture.Publisher.TempBasalsKeepLengthAt.Should().OnlyContain(at => at == fixture.Publisher.RedatedTempBasals.Max(b => b.StartTimestamp));
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().Equal(NewestSpan(fixture));
     }
 
     [Fact]
@@ -1701,8 +1704,7 @@ public partial class TandemE2eSyncTests
             [Utc(2026, 5, 14, 4, 0, 0), Utc(2026, 5, 14, 4, 30, 0)]);
         fixture.Publisher.RedatedBolusCalculations.Should().ContainSingle()
             .Which.Timestamp.Should().Be(Utc(2026, 5, 14, 4, 20, 30));
-        fixture.Publisher.TempBasalsKeepLengthAt.Should().NotBeEmpty().And.OnlyContain(
-            at => at == fixture.Publisher.RedatedTempBasals.Max(b => b.StartTimestamp));
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().Equal(NewestSpan(fixture));
     }
 
     [Fact]
@@ -1721,8 +1723,7 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.TempBasals.Should().NotContain(b => b.LegacyId == before.LegacyId);
         fixture.Publisher.TempBasalsKept.Should().ContainSingle().Which!.Should().NotContain(before.LegacyId!);
         fixture.Publisher.TempBasalsReconciled.Should().Equal(false);
-        fixture.Publisher.TempBasalsKeepLengthAt.Should().OnlyContain(
-            at => at == fixture.Publisher.RedatedTempBasals.Max(b => b.StartTimestamp));
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().Equal(NewestSpan(fixture));
     }
 
     [Fact]
@@ -1751,7 +1752,7 @@ public partial class TandemE2eSyncTests
 
         result.Success.Should().BeTrue();
         fixture.Publisher.RedatedTempBasals.Should().NotBeEmpty();
-        fixture.Publisher.TempBasalsKeepLengthAt.Should().NotBeEmpty().And.OnlyContain(at => at == null);
+        fixture.Publisher.TempBasalsKeepLengthOf.Should().ContainSingle().Which.Should().BeEmpty();
     }
 
     [Fact]
@@ -1953,6 +1954,9 @@ public partial class TandemE2eSyncTests
         Action? beforeAnswer = null)
         : HttpMessageHandler
     {
+        /// <summary>Answers a request in place of the bodies, or throws, or leaves it to them with <c>null</c>.</summary>
+        public Func<string, HttpResponseMessage?>? Answers { get; set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -1966,6 +1970,8 @@ public partial class TandemE2eSyncTests
                 request.RequestUri?.GetLeftPart(UriPartial.Authority)));
 
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (Answers?.Invoke(pathAndQuery) is { } answer)
+                return answer;
             if (timesOutOn is not null && path.Contains(timesOutOn, StringComparison.OrdinalIgnoreCase))
             {
                 cancelsOnTimeout?.Cancel();
@@ -2206,16 +2212,16 @@ public partial class TandemE2eSyncTests
             Task.FromResult(true);
         public List<bool> TempBasalsReconciled { get; } = [];
         public List<Func<string, SourcePosition?>?> TempBasalsPositionOf { get; } = [];
-        public List<DateTime?> TempBasalsKeepLengthAt { get; } = [];
+        public List<IReadOnlySet<string>?> TempBasalsKeepLengthOf { get; } = [];
         public List<Bolus> RedatedBoluses { get; } = [];
         public List<CarbIntake> RedatedCarbIntakes { get; } = [];
         public List<BGCheck> RedatedBGChecks { get; } = [];
         public List<DeviceEvent> RedatedDeviceEvents { get; } = [];
 
         public Task<bool> RedateTempBasalsAsync(
-            IEnumerable<TempBasal> records, string source, CancellationToken ct = default, DateTime? keepLengthAt = null)
+            IEnumerable<TempBasal> records, string source, CancellationToken ct = default, IReadOnlySet<string>? keepLengthOf = null)
         {
-            TempBasalsKeepLengthAt.Add(keepLengthAt);
+            TempBasalsKeepLengthOf.Add(keepLengthOf);
             return FailRedates ? Task.FromResult(false) : Record(RedatedTempBasals, records);
         }
 
@@ -2516,6 +2522,15 @@ public partial class TandemE2eSyncTests
                 publisher ?? Publisher,
                 therapySettings,
                 timezoneTimeline);
+            _handler = handler;
+        }
+
+        private readonly CapturingHandler _handler;
+
+        /// <inheritdoc cref="CapturingHandler.Answers"/>
+        public Func<string, HttpResponseMessage?> Answers
+        {
+            init => _handler.Answers = value;
         }
 
         public void ServePumper(string pumperJson) => _responses["/api/reports/bff/pumper/"] = pumperJson;
