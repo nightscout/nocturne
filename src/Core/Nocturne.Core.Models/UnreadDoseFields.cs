@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Serializers;
@@ -37,8 +35,10 @@ public static class UnreadDoseFields
         return fields;
     }
 
-    private static readonly string[] DoseFields =
-        ["insulin", "amount", "carbs", "absolute", "percent", "rate", "duration", "durationInMilliseconds"];
+    private static readonly HashSet<string> DoseFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "insulin", "amount", "carbs", "absolute", "percent", "rate", "duration", "durationInMilliseconds",
+    };
 
     /// <summary>
     /// Keeps the dose fields of <paramref name="document"/>, which <paramref name="treatment"/> was read from or changed
@@ -49,23 +49,28 @@ public static class UnreadDoseFields
         Dictionary<string, JsonElement>? sent = null;
         foreach (var property in document.EnumerateObject())
         {
-            if (IsDoseField(property) && IsNoNumber(property.Value))
-                (sent ??= new(StringComparer.Ordinal))[property.Name] = property.Value.Clone();
+            if (NameOf(property) is not { } name || !DoseFields.Contains(name))
+                continue;
+            if (IsNoNumber(property.Value))
+                (sent ??= new(StringComparer.OrdinalIgnoreCase))[name] = property.Value.Clone();
+            else if (IsGiven(property.Value))
+                sent?.Remove(name);
         }
 
-        treatment.UnreadDosesAsSent = sent;
+        treatment.UnreadDosesAsSent = sent is { Count: > 0 } ? sent : null;
     }
 
-    /// <remarks>By its raw name, since the name of another field may hold half a surrogate pair, which cannot be read.</remarks>
-    private static bool IsDoseField(JsonProperty property)
+    /// <summary>The name of <paramref name="property"/>, or null for one with half a surrogate pair, which cannot be read.</summary>
+    private static string? NameOf(JsonProperty property)
     {
-        foreach (var field in DoseFields)
+        try
         {
-            if (Ascii.EqualsIgnoreCase(JsonMarshal.GetRawUtf8PropertyName(property), field))
-                return true;
+            return property.Name;
         }
-
-        return false;
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static bool IsNoNumber(JsonElement value)

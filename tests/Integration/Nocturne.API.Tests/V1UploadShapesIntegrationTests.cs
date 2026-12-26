@@ -312,7 +312,8 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
         using var response = client switch
         {
             "v3" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", body),
-            "v3 bulk" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments/bulk", new JsonArray(body)),
+            "v3 bulk" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments/bulk", new JsonArray(
+                new JsonObject { ["eventType"] = "Note", ["notes"] = "hi", ["created_at"] = RecentText }, body)),
             "v3 replace" => await AuthenticatedClient.PutAsJsonAsync($"/api/v3/treatments/{Id}", body),
             _ => null,
         };
@@ -336,6 +337,22 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
 
         Kept((await RejectedAsync()).Should().ContainSingle().Subject).GetProperty("duration").GetString().Should().Be(sent);
         (await GetAsync("treatments")).GetRawText().Should().NotContain(sent);
+    }
+
+    [Fact]
+    public async Task A_dose_in_a_form_the_store_refuses_is_kept_and_does_not_fail_the_batch()
+    {
+        using var content = new StringContent(
+            $$"""
+            [{"eventType":"Correction Bolus","insulin":1e200000,"created_at":"{{RecentText}}"},
+             {"eventType":"Correction Bolus","insulin":{"a":1,"a":2},"created_at":"{{RecentText}}"},
+             {"eventType":"Correction Bolus","insulin":1.5,"created_at":"{{RecentText}}"}]
+            """, Encoding.UTF8, "application/json");
+        using var response = await AuthenticatedClient.PostAsync("/api/v1/treatments", content);
+
+        (await ReadAsync(response)).GetArrayLength().Should().Be(3);
+        (await RejectedAsync()).Select(r => Kept(r).GetProperty("insulin").ToString().Replace(" ", ""))
+            .Should().BeEquivalentTo("1e200000", """{"a":2}""");
     }
 
     private static JsonElement Kept(RejectedUpload upload) => JsonDocument.Parse(upload.Payload).RootElement;

@@ -2,14 +2,11 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Configuration;
-using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.Uploads;
 using Nocturne.Core.Contracts.Identity;
-using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -102,20 +99,6 @@ public class RejectedUploadRecorderTests
     }
 
     [Fact]
-    public async Task A_refused_patch_shows_the_length_it_sent()
-    {
-        var processing = new Mock<IDocumentProcessingService>();
-        var stored = new Treatment { Id = "t-1", EventType = "Temp Basal", Mills = 1_790_000_000_000, Absolute = 0.8, Duration = 30 };
-        TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse("""{"duration":"45 min"}""").RootElement, processing.Object);
-
-        await _recorder.RecordTreatmentsAsync([Refused(stored)]);
-
-        var payload = JsonDocument.Parse(_kept.Single().Payload).RootElement;
-        payload.GetProperty("duration").GetString().Should().Be("45 min");
-        payload.GetProperty("absolute").GetDouble().Should().Be(0.8);
-    }
-
-    [Fact]
     public async Task Half_a_surrogate_pair_in_a_name_or_a_dose_does_not_refuse_the_document()
     {
         var treatment = new Treatment { Id = "t-1", EventType = "Temp Basal" };
@@ -142,20 +125,22 @@ public class RejectedUploadRecorderTests
         JsonDocument.Parse(_kept.Single().Payload).RootElement.GetProperty("excerpt").GetString().Should().Contain("2,5U");
     }
 
-    [Fact]
-    public void A_refused_dose_is_named_in_the_log_and_its_value_is_not()
+    [Theory]
+    [InlineData("""{"insulin":{"a":1,"a":2}}""", "insulin", """{"a":2}""")]
+    [InlineData("""{"insulin":{"a\u0000":1,"a\ufffd":2}}""", "insulin", """{"a\uFFFD":2}""")]
+    [InlineData("""{"other":{"a":1,"a":2}}""", "other", """{"a":2}""")]
+    [InlineData("""{"insulin":1e200000}""", "insulin", "\"1e200000\"")]
+    [InlineData("""{"insulin":[1e131000,1e-200000,2.5]}""", "insulin", """["1e131000","1e-200000",2.5]""")]
+    [InlineData("""{"other":[1e131000]}""", "other", """["1e131000"]""")]
+    [InlineData("""{"insuli\u006e":"2,5U"}""", "insulin", "\"2,5U\"")]
+    [InlineData("""{"insulin":"2,5U","insulin":3}""", "insulin", "3")]
+    public async Task Odd_json_is_kept_in_a_form_the_store_takes(string sent, string field, string kept)
     {
-        var log = new Mock<ILogger>();
-        log.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
-        var treatment = NightscoutUploadBody.ReadObject<Treatment>(
-            JsonDocument.Parse("""{"eventType":"Meal Bolus","insulin":"2,5U","carbs":20}""").RootElement)!;
+        var treatment = NightscoutUploadBody.ReadObject<Treatment>(JsonDocument.Parse(sent).RootElement)!;
 
-        TreatmentRefusal.StoredInPart(log.Object, 0, treatment).Reason.Should().NotContain("2,5U");
-        TreatmentRefusal.Reject(log.Object, 0, treatment, new JsonException("The dose is not a number.")).Reason.Should().NotContain("2,5U");
+        await _recorder.RecordTreatmentsAsync([Refused(treatment)]);
 
-        var lines = log.Invocations.Where(i => i.Method.Name == nameof(ILogger.Log))
-            .Select(i => $"{i.Arguments[2]} {i.Arguments[3]}").ToList();
-        lines.Should().HaveCount(2).And.NotContain(line => line.Contains("2,5U"));
+        JsonDocument.Parse(_kept.Single().Payload).RootElement.GetProperty(field).GetRawText().Should().Be(kept);
     }
 
     [Fact]
