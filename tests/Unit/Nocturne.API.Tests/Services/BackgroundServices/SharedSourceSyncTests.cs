@@ -66,6 +66,37 @@ public class SharedSourceSyncTests
     }
 
     /// <summary>
+    /// The turns of an open address keep the syncs apart and take nothing else: a reading waits no more than
+    /// a round of the slots longer than it would without them.
+    /// </summary>
+    [Fact]
+    public async Task AtAnAddressWithoutALimit_TheTurnsDelayNoReadingByMoreThanARound()
+    {
+        var paced = new World(Connections, limit: null);
+        var before = new World(Connections, limit: null, paced: false);
+
+        await paced.RunAsync(TimeSpan.FromHours(1));
+        await before.RunAsync(TimeSpan.FromHours(1));
+
+        paced.LongestWait().Should().BeLessThan(before.LongestWait() + TimeSpan.FromSeconds(40));
+        paced.Share.Asked.Should().HaveCountGreaterThan(before.Share.Asked.Count * 9 / 10, "it asks about as often");
+    }
+
+    /// <summary>A limit of one account is that account's: the others go on as at an open address.</summary>
+    [Fact]
+    public async Task AnAccountRefusedForHours_SlowsNoOther()
+    {
+        var world = new World(Connections, limit: null);
+        world.Share.AnswerFirst = (person, now) => person == 1 && now > Start.AddMinutes(20) ? ShareStandIn.TooMany(null) : null;
+
+        await world.RunAsync(Simulated);
+
+        world.LongestWait(except: 1).Should().BeLessThan(TimeSpan.FromMinutes(2));
+        world.FailuresShownTo(1).Should().BePositive("its readings are older than 15 minutes");
+        world.Share.Asked.Count(a => a.Person == 1 && a.Refused).Should().BeLessThan(60, "it asks less and less often");
+    }
+
+    /// <summary>
     /// How long a source answers a connection that is alone with a 429, in seconds, with the honest wait or
     /// without one.
     /// </summary>
@@ -93,7 +124,7 @@ public class SharedSourceSyncTests
             var world = new World(1, limit: null, paced);
             var from = Start.AddMinutes(20);
             var until = from.AddSeconds(limitedSeconds);
-            world.Share.AnswerFirst = now => now >= from && now < until
+            world.Share.AnswerFirst = (_, now) => now >= from && now < until
                 ? ShareStandIn.TooMany(sendsRetryAfter ? until - now : null)
                 : null;
             await world.RunAsync(TimeSpan.FromHours(1.5));
@@ -156,7 +187,7 @@ public class SharedSourceSyncTests
     {
         public List<(int Person, DateTimeOffset At, bool Refused)> Asked { get; } = [];
 
-        public Func<DateTimeOffset, HttpResponseMessage?>? AnswerFirst { get; set; }
+        public Func<int, DateTimeOffset, HttpResponseMessage?>? AnswerFirst { get; set; }
 
         public int Refused => Asked.Count(a => a.Refused);
 
@@ -166,7 +197,7 @@ public class SharedSourceSyncTests
             var query = HttpUtility.ParseQueryString(request.RequestUri!.Query);
             var person = int.Parse(query["sessionID"]!, CultureInfo.InvariantCulture);
 
-            if (AnswerFirst?.Invoke(now) is { } answer)
+            if (AnswerFirst?.Invoke(person, now) is { } answer)
             {
                 Asked.Add((person, now, answer.StatusCode == HttpStatusCode.TooManyRequests));
                 return Task.FromResult(answer);
@@ -242,12 +273,15 @@ public class SharedSourceSyncTests
         /// <summary>How often a person was shown a failed connection after the <see cref="WarmUp"/>.</summary>
         public int FailuresShown => _people.Sum(p => p.FailuresShown);
 
+        public int FailuresShownTo(int person) => _people[person - 1].FailuresShown;
+
         /// <summary>The longest a reading that the source held was not stored, those that never were included.</summary>
-        public TimeSpan LongestWait()
+        public TimeSpan LongestWait(int? except = null)
         {
             var now = _clock.GetUtcNow();
             return _people.SelectMany((person, index) => ShareStandIn.Readings(index + 1, now)
                     .TakeWhile(taken => taken > Start + WarmUp)
+                    .Where(_ => index + 1 != except)
                     .Select(taken => person.Arrived.GetValueOrDefault(taken, now) - ShareStandIn.UploadedAt(index + 1, taken)))
                 .Max();
         }
