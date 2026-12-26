@@ -14,6 +14,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Dexcom.Configurations;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -54,6 +55,7 @@ public class ConnectorConfigurationUnknownKeyTests : IDisposable
             new SecretEncryptionService(new ConfigurationBuilder().Build(), NullLogger<SecretEncryptionService>.Instance),
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
+            Mock.Of<ITenantAccessor>(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),

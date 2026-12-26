@@ -6,6 +6,7 @@ using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -44,6 +45,7 @@ public sealed class ConnectorConfigurationStoredSecretsTests : IDisposable
             _encryption,
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
+            Mock.Of<ITenantAccessor>(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],

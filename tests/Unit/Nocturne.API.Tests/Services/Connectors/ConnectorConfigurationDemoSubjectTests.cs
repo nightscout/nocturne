@@ -10,6 +10,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -68,6 +69,7 @@ public class ConnectorConfigurationDemoSubjectTests : IDisposable
             encryption.Object,
             Mock.Of<ISignalRBroadcastService>(),
             _auditContext,
+            Mock.Of<ITenantAccessor>(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),

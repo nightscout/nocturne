@@ -42,6 +42,7 @@ internal sealed class ConnectorAddressBackfillJob(ILogger<ConnectorAddressBackfi
             return JobOutcome.Resume(null, run.StartedAt + MissingKeyRetryAfter);
 
         var configurations = run.Services.GetRequiredService<IConnectorConfigurationRepository>();
+        var caches = run.Services.GetServices<IConnectorCacheInvalidator>();
 
         var sealedCount = 0;
         var left = 0;
@@ -90,13 +91,9 @@ internal sealed class ConnectorAddressBackfillJob(ILogger<ConnectorAddressBackfi
             if (encryptedAddressesJson is null)
                 continue;
 
-            if (await configurations.SealAddressesAsync(
-                    record.ConnectorName, record.ConfigurationJson, configurationJson, encryptedAddressesJson, ct))
-            {
+            if (await caches.InvalidateAfterAsync(record.ConnectorName, tenantId, () => configurations.SealAddressesAsync(
+                    record.ConnectorName, record.ConfigurationJson, configurationJson, encryptedAddressesJson, ct)))
                 sealedCount++;
-                foreach (var invalidator in run.Services.GetServices<IConnectorCacheInvalidator>())
-                    invalidator.Invalidate(record.ConnectorName, tenantId);
-            }
             else
                 left++;
         }

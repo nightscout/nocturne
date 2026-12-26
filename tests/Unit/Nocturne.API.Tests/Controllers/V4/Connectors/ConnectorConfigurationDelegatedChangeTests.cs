@@ -76,6 +76,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
             _encryption,
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
+            SettableTenantAccessor.Resolved(tenantId),
             _instance,
             Mock.Of<IHostEnvironment>(),
             [_invalidator.Object],
