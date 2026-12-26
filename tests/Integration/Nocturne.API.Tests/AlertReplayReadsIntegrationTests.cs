@@ -392,17 +392,23 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
             IsCurrent = true,
             IsPrimary = named,
         });
+        // The leading records of the groups arrive after the others, so each group is served under the id of the other.
+        var later = new List<SensorGlucoseEntity>();
         for (var (i, at) = (0, Start.AddHours(-10)); at < End.AddHours(1); at = at.AddMinutes(5), i++)
         {
             if (at > End.AddHours(-17) && at < End.AddHours(-16))
                 continue;
             var reading = Glucose(at.AddSeconds(i % 50), i % 37 == 0 ? 10 : 90 + i * 7 % 160, "cgm");
-            db.Add(reading);
-            if (i % 11 == 0)
+            if (i % 11 != 0)
+            {
+                db.Add(reading);
+            }
+            else
             {
                 // Both are shown, as when no pass has flagged the copy yet; every other group is led by its older record.
                 var copy = Glucose(reading.Timestamp.AddMinutes(2), reading.Mgdl + 3, "relay");
-                db.Add(copy);
+                db.Add(i % 2 == 0 ? copy : reading);
+                later.Add(i % 2 == 0 ? reading : copy);
                 var group = Guid.CreateVersion7();
                 foreach (var (row, leads) in new[] { (reading, i % 2 == 0), (copy, i % 2 != 0) })
                     db.LinkedRecords.Add(new LinkedRecordEntity
@@ -422,6 +428,8 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
             if (i % 4 == 0)
                 db.Add(Glucose(at.AddSeconds(90), 300, "other", secondary: true));
         }
+        await db.SaveChangesAsync();
+        db.AddRange(later);
         await db.SaveChangesAsync();
     }
 
@@ -488,6 +496,45 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         {
             _given.Add(JsonSerializer.Serialize(new { glucoseStatus, currentTemp, cob }));
             return null;
+        }
+    }
+
+    /// <summary>Pages that begin and end on and beside the readings, in any order.</summary>
+    [Fact]
+    public async Task The_readings_of_a_page_are_those_its_own_read_gives()
+    {
+        await SeedForecastAsync(named: true);
+        var random = new Random(7635);
+        var asked = Enumerable.Range(0, 250).Select(_ =>
+        {
+            var to = _edges[random.Next(_edges.Count)].AddMilliseconds(random.Next(-1, 2));
+            return (From: to.AddMinutes(-random.Next(0, 90) * 5), To: to, Limit: random.Next(3) == 0 ? 1000 : random.Next(1, 12));
+        }).Where(page => page.To >= Start && page.To < End).ToList();
+
+        var held = await WithTenantScopeAsync(async sp =>
+        {
+            using var window = HistoryReadWindow.Open(Start, End);
+            return await PagesAsync(sp);
+        });
+
+        held.Should().Equal(await WithTenantScopeAsync(PagesAsync));
+
+        async Task<List<string>> PagesAsync(IServiceProvider sp)
+        {
+            var readings = sp.GetRequiredService<ISensorGlucoseRepository>();
+            var pages = new List<string>();
+            foreach (var (from, to, limit) in asked)
+            {
+                pages.Add(JsonSerializer.Serialize(new
+                {
+                    Entries = await readings.GetForEntriesAsync(from, to, null, null, limit, streams: GlucoseStreams.CanonicalExcludingEphemeral),
+                    All = await readings.GetForEntriesAsync(from, to, null, null, limit, offset: 1, descending: false),
+                    OfSource = await readings.GetForEntriesAsync(from, to, null, "relay", limit),
+                    OfDevice = await readings.GetUsableOfDeviceAsync(Cgm, from, to, null),
+                    Latest = await readings.GetLatestUsableOfDeviceAsync(Cgm, from, to, "cgm"),
+                }));
+            }
+            return pages;
         }
     }
 
