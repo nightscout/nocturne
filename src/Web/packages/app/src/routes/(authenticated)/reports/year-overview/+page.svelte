@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { SensorRangeShare } from "#lib/api/index.js";
   import { BAND_KEY_SUFFIX } from "#lib/constants/year-overview-keys.js";
   import { browser } from "$app/env";
   import { goto } from "$app/navigation";
@@ -455,6 +456,7 @@
     totalCount: number;
     filteredCount: number;
     averageGlucoseMgdl: number | null;
+    outsideSensorRange: SensorRangeShare | undefined;
     totalBolusUnits: number | null;
     totalBasalUnits: number | null;
     basalScheduleMissingHours: number;
@@ -484,6 +486,7 @@
         totalCount: day.totalCount ?? 0,
         filteredCount,
         averageGlucoseMgdl: avg,
+        outsideSensorRange: day.outsideSensorRange,
         totalBolusUnits: day.totalBolusUnits ?? null,
         totalBasalUnits: day.totalBasalUnits ?? null,
         basalScheduleMissingHours: day.basalScheduleMissingHours ?? 0,

@@ -39,6 +39,7 @@ internal sealed class ServedTreatmentEvents(
         IReadOnlySet<Guid>? besideStored = null, IEnumerable<Guid>? rows = null)
     {
         var reshaped = ServedReshape.None;
+        var readFailed = false;
         if (reshape is not null && copies is not null && copies.Deleted.Count + copies.Resized.Count + copies.Regrouped.Count + (besideStored?.Count ?? 0) > 0)
         {
             try
@@ -48,6 +49,7 @@ internal sealed class ServedTreatmentEvents(
             catch (Exception ex) when (StoreFailure.Is(ex))
             {
                 logger?.LogWarning(ex, "What reads serve of the records beside those a write changed could not be read");
+                readFailed = true;
                 // A client drops an update of a dose it does not hold, so one served under a new row is still created.
                 var started = (besideStored ?? new HashSet<Guid>()).Except(copies.Joined.SelectMany(ids => ids)).ToHashSet();
                 written = written with
@@ -66,7 +68,11 @@ internal sealed class ServedTreatmentEvents(
         ];
         var served = changes.Select(change => change.Served.Id).Concat(reshaped.Served).ToHashSet();
         List<Treatment> removed =
-            [.. deleted.Concat(reshaped.Removed).Where(treatment => !served.Contains(treatment.Id)).DistinctBy(treatment => treatment.Id)];
+        [
+            .. deleted.SelectMany(treatment => DocumentsOf(treatment, copies, readFailed)).Concat(reshaped.Removed)
+                .Where(treatment => !served.Contains(treatment.Id))
+                .DistinctBy(treatment => treatment.Id),
+        ];
         await TellAsync(
             written with { Changes = changes, Removed = removed },
             [
@@ -74,6 +80,35 @@ internal sealed class ServedTreatmentEvents(
                     .Concat(copies?.Resized.Select(record => record.Id) ?? []).Concat(copies?.Regrouped.Select(record => record.Id) ?? []),
             ], began);
         return reshaped;
+    }
+
+    /// <summary>
+    /// <paramref name="deleted"/> under each id a client may hold it by: the one it was served under, then the own id of
+    /// each of its copies the write deleted (<see cref="TreatmentCopies.Ids"/>). The first is left out when a copy is
+    /// left and it is not known what reads serve now (<paramref name="readFailed"/>): its removal would take a delivered
+    /// dose from clients.
+    /// </summary>
+    private static IEnumerable<Treatment> DocumentsOf(Treatment deleted, LinkedCopies? copies, bool readFailed)
+    {
+        if (deleted.Copies is not { } dose)
+            return [deleted];
+
+        var gone = (copies?.Deleted.SelectMany(ids => ids) ?? []).ToHashSet();
+        if (deleted.RecordId is { } record)
+            gone.Add(record);
+        var ids = dose.Ids.Where(copy => gone.Contains(copy.Key)).Select(copy => copy.Value).Prepend(dose.ServedId).Distinct();
+        return (readFailed && !dose.Ids.Keys.All(gone.Contains) ? ids.Where(id => id != dose.ServedId) : ids)
+            .Select(id => Under(deleted, id));
+    }
+
+    private static Treatment Under(Treatment treatment, string? id)
+    {
+        if (treatment.Id == id)
+            return treatment;
+
+        var document = treatment.ShallowCopy();
+        document.Id = id;
+        return document;
     }
 
     /// <param name="told">What to tell.</param>

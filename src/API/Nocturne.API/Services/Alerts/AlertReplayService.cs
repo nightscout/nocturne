@@ -398,18 +398,20 @@ internal sealed class AlertReplayService(
             var trend = selected?.Trend ?? default;
             hasReadings |= current is not null;
             var valueless = current is not null && !AlertReadings.HasValue(current);
+            // As live: CanonicalAlertEvaluator.ContextOfAsync.
+            var judged = valueless || (current is not null && StoredAfterSilence.Is(current)) ? null : current;
             var glucoseSeries = recent is not null && current is not null
                 ? RecentSeries(recent, current, tick)
                 : [];
 
             var baseContext = new SensorContext
             {
-                LatestValue = valueless ? null : current?.Mgdl.ToDecimal(),
-                LatestOutsideSensorRange = valueless ? null : current?.OutsideSensorRange,
+                LatestValue = judged?.Mgdl.ToDecimal(),
+                LatestOutsideSensorRange = judged?.OutsideSensorRange,
                 LatestTimestamp = current?.Timestamp,
                 LatestReceivedAt = current is not null && arrivals.Live(current) ? current.CreatedAt : null,
-                TrendRate = valueless ? null : trend.Rate,
-                TrendBucket = valueless ? null : trend.Bucket,
+                TrendRate = judged is null ? null : trend.Rate,
+                TrendBucket = judged is null ? null : trend.Bucket,
                 // A tick before the window's first reading reads as fresh rather than as never
                 // having had one (engine-semantics.md §8). After a reading with no value it is the
                 // last reading with one (CanonicalAlertEvaluator.ContextForValueless).

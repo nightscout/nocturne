@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import type { ChartFormat } from "../format.js";
-  import { formatReportFigure, type ReportPanel } from "./types.js";
+  import { formatReportFigure, wordOf, type ReportPanel } from "./types.js";
 
   interface Props {
     panel: ReportPanel;
@@ -30,7 +30,10 @@
       data-testid="report-stat-tiles"
     >
       {#each panel.fields as field (field.name)}
-        {@const figure = formatReportFigure(row[field.name], field, format)}
+        {@const word = wordOf(row, field)}
+        {@const figure = word
+          ? { text: word, unit: null }
+          : formatReportFigure(row[field.name], field, format)}
         <div class="border-r border-b border-border px-4 py-3">
           <dt class="text-xs text-muted-foreground">{field.label}</dt>
           <dd class="m-0 mt-1 flex flex-wrap items-baseline gap-x-1">
