@@ -67,6 +67,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("release-notices", JobEnrolment.Platform),
         ("mylife-ending-notice", JobEnrolment.Platform),
         ("repair-batch-correlation-ids", JobEnrolment.OnRequest),
+        ("repair-doubled-meals", JobEnrolment.PerTenant),
         ("restore-cut-treatment-overrides", JobEnrolment.PerTenant),
         ("retire-invalid-treatments", JobEnrolment.OnRequest),
         ("sensor-session-inference", JobEnrolment.PerTenant),
