@@ -33,6 +33,27 @@ public static class UnreadDoseFields
             && (Given(document, "absolute") is not null || Given(document, "rate") is not null || Holds("percent"));
     }
 
+    /// <summary>
+    /// The fields of <paramref name="treatment"/> that say how much was delivered or eaten and were sent as something that
+    /// is no number, so it is stored without them. Empty when none of its dose is lost.
+    /// </summary>
+    public static IReadOnlyList<string> LeftOut(Treatment treatment)
+    {
+        var unread = treatment.UnreadDoses;
+        var isTempBasal = TreatmentTypes.IsTempBasal(treatment.EventType);
+        List<string> fields = [];
+        if (unread.HasFlag(UnreadDoses.Insulin))
+            fields.Add("insulin");
+        if (unread.HasFlag(UnreadDoses.Carbs))
+            fields.Add("carbs");
+        if (unread.HasFlag(UnreadDoses.Rate)
+            || (isTempBasal && treatment is { RateIsUnread: true, Rate: null, Percent: null }))
+            fields.Add("basal rate");
+        if (isTempBasal && treatment is { DurationIsUnread: true, DurationInMilliseconds: not > 0 })
+            fields.Add("duration");
+        return fields;
+    }
+
     /// <summary>Whether a temp basal read with no rate and no percent was sent one, or the insulin to work it out from, that is no number.</summary>
     public static bool LacksSentRate(JsonElement document, Treatment treatment) =>
         TreatmentTypes.IsTempBasal(treatment.EventType) && treatment.Rate is null && treatment.Percent is null

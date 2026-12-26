@@ -10,6 +10,7 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
     private readonly Dictionary<int, Exception> _rejected = [];
     private readonly HashSet<int> _wroteNothing = [];
     private readonly HashSet<int> _invalidated = [];
+    private readonly SortedSet<int> _withoutDose = [];
 
     /// <summary>
     /// The treatments refused for their data, by batch index, with the refusal: a
@@ -29,6 +30,15 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
         if (_rejected.TryGetValue(index, out var refusal))
             ExceptionDispatchInfo.Capture(refusal).Throw();
     }
+
+    /// <summary>
+    /// The treatments, by batch index, an uploader sent with a dose that cannot be read
+    /// (<see cref="Core.Models.UnreadDoseFields.LeftOut"/>), which the write left out. One that is
+    /// <see cref="Rejected"/> stores nothing beside it.
+    /// </summary>
+    public IReadOnlyCollection<int> WithoutDose => _withoutDose;
+
+    internal void LeaveDoseOut(int index) => _withoutDose.Add(index);
 
     /// <summary>
     /// Marks a treatment that writes nothing of its own: one Nocturne does not store, one held by a temp

@@ -92,7 +92,7 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.DeclaredZoneChanged]: "Timezone updated from your connected account",
   [NotificationLabel.RejectedUploads]: "Some uploads could not be stored",
   [NotificationLabel.RejectedUploadsSubtitle]:
-    "An uploader sent a record Nocturne could not store. Most uploaders show it as saved, but it is not in your data. Open Rejected uploads to see the cause.",
+    "An uploader or a connector sent a record that Nocturne could not store, or could store only in part. Most uploaders show it as saved. Open Rejected uploads to see what is not in your data.",
   [NotificationLabel.DosesUnread]: "Nocturne could not read a dose",
   [NotificationLabel.DosesUnreadSubtitle]:
     "The amount of insulin is missing from your data, so insulin on board is possibly too low. Check the dose in the app of your pump or pen.",
