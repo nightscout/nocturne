@@ -7,8 +7,10 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
@@ -460,5 +462,43 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
 
         foreach (var name in Names)
             (await RowsAsync(name, empty, null)).Should().BeEmpty(name);
+    }
+
+    [Fact]
+    public async Task A_compression_low_says_LOW_when_a_reading_of_its_lowest_value_in_its_period_was_past_the_sensors_range()
+    {
+        var start = database.Now.AddHours(-6);
+        var standIn = Guid.CreateVersion7();
+        var measured = Guid.CreateVersion7();
+        CompressionLowSuggestionEntity Low(Guid id, DateTimeOffset from) => new()
+        {
+            Id = id, StartMills = Mills(from), EndMills = Mills(from.AddMinutes(30)), Confidence = 0.9,
+            NightOf = DateOnly.FromDateTime(from.UtcDateTime), CreatedAt = Mills(from), LowestGlucose = 39,
+        };
+        SensorGlucoseEntity Reading(DateTimeOffset at, double mgdl, string? side) => new()
+        {
+            Id = Guid.CreateVersion7(), Timestamp = at.UtcDateTime, Mgdl = mgdl, OutsideSensorRange = side,
+        };
+        var tenant = await TenantAsync(db =>
+        {
+            db.CompressionLowSuggestions.AddRange(Low(standIn, start), Low(measured, start.AddHours(2)));
+            db.SensorGlucose.AddRange(
+                Reading(start.AddMinutes(10), 39, nameof(SensorRangeSide.Below)),
+                Reading(start.AddHours(2).AddMinutes(-1), 39, nameof(SensorRangeSide.Below)),
+                Reading(start.AddHours(2).AddMinutes(10), 39, null),
+                Reading(start.AddHours(2).AddMinutes(15), 38, nameof(SensorRangeSide.Below)),
+                Reading(start.AddHours(2).AddMinutes(31), 39, nameof(SensorRangeSide.Below)));
+            return Task.CompletedTask;
+        });
+
+        var rows = await RowsAsync(CompressionLowsParameters.Name, tenant, null);
+        rows.Select(r => r["label"]).Should().Equal("Lowest LOW", "Lowest 39 mg/dL");
+
+        await using var db = new NocturneDbContext(database.Options) { TenantId = tenant };
+        var repository = new CompressionLowRepository(db.AsFactory());
+        (await repository.GetSuggestionsAsync()).ToDictionary(s => s.Id, s => s.LowestOutsideSensorRange)
+            .Should().Equal(new Dictionary<Guid, SensorRangeSide?> { [standIn] = SensorRangeSide.Below, [measured] = null });
+        (await repository.GetByIdAsync(standIn))!.LowestOutsideSensorRange.Should().Be(SensorRangeSide.Below);
+        (await repository.GetByIdAsync(measured))!.LowestOutsideSensorRange.Should().BeNull();
     }
 }

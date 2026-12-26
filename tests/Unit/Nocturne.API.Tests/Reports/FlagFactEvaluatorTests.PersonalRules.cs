@@ -386,7 +386,7 @@ public partial class FlagFactEvaluatorTests
             await using var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, clamped, "test");
             var latest = clamped
                 ? null
-                : await scope.ServiceProvider.GetRequiredService<ICanonicalGlucoseService>().GetLatestTrustedAsync(CancellationToken.None);
+                : await scope.ServiceProvider.GetRequiredService<ICanonicalGlucoseService>().GetLatestUsableAsync(DateTime.UnixEpoch, DateTime.MaxValue, CancellationToken.None);
             var pump = await Harness.NewestPumpAsync(person, scope.ServiceProvider, CancellationToken.None);
             reasons.Add((await run!.JudgeAsync(person, scope.ServiceProvider, latest, [], pump, null, CancellationToken.None)).Reasons);
         }

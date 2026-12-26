@@ -95,4 +95,27 @@ public class SiteChangeImpactTests
         result.Thresholds.TargetTop.Should().Be(180);
         result.Thresholds.VeryHigh.Should().Be(250);
     }
+
+    [Fact]
+    public void AMedianAndAnAverage_SayWhenTheyRestOnReadingsPastTheSensorsRange()
+    {
+        var change = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        SensorGlucose At(int minute, double mgdl, SensorRangeSide? side = null) =>
+            new() { Timestamp = change.AddMinutes(minute), Mgdl = mgdl, OutsideSensorRange = side };
+        var readings = Enumerable.Range(0, 100).Select(i => At(30 * 24 * 60 + i, 200)).ToList();
+        readings.AddRange([At(-50, 100), At(-45, 110), At(-40, 120)]);
+        readings.AddRange([At(5, 100), At(10, 401, SensorRangeSide.Above), At(15, 401, SensorRangeSide.Above), At(40, 39, SensorRangeSide.Below)]);
+        var events = new[]
+        {
+            new DeviceEvent { Timestamp = change, EventType = DeviceEventType.SiteChange },
+            new DeviceEvent { Timestamp = change.AddDays(10), EventType = DeviceEventType.SiteChange },
+        };
+
+        var result = new StatisticsService(TimeProvider.System).CalculateSiteChangeImpact(readings, events, 1, 1, 30);
+
+        result.DataPoints.Select(p => (p.MinutesFromChange, p.OutsideSensorRange?.P10, p.OutsideSensorRange?.P50)).Should().Equal(
+            (-60, null, null), (0, null, SensorRangeSide.Above), (30, SensorRangeSide.Below, SensorRangeSide.Below));
+        result.Summary.BeforeOutsideSensorRange.Should().BeNull();
+        result.Summary.AfterOutsideSensorRange.Should().Be(new Nocturne.Core.Models.SensorRangeShare(25, 50));
+    }
 }

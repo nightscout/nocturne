@@ -1494,7 +1494,7 @@ public class RecordDatasetTests
     public async Task Current_status_reads_the_hours_since_the_latest_reading_and_the_soonest_sensor_and_site_trackers()
     {
         var harness = new Harness();
-        harness.Canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
+        harness.Canonical.Setup(c => c.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SensorGlucose { Timestamp = Now.UtcDateTime.AddMinutes(-95), Mgdl = 120 });
         harness.Trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
         [

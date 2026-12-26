@@ -133,7 +133,7 @@ public class CurrentStatusGlucoseRateTests
         SensorGlucose? latest, SensorGlucose? previous, bool useMmol = false, SensorGlucose? primary = null)
     {
         var canonical = new Mock<ICanonicalGlucoseService>();
-        canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>())).ReturnsAsync(latest);
+        canonical.Setup(c => c.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(latest);
         canonical.Setup(c => c.GetPrimaryAsync(Now.UtcDateTime, It.IsAny<CancellationToken>())).ReturnsAsync(primary);
         canonical.Setup(c => c.GetStreamPredecessorAsync(It.IsAny<SensorGlucose>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(previous);
@@ -148,5 +148,13 @@ public class CurrentStatusGlucoseRateTests
                 new CurrentStatusParameters(), ReportPanelKind.StatTiles, Now.AddHours(-24), Now, useMmol,
                 new HashSet<string> { Scope.GlucoseRead }, services, new ReportReadLog(), Now: Now),
             CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task The_hours_count_from_the_last_reading_with_a_value()
+    {
+        var output = await RunAsync(Reading(360, 118), previous: null);
+
+        output.Rows.Single()[CurrentStatusDataset.HoursSinceReading].Should().Be(6d);
     }
 }
