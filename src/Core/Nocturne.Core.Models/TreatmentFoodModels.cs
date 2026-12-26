@@ -149,3 +149,22 @@ public class TreatmentFoodBreakdown
 
 /// <summary>The catalog food a food attribution line points at: its id and the carbs in one portion.</summary>
 public sealed record CatalogFoodPortion(Guid Id, double CarbsPerPortion);
+
+/// <summary>
+/// What a person gives for a food entry of a carb intake. <paramref name="FoodId"/> is the id or the legacy id of a
+/// catalog food. No <paramref name="InputMode"/> means <see cref="CarbIntakeFoodInputMode.Carbs"/> when carbs are given
+/// and portions are not, else <see cref="CarbIntakeFoodInputMode.Portions"/>.
+/// </summary>
+public sealed record CarbIntakeFoodValues(
+    string? FoodId = null,
+    decimal? Portions = null,
+    decimal? Carbs = null,
+    int? TimeOffsetMinutes = null,
+    string? Note = null,
+    CarbIntakeFoodInputMode? InputMode = null);
+
+public enum CarbIntakeFoodInputMode
+{
+    Portions,
+    Carbs,
+}

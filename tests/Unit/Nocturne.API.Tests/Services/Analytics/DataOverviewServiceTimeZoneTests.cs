@@ -95,7 +95,7 @@ public class DataOverviewServiceTimeZoneTests : IDisposable
         statistics.WithRealTimeInRange();
 
         return new DataOverviewService(
-            factory.Object,
+            DataOverviewReaders.Over(factory.Object),
             new TenantClockResolver(settings.Object, category, new ShareClockDouble(settings.Object), NullLogger<TenantClockResolver>.Instance),
             statistics.Object,
             Mock.Of<IPatientRecordRepository>(),

@@ -71,7 +71,7 @@ public class DataOverviewZoneCharacterisationTests : IDisposable
         var cacheService = new Mock<ITenantCache>();
 
         _service = new DataOverviewService(
-            factory.Object,
+            DataOverviewReaders.Over(factory.Object),
             new TenantClockResolver(
                 _therapySettings.Object,
                 new CategoryReadContext(),
