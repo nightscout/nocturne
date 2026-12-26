@@ -69,6 +69,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings.",
   [ConnectorSyncReason.GlookoOtherPatient]:
     "This Glooko account shows the data of another person, so Nocturne stored no data. Use the Glooko account of the person whose data you want.",
+  [ConnectorSyncReason.CareLinkFollowsSeveral]:
+    "This account follows more than one person in CareLink, and Nocturne does not know which one to use. In the connector settings, set Patient ID to the CareLink username of the person whose data you want. That person can give you the username.",
   [ConnectorSyncReason.EversenseFollowsNobody]:
     "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again.",
   [ConnectorSyncReason.EversenseFollowsSeveral]:

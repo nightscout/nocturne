@@ -852,10 +852,9 @@ public class CareLinkConnectorService
 
             // Multiple patients: refuse to pick — user must configure PatientId
             _logger.LogError(
-                "[{ConnectorSource}] Multiple linked patients found but no PatientId is configured. " +
-                "Set PatientId to one of: {Patients}",
-                ConnectorSource,
-                string.Join(", ", patients.Select(p => p.Username)));
+                "[{ConnectorSource}] {Count} linked patients found but no PatientId is configured",
+                ConnectorSource, patients.Count);
+            NoteEndpointFailure(ConnectorSyncReason.CareLinkFollowsSeveral);
             return null;
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))

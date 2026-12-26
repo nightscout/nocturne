@@ -58,6 +58,7 @@ describe("connector sync reasons", () => {
   });
 
   it.each([
+    [ConnectorSyncReason.CareLinkFollowsSeveral, "set Patient ID to the CareLink username"],
     [ConnectorSyncReason.EversenseFollowsNobody, "does not follow anyone in Eversense NOW"],
     [ConnectorSyncReason.EversenseFollowsSeveral, "set Patient username"],
     [ConnectorSyncReason.EversensePersonNotFollowed, "change Patient username"],
