@@ -7,7 +7,7 @@
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import PermissionCategorySelector from "#lib/components/rbac/PermissionCategorySelector.svelte";
   import PermissionSummary from "#lib/components/rbac/PermissionSummary.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -231,7 +231,7 @@
       {@const aboveReasonId = `role-above-${role.id}`}
       {@const showsAboveReason = role.aboveCaller && !role.isSystem && !reach}
       <div
-        class="flex items-center gap-3 rounded-xl border border-border bg-background p-3.5"
+        class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-background p-3.5"
         role="group"
         aria-label={role.name ?? "Unnamed"}
         aria-describedby={reach ? reachReasonId : undefined}
@@ -245,7 +245,7 @@
             <Shield class="h-4 w-4" />
           {/if}
         </div>
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 grow basis-36">
           <div class="flex flex-wrap items-center gap-2">
             <span class="truncate text-sm font-semibold">{role.name ?? "Unnamed"}</span>
             {#if role.isSystem}
@@ -288,7 +288,7 @@
             </p>
           {/if}
         </div>
-        <div class="flex shrink-0 items-center gap-2">
+        <div class="ml-auto flex shrink-0 items-center gap-2">
           {#if role.slug === "owner" || reach}
             <Button variant="outline" size="sm" onclick={() => openEditDialog(role)}>
               <Eye class="mr-1.5 h-3.5 w-3.5" />
@@ -302,7 +302,7 @@
             {#if !role.isSystem}
               <Button
                 variant="outline-destructive"
-                size="sm"
+                size="icon-sm"
                 aria-label="Delete role"
                 disabled={role.heldByTeam || role.aboveCaller}
                 aria-describedby={
@@ -320,7 +320,11 @@
       </div>
     {/each}
 
-    {#if roles.length === 0}
+    {#if rolesQuery.current === undefined && rolesQuery.error}
+      <ReadFailed compact message="Could not load the roles. Reload the page to try again." />
+    {:else if rolesQuery.current === undefined}
+      <ReadPending />
+    {:else if roles.length === 0}
       <EmptyState
         art="shield"
         variant="dashed"

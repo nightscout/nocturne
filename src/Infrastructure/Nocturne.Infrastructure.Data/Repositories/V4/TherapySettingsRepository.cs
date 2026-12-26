@@ -452,6 +452,8 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     public async Task<bool> SetDefaultAsync(Guid? id, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        // Kept across attempts: a replay of a commit whose reply was lost finds nothing left to change.
+        var changed = false;
         var set = await ctx.ExecuteInTransactionAsync(
             async token =>
             {
@@ -471,11 +473,12 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
                     return false;
                 foreach (var entity in affected)
                     entity.IsDefault = entity.Id == id;
-                await ctx.SaveChangesAsync(token);
+                changed |= await ctx.SaveChangesAsync(token) > 0;
                 return true;
             },
             ct: ct);
-        if (set)
+        // A connector claims the default on every sync, mostly for the row that holds it already.
+        if (changed)
             await ReportWrittenAsync();
         return set;
     }

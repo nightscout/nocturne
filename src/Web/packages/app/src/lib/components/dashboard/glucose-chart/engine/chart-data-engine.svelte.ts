@@ -39,7 +39,10 @@ export interface ChartDataEngineOptions {
    */
   dateRange?: { from: Date | string; to: Date | string };
   focusHours?: number;
-  /** The last {@link GLUCOSE_CHART_FETCH_HOURS} hours, read with the page. */
+  /**
+   * The last {@link GLUCOSE_CHART_FETCH_HOURS} hours, read with the page, or all of `dateRange`
+   * when one is named. Nothing is read in its place.
+   */
   initialChartData?: ChartRead | null;
   /** Reads a window in place of `getChartData`, for a page whose document may bring its answer. */
   readChartData?: (window: ReturnType<typeof chartWindow>) => Read<ChartRead>;
@@ -338,6 +341,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
           fingerprint(realtimeStore.boluses),
           fingerprint(realtimeStore.carbIntakes),
           fingerprint(realtimeStore.bgChecks),
+          fingerprint(realtimeStore.notes),
           fingerprint(realtimeStore.deviceEvents),
           fingerprint(realtimeStore.deviceStatuses),
         ].join("|")

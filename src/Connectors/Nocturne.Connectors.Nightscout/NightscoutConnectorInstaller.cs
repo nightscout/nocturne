@@ -47,7 +47,7 @@ public class NightscoutConnectorInstaller()
         IServiceCollection services,
         NightscoutConnectorConfiguration config)
     {
-        services.TryAddSingleton<NightscoutLookups>();
+        services.TryAddSingleton<RecordLookups>();
 
         void RegisterWriteBackClient<TSink>() where TSink : class =>
             ConfigureClient(services.AddHttpClient<TSink>(), config);

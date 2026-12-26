@@ -25,6 +25,7 @@ using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -80,7 +81,8 @@ public class MetadataPublisherTests
     }
 
     private MetadataPublisher CreatePublisher(
-        IBodyWeightService? bodyWeights = null, IStepCountService? stepCounts = null, IHeartRateService? heartRates = null)
+        IBodyWeightService? bodyWeights = null, IStepCountService? stepCounts = null, IHeartRateService? heartRates = null,
+        ITherapySettingsRepository? therapySettings = null)
     {
         var contexts = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseInMemoryDatabase($"metadata-publisher-{Guid.NewGuid():N}").Options).AsFactory();
@@ -103,10 +105,25 @@ public class MetadataPublisherTests
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IBasalScheduleRepository>(),
+            therapySettings ?? Mock.Of<ITherapySettingsRepository>(),
             new AuditContext(),
             _skips,
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance, _rejected.Object
         );
+    }
+
+    [Theory]
+    [InlineData("gluroo-connector", true)]
+    [InlineData("another-connector", false)]
+    public async Task HoldsProfileAsync_AsksForAProfileOfThatSource(string source, bool holds)
+    {
+        var therapySettings = new Mock<ITherapySettingsRepository>();
+        therapySettings
+            .Setup(t => t.GetAsync(null, null, null, It.IsAny<string?>(), It.IsAny<int>(), 0, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? _, DateTime? _, string? _, string? asked, int _, int _, bool _, CancellationToken _) =>
+                asked is null or "gluroo-connector" ? [new TherapySettings()] : []);
+
+        (await CreatePublisher(therapySettings: therapySettings.Object).HoldsProfileAsync(source)).Should().Be(holds);
     }
 
     [Fact]
@@ -507,5 +524,24 @@ public class MetadataPublisherTests
         _rejected.Verify(r => r.RecordAsync(
             It.Is<IReadOnlyList<RefusedUpload>>(u => u.Single().RecordType == "food entry" && u.Single().Origin == "c"), It.IsAny<CancellationToken>()));
         _skips.Refused.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task WithdrawStateSpansAsync_WithdrawsOnlyTheSpansTheSourceStored()
+    {
+        HashSet<string> ids = ["a", "b"];
+        _mockStateSpanService
+            .Setup(s => s.GetStateSpansKeyedAsync(ids, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StateSpan { Id = "row-a", Source = "glooko-connector" }, new StateSpan { Id = "row-b", Source = "other" }]);
+        _mockStateSpanService
+            .Setup(s => s.WithdrawStateSpanAsync(It.IsAny<string>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StateSpan()]);
+
+        (await CreatePublisher().WithdrawStateSpansAsync("glooko-connector", ids)).Should().Be(1);
+
+        _mockStateSpanService.Verify(
+            s => s.WithdrawStateSpanAsync("row-a", WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        _mockStateSpanService.Verify(
+            s => s.WithdrawStateSpanAsync("row-b", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

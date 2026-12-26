@@ -37,6 +37,26 @@ describe("ddataDocuments", () => {
     ]);
   });
 
+  it.each([
+    [{ uploaderBattery: 65 }, { uploader: { battery: 65 } }],
+    [
+      { uploader: { battery: 1, name: "phone" }, uploaderBattery: 65 },
+      { uploader: { battery: 65 } },
+    ],
+    [{ uploader: null, uploaderBattery: 65 }, { uploader: { battery: 65 } }],
+    [{ uploader: { battery: 42, name: "phone" } }, { uploader: { battery: 42, name: "phone" } }],
+    [{ uploader: null }, { uploader: null }],
+    [{}, {}],
+  ])("holds the battery of %j as the uploader's, in a read and in a delta", (sent, held) => {
+    const doc = { _id: "a", mills: 1, ...sent };
+    const expected = { _id: "a", mills: 1, ...held };
+
+    expect(ddataDocuments("devicestatus", [doc])).toEqual([expected]);
+    for (const event of ["create", "update"] as const) {
+      expect(deltaEntry(event, { colName: "devicestatus", doc })?.doc).toEqual(expected);
+    }
+  });
+
   it("orders documents that arrive out of order", () => {
     expect(
       ddataDocuments("devicestatus", [

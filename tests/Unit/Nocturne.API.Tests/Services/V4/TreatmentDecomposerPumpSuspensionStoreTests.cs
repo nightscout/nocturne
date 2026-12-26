@@ -563,6 +563,23 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
         ]);
     }
 
+    [Fact]
+    public async Task ASuspendMovedBeforeAnotherOfItsUpload_LeavesTheOtherToTheResume()
+    {
+        await DecomposeAsync(PumpEvent("first", "Pump Suspend", Now.AddMinutes(-60)));
+
+        await DecomposeAsync(
+            PumpEvent("first", "Pump Suspend", Now.AddMinutes(-70)),
+            PumpEvent("second", "Pump Suspend", Now.AddMinutes(-65)),
+            PumpEvent("resume", "Pump Resume", Now.AddMinutes(-40)));
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:first", Now.AddMinutes(-70), (DateTime?)Now.AddMinutes(-65)),
+            ("pump-suspended-tx:second", Now.AddMinutes(-65), (DateTime?)Now.AddMinutes(-40)),
+        ]);
+    }
+
     /// <summary>
     /// A suspension that ended before a new one starts is not ended again by it: the new one and its resume
     /// at one instant end nothing, so they do not reopen the suspension that ended.

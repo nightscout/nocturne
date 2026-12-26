@@ -45,6 +45,9 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         _logger = logger;
     }
 
+    /// <inheritdoc cref="ITreatmentUpstreamDeletion.HasSentLately"/>
+    public bool HasSentLately => _circuitBreaker.HasWrittenLately(_tenant.TenantId);
+
     /// <summary>
     /// The Nightscout API v1 endpoint path (e.g. "/api/v1/entries").
     /// </summary>

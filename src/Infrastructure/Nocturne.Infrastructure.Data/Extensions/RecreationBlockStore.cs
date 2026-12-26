@@ -40,13 +40,28 @@ public static class RecreationBlockStore
         where TEntity : class =>
         HeldAsync<TEntity>(db, kind, keys, dataSource, ct);
 
+    /// <summary><see cref="HeldKeysFromAsync{TEntity}"/>, each with the latest time a record of it was deleted.</summary>
+    public static Task<IReadOnlyDictionary<string, DateTime>> HeldKeysSinceFromAsync<TEntity>(
+        this NocturneDbContext db,
+        string kind,
+        IEnumerable<string> keys,
+        string dataSource,
+        CancellationToken ct = default)
+        where TEntity : class =>
+        HeldSinceAsync<TEntity>(db, kind, keys, dataSource, ct);
+
     private static async Task<IReadOnlySet<string>> HeldAsync<TEntity>(
+        NocturneDbContext db, string kind, IEnumerable<string> keys, string? dataSource, CancellationToken ct)
+        where TEntity : class =>
+        (await HeldSinceAsync<TEntity>(db, kind, keys, dataSource, ct)).Keys.ToHashSet(StringComparer.Ordinal);
+
+    private static async Task<IReadOnlyDictionary<string, DateTime>> HeldSinceAsync<TEntity>(
         NocturneDbContext db, string kind, IEnumerable<string> keys, string? dataSource, CancellationToken ct)
         where TEntity : class
     {
         var wanted = keys.Where(k => !string.IsNullOrEmpty(k)).Distinct(StringComparer.Ordinal).ToList();
         if (wanted.Count == 0)
-            return new HashSet<string>(StringComparer.Ordinal);
+            return new Dictionary<string, DateTime>(StringComparer.Ordinal);
 
         var table = TableOf<TEntity>(db);
         var asked = kind == RecreationBlockKind.LegacyId ? LegacyKeyCase.LookupForms<TEntity>(wanted) : [.. wanted];
@@ -54,8 +69,11 @@ public static class RecreationBlockStore
             .Where(b => b.RecordTable == table && b.KeyKind == kind && asked.Contains(b.Key));
         if (dataSource is not null)
             blocks = blocks.Where(b => b.DataSource == dataSource);
-        var held = (await blocks.Select(b => b.Key).ToListAsync(ct)).Select(LegacyKeyCase.Stored<TEntity>).ToHashSet(StringComparer.Ordinal);
-        return wanted.Where(key => held.Contains(LegacyKeyCase.Stored<TEntity>(key))).ToHashSet(StringComparer.Ordinal);
+        var held = (await blocks.Select(b => new { b.Key, b.DeletedAt }).ToListAsync(ct))
+            .GroupBy(b => LegacyKeyCase.Stored<TEntity>(b.Key), StringComparer.Ordinal)
+            .ToDictionary(key => key.Key!, key => key.Max(b => b.DeletedAt), StringComparer.Ordinal);
+        return wanted.Where(key => held.ContainsKey(LegacyKeyCase.Stored<TEntity>(key)!))
+            .ToDictionary(key => key, key => held[LegacyKeyCase.Stored<TEntity>(key)!], StringComparer.Ordinal);
     }
 
     /// <summary>
