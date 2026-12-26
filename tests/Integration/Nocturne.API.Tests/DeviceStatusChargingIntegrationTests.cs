@@ -120,7 +120,7 @@ public class DeviceStatusChargingIntegrationTests(ApiIntegrationTestFixture fixt
         (await GetAsync("/api/v4/battery/readings")).AsArray().Should().NotContain(r => r!["isCharging"]!.GetValue<bool>());
         var upbat = (await GetAsync("/api/v2/properties/upbat"))["upbat"]!;
         upbat["display"]!.GetValue<string>().Should().Be("?%");
-        upbat["devices"]!.AsObject().Should().BeEmpty();
+        upbat["devices"]!.AsObject().Count.Should().Be(0);
     }
 
     [Fact]
