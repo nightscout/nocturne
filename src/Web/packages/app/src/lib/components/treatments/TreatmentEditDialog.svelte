@@ -516,7 +516,7 @@
         <BolusFormFields
           bind:form={bolusForm}
           {patientInsulins}
-          storedInsulinId={activeRecord.data.insulinContext?.patientInsulinId}
+          storedInsulin={activeRecord.data.insulinContext}
           typeLocked={!isCreate}
           onAddInsulin={() => {
             addInsulinSubmission.clear();
