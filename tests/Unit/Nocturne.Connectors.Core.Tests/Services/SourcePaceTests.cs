@@ -137,6 +137,17 @@ public class SourcePaceTests
         _pace.RetryAt(Person(1)).Should().BeOnOrBefore(Now + SourcePace.FirstHold + SourcePace.MaxOpenSlot);
     }
 
+    /// <summary>A sync of several requests needs more than the wait for the next one.</summary>
+    [Fact]
+    public void AShortRetryAfterThatDidNotHelp_IsNotFollowedAlone()
+    {
+        Answer(1, 2);
+        for (var sync = 0; sync < 4; sync++)
+            Refuse(1, TimeSpan.FromSeconds(5));
+
+        _pace.RetryAt(Person(1)).Should().BeOnOrAfter(Now + 8 * SourcePace.FirstHold);
+    }
+
     /// <summary>A sync that brought its data comes back when it wants to, or glucose would wait for what is limited.</summary>
     [Fact]
     public void ALimitMetByASyncThatBroughtItsData_DoesNotHoldItsNextTurn()
@@ -258,6 +269,7 @@ public class SourcePaceTests
     [Fact]
     public void ARefusedConnection_GoesBeforeThoseThatWorkedAfterIt()
     {
+        Answer(2, 3, 4);
         Answer(1);
         _clock.Advance(TimeSpan.FromMinutes(1));
         Answer(2, 3, 4);
@@ -279,8 +291,7 @@ public class SourcePaceTests
         foreach (var id in new[] { 1, 2, 3, 4 })
             _pace.Refused(Person(id), askedAt, null);
 
-        var round = SourcePace.Interval / 2;
-        _pace.NotBefore(Person(5)).Should().BeOnOrBefore(Now + SourcePace.FirstHold + round);
+        _pace.NotBefore(Person(5)).Should().BeBefore(Now + 4 * SourcePace.FirstHold, "the hold is the first, not the third");
     }
 
     [Fact]

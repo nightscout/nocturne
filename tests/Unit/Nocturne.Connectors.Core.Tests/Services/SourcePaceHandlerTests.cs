@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Http.Headers;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
@@ -18,13 +20,17 @@ public class SourcePaceHandlerTests
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 10, 1, 8, 0, 0, TimeSpan.Zero));
     private readonly FakeHttpHandler _source = new(_ => FakeHttpHandler.Status(HttpStatusCode.OK));
+    private readonly SourcePace _pace;
     private readonly HttpClient _client;
 
-    public SourcePaceHandlerTests() =>
-        _client = new HttpClient(new SourcePaceHandler(new SourcePace(_clock, () => 1), _clock) { InnerHandler = _source })
+    public SourcePaceHandlerTests()
+    {
+        _pace = new SourcePace(_clock, () => 1);
+        _client = new HttpClient(new SourcePaceHandler(_pace, _clock) { InnerHandler = _source })
         {
             BaseAddress = new Uri("https://source.example.org/"),
         };
+    }
 
     private static IDisposable Sync(int person, bool scheduled = true) =>
         ConnectorCall.Enter(new Guid(person, 0, 0, new byte[8]), new Config(), scheduled);
@@ -80,6 +86,42 @@ public class SourcePaceHandlerTests
 
         (_source.Requests.Count - before).Should().Be(asked);
         spent.Should().Be($"{asked} spent", "the loop reports the limit as it does when its attempts run out");
+    }
+
+    [Fact]
+    public async Task TheRetryAfterOfTheAnswer_ReachesThePace()
+    {
+        await ShareAsync(1, 2);
+        _source.Otherwise = _ =>
+        {
+            var response = FakeHttpHandler.Status(HttpStatusCode.TooManyRequests);
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(_clock.GetUtcNow().AddMinutes(3));
+            return response;
+        };
+        await ShareAsync(1);
+
+        _pace.RetryAt(new SourceConnection(new Guid(1, 0, 0, new byte[8]), "pacetest"))
+            .Should().BeOnOrAfter(_clock.GetUtcNow().AddMinutes(3));
+    }
+
+    /// <summary>The retry handler of a connector client keeps to the same rule as the loop.</summary>
+    [Fact]
+    public async Task TheRetryHandler_DoesNotAskAgainForWhatIsLimited()
+    {
+        var services = new ServiceCollection();
+        services.AddHttpClient("paced")
+            .ConfigureConnectorClient("https://203.0.113.1", addResilience: true)
+            .ConfigurePrimaryHttpMessageHandler(() => _source);
+        await using var provider = services.BuildServiceProvider();
+        var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("paced");
+        using (Sync(2))
+            await client.GetAsync("readings");
+        Answer(HttpStatusCode.TooManyRequests);
+        using var call = Sync(1);
+
+        (await client.GetAsync("readings")).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+
+        _source.Requests.Should().HaveCount(2);
     }
 
     [Fact]
