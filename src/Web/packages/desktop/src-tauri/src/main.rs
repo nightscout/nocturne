@@ -17,6 +17,7 @@
 mod alert_actuation;
 mod app_dir;
 mod auth;
+mod carelink_flow;
 mod client_devices;
 mod device_capabilities;
 mod glucose_file;
@@ -52,7 +53,7 @@ type SessionState = Mutex<Session>;
 
 /// Error shape returned to the frontend; `status` carries the upstream HTTP status when the
 /// failure came from the Nocturne API (401 ⇒ the link code expired).
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CommandError {
     status: Option<u16>,
@@ -88,24 +89,6 @@ struct LinkInfo {
 struct StartResponse {
     authorize_url: Option<String>,
     state: Option<String>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CompleteResponse {
-    success: bool,
-    /// Absent from a server older than the confirmation, which stores the account at once.
-    #[serde(default)]
-    confirmation_required: bool,
-    username: Option<String>,
-    country: Option<String>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ConfirmResponse {
-    connected: bool,
-    username: Option<String>,
 }
 
 fn http_client() -> CommandResult<reqwest::Client> {
@@ -287,81 +270,23 @@ async fn start_connect(region: String, app: tauri::AppHandle) -> CommandResult<(
     Ok(())
 }
 
-/// Posts one step of the sign-in in progress, named by the flow state in `body`, to the linked
-/// server.
-async fn post_flow_step<T: serde::de::DeserializeOwned>(
-    app: &tauri::AppHandle,
-    step: &str,
-    mut body: serde_json::Value,
-) -> CommandResult<T> {
-    let (server_url, token, flow_state) = {
-        let session = app.state::<SessionState>();
-        let session = session.lock().unwrap();
-        match (&session.server_url, &session.token, &session.flow_state) {
-            (Some(s), Some(t), Some(f)) => (s.clone(), t.clone(), f.clone()),
-            _ => return Err(CommandError::new("No sign-in in progress.")),
-        }
-    };
-
-    body["state"] = flow_state.into();
-
-    let response = http_client()?
-        .post(format!(
-            "{server_url}/api/v4/connectors/carelink/connect/{step}"
-        ))
-        .bearer_auth(&token)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| CommandError::new(format!("Could not reach {server_url}: {e}")))?;
-
-    let status = response.status().as_u16();
-    if !response.status().is_success() {
-        return Err(CommandError::http(
-            status,
-            format!("The server rejected the sign-in (HTTP {status})."),
-        ));
-    }
-
-    response
-        .json()
-        .await
-        .map_err(|e| CommandError::new(format!("Unexpected response from the server: {e}")))
-}
-
-fn end_flow(app: &tauri::AppHandle) {
-    let session = app.state::<SessionState>();
-    session.lock().unwrap().flow_state = None;
-}
-
-/// Relays the captured code to the server, which exchanges it (PKCE) and names the account. The flow
-/// state stays for `confirm_connect` when the server waits for a confirmation.
+/// Relays the captured code to the server (`carelink_flow::complete`).
 #[tauri::command]
-async fn complete_connect(code: String, app: tauri::AppHandle) -> CommandResult<CompleteResponse> {
-    let body: CompleteResponse =
-        post_flow_step(&app, "complete", serde_json::json!({ "code": code })).await?;
-    if !body.confirmation_required {
-        end_flow(&app);
-    }
-    Ok(body)
+async fn complete_connect(
+    code: String,
+    app: tauri::AppHandle,
+) -> CommandResult<carelink_flow::CompleteResponse> {
+    carelink_flow::complete(&app.state::<SessionState>(), code).await
 }
 
-/// Relays whether the linked site uses the account that signed in. `username` is the name the user
-/// typed when the server could not read it. A failed answer keeps the flow, so it can be sent again.
+/// Relays whether the linked site uses the account that signed in (`carelink_flow::confirm`).
 #[tauri::command]
 async fn confirm_connect(
     use_account: bool,
     username: Option<String>,
     app: tauri::AppHandle,
-) -> CommandResult<ConfirmResponse> {
-    let body: ConfirmResponse = post_flow_step(
-        &app,
-        "confirm",
-        serde_json::json!({ "useAccount": use_account, "username": username }),
-    )
-    .await?;
-    end_flow(&app);
-    Ok(body)
+) -> CommandResult<carelink_flow::ConfirmResponse> {
+    carelink_flow::confirm(&app.state::<SessionState>(), use_account, username).await
 }
 
 /// Closes the login webview if it is open (user cancelled).

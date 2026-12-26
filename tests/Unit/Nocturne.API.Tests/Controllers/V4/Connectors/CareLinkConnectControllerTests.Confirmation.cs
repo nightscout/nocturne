@@ -200,6 +200,20 @@ public sealed partial class CareLinkConnectControllerTests
         Value(await SignIn().Confirm(Yes(state), default)).Connected.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_answer_that_names_no_sign_in_is_refused(bool useAccount)
+    {
+        var (state, _) = await SignedInAsync();
+
+        (await SignIn().Confirm(new CareLinkConnectConfirmRequest { State = " ", UseAccount = useAccount }, default))
+            .Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+
+        _stored.Saves.Should().Be(0);
+        Value(await SignIn().Confirm(Yes(state), default)).Connected.Should().BeTrue();
+    }
+
     [Fact]
     public async Task A_code_that_was_not_exchanged_yet_cannot_be_confirmed()
     {

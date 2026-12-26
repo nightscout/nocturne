@@ -189,6 +189,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         var entity = await _configurations.SaveConfigurationAsync(
             canonicalName, configJson, encryptedAddressesJson, modifiedBy, ct);
+        _logger.LogInformation("Saved configuration for connector {ConnectorName}", connectorName);
         await AnnounceSavedConfigurationAsync(entity, modifiedBy, ct);
         return StoredOf(entity);
     }
@@ -209,13 +210,13 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         var entity = await _configurations.SaveConfigurationWithSecretsAsync(
             canonicalName, configJson, encryptedAddressesJson, EncryptedJson(secrets), modifiedBy, ct);
+        _logger.LogInformation("Saved configuration and secrets for connector {ConnectorName}", connectorName);
         await AnnounceSavedConfigurationAsync(entity, modifiedBy, ct);
     }
 
     private async Task AnnounceSavedConfigurationAsync(
         ConnectorConfigurationRecord entity, string? modifiedBy, CancellationToken ct)
     {
-        _logger.LogInformation("Saved configuration for connector {ConnectorName}", entity.ConnectorName);
         await EndSignInHoldAsync(entity, ct);
         InvalidateCaches(entity);
 
