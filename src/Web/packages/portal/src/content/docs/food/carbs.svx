@@ -79,7 +79,8 @@ worked out later it was closer to 55 g.
 
 When you delete an entry, it leaves the graph, the reports and carbs on board.
 To restore it, select **Undo** in the message that follows. The message shows
-for 10 seconds.
+for 10 seconds. Later, open the **Treatment Log** report and select
+**Deleted records**.
 
 Nocturne keeps a record of what you deleted, so the next sync of a connector
 does not add the entry again. An entry that Nocturne itself removed has no such

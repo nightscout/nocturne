@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261226044411_WithholdLoopRecords")]
+    [Migration("20261226084331_WithholdLoopRecords")]
     partial class WithholdLoopRecords
     {
         /// <inheritdoc />
@@ -547,6 +547,59 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ix_alert_excursion_receipts_tenant_excursion_actor");
 
                     b.ToTable("alert_excursion_receipts");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertHoldBackEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AlertRuleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("alert_rule_id");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<Guid>("HeldBackById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("held_back_by_id");
+
+                    b.Property<string>("HeldBackByName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("held_back_by_name");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_alert_hold_backs_tenant_open")
+                        .HasFilter("ended_at IS NULL");
+
+                    b.HasIndex("AlertRuleId", "HeldBackById")
+                        .IsUnique()
+                        .HasDatabaseName("ux_alert_hold_backs_open")
+                        .HasFilter("ended_at IS NULL");
+
+                    b.HasIndex("AlertRuleId", "StartedAt")
+                        .HasDatabaseName("ix_alert_hold_backs_rule_started_at");
+
+                    b.HasIndex("TenantId", "StartedAt")
+                        .HasDatabaseName("ix_alert_hold_backs_tenant_started_at");
+
+                    b.ToTable("alert_hold_backs");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertInstanceEntity", b =>
@@ -1243,12 +1296,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
                         .HasColumnName("display_name");
-
-                    b.Property<string>("DisplayUnit")
-                        .IsRequired()
-                        .HasMaxLength(8)
-                        .HasColumnType("character varying(8)")
-                        .HasColumnName("display_unit");
 
                     b.Property<bool>("IsDefault")
                         .HasColumnType("boolean")
@@ -6462,31 +6509,21 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("TenantId", "Id");
 
-                    b.HasIndex("Category")
-                        .HasDatabaseName("ix_state_spans_category");
-
-                    b.HasIndex("EndTimestamp")
-                        .HasDatabaseName("ix_state_spans_end_timestamp")
-                        .HasFilter("end_timestamp IS NULL");
-
-                    b.HasIndex("Source")
-                        .HasDatabaseName("ix_state_spans_source");
-
-                    b.HasIndex("StartTimestamp")
-                        .IsDescending()
-                        .HasDatabaseName("ix_state_spans_start_timestamp");
-
-                    b.HasIndex("Category", "StartTimestamp")
-                        .IsDescending(false, true)
-                        .HasDatabaseName("ix_state_spans_category_start");
-
                     b.HasIndex("TenantId", "LegacyId")
                         .IsUnique()
                         .HasDatabaseName("ix_state_spans_tenant_legacy_id")
                         .HasFilter("original_id IS NOT NULL AND deleted_at IS NULL");
 
+                    b.HasIndex("TenantId", "StartTimestamp")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_state_spans_tenant_start_timestamp");
+
                     b.HasIndex("TenantId", "SupersededById")
                         .HasDatabaseName("ix_state_spans_tenant_id_superseded_by_id");
+
+                    b.HasIndex("TenantId", "Category", "StartTimestamp")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_state_spans_tenant_category_start");
 
                     b.HasIndex("TenantId", "StartTimestamp", "Id")
                         .IsDescending(false, true, true)
@@ -6502,6 +6539,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "Source", "Category", "StartTimestamp")
                         .IsDescending(false, false, false, true)
                         .HasDatabaseName("ix_state_spans_tenant_source_category_start");
+
+                    b.HasIndex(new[] { "TenantId", "Category", "StartTimestamp" }, "ix_state_spans_tenant_category_open")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_state_spans_tenant_category_open")
+                        .HasFilter("end_timestamp IS NULL");
 
                     b.HasIndex(new[] { "TenantId", "LegacyId" }, "ix_state_spans_tenant_legacy_id_any")
                         .HasDatabaseName("ix_state_spans_tenant_legacy_id_any");
@@ -9631,14 +9673,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ix_basal_injections_patient_device_id")
                         .HasFilter("patient_device_id IS NOT NULL");
 
-                    b.HasIndex("Timestamp")
-                        .IsDescending()
-                        .HasDatabaseName("ix_basal_injections_timestamp");
-
                     b.HasIndex("TenantId", "LegacyId")
                         .IsUnique()
                         .HasDatabaseName("ix_basal_injections_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "Timestamp")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_basal_injections_tenant_timestamp");
 
                     b.HasIndex("TenantId", "DataSource", "SyncIdentifier")
                         .IsUnique()
@@ -9757,17 +9799,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("CorrelationId")
                         .HasDatabaseName("ix_basal_schedules_correlation_id");
 
-                    b.HasIndex("ProfileName")
-                        .HasDatabaseName("ix_basal_schedules_profile_name");
-
-                    b.HasIndex("Timestamp")
-                        .IsDescending()
-                        .HasDatabaseName("ix_basal_schedules_timestamp");
-
                     b.HasIndex("TenantId", "LegacyId")
                         .IsUnique()
                         .HasDatabaseName("ix_basal_schedules_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "Timestamp")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_basal_schedules_tenant_timestamp");
 
                     b.HasIndex("TenantId", "DataSource", "Timestamp")
                         .IsDescending(false, false, true)
@@ -10639,17 +10678,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("CorrelationId")
                         .HasDatabaseName("ix_carb_ratio_schedules_correlation_id");
 
-                    b.HasIndex("ProfileName")
-                        .HasDatabaseName("ix_carb_ratio_schedules_profile_name");
-
-                    b.HasIndex("Timestamp")
-                        .IsDescending()
-                        .HasDatabaseName("ix_carb_ratio_schedules_timestamp");
-
                     b.HasIndex("TenantId", "LegacyId")
                         .IsUnique()
                         .HasDatabaseName("ix_carb_ratio_schedules_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "Timestamp")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_carb_ratio_schedules_tenant_timestamp");
 
                     b.HasIndex("TenantId", "DataSource", "Timestamp")
                         .IsDescending(false, false, true)
@@ -12284,17 +12320,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("CorrelationId")
                         .HasDatabaseName("ix_sensitivity_schedules_correlation_id");
 
-                    b.HasIndex("ProfileName")
-                        .HasDatabaseName("ix_sensitivity_schedules_profile_name");
-
-                    b.HasIndex("Timestamp")
-                        .IsDescending()
-                        .HasDatabaseName("ix_sensitivity_schedules_timestamp");
-
                     b.HasIndex("TenantId", "LegacyId")
                         .IsUnique()
                         .HasDatabaseName("ix_sensitivity_schedules_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "Timestamp")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_sensitivity_schedules_tenant_timestamp");
 
                     b.HasIndex("TenantId", "DataSource", "Timestamp")
                         .IsDescending(false, false, true)
@@ -12968,17 +13001,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("CorrelationId")
                         .HasDatabaseName("ix_target_range_schedules_correlation_id");
 
-                    b.HasIndex("ProfileName")
-                        .HasDatabaseName("ix_target_range_schedules_profile_name");
-
-                    b.HasIndex("Timestamp")
-                        .IsDescending()
-                        .HasDatabaseName("ix_target_range_schedules_timestamp");
-
                     b.HasIndex("TenantId", "LegacyId")
                         .IsUnique()
                         .HasDatabaseName("ix_target_range_schedules_tenant_legacy_id")
                         .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "Timestamp")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_target_range_schedules_tenant_timestamp");
 
                     b.HasIndex("TenantId", "DataSource", "Timestamp")
                         .IsDescending(false, false, true)
@@ -13384,9 +13414,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("CorrelationId")
                         .HasDatabaseName("ix_therapy_settings_correlation_id");
 
-                    b.HasIndex("ProfileName")
-                        .HasDatabaseName("ix_therapy_settings_profile_name");
-
                     b.HasIndex("TenantId", "LegacyId")
                         .IsUnique()
                         .HasDatabaseName("ix_therapy_settings_tenant_legacy_id")
@@ -13404,6 +13431,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "Device", "DataSource")
                         .HasDatabaseName("ix_therapy_settings_tenant_device_source")
                         .HasFilter("deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "ProfileName", "Timestamp")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_therapy_settings_tenant_profile_timestamp");
 
                     b.HasIndex("TenantId", "SysUpdatedAt", "Id")
                         .HasDatabaseName("ix_therapy_settings_tenant_history");
@@ -13928,6 +13959,23 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("AlertExcursion");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertHoldBackEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.AlertRuleEntity", "AlertRule")
+                        .WithMany()
+                        .HasForeignKey("AlertRuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AlertRule");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertInstanceEntity", b =>

@@ -228,6 +228,13 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         => _connectorFoodEntryService.GetStoredEntriesAsync(source, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        IReadOnlyCollection<string> externalEntryIds,
+        string source,
+        CancellationToken cancellationToken = default)
+        => _connectorFoodEntryService.GetLinkedCarbIntakesAsync(source, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, string?>> GetTakenFoodEntryIdsAsync(
         string source,
         IReadOnlyCollection<string> externalEntryIds,

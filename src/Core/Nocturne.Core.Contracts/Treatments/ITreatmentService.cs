@@ -54,6 +54,16 @@ public interface ITreatmentService
     Task<Treatment?> GetTreatmentToEditAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The upload <paramref name="dose"/> is a part of, as a treatment of <paramref name="eventType"/>, or null when it
+    /// stored no record of that type. A treatment that holds a dose and is an exercise, an override or a fingerstick
+    /// too is stored as more than one record under one legacy id, and that id reads the dose alone, under the dose's
+    /// own type. The answer has the id the create was answered with, that of its own state span or else of the dose. A
+    /// span's was modified when either last was.
+    /// </summary>
+    Task<Treatment?> GetUploadBesideDoseAsync(
+        Treatment dose, string eventType, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The upload <paramref name="id"/> names, or null: the values its app sent, under the id of its own record, also where
     /// <see cref="GetTreatmentByIdAsync"/> serves another source's copy of the dose under the id. A repeated upload is
     /// checked against it, replaces it (<see cref="ReplaceTreatmentAsync"/>) and is answered with its id.
@@ -82,6 +92,13 @@ public interface ITreatmentService
 
     /// <summary>Treatments matching <paramref name="query"/>, in the order it asks for.</summary>
     Task<IEnumerable<Treatment>> QueryTreatmentsAsync(TreatmentQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The treatments of <see cref="GetTreatmentsByRangeAsync"/> that insulin or carbs were recorded for, with their time,
+    /// insulin and carbs alone sure to be as it gives them: their notes and foods are not read. In no order. A caller that
+    /// asks as of many instants shares the answers, so it may not change one.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns treatments whose <see cref="Treatment.Mills"/> falls within

@@ -71,7 +71,8 @@ internal sealed class ServedTreatmentEvents(
         var served = changes.Select(change => change.Served.Id).Concat(reshaped.Served).ToHashSet();
         List<Treatment> removed =
         [
-            .. deleted.SelectMany(treatment => DocumentsOf(treatment, copies, readFailed)).Concat(reshaped.Removed)
+            .. deleted.SelectMany(treatment => DocumentsOf(treatment, copies, readFailed))
+                .Concat(written.Removed).Concat(reshaped.Removed)
                 .Where(treatment => !served.Contains(treatment.Id))
                 .DistinctBy(treatment => treatment.Id),
         ];
@@ -180,7 +181,8 @@ internal sealed class ServedTreatmentEvents(
                 overlapping, began);
             // Carbs that were left out of their meal keep the document they are held in.
             var carbs = corrected.Select(change => change.Served.CarbsRecordId).ToHashSet();
-            gone.RemoveAll(t => now.Served.Any(meal => meal.CarbsRecordId == t.RecordId) && !carbs.Contains(t.RecordId));
+            gone.RemoveAll(t => t.RecordId is { } record
+                && now.Served.Any(meal => meal.CarbsRecordId is { } half && CopiesOf(record).Contains(half) && !carbs.Contains(half)));
             gone.AddRange(corrected.Select(CarbsThatTookOver).OfType<Treatment>().Where(t => !servedIds.Contains(t.Id)));
             gone = [.. gone.DistinctBy(t => t.Id)];
             crossed = await SendAsync(corrected, [.. gone.Select(Deleted)]);
@@ -189,7 +191,7 @@ internal sealed class ServedTreatmentEvents(
             deleted.ExceptWith(corrected.Select(change => change.Served.Id!));
             sent = [.. sent.Where(change => !goneIds.Contains(change.Served.Id!)), .. corrected];
 
-            bool IsFolded(Treatment t) => t.RecordId is { } record && now.Folded.Contains(record) && !partsLeftAlone.Contains(record);
+            bool IsFolded(Treatment t) => t.RecordId is { } record && CopiesOf(record).Any(now.Folded.Contains) && !CopiesOf(record).Any(partsLeftAlone.Contains);
 
             bool TakesThePlaceOfOneSent(Treatment t) =>
                 t.RecordId is { } record
