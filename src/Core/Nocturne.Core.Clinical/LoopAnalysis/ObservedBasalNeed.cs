@@ -233,13 +233,14 @@ public static class ObservedBasalNeed
                 days.Select(d => SettingsEvidenceCalculator.Share(d.Carried, d.Need)));
             if (carriedMaterial)
                 reasons.Add(SettingsEvidenceConfidenceReason.CarriedInsulinMaterial);
-            var manyPastSensorRange = tally.LeftOutMaterially(SettingsEvidenceRule.PastSensorRange, days.Count);
-            if (manyPastSensorRange)
-                reasons.Add(SettingsEvidenceConfidenceReason.ManyPastSensorRange);
+            // Any night, not a material share: the need is a mean, which one night that fell to LOW can move far.
+            var leftOutPastSensorRange = tally[SettingsEvidenceRule.PastSensorRange] > 0;
+            if (leftOutPastSensorRange)
+                reasons.Add(SettingsEvidenceConfidenceReason.LeftOutPastSensorRange);
             var needs = days.Select(d => d.Need).ToList();
             SettingsEvidenceCalculator.Rate(
                 result, needs.Average(), needs, higherMeansMoreInsulin: true,
-                materialBorrowed: driftMaterial || carriedMaterial || manyPastSensorRange, reasons);
+                materialBorrowed: driftMaterial || carriedMaterial || leftOutPastSensorRange, reasons);
         }
 
         if (context.ListEpisodes)

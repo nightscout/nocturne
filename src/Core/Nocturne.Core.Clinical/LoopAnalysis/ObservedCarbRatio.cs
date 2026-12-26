@@ -141,7 +141,7 @@ public static class ObservedCarbRatio
 
         if (conversion.At(context, meal.Mills) is not { } converted)
             return (null, SettingsEvidenceRule.NoSensitivity);
-        if (drop.IsEstimate || atMeal.OutsideSensorRange is not null)
+        if (context.PastSensorRange(drop, atMeal, end))
             return (null, SettingsEvidenceRule.PastSensorRange);
         var (isf, isfDependent) = converted;
         var needed = insulin.Acted + (endGlucose - startGlucose) / isf;

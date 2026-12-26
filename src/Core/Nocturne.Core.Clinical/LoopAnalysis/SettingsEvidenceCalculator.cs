@@ -440,6 +440,15 @@ internal sealed class SettingsEvidenceContext
             : null;
 
     /// <summary>
+    /// Whether a reading an episode's figure rests on is a stand-in: either end of its drop, the one its
+    /// stability at the start is judged by, or the one <see cref="EndTrend"/> starts from.
+    /// </summary>
+    public bool PastSensorRange(GlucoseDrop drop, GlucoseSample nearStart, long end) =>
+        drop.IsEstimate
+        || nearStart.OutsideSensorRange is not null
+        || Series.ReadingAt(end - SettingsEvidenceCalculator.EndTrendSpanMs)?.OutsideSensorRange is not null;
+
+    /// <summary>
     /// The lowest reading from <paramref name="start"/> up to and including the drop's end reading
     /// (<see cref="GlucoseDrop.EndReadingMills"/>), or null where there is none.
     /// </summary>
@@ -504,7 +513,7 @@ internal sealed class SettingsEvidenceContext
     /// See <see cref="SettingsEvidenceCalculator.Rate"/>. A basal-dependent episode, glucose still
     /// moving at the window's end, and episodes left out for going low
     /// (<see cref="SettingsEvidenceConfidenceReason.ManyWentLow"/>) or past the sensor's range
-    /// (<see cref="SettingsEvidenceConfidenceReason.ManyPastSensorRange"/>) also count: none of these
+    /// (<see cref="SettingsEvidenceConfidenceReason.LeftOutPastSensorRange"/>) also count: none of these
     /// errors can be sized from the data, so none can be shown to be small.
     /// </param>
     public T Finish<T, TEpisode>(
@@ -551,14 +560,14 @@ internal sealed class SettingsEvidenceContext
         var manyWentLow = tally.LeftOutMaterially(SettingsEvidenceRule.WentLow, episodes.Count);
         if (manyWentLow)
             reasons.Add(SettingsEvidenceConfidenceReason.ManyWentLow);
-        var manyPastSensorRange = tally.LeftOutMaterially(SettingsEvidenceRule.PastSensorRange, episodes.Count);
-        if (manyPastSensorRange)
-            reasons.Add(SettingsEvidenceConfidenceReason.ManyPastSensorRange);
+        var leftOutPastSensorRange = tally.LeftOutMaterially(SettingsEvidenceRule.PastSensorRange, episodes.Count);
+        if (leftOutPastSensorRange)
+            reasons.Add(SettingsEvidenceConfidenceReason.LeftOutPastSensorRange);
 
         var values = episodes.Select(e => e.Value).ToList();
         SettingsEvidenceCalculator.Rate(
             figure, SlotSummary.Of(values)!.P50, values, higherMeansMoreInsulin: false,
-            materialBorrowed || figure.BasalDependent || stillMoving || manyWentLow || manyPastSensorRange, reasons);
+            materialBorrowed || figure.BasalDependent || stillMoving || manyWentLow || leftOutPastSensorRange, reasons);
         return figure;
     }
 

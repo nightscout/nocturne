@@ -143,7 +143,7 @@ public static class ObservedIsf
             return (null, uncovered);
         if (context.LowestGlucose(start, end) < LowMgdl)
             return (null, SettingsEvidenceRule.WentLow);
-        if (drop.IsEstimate || before.OutsideSensorRange is not null)
+        if (context.PastSensorRange(drop, before, end))
             return (null, SettingsEvidenceRule.PastSensorRange);
         if (insulin.Acted < SettingsEvidenceCalculator.MinimumInsulinUnits)
             return (null, SettingsEvidenceRule.TooLittleInsulin);

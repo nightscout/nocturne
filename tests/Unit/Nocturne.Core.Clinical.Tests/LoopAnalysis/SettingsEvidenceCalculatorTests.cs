@@ -1997,15 +1997,16 @@ public class SettingsEvidenceCalculatorTests
         night.Observed.Should().Be(1);
         night.N.Should().Be(7);
         Rejected(night, SettingsEvidenceRule.PastSensorRange).Should().Be(3);
-        night.ConfidenceReasons.Should().Contain(SettingsEvidenceConfidenceReason.ManyPastSensorRange);
+        night.ConfidenceReasons.Should().Contain(SettingsEvidenceConfidenceReason.LeftOutPastSensorRange);
     }
 
     [Theory]
     [InlineData(-15, true)]
     [InlineData(0, true)]
     [InlineData(120, false)]
+    [InlineData(210, true)]
     [InlineData(240, true)]
-    public void ACorrection_IsLeftOutForTheReadingsItsDropRestsOn_NotForOneBetweenThem(int minute, bool leftOut)
+    public void ACorrection_IsLeftOutForTheReadingsItRestsOn_NotForOneBetweenThem(int minute, bool leftOut)
     {
         var week = Corrections();
         week.Side = t => t == week.At(3, 14, minute) ? SensorRangeSide.Above : null;
@@ -2017,8 +2018,9 @@ public class SettingsEvidenceCalculatorTests
     [InlineData(-15, true)]
     [InlineData(0, true)]
     [InlineData(120, false)]
+    [InlineData(210, true)]
     [InlineData(240, true)]
-    public void AMeal_IsLeftOutForTheReadingsItsChangeRestsOn_NotForOneBetweenThem(int minute, bool leftOut)
+    public void AMeal_IsLeftOutForTheReadingsItRestsOn_NotForOneBetweenThem(int minute, bool leftOut)
     {
         var week = Meals();
         week.Side = t => t == week.At(3, 8, minute) ? SensorRangeSide.Above : null;
@@ -2059,38 +2061,43 @@ public class SettingsEvidenceCalculatorTests
     {
         var isf = Isf(CorrectionsFromHigh(leftOut, kept).Run(), SettingsEvidenceBlock.Midday);
         var carbRatio = CarbRatio(MealsEndingAt(20, leftOut, kept).Run(), SettingsEvidenceBlock.Morning);
-        var week = new Week { Days = leftOut + kept };
-        week.Side = t => (t - week.From) / Day < leftOut ? SensorRangeSide.Below : null;
-        var basal = BasalBlock(week.Run(), 2);
 
-        foreach (var figure in new SettingsEvidenceFigure[] { isf, carbRatio, basal })
+        foreach (var figure in new SettingsEvidenceFigure[] { isf, carbRatio })
         {
             (figure.N, Rejected(figure, SettingsEvidenceRule.PastSensorRange)).Should().Be((kept, leftOut));
-            figure.ConfidenceReasons.Contains(SettingsEvidenceConfidenceReason.ManyPastSensorRange).Should().Be(reason);
+            figure.ConfidenceReasons.Contains(SettingsEvidenceConfidenceReason.LeftOutPastSensorRange).Should().Be(reason);
         }
     }
 
     [Fact]
-    public void AFigureTowardsMoreInsulin_IsLessSure_WhenTheEpisodesThatEndedAtLowAreLeftOut()
+    public void ABasalNeedTowardsMoreInsulin_IsLessSure_WhenEvenOneNightThatFellToLowIsLeftOut()
     {
-        // The loop adds 0.2 U/h every night, so the nights that are kept read 1.2 U/h against a schedule of 1.
+        // The loop adds 0.2 U/h every night, and glucose falls from 150 to below 40 by 04:00 on the low nights.
         Week Nights(int low)
         {
-            var week = new Week { Days = 20 };
-            for (var d = 0; d < 20; d += 2)
+            var week = new Week { Days = 14 };
+            for (var d = 0; d < 14; d += 2)
                 week.Carbs.Add(new CarbEvent(week.At(d, 12), 20));
             week.Basal = _ => (1.2, BasalDeliveryOrigin.Algorithm);
-            week.Side = t => (t - week.From) / Day < low ? SensorRangeSide.Below : null;
+            week.Glucose = t =>
+            {
+                var hour = LocalSlotBinning.LocalTime(t, Sydney).TimeOfDay.TotalHours;
+                return (t - week.From) / Day < low && hour < 6 ? 150 - 60 * Math.Clamp(hour - 2, 0, 2) : 120;
+            };
+            Clip(week);
             return week;
         }
 
+        BasalBlock(ReadAsMeasured(Nights(2)), 2).Observed.Should().BeApproximately(1.002, 0.001);
         var all = BasalBlock(Nights(0).Run(), 2);
-        var kept = BasalBlock(Nights(5).Run(), 2);
+        var kept = BasalBlock(Nights(1).Run(), 2);
 
+        Rejected(kept, SettingsEvidenceRule.PastSensorRange).Should().Be(1);
+        kept.Observed.Should().Be(1.2);
         (all.TowardsMoreInsulin, all.Confidence).Should().Be((true, SettingsEvidenceConfidence.High));
         (kept.TowardsMoreInsulin, kept.Confidence).Should().Be((true, SettingsEvidenceConfidence.Low));
         kept.ConfidenceReasons.Should().Equal(
-            SettingsEvidenceConfidenceReason.ManyPastSensorRange,
+            SettingsEvidenceConfidenceReason.LeftOutPastSensorRange,
             SettingsEvidenceConfidenceReason.MoreInsulinOnBorrowedInput);
     }
 
@@ -2113,7 +2120,7 @@ public class SettingsEvidenceCalculatorTests
         (all.TowardsMoreInsulin, all.Confidence).Should().Be((true, SettingsEvidenceConfidence.High));
         (kept.N, kept.TowardsMoreInsulin, kept.Confidence).Should().Be((11, true, SettingsEvidenceConfidence.Low));
         kept.ConfidenceReasons.Should().Equal(
-            SettingsEvidenceConfidenceReason.ManyPastSensorRange,
+            SettingsEvidenceConfidenceReason.LeftOutPastSensorRange,
             SettingsEvidenceConfidenceReason.MoreInsulinOnBorrowedInput);
     }
 
