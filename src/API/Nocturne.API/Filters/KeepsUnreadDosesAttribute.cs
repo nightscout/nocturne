@@ -1,8 +1,7 @@
 using System.Text.Json;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
-using Microsoft.Extensions.Options;
 using Nocturne.API.Attributes;
+using Nocturne.API.Configuration;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Treatments;
 
@@ -34,7 +33,7 @@ public sealed class KeepsUnreadDosesAttribute : Attribute, IAsyncActionFilter, I
         {
             var sent = await context.HttpContext.Request.ReadBufferedJsonAsync(CancellationToken.None);
             await services.GetRequiredService<ITreatmentService>().RecordUnreadUploadAsync(
-                sent, services.GetRequiredService<IOptions<JsonOptions>>().Value.JsonSerializerOptions, context.RouteData.Values["id"] as string);
+                sent, NightscoutJsonBody.Options, context.RouteData.Values["id"] as string);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {

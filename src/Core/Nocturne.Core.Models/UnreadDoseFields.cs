@@ -99,9 +99,10 @@ public static class UnreadDoseFields
     /// <summary>
     /// The doses <see cref="KeepSent"/> kept of <paramref name="treatment"/> that no other field of the same write gives, as
     /// <see cref="LeftOut"/> words them. A write that changes a stored treatment is judged by this: what it could not read is
-    /// not missing from the treatment, which holds the stored value.
+    /// not missing from the treatment, which holds the stored value. Of one that was <paramref name="refused"/> whole the
+    /// other fields gave nothing either.
     /// </summary>
-    public static IReadOnlyList<string> LostOfSent(Treatment treatment)
+    public static IReadOnlyList<string> LostOfSent(Treatment treatment, bool refused = false)
     {
         if (treatment.UnreadDosesAsSent is not { } unread)
             return [];
@@ -119,7 +120,7 @@ public static class UnreadDoseFields
         return lost;
 
         bool IsLost(params string[] fields) => fields.Any(unread.ContainsKey) && !IsRead(fields);
-        bool IsRead(string[] fields) => fields.Any(field => treatment.ReadDosesAsSent.Contains(field, StringComparer.OrdinalIgnoreCase));
+        bool IsRead(string[] fields) => !refused && fields.Any(field => treatment.ReadDosesAsSent.Contains(field, StringComparer.OrdinalIgnoreCase));
     }
 
     private static readonly string[] RateFields = ["absolute", "rate", "percent"];

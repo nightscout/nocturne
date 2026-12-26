@@ -65,6 +65,10 @@ public class UnreadDosesAsSentTests
         change.Change.Should().Be("insulin");
         Change("""{"insulin":"2.5"}""").Should().NotBeNull("a patch reads no number that is text");
         Change("""{"insulin":3,"notes":"2,5U"}""").Should().BeNull();
+        Change("""{"insulin":"2,5U","amount":2}""").Should().NotBeNull("nothing of a refused change is stored");
+        Change("""{"insulin":"\ud800"}""").Should().NotBeNull();
+        Unread("""{"eventType":"Temp Basal","insulin":"2,5U","rate":1.2,"duration":30}""").Should().ContainSingle();
+        Unread("""{"eventType":"Temp Basal","absolute":"2,5U","rate":1.2,"duration":30}""").Should().ContainSingle();
         Change("[]").Should().BeNull();
 
         var lines = log.Invocations.Where(i => i.Method.Name == nameof(ILogger.Log))

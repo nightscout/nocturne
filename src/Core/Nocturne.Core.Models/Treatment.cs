@@ -203,6 +203,10 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public IReadOnlyCollection<string> ReadDosesAsSent { get; set; } = [];
 
+    /// <summary>Whether that write named fields of a stored treatment to change, which this holds with the change in it.</summary>
+    [JsonIgnore]
+    public bool IsSentAsChange { get; set; }
+
     /// <summary>
     /// Protein content in grams
     /// </summary>

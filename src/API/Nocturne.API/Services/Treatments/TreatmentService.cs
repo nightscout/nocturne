@@ -1033,11 +1033,12 @@ internal class TreatmentService : ITreatmentService
 
         await AnnounceEditAsync(updated, treatment.Id, began);
 
-        // A socket update is merged onto the stored treatment, which then lacks nothing the update could not read.
-        IReadOnlyList<string> lost = [.. UnreadDoseFields.LeftOut(treatment).Union(UnreadDoseFields.LostOfSent(treatment))];
+        var lost = treatment.IsSentAsChange ? UnreadDoseFields.LostOfSent(treatment) : UnreadDoseFields.LeftOut(treatment);
         if (treatment.IsValid == false || lost.Count == 0)
             return updated;
-        var inPart = TreatmentRefusal.StoredInPart(_logger, 0, treatment, lost);
+        var inPart = treatment.IsSentAsChange
+            ? TreatmentRefusal.ChangedInPart(_logger, treatment, lost)
+            : TreatmentRefusal.StoredInPart(_logger, 0, treatment);
         await RecordRejectedAsync([inPart]);
         return TreatmentEcho.StoredInPart(updated, inPart.Reason);
     }
@@ -1131,24 +1132,40 @@ internal class TreatmentService : ITreatmentService
         await AnnounceEditAsync(served, existing.Id, began);
 
         if (merged is not null && UnreadDoseFields.LostOfSent(merged) is { Count: > 0 } lost)
-            await RecordRejectedAsync([TreatmentRefusal.PatchedInPart(_logger, merged, lost)]);
+            await RecordRejectedAsync([TreatmentRefusal.ChangedInPart(_logger, merged, lost)]);
 
         return served;
     }
 
     /// <inheritdoc />
     /// <remarks>The treatment is read again, as a change that failed part way has changed the one it was applied to.</remarks>
-    public async Task RecordUnreadChangeAsync(string id, JsonElement change, JsonSerializerOptions readWith)
+    public Task RecordUnreadChangeAsync(string id, JsonElement change, JsonSerializerOptions readWith) => RecordingUnreadAsync(async () =>
     {
         if ((await _store.GetToEditAsync(id, CancellationToken.None)
                 ?? (await _store.GetUploadAsync(id, CancellationToken.None))?.Treatment) is { } stored
             && TreatmentRefusal.UnreadChange(_logger, stored, change, readWith) is { } refused)
             await RecordRejectedAsync([refused]);
-    }
+    });
 
     /// <inheritdoc />
     public Task RecordUnreadUploadAsync(JsonElement body, JsonSerializerOptions readWith, string? id = null) =>
-        RecordRejectedAsync(TreatmentRefusal.Unread(_logger, body, readWith, id));
+        RecordingUnreadAsync(() => RecordRejectedAsync(TreatmentRefusal.Unread(_logger, body, readWith, id)));
+
+    /// <summary>
+    /// Runs <paramref name="record"/>, whose failure is only logged: the refusal is answered as it was before this. An
+    /// exception over what was sent can quote it, so its type alone is logged.
+    /// </summary>
+    private async Task RecordingUnreadAsync(Func<Task> record)
+    {
+        try
+        {
+            await record();
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException || StoreFailure.Is(ex))
+        {
+            _logger.LogWarning("A refused treatment could not be kept in the rejected uploads: {Kind}", ex.GetType().Name);
+        }
+    }
 
     /// <inheritdoc />
     /// <remarks>

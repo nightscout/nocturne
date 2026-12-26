@@ -36,9 +36,9 @@ internal static class TreatmentRefusal
         StoredInPart(logger, index, treatment, UnreadDoseFields.LeftOut(treatment));
 
     /// <summary>
-    /// The same for a patch, by the doses it <paramref name="lost"/> (<see cref="UnreadDoseFields.LostOfSent"/>).
+    /// The same for a change to a stored treatment, by the doses it <paramref name="lost"/> (<see cref="UnreadDoseFields.LostOfSent"/>).
     /// </summary>
-    internal static BulkWriteRejection<Treatment> PatchedInPart(ILogger logger, Treatment treatment, IReadOnlyList<string> lost) =>
+    internal static BulkWriteRejection<Treatment> ChangedInPart(ILogger logger, Treatment treatment, IReadOnlyList<string> lost) =>
         StoredInPart(logger, 0, treatment, lost) with { Change = string.Join(",", lost) };
 
     internal static BulkWriteRejection<Treatment> StoredInPart(
@@ -50,7 +50,7 @@ internal static class TreatmentRefusal
             index, treatment.ShallowCopy(), $"Nocturne could not read the {fields} as a number and left it out; the rest of the treatment is stored");
     }
 
-    /// <summary>The most treatments one upload may hold. The rest of a longer one is refused for its length, whatever it holds.</summary>
+    /// <summary>The most treatments one upload may hold. A longer one is refused for its length, so none of it is told of.</summary>
     private const int MaxUpload = 1000;
 
     /// <summary>
@@ -102,14 +102,14 @@ internal static class TreatmentRefusal
         shown.Id = stored.LegacyId ?? stored.Id;
         UnreadDoseFields.KeepSent(shown, change, field => Refuses(readWith, field));
         return Refused(logger, 0, shown, "refused the change; the stored treatment is as it was") is { } refused
-            ? refused with { Change = string.Join(",", UnreadDoseFields.LostOfSent(shown)) }
+            ? refused with { Change = string.Join(",", UnreadDoseFields.LostOfSent(shown, refused: true)) }
             : null;
     }
 
     /// <remarks>The log names the fields and never what was sent in them.</remarks>
     private static BulkWriteRejection<Treatment>? Refused(ILogger logger, int index, Treatment treatment, string outcome)
     {
-        if (UnreadDoseFields.LostOfSent(treatment) is not { Count: > 0 } lost)
+        if (UnreadDoseFields.LostOfSent(treatment, refused: true) is not { Count: > 0 } lost)
             return null;
 
         var fields = string.Join(" and ", lost);
@@ -124,7 +124,8 @@ internal static class TreatmentRefusal
             new JsonObject { [field.Name] = JsonNode.Parse(field.Value.GetRawText()) }.Deserialize<Treatment>(reader);
             return false;
         }
-        catch (JsonException)
+        // A text with half a surrogate pair cannot be written out to be read.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return true;
         }

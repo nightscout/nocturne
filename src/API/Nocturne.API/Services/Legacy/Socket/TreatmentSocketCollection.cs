@@ -55,6 +55,7 @@ public sealed class TreatmentSocketCollection(
     protected override void Merge(
         Treatment record, IReadOnlyCollection<string> named, IReadOnlyCollection<string> unset, Action merge)
     {
+        record.IsSentAsChange = true;
         LegacyRetime.Change(record, [.. named, .. unset], merge, processing);
         processing.SanitizeNamed(record, named);
         record.SettleEditedLength([.. named, .. unset]);

@@ -466,7 +466,7 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
     [Fact]
     public async Task A_rate_that_a_socket_update_sends_as_no_number_is_shown_to_the_owner()
     {
-        await PostAsync("treatments", new { _id = Id, eventType = "Temp Basal", absolute = 1.5, duration = 30, durationInMilliseconds = 1_800_000, created_at = Recent });
+        await PostAsync("treatments", new { _id = Id, eventType = "Temp Basal", absolute = "1,5U", duration = 30, durationInMilliseconds = 1_800_000, created_at = Recent });
 
         await WithTenantScopeAsync(async services =>
         {
@@ -475,7 +475,30 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
             return await document!.ChangeAsync(new JsonObject { ["rate"] = "abc" }, [], CancellationToken.None);
         });
 
-        Kept((await RejectedAsync()).Should().ContainSingle().Subject).GetProperty("rate").GetString().Should().Be("abc");
+        var kept = (await RejectedAsync()).Select(r => Kept(r).GetRawText()).ToList();
+        kept.Should().HaveCount(2).And.ContainSingle(k => k.Contains("abc")).And.ContainSingle(k => k.Contains("1,5U"));
+    }
+
+    /// <summary>Half a surrogate pair is no text a store takes. It is refused as before, and told with the half replaced.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dose_with_half_a_surrogate_pair_is_refused_and_told(bool patch)
+    {
+        if (patch)
+            await PostAsync("treatments", new { _id = Id, eventType = "Correction Bolus", insulin = 2, created_at = Recent });
+        using var content = new StringContent(
+            patch
+                ? """{"insulin":"\ud800"}"""
+                : $$"""{"eventType":"Correction Bolus","insulin":"\ud800","date":{{Recent.ToUnixTimeMilliseconds()}},"app":"synthetic"}""",
+            Encoding.UTF8, "application/json");
+
+        using var response = patch
+            ? await AuthenticatedClient.PatchAsync($"/api/v3/treatments/{Id}", content)
+            : await AuthenticatedClient.PostAsync("/api/v3/treatments", content);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Kept((await RejectedAsync()).Should().ContainSingle().Subject).GetProperty("insulin").GetString().Should().Be("\ufffd");
     }
 
     /// <summary>An app whose token may read treatments and not write them.</summary>
