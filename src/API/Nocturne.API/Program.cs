@@ -229,6 +229,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiErrorEnvelopeHandler>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Mvc.Infrastructure.IClientErrorFactory, NightscoutV3ClientErrorFactory>();
 builder.Services.ConfigureOptions<NightscoutV3Errors>();
+builder.Services.ConfigureOptions<OAuthErrors>();
 builder.Services.AddEndpointsApiExplorer();
 
 // ── OpenAPI document generation ──────────────────────────────────────

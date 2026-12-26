@@ -131,6 +131,39 @@ public sealed class RuntimeOpenApiDocumentTests : IClassFixture<AuthenticationTe
             .Should().Contain("username", true);
     }
 
+    [Theory]
+    [InlineData("/api/oauth/authorize", "client_id", "redirect_uri", "response_type", "scope")]
+    [InlineData("/api/oauth/device-info", "user_code")]
+    [InlineData("/api/oauth/client-info", "client_id")]
+    public async Task An_OAuth_endpoint_marks_the_parameters_it_refuses_a_request_without(string path, params string[] required)
+    {
+        (await QueryParametersAsync("nocturne", path)).Where(parameter => parameter.Value).Select(parameter => parameter.Key)
+            .Should().BeEquivalentTo(required);
+    }
+
+    [Fact]
+    public async Task Every_OAuth_endpoint_that_reads_a_parameter_or_a_body_answers_400_with_an_OAuth_error()
+    {
+        var operations = (await DocumentAsync("nocturne")).GetProperty("paths").EnumerateObject()
+            .Where(path => path.Name.StartsWith("/api/oauth/", StringComparison.Ordinal))
+            .SelectMany(path => path.Value.EnumerateObject().Select(operation => (
+                Name: $"{operation.Name.ToUpperInvariant()} {path.Name}",
+                Reads: operation.Value.TryGetProperty("requestBody", out _) || operation.Value.TryGetProperty("parameters", out _),
+                Body: BadRequestSchema(operation.Value))))
+            .ToList();
+
+        operations.Where(operation => operation.Reads).Should().HaveCountGreaterThan(10);
+        operations.Where(operation => operation.Reads && operation.Body != "#/components/schemas/OAuthError").Should().BeEmpty();
+
+        static string? BadRequestSchema(JsonElement operation) =>
+            operation.GetProperty("responses").TryGetProperty("400", out var response)
+            && response.TryGetProperty("content", out var content)
+            && content.TryGetProperty("application/json", out var json)
+            && json.GetProperty("schema").TryGetProperty("$ref", out var reference)
+                ? reference.GetString()
+                : null;
+    }
+
     private static List<(string Name, List<string> Tags)> Groups(JsonElement document) =>
         document.GetProperty("x-tagGroups").EnumerateArray()
             .Select(group => (

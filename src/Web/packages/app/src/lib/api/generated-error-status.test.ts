@@ -769,6 +769,7 @@ describe("every typed error body a remote operation declares", () => {
 
   type RemoteOperation = {
     "x-remote-type"?: string;
+    requestBody?: { content?: Record<string, unknown> };
     responses?: Record<string, { content?: Record<string, { schema?: { $ref?: string } }> }>;
   };
 
@@ -776,12 +777,16 @@ describe("every typed error body a remote operation declares", () => {
   const READ_BY_A_STATUS_ARM = (code: string) =>
     /^[45]/.test(code) && code !== "401" && code !== "403";
 
+  /** The codegen sends a form itself and puts the status of the response on what it throws. */
+  const SENT_BY_FETCH = (operation: RemoteOperation) =>
+    "application/x-www-form-urlencoded" in (operation.requestBody?.content ?? {});
+
   function declaredErrorBodies(spec: Spec): { where: string; schema: string }[] {
     const found: { where: string; schema: string }[] = [];
 
     for (const [path, methods] of Object.entries(spec.paths)) {
       for (const [method, operation] of Object.entries(methods)) {
-        if (!operation?.["x-remote-type"]) continue;
+        if (!operation?.["x-remote-type"] || SENT_BY_FETCH(operation)) continue;
 
         for (const [code, response] of Object.entries(operation.responses ?? {})) {
           if (!READ_BY_A_STATUS_ARM(code)) continue;
