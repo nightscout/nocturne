@@ -14,13 +14,19 @@ public sealed class TandemBolusResult
     public List<CarbIntake> CarbIntakes { get; } = [];
     public List<BolusCalculation> BolusCalculations { get; } = [];
 
-    /// <summary>The times of the completed boluses left out because no delivered amount is known.</summary>
-    public List<DateTime> WithoutAmount { get; } = [];
+    /// <summary>
+    /// The completed boluses left out because no delivered amount is known. Each holds only its time and the id a row
+    /// stored of it has, for a move of that row, so it must never be published.
+    /// </summary>
+    public List<Bolus> WithoutAmount { get; } = [];
+
+    /// <summary>The times of the boluses of <see cref="Boluses"/> of which one part has no amount.</summary>
+    public List<DateTime> PartWithoutAmount { get; } = [];
 
     /// <summary>
-    /// The times of the other doses the pump logged that are in no bolus of <see cref="Boluses"/>, whole or in part:
-    /// one that names no bolus or no readable time, an extended part with no completion of its bolus, and one part of
-    /// a bolus with no amount. <c>null</c> for one with no readable time.
+    /// The times of the other doses the pump logged that are in no bolus of <see cref="Boluses"/>: one that names no
+    /// bolus or no readable time, and an extended part with no completion of its bolus. <c>null</c> for one with no
+    /// readable time.
     /// </summary>
     public List<DateTime?> LeftOut { get; } = [];
 
@@ -41,7 +47,8 @@ public sealed class TandemBolusResult
         since.Boluses.AddRange(Boluses.Where(record => record.Timestamp >= from));
         since.CarbIntakes.AddRange(CarbIntakes.Where(record => record.Timestamp >= from));
         since.BolusCalculations.AddRange(BolusCalculations.Where(record => record.Timestamp >= from));
-        since.WithoutAmount.AddRange(WithoutAmount.Where(at => at >= from));
+        since.WithoutAmount.AddRange(WithoutAmount.Where(record => record.Timestamp >= from));
+        since.PartWithoutAmount.AddRange(PartWithoutAmount.Where(at => at >= from));
         since.LeftOut.AddRange(LeftOut.Where(at => at is null || at >= from));
         foreach (var (id, part) in InPart)
             since.InPart[id] = part;
@@ -176,7 +183,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             if (delivered is { } insulin)
             {
                 if (immediate is null || (bolex is not null && Amount(bolex, "InsulinDelivered") is null))
-                    result.LeftOut.Add(timestamp);
+                    result.PartWithoutAmount.Add(timestamp);
                 if (msg1 is null)
                     result.InPart[LegacyIds.Of("bolus", bolusKey)] = BolusPart.Request;
                 else if (isExtended && bolex is null)
@@ -207,7 +214,12 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                 });
             }
             else
-                result.WithoutAmount.Add(timestamp);
+                result.WithoutAmount.Add(new Bolus
+                {
+                    Timestamp = timestamp,
+                    UtcOffset = utcOffset,
+                    LegacyId = LegacyIds.Of("bolus", bolusKey),
+                });
 
             var carbAmount = msg1?.Num("CarbAmount") ?? 0;
             if (carbAmount > 0)
