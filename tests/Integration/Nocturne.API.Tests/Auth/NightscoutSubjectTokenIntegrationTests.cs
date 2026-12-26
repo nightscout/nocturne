@@ -308,6 +308,25 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
         }
     }
 
+    [Fact]
+    public async Task ATokenMadeByAMemberWhoseAccessEndsIsShownOnlyWhatEndsWithIt()
+    {
+        using var owner = CreateAuthenticatedClient();
+        var lasting = await PostAsync(owner);
+        await using var conn = await OpenPostgresAsync();
+        var (member, credential) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Ending Member");
+        await InTenantAsync("UPDATE tenant_members SET access_ends_at = now() + interval '1 day' WHERE subject_id = @id;", ("id", member));
+        using var byMember = AuthTestHelpers.CreateBearerClient(Fixture, credential);
+        var response = await byMember.PostAsJsonAsync(Subjects, new { name = "script", roles = new[] { "admin" } });
+        var script = (await response.Content.ReadFromJsonAsync<JsonNode>())!;
+        using var byScript = AuthTestHelpers.CreateBearerClient(Fixture, Token(script));
+
+        var listed = await ListAsync(byScript);
+
+        listed.Single(s => Id(s) == Id(lasting)).ContainsKey("accessToken").Should().BeFalse();
+        Token(listed.Single(s => Id(s) == Id(script))).Should().Be(Token(script));
+    }
+
     private async Task<T> ScalarAsync<T>(string sql, Guid id)
     {
         await using var conn = await OpenPostgresAsync();

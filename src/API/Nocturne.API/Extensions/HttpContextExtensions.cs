@@ -479,8 +479,7 @@ public static class HttpContextExtensions
 
     /// <summary>
     /// Which Nightscout API tokens a list may show this caller, or null when it may show none: the
-    /// tokens the caller could create, so reading one gives them nothing they could not make. A caller
-    /// the create refuses (<see cref="DenyDemoSubjectAttribute"/>, <see cref="IsCallerInactiveAsync"/>,
+    /// tokens the caller could create. A caller the create refuses (<see cref="DenyDemoSubjectAttribute"/>, <see cref="IsCallerInactiveAsync"/>,
     /// <see cref="CredentialMakerAsync"/>) is shown none.
     /// </summary>
     public static async Task<SubjectTokenCeiling?> SubjectTokenCeilingAsync(this HttpContext context, CancellationToken ct)

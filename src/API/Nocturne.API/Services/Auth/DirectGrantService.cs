@@ -81,8 +81,8 @@ public interface IDirectGrantService
     /// <param name="scopes">The requested scopes; normalized before storage.</param>
     /// <param name="limitTo24Hours">As for <see cref="CreateAsync"/>.</param>
     /// <param name="hashedSecret">
-    /// The SHA-1 of the API secret the caller signed in with, in lower-case hex, which makes the digest
-    /// the one a client works out from that secret and the grant's id; null for a random digest.
+    /// The SHA-1 of the API secret the caller signed in with, for <see cref="LegacyNightscoutToken.DigestOf"/>;
+    /// null for a random digest.
     /// </param>
     /// <param name="maker">As for <see cref="CreateAsync"/>.</param>
     /// <param name="ct">The cancellation token.</param>
