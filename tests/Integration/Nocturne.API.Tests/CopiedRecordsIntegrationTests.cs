@@ -266,11 +266,12 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
                     (10d, _t0.AddMinutes(1)), (14d, _t0.AddMinutes(100))));
     }
 
-    /// <summary>An injection marks the fields a person changed. One edited before it did has no mark, and stays whole.</summary>
+    /// <summary>An edit from before injections marked them has no mark, though a later one of another field has.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_correction_leaves_what_a_person_edited_of_a_basal_injection(bool marked)
+    [InlineData("Units")]
+    [InlineData("Notes")]
+    [InlineData(null)]
+    public async Task A_correction_leaves_a_basal_injection_a_person_edited(string? marked)
     {
         var tenant = await NewTenantAsync();
         var id = Guid.CreateVersion7().ToString();
@@ -283,11 +284,8 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             stored.Units = 14;
             await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
         });
-        if (!marked)
-        {
-            await using var db = Fixture.CreateDbContext(tenant.TenantId);
-            await db.BasalInjections.ExecuteUpdateAsync(i => i.SetProperty(e => e.EditedFields, (string[]?)null));
-        }
+        await using (var db = Fixture.CreateDbContext(tenant.TenantId))
+            await db.BasalInjections.ExecuteUpdateAsync(i => i.SetProperty(e => e.EditedFields, marked == null ? null : new[] { marked }));
 
         await InScopeAsync(tenant, async services =>
             (await services.GetRequiredService<IConnectorPublisher>().Copied.CorrectAsync([Record<BasalInjection>(id, 5)], Source)).Should().BeTrue());
@@ -295,7 +293,7 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         await InScopeAsync(tenant, async services =>
         {
             var stored = (await services.GetRequiredService<IBasalInjectionRepository>().GetByLegacyIdAsync(id))!;
-            (stored.Units, stored.Timestamp).Should().Be((14, _t0.AddMinutes(marked ? 5 : 0)));
+            (stored.Units, stored.Timestamp).Should().Be((14, _t0));
             (await services.GetRequiredService<IConnectorPublisher>().Copied.DeleteAsync<BasalInjection>(Source, [id])).Should().Be(0);
         });
     }

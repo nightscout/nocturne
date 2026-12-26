@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
 
@@ -67,9 +68,9 @@ internal sealed class CopiedRecords(
         Purify(records);
         return await RedateAsync(
             records, RepositoryOf<T>(), source, CopiedValues.Take, cancellationToken,
-            beforeWrite: LeaveEditedAsync, origin: WriteOrigin.Live);
+            beforeWrite: PersonEdits.MarksEveryEdit(typeof(T)) ? null : LeaveEditedAsync, origin: WriteOrigin.Live);
 
-        // After the rows are read, so an edit saved since is not written over. A row that marks its edits takes the rest.
+        // After the rows are read, so an edit saved since is not written over.
         async Task LeaveEditedAsync(List<T> rows, CancellationToken ct)
         {
             var stored = await RepositoryOf<T>().GetByLegacyIdsAsync(rows.Select(r => r.LegacyId!), ct);
@@ -78,8 +79,7 @@ internal sealed class CopiedRecords(
                 return;
 
             var changed = await GetChangedByPersonAsync<T>(source, times.Min(), times.Max(), ct);
-            var marked = stored.Where(r => r is IPersonEditable { EditedFields.Length: > 0 }).Select(r => r.LegacyId!).ToHashSet(StringComparer.Ordinal);
-            rows.RemoveAll(row => changed.ContainsKey(row.LegacyId!) && !marked.Contains(row.LegacyId!));
+            rows.RemoveAll(row => changed.ContainsKey(row.LegacyId!));
         }
     }
 

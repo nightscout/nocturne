@@ -230,15 +230,19 @@ public static class PersonEdits
     /// The tables that began to mark edits when records with edits of a person were already read from the audit log. An
     /// edit from before has no mark once the log let go of it.
     /// </summary>
-    private static readonly HashSet<Type> MarkedLater = [typeof(NoteEntity), typeof(BasalInjectionEntity)];
+    private static readonly HashSet<Type> MarkedLater = [typeof(NoteEntity), typeof(Note), typeof(BasalInjectionEntity), typeof(BasalInjection)];
 
-    /// <summary>Whether a row of <paramref name="entity"/> without marks holds no edit of a person.</summary>
-    internal static bool MarksEveryEdit(Type entity) =>
-        typeof(IPersonEditedEntity).IsAssignableFrom(entity) && !MarkedLater.Contains(entity);
+    /// <summary>
+    /// Whether the marks of a row name every edit of a person it holds, for the type of the row or of its record.
+    /// </summary>
+    public static bool MarksEveryEdit(Type type) =>
+        (typeof(IPersonEditedEntity).IsAssignableFrom(type) || typeof(IPersonEditable).IsAssignableFrom(type))
+        && !MarkedLater.Contains(type);
 
     /// <summary>
     /// The rows that hold a person's edit, or the others. A table that does not mark every edit
-    /// (<see cref="MarksEveryEdit"/>) is read from the audit log, and a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
+    /// (<see cref="MarksEveryEdit"/>) is read from the audit log,
+    /// and a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
     /// holds all that was done to it.
     /// </summary>
     internal static IQueryable<T> WhereEdited<T>(
