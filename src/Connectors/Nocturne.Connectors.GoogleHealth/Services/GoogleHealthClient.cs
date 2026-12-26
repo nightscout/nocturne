@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Extensions;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -297,7 +298,7 @@ public sealed class GoogleHealthClient(
         }
         logger?.LogWarning("Google Health API error HTTP {StatusCode} for {DataType}: {Code}, {ProviderReason}",
             (int)response.StatusCode, dataType, code, providerReason);
-        return new GoogleHealthException(code, GoogleHealthHttpError.RetryAfter(response, clock.GetUtcNow()), "data_read", dataType, providerReason,
+        return new GoogleHealthException(code, response.RetryAfter(clock.GetUtcNow()), "data_read", dataType, providerReason,
             (int)response.StatusCode);
     }
 
@@ -546,7 +547,8 @@ public sealed class GoogleHealthClient(
             {
                 DataType = type,
                 OriginalId = ResourceName(point),
-                Mills = start.ToUnixTimeMilliseconds(), EndMills = end,
+                Mills = start.ToUnixTimeMilliseconds(),
+                EndMills = end,
                 UtcOffsetMinutes = ParseOffset(time, interval ? "startUtcOffset" : "utcOffset", type),
                 Value = type == "weight" ? value / 1000m : value,
                 Unit = type switch { "weight" => "kg", "heart-rate" => "bpm", "hydration-log" => "mL", _ => "steps" }

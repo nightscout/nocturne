@@ -95,12 +95,6 @@ public class DexcomConnectorService
                 return result;
             }
 
-            if (sensorGlucose == null)
-            {
-                RecordFetchFailure(result, SyncDataType.Glucose, activeTypes);
-                return result;
-            }
-
             await PublishRecordTypeAsync(result, activeTypes,
                 sensorGlucose, config, cancellationToken);
         }

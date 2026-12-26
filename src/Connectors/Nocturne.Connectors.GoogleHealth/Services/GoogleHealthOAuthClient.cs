@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Extensions;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
@@ -59,7 +60,7 @@ public sealed class GoogleHealthOAuthClient(HttpClient http, TimeProvider timePr
                     System.Net.HttpStatusCode.TooManyRequests => "rate_limited",
                     _ => "google_unavailable"
                 },
-                retryAfter: GoogleHealthHttpError.RetryAfter(response, clock.GetUtcNow()),
+                retryAfter: response.RetryAfter(clock.GetUtcNow()),
                 stage: "account_identity",
                 providerStatus: (int)response.StatusCode);
 
@@ -125,7 +126,7 @@ public sealed class GoogleHealthOAuthClient(HttpClient http, TimeProvider timePr
 
         return new GoogleHealthException(
             code,
-            GoogleHealthHttpError.RetryAfter(response, clock.GetUtcNow()),
+            response.RetryAfter(clock.GetUtcNow()),
             stage,
             providerReason: providerReason,
             providerStatus: (int)response.StatusCode);

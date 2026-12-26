@@ -269,6 +269,11 @@ public static class ConnectorServiceCollectionExtensions
             IConfiguration configuration,
             Type? pollingService = null)
         {
+            // Here as well as with each client, since the poller of a connector with no such client asks for it too.
+            services.TryAddSingleton(TimeProvider.System);
+            services.TryAddSingleton(provider => new SourcePace(provider.GetRequiredService<TimeProvider>()));
+            services.AddConnectorCacheInvalidator<SourcePace>();
+
             var connectorAssemblies = ConnectorAssemblies.Load();
 
             // Discover and invoke all IConnectorInstaller implementations
