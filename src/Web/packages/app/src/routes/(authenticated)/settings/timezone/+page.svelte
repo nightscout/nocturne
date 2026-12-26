@@ -126,7 +126,7 @@
     try {
       await tz.upsert({
         id: askedEntry.id,
-        effectiveFrom: askedEntry.effectiveFrom,
+        effectiveFrom: toWallClockIso(String(askedEntry.effectiveFrom).replace("Z", "")),
         timezone,
       });
     } catch (e) {
@@ -188,8 +188,9 @@
       <Card.Content class="space-y-4">
         <p class="text-muted-foreground text-sm">
           {#if question.isGuess}
-            Your data did not show which of these timezones is yours. Nocturne uses {askedEntry.timezone}
-            until you choose one. The clocks in these timezones are not the same all year.
+            Your data did not show which of these timezones is yours. Until you choose one, Nocturne
+            uses
+            {askedEntry.timezone}. The clocks in these timezones are not the same all year.
           {:else}
             This history starts with {askedEntry.timezone}, but the timezone in your settings is
             {answers[0]}. The clocks in these timezones are not the same all year.
