@@ -19,6 +19,7 @@
     type LaneGroup,
   } from "#lib/components/therapy-timeline/TimelineStage.svelte";
   import VersionList from "#lib/components/therapy-timeline/VersionList.svelte";
+  import AidSetupCard from "#lib/components/aid-setup/AidSetupCard.svelte";
   import ChangeDetail from "#lib/components/therapy-timeline/ChangeDetail.svelte";
   import { DAY_MS } from "#lib/components/therapy-timeline/timeline-format.js";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
@@ -372,4 +373,6 @@
       </Card.Content>
     </Card.Root>
   </div>
+
+  <AidSetupCard from={rangeFrom} to={rangeTo} />
 </div>

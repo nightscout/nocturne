@@ -177,6 +177,8 @@ public class AidConfigurationRepositoryTests(AidConfigurationRepositoryTests.Dat
         var (tenant, other) = (await TenantAsync(), await TenantAsync());
         await Repository(tenant).RecordAsync([.. Reports("A1 A9")]);
 
+        (await Repository(tenant).AnyAsync(), await Repository(other).AnyAsync()).Should().Be((true, false));
+
         await Repository(other).RecordAsync([.. Reports("B5")]);
 
         (await HistoryAsync(tenant)).Should().Be("A1-9");
