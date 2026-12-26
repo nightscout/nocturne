@@ -637,8 +637,8 @@ about theirs. How old a forecast
 the host sends is the host's choice: the backend's device-status source sends none older than
 its recency limit, and its own forecast (`PredictionService`) starts at the current time from the
 newest reading that measured glucose, so an error code or a reading marked invalid after it does not
-stop it. It gives none when that reading arrived more than 12 minutes ago or was measured more than
-30 minutes ago, whatever `glucose_freshness_minutes` the rule has.
+stop it. With a primary CGM, that is the newest one of the CGM the context reads (§4). It gives none
+when that reading arrived more than 12 minutes ago or was measured more than 30 minutes ago, whatever `glucose_freshness_minutes` the rule has.
 
 Under `hold` (§6.4) a rule with a stale fact opens nothing, an excursion open when the reading
 went stale stays open and does not enter hysteresis, a `sustained` timer over a stale leaf is
@@ -937,7 +937,12 @@ in §3 plus:
   selected reading can therefore move back in time, to a reading the primary sent before the other CGM's.
   Nothing is written at the instant the primary falls silent, so the sweep evaluates the reading the
   selection falls back to, as a reading with no recorded evaluation (§5.2).
-  The forecast Nocturne computes itself is not the primary's: it starts from the newest reading of any CGM.
+  The forecast Nocturne computes itself follows the choice of the context: when that is the primary's reading, the
+  forecast is made from that CGM's readings alone, of every uploader, so a `predicted` leaf and `latest_glucose` read
+  one CGM. When the primary sends again after a gap, there is no forecast until it has a reading at least 2.5 minutes
+  older than its newest to give a change. An error code of 1 to 38 counts as a value here but not as a
+  measurement, so while the primary sends only those there is no forecast once its last measurement is too old
+  (§3). A forecast a loop uploads starts from the glucose the loop used.
 - **A newest reading with no glucose value.** It is still the newest reading: `LatestTimestamp`
   and `LatestReceivedAt` are its own, so the context is that reading's. `LatestValue`,
   `TrendRate`, `TrendBucket` and `GlucoseBucket` are absent, and `SensorState` is `no_value`, with
@@ -2972,7 +2977,8 @@ these, each by at most its 30 s sweep where the point does not say otherwise:
   opening that the backend, which reads the span again, never makes (§3).
 - **The server's own forecast.** At a tick it reads the readings dated by the tick, among them any
   stored after it, and ages one stored after the tick from its own time. So where a source delivers
-  late, replay can forecast from a reading live did not have yet, or have no forecast for some
+  late, replay can forecast from a reading live did not have yet (with two CGMs, one of the primary
+  that hides the reading the context holds), or have no forecast for some
   minutes where live had one, and through an outage that a catch-up filled later it shows
   forecasts live did not make.
 - **A reading's trend.** Replay derives it from the readings before the reading by timestamp,
