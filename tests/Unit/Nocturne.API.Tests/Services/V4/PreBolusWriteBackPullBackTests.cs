@@ -147,7 +147,9 @@ public class PreBolusWriteBackPullBackTests : IDisposable
             loader.Object,
             new NightscoutCircuitBreaker(new FakeTimeProvider()),
             Mock.Of<ITenantAccessor>(),
-            Mock.Of<IWriteBackSentRecords>(),
+            Mock.Of<IWriteBackSentRecords>(r =>
+                r.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())
+                == Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>>(new Dictionary<Guid, IReadOnlyList<SentDocument>>())),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
         if (edited)
