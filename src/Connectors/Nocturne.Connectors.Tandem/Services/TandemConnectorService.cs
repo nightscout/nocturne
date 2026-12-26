@@ -91,7 +91,7 @@ public partial class TandemConnectorService
                 return result;
             }
 
-            var pumper = await _apiClient.GetPumperAsync(region, session.Token, pumperId, cancellationToken);
+            var pumper = await FetchPumperAsync(region, pumperId, session, cancellationToken);
             var pumps = pumper?.Pumps ?? [];
             var device = ChooseDevice(pumps, config.PumpSerialNumber);
             if (device == null)
@@ -143,6 +143,21 @@ public partial class TandemConnectorService
 
         return result;
     }
+
+    /// <summary>
+    /// The account's pumps. Every read of the source starts here, so this is where a session that ended early is met:
+    /// it is signed in again once, as for the pump log. A list that is down is left to the client's own retries.
+    /// </summary>
+    private async Task<TandemBffPumper> FetchPumperAsync(
+        TandemConstants.RegionUrls region, string pumperId, TokenSession session, CancellationToken cancellationToken) =>
+        await ExecuteWithRetryAsync(
+            async () => await _apiClient.GetPumperAsync(region, session.Token, pumperId, cancellationToken)
+                ?? throw new System.Text.Json.JsonException("The answer holds no list of pumps."),
+            session.ReauthenticateAsync,
+            maxRetries: 1,
+            operationName: "FetchPumper",
+            cancellationToken: cancellationToken)
+        ?? throw FetchFailed("Tandem pump list");
 
     private async Task<TandemTimeResolver> ResolveTimeAsync(
         TandemConnectorConfiguration config, CancellationToken cancellationToken)
@@ -574,7 +589,7 @@ public partial class TandemConnectorService
             return null;
 
         var region = TandemConstants.ForRegion(config.Region);
-        var pumper = await _apiClient.GetPumperAsync(region, session.Token, pumperId, cancellationToken);
+        var pumper = await FetchPumperAsync(region, pumperId, session, cancellationToken);
         if (ChooseDevice(pumper?.Pumps ?? [], config.PumpSerialNumber) is not { } device)
             return null;
 
