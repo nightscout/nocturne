@@ -13,13 +13,13 @@ public class VariabilityFloorTests
     private readonly StatisticsService _sut = new(TimeProvider.System);
 
     [Fact]
-    public void TheVariabilityIndexAndTheGlycemicStatus_NeedReadingsWithinFifteenMinutes()
+    public void TheVariabilityIndexAndTheGlycemicStatus_NeedReadingsOneStepApart()
     {
         var close = Variability([(0, 200), (15, 200)]);
         close.GlycemicVariabilityIndex.Should().Be(1);
         close.PatientGlycemicStatus.Should().Be(200);
 
-        var apart = Variability([(0, 200), (15.1, 200)]);
+        var apart = Variability([(0, 200), (17.1, 200)]);
         apart.GlycemicVariabilityIndex.Should().BeNull();
         apart.PatientGlycemicStatus.Should().BeNull();
     }

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   getMyTenants: vi.fn(),
   getById: vi.fn(),
   invalidate: vi.fn(async (_key: string) => {}),
+  capacity: {} as Record<string, unknown>,
 }));
 
 vi.mock("$app/navigation", async (importOriginal) => ({
@@ -70,7 +71,7 @@ vi.mock("#lib/api/generated/platforms.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/databaseCapacities.generated.remote.js", () => ({
-  get: () => remoteQuery(() => ({})),
+  get: () => remoteQuery(() => mocks.capacity),
 }));
 
 import { page as pageState } from "$app/state";
@@ -221,5 +222,56 @@ describe("tenants page: platform administrator switch", () => {
 
     await expect.element(page.getByText("Failed to update platform admin status.")).toBeVisible();
     expect(page.getByText(LAST_ADMIN_MESSAGE).elements()).toHaveLength(0);
+  });
+});
+
+describe("tenants page: the room for a new tenant", () => {
+  const GB = 1024 ** 3;
+
+  beforeEach(() => {
+    mocks.getMyTenants.mockReset();
+    mocks.getMyTenants.mockImplementation(reachable);
+    pageState.data = { user: { subjectId: OWNER_ID }, tenantSlug: "rhys" };
+  });
+
+  async function openDialog(disk: unknown) {
+    mocks.capacity = {
+      databaseSizeBytes: GB,
+      tenantCount: 1,
+      averageTenantBytes: GB,
+      largestTenantBytes: GB,
+      budgetBytes: 2 * GB,
+      usedPercent: 50,
+      disk,
+    };
+    await render(TenantsPage);
+    await page.getByRole("button", { name: "Create tenant" }).click();
+    return page.getByRole("dialog");
+  }
+
+  it("shows the used and the free space of the database disk, and what shares it", async () => {
+    const dialog = await openDialog({
+      totalBytes: 40 * GB,
+      usedBytes: 30 * GB,
+      freeBytes: 8 * GB,
+      usedPercent: 79,
+    });
+
+    await expect.element(dialog.getByText("Free on the database disk")).toBeVisible();
+    await expect.element(dialog.getByText("8.0 GB", { exact: true })).toBeVisible();
+    await expect.element(dialog.getByText("30.0 GB (79%)")).toBeVisible();
+    await expect
+      .element(
+        dialog.getByText("Everything on this disk shares the free space, not only Nocturne.")
+      )
+      .toBeVisible();
+    await expect.element(dialog.getByText("50% of 2.0 GB")).not.toBeInTheDocument();
+  });
+
+  it("shows the configured size when the disk is not known", async () => {
+    const dialog = await openDialog(undefined);
+
+    await expect.element(dialog.getByText("50% of 2.0 GB")).toBeVisible();
+    await expect.element(dialog.getByText("Free on the database disk")).not.toBeInTheDocument();
   });
 });

@@ -88,7 +88,8 @@ public class BasalInjectionController(
         }
 
         var stored = request is { IsRepeat: true, RecordId: { } id } ? await Repository.GetByIdAsync(id, ct) : null;
-        return await ApplyInsulinContextAsync(model, request.PatientInsulinId, request.Timestamp, stored, ct);
+        return await ApplyCreateInsulinAsync(
+            model, request, stored, (await HiddenByAsync([model], [request], ct)).GetValueOrDefault(model), ct);
     }
 
     /// <inheritdoc/>
@@ -134,6 +135,7 @@ public class BasalInjectionController(
         var stored = (await Repository.FindUpsertTargetsAsync(
             [.. models.Where((_, i) => requests[i].PatientInsulinId is not null)], ct))
             .ToDictionary(t => t.Sent, t => t.Stored, ReferenceEqualityComparer.Instance);
+        var hidden = await HiddenByAsync(models, requests, ct);
         for (var i = 0; i < models.Count; i++)
         {
             if (ValidateUnitsAndFutureTolerance(requests[i].Units, requests[i].Timestamp) is { } unitsOrTsProblem)
@@ -141,13 +143,36 @@ public class BasalInjectionController(
 
             // Resolved per item: the active-at-injection-time window check depends on each
             // item's timestamp, so a per-insulin cache would skip it.
-            if (await ApplyInsulinContextAsync(
-                    models[i], requests[i].PatientInsulinId, requests[i].Timestamp,
-                    stored.GetValueOrDefault(models[i]), ct) is { } insulinProblem
+            if (await ApplyCreateInsulinAsync(
+                    models[i], requests[i], stored.GetValueOrDefault(models[i]), hidden.GetValueOrDefault(models[i]), ct) is { } insulinProblem
                 && !await WillBeSkippedAsync(requests[i], ct))
                 return insulinProblem;
         }
 
+        return null;
+    }
+
+    /// <summary>The insulin of each stored injection that a create naming one writes onto and the caller may not see.</summary>
+    private async Task<Dictionary<object, HiddenInsulin<BasalInjection>>> HiddenByAsync(
+        IReadOnlyList<BasalInjection> models, IReadOnlyList<CreateBasalInjectionRequest> requests, CancellationToken ct) =>
+        (await Repository.FindHiddenInsulinsAsync(
+            [.. models.Where((_, i) => requests[i].PatientInsulinId is not null)], ct))
+            .ToDictionary<HiddenInsulin<BasalInjection>, object>(h => h.Sent, ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// <see cref="ApplyInsulinContextAsync"/> for a create. One that lands on an injection the caller may not see keeps
+    /// the stored insulin where any other is refused: to refuse only the insulins it is not stored with would tell the
+    /// caller which one it is.
+    /// </summary>
+    private async Task<ObjectResult?> ApplyCreateInsulinAsync(
+        BasalInjection model, CreateBasalInjectionRequest request,
+        BasalInjection? existing, HiddenInsulin<BasalInjection>? hidden, CancellationToken ct)
+    {
+        var problem = await ApplyInsulinContextAsync(model, request.PatientInsulinId, request.Timestamp, existing, ct);
+        if (hidden is null)
+            return problem;
+
+        model.KeepsStoredInsulin = problem is not null || request.PatientInsulinId == hidden.PatientInsulinId;
         return null;
     }
 

@@ -54,6 +54,19 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
         IReadOnlyCollection<T> records, CancellationToken ct = default);
 
     /// <summary>
+    /// Each of <paramref name="records"/> that a create would write onto a live row the history clamp hides from the
+    /// reader, with the insulin of that row.
+    /// </summary>
+    /// <remarks>
+    /// The reader may not see any value of such a row. The insulin only decides whether the write keeps the settings of
+    /// the row (<see cref="Bolus.KeepsStoredInsulin"/>): neither the answer nor a refusal may depend on it.
+    /// </remarks>
+    /// <param name="records">The records about to be created.</param>
+    /// <param name="ct">Cancellation token.</param>
+    Task<IEnumerable<HiddenInsulin<T>>> FindHiddenInsulinsAsync(
+        IReadOnlyCollection<T> records, CancellationToken ct = default);
+
+    /// <summary>
     /// The records of <paramref name="records"/> whose (DataSource, SyncIdentifier) a live row the reader sees
     /// holds and that row is in a group (<see cref="Nocturne.Core.Models.V4.IV4Record.CorrelationId"/>), so a create
     /// updates the row in place and can leave its group to it.
@@ -87,6 +100,12 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
     Task<IReadOnlyList<T>> ReplaceChangedAsync(
         string dataSource, IReadOnlyList<ChangedRecord<T>> changes, WriteOrigin origin, CancellationToken ct = default);
 }
+
+/// <summary>A row the reader may not see that <paramref name="Sent"/> would be written onto.</summary>
+/// <param name="Sent">The record about to be created.</param>
+/// <param name="PatientInsulinId">The insulin the row was stored with, or null when it holds the settings of none.</param>
+/// <typeparam name="TRecord">The V4 record type.</typeparam>
+public sealed record HiddenInsulin<TRecord>(TRecord Sent, Guid? PatientInsulinId);
 
 /// <summary>
 /// A record its source now reports with other values, under a sync key those values are part of.

@@ -46,6 +46,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("key-ring-notice", JobEnrolment.Platform),
         ("legacy-id-case-backfill", JobEnrolment.PerTenant),
         ("legacy-id-case-profile-backfill", JobEnrolment.PerTenant),
+        ("low-disk-notice", JobEnrolment.Platform),
         ("membership-lapse", JobEnrolment.Platform),
         ("migration-run", JobEnrolment.OnRequest),
         ("notification-cleanup", JobEnrolment.PerTenant),
@@ -73,6 +74,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("spent-passkey-challenge-cleanup", JobEnrolment.Platform),
         ("temp-basal-origin-corroboration", JobEnrolment.PerTenant),
         ("tracker-alert-rule-backfill", JobEnrolment.PerTenant),
+        ("trio-target-backfill", JobEnrolment.PerTenant),
         ("trusted-device-cleanup", JobEnrolment.Platform),
         ("wrapped-link-purge", JobEnrolment.PerTenant),
     ];

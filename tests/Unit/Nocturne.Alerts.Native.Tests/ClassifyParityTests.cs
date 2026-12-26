@@ -117,6 +117,20 @@ public class ClassifyParityTests
         RustAlertEngine.AlertsOn(request).Should().Equal(on, "fall");
     }
 
+    [NativeTheory]
+    [InlineData(">", "low")]
+    [InlineData("<", "high")]
+    public void Csharp_ffi_tells_that_a_rule_under_a_not_alerts_on_the_other_side(string level, string on)
+    {
+        using var doc = JsonDocument.Parse($$"""
+            { "schema_version": 2, "child": { "type": "threshold", "threshold": { "operator": "{{level}}", "value": 70 } } }
+            """);
+        var request = new RustClassifyRequest { ConditionType = "not", ConditionParams = doc.RootElement.Clone() };
+
+        RustAlertEngine.Classify(request).Should().Be("undirected");
+        RustAlertEngine.AlertsOn(request).Should().Equal(on);
+    }
+
     /// <summary>An absent <c>condition_params</c> is the payload-less default: undirected.</summary>
     [NativeFact]
     public void Csharp_ffi_classify_defaults_missing_params_to_undirected()

@@ -177,12 +177,32 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// No index covers the status text, so a page is a number of snapshots read, not of snapshots found: one statement
+    /// for the whole of a long history without AAPS passes the command timeout.
+    /// </remarks>
     public async Task<DateTime?> GetFirstAapsModeAsync(CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await ctx.PumpSnapshots.AsNoTracking()
-            .Where(e => Suspended.Contains(e.PumpStatus) || Delivering.Contains(e.PumpStatus))
-            .MinAsync(e => (DateTime?)e.Timestamp, ct);
+        var (at, id) = (DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), Guid.Empty);
+        while (true)
+        {
+            var page = await ctx.PumpSnapshots.AsNoTracking()
+                .Where(e => e.Timestamp >= at && (e.Timestamp > at || e.Id > id))
+                .OrderBy(e => e.Timestamp).ThenBy(e => e.Id).Take(StatesPage)
+                .Select(e => new
+                {
+                    e.Timestamp,
+                    e.Id,
+                    Aaps = Suspended.Contains(e.PumpStatus) || Delivering.Contains(e.PumpStatus),
+                })
+                .ToListAsync(ct);
+            if (page.FirstOrDefault(e => e.Aaps) is { } first)
+                return first.Timestamp;
+            if (page.Count < StatesPage)
+                return null;
+            (at, id) = (page[^1].Timestamp, page[^1].Id);
+        }
     }
 
     /// <inheritdoc />
@@ -488,30 +508,17 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
-    public async Task<PumpSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await LatestOfAsync(ctx.PumpSnapshots.AsNoTracking(), asOf, ct);
-    }
+    public async Task<PumpSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default) =>
+        await NewestAsync("newest", asOf, of: null, e => e, e => e.Timestamp, ct) is { } entity
+            ? PumpSnapshotMapper.ToDomainModel(entity)
+            : null;
 
     /// <inheritdoc />
-    public async Task<PumpSnapshot?> GetLatestFromPumpAsync(DateTime? asOf, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await LatestOfAsync(
-            ctx.PumpSnapshots.AsNoTracking().Where(e => e.DataSource == null || e.DataSource != DataSources.ManualEntry),
-            asOf, ct);
-    }
-
-    private static async Task<PumpSnapshot?> LatestOfAsync(
-        IQueryable<PumpSnapshotEntity> query, DateTime? asOf, CancellationToken ct)
-    {
-        if (asOf.HasValue) query = query.Where(e => e.Timestamp <= asOf.Value);
-        var entity = await query
-            .OrderByDescending(e => e.Timestamp)
-            .ThenByDescending(e => e.Id)
-            .FirstOrDefaultAsync(ct);
-        return entity is null ? null : PumpSnapshotMapper.ToDomainModel(entity);
-    }
+    public async Task<PumpSnapshot?> GetLatestFromPumpAsync(DateTime? asOf, CancellationToken ct = default) =>
+        await NewestAsync(
+            "newest from a pump", asOf, rows => rows.Where(e => e.DataSource == null || e.DataSource != DataSources.ManualEntry),
+            e => e, e => e.Timestamp, ct) is { } entity
+            ? PumpSnapshotMapper.ToDomainModel(entity)
+            : null;
 
 }
