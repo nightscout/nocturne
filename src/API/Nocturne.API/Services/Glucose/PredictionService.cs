@@ -126,10 +126,13 @@ public class PredictionService : IPredictionService
         // SensorContextEnricher uses; oref discards entries beyond the insulin/carb tails
         // internally, so the wider window is safe and keeps the as-of and live paths
         // identically scoped.
-        var treatments = await _treatments.GetTreatmentsByRangeAsync(
-            fromMills: now.AddHours(-24).ToUnixTimeMilliseconds(),
-            toMills: nowMills,
-            cancellationToken);
+        // Newest first, so that the sums of oref do not depend on how the doses were read.
+        var treatments = (await _treatments.GetDosesByRangeAsync(
+                fromMills: now.AddHours(-24).ToUnixTimeMilliseconds(),
+                toMills: nowMills,
+                cancellationToken))
+            .OrderByDescending(t => t.Mills)
+            .ToList();
 
         var oldestNeeded = treatments
             .Where(t => CarbsCount(t.Carbs, t.Mills, nowMills))
@@ -173,8 +176,9 @@ public class PredictionService : IPredictionService
                 Mills = t.Mills,
                 Insulin = t.RecordId is { } id && extended.ContainsKey(id) ? null : t.Insulin,
                 Carbs = hasCarbRatio ? t.Carbs : null,
-                Rate = t.DeliveredRate ?? t.Rate,
-                Duration = t.Duration ?? 0,
+                // No rate and no length: Treatment.Rate of a bolus with a length is its insulin over that length, which
+                // oref would count as basal beside the insulin.
+                Duration = 0,
             })
             .ToList();
         // oref reads a bolus as one dose at its time, so an extended one is handed over in the parts it was given in.

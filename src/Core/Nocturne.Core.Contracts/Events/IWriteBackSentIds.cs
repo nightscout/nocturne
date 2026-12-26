@@ -32,5 +32,9 @@ public interface IWriteBackSentIds<T>
 
 /// <summary>A document upstream accepted.</summary>
 /// <param name="Id">The id of the record it was sent as.</param>
-/// <param name="IsNocturnes">Whether the send can have replaced no document that another writer stored upstream.</param>
+/// <param name="IsNocturnes">
+/// Whether the send can have replaced no document that another writer stored upstream. A delete finds such a document by
+/// an id only write-back sends, and any other, which an accepted edit made Nocturne's to delete, by every id upstream may
+/// hold the record under.
+/// </param>
 public sealed record SentDocument(string Id, bool IsNocturnes);

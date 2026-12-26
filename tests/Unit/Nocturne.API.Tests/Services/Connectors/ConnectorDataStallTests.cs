@@ -245,6 +245,7 @@ public class ConnectorDataStallTests
             dataSources.Object,
             connectorConfig.Object,
             [],
+            NoUnreadRecords.Instance,
             Mock.Of<ITenantAccessor>(),
             NullLogger<ConnectorHealthService>.Instance,
             new FakeTimeProvider(new DateTimeOffset(Now)));

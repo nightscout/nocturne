@@ -122,10 +122,14 @@ public class SensorIntegrityService : ISensorIntegrityService
             offsetByTimestamp.TryAdd(r.Timestamp, r.UtcOffset);
         }
 
+        var hypoWindow = TimeSpan.FromHours((hypoOptions ?? new HypoEventOptions()).WindowHours);
         var events = rawEvents
             .Select(e => new SensorIntegrityHypoEvent
             {
                 Event = e,
+                NadirOutsideSensorRange = readings
+                    .Where(r => r.Timestamp > e.Cluster.End && r.Timestamp <= e.Cluster.End + hypoWindow)
+                    .SideAt(e.NadirMgdl),
                 IsNocturnal = IsNocturnal(e.NadirTime, offsetByTimestamp.GetValueOrDefault(e.NadirTime)),
             })
             .ToList();

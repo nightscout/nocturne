@@ -294,6 +294,20 @@ public static class LegacyWireIdLookups
             .ToList();
 
     /// <summary>
+    /// The latest of <paramref name="swept"/>, rows the system deleted that keep what was sent, under each id that none of
+    /// <paramref name="held"/>, the rows that block re-creating one, has.
+    /// </summary>
+    public static IEnumerable<WriteBackSendable> Swept(
+        IEnumerable<WriteBackCandidate> swept, IEnumerable<WriteBackCandidate> held)
+    {
+        var ids = held.Select(r => r.LegacyId).ToHashSet(StringComparer.Ordinal);
+        return swept
+            .Where(r => !ids.Contains(r.LegacyId))
+            .GroupBy(r => r.LegacyId, StringComparer.Ordinal)
+            .Select(g => g.MaxBy(r => r.DeletedAt)!.Sendable with { Swept = true });
+    }
+
+    /// <summary>
     /// Whether a row says write-back may have sent its record: it keeps what was sent, or it keeps nothing,
     /// another uploader wrote it live, and it dates from before that was kept. A row of
     /// <paramref name="skippedSource"/> that keeps nothing was never sent.

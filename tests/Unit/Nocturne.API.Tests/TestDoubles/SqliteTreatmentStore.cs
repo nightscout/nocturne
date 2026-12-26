@@ -48,16 +48,12 @@ internal sealed class SqliteTreatmentStore : IDisposable
         TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, Changes);
         var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, Changes);
         var carbIntakes = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes);
-        var treatments = new Mock<ITreatmentService>();
+        var treatments = new Mock<ITreatmentService>().RunsConnectorWrites(SentToWriteBack.AddRange);
         treatments
             .Setup(t => t.DeleteFromSourceAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
             .Returns(async (string source, IReadOnlySet<string> ids, CancellationToken ct) =>
                 await boluses.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct)
                 + await carbIntakes.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct));
-        treatments
-            .Setup(t => t.SendChangedByConnectorAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<IReadOnlyCollection<IV4Record>>()))
-            .Callback((IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> _) => SentToWriteBack.AddRange(changed))
-            .Returns(Task.CompletedTask);
         Publisher = new TreatmentPublisher(
             treatments.Object,
             TestLegacyRepositories.Of(

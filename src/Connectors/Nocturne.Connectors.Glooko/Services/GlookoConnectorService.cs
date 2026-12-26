@@ -860,8 +860,10 @@ public class GlookoConnectorService
         landed &= await MoveRowsAsync(result, activeTypes, SyncDataType.CarbIntake, leftOutCarbs,
             (treatments, rows) => treatments.RedateCarbIntakesAsync(rows, ConnectorSource, cancellationToken));
 
-        CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
-            GlookoV4TreatmentMapper.BolusesWithoutDose(batchData), "boluses");
+        TakeDoses(activeTypes, SyncDataType.Boluses, context.V4TreatmentMapper.DoseRecords(batchData), "boluses");
+
+        if (activeTypes.Contains(SyncDataType.Food) || activeTypes.Contains(SyncDataType.CarbIntake))
+            TakeFoods(context.V4TreatmentMapper.FoodRecords(batchData));
 
         // After the carbs above, so a carb intake this batch inserts is stored when its foods are attributed.
         await AttributeFoodEntriesAsync(foodEntryImports, foodEntries ?? [], cancellationToken);
@@ -1350,9 +1352,8 @@ public class GlookoConnectorService
         var (v3Boluses, v3BolusCarbIntakes, _) = context.V4TreatmentMapper.MapV3Boluses(v3Data);
         if (activeTypes.Contains(SyncDataType.Boluses))
         {
-            var doses = GlookoV4TreatmentMapper.V3BolusDoses(v3Data);
-            result.DosesUnreadable += doses.Sum(series => series.Unknown);
-            context.V3BolusDoses.AddRange(doses);
+            Unread.Take(UnreadRecordKind.Insulin, context.V4TreatmentMapper.DoseRecords(v3Data));
+            context.V3BolusDoses.AddRange(GlookoV4TreatmentMapper.V3BolusDoses(v3Data));
         }
 
         // Carbs: bolus wizard + history meals (preferred) or carbAll (fallback)
@@ -1372,10 +1373,10 @@ public class GlookoConnectorService
 
         // Pen injections: gkInsulinBasal → BasalInjection, gkInsulinBolus → Bolus.
         var (manualBasalInjections, manualBoluses) = context.V4TreatmentMapper.MapV3ManualInsulin(v3Data);
-        CountUnknownDoses(result, activeTypes, SyncDataType.BasalInjections,
-            GlookoV4TreatmentMapper.DosesWithoutAmount(v3Data.Series?.GkInsulinBasal), "pen basals");
-        CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
-            GlookoV4TreatmentMapper.DosesWithoutAmount(v3Data.Series?.GkInsulinBolus), "pen boluses");
+        TakeDoses(activeTypes, SyncDataType.BasalInjections,
+            context.V4TreatmentMapper.DoseRecords("gkInsulinBasal", v3Data.Series?.GkInsulinBasal), "pen basals");
+        TakeDoses(activeTypes, SyncDataType.Boluses,
+            context.V4TreatmentMapper.DoseRecords("gkInsulinBolus", v3Data.Series?.GkInsulinBolus), "pen boluses");
         var tempBasals = context.TempBasalMapper.TransformV3ToTempBasals(v3Data);
         var missingBasalSeries = MissingBasalSeries(v3Data);
         var leftOutBoluses = MovesRows ? context.V4TreatmentMapper.LeftOutRows(v3Data) : [];
@@ -1495,15 +1496,12 @@ public class GlookoConnectorService
                 + $"and with only programmedUnits in {s.GraphIsProgrammed}")));
     }
 
-    private void CountUnknownDoses(
-        SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType type, int count, string doses)
+    private void TakeDoses(
+        HashSet<SyncDataType> activeTypes, SyncDataType type, IReadOnlyList<FeedRecord> served, string doses)
     {
-        if (count == 0 || !activeTypes.Contains(type))
-            return;
-
-        result.DosesUnreadable += count;
-        _logger.LogWarning(
-            "[{ConnectorSource}] Left out {Count} {Doses} with no known amount", ConnectorSource, count, doses);
+        if (activeTypes.Contains(type) && Unread.Take(UnreadRecordKind.Insulin, served) is > 0 and var count)
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out {Count} {Doses} with no known amount or time", ConnectorSource, count, doses);
     }
 
     /// <summary>
@@ -1523,6 +1521,12 @@ public class GlookoConnectorService
             "[{ConnectorSource}] Glooko changed the amount of stored boluses. Rows changed in place: {Boluses} boluses "
             + "and {Carbs} carb intakes",
             ConnectorSource, context.ReplacedBoluses, context.ReplacedCarbs);
+    }
+
+    private void TakeFoods(IReadOnlyList<FeedRecord> served)
+    {
+        if (Unread.Take(UnreadRecordKind.Record, served) is > 0 and var count)
+            _logger.LogWarning("[{ConnectorSource}] Left out {Count} foods with no time that can be read", ConnectorSource, count);
     }
 
     /// <summary>
@@ -2321,10 +2325,10 @@ public class GlookoConnectorService
                 batchStart);
 
             var (penBasals, penBoluses) = context.V4TreatmentMapper.MapSsv2InjectionInsulin(injectionBasals, injectionBoluses);
-            CountUnknownDoses(result, activeTypes, SyncDataType.BasalInjections,
-                GlookoV4TreatmentMapper.DosesWithoutAmount(injectionBasals), "pen basals");
-            CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
-                GlookoV4TreatmentMapper.DosesWithoutAmount(injectionBoluses), "pen boluses");
+            TakeDoses(activeTypes, SyncDataType.BasalInjections,
+                context.V4TreatmentMapper.DoseRecords("injection_basal", injectionBasals), "pen basals");
+            TakeDoses(activeTypes, SyncDataType.Boluses,
+                context.V4TreatmentMapper.DoseRecords("injection_bolus", injectionBoluses), "pen boluses");
 
             await MoveStoredInsulinAsync(
                 context, result, activeTypes, UnreadFeeds(context, PenInsulinFeeds), [], penBoluses, penBasals,
@@ -2363,9 +2367,9 @@ public class GlookoConnectorService
                 batchStart);
 
             var (eventBasals, eventBoluses) = context.V4TreatmentMapper.MapSsv2InsulinEvents(insulinEvents);
-            var unknownEvents = GlookoV4TreatmentMapper.DosesWithoutAmount(insulinEvents);
-            CountUnknownDoses(result, activeTypes, SyncDataType.BasalInjections, unknownEvents.Basals, "logged basals");
-            CountUnknownDoses(result, activeTypes, SyncDataType.Boluses, unknownEvents.Boluses, "logged boluses");
+            var logged = context.V4TreatmentMapper.DoseRecords(insulinEvents);
+            TakeDoses(activeTypes, SyncDataType.BasalInjections, logged.Basals, "logged basals");
+            TakeDoses(activeTypes, SyncDataType.Boluses, logged.Boluses, "logged boluses");
 
             await MoveStoredInsulinAsync(
                 context, result, activeTypes, UnreadFeeds(context, LoggedInsulinFeeds), [], eventBoluses, eventBasals,
@@ -2401,8 +2405,7 @@ public class GlookoConnectorService
                 incremental,
                 batchStart);
             var (extendedBoluses, extendedCarbs) = context.V4TreatmentMapper.MapSsv2ExtendedBoluses(extended);
-            CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
-                GlookoV4TreatmentMapper.DosesWithoutAmount(extended), "extended boluses");
+            TakeDoses(activeTypes, SyncDataType.Boluses, context.V4TreatmentMapper.DoseRecords(extended), "extended boluses");
 
             // The other insulin of the run is stored by now, so this feed holds none of it back when Glooko does not send it.
             await MoveStoredInsulinAsync(

@@ -710,7 +710,9 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
         {
             Pump = new PumpSnapshot
             {
-                Reservoir = 87.5, BatteryPercent = 60, Timestamp = uploadedAt,
+                Reservoir = 87.5,
+                BatteryPercent = 60,
+                Timestamp = uploadedAt,
                 Clock = pumpReadAt.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
             },
         };
@@ -847,11 +849,16 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
     {
         var latest = new SensorGlucose
         {
-            Id = Guid.NewGuid(), Mgdl = 120, Delta = 40, Timestamp = DateTime.UtcNow.AddMinutes(-1),
+            Id = Guid.NewGuid(),
+            Mgdl = 120,
+            Delta = 40,
+            Timestamp = DateTime.UtcNow.AddMinutes(-1),
         };
         var before = new SensorGlucose
         {
-            Id = Guid.NewGuid(), Mgdl = 113, Timestamp = latest.Timestamp.AddMinutes(-5),
+            Id = Guid.NewGuid(),
+            Mgdl = 113,
+            Timestamp = latest.Timestamp.AddMinutes(-5),
         };
 
         (await OverviewOf(latest, before)).Latest!.Delta.Should().Be(7);
@@ -1081,6 +1088,7 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
     private sealed class TenantData
     {
         public SensorGlucose? Latest { get; init; }
+        public SensorGlucose? LatestUsable { get; init; }
         public IReadOnlyList<SensorGlucose>? Recent { get; init; }
         public IReadOnlyList<SensorGlucose>? Stream { get; init; }
         public IobCobReading? OnBoard { get; init; }
@@ -1136,6 +1144,13 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
                         return accessor.TenantId == failingTenantId
                             ? Task.FromException<SensorGlucose?>(new InvalidOperationException("boom"))
                             : Task.FromResult(For(accessor.TenantId).Latest ?? latest);
+                    });
+                canonical.Setup(s => s.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                    .Returns((DateTime _, DateTime notAfter, CancellationToken _) =>
+                    {
+                        var data = For(accessor.TenantId);
+                        var newest = data.Recent is [var first, ..] ? first : data.Latest ?? latest;
+                        return Task.FromResult(newest?.Timestamp == notAfter ? data.LatestUsable : null);
                     });
                 canonical.Setup(s => s.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .Returns((DateTime since, CancellationToken ct) =>

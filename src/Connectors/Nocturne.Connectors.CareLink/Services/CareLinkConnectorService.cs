@@ -310,7 +310,8 @@ public class CareLinkConnectorService
             var readings = _sgMapper.Map(data, pumpOffsetMs, silentSince, firstSeen, undated);
             if (undated.Count > 0)
             {
-                result.ItemsUnreadable += undated.Count;
+                // Most are stored from before the silence, and the connection list shows the last upload.
+                Unread.CountedOnly += undated.Count;
                 _logger.LogWarning(
                     "[{ConnectorSource}] Left out {Count} readings: the pump time stood still since the last pump upload at {LastUpload:o}, so it cannot date them",
                     ConnectorSource, undated.Count, silentSince);
@@ -491,15 +492,13 @@ public class CareLinkConnectorService
         var pumpOffsetMs = pumpOffset.Ms;
         try
         {
-            var withoutAmount = new List<DateTime>();
-            var boluses = CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs, withoutAmount);
-            if (withoutAmount.Count > 0 && activeTypes.Contains(SyncDataType.Boluses))
-            {
-                result.DosesUnreadable += withoutAmount.Count;
+            var served = new List<FeedRecord>();
+            var boluses = CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs, served);
+            if (activeTypes.Contains(SyncDataType.Boluses)
+                && Unread.Take(UnreadRecordKind.Insulin, served) is > 0 and var withoutAmount)
                 _logger.LogWarning(
                     "[{ConnectorSource}] Left out {Count} boluses with no delivered amount",
-                    ConnectorSource, withoutAmount.Count);
-            }
+                    ConnectorSource, withoutAmount);
 
             await PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken);
 

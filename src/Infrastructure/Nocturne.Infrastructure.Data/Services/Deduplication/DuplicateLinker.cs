@@ -264,22 +264,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             .ToDictionary(u => u.CanonicalId);
         allPotentialMatches.AddRange(unlinked.Values);
 
-        // 3. One query: the criteria and soft-deleted status behind every candidate link, read by
-        //    both the tight matcher below and the wide pass, and the ids of the chunk's own records,
-        //    read by the source guard.
+        // 3. The members behind each candidate group, read by the tight source guard and the
+        //    wide pass. Mutated as this chunk assigns records, so a second record of the same
+        //    source sees the group its predecessor just joined.
         var trackSources = wideEligible || TracksTightSources(recordType);
-        var referencedIds = allPotentialMatches.Select(m => m.RecordId).ToHashSet();
-        var info = await LinkedRecordTypes.LoadRecordInfoAsync(
-            db, recordType, trackSources ? [.. referencedIds, .. inputIdSet] : referencedIds, ct);
-
-        bool Matches(Guid recordId, MatchCriteria criteria) =>
-            info.TryGetValue(recordId, out var candidate)
-            && !candidate.IsDeleted
-            && CriteriaMatch(recordType, candidate.Criteria, criteria);
-
-        // 3b. The members behind each candidate group, read by the tight source guard and the
-        //     wide pass. Mutated as this chunk assigns records, so a second record of the same
-        //     source sees the group its predecessor just joined.
         Dictionary<Guid, List<LinkedRecordTypes.GroupMember>> groupMembers = new();
         if (trackSources)
         {
@@ -288,13 +276,33 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 recordTypeStr, allPotentialMatches.Select(m => m.CanonicalId).Distinct().ToList(), unlinked, ct);
         }
 
-        // A member outside the window is not in info, so it always holds its source.
+        // 3b. One query: the criteria and soft-deleted status behind every candidate link, read by
+        //     both the tight matcher below and the wide pass, and for the source guard those of the
+        //     chunk's own records and of the group members outside the window: a deleted one there
+        //     holds its source no more than one inside does, as the merge judges it.
+        var referencedIds = allPotentialMatches.Select(m => m.RecordId).ToHashSet();
+        if (trackSources)
+        {
+            referencedIds.UnionWith(inputIdSet);
+            referencedIds.UnionWith(groupMembers.Values.SelectMany(members => members).Select(m => m.RecordId));
+        }
+        var info = await LinkedRecordTypes.LoadRecordInfoAsync(db, recordType, referencedIds, ct);
+
+        // A record not stored yet (CopiesOfUnstoredAsync) is judged as it will be once it is.
+        foreach (var record in records)
+            info.TryAdd(record.RecordId, new RecordInfo(record.Criteria, IsDeleted: false));
+
+        bool Matches(Guid recordId, MatchCriteria criteria) =>
+            info.TryGetValue(recordId, out var candidate)
+            && !candidate.IsDeleted
+            && CriteriaMatch(recordType, candidate.Criteria, criteria);
+
         HashSet<string>? HeldAgainst(Guid canonical, DeduplicationInput record) =>
             groupMembers.TryGetValue(canonical, out var members)
                 ? SourcesHeldAgainst(members, new LinkedRecordTypes.GroupMember(record.RecordId, record.DataSource), info)
                 : null;
 
-        // A member outside the window is not in info, so it counts as one that is served.
+        // A member whose record no longer exists is not in info, and counts as one that is served.
         bool HoldsServedRecord(Guid canonical) =>
             !groupMembers.TryGetValue(canonical, out var members)
             || members.Any(m => !info.TryGetValue(m.RecordId, out var member) || !(member.IsDeleted || member.NeverServed));

@@ -18,6 +18,21 @@ public class LoopAnalysisAggregate
     /// <summary>Values summarised: days, or readings for glucose.</summary>
     public int N { get; set; }
 
+    /// <summary>For glucose, which of the percentiles are stand-ins and not measurements, so they read LOW or HIGH; null when none is.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GlucosePercentileSides? OutsideSensorRange { get; set; }
+
+    /// <summary><see cref="Mean"/> counts a reading past the sensor's range with its stand-in number.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MeanIsEstimate { get; set; }
+
+    /// <summary>
+    /// One of the values is a change from a reading past the sensor's range, or an average that counts one. The real
+    /// value is larger or smaller, so it can belong elsewhere in the order, and every percentile is an estimate.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PercentilesAreEstimates { get; set; }
+
     /// <summary>Fewer days contributed than the threshold below which the spread is not to be read as a pattern.</summary>
     public bool Sparse { get; set; }
 }

@@ -104,4 +104,14 @@ public class LongHighDetectorTests
         Result(High(new RecurringEventsScenario(), 0).Glucose(Local(0, 11), Local(0, 12), 401)).Occurrences.Single()
             .PeakOutsideSensorRange.Should().Be(SensorRangeSide.Above);
     }
+
+    [Theory]
+    [InlineData(400, false)]
+    [InlineData(401, true)]
+    public void TheMean_IsAnEstimate_WhenAReadingIsPastTheSensorsRange(double mgdl, bool isEstimate)
+    {
+        var scenario = High(new RecurringEventsScenario(), 0).Glucose(Local(0, 11), Local(0, 11, 5), mgdl);
+
+        Result(scenario).Occurrences.Single().MeanIsEstimate.Should().Be(isEstimate);
+    }
 }

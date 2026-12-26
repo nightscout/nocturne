@@ -241,6 +241,9 @@ public class RecurringEventOccurrence
     /// <summary>A long high: the mean reading.</summary>
     public double? Mean { get; set; }
 
+    /// <summary><see cref="Mean"/> counts a reading past the sensor's range with its stand-in number.</summary>
+    public bool MeanIsEstimate { get; set; }
+
     /// <summary>A long high: the day of the infusion site, 1 for its first 24 hours.</summary>
     public int? SiteDay { get; set; }
 

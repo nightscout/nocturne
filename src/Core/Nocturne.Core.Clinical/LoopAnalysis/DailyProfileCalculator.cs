@@ -275,7 +275,7 @@ public static class DailyProfileCalculator
             if (!GlucoseStatistics.IsReading(reading.Mgdl) || !mask.Glucose.Contains(reading.Mills)
                 || index(LocalSlotBinning.LocalTime(reading.Mills, tz)) is not (var i and >= 0))
                 continue;
-            acc.GlucoseValues[i % SlotsPerDay].Add(reading.Mgdl);
+            acc.GlucoseValues[i % SlotsPerDay].Add(GlucoseFigure.Of(reading.Mgdl, reading.OutsideSensorRange));
             acc.GlucoseN[i]++;
         }
     }
@@ -345,7 +345,7 @@ public static class DailyProfileCalculator
         {
             Slot = slot,
             MinuteOfDay = slot * SlotMinutes,
-            Glucose = SlotSummary.Of(acc.GlucoseValues[slot], glucoseDays),
+            Glucose = SlotSummary.OfGlucose(acc.GlucoseValues[slot], glucoseDays),
             ScheduledBasal = SlotSummary.Of(scheduled),
             DeliveredBasal = SlotSummary.Of(delivered),
             NetLoopCorrection = SlotSummary.Of(algorithm) is { } rate
@@ -569,7 +569,7 @@ public static class DailyProfileCalculator
         public readonly double[] IobCalculatedMs = new double[SlotsPerDay];
         public readonly double[] CobDeviceMs = new double[SlotsPerDay];
         public readonly double[] CobCalculatedMs = new double[SlotsPerDay];
-        public readonly List<double>[] GlucoseValues = [.. Enumerable.Range(0, SlotsPerDay).Select(_ => new List<double>())];
+        public readonly List<GlucoseFigure>[] GlucoseValues = [.. Enumerable.Range(0, SlotsPerDay).Select(_ => new List<GlucoseFigure>())];
 
         /// <summary>Whether <paramref name="coveredMs"/> is enough of slot-day <paramref name="i"/> to count.</summary>
         public bool Counts(int i, double coveredMs) =>

@@ -54,6 +54,10 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public IMetadataPublisher Metadata => this;
     public ICopiedRecords Copied { get; } = new NothingCopied();
     public IConnectorStateStore State { get; } = state ?? new InMemoryConnectorStateStore();
+
+    public InMemoryUnreadRecordKeeper Unread { get; } = new();
+
+    IUnreadRecordKeeper IConnectorPublisher.Unread => Unread;
     public int SkippedDeleted => 0;
 
     /// <summary>
