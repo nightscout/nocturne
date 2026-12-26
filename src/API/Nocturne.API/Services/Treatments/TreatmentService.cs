@@ -920,8 +920,7 @@ internal class TreatmentService : ITreatmentService
     private async Task<TreatmentRefusedException> RefuseAsync(Treatment treatment, Exception ex)
     {
         var rejection = TreatmentRefusal.Reject(_logger, 0, treatment, ex);
-        if (_rejected is not null)
-            await _rejected.RecordTreatmentsAsync([rejection], CancellationToken.None);
+        await RecordRejectedAsync([rejection]);
         return new TreatmentRefusedException(rejection.Reason, ex);
     }
 
@@ -946,8 +945,11 @@ internal class TreatmentService : ITreatmentService
     }
 
     private Task RecordRejectedAsync(BulkWrite<Treatment> written) =>
-        _rejected is not null && written.Rejected.Count > 0
-            ? _rejected.RecordTreatmentsAsync(written.Rejected, CancellationToken.None)
+        RecordRejectedAsync([.. written.Rejected, .. written.StoredInPart]);
+
+    private Task RecordRejectedAsync(IReadOnlyList<BulkWriteRejection<Treatment>> refused) =>
+        _rejected is not null && refused.Count > 0
+            ? _rejected.RecordTreatmentsAsync(refused, CancellationToken.None)
             : Task.CompletedTask;
 
     /// <inheritdoc />
@@ -1006,7 +1008,11 @@ internal class TreatmentService : ITreatmentService
 
         await AnnounceEditAsync(updated, treatment.Id, began);
 
-        return updated;
+        if (treatment.IsValid == false || UnreadDoseFields.LeftOut(treatment).Count == 0)
+            return updated;
+        var inPart = TreatmentRefusal.StoredInPart(_logger, 0, treatment);
+        await RecordRejectedAsync([inPart]);
+        return TreatmentEcho.StoredInPart(updated, inPart.Reason);
     }
 
     /// <inheritdoc />

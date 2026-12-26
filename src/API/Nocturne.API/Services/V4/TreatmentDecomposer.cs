@@ -2545,6 +2545,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var replaceable = await ReplaceableTempBasalsAsync(batch, stored, echoes, ct);
         var invalid = await SortInvalidAsync(Writing(batch, stored, echoes, replaceable, result), batch, stored, result, ct);
         var writing = invalid.Writing;
+        // The Nightscout connector and an import count such a document themselves, and its owner still has it there.
+        if (!ReadFromNightscout)
+        {
+            foreach (var treatment in writing.Where(w => w.Treatment.IsValid != false && UnreadDoseFields.LeftOut(w.Treatment).Count > 0))
+                result.LeaveDoseOut(treatment.Index);
+        }
+
         var devices = await ResolvePumpsAsync(writing, ct);
         var links = await _deviceService.GetPatientDeviceLinksAsync(devices.Values, ct);
         var sentWithoutCarbs = writing.Where(w => !w.Classification.Writes<V4Models.CarbIntake>())
