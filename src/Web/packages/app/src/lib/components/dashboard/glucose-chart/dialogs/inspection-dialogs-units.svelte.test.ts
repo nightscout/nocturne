@@ -709,7 +709,7 @@ describe("an extended bolus that two sources report", () => {
     });
     const said = page
       .getByRole("dialog")
-      .getByText(/The bolus of 5\.00U at .+ includes this insulin/);
+      .getByText(/The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/);
     await expect.element(said).toBeVisible();
 
     await rerender({ basalCountedByBolus: undefined });

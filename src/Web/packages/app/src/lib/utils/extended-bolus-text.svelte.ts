@@ -8,7 +8,7 @@ export function extendedBolusCountedWholeText(): string {
 
 /** Said of an extended bolus in the basal area that another source reported as a bolus. */
 export function basalCountedByBolusText(units: string, time: string): string {
-  return `The bolus of ${units}U at ${time} includes this insulin.`;
+  return `The bolus of ${units}U at ${time} includes the insulin above the scheduled basal.`;
 }
 
 /** Said of a bolus whose extended part another source reported as a temp basal. */

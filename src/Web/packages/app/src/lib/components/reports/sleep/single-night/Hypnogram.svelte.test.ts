@@ -134,7 +134,9 @@ describe("Hypnogram basal lane", () => {
 
     await userEvent.hover(rects[1], { force: true });
     await expect.element(page.getByText("Extended bolus")).toBeVisible();
-    const said = page.getByText(/The bolus of 5\.00U at .+ includes this insulin/);
+    const said = page.getByText(
+      /The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/
+    );
     if ("drawn" in delivery) await expect.element(said).toBeVisible();
     else await expect.element(said).not.toBeInTheDocument();
   });

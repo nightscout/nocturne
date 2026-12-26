@@ -327,7 +327,7 @@ describe("the chart over an extended bolus delivered as a temp basal", () => {
       countedByBolus: { treatmentId: "b", time: start + 5 * MINUTE, insulin: 5 },
     },
   } as const;
-  const includes = /The bolus of 5\.00U at .+ includes this insulin/;
+  const includes = /The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/;
 
   it("draws one that a bolus counts as it draws any other", async () => {
     const paths = (container: Element) =>

@@ -473,9 +473,17 @@ describe("GlucoseChartCard details of the clicked point", () => {
   );
 
   it.each([
-    ["Delivery", /2\.50 U\/hr\s*Extended bolus/, /The bolus of 5\.00U at .+ includes this insulin/],
+    [
+      "Delivery",
+      /2\.50 U\/hr\s*Extended bolus/,
+      /The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/,
+    ],
     ["Treatment", /5\.00U/, /It is the same insulin/],
-    ["Glucose", /mg\/dL/, /The bolus of 5\.00U at .+ includes this insulin/],
+    [
+      "Glucose",
+      /mg\/dL/,
+      /The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/,
+    ],
   ] as const)(
     "says in the %s details that a bolus and the basal are one delivery",
     async (name, heading, said) => {
