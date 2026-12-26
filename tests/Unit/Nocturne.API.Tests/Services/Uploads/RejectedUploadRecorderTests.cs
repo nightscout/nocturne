@@ -2,8 +2,11 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Configuration;
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.Uploads;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Notifications;
@@ -57,6 +60,76 @@ public class RejectedUploadRecorderTests
         upload.Origin.Should().Be("nightscout");
         JsonDocument.Parse(upload.Payload).RootElement.GetProperty("notes").GetString().Should().Be("hi");
         VerifyNotified(Times.Once());
+    }
+
+    [Theory]
+    [InlineData("""{"eventType":"Correction Bolus","insulin":"2,5U"}""", "insulin", "\"2,5U\"")]
+    [InlineData("""{"eventType":"Correction Bolus","Insulin":"2,5U"}""", "Insulin", "\"2,5U\"")]
+    [InlineData("""{"eventType":"Correction Bolus","amount":{"units":2.5}}""", "amount", """{"units":2.5}""")]
+    [InlineData("""{"eventType":"Meal Bolus","insulin":2,"carbs":[20]}""", "carbs", "[20]")]
+    [InlineData("""{"eventType":"Temp Basal","rate":"0,8","duration":30}""", "rate", "\"0,8\"")]
+    [InlineData("""{"eventType":"Temp Basal","absolute":"0,8","duration":30}""", "absolute", "\"0,8\"")]
+    [InlineData("""{"eventType":"Temp Basal","percent":"-50 %","duration":30}""", "percent", "\"-50 %\"")]
+    [InlineData("""{"eventType":"Temp Basal","absolute":0.8,"duration":"30 min"}""", "duration", "\"30 min\"")]
+    [InlineData("""{"eventType":"Temp Basal","absolute":0.8,"durationInMilliseconds":"30 min"}""", "durationInMilliseconds", "\"30 min\"")]
+    public async Task Shows_a_dose_that_is_no_number_as_it_was_sent_and_nowhere_else(string sent, string field, string value)
+    {
+        var treatment = NightscoutUploadBody.ReadObject<Treatment>(JsonDocument.Parse(sent).RootElement)!;
+
+        await _recorder.RecordTreatmentsAsync([Refused(treatment)]);
+
+        var payload = JsonDocument.Parse(_kept.Single().Payload).RootElement;
+        payload.EnumerateObject().Where(p => p.Name.Equals(field, StringComparison.OrdinalIgnoreCase))
+            .Should().ContainSingle().Which.Should().Match<JsonProperty>(p => p.Name == field && p.Value.GetRawText() == value);
+        payload.GetProperty("eventType").GetString().Should().Be(treatment.EventType);
+        NightscoutJsonBody.ToServed(treatment).ToJsonString().Should().NotContain(value);
+        NightscoutJsonBody.ToBody(treatment).ToJsonString().Should().NotContain(value);
+        JsonSerializer.Serialize(treatment).Should().NotContain(value);
+    }
+
+    [Fact]
+    public async Task A_dose_as_sent_is_bounded_and_made_storable_as_any_text()
+    {
+        var treatment = new Treatment { Id = "t-1", EventType = "Correction Bolus" };
+        UnreadDoseFields.KeepSent(treatment, JsonDocument.Parse(
+            $$"""{"insulin":"2\u0000{{new string('5', 5000)}}"}""").RootElement);
+
+        await _recorder.RecordTreatmentsAsync([Refused(treatment)]);
+
+        JsonDocument.Parse(_kept.Single().Payload).RootElement.GetProperty("insulin").GetString()
+            .Should().StartWith("2\uFFFD5").And.HaveLength(RejectedUploadRecorder.MaxStringLength + 1);
+    }
+
+    [Fact]
+    public async Task An_excerpt_shows_the_dose_as_sent()
+    {
+        var treatment = new Treatment
+        {
+            Id = "t-1",
+            EventType = "Correction Bolus",
+            AdditionalProperties = Enumerable.Range(0, 4000).ToDictionary(i => $"key{i}", i => (object)"value"),
+        };
+        UnreadDoseFields.KeepSent(treatment, JsonDocument.Parse("""{"insulin":"2,5U"}""").RootElement);
+
+        await _recorder.RecordTreatmentsAsync([Refused(treatment)]);
+
+        JsonDocument.Parse(_kept.Single().Payload).RootElement.GetProperty("excerpt").GetString().Should().Contain("2,5U");
+    }
+
+    [Fact]
+    public void A_refused_dose_is_named_in_the_log_and_its_value_is_not()
+    {
+        var log = new Mock<ILogger>();
+        log.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        var treatment = NightscoutUploadBody.ReadObject<Treatment>(
+            JsonDocument.Parse("""{"eventType":"Meal Bolus","insulin":"2,5U","carbs":20}""").RootElement)!;
+
+        TreatmentRefusal.StoredInPart(log.Object, 0, treatment).Reason.Should().NotContain("2,5U");
+        TreatmentRefusal.Reject(log.Object, 0, treatment, new JsonException("The dose is not a number.")).Reason.Should().NotContain("2,5U");
+
+        var lines = log.Invocations.Where(i => i.Method.Name == nameof(ILogger.Log))
+            .Select(i => $"{i.Arguments[2]} {i.Arguments[3]}").ToList();
+        lines.Should().HaveCount(2).And.NotContain(line => line.Contains("2,5U"));
     }
 
     [Fact]

@@ -171,6 +171,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         }
 
         var sent = await SentBodyAsync(cancellationToken);
+        UnreadDoseFields.KeepSent(treatment, sent);
         treatment.Id = NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id;
         var existingTreatment = await FindStoredAsync(treatment, cancellationToken);
         if (existingTreatment is null && treatment.Id is { Length: > 0 } named
@@ -255,6 +256,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
+    [BufferRequestBody]
     public async Task<ActionResult<Treatment[]>> CreateTreatments(
         [FromBody] Treatment[] treatments,
         CancellationToken cancellationToken = default
@@ -283,6 +285,9 @@ public class TreatmentsController : BaseV3Controller<Treatment>
                 "Bulk operations are limited to 1000 treatments per request"
             );
         }
+
+        foreach (var (treatment, sent) in treatments.Zip((await SentBodyAsync(cancellationToken)).EnumerateArray()))
+            UnreadDoseFields.KeepSent(treatment, sent);
 
         // Process all treatments
         var processedTreatments = treatments
@@ -348,6 +353,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (EmptyBodyRefusal(sent) is { } empty)
                 return empty;
 
+            UnreadDoseFields.KeepSent(treatment, sent);
             id = await ReplacedTreatmentId.OfAsync(
                 _treatmentService, id, NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id, cancellationToken);
             var stored = await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken);

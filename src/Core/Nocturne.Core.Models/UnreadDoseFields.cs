@@ -35,6 +35,27 @@ public static class UnreadDoseFields
         return fields;
     }
 
+    private static readonly HashSet<string> DoseFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "insulin", "amount", "carbs", "absolute", "percent", "rate", "duration", "durationInMilliseconds",
+    };
+
+    /// <summary>
+    /// Keeps the dose fields of <paramref name="document"/>, which <paramref name="treatment"/> was read from or changed
+    /// by, that are no number (<see cref="Treatment.UnreadDosesAsSent"/>).
+    /// </summary>
+    public static void KeepSent(Treatment treatment, JsonElement document)
+    {
+        Dictionary<string, JsonElement>? sent = null;
+        foreach (var property in document.EnumerateObject())
+        {
+            if (DoseFields.Contains(property.Name) && IsGiven(property.Value) && !IsRead(property.Value))
+                (sent ??= new(StringComparer.Ordinal))[property.Name] = property.Value.Clone();
+        }
+
+        treatment.UnreadDosesAsSent = sent;
+    }
+
     /// <summary>Whether a temp basal read with no rate and no percent was sent one, or the insulin to work it out from, that is no number.</summary>
     public static bool LacksSentRate(JsonElement document, Treatment treatment) =>
         TreatmentTypes.IsTempBasal(treatment.EventType) && treatment.Rate is null && treatment.Percent is null
@@ -93,14 +114,16 @@ public static class UnreadDoseFields
     {
         foreach (var property in document.EnumerateObject())
         {
-            if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
-                && property.Value.ValueKind != JsonValueKind.Null
-                && !(property.Value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(property.Value.GetString())))
+            if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && IsGiven(property.Value))
                 return property.Value;
         }
 
         return null;
     }
+
+    private static bool IsGiven(JsonElement value) =>
+        value.ValueKind != JsonValueKind.Null
+        && !(value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()));
 
     private static bool IsZero(JsonElement value) => value.ValueKind switch
     {

@@ -1363,7 +1363,7 @@ internal class TreatmentService : ITreatmentService
 
         var before = UploadedRest.StandingOf(treatment);
         var fields = JsonMergePatch.NamesOf(patchData);
-        if (!LegacyRetime.Change(treatment, fields, () => JsonMergePatch.ApplyClientPatch(treatment, patchData), processing))
+        if (!LegacyRetime.Change(treatment, fields, () => JsonMergePatch.ApplyClientPatch(treatment, patchData, UnreadDoseFields.KeepSent), processing))
             throw new UnreadablePatchException("The patch leaves created_at with no time.");
         processing.SanitizeNamed(treatment, fields);
         treatment.SettleEditedLength(fields);

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Legacy.Socket;
@@ -143,18 +144,18 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new object[]
         {
-            new { eventType = "Correction Bolus", insulin = "abc", created_at = Recent },
+            new { eventType = "Correction Bolus", insulin = "2,5U", created_at = Recent },
             new { eventType = "Correction Bolus", insulin = 1.5, created_at = Recent.AddMinutes(5) },
         });
 
         var answer = await ReadAsync(response);
+        answer.GetRawText().Should().NotContain("2,5U");
         answer.GetArrayLength().Should().Be(2);
         answer[0].TryGetProperty("nocturneError", out _).Should().BeTrue();
         answer[1].TryGetProperty("nocturneError", out _).Should().BeFalse();
         (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle()
             .Which.GetProperty("insulin").GetDouble().Should().Be(1.5);
-        (await WithTenantScopeAsync(services => services.GetRequiredService<IRejectedUploadStore>().GetAsync(10, 0, default)))
-            .Pagination.Total.Should().Be(1);
+        Kept((await RejectedAsync()).Should().ContainSingle().Subject).GetProperty("insulin").GetString().Should().Be("2,5U");
     }
 
     /// <summary>What is stored without its dose tells the uploader and the owner, by each way a v1 client writes it.</summary>
@@ -173,7 +174,7 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
         {
             ["_id"] = Id,
             ["eventType"] = eventType,
-            [unreadable] = "abc",
+            [unreadable] = "2,5U",
             [field] = value,
             ["created_at"] = RecentText,
         };
@@ -185,14 +186,17 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
                 ? await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", sent)
                 : await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", sent);
             var answer = await ReadAsync(response);
+            answer.GetRawText().Should().NotContain("2,5U");
             (answer.ValueKind == JsonValueKind.Array ? answer[0] : answer).GetProperty("nocturneError").GetString()
                 .Should().Contain(unreadable == "absolute" ? "basal rate" : unreadable).And.Contain("the rest of the treatment is stored");
         }
 
-        (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle()
-            .Which.TryGetProperty("nocturneError", out _).Should().BeFalse();
-        var rejected = await RejectedAsync();
-        rejected.Should().ContainSingle().Which.Occurrences.Should().Be(2);
+        var served = (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle().Subject;
+        served.TryGetProperty("nocturneError", out _).Should().BeFalse();
+        served.GetRawText().Should().NotContain("2,5U");
+        var rejected = (await RejectedAsync()).Should().ContainSingle().Subject;
+        rejected.Occurrences.Should().Be(2);
+        Kept(rejected).GetProperty(unreadable).GetString().Should().Be("2,5U");
     }
 
     [Fact]
@@ -273,6 +277,63 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await GetAsync("treatments")).GetArrayLength().Should().Be(1);
         (await RejectedAsync()).Should().BeEmpty();
     }
+
+    /// <summary>v3 and the socket read a temp basal whose rate or length is no number, and refuse any other such dose.</summary>
+    [Theory]
+    [InlineData("v3")]
+    [InlineData("v3 bulk")]
+    [InlineData("v3 replace")]
+    [InlineData("v3 patch")]
+    [InlineData("socket")]
+    [InlineData("socket update")]
+    public async Task A_length_that_cannot_be_read_is_shown_to_the_owner_as_it_was_sent_by_every_client(string client)
+    {
+        const string sent = "30 min 7";
+        var body = new JsonObject
+        {
+            ["identifier"] = Id, ["_id"] = Id, ["eventType"] = "Temp Basal", ["absolute"] = 1.5, ["duration"] = sent,
+            ["date"] = Recent.ToUnixTimeMilliseconds(), ["created_at"] = RecentText, ["utcOffset"] = 0, ["app"] = "synthetic",
+        };
+        var change = new JsonObject { ["duration"] = sent };
+        var stored = body.DeepClone().AsObject();
+        stored.Remove("duration");
+        if (client is "v3 replace" or "v3 patch" or "socket update")
+        {
+            await PostAsync("treatments", stored);
+            (await RejectedAsync()).Should().BeEmpty();
+        }
+
+        using var response = client switch
+        {
+            "v3" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", body),
+            "v3 bulk" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments/bulk", new JsonArray(body)),
+            "v3 replace" => await AuthenticatedClient.PutAsJsonAsync($"/api/v3/treatments/{Id}", body),
+            "v3 patch" => await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{Id}", change),
+            _ => null,
+        };
+        if (response is not null)
+        {
+            var answer = await response.Content.ReadAsStringAsync();
+            response.IsSuccessStatusCode.Should().BeTrue(answer);
+            answer.Should().NotContain(sent);
+        }
+        else
+        {
+            await WithTenantScopeAsync(async services =>
+            {
+                var treatments = services.GetServices<ILegacySocketCollection>().Single(c => c.Name == "treatments");
+                if (client == "socket")
+                    return (await treatments.AddAsync(body, CancellationToken.None)).Count > 0;
+                var document = await treatments.FindAsync(Id, CancellationToken.None);
+                return await document!.ChangeAsync(change, [], CancellationToken.None);
+            });
+        }
+
+        Kept((await RejectedAsync()).Should().ContainSingle().Subject).GetProperty("duration").GetString().Should().Be(sent);
+        (await GetAsync("treatments")).GetRawText().Should().NotContain(sent);
+    }
+
+    private static JsonElement Kept(RejectedUpload upload) => JsonDocument.Parse(upload.Payload).RootElement;
 
     private async Task<IReadOnlyList<RejectedUpload>> RejectedAsync() =>
         [.. (await WithTenantScopeAsync(services => services.GetRequiredService<IRejectedUploadStore>().GetAsync(10, 0, default))).Data];

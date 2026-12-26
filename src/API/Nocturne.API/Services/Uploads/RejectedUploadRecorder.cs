@@ -133,7 +133,7 @@ public sealed class RejectedUploadRecorder(
         try
         {
             treatment.AdditionalProperties = received?.ToDictionary(p => Clean(p.Key)!, p => StorableValue(p.Value));
-            node = Cleaned(JsonSerializer.SerializeToNode(treatment, PayloadOptions));
+            node = Cleaned(WithDosesAsSent(JsonSerializer.SerializeToNode(treatment, PayloadOptions), treatment.UnreadDosesAsSent));
         }
         finally
         {
@@ -151,15 +151,35 @@ public sealed class RejectedUploadRecorder(
     }
 
     /// <summary>
+    /// <paramref name="payload"/> with the fields <paramref name="sent"/> holds in place of what was read of them. They come
+    /// first, so an excerpt holds them.
+    /// </summary>
+    private static JsonNode? WithDosesAsSent(JsonNode? payload, IReadOnlyDictionary<string, JsonElement>? sent)
+    {
+        if (sent is null || payload is not JsonObject read)
+            return payload;
+
+        return new JsonObject(
+        [
+            .. sent.Select(field => KeyValuePair.Create(field.Key, (JsonNode?)StorableValue(field.Value))),
+            .. read.Where(field => !sent.Keys.Contains(field.Key, StringComparer.OrdinalIgnoreCase))
+                .Select(field => KeyValuePair.Create(field.Key, field.Value?.DeepClone())),
+        ]);
+    }
+
+    /// <summary>
     /// An extension value as jsonb can hold it. A <see cref="JsonElement"/> keeps the escapes the
     /// client sent, and one for an unpaired surrogate cannot even be read back as a string.
     /// </summary>
     private static object StorableValue(object value) => value switch
     {
-        JsonElement element => JsonNode.Parse(StorableText.RepairJsonEscapes(element.GetRawText()))!,
+        JsonElement element => StorableValue(element),
         string text => Clean(text)!,
         _ => value,
     };
+
+    private static JsonNode StorableValue(JsonElement value) =>
+        JsonNode.Parse(StorableText.RepairJsonEscapes(value.GetRawText()))!;
 
     private static JsonNode? Cleaned(JsonNode? node) => node switch
     {
