@@ -88,6 +88,10 @@ public class EntryV1Response
     [JsonConverter(typeof(ObjectIdJsonConverter))]
     public string? Id => _entry.Id;
 
+    [JsonExtensionData]
+    public Dictionary<string, object>? ClientFields =>
+        EntryUploadedFields.ClientIdOf(_entry) is { } id ? new() { ["id"] = id } : null;
+
     [JsonPropertyName("date")]
     public long Date => _entry.Mills;
 
@@ -264,6 +268,10 @@ public class EntryV3Response
     [JsonPropertyName("_id")]
     [JsonConverter(typeof(ObjectIdJsonConverter))]
     public string? Id => _entry.Id;
+
+    [JsonExtensionData]
+    public Dictionary<string, object>? ClientFields =>
+        EntryUploadedFields.ClientIdOf(_entry) is { } id ? new() { ["id"] = id } : null;
 
     [JsonPropertyName("date")]
     public long Date => _entry.Mills;

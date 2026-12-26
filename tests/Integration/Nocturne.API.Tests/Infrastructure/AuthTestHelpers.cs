@@ -126,7 +126,7 @@ public static class AuthTestHelpers
     }
 
     /// <summary>
-    /// Seeds the full-access direct grant that the <c>api-secret</c> header used across these tests
+    /// Seeds the direct grant that the <c>api-secret</c> header used across these tests
     /// authenticates against, and returns its id.
     /// </summary>
     /// <remarks>
@@ -140,11 +140,13 @@ public static class AuthTestHelpers
     /// <param name="tenantId">The tenant the grant belongs to.</param>
     /// <param name="subjectId">An existing subject to own the grant.</param>
     /// <param name="apiSecret">The value sent in the <c>api-secret</c> header.</param>
+    /// <param name="scopes">Scopes for the direct grant, defaulting to full access.</param>
     public static async Task<Guid> SeedApiSecretGrantAsync(
         NpgsqlConnection conn,
         Guid tenantId,
         Guid subjectId,
-        string apiSecret = "test-secret-for-integration-tests")
+        string apiSecret = "test-secret-for-integration-tests",
+        string[]? scopes = null)
     {
         var grantId = Guid.CreateVersion7();
 
@@ -156,7 +158,7 @@ public static class AuthTestHelpers
             VALUES (@id, @tenantId, @subjectId, @grantType, @scopes, @legacySecretHash, now());
             """,
             ("id", grantId), ("tenantId", tenantId), ("subjectId", subjectId), ("grantType", OAuthGrantTypes.Direct),
-            ("scopes", new[] { Scope.FullAccess }), ("legacySecretHash", apiSecret.ToLowerInvariant()));
+            ("scopes", scopes ?? new[] { Scope.FullAccess }), ("legacySecretHash", apiSecret.ToLowerInvariant()));
 
         return grantId;
     }

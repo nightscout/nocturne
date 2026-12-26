@@ -69,6 +69,16 @@ public class CalibrationRepository : V4RepositoryBase<Calibration, CalibrationEn
     }
 
     /// <inheritdoc />
+    public async Task<int> DeleteByClientIdOrTimestampAsync(
+        string clientId, DateTime timestamp, Guid? onlyId, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = ctx.Calibrations.MatchingEntry(clientId, timestamp, onlyId);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx, rows, $"client id or timestamp={timestamp:O}", DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
+
+    /// <inheritdoc />
     public async Task<int> DeleteAtInstantsAsync(
         IReadOnlyCollection<DateTime> instants, WriteOrigin origin, CancellationToken ct = default)
     {

@@ -44,6 +44,11 @@ public static class LegacyFindQueryString
     public static bool IsUnreadableQueryString(string? find) =>
         find is not null && CarriesFindKeys(find) && FindQuery.Parse(find).IsEmpty;
 
+    public static bool HasTwoFilters(IQueryCollection query) =>
+        query.Count is 2 or 3 && query.All(pair => pair.Value.Count == 1)
+        && query.Keys.Count(key => key.StartsWith("find[", StringComparison.Ordinal)) == 2
+        && (query.Count == 2 || query.ContainsKey("token") || query.ContainsKey("secret") || query.ContainsKey("access_token"));
+
     /// <summary>
     /// <paramref name="find"/> with <paramref name="type"/> as its <c>find[type]</c>. Nightscout's
     /// <c>prepReqModel</c> replaces <c>find.type</c> wholesale with the path model, operators included. A JSON

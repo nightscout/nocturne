@@ -4,6 +4,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -297,6 +298,61 @@ public class EntriesIntegrationTests : ApiIntegrationTestBase
     }
 
     #endregion
+
+    [Theory]
+    [InlineData("sgv", "mbg")]
+    [InlineData("mbg", "sgv")]
+    public async Task DeleteEntries_OnlyFullAccessCanDeleteMultipleTrioMatches(string type, string other)
+    {
+        using var uploader = await CreateScopedApiClientAsync(Scope.GlucoseReadWrite);
+        using var follower = await CreateScopedApiClientAsync(Scope.GlucoseRead);
+        var start = DateTimeOffset.UtcNow.AddHours(-2).ToUnixTimeMilliseconds();
+        var id = Guid.NewGuid().ToString().ToUpperInvariant();
+        var single = Guid.NewGuid().ToString();
+        var neighbor = Guid.NewGuid().ToString();
+
+        Dictionary<string, object> Reading(string kind, long at, string clientId) => new()
+        {
+            ["id"] = clientId, ["date"] = at, ["dateString"] = IsoTimestamp.FromUnixMilliseconds(at),
+            ["type"] = kind, [kind] = 110, ["device"] = "Trio",
+        };
+
+        var readings = new[]
+        {
+            Reading(type, start, id),
+            Reading(other, start + 1, Guid.NewGuid().ToString()),
+            Reading(type, start + 2, single),
+            Reading(other, start + 3, neighbor),
+        };
+        (await uploader.PostAsJsonAsync("/api/v1/entries.json", readings)).EnsureSuccessStatusCode();
+
+        static string DeleteAt(string clientId, long at) =>
+            $"/api/v1/entries.json?find[$or][0][id][$eq]={clientId}&find[$or][1][dateString][$eq]={IsoTimestamp.FromUnixMilliseconds(at)}";
+
+        var exact = DeleteAt(single, start + 2);
+        (await follower.DeleteAsync(exact)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await uploader.DeleteAsync("/api/v1/entries.json?find[type]=sgv")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await uploader.DeleteAsync(exact + "&find[device]=other")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var multiple = DeleteAt(id, start + 1);
+        (await uploader.DeleteAsync(multiple)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        static async Task<int> DeleteAsync(HttpClient client, string path)
+        {
+            var response = await client.DeleteAsync(path);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deletedCount").GetInt32();
+        }
+
+        (await DeleteAsync(AuthenticatedClient, multiple + "&find[device]=other")).Should().Be(0);
+        (await DeleteAsync(AuthenticatedClient, multiple)).Should().Be(2);
+        (await DeleteAsync(uploader, exact)).Should().Be(1);
+        var secret = uploader.DefaultRequestHeaders.GetValues("api-secret").Single();
+        (await DeleteAsync(ApiClient, $"{exact}&secret={secret}")).Should().Be(0);
+
+        var remaining = await follower.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/entries.json?find[date][$gte]={start}&find[date][$lte]={start + 3}");
+        remaining.EnumerateArray().Single().GetProperty("id").GetString().Should().Be(neighbor);
+    }
 
     #region DELETE /api/v1/entries/{id}
 

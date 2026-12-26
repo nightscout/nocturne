@@ -464,6 +464,23 @@ public class TreatmentServiceTests
     }
 
     [Fact]
+    public async Task DeleteTrioOverrideAsync_TellsClientsTheOverrideWasRemoved()
+    {
+        const long start = 1_700_000_000_000;
+        var run = new Treatment { Id = "run", Mills = start, EventType = "Exercise", EnteredBy = "Trio" };
+        _mockStore.Setup(x => x.GetByRangeAsync(start, start, It.IsAny<CancellationToken>())).ReturnsAsync([run]);
+        _mockStore.Setup(x => x.DeleteAsync("run", false, It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(run));
+
+        (await _treatmentService.DeleteTrioOverrideAsync(start)).Should().Be(1);
+
+        _mockEvents.Verify(x => x.OnDeletedAsync(run, It.IsAny<CancellationToken>()), Times.Once);
+        _mockEvents.Verify(x => x.OnServedChangedAsync(
+            It.Is<IReadOnlyList<Treatment>>(created => created.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(updated => updated.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(removed => removed.Single() == run), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task DeleteTreatmentsAsync_ReturnsTheDecomposersCount()
     {
         _mockDecomposer.Setup(x => x.BulkDeleteAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(5);

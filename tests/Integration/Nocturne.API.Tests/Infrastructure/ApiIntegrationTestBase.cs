@@ -222,6 +222,16 @@ public abstract class ApiIntegrationTestBase : IAsyncLifetime
         return conn;
     }
 
+    protected async Task<HttpClient> CreateScopedApiClientAsync(string scope)
+    {
+        var key = Guid.NewGuid().ToString("N");
+        await using var conn = await OpenPostgresAsync();
+        await AuthTestHelpers.SeedApiSecretGrantAsync(conn, Fixture.TenantId, Fixture.OwnerSubjectId, key, [scope]);
+        var client = Fixture.CreateHttpClient(ServiceNames.NocturneApi, "http");
+        client.DefaultRequestHeaders.Add("api-secret", key);
+        return client;
+    }
+
     /// <summary>
     /// An authenticated client whose credential is clamped to the last 24 hours of history.
     /// </summary>
