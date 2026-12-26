@@ -61,7 +61,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
 
     private async Task<(AlertSetupService Service, Guid Tenant)> CreateAsync(
         Mock<IAlertDeliveryService>? delivery = null, TestRelayGate? relay = null, RuleScopeClass scope = RuleScopeClass.Undirected,
-        IExcursionTracker? excursions = null)
+        IExcursionTracker? excursions = null, RuleAlertsOn on = RuleAlertsOn.None)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -75,6 +75,9 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         classifier
             .Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
             .Returns(scope);
+        classifier
+            .Setup(c => c.AlertsOn(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
+            .Returns(on);
         var service = new AlertSetupService(
             contexts,
             new TenantRepository(contexts),
@@ -88,7 +91,8 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
             Rearms.Unannounced(),
             new AlertRuleRetirement(excursions ?? Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             TimeProvider.System,
-            relay ?? TestRelayGate.Off);
+            relay ?? TestRelayGate.Off,
+            AlertDeliveryChecks.Over(contexts, relay));
         return (service, tenant);
     }
 
@@ -111,10 +115,13 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         await Refused<InputRefusedException>(() => service.SaveAsync(Caller, null, twice, CancellationToken.None), "Each starter rule may be given once.");
     }
 
-    [Fact]
-    public async Task ASaveThatLeavesUrgentLowsOnlyOnTheRelay_IsRefused()
+    [Theory]
+    [InlineData(RuleScopeClass.Low, RuleAlertsOn.None)]
+    [InlineData(RuleScopeClass.Undirected, RuleAlertsOn.Low)]
+    public async Task ASaveThatLeavesUrgentLowsOnlyOnTheRelay_IsRefused(RuleScopeClass scope, RuleAlertsOn on)
     {
-        var (service, _) = await CreateAsync(relay: TestRelayGate.Carrying(ChannelType.TelegramDm), scope: RuleScopeClass.Low);
+        var (service, _) = await CreateAsync(
+            relay: TestRelayGate.Carrying(ChannelType.TelegramDm), scope: scope, on: on);
 
         await Refused<InputRefusedException>(
             () => service.SaveAsync(Caller, null, Request(Telegram), CancellationToken.None),
@@ -221,7 +228,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         await Refused<ConflictRefusedException>(() => service.SaveAsync(Caller, null, Request(Telegram), CancellationToken.None), text);
         await Refused<ConflictRefusedException>(() => service.SendTestAsync(Caller, CancellationToken.None), text);
         await Refused<ConflictRefusedException>(
-            () => service.ConfirmReceivedAsync(Caller, Guid.NewGuid(), false, CancellationToken.None), text);
+            () => service.ConfirmReceivedAsync(Caller, Guid.NewGuid(), null, false, CancellationToken.None), text);
     }
 
     [Fact]
@@ -263,8 +270,8 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         var test = await SeedTestAsync(tenant, deliveredTo: null);
 
         await Refused<ConflictRefusedException>(
-            () => service.ConfirmReceivedAsync(Caller, test, true, CancellationToken.None),
-            "This test did not reach every place alerts now go. Send another.");
+            () => service.ConfirmReceivedAsync(Caller, test, null, true, CancellationToken.None),
+            "This test did not reach a place where alerts now go. Send another.");
     }
 
     [Fact]
@@ -277,12 +284,12 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         var test = await SeedTestAsync(tenant, deliveredTo: (ChannelType.InApp, caller.ToString()));
 
         await Refused<ConflictRefusedException>(
-            () => service.ConfirmReceivedAsync(caller, test, false, CancellationToken.None),
+            () => service.ConfirmReceivedAsync(caller, test, null, false, CancellationToken.None),
             "Alerts on this device show only while Nocturne is open, which needs acknowledging.");
 
         await RelationshipAsync(tenant, "Caregiver");
         await Refused<ConflictRefusedException>(
-            () => service.ConfirmReceivedAsync(caller, test, true, CancellationToken.None),
+            () => service.ConfirmReceivedAsync(caller, test, null, true, CancellationToken.None),
             "A caregiver's alerts need a destination that works while Nocturne is closed.");
     }
 

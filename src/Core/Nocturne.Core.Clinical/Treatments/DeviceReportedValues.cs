@@ -95,6 +95,9 @@ public readonly record struct DeviceReading(
     /// <summary>The <see cref="Name"/> of an OpenAPS, AAPS or Trio snapshot.</summary>
     public const string OpenApsName = "OpenAPS";
 
+    /// <summary>The <see cref="Name"/> of a pump snapshot.</summary>
+    public const string PumpName = "Pump";
+
     /// <summary>
     /// An APS snapshot's reading, its COB and the time it was computed chosen by
     /// <see cref="ApsStoredColumns.DeviceCob(double?, long, ApsCobFacts)"/>: the one place an APS reading is built.
@@ -124,7 +127,7 @@ public readonly record struct DeviceReading(
 
     public static DeviceReading FromPump(PumpIobPoint point) =>
         new(point.Timestamp.ToMills(), DeviceSource.Pump, point.Iob ?? point.BolusIob, BolusIob: point.BolusIob,
-            Name: "Pump", Device: point.Device, CorrelationId: point.CorrelationId);
+            Name: PumpName, Device: point.Device, CorrelationId: point.CorrelationId);
 }
 
 /// <summary>The device readings that hold at one instant, each null where the calculation holds instead.</summary>

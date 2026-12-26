@@ -1,4 +1,10 @@
-import { ConnectorSyncReason } from "#lib/api/index.js";
+import {
+  ConnectorRead,
+  ConnectorSourceEnd,
+  ConnectorSyncReason,
+  type ConnectorFailedRead,
+} from "#lib/api/index.js";
+import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
 import { ownMessage } from "#lib/utils/own-message.js";
 
 const reasonMessages: Record<ConnectorSyncReason, string> = {
@@ -79,12 +85,18 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "This account follows more than one person in LibreLinkUp, and Nocturne does not know which one to use. In the connector settings, set Patient ID to the ID of the person whose data you want. The administrator of the Nocturne server can find the name and ID of each person in the server log.",
   [ConnectorSyncReason.LibreLinkUpPersonNotFollowed]:
     "This account does not follow the person in the Patient ID setting, so Nocturne stored no data. Make sure that this person shares data with the account in LibreLinkUp, or change Patient ID in the connector settings. The administrator of the Nocturne server can find the name and ID of each person that the account follows in the server log.",
+  [ConnectorSyncReason.TandemNoPump]:
+    "This Tandem Source account has no pump. Use the account that your pump uploads to, then sync again.",
+  [ConnectorSyncReason.TandemPumpUnknown]:
+    "No pump on this Tandem Source account has the serial number in the connector settings. Correct the serial number, or remove it to use the pump with the newest data.",
   [ConnectorSyncReason.TwiistFollowsNobody]:
     "Nobody shares Twiist data with this account. In the Twiist app, share the data with this account, or use the account that already gets the data. Then sync again.",
   [ConnectorSyncReason.TwiistFollowsSeveral]:
     "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want.",
   [ConnectorSyncReason.MyLifePatientUnknown]:
     "Nocturne does not know whose data to use from this mylife account, so it stored no data. In the connector settings, set Patient ID to the email address or the mylife patient ID of the person whose data you want.",
+  [ConnectorSyncReason.RemoteDeletesHeld]:
+    "More than 100 of your entries are not on the other Nocturne now. Nocturne did not delete them here. Make sure that the address in the connector settings is correct.",
   [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
   [ConnectorSyncReason.GoogleHealthNoClient]:
     "Google Health is not enabled on this Nocturne server.",
@@ -147,12 +159,32 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays.",
 };
 
+const sourceEndMessages: Record<ConnectorSourceEnd, string> = {
+  [ConnectorSourceEnd.MyLifeCloud]:
+    "mylife Cloud ends, so mylife syncs can fail permanently. The data that is already in Nocturne stays. To get new data from CamAPS FX, use the Glooko connector. That data arrives about 2 hours late, so alerts on it are late too. The page of the mylife connector tells you more.",
+};
+
 /**
  * The sentence for a reason the server stored, or the generic failed line for none or an unknown
- * one.
+ * one. The read that failed follows it, with the status number of the answer: "(Profiles, 400)". A
+ * `sourceEnd` that the server serves beside the reason adds its own sentences.
  */
-export function syncReasonText(reason: ConnectorSyncReason | string | null | undefined): string {
-  return knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed];
+export function syncReasonText(
+  reason: ConnectorSyncReason | string | null | undefined,
+  sourceEnd?: ConnectorSourceEnd | null,
+  failedRead?: ConnectorFailedRead | null
+): string {
+  const text = [
+    knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed],
+    failedRead?.read ? `(${failedReadText(failedRead.read, failedRead.status)})` : undefined,
+    ownMessage(sourceEndMessages, sourceEnd),
+  ];
+  return text.filter(Boolean).join(" ");
+}
+
+function failedReadText(read: ConnectorRead, status: number | null | undefined): string {
+  const label = read === ConnectorRead.Treatments ? "Treatments" : dataTypeLabel(read);
+  return status == null ? label : `${label}, ${status}`;
 }
 
 export function knownSyncReasonText(

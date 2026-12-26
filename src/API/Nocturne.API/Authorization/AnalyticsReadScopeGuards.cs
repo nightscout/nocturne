@@ -86,6 +86,7 @@ internal static class ChartDataReadScopeGuard
             data.BolusMarkers = [];
             data.CarbMarkers = [];
             data.BasalInjectionMarkers = [];
+            data.Notes = [];
             data.OverrideSpans = [];
             data.TemporaryTargetSpans = [];
             data.PumpModeSpans.RemoveAll(s => s.Category == StateSpanCategory.LoopSuspension);
@@ -332,6 +333,7 @@ internal static class WidgetSummaryReadScopeGuard
         if (glucose)
         {
             view.Current = data.Current is { } current ? ShareReading(current) : null;
+            view.CurrentHoldsUntilMills = data.CurrentHoldsUntilMills;
             view.History = [.. data.History.Select(ShareReading)];
             view.Thresholds = data.Thresholds is { } bounds
                 ? new V4GlucoseThresholds
@@ -446,6 +448,8 @@ internal static class WidgetSummaryReadScopeGuard
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead))
         {
             data.Current = null;
+            data.CurrentHoldsUntilMills = null;
+            data.PrimaryCgm = null;
             data.History = [];
             data.Predictions = null;
             data.Thresholds = null;
@@ -488,6 +492,8 @@ internal static class WidgetSummaryReadScopeGuard
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead))
         {
             data.Loop = null;
+            if (data.PrimaryCgm is { } primaryCgm)
+                primaryCgm.Name = null;
             if (data.IobDetail is { } iobDetail)
                 iobDetail.Device = null;
             if (data.CobDetail is { } cobDetail)
@@ -526,8 +532,8 @@ internal static class ErroneousReadingsReadScopeGuard
 }
 
 /// <summary>
-/// Per-category read scopes for the "right now" therapy state: the pump mode and the pump's
-/// reservoir and battery readings are the device category, the sensitivity adjustment is read off the
+/// Per-category read scopes for the "right now" therapy state: the pump mode, the pump's reservoir
+/// and battery readings and the CGM sensor's own readings are the device category, the sensitivity adjustment is read off the
 /// active therapy profile, and the thresholds follow glucose as in <see cref="ChartDataReadScopeGuard"/>.
 /// Glucose alone admits the caller because the dashboard sparkline draws its band from these
 /// thresholds for any viewer of the glucose series.
@@ -542,15 +548,15 @@ internal static class CurrentTherapyStateReadScopeGuard
         Scope.TherapyRead,
     ];
 
-    /// <summary>Whether the caller may read the pump: its mode, reservoir and battery, and their times.</summary>
-    public static bool ReadsPumpState(IReadOnlySet<string> grantedScopes) =>
+    /// <summary>Whether the caller may read the pump and the CGM sensor: what they report, and when.</summary>
+    public static bool ReadsDevices(IReadOnlySet<string> grantedScopes) =>
         AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead);
 
     public static CurrentTherapyStateResponse Redact(
         CurrentTherapyStateResponse data,
         IReadOnlySet<string> grantedScopes)
     {
-        if (!ReadsPumpState(grantedScopes))
+        if (!ReadsDevices(grantedScopes))
         {
             data.CurrentPumpMode = null;
             data.PumpModeStartMills = null;
@@ -560,6 +566,10 @@ internal static class CurrentTherapyStateReadScopeGuard
             data.PumpBatteryPercent = null;
             data.PumpBatteryVoltage = null;
             data.LinkBatteryVoltage = null;
+            data.TransmitterBatteryPercent = null;
+            data.TransmitterBatteryMills = null;
+            data.SensorLifeLeftMinutes = null;
+            data.SensorLifeLeftMills = null;
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead))

@@ -294,8 +294,8 @@
   {:else}
     <div class="space-y-2">
       {#each customSounds as sound (sound.id)}
-        <div class="flex items-center gap-3 p-3 rounded-lg border bg-muted/30">
-          <div class="flex flex-1 items-center gap-3 min-w-0">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted/30 p-3">
+          <div class="flex min-w-0 grow basis-48 items-center gap-3">
             <div class="flex items-center justify-center w-10 h-10 rounded-lg bg-primary/10">
               <FileAudio class="h-5 w-5 text-primary" />
             </div>
@@ -307,7 +307,7 @@
             </div>
           </div>
 
-          <div class="flex items-center gap-1">
+          <div class="ml-auto flex items-center gap-1">
             <Button
               variant={previewingId === sound.id ? "default" : "ghost"}
               size="icon"

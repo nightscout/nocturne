@@ -32,6 +32,7 @@ public class NightscoutMealCarbsTests
 
     private const string MealId = "65f1a2b3c4d5e6f7a8b9c0d1";
     private const string ObjectIdKey = "65f1a2b3c4d5e6f7a8b9c0d2";
+    private const string UpperCaseKey = "65F1A2B3C4D5E6F7A8B9C0D2";
     private const string UuidKey = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
     private const string OtherKey = "synthetic-carbs-1";
 
@@ -96,16 +97,68 @@ public class NightscoutMealCarbsTests
         harness.Upstream.IdReads.Should().BeEmpty("the read by time has them");
     }
 
-    [Fact]
-    public async Task Carbs_sent_in_another_document_that_moved_are_found_by_its_identifier()
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Carbs_that_moved_are_found_by_the_identifier_their_document_was_sent_with(bool inAnotherDocument, bool coerced)
     {
-        const string sentAs = "0198c2a4-9999-7c2d-9e55-6a1b2c3d4e5f";
-        var harness = new Harness { OtherIds = [sentAs] };
+        const string otherId = "0198c2a4-9999-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness { CarbsKey = UuidKey, OtherIds = inAnotherDocument ? [otherId] : [] };
+        var sentAs = inAnotherDocument ? otherId : UuidKey;
         harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt.AddDays(-5), d =>
         {
             Carbs(d);
-            d["identifier"] = sentAs;
+            d["identifier"] = coerced ? MongoObjectId.Coerce(sentAs) : sentAs;
         });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
+    }
+
+    /// <summary>
+    /// The older copy itself is no answer, so it does not end the search for the current one, which may have moved.
+    /// One marked deleted is current too: applying the older one would bring its dose back.
+    /// </summary>
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData(0, false, true)]
+    [InlineData(0, true, true)]
+    [InlineData(-5, false, true)]
+    public async Task A_more_current_copy_of_a_record_is_found_beside_the_older_one(int? currentAfterDays, bool deleted, bool found)
+    {
+        var harness = new Harness { CarbsKey = UuidKey, AsksForNewerThan = UuidKey };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt, d =>
+        {
+            Carbs(d);
+            d["identifier"] = UuidKey;
+        });
+        if (currentAfterDays is { } days)
+            harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ef", MealAt.AddDays(days), d =>
+            {
+                Carbs(d);
+                d["identifier"] = MongoObjectId.Coerce(UuidKey);
+                if (deleted)
+                    d["isValid"] = false;
+            });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(found);
+    }
+
+    /// <summary>With the search for a more current copy cut off, the stored dose stays: the older one must not replace it on a guess.</summary>
+    [Fact]
+    public async Task A_search_that_was_not_made_leaves_the_stored_dose()
+    {
+        var harness = new Harness { CarbsKey = UuidKey, AsksForNewerThan = UuidKey };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt, d =>
+        {
+            Carbs(d);
+            d["identifier"] = UuidKey;
+        });
+        harness.FindsTake(TimeSpan.FromMinutes(1));
 
         await harness.SyncAsync();
 
@@ -205,11 +258,13 @@ public class NightscoutMealCarbsTests
     [InlineData("15.0.8", ObjectIdKey, false)]
     [InlineData("15.0.6", ObjectIdKey, false)]
     [InlineData("15.0.6", UuidKey, false)]
+    [InlineData("15.0.8", UpperCaseKey, true)]
     public async Task Carbs_that_moved_further_than_the_read_by_time_reaches_are_found_by_id(
         string version, string key, bool asObjectId)
     {
         var harness = new Harness(version) { CarbsKey = key };
-        harness.Upstream.Add(MongoObjectId.Coerce(key)!, MealAt.AddDays(-5), Carbs, asObjectId);
+        harness.Upstream.Add(
+            key == UpperCaseKey ? ObjectIdKey : MongoObjectId.Coerce(key)!, MealAt.AddDays(-5), Carbs, asObjectId);
 
         await harness.SyncAsync();
 
@@ -356,11 +411,38 @@ public class NightscoutMealCarbsTests
         harness.Answers.Should().Equal(false);
     }
 
+    /// <summary>An older copy of the carbs that was marked invalid does not stand for them.</summary>
     [Fact]
-    public async Task A_document_that_cannot_be_read_and_may_be_the_carbs_is_held()
+    public async Task Carbs_stay_while_one_of_two_documents_that_name_them_is_valid()
     {
         var harness = new Harness();
-        harness.Upstream.Add(ObjectIdKey, MealAt, d => d["boluscalc"] = "synthetic text");
+        harness.Upstream.Add(ObjectIdKey, MealAt, Carbs);
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt.AddMinutes(-10), d =>
+        {
+            Carbs(d);
+            d["identifier"] = ObjectIdKey;
+            d["isValid"] = false;
+        });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
+    }
+
+    [Theory]
+    [InlineData(ObjectIdKey, "_id", ObjectIdKey)]
+    [InlineData(UpperCaseKey, "_id", ObjectIdKey)]
+    [InlineData(UuidKey, "id", UuidKey)]
+    [InlineData(UuidKey, "identifier", UuidKey)]
+    [InlineData(UuidKey, "identifier", "0198c2a41f3b7c2d9e556a1b")]
+    public async Task A_document_that_cannot_be_read_and_may_be_the_carbs_is_held(string key, string field, string value)
+    {
+        var harness = new Harness { CarbsKey = key };
+        harness.Upstream.Add(field == "_id" ? value : "65f1a2b3c4d5e6f7a8b9c0ee", MealAt, d =>
+        {
+            d["boluscalc"] = "synthetic text";
+            d[field] = value;
+        });
 
         await harness.SyncAsync();
 
@@ -379,11 +461,16 @@ public class NightscoutMealCarbsTests
         harness.Answers.Should().Equal(true);
     }
 
-    /// <summary>Nothing around the carbs' own time is an answer, since the source serves the meal at the meal's.</summary>
-    [Fact]
-    public async Task An_empty_read_at_the_carbs_own_time_is_an_answer_when_the_meals_time_serves_the_meal()
+    /// <summary>
+    /// Nothing around the carbs' own time is an answer, since the source serves the meal at the meal's. The source reads
+    /// a meal on its <c>created_at</c>, which an edit can change and leave its <c>mills</c> behind.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public async Task An_empty_read_at_the_carbs_own_time_is_an_answer_when_the_meals_time_serves_the_meal(int millsDaysOff)
     {
-        var harness = new Harness { CarbsAt = MealAt.AddDays(-3) };
+        var harness = new Harness { CarbsAt = MealAt.AddDays(-3), MealMills = MealAt.AddDays(millsDaysOff) };
 
         await harness.SyncAsync();
 
@@ -436,6 +523,9 @@ public class NightscoutMealCarbsTests
         public string CarbsKey { get; init; } = ObjectIdKey;
         public string[] OtherIds { get; init; } = [];
         public DateTime MealTime { get; init; } = MealAt;
+
+        /// <summary>The time in the meal's <c>mills</c>; none when null.</summary>
+        public DateTime? MealMills { get; init; }
         public DateTime CarbsAt { get; init; } = MealAt;
         public DateTime SyncFrom { get; init; } = MealAt.AddDays(-1);
 
@@ -447,6 +537,9 @@ public class NightscoutMealCarbsTests
 
         /// <summary>How many other meals the store asks about after the first, each with a stored record of its own.</summary>
         public int OtherMeals { get; init; }
+
+        /// <summary>The name of an older copy of the record the store read, when it asks for a more current one instead.</summary>
+        public string? AsksForNewerThan { get; init; }
 
         /// <summary>Whether the store asks about the carbs twice, then about those of another record.</summary>
         public bool AsksAgainAndForOthers { get; init; }
@@ -480,7 +573,11 @@ public class NightscoutMealCarbsTests
         public async Task SyncAsync(bool succeeds = true)
         {
             if (_service is null)
-                Upstream.Add(MealId, MealTime, Meal);
+            {
+                var meal = Upstream.Add(MealId, MealTime, Meal);
+                if (MealMills is { } mills)
+                    meal["mills"] = new DateTimeOffset(mills).ToUnixTimeMilliseconds();
+            }
             _service ??= NewService();
             var result = await _service.SyncDataAsync(
                 new SyncRequest { From = SyncFrom, DataTypes = [SyncDataType.Boluses] },
@@ -504,7 +601,9 @@ public class NightscoutMealCarbsTests
                 try
                 {
                     Answers.Add(await ServedRecords.StillServedAsync(
-                        new StoredMealCarbs(CarbsKey, record, CarbsAt, HasCarbs, meal) { OtherIds = OtherIds }, ct));
+                        AsksForNewerThan is { } older
+                            ? new OutdatedCopy(CarbsKey, record, CarbsAt, older, t => t.UpstreamIdentifier != older, meal)
+                            : new StoredMealCarbs(CarbsKey, record, CarbsAt, HasCarbs, meal) { OtherIds = OtherIds }, ct));
                 }
                 catch (RecordUnansweredException)
                 {
@@ -562,7 +661,7 @@ public class NightscoutMealCarbsTests
                 Log,
                 Delays.Object,
                 registration.Object,
-                new NightscoutLookups(),
+                new RecordLookups(),
                 SettableTenantAccessor.Resolved(),
                 Clock,
                 publisher.Object);

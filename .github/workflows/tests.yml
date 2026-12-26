@@ -399,8 +399,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Two runners: tests/Unit/Nocturne.API.Tests, which alone takes as long as every other unit
-  # assembly together, and the rest as one solution, so those assemblies are tested concurrently.
+  # Three runners: two for tests/Unit/Nocturne.API.Tests, split by the CiRunner trait that its
+  # TestSuite/CiRunners.cs gives each test (its CiRunnerTests read the part list below), and one for
+  # the rest as one solution, so those assemblies are tested concurrently.
   # The build job packed the nocturne_alerts cdylib into every output, so a native test may not skip.
   unit:
     name: unit (${{ matrix.part }})
@@ -411,7 +412,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [api, others]
+        part: [api-1, api-2, others]
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
@@ -423,8 +424,10 @@ jobs:
         run: |
           set -euo pipefail
           api=tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj
-          if [ "$PART" = api ]; then
+          filter="Category!=Integration"
+          if [[ "$PART" == api-* ]]; then
             target=$api
+            filter+="&CiRunner=${PART#api-}"
           else
             target="$RUNNER_TEMP/unit/unit.slnx"
             dotnet new sln -n unit -o "$RUNNER_TEMP/unit" --format slnx
@@ -435,7 +438,7 @@ jobs:
             dotnet sln "$target" add --include-references false "${projects[@]}"
           fi
           dotnet test "$target" $DOTNET_TEST_HANG --no-build \
-            --filter "Category!=Integration" \
+            --filter "$filter" \
             --logger "trx;LogFileName=unit.trx" \
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
@@ -1380,7 +1383,8 @@ jobs:
           shopt -s globstar nullglob
           # One report per .NET matrix entry; a missing one leaves the .NET figures short.
           if [ "$DOTNET_TESTED" = true ]; then
-            for name in unit-api unit-others integration-integration-projects integration-unit-projects \
+            for name in unit-api-1 unit-api-2 unit-others \
+                        integration-integration-projects integration-unit-projects \
                         integration-api-1 integration-api-2; do
               found=(coverage-input/coverage-dotnet-"$name"/**/coverage.cobertura.xml)
               [ ${#found[@]} -gt 0 ] \
@@ -1668,7 +1672,7 @@ jobs:
         working-directory: sdk/rust/out
         run: cargo check
 
-  # The machine-wide slots scripts/test-gate.sh takes (scripts/lib/slots.sh). Agents run them in
+  # What scripts/test-gate.sh sources: its machine-wide slots and its test solution. Agents run them in
   # Git Bash on Windows, where every fork is far slower.
   slots:
     needs: changes
@@ -1685,6 +1689,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash scripts/lib/slots.test.sh
+      - run: bash scripts/lib/test-solution.test.sh
 
   # The setup of the devcontainer and of cloud sessions reads the versions these files declare.
   setup-script:

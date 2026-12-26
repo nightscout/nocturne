@@ -33,11 +33,12 @@ public interface IEntryService
     Task<Entry?> GetEntryByIdAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// <see cref="GetEntryByIdAsync"/> for the id of an upload, which mostly names no entry yet. It does not find an
-    /// entry by the ObjectId a text id is served as, since that lookup hashes every stored id
+    /// The entry an upload stored under <paramref name="id"/>, as its own reading holds it, or null. When two sources
+    /// report one reading, <see cref="GetEntryByIdAsync"/> can serve the id with the other source's values.
+    /// It does not find an entry by the ObjectId a text id is served as, since that lookup hashes every stored id
     /// (<see cref="SettleServedIdsAsync"/>).
     /// </summary>
-    Task<Entry?> GetEntryByUploadedIdAsync(string id, CancellationToken cancellationToken = default);
+    Task<Entry?> GetUploadedEntryAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gives each of the uploaded <paramref name="entries"/> whose id is the ObjectId a stored text id is served as that
@@ -132,6 +133,17 @@ public interface IEntryService
     /// </summary>
     /// <returns>Updated entry if successful, null otherwise</returns>
     Task<Entry?> UpdateEntryAsync(
+        string id,
+        Entry entry,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// <see cref="UpdateEntryAsync"/> for an upload sent again: it is written onto the reading
+    /// <see cref="GetUploadedEntryAsync"/> reads, also where reads show another source's copy in its place.
+    /// </summary>
+    /// <returns>The replaced entry, or null when none is stored under <paramref name="id"/></returns>
+    Task<Entry?> ReplaceEntryAsync(
         string id,
         Entry entry,
         CancellationToken cancellationToken = default

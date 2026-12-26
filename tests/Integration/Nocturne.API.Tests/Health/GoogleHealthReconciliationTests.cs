@@ -89,7 +89,7 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
         await db.SaveChangesAsync();
         await UseTenantAsync(db, tenantId);
         var service = new HeartRateService(new HeartRateRepository(db.AsFactory(), TimeProvider.System), Mock.Of<IDocumentProcessingService>(),
-            Mock.Of<ISignalRBroadcastService>());
+            Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources());
 
         var averages = (await service.GetHeartRateMinuteAveragesByDateRangeAsync(start, end)).ToArray();
 
@@ -120,7 +120,7 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
             });
         await db.SaveChangesAsync();
         var service = new HeartRateService(new HeartRateRepository(db.AsFactory(), TimeProvider.System), Mock.Of<IDocumentProcessingService>(),
-            Mock.Of<ISignalRBroadcastService>());
+            Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources());
 
         var averages = (await service.GetHeartRateMinuteAveragesByDateRangeAsync(
             new DateTime(2025, 11, 2, 5, 0, 0, DateTimeKind.Utc),

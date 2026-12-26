@@ -140,13 +140,21 @@ public sealed class DailyJobsPostgresTests(DailyJobsPostgresTests.Database datab
             case SoftDeleteCleanupJob.JobName:
                 db.BodyWeights.Add(new BodyWeightEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, Mills = 0, WeightKg = 70, DeletedAt = DateTime.UtcNow.AddDays(-40),
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    Mills = 0,
+                    WeightKg = 70,
+                    DeletedAt = DateTime.UtcNow.AddDays(-40),
                 });
                 break;
             case AuditRetentionJob.JobName:
                 db.ReadAccessLog.Add(new ReadAccessLogEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, Endpoint = "/test", StatusCode = 200, CreatedAt = DateTime.UtcNow.AddDays(-100),
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    Endpoint = "/test",
+                    StatusCode = 200,
+                    CreatedAt = DateTime.UtcNow.AddDays(-100),
                 });
                 break;
             default:
@@ -192,6 +200,7 @@ public sealed class DailyJobsPostgresTests(DailyJobsPostgresTests.Database datab
         services.AddScoped<IAuditContext, AuditContext>();
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
         services.AddDataServices();
+        services.AddAuditRepositories();
         services.AddSingleton(AccountLinkRoutes.Off);
         services.AddScoped<IInAppNotificationRepository, InAppNotificationRepository>();
         services.AddSingleton<TimeProvider>(_clock);

@@ -588,7 +588,7 @@ public class StoredLegacySocketCollectionsTests
     {
         const string id = "5e00000000000000000000a1";
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.GetEntryByUploadedIdAsync(id, It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.GetUploadedEntryAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Entry { Id = id, Type = "sgv" });
 
         var added = await new EntrySocketCollection(entries.Object, FoodProcessing)

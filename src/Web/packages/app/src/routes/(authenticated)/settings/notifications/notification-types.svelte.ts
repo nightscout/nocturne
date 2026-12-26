@@ -105,6 +105,10 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       description:
         "The keys that protect secrets on this server are not encrypted in the database.",
     },
+    [InAppNotificationType.SystemDatabaseDiskLow]: {
+      name: "Disk almost full",
+      description: "The disk that holds the database has less than 2 GB free.",
+    },
     [InAppNotificationType.DataRejectedUploads]: {
       name: "Uploads not stored",
       description: "An uploader sent a record that Nocturne could not store.",
@@ -166,6 +170,10 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     [InAppNotificationType.ConnectorDeclaredZoneChanged]: {
       name: "Timezone changed",
       description: "Your connected account sends a different timezone.",
+    },
+    [InAppNotificationType.ConnectorSourceEnding]: {
+      name: "Connected service ends",
+      description: "A service that a connector of this site uses ends soon.",
     },
   };
 }

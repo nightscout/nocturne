@@ -101,8 +101,8 @@ internal class EntryService : IEntryService
     }
 
     /// <inheritdoc />
-    public Task<Entry?> GetEntryByUploadedIdAsync(string id, CancellationToken cancellationToken = default) =>
-        _store.GetByUploadedIdAsync(id, cancellationToken);
+    public async Task<Entry?> GetUploadedEntryAsync(string id, CancellationToken cancellationToken = default) =>
+        (await _store.GetUploadAsync(id, cancellationToken))?.Entry;
 
     /// <inheritdoc />
     public Task SettleServedIdsAsync(IReadOnlyList<Entry> entries, CancellationToken cancellationToken = default) =>
@@ -415,7 +415,17 @@ internal class EntryService : IEntryService
         Entry entry,
         CancellationToken cancellationToken = default)
     {
-        if (await _store.GetForEditAsync(id, cancellationToken) is not { } existing) return null;
+        return await WriteOntoAsync(id, entry, await _store.GetForEditAsync(id, cancellationToken), cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<Entry?> ReplaceEntryAsync(string id, Entry entry, CancellationToken cancellationToken = default) =>
+        await WriteOntoAsync(id, entry, await _store.GetUploadAsync(id, cancellationToken), cancellationToken);
+
+    private async Task<Entry?> WriteOntoAsync(
+        string id, Entry entry, EditedEntry? existing, CancellationToken cancellationToken)
+    {
+        if (existing is null) return null;
 
         entry.Id = id;
         await RefuseEditAsync(entry, existing.Entry.Mills);

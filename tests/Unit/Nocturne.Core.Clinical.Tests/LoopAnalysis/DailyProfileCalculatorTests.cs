@@ -36,7 +36,8 @@ public class DailyProfileCalculatorTests
         LoopAnalysisMaskSources? sources = null,
         IntervalSet? calculatedIobCobTime = null,
         Func<long, (double Low, double High)?>? targetAt = null,
-        long? historyVisibleFrom = null)
+        long? historyVisibleFrom = null,
+        double longestDiaHours = 0)
     {
         var inputs = new DailyProfileInputs
         {
@@ -48,6 +49,7 @@ public class DailyProfileCalculatorTests
             CalculatedIobCobTime = calculatedIobCobTime ?? IntervalSet.Empty,
             TargetAt = targetAt,
             HistoryVisibleFrom = historyVisibleFrom,
+            LongestDiaMs = (long)(longestDiaHours * Hour),
         };
         var mask = LoopAnalysisMask.Build(filter ?? new LoopAnalysisMasks(), from, to, tz, sources ?? new LoopAnalysisMaskSources());
         return DailyProfileCalculator.Calculate(inputs, mask, from, to);
@@ -386,8 +388,10 @@ public class DailyProfileCalculatorTests
         result.Slots[SlotAt(18, 0)].Iob!.P50.Should().Be(0.5);
     }
 
-    [Fact]
-    public void ForAHistoryClampedCaller_CalculatedIobCob_IsAbsentWhileHiddenDosesCanStillAct()
+    [Theory]
+    [InlineData(5, 8)]
+    [InlineData(10, 10)]
+    public void ForAHistoryClampedCaller_CalculatedIobCob_IsAbsentWhileHiddenDosesCanStillAct(double longestDiaHours, int standsAfterHours)
     {
         var from = Local(Darwin, 2024, 6, 3, 0);
         var to = Local(Darwin, 2024, 6, 4, 0);
@@ -398,13 +402,14 @@ public class DailyProfileCalculatorTests
                 : new IobCobTick(t, 1, IobCobSource.Calculated, 5, IobCobSource.Calculated));
 
         var result = Calculate(Darwin, from, to, iobCob: ticks, calculatedIobCobTime: IntervalSet.Of(from, to),
-            historyVisibleFrom: from);
+            historyVisibleFrom: from, longestDiaHours: longestDiaHours);
 
         result.Slots[SlotAt(1, 0)].Iob!.P50.Should().Be(2, "the device's own IOB counts the hidden doses");
-        result.Slots[SlotAt(7, 55)].Iob.Should().BeNull("a dose hidden before the edge can still act until eight hours after it");
-        result.Slots[SlotAt(7, 55)].Cob.Should().BeNull();
-        result.Slots[SlotAt(8, 0)].Iob!.P50.Should().Be(1);
-        result.Slots[SlotAt(8, 0)].Cob!.P50.Should().Be(5);
+        var stands = SlotAt(standsAfterHours, 0);
+        result.Slots[stands - 1].Iob.Should().BeNull("a dose hidden before the edge can still act until then");
+        result.Slots[stands - 1].Cob.Should().BeNull();
+        result.Slots[stands].Iob!.P50.Should().Be(1);
+        result.Slots[stands].Cob!.P50.Should().Be(5);
     }
 
     [Fact]
@@ -581,12 +586,50 @@ public class DailyProfileCalculatorTests
     [Fact]
     public void ACalculatedIob_CountsWhereBasalIsKnownOrInferred_AndForEightHoursAfterADoseOrCarbs()
     {
-        const long hour = LocalSlotBinning.HourMs;
         var evidence = new BasalEvidence(
-            Recorded: IntervalSet.Of(0, 2 * hour), Unknown: IntervalSet.Of(5 * hour, 40 * hour), Inferable: IntervalSet.Of(2 * hour, 5 * hour));
+            Recorded: IntervalSet.Of(0, 2 * Hour), Unknown: IntervalSet.Of(5 * Hour, 60 * Hour), Inferable: IntervalSet.Of(2 * Hour, 5 * Hour));
 
-        var time = DailyProfileCalculator.CalculableIobCobTime(evidence, [20 * hour]);
+        var time = DailyProfileCalculator.CalculableIobCobTime(evidence, [(20 * Hour, null)], [40 * Hour], Settings((0, 5)));
 
-        new[] { 1, 3, 6, 19, 21, 27, 29 }.Where(h => time.Contains(h * hour)).Should().Equal(1, 3, 21, 27);
+        new[] { 1, 3, 6, 19, 21, 27, 28, 39, 40, 47, 48 }.Where(h => time.Contains(h * Hour)).Should().Equal(1, 3, 21, 27, 40, 47);
+    }
+
+    /// <summary>The settings from each hour on, to the next.</summary>
+    private static TherapyTimeline Settings(params (int FromHour, double? Dia)[] steps) =>
+        new([.. steps.Select((s, i) => new TherapySegment(
+            s.FromHour * Hour, i + 1 < steps.Length ? steps[i + 1].FromHour * Hour : 100 * Hour,
+            new TherapySnapshot(s.Dia, 30, null, null, 0, null, null)))]);
+
+    private static readonly BasalEvidence NoBasalEvidence = new(IntervalSet.Empty, IntervalSet.Of(0, 100 * Hour), IntervalSet.Empty);
+
+    [Theory]
+    [InlineData(10, null, 10)]
+    [InlineData(5, 10d, 10)]
+    [InlineData(10, 5d, 8)]
+    [InlineData(null, null, 8)]
+    [InlineData(null, 10d, 10)]
+    public void ACalculatedIob_CountsForTheDiaADoseIsReadWith_AndAtLeastEightHours(int? settingsDia, double? ownDia, int hours)
+    {
+        var context = ownDia is { } dia ? new TreatmentInsulinContext { Dia = dia } : null;
+
+        var time = DailyProfileCalculator.CalculableIobCobTime(NoBasalEvidence, [(20 * Hour, context)], [], Settings((0, settingsDia)));
+
+        time.Intervals.Should().Equal(new MillsInterval(20 * Hour, (20 + hours) * Hour));
+    }
+
+    [Fact]
+    public void ACalculatedCob_CountsForEightHoursAfterCarbs_WhateverTheDia() =>
+        DailyProfileCalculator.CalculableIobCobTime(NoBasalEvidence, [], [20 * Hour], Settings((0, 10)))
+            .Intervals.Should().Equal(new MillsInterval(20 * Hour, 28 * Hour));
+
+    [Fact]
+    public void ACalculatedIob_CountsByTheDiaInForceAtTheReading_WhenTheSettingsChange()
+    {
+        IReadOnlyList<MillsInterval> Time(double before, double after) =>
+            DailyProfileCalculator.CalculableIobCobTime(NoBasalEvidence, [(20 * Hour, null)], [], Settings((0, before), (29, after))).Intervals;
+
+        Time(before: 10, after: 5).Should().Equal(new MillsInterval(20 * Hour, 29 * Hour));
+        Time(before: 5, after: 10).Should().Equal(
+            new MillsInterval(20 * Hour, 28 * Hour), new MillsInterval(29 * Hour, 30 * Hour));
     }
 }

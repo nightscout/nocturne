@@ -16,6 +16,9 @@ public class BolusWizardResult
     public List<string>? Errors { get; set; }
     public object? IobData { get; set; }
     public double Iob { get; set; }
+
+    /// <summary>The insulin sensitivity <see cref="Effect"/> was taken with, in mg/dL per unit; 0 beside <see cref="Errors"/>.</summary>
+    public double Sensitivity { get; set; }
     public CarbIntake? RecentCarbs { get; set; }
     public double? AimTarget { get; set; }
     public string? AimTargetString { get; set; }
@@ -116,7 +119,8 @@ public class BolusWizardService : IBolusWizardService
         var iob = result.Iob = sandbox.Iob!.Iob!.Value;
 
         // Calculate effect: IOB * sensitivity
-        result.Effect = iob * profile.GetSensitivity(sandbox.Time);
+        result.Sensitivity = profile.GetSensitivity(sandbox.Time);
+        result.Effect = iob * result.Sensitivity;
 
         // Calculate outcome: current BG - IOB effect
         result.Outcome = (scaled ?? 0) - result.Effect;

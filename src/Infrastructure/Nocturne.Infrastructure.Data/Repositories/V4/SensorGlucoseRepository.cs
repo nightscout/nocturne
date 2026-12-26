@@ -383,6 +383,23 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
+    public async Task<SensorGlucose?> GetLatestUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var query = ctx.SensorGlucose.AsNoTracking()
+            .WithUsableValue()
+            .Where(e => e.PatientDeviceId == patientDeviceId && e.Timestamp >= from && e.Timestamp <= to);
+        query = source is null ? WithoutEphemeral(query) : query.Where(e => e.DataSource == source);
+        var entity = await query
+            .OrderByDescending(e => e.Timestamp)
+            .ThenBy(e => e.IsDuplicate)
+            .ThenByDescending(e => e.Id)
+            .FirstOrDefaultAsync(ct);
+        return entity is null ? null : SensorGlucoseMapper.ToDomainModel(entity);
+    }
+
+    /// <inheritdoc />
     public async Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -427,11 +444,12 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
     /// <inheritdoc />
     /// <remarks>NIGHTSCOUT-COMPAT: as <see cref="ReadForEntriesAsync"/> leaves the untrusted readings out.</remarks>
-    public async Task<int> CountForEntriesAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
+    public async Task<int> CountForEntriesAsync(
+        DateTime? from, DateTime? to, string? source, GlucoseStreams streams, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source: null,
-                query => query.Trusted())
+        return await Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source,
+                query => WithAttribution(query, patientDeviceId: null, streams).Trusted())
             .CountAsync(ct);
     }
 
@@ -509,10 +527,13 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 ? query.CanonicalOrDeliveredAsDeleted()
                 : query.Where(Canonical);
         if (streams == GlucoseStreams.CanonicalExcludingEphemeral)
-            query = query.Where(e => e.DataSource == null
-                || (e.DataSource != DataSources.DemoService && e.DataSource != DataSources.Testing));
+            query = WithoutEphemeral(query);
         return query;
     }
+
+    private static IQueryable<SensorGlucoseEntity> WithoutEphemeral(IQueryable<SensorGlucoseEntity> query) =>
+        query.Where(e => e.DataSource == null
+            || (e.DataSource != DataSources.DemoService && e.DataSource != DataSources.Testing));
 
     /// <inheritdoc />
     public override async Task<SyncUpsert<SensorGlucose>> UpsertAsync(
@@ -764,6 +785,19 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         return await ctx.SensorGlucose.AsNoTracking()
             .Where(e => e.Timestamp >= from && e.Timestamp <= to)
             .Select(e => new GlucoseStreamReading(e.Id, e.Timestamp, e.WriterGrantId, e.DataSource, e.Device))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<GlucoseArrival>> GetArrivalsAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.SensorGlucose.AsNoTracking()
+            .WithUsableValue()
+            .Where(e => e.Timestamp >= from && e.Timestamp < to)
+            .Select(e => new GlucoseArrival(
+                new GlucoseStreamReading(e.Id, e.Timestamp, e.WriterGrantId, e.DataSource, e.Device),
+                e.SysCreatedAt, e.PatientDeviceId, !e.IsDuplicate && !e.IsSecondaryStream))
             .ToListAsync(ct);
     }
 

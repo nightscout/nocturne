@@ -74,6 +74,9 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
     /// </summary>
     internal int MaxFilterFetch { get; set; } = LegacyReadLimits.MaxMergedCount;
 
+    /// <summary>The statuses one page of a count whose conditions only the projected document can answer reads.</summary>
+    internal int CountPageSize { get; set; } = FindFilteredFetch.CountPageSize;
+
     private async Task<IReadOnlyList<DeviceStatus>> GetModifiedAfterAsync(
         FindQuery find, int count, int skip, long after, ReadSortField sort, bool descending, CancellationToken ct)
     {
@@ -157,10 +160,20 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             return 0;
 
         var device = StoreDevice(find);
-        if (FindById.NamedIds(find) is not null || HasResidual(find, device))
-            return (await GetMatchingAsync(find, MaxFilterFetch, 0, ct)).Count;
+        if (FindById.NamedIds(find) is not null)
+            return (await GetMatchingAsync(find, int.MaxValue, 0, ct)).Count;
 
-        return await _groupRepo.CountAsync(from, to, device, ct);
+        if (!HasResidual(find, device))
+            return await _groupRepo.CountAsync(from, to, device, ct);
+
+        var count = await FindFilteredFetch.CountAsync(
+            (bound, limit) => ReadWindowAsync(from, bound, device, limit, 0, descending: true, find.ReadsDeleted, ct),
+            status => status.Mills, find.Matches, to, CountPageSize);
+
+        if (find.HasAbandonedRegex)
+            _logger.LogWarning("A find $regex ran out of its time budget; the device status count may be too low");
+
+        return count;
     }
 
     /// <summary>
@@ -174,12 +187,8 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
     private static bool HasResidual(FindQuery find, string? storeDevice) =>
         find.HasFieldFiltersExcept(storeDevice is null ? null : "device", StringComparison.Ordinal);
 
-    /// <summary>
-    /// A bound is a whole millisecond and a stored time can carry more, so the upper end runs to the
-    /// last microsecond, the store's precision, of its millisecond.
-    /// </summary>
-    private static readonly TimeSpan UpperBoundPadding =
-        TimeSpan.FromTicks(TimeSpan.TicksPerMillisecond - TimeSpan.TicksPerMicrosecond);
+    /// <summary>Carries the upper end as <see cref="FindFilteredFetch.LastInstantOf"/> does.</summary>
+    private static readonly TimeSpan UpperBoundPadding = FindFilteredFetch.MillisecondRest;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct) =>
@@ -474,6 +483,13 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
 
     private static void ProjectUploaderData(DeviceStatus ds, UploaderSnapshot uploaderSnapshot)
     {
+        ds.IsCharging = uploaderSnapshot.IsCharging;
+        if (!uploaderSnapshot.HasUploaderBlock)
+        {
+            ds.UploaderBattery = uploaderSnapshot.Battery;
+            return;
+        }
+
         ds.Uploader = new UploaderStatus
         {
             Battery = uploaderSnapshot.Battery,
@@ -483,9 +499,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             Type = uploaderSnapshot.Type,
             IsCharging = uploaderSnapshot.IsCharging,
         };
-        UploadedExtras.RestoreUploader(ds.Uploader, uploaderSnapshot.AdditionalProperties);
-
-        ds.IsCharging = uploaderSnapshot.IsCharging;
+        UploadedExtras.RestoreUploader(ds, uploaderSnapshot.AdditionalProperties);
     }
 
     internal static void ProjectOverrideData(DeviceStatus ds, StateSpan overrideSpan)

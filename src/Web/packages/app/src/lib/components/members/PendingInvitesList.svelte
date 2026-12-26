@@ -94,7 +94,7 @@
           <Button
             type="button"
             variant="ghost-destructive"
-            size="sm"
+            size="icon-sm"
             class="shrink-0"
             aria-label="Revoke {inviteName}"
             disabled={isRevoking && !!invite.id}
