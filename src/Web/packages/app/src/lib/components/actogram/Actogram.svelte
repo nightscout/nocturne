@@ -11,6 +11,7 @@
     HOURS_PER_ROW,
   } from "./actogram";
   import ActogramRow from "./ActogramRow.svelte";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { untrack } from "svelte";
   import { fly } from "svelte/transition";
   import { flip } from "svelte/animate";
@@ -134,6 +135,7 @@
   <ChartSummary
     text={`Actogram with one row for each of ${days.length} days. Each row covers 48 hours, so a day shows twice.`}
   />
+  <TimeZoneLine />
   <!-- X-axis labels (top) -->
   <div class="flex">
     <div class="w-14 @md/actogram:w-20 shrink-0 flex items-center justify-center">
