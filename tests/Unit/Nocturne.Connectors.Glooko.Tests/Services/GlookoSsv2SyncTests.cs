@@ -348,6 +348,59 @@ public class GlookoSsv2SyncTests
     }
 
     [Theory]
+    [InlineData("injection_basals", "injectionBasals", "pumpTimestamp", null, "glooko_injection_basal_d1", true)]
+    [InlineData("injection_boluses", "injectionBoluses", "pumpTimestamp", null, "glooko_injection_bolus_d1", false)]
+    [InlineData("insulin_events", "insulinEvents", "display_time", "long_acting", "glooko_insulin_event_basal_d1", true)]
+    [InlineData("insulin_events", "insulinEvents", "display_time", "fast_acting", "glooko_insulin_event_bolus_d1", false)]
+    [InlineData("extended_boluses", "extendedBoluses", "pumpTimestamp", null, "glooko_extended_bolus_d1", false)]
+    public async Task Ssv2_ARecorrection_MovesTheRowOfADoseWithNoAmount_WhenItsGuidNamesIt(
+        string path, string property, string time, string? insulinType, string legacyId, bool basal)
+    {
+        var named = $"{{\"guid\":\"d1\",\"{time}\":\"2026-06-01T08:00:00.000Z\",\"insulin_type\":\"{insulinType}\"}}";
+        var unnamed = named.Replace("\"guid\":\"d1\",", "");
+        var deleted = named.Replace("d1", "d2").Replace("{", "{\"softDeleted\":true,");
+        var store = new StoringConnectorPublisher();
+
+        var moved = await RecorrectAsync(store, [named, unnamed, deleted]);
+
+        moved.Success.Should().BeTrue();
+        (moved.DosesUnreadable, moved.DosesRedated).Should().Be((2, 1));
+        var row = store.Redated[basal ? nameof(BasalInjection) : nameof(Bolus)].Cast<IV4Record>().Should().ContainSingle().Subject;
+        (row.LegacyId, row.Timestamp).Should().Be((legacyId, new DateTime(2026, 6, 1, 3, 0, 0, DateTimeKind.Utc)));
+        store.Stored.Should().BeEmpty("no amount is known to store");
+
+        var refused = await RecorrectAsync(new StoringConnectorPublisher { RefusesRedate = _ => true }, [named]);
+        refused.Success.Should().BeFalse();
+        refused.DosesRedated.Should().Be(0);
+
+        (await RecorrectAsync(new StoringConnectorPublisher(), [named], basal ? SyncDataType.Boluses : SyncDataType.BasalInjections))
+            .DosesRedated.Should().Be(0, "the run does not sync the type of the dose, and does not count it as unreadable");
+
+        var ordinary = new StoringConnectorPublisher();
+        (await SyncAsync(ordinary, [named], new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.BasalInjections] }))
+            .DosesRedated.Should().Be(0);
+        ordinary.Redated.Should().BeEmpty();
+
+        Task<SyncResult> RecorrectAsync(StoringConnectorPublisher into, string[] doses, params SyncDataType[] types)
+        {
+            var request = SyncRequest.Recorrection(new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), DateTime.UtcNow);
+            request.DataTypes = [.. types];
+            return SyncAsync(into, doses, request);
+        }
+
+        Task<SyncResult> SyncAsync(StoringConnectorPublisher into, string[] doses, SyncRequest request)
+        {
+            var config = Config();
+            config.SyncBasalInjections = true;
+            config.TimezoneOffset = 5;
+            var handler = new RoutingHandler(requested => Json(requested.Contains($"/{path}")
+                ? $"{{\"{property}\":[{string.Join(',', doses)}],\"lastPage\":true}}"
+                : "{\"lastPage\":true}"));
+            return BuildService(handler, into).SyncDataAsync(request, config, CancellationToken.None);
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Ssv2_WhenPublishDoesNotLand_KeepsTheCursorAndRefetchesTheSameRecords(bool publishThrows)

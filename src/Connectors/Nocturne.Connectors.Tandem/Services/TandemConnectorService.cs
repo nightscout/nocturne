@@ -883,8 +883,9 @@ public partial class TandemConnectorService
         if (records.Boluses is { } decomposed)
         {
             // One with no time is counted by every run that reads it, since no run can tell whose window it is in.
-            var leftOut = Inside(decomposed.WithoutAmount, at => at).Count
-                + decomposed.LeftOut.Count(at => at is not { } time || window is not { } bounds || bounds.Holds(time));
+            var named = Inside(decomposed.WithoutAmount, record => record.Timestamp).Count
+                + Inside(decomposed.PartWithoutAmount, at => at).Count;
+            var leftOut = named + decomposed.LeftOut.Count(at => at is not { } time || window is not { } bounds || bounds.Holds(time));
             if (leftOut > 0 && activeTypes.Contains(SyncDataType.Boluses))
             {
                 result.DosesUnreadable += leftOut;
@@ -893,8 +894,10 @@ public partial class TandemConnectorService
                     ConnectorSource, leftOut);
             }
 
-            await RedateAsync(result, activeTypes, SyncDataType.Boluses, Recorrecting ? decomposed.Boluses : [],
-                (treatments, moved) => treatments.RedateBolusesAsync(moved, ConnectorSource, cancellationToken));
+            if (await RedateAsync(result, activeTypes, SyncDataType.Boluses,
+                    Recorrecting ? decomposed.Boluses.Concat(decomposed.WithoutAmount) : [],
+                    (treatments, moved) => treatments.RedateBolusesAsync(moved, ConnectorSource, cancellationToken)))
+                result.DosesRedated += named;
             await PublishRecordTypeAsync(result, activeTypes,
                 await SettledWithStoredAsync(
                     Inside(decomposed.Boluses, record => record.Timestamp), decomposed.InPart, activeTypes, cancellationToken),
@@ -986,7 +989,8 @@ public partial class TandemConnectorService
     /// Moves the stored rows of <paramref name="moved"/> through <paramref name="redate"/> when their type
     /// is published. A failure fails the run as a failed publish of the type does.
     /// </summary>
-    private async Task RedateAsync<T>(
+    /// <returns>Whether there were rows to move and the store took the moves.</returns>
+    private async Task<bool> RedateAsync<T>(
         SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType type, IEnumerable<T> moved,
         Func<ITreatmentPublisher, List<T>, Task<bool>> redate)
     {
@@ -994,9 +998,12 @@ public partial class TandemConnectorService
             MarkRedated<T>();
         var records = moved.ToList();
         if (records.Count == 0 || !activeTypes.Contains(type) || Publisher is not { IsAvailable: true } publisher)
-            return;
-        if (!await redate(publisher.Treatments, records))
-            RecordPublishOutcome(result, type, 0, success: false);
+            return false;
+        if (await redate(publisher.Treatments, records))
+            return true;
+
+        RecordPublishOutcome(result, type, 0, success: false);
+        return false;
     }
 
     /// <summary>How many windows in a row may meet a fault of the source before a round of a read asks for no more.</summary>

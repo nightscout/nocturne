@@ -38,15 +38,17 @@ internal sealed class GlookoSettledFeeds
             result.ItemsSynced[type] = count;
         result.ItemsUnreadable = _settled.Unreadable;
         result.DosesUnreadable = _settled.Doses;
+        result.DosesRedated = _settled.Redated;
         _seen = _settled;
     }
 
-    private sealed record Counts(IReadOnlyDictionary<SyncDataType, int> Synced, int Unreadable, int Doses)
+    private sealed record Counts(IReadOnlyDictionary<SyncDataType, int> Synced, int Unreadable, int Doses, int Redated)
     {
-        internal static readonly Counts None = new(new Dictionary<SyncDataType, int>(), 0, 0);
+        internal static readonly Counts None = new(new Dictionary<SyncDataType, int>(), 0, 0, 0);
 
         internal static Counts Of(SyncResult result) =>
-            new(new Dictionary<SyncDataType, int>(result.ItemsSynced), result.ItemsUnreadable, result.DosesUnreadable);
+            new(new Dictionary<SyncDataType, int>(result.ItemsSynced), result.ItemsUnreadable, result.DosesUnreadable,
+                result.DosesRedated);
 
         internal Counts Plus(Counts other) => Combine(other, 1);
 
@@ -57,6 +59,7 @@ internal sealed class GlookoSettledFeeds
                 type => type,
                 type => Synced.GetValueOrDefault(type) + sign * other.Synced.GetValueOrDefault(type)),
             Unreadable + sign * other.Unreadable,
-            Doses + sign * other.Doses);
+            Doses + sign * other.Doses,
+            Redated + sign * other.Redated);
     }
 }

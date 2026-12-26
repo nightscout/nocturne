@@ -16,6 +16,11 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     private const string CarbsEventKind = "carbs_event";
     private const string ExtendedCarbsKind = "extended_carbs";
+    private const string ExtendedBolusKind = "extended_bolus";
+    private const string PenBasalKind = "injection_basal";
+    private const string PenBolusKind = "injection_bolus";
+    private const string LoggedBasalKind = "insulin_event_basal";
+    private const string LoggedBolusKind = "insulin_event_bolus";
 
     private readonly string _connectorSource = connectorSource ?? throw new ArgumentNullException(nameof(connectorSource));
     private readonly GlookoTimeMapper _timeMapper = timeMapper ?? throw new ArgumentNullException(nameof(timeMapper));
@@ -181,7 +186,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     /// <summary>The live pen doses of <paramref name="doses"/> with no known amount, which <see cref="MapSsv2InjectionInsulin"/> leaves out.</summary>
     public static int DosesWithoutAmount(IReadOnlyList<GlookoInjectionInsulin?> doses) =>
-        doses.Count(d => d is { SoftDeleted: false } && KnownUnits(d.InsulinDelivered) is null);
+        doses.Count(d => d is not null && WithoutAmount(d));
 
     /// <summary>
     /// The live logged doses of <paramref name="events"/> with no known amount, which <see cref="MapSsv2InsulinEvents"/>
@@ -190,7 +195,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     public static (int Basals, int Boluses) DosesWithoutAmount(IReadOnlyList<GlookoSsv2InsulinEvent?> events)
     {
         var unknown = events.OfType<GlookoSsv2InsulinEvent>()
-            .Where(e => !e.SoftDeleted && KnownUnits(e.Insulin) is null).ToList();
+            .Where(WithoutAmount).ToList();
         var basals = unknown.Count(e => IsLongActingInsulinType(e.InsulinType));
         return (basals, unknown.Count - basals);
     }
@@ -200,7 +205,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// <see cref="MapSsv2ExtendedBoluses"/> leaves out.
     /// </summary>
     public static int DosesWithoutAmount(IReadOnlyList<GlookoExtendedBolus?> boluses) =>
-        boluses.Count(b => b is { SoftDeleted: false } && ExtendedUnits(b) is null);
+        boluses.Count(b => b is not null && WithoutAmount(b));
 
     /// <summary>
     /// The amount of an extended bolus: the total Glooko sent, or the sum of its two parts when the total is 0 or
@@ -347,6 +352,53 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             b => DateTimeOffset.FromUnixTimeSeconds(b.X).UtcDateTime,
             (b, raw) => V3BolusId("v3_bolus", raw, b));
     }
+
+    /// <summary>
+    /// As <see cref="LeftOutRows(GlookoBatchData)"/>, for the live pen doses with no known amount that have a guid, by
+    /// which their rows are named. Without one the id holds the amount, so the row cannot be named.
+    /// </summary>
+    public (List<BasalInjection> Basals, List<Bolus> Boluses) LeftOutRows(
+        IReadOnlyList<GlookoInjectionInsulin?> injectionBasals, IReadOnlyList<GlookoInjectionInsulin?> injectionBoluses)
+    {
+        return (Rows<BasalInjection>(injectionBasals, PenBasalKind), Rows<Bolus>(injectionBoluses, PenBolusKind));
+
+        List<TRow> Rows<TRow>(IReadOnlyList<GlookoInjectionInsulin?> doses, string kind) where TRow : IV4Record, new() =>
+            StoredRows<GlookoInjectionInsulin, TRow>(
+                doses.OfType<GlookoInjectionInsulin>().Where(d => WithoutAmount(d) && !string.IsNullOrEmpty(d.Guid)),
+                d => _timeMapper.GetRawGlookoDate(d.Timestamp, d.PumpTimestamp), (d, _) => LegacyIds.Of(kind, d.Guid!));
+    }
+
+    /// <summary>
+    /// As <see cref="LeftOutRows(IReadOnlyList{GlookoInjectionInsulin}, IReadOnlyList{GlookoInjectionInsulin})"/>, for
+    /// the doses logged in the app.
+    /// </summary>
+    public (List<BasalInjection> Basals, List<Bolus> Boluses) LeftOutRows(IReadOnlyList<GlookoSsv2InsulinEvent?> events)
+    {
+        var named = events.OfType<GlookoSsv2InsulinEvent>()
+            .Where(e => WithoutAmount(e) && !string.IsNullOrEmpty(e.Guid))
+            .ToLookup(e => IsLongActingInsulinType(e.InsulinType));
+        return (Rows<BasalInjection>(true, LoggedBasalKind), Rows<Bolus>(false, LoggedBolusKind));
+
+        List<TRow> Rows<TRow>(bool basal, string kind) where TRow : IV4Record, new() =>
+            StoredRows<GlookoSsv2InsulinEvent, TRow>(
+                named[basal],
+                e => _timeMapper.GetRawGlookoDate(e.EventTime ?? string.Empty, e.DisplayTime), (e, _) => LegacyIds.Of(kind, e.Guid!));
+    }
+
+    /// <summary>
+    /// As <see cref="LeftOutRows(IReadOnlyList{GlookoInjectionInsulin}, IReadOnlyList{GlookoInjectionInsulin})"/>, for
+    /// the extended boluses. Their carbs are published, which moves them.
+    /// </summary>
+    public List<Bolus> LeftOutRows(IReadOnlyList<GlookoExtendedBolus?> boluses) =>
+        StoredRows<GlookoExtendedBolus, Bolus>(
+            boluses.OfType<GlookoExtendedBolus>().Where(b => WithoutAmount(b) && !string.IsNullOrEmpty(b.Guid)),
+            b => _timeMapper.GetRawGlookoDate(b.Timestamp, b.PumpTimestamp), (b, _) => LegacyIds.Of(ExtendedBolusKind, b.Guid!));
+
+    private static bool WithoutAmount(GlookoInjectionInsulin dose) => !dose.SoftDeleted && KnownUnits(dose.InsulinDelivered) is null;
+
+    private static bool WithoutAmount(GlookoSsv2InsulinEvent dose) => !dose.SoftDeleted && KnownUnits(dose.Insulin) is null;
+
+    private static bool WithoutAmount(GlookoExtendedBolus dose) => !dose.SoftDeleted && ExtendedUnits(dose) is null;
 
     private List<TRow> StoredRows<TRecord, TRow>(
         IEnumerable<TRecord> records, Func<TRecord, DateTime> rawTime, Func<TRecord, DateTime, string> idOf)
@@ -1208,7 +1260,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
 
                 var legacyId = !string.IsNullOrEmpty(basal.Guid)
-                    ? LegacyIds.Of("injection_basal", basal.Guid)
+                    ? LegacyIds.Of(PenBasalKind, basal.Guid)
                     : LegacyIds.Hashed("ssv2_injection_basal", rawTimestamp.Ticks, $"units:{units}_name:{basal.Name}");
 
                 basalInjections.Add(new BasalInjection
@@ -1237,7 +1289,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
 
                 var legacyId = !string.IsNullOrEmpty(bolus.Guid)
-                    ? LegacyIds.Of("injection_bolus", bolus.Guid)
+                    ? LegacyIds.Of(PenBolusKind, bolus.Guid)
                     : LegacyIds.Hashed("ssv2_injection_bolus", rawTimestamp.Ticks, $"units:{units}_name:{bolus.Name}");
 
                 boluses.Add(new Bolus
@@ -1296,7 +1348,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 if (isBasal)
                 {
                     var legacyId = !string.IsNullOrEmpty(evt.Guid)
-                        ? LegacyIds.Of("insulin_event_basal", evt.Guid)
+                        ? LegacyIds.Of(LoggedBasalKind, evt.Guid)
                         : LegacyIds.Hashed("ssv2_insulin_event_basal", rawTimestamp.Ticks, $"units:{units}");
 
                     basalInjections.Add(new BasalInjection
@@ -1311,7 +1363,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 else
                 {
                     var legacyId = !string.IsNullOrEmpty(evt.Guid)
-                        ? LegacyIds.Of("insulin_event_bolus", evt.Guid)
+                        ? LegacyIds.Of(LoggedBolusKind, evt.Guid)
                         : LegacyIds.Hashed("ssv2_insulin_event_bolus", rawTimestamp.Ticks, $"units:{units}");
 
                     boluses.Add(new Bolus
@@ -1426,7 +1478,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
 
                 var legacyId = !string.IsNullOrEmpty(eb.Guid)
-                    ? LegacyIds.Of("extended_bolus", eb.Guid)
+                    ? LegacyIds.Of(ExtendedBolusKind, eb.Guid)
                     : LegacyIds.Hashed("ssv2_extended_bolus", rawTimestamp.Ticks, $"insulin:{total}");
                 Guid? correlationId = total > 0 && hasCarbs ? LegacyIds.GroupOf(legacyId) : null;
 

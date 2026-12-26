@@ -16,8 +16,13 @@ public record Recorrection(bool IsRunning, DateTime? StartedAt, IReadOnlyList<Re
 /// were last changed at the source, or null when the source did not say.
 /// </param>
 /// <param name="Unreadable">How many records the source sent that could not be read. A stored copy of one keeps its time.</param>
+/// <param name="UnreadableDoses">
+/// How many doses the source sent that could not be read, for example because they have no amount, and whose stored
+/// copy, if there is one, was not found and keeps its time.
+/// </param>
 public record RecorrectOutcome(
-    string ConnectorId, RecorrectOutcomeKind Outcome, DateTimeOffset? UnreadBefore = null, int Unreadable = 0);
+    string ConnectorId, RecorrectOutcomeKind Outcome, DateTimeOffset? UnreadBefore = null, int Unreadable = 0,
+    int UnreadableDoses = 0);
 
 /// <summary>How far one connector's re-correction re-sync is, or how it ended.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RecorrectOutcomeKind>))]

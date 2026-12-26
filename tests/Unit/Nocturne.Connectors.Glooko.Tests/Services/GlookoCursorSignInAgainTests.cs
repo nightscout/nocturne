@@ -53,6 +53,24 @@ public class GlookoCursorSignInAgainTests
 
     [Theory]
     [InlineData(null)]
+    [InlineData(PenBoluses)]
+    [InlineData(PenBasals)]
+    [InlineData(LoggedInsulin)]
+    [InlineData(GlookoConstants.Ssv2PumpSettingsPath)]
+    public async Task A_recorrection_counts_a_dose_it_moved_once_wherever_the_session_ends(string? endsAt)
+    {
+        var account = Account();
+        account.SessionEndsAt = endsAt;
+
+        var result = await account.SyncAsync(SyncRequest.Recorrection(GlookoAccount.Now.AddDays(-2), GlookoAccount.Now));
+
+        result.Success.Should().BeTrue();
+        account.SessionEndsAt.Should().BeNull();
+        (result.DosesUnreadable, result.DosesRedated).Should().Be((2, 1), "the pen bolus has a guid that names its row");
+    }
+
+    [Theory]
+    [InlineData(null)]
     [InlineData(Egvs)]
     [InlineData(Boluses)]
     [InlineData(GlookoConstants.MeterReadingsPath)]

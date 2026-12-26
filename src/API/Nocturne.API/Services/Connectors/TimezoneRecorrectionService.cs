@@ -124,7 +124,8 @@ public class TimezoneRecorrectionService(
                 connector.ConnectorName,
                 OutcomeOf(connector, live),
                 connector.Result?.UnreadBefore,
-                connector.Result?.ItemsUnreadable ?? 0))]);
+                connector.Result?.ItemsUnreadable ?? 0,
+                connector.Result is { } result ? result.DosesUnreadable - result.DosesRedated : 0))]);
     }
 
     private static RecorrectOutcomeKind OutcomeOf(ConnectorResetConnectorProgress connector, bool live) =>

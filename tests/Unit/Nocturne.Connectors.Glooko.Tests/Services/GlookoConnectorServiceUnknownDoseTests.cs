@@ -48,6 +48,35 @@ public class GlookoConnectorServiceUnknownDoseTests
         _store.Stored.Values.OfType<CarbIntake>().Should().Contain(carb => carb.Carbs == 30);
     }
 
+    /// <remarks>
+    /// The id of a V3 bolus holds its amount: the row of one stored with the amount it was programmed for is found, and
+    /// that of one that was cut short is not.
+    /// </remarks>
+    [Theory]
+    [InlineData("6.0", 1)]
+    [InlineData("4.0", 0)]
+    [InlineData(null, 0)]
+    public async Task A_recorrection_counts_a_v3_bolus_as_moved_only_when_its_row_is_found(string? storedUnits, int redated)
+    {
+        if (storedUnits is not null)
+        {
+            await SyncAsync(
+                new GlookoEndpointHandler(
+                    withBolusAndGlucose: true, v3BolusAmounts: $"\"programmedUnits\":6.0,\"deliveredUnits\":{storedUnits}"),
+                useV3Api: true, types: [SyncDataType.Boluses]);
+            Stored<Bolus>().Should().Be(1);
+        }
+
+        var result = await GlookoSyncHarness.Service(
+                new GlookoEndpointHandler(withBolusAndGlucose: true, v3BolusAmounts: "\"programmedUnits\":6.0"), publisher: _store)
+            .SyncDataAsync(
+                SyncRequest.Recorrection(DateTime.UtcNow.AddDays(-3), DateTime.UtcNow),
+                GlookoSyncHarness.Config(useV3Api: true), CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        (result.DosesUnreadable, result.DosesRedated).Should().Be((1, redated));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

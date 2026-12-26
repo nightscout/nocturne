@@ -70,6 +70,12 @@ public class SyncResult
     /// </summary>
     public int DosesUnreadable { get; set; }
 
+    /// <summary>
+    /// How many of <see cref="DosesUnreadable"/> a re-correction (<see cref="SyncRequest.IsRecorrection"/>) left at no
+    /// wrong time: it moved their stored rows, or looked for them by ids that hold no amount and found none.
+    /// </summary>
+    public int DosesRedated { get; set; }
+
     /// <summary>Carbs left out because the source holds them in exchanges, which are no fixed number of grams.</summary>
     public int CarbsInExchanges { get; set; }
 

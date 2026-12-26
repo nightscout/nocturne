@@ -395,7 +395,8 @@ public static class TandemProcessorPortTests
             var result = Map(Requested(7), Completed(20, 7, delivered + ", \"insulinRequested\": 4.5"));
 
             result.Boluses.Should().BeEmpty();
-            result.WithoutAmount.Should().Equal(Utc(2026, 5, 18, 14, 15, 39));
+            result.WithoutAmount.Should().ContainSingle().Which.Should().BeEquivalentTo(
+                new { Timestamp = Utc(2026, 5, 18, 14, 15, 39), UtcOffset = -240, LegacyId = "tandem_bolus_7", Insulin = 0.0 });
             result.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(45);
             result.BolusCalculations.Should().ContainSingle().Which.InsulinProgrammed.Should().Be(4.5);
         }
