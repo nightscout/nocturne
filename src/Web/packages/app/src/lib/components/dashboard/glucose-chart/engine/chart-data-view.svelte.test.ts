@@ -231,9 +231,9 @@ describe("createStaticChartView", () => {
   it("draws the scheduled basal line across a gap in what is known of the delivery", () => {
     const engine = engineFor({
       basalSeries: [
-        { timestamp: at(0), scheduledRate: 0.8, origin: "Unknown" },
-        { timestamp: at(30), scheduledRate: 1.2, origin: "Unknown" },
-        { timestamp: at(60), rate: 1.2, scheduledRate: 1.2, origin: "Inferred" },
+        { timestamp: at(0), scheduledRate: 0.8, origin: BasalDeliveryOrigin.Unknown },
+        { timestamp: at(30), scheduledRate: 1.2, origin: BasalDeliveryOrigin.Unknown },
+        { timestamp: at(60), rate: 1.2, scheduledRate: 1.2, origin: BasalDeliveryOrigin.Inferred },
       ],
     });
 
