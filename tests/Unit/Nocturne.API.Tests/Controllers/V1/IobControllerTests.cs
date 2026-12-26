@@ -54,6 +54,23 @@ public class IobControllerTests
         iob.Activity.Should().Be(activity);
     }
 
+    [Theory]
+    [InlineData(false, 1.5)]
+    [InlineData(true, null)]
+    public async Task GetIobFromTreatments_IsAnEmptyBody_WhereHiddenInsulinCouldAct(bool lacksHidden, double? expected)
+    {
+        _reader.Setup(r => r.ReadInputsAsync(Now - 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobCobInputs([], [], [], PumpSuspensions.None) { LacksHiddenInsulin = lacksHidden });
+        var calculator = Mock.Of<IIobCalculator>(c => c.CalculateFromTreatmentsAsync(
+            It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>>(), It.IsAny<PumpSuspensions>(), Now - 1, It.IsAny<CancellationToken>())
+            == Task.FromResult(new IobResult { Iob = 1.5, BolusIob = 1.5 }));
+
+        var result = await new IobController(calculator, _reader.Object, _series.Object, TimeProvider.System).GetIobFromTreatments(Now - 1);
+
+        var iob = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<IobResult>().Subject;
+        (iob.Iob, iob.BolusIob).Should().Be((expected, expected));
+    }
+
     [Fact]
     public async Task GetCurrentIob_AtARequestedTime_IsNoLiveRead()
     {

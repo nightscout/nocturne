@@ -48,6 +48,8 @@ public class PerOperationContextGuardTests
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.CreateAsync",
         // The events of a clamped caller's delete or restore go to clients who are not clamped, so what those hold is read past the clamp.
         "src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs: ServedRowChanges.ReadAsync",
+        // Where the visible history starts, so that no value is calculated without doses the clamp hides.
+        "src/Core/Nocturne.Core.Contracts/Multitenancy/ICategoryReadContext.cs: CategoryReadContextExtensions.HistoryVisibleFrom",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/ReaderCachePartition.cs: ReaderCachePartition.Current",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReadContext.cs: TenantReadContext.HistoryClamped",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReader.cs: TenantReader.Of",

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -80,9 +81,21 @@ public class PredictionAsOfTests
         forecast.CurrentBg.Should().Be(minutesAgo == 0 ? 401 : 150, "the stand-in is still what the forecast starts from");
     }
 
+    [Fact]
+    public async Task CarbsBesideInsulinTheClampHides_LeaveNoForecast()
+    {
+        var forecast = () => new Run(lacksHiddenCarbs: true).Service.GetPredictionsAsync(asOf: AsOf);
+
+        await forecast.Should().ThrowAsync<NoForecastToGiveException>();
+    }
+
     private sealed class Run
     {
-        public Run(params Entry[] readings)
+        public Run(params Entry[] readings) : this(lacksHiddenCarbs: false, readings)
+        {
+        }
+
+        public Run(bool lacksHiddenCarbs, params Entry[] readings)
         {
             if (readings.Length == 0)
                 readings = Enumerable.Range(0, 5).Select(i => new Entry { Mgdl = 150, Mills = AsOfMills - i * 5 * Minute }).ToArray();
@@ -105,7 +118,7 @@ public class PredictionAsOfTests
             var iobCob = new Mock<IIobCobReader>();
             iobCob.Setup(r => r.ReadInputsAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
                 .Callback((long at, CancellationToken _) => TimesRead.Add(at))
-                .ReturnsAsync(new IobCobInputs([], [], [], PumpSuspensions.None));
+                .ReturnsAsync(new IobCobInputs([], [], [], PumpSuspensions.None) { LacksHiddenCarbs = lacksHiddenCarbs });
             var iob = new Mock<IIobCalculator>();
             iob.Setup(i => i.NetBasalStepsAsync(
                     It.IsAny<List<Core.Models.V4.TempBasal>>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long>(),
@@ -129,11 +142,12 @@ public class PredictionAsOfTests
                 .ReturnsAsync((long t, string? p, CancellationToken _) => At(5, t, p));
 
             Service = new CapturingService(
-                entries.Object, treatments.Object, iobCob.Object, iob.Object, basal.Object, sensitivity.Object, ratio.Object,
+                entries.Object, Canonical.Object, Mock.Of<IPrimaryCgm>(), treatments.Object, iobCob.Object, iob.Object, basal.Object, sensitivity.Object, ratio.Object,
                 targets.Object, settings.Object);
         }
 
         public CapturingService Service { get; }
+        public Mock<ICanonicalGlucoseService> Canonical { get; } = new();
         public List<EntryQuery> Queries { get; } = [];
         public (long From, long To) TreatmentRange { get; private set; }
         public List<long> TimesRead { get; } = [];
@@ -142,6 +156,8 @@ public class PredictionAsOfTests
 
     private sealed class CapturingService(
         IEntryService entries,
+        ICanonicalGlucoseService canonical,
+        IPrimaryCgm primaryCgm,
         ITreatmentService treatments,
         IIobCobReader iobCob,
         IIobCalculator iobCalculator,
@@ -150,7 +166,7 @@ public class PredictionAsOfTests
         ICarbRatioResolver carbRatio,
         ITargetRangeResolver targetRange,
         ITherapySettingsResolver therapySettings)
-        : PredictionService(entries, treatments, iobCob, iobCalculator, basalRate, sensitivity, carbRatio, targetRange,
+        : PredictionService(entries, canonical, primaryCgm, treatments, iobCob, iobCalculator, basalRate, sensitivity, carbRatio, targetRange,
             therapySettings, Mock.Of<IPatientInsulinRepository>(), new FakeTimeProvider(AsOf.AddDays(3)),
             NullLogger<PredictionService>.Instance)
     {
