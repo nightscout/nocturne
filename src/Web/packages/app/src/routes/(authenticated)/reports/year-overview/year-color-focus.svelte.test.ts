@@ -49,6 +49,10 @@ const minimum = (metric = "TDD") =>
   page.getByRole("spinbutton", { name: `${metric} focus minimum` });
 const maximum = (metric = "TDD") =>
   page.getByRole("spinbutton", { name: `${metric} focus maximum` });
+const rangeLow = (metric = "TDD") =>
+  page.getByRole("spinbutton", { name: `${metric} low color position` });
+const rangeHigh = (metric = "TDD") =>
+  page.getByRole("spinbutton", { name: `${metric} high color position` });
 const boundary = (n: number, metric = "Avg glucose") =>
   page.getByRole("spinbutton", { name: `${metric} color boundary ${n}`, exact: true });
 const addBoundary = () => page.getByRole("button", { name: "Color boundary", exact: true });
@@ -83,6 +87,11 @@ async function selectMetric(name: string) {
 async function setWindow(min: number, max: number, metric = "TDD") {
   await minimum(metric).fill(String(min));
   await maximum(metric).fill(String(max));
+}
+
+async function setRange(low: number, high: number, metric = "TDD") {
+  await rangeLow(metric).fill(String(low));
+  await rangeHigh(metric).fill(String(high));
 }
 
 describe("year overview page color focus integration", () => {
@@ -138,6 +147,28 @@ describe("year overview page color focus integration", () => {
     vi.unstubAllGlobals();
   });
 
+  it("locks the focus window and saves nothing while a dose metric has no data", async () => {
+    yearOverviewMocks.days.mockResolvedValue({ days: [] });
+    await render(YearOverviewPage);
+    await selectMetric("TDD");
+    await expect.element(minimum()).toBeDisabled();
+    await expect.element(maximum()).toBeDisabled();
+    await expect.element(page.getByTestId("focus-slider")).toHaveAttribute("data-disabled");
+    await expect.element(rangeLow()).toBeDisabled();
+    await expect.element(rangeHigh()).toBeDisabled();
+    await expect.element(addBoundary()).toBeDisabled();
+    expect(collectPreferences().yearOverviewColors ?? {}).toEqual({});
+  });
+
+  it("removes a saved boundary while a dose metric has no data", async () => {
+    applyPreferences({ yearOverviewColors: { tddBoundaries: [{ value: 20, position: 0.5 }] } });
+    yearOverviewMocks.days.mockResolvedValue({ days: [] });
+    await render(YearOverviewPage);
+    await selectMetric("TDD");
+    await page.getByRole("button", { name: "Remove TDD color boundary 1" }).click();
+    expect(stored()).toEqual({});
+  });
+
   it("colors each metric in its own theme color, with no palette or advanced mode", async () => {
     await render(YearOverviewPage);
     await expect.element(cell("2026-01-01")).toMatchTextContent(getGlucoseHeatmapFill(120));
@@ -146,22 +177,30 @@ describe("year overview page color focus integration", () => {
     await selectMetric("Carbs");
     await expect.element(page.getByRole("button", { name: /palette/i })).not.toBeInTheDocument();
     await expect.element(page.getByRole("checkbox", { name: "Advanced" })).not.toBeInTheDocument();
-    expect(page.getByRole("slider").elements()).toHaveLength(2);
+    expect(page.getByRole("slider").elements()).toHaveLength(4);
   });
 
   it("remembers independent metric windows across switches and a page remount", async () => {
     const screen = await render(YearOverviewPage);
     await expect.element(cell("2026-01-04")).toBeInTheDocument();
     await selectMetric("TDD");
+    await expect.element(cell("2026-01-02")).toMatchTextContent("--insulin");
+    const colorBefore = cell("2026-01-02").element().textContent;
     await setWindow(10, 70);
-    await expect.element(cell("2026-01-02")).toMatchTextContent(insulinAt("50.00"));
+    await expect.poll(() => stored()).toEqual({ tddBand: [10, 70], tddColorRange: [0, 500] });
+    expect(cell("2026-01-02").element().textContent).toBe(colorBefore);
 
     await selectMetric("Bolus");
     await setWindow(2, 25, "Bolus");
     await selectMetric("TDD");
     await expect.element(minimum()).toHaveValue(10);
     await expect.element(maximum()).toHaveValue(70);
-    expect(stored()).toEqual({ tddBand: [10, 70], bolusBand: [2, 25] });
+    expect(stored()).toEqual({
+      tddBand: [10, 70],
+      tddColorRange: [0, 500],
+      bolusBand: [2, 25],
+      bolusColorRange: [0, 500],
+    });
 
     await screen.unmount();
     await render(YearOverviewPage);
@@ -169,10 +208,10 @@ describe("year overview page color focus integration", () => {
     await expect.element(minimum("Bolus")).toHaveValue(2);
     await expect.element(maximum("Bolus")).toHaveValue(25);
     await reset("Bolus").click();
-    expect(stored()).toEqual({ tddBand: [10, 70] });
+    expect(stored()).toEqual({ tddBand: [10, 70], tddColorRange: [0, 500] });
   });
 
-  it("drops keys saved in the retired shape on the next change", async () => {
+  it("drops keys saved in the retired shape on the next change, keeping the saved window's colors", async () => {
     applyPreferences({
       yearOverviewColors: {
         advancedMode: true,
@@ -185,7 +224,7 @@ describe("year overview page color focus integration", () => {
     await selectMetric("TDD");
     await expect.element(minimum()).toHaveValue(5);
     await maximum().fill("70");
-    expect(stored()).toEqual({ tddBand: [5, 70] });
+    expect(stored()).toEqual({ tddBand: [5, 70], tddColorRange: [5, 60] });
   });
 
   it("leaves off the bands and dimming a retired blob saved with advanced mode off", async () => {
@@ -202,11 +241,11 @@ describe("year overview page color focus integration", () => {
     await expect.element(maximum()).toHaveValue(500);
     await expect.element(page.getByRole("spinbutton", { name: "Dim outside" })).toHaveValue(90);
     await maximum().fill("70");
-    expect(stored()).toEqual({ tddBand: [0, 70] });
+    expect(stored()).toEqual({ tddBand: [0, 70], tddColorRange: [0, 500] });
   });
 
-  it("keeps a saved window when lazy loading introduces a larger outlier", async () => {
-    applyPreferences({ yearOverviewColors: { tddBand: [10, 70] } });
+  it("keeps a saved window and color range when lazy loading introduces a larger outlier", async () => {
+    applyPreferences({ yearOverviewColors: { tddBand: [10, 70], tddColorRange: [10, 70] } });
     yearOverviewMocks.years.mockResolvedValue({
       years: [2026, 2025],
       availableDataSources: [],
@@ -255,6 +294,7 @@ describe("year overview page color focus integration", () => {
     await render(YearOverviewPage);
     await selectMetric("TDD");
     await setWindow(10, 70);
+    await setRange(10, 70);
     await expect.element(cell("2026-01-01")).toMatchTextContent("var(--muted)");
     await expect
       .element(cell("2026-01-02"))
@@ -284,11 +324,15 @@ describe("year overview page color focus integration", () => {
     await render(YearOverviewPage);
     await expect.element(cell("2026-01-02")).toBeInTheDocument();
     await selectMetric("TDD");
+    await expect.element(cell("2026-01-02")).toMatchTextContent("--insulin");
+    const colorBefore = cell("2026-01-02").element().textContent;
     await setWindow(10, 70);
     await vi.waitFor(
       () =>
         expect(save).toHaveBeenCalledWith(
-          expect.objectContaining({ yearOverviewColors: { tddBand: [10, 70] } })
+          expect.objectContaining({
+            yearOverviewColors: { tddBand: [10, 70], tddColorRange: [0, 500] },
+          })
         ),
       { timeout: PREFERENCES_WRITE_THROUGH_DELAY_MS + 4000 }
     );
@@ -296,17 +340,25 @@ describe("year overview page color focus integration", () => {
       .split("; ")
       .find((row) => row.startsWith("nocturne-prefs="))!
       .slice("nocturne-prefs=".length);
-    expect(parsePrefsCookie(cookie)?.yearOverviewColors).toEqual({ tddBand: [10, 70] });
-    await expect.element(cell("2026-01-02")).toMatchTextContent(insulinAt("50.00"));
+    expect(parsePrefsCookie(cookie)?.yearOverviewColors).toEqual({
+      tddBand: [10, 70],
+      tddColorRange: [0, 500],
+    });
+    expect(cell("2026-01-02").element().textContent).toBe(colorBefore);
   });
 
-  it("keeps glucose colors fixed to the reading while its window only dims", async () => {
+  it("dims glucose outside its window without moving its colors, which the color range moves", async () => {
     await render(YearOverviewPage);
     await minimum("Avg glucose").fill("130");
     expect(stored()).toEqual({ avgGlucoseBand: [130, 350] });
     await expect
       .element(cell("2026-01-01"))
       .toMatchTextContent(`color-mix(in srgb, ${getGlucoseHeatmapFill(120)} 10%, transparent)`);
+    await rangeLow("Avg glucose").fill("120");
+    expect(stored()).toEqual({ avgGlucoseBand: [130, 350], avgGlucoseColorRange: [120, 350] });
+    await expect
+      .element(cell("2026-01-01"))
+      .toMatchTextContent(`color-mix(in srgb, ${GLUCOSE_RAMP[0].color} 10%, transparent)`);
     await reset("Avg glucose").click();
     await expect.element(cell("2026-01-01")).toMatchTextContent(getGlucoseHeatmapFill(120));
   });
@@ -398,7 +450,7 @@ describe("year overview page color focus integration", () => {
       .element(page.getByRole("button", { name: "Expand Avg Glucose color scale" }))
       .toBeInTheDocument();
     await page.getByRole("button", { name: "Expand Avg Glucose color scale" }).click();
-    expect(page.getByRole("slider").elements()).toHaveLength(2);
+    expect(page.getByRole("slider").elements()).toHaveLength(4);
   });
 
   it("saves a picked end color under the metric's own key", async () => {
