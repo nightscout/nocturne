@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models.Authorization;
 using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
@@ -188,6 +189,51 @@ public class DirectGrantIntegrationTests : ApiIntegrationTestBase
         afterResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         Log("Revoked direct grant token no longer authenticates");
+    }
+
+    /// <summary>
+    /// A token an app made over the Nightscout subjects API belongs to the site and may only read, so nothing
+    /// but the connections list shows it to a person.
+    /// </summary>
+    [Fact]
+    public async Task ATokenOfTheSiteThatOnlyReadsIsListedForAndRevokedByAManagerOfTheMembersAlone()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var (viewerId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
+            conn, _tenantId, "Connections Viewer", [Scope.DevicesRead]);
+        using var manager = AuthTestHelpers.CreateBearerClient(Fixture, _accessToken);
+        using var viewer = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, viewerId));
+        var created = await manager.PostAsJsonAsync(
+            "/api/v2/authorization/subjects", new { name = "LoopFollow", roles = new[] { "readable" } });
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        var token = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
+        using var app = AuthTestHelpers.CreateBearerClient(Fixture, token);
+        (await app.GetAsync("/api/v1/entries/current")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var credential = (await CredentialsNamedAsync(manager, "LoopFollow")).Should().ContainSingle().Subject;
+        credential.GetProperty("isSiteToken").GetBoolean().Should().BeTrue();
+        credential.GetProperty("canRevoke").GetBoolean().Should().BeTrue();
+        credential.GetProperty("scopes").GetArrayLength().Should().BePositive();
+        (await CredentialsNamedAsync(viewer, "LoopFollow")).Should().BeEmpty();
+
+        var revoke = $"/api/auth/direct-grants/{credential.GetProperty("grantId").GetString()}";
+        (await viewer.DeleteAsync(revoke)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await manager.DeleteAsync(revoke)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await app.GetAsync("/api/v1/entries/current")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await CredentialsNamedAsync(manager, "LoopFollow")).Should().BeEmpty();
+    }
+
+    private static async Task<List<JsonElement>> CredentialsNamedAsync(HttpClient client, string name)
+    {
+        var overview = await client.GetFromJsonAsync<JsonElement>("/api/v4/services/connections");
+        return
+        [
+            .. overview.GetProperty("connections").EnumerateArray()
+                .Where(c => c.GetProperty("name").GetString() == name)
+                .SelectMany(c => c.GetProperty("credentials").EnumerateArray()),
+        ];
     }
 
     [Fact]

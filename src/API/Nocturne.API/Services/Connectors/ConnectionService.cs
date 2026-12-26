@@ -41,7 +41,7 @@ public class ConnectionService(
 
     /// <inheritdoc />
     public async Task<ConnectionsOverview> GetConnectionsAsync(
-        Guid? viewerSubjectId, bool viewerMayKeep, CancellationToken ct = default)
+        Guid? viewerSubjectId, bool viewerMayKeep, bool viewerManagesSiteTokens, CancellationToken ct = default)
     {
         var now = time.GetUtcNow();
         var windowStart = now.AddDays(-DataSourceService.DiscoveryWindowDays).UtcDateTime;
@@ -52,7 +52,9 @@ public class ConnectionService(
             .ToHashSet();
 
         var writerIds = buckets.Where(b => b.WriterGrantId.HasValue).Select(b => b.WriterGrantId!.Value).ToHashSet();
-        var grantRecords = (await grants.ListForConnectionsAsync(viewerSubjectId, writerIds, ct))
+        var access = new ViewerAccess(
+            viewerSubjectId, await subjects.FindDeviceSubjectAsync(ct), viewerManagesSiteTokens);
+        var grantRecords = (await grants.ListForConnectionsAsync(access.ListedSubjects, writerIds, ct))
             .Where(ConnectionKeys.NamesConnection)
             .ToList();
         var grantsById = grantRecords.ToDictionary(g => g.Id);
@@ -87,7 +89,7 @@ public class ConnectionService(
             {
                 var connection = FromGrants(
                     group.Key, [.. group], writtenBuckets.GetValueOrDefault(group.Key) ?? [], deviceCounts,
-                    viewerSubjectId, now, androidApsDevices, stopping);
+                    access, now, androidApsDevices, stopping);
                 connection.CanDeleteRecords =
                     viewerSubjectId is { } viewer && AllOwnedBy(folded[group.Key], viewer);
                 return connection;
@@ -204,14 +206,14 @@ public class ConnectionService(
         List<OAuthGrantRecord> credentials,
         List<WriterBucket> buckets,
         IReadOnlyDictionary<Guid, int> deviceCounts,
-        Guid? viewerSubjectId,
+        ViewerAccess access,
         DateTimeOffset now,
         IReadOnlySet<string> androidApsDevices,
         DeviceCredentialStops stopping)
     {
         var newest = credentials[0];
         var isApp = newest.GrantType == OAuthGrantTypes.App;
-        var lastUsed = credentials.Where(g => g.SubjectId == viewerSubjectId).Max(g => g.LastUsedAt);
+        var lastUsed = credentials.Where(access.SeesInFull).Max(g => g.LastUsedAt);
         var connection = new Connection
         {
             Id = id,
@@ -220,7 +222,7 @@ public class ConnectionService(
             Name = isApp ? newest.Client?.DisplayName ?? newest.Client?.ClientId : newest.Label,
             // A self-registered client names its own logo, and loading it tells that host who opened
             // the page; only the member who authorized the app has already accepted that.
-            LogoUri = newest.ClientIdentity == OAuthClientIdentity.Verified || newest.SubjectId == viewerSubjectId
+            LogoUri = newest.ClientIdentity == OAuthClientIdentity.Verified || access.Owns(newest)
                 ? newest.Client?.LogoUri
                 : null,
             ClientUri = newest.Client?.ClientUri,
@@ -228,7 +230,7 @@ public class ConnectionService(
             LastUsedAt = lastUsed is { } used ? new DateTimeOffset(used, TimeSpan.Zero) : null,
             Credentials =
             [
-                .. credentials.Select(g => stopping.Describe(g, g.SubjectId == viewerSubjectId
+                .. credentials.Select(g => stopping.Describe(g, access.SeesInFull(g)
                     ? new ConnectionCredential
                     {
                         GrantId = g.Id,
@@ -240,7 +242,9 @@ public class ConnectionService(
                         LimitTo24Hours = g.LimitTo24Hours,
                         IsMigrated = g.IsMigrated,
                         DeviceCount = deviceCounts.GetValueOrDefault(g.Id),
-                        IsOwn = true,
+                        HasDetails = true,
+                        IsSiteToken = access.IsSiteToken(g),
+                        CanRevoke = !g.IsRevoked,
                     }
                     : new ConnectionCredential
                     {
@@ -248,6 +252,7 @@ public class ConnectionService(
                         Label = g.Label,
                         CreatedAt = g.CreatedAt,
                         IsRevoked = g.IsRevoked,
+                        IsSiteToken = access.IsSiteToken(g),
                     })),
             ],
         };
@@ -255,6 +260,23 @@ public class ConnectionService(
 
         connection.Status = StatusOf(connection, credentials, now);
         return connection;
+    }
+
+    /// <summary>
+    /// Whose credentials the viewer sees in full and may revoke: their own, and the site's when they
+    /// manage those.
+    /// </summary>
+    private sealed record ViewerAccess(Guid? ViewerId, Guid? DeviceSubjectId, bool ManagesSiteTokens)
+    {
+        public IReadOnlyCollection<Guid> ListedSubjects =>
+            [.. new[] { ViewerId, ManagesSiteTokens ? DeviceSubjectId : null }.OfType<Guid>().Distinct()];
+
+        public bool Owns(OAuthGrantRecord grant) => grant.SubjectId == ViewerId;
+
+        public bool IsSiteToken(OAuthGrantRecord grant) =>
+            grant.SubjectId == DeviceSubjectId && grant.GrantType == OAuthGrantTypes.Direct;
+
+        public bool SeesInFull(OAuthGrantRecord grant) => Owns(grant) || (ManagesSiteTokens && IsSiteToken(grant));
     }
 
     /// <summary>
