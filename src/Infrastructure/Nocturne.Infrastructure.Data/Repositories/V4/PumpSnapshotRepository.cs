@@ -180,9 +180,36 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     public async Task<DateTime?> GetFirstAapsModeAsync(CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await ctx.PumpSnapshots.AsNoTracking()
-            .Where(e => Suspended.Contains(e.PumpStatus) || Delivering.Contains(e.PumpStatus))
-            .MinAsync(e => (DateTime?)e.Timestamp, ct);
+        return await FirstAsync(
+            ctx.PumpSnapshots.AsNoTracking(), TimedKey.Start,
+            e => Suspended.Contains(e.PumpStatus) || Delivering.Contains(e.PumpStatus), ct);
+    }
+
+    /// <summary>The date of the first of <paramref name="rows"/> after <paramref name="start"/> that <paramref name="found"/> holds for.</summary>
+    private static async Task<DateTime?> FirstAsync(
+        IQueryable<PumpSnapshotEntity> rows, TimedKey start, Expression<Func<PumpSnapshotEntity, bool>> found, CancellationToken ct)
+    {
+        await foreach (var key in RowsReadPaging.SearchAsync(
+            start, rows.After, StatesPage, e => new TimedKey(e.Timestamp, e.Id), found, ct))
+            return key.At;
+        return null;
+    }
+
+    /// <summary>The date of the last of <paramref name="rows"/> dated before <paramref name="end"/> that <paramref name="found"/> holds for.</summary>
+    private static async Task<DateTime?> LastAsync(
+        IQueryable<PumpSnapshotEntity> rows, DateTime end, Expression<Func<PumpSnapshotEntity, bool>> found, CancellationToken ct)
+    {
+        await foreach (var key in RowsReadPaging.SearchAsync(
+            new TimedKey(end, Guid.Empty), Before, StatesPage, e => new TimedKey(e.Timestamp, e.Id), found, ct))
+            return key.At;
+        return null;
+
+        IOrderedQueryable<PumpSnapshotEntity> Before(TimedKey position)
+        {
+            var (at, id) = position;
+            return rows.Where(e => e.Timestamp <= at && (e.Timestamp < at || e.Id < id))
+                .OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id);
+        }
     }
 
     /// <inheritdoc />
@@ -282,12 +309,12 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await StoredArrivals.ReadAsync(
-            ctx.PumpSnapshots.AsNoTracking().Where(e => e.Timestamp >= from),
+            ctx.PumpSnapshots.AsNoTracking(), wanted: null,
             e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId)
             {
                 Delivering = e.Suspended == false || (e.Suspended == null && Delivering.Contains(e.PumpStatus)),
             },
-            storedAfter, count, ct);
+            from, storedAfter, count, ct);
     }
 
     /// <inheritdoc />
@@ -301,22 +328,23 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var all = ctx.PumpSnapshots.AsNoTracking();
-        var stored = all.Where(e => e.Timestamp >= from && e.SysCreatedAt <= storedThrough);
-        if (storedAfter is { } after)
-            stored = stored.Where(e => e.SysCreatedAt > after);
-        if (await stored.MinAsync(e => (DateTime?)e.Timestamp, ct) is not { } first)
+        var after = storedAfter ?? TimedKey.Start.At;
+        Expression<Func<PumpSnapshotEntity, bool>> stored = e =>
+            e.Timestamp >= from && e.SysCreatedAt <= storedThrough && e.SysCreatedAt > after;
+        if (await FirstAsync(all, new TimedKey(from, Guid.Empty), stored, ct) is not { } first)
             return new HashSet<Guid>();
-        var last = await stored.MaxAsync(e => e.Timestamp, ct);
+        var last = (await LastAsync(all, DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc), stored, ct))!.Value;
 
         var earlier = all.Where(e => e.Timestamp < first);
-        var said = earlier.Where(Says);
         var before = await States(earlier.Where(e => e.Timestamp == earlier.Max(p => (DateTime?)p.Timestamp))).ToListAsync(ct);
-        var reported = await States(said.Where(e => e.Timestamp == said.Max(p => (DateTime?)p.Timestamp))).ToListAsync(ct);
+        var saidAt = await LastAsync(all, first, Says, ct);
+        var reported = await States(earlier.Where(Says).Where(e => e.Timestamp == saidAt)).ToListAsync(ct);
         var expired = false;
         if (reported.Any(p => p.SaysSuspended == true))
         {
             var expiresAt = reported[0].At + expiry;
-            expired = await earlier.AnyAsync(e => e.Timestamp > expiresAt && e.SysCreatedAt > expiresAt, ct);
+            expired = await FirstAsync(
+                earlier, new TimedKey(expiresAt, Guid.Empty), e => e.Timestamp > expiresAt && e.SysCreatedAt > expiresAt, ct) is not null;
         }
 
         var changes = new HashSet<Guid>();
@@ -342,8 +370,18 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
         }
 
         Pass();
-        if (newestStored.Count > 0 && await all.Where(e => e.Timestamp > last).MinAsync(e => (DateTime?)e.SysCreatedAt, ct) is { } storedFirst)
-            TakeStoredAfter(storedFirst);
+        if (newestStored.Count > 0)
+        {
+            await foreach (var later in RowsReadPaging.SearchAsync(
+                new ArrivalKey(last, Guid.Empty, default), key => all.After(new TimedKey(key.At, key.Id)), StatesPage,
+                e => new ArrivalKey(e.Timestamp, e.Id, e.SysCreatedAt), e => e.Timestamp > last, ct))
+            {
+                TakeStoredAfter(later.ArrivedAt);
+                if (newestStored.Count == 0)
+                    break;
+            }
+        }
+
         return changes;
 
         void Pass()
@@ -394,6 +432,10 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
 
     private const int StatesPage = 10_000;
 
+    private readonly record struct ArrivalKey(DateTime At, Guid Id, DateTime ArrivedAt);
+
+    private readonly record struct ClockKey(DateTime At, Guid Id, string? Clock);
+
     private static IQueryable<SnapshotState> States(IQueryable<PumpSnapshotEntity> snapshots) =>
         snapshots.Select(e => new SnapshotState
         {
@@ -423,50 +465,40 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
-    /// <remarks>Read a page at a time: a reader left before its end reads the rest of its rows to close.</remarks>
     public async Task<DateTime?> FindFirstByClockAsync(
         string dataSource, Func<DateTime, string, bool> matches, CancellationToken ct = default)
     {
-        const int pageSize = 1_000;
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var clocks = ctx.PumpSnapshots.AsNoTracking().Where(e => e.DataSource == dataSource && e.Clock != null);
-        (DateTime At, Guid Id)? last = null;
-        while (true)
+        var sent = ctx.PumpSnapshots.AsNoTracking().Where(e => e.DataSource == dataSource);
+        await foreach (var (at, _, clock) in RowsReadPaging.SearchAsync(
+            new ClockKey(TimedKey.Start.At, Guid.Empty, null), key => sent.After(new TimedKey(key.At, key.Id)), StatesPage,
+            e => new ClockKey(e.Timestamp, e.Id, e.Clock), e => e.Clock != null, ct))
         {
-            var page = clocks;
-            if (last is { } after)
-            {
-                var (at, id) = after;
-                page = page.Where(e => e.Timestamp > at || (e.Timestamp == at && e.Id > id));
-            }
-
-            var rows = await page
-                .OrderBy(e => e.Timestamp)
-                .ThenBy(e => e.Id)
-                .Take(pageSize)
-                .Select(e => new { e.Id, e.Timestamp, e.Clock })
-                .ToListAsync(ct);
-            if (rows.FirstOrDefault(r => matches(r.Timestamp, r.Clock!)) is { } match)
-                return match.Timestamp;
-            if (rows.Count < pageSize)
-                return null;
-            last = (rows[^1].Timestamp, rows[^1].Id);
+            if (matches(at, clock!))
+                return at;
         }
+
+        return null;
     }
 
     /// <inheritdoc />
-    public async Task<(Guid? LastId, int Written)> CorrectClocksAsync(
-        string dataSource, Guid afterId, int count, Func<PumpSnapshot, PumpSnapshot?> correct,
+    public async Task<((DateTime At, Guid Id)? Last, int Written)> CorrectClocksAsync(
+        string dataSource, (DateTime At, Guid Id)? after, int count, Func<PumpSnapshot, PumpSnapshot?> correct,
         CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var page = await ctx.PumpSnapshots
-            .Where(e => e.DataSource == dataSource && e.Clock != null && e.Id > afterId)
-            .OrderBy(e => e.Id)
-            .Take(count)
-            .ToListAsync(ct);
+        var start = after is { } position ? new TimedKey(position.At, position.Id) : TimedKey.Start;
+        var page = await ctx.PumpSnapshots.AsNoTracking().Where(e => e.DataSource == dataSource).After(start)
+            .ReadPageAsync(count, e => new TimedKey(e.Timestamp, e.Id), e => e.Clock != null, ct);
+        (DateTime, Guid)? next = page.Next is { } last ? (last.At, last.Id) : null;
+        if (page.Found.Count == 0)
+            return (next, 0);
+
+        Guid[] ids = [.. page.Found.Select(key => key.Id)];
+        var entities = await ctx.ReadPlannedForAsync(
+            ids.Length, token => ctx.PumpSnapshots.Where(e => ids.Contains(e.Id)).ToListAsync(token), ct);
         var written = 0;
-        foreach (var entity in page)
+        foreach (var entity in entities)
         {
             if (correct(ToDomain(entity)) is not { } corrected)
                 continue;
@@ -484,34 +516,21 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             await ReportWrittenAsync();
         }
 
-        return (page.Count < count ? null : page[^1].Id, written);
+        return (next, written);
     }
 
     /// <inheritdoc />
-    public async Task<PumpSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await LatestOfAsync(ctx.PumpSnapshots.AsNoTracking(), asOf, ct);
-    }
+    public async Task<PumpSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default) =>
+        await NewestAsync("newest", asOf, of: null, e => e, e => e.Timestamp, ct) is { } entity
+            ? PumpSnapshotMapper.ToDomainModel(entity)
+            : null;
 
     /// <inheritdoc />
-    public async Task<PumpSnapshot?> GetLatestFromPumpAsync(DateTime? asOf, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await LatestOfAsync(
-            ctx.PumpSnapshots.AsNoTracking().Where(e => e.DataSource == null || e.DataSource != DataSources.ManualEntry),
-            asOf, ct);
-    }
-
-    private static async Task<PumpSnapshot?> LatestOfAsync(
-        IQueryable<PumpSnapshotEntity> query, DateTime? asOf, CancellationToken ct)
-    {
-        if (asOf.HasValue) query = query.Where(e => e.Timestamp <= asOf.Value);
-        var entity = await query
-            .OrderByDescending(e => e.Timestamp)
-            .ThenByDescending(e => e.Id)
-            .FirstOrDefaultAsync(ct);
-        return entity is null ? null : PumpSnapshotMapper.ToDomainModel(entity);
-    }
+    public async Task<PumpSnapshot?> GetLatestFromPumpAsync(DateTime? asOf, CancellationToken ct = default) =>
+        await NewestAsync(
+            "newest from a pump", asOf, rows => rows.Where(e => e.DataSource == null || e.DataSource != DataSources.ManualEntry),
+            e => e, e => e.Timestamp, ct) is { } entity
+            ? PumpSnapshotMapper.ToDomainModel(entity)
+            : null;
 
 }

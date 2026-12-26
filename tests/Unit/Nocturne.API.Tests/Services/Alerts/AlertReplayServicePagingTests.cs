@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -70,7 +71,7 @@ public class AlertReplayServicePagingTests
         var enricherDeps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance),
+                TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
             _treatmentService.Object,
@@ -239,7 +240,7 @@ public class AlertReplayServicePagingTests
             .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None));
 
         // A single fired event that survives across the whole low run is the property at risk.
-        reference.Events.Should().HaveCount(2);
+        reference.Events.Should().HaveCount(3);
 
         foreach (var pageSize in new[] { 1, 2, 3, 5 })
         {
@@ -450,7 +451,7 @@ public class AlertReplayServicePagingTests
             var result = await CreateSut(pageSize)
                 .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None);
 
-            result.Events.Select(e => (e.RuleId, e.At, e.Kind)).Should().BeEquivalentTo(
+            result.Events.Where(e => e.Kind != AlertReplayEventKind.Closed).Select(e => (e.RuleId, e.At, e.Kind)).Should().BeEquivalentTo(
                 falling.SelectMany(at => new[]
                 {
                     (rateRule, at, AlertReplayEventKind.Fired),

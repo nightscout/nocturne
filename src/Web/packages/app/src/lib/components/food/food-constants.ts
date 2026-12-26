@@ -20,23 +20,29 @@ export function foodCategoryMap(foods: Food[]): FoodCategoryMap {
   return map;
 }
 
+/** What a food is and what it contains. */
+const COPIED_FIELDS = [
+  "type",
+  "name",
+  "category",
+  "subcategory",
+  "portion",
+  "unit",
+  "carbs",
+  "fat",
+  "protein",
+  "energy",
+  "gi",
+] as const satisfies readonly (keyof Food)[];
+
 /**
- * A food to create from another: what it is and what it contains, without the source's identity,
- * visibility or quickpick list.
+ * A food to create from another, without the source's identity, visibility or quickpick list, and
+ * without the fields of the app that uploaded it.
  */
 export function newFoodFrom(food: Food): Food {
-  const {
-    _id: _,
-    hidden: _hidden,
-    hideafteruse: _hideafteruse,
-    position: _position,
-    foods: _foods,
-    created_at: _createdAt,
-    srvCreated: _srvCreated,
-    srvModified: _srvModified,
-    ...copy
-  } = food;
-  return copy;
+  return Object.fromEntries(
+    COPIED_FIELDS.filter((field) => field in food).map((field) => [field, food[field]])
+  );
 }
 
 /** Default portion size for new foods */

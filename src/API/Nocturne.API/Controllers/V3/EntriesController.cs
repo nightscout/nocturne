@@ -74,9 +74,7 @@ public class EntriesController : BaseV3Controller<Entry>
         var type = ExtractTypeFromFilter(parameters.Filter);
 
         // Convert V3 filter criteria (field$op=value) to MongoDB-style JSON query
-        var findQuery =
-            ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-            ?? ConvertV3FilterToV1Find(parameters.Filter);
+        var findQuery = FindOf(parameters);
 
         var entries = await _entryService.QueryEntriesAsync(
             new EntryQuery
@@ -179,10 +177,11 @@ public class EntriesController : BaseV3Controller<Entry>
 
         var sent = await SentBodyAsync(cancellationToken);
         entry.Id = NightscoutJsonBody.IdentifierOf(sent) ?? entry.Id;
+        await _entryService.SettleServedIdsAsync([entry], cancellationToken);
 
         // A create with isValid: false is not a duplicate of the entry its id names: it deletes
         // it, when the write names it (InvalidUploads in Services/V4).
-        var existingEntry = string.IsNullOrEmpty(entry.Id) ? null : await _entryService.GetEntryByIdAsync(entry.Id, cancellationToken);
+        var existingEntry = string.IsNullOrEmpty(entry.Id) ? null : await _entryService.GetUploadedEntryAsync(entry.Id, cancellationToken);
         var named = existingEntry is not null;
         if (!named && await IsErasedAsync(V3Collection.Entries, entry.Id, cancellationToken))
             return V3Deduplicated(entry.Id, srvModified: null);
@@ -212,7 +211,7 @@ public class EntriesController : BaseV3Controller<Entry>
 
                 // The served id of a reading matched by its time may name another reading, its row id does not.
                 var matched = named ? existingId : existingEntry.RecordId?.ToString() ?? existingId;
-                await _entryService.UpdateEntryAsync(matched, ProcessEntry(entry), cancellationToken);
+                await _entryService.ReplaceEntryAsync(matched, ProcessEntry(entry), cancellationToken);
                 return V3Deduplicated(existingId, srvModified: null);
             }
         }
@@ -284,6 +283,8 @@ public class EntriesController : BaseV3Controller<Entry>
         var processedEntries = entries
             .Select(entry => WithIdentifier(ProcessEntry(entry)))
             .ToList();
+
+        await _entryService.SettleServedIdsAsync(processedEntries, cancellationToken);
 
         // Save to database
         var createdEntries = await _entryService.CreateEntriesAsync(
@@ -506,10 +507,31 @@ public class EntriesController : BaseV3Controller<Entry>
     [ErrorEnvelope]
     public Task<ActionResult> GetEntryHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    )
-        =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get entries written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of entries to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/entries/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.GlucoseRead)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetEntryHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3HistoryResponseAsync(
             "entry",
             lastModified,

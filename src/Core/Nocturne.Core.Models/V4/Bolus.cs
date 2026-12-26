@@ -146,6 +146,25 @@ public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISy
     public TreatmentInsulinContext? InsulinContext { get; set; }
 
     /// <summary>
+    /// Whether a write onto a stored row keeps the <see cref="InsulinContext"/> of the row. Set for a dose sent again by
+    /// a writer who may not see the row, since a copy of the settings on this record would be in the answer. It has no
+    /// effect on a new row, or on one that holds no settings.
+    /// </summary>
+    [JsonIgnore]
+    public bool KeepsStoredInsulin { get; set; }
+
+    /// <summary>
+    /// The <see cref="InsulinType"/> of a bolus that keeps its stored <paramref name="context"/>: what the writer
+    /// <paramref name="sent"/> can change the spelling, or give the name when the stored bolus has none.
+    /// </summary>
+    public static string? KeptInsulinType(string? sent, string? storedType, TreatmentInsulinContext context)
+    {
+        string?[] names = [.. new[] { storedType, context.InsulinName }.Where(TreatmentInsulinContext.IsInsulinName)];
+        sent = sent?.Trim();
+        return names.Length == 0 || names.Contains(sent, StringComparer.OrdinalIgnoreCase) ? sent : names[0];
+    }
+
+    /// <summary>
     /// Unabsorbed insulin from previous boluses at time of delivery
     /// </summary>
     public double? Unabsorbed { get; set; }

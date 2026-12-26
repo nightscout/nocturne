@@ -72,11 +72,11 @@ public interface IAlertRepository
     Task<int> CountRulesAsync(CancellationToken ct);
 
     /// <summary>
-    /// Returns the open, unacknowledged excursions of the rules whose <c>ManagedBy</c> tag is
+    /// Returns the open excursions, acknowledged or not, of the rules whose <c>ManagedBy</c> tag is
     /// <paramref name="managedBy"/>.
     /// </summary>
     /// <remarks>Callers are bound as for <see cref="GetRulesAsync"/>.</remarks>
-    Task<IReadOnlyList<Guid>> GetUnacknowledgedExcursionIdsAsync(string managedBy, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> GetOpenExcursionIdsAsync(string managedBy, CancellationToken ct);
 
     /// <summary>
     /// The instance <paramref name="excursionId"/>'s opening raised, created <c>triggered</c> at
@@ -431,6 +431,19 @@ public interface IAlertRepository
 
     /// <summary>The tenant's rules whose stored tracker state records a hold.</summary>
     Task<IReadOnlyList<HeldRuleState>> GetHeldRuleStatesAsync(CancellationToken ct);
+
+    /// <summary>The alerts that hold back each of the tenant's rules now, the longest first.</summary>
+    Task<ILookup<Guid, AlertHoldBack>> GetHoldBacksAsync(CancellationToken ct);
+
+    /// <summary>
+    /// The periods in which an alert held back <paramref name="ruleId"/>, or any rule when null, the newest first,
+    /// and how many there are in all.
+    /// </summary>
+    Task<(IReadOnlyList<AlertHoldBackPeriod> Items, int TotalCount)> GetHoldBackPeriodsAsync(
+        Guid? ruleId, int skip, int take, CancellationToken ct);
+
+    /// <summary>Ends the open hold-backs of each of <paramref name="ruleIds"/>.</summary>
+    Task EndHoldBacksAsync(IReadOnlyCollection<Guid> ruleIds, DateTime at, CancellationToken ct);
 
     /// <summary>Whether an excursion of the rule's condition was open at <paramref name="at"/>.</summary>
     Task<bool> HadExcursionOpenAtAsync(Guid ruleId, DateTime at, CancellationToken ct);

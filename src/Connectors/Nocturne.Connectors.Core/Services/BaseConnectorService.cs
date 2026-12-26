@@ -892,6 +892,47 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
+    ///     Deletes the stored boluses that <paramref name="answer"/> shows to be removed at the source
+    ///     (<see cref="SourceAnswer.Removed"/>). Call it once the answer is published, so that a dose the source gives another
+    ///     id is never missing. A null answer or time proves nothing.
+    /// </summary>
+    protected async Task DeleteRemovedBolusesAsync(
+        SourceAnswer? answer, DateTime? accountSince, CancellationToken cancellationToken)
+    {
+        if (answer is null || accountSince is not { } since || _publisher is not { IsAvailable: true } publisher)
+            return;
+
+        var stored = await publisher.Treatments.GetStoredBolusesAsync(
+            ConnectorSource, answer.After, answer.Before, cancellationToken);
+        if (answer.Removed(stored, since) is { Count: > 0 } removed)
+            LogRemoved(await publisher.Treatments.DeleteUnchangedBolusesAsync(removed, ConnectorSource, cancellationToken), "boluses");
+    }
+
+    /// <summary>As <see cref="DeleteRemovedBolusesAsync"/>, for carb intakes.</summary>
+    /// <returns>How many were deleted.</returns>
+    protected async Task<int> DeleteRemovedCarbIntakesAsync(
+        SourceAnswer? answer, DateTime? accountSince, CancellationToken cancellationToken)
+    {
+        if (answer is null || accountSince is not { } since || _publisher is not { IsAvailable: true } publisher)
+            return 0;
+
+        var stored = await publisher.Treatments.GetStoredCarbIntakesAsync(
+            ConnectorSource, answer.After, answer.Before, cancellationToken);
+        if (answer.Removed(stored, since) is not { Count: > 0 } removed)
+            return 0;
+
+        var deleted = await publisher.Treatments.DeleteUnchangedCarbIntakesAsync(removed, ConnectorSource, cancellationToken);
+        LogRemoved(deleted, "carb intakes");
+        return deleted;
+    }
+
+    private void LogRemoved(int count, string what)
+    {
+        if (count > 0)
+            _logger.LogInformation("[{ConnectorSource}] Deleted {Count} {What} that the source no longer has", ConnectorSource, count, what);
+    }
+
+    /// <summary>
     ///     Publishes a batch through its record type's route without the per-type bookkeeping of
     ///     <see cref="PublishRecordTypeAsync{T}"/>: no count, no progress message. Every route dispatch
     ///     goes through <see cref="DispatchAsync{T, TOut}"/>.
@@ -912,7 +953,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
     /// <summary>
     ///     Publishes a batch of glucose readings that can reach far back. The ones older than
-    ///     <see cref="LiveGlucoseSpan"/> are written as a backfill, so months of them are neither broadcast nor
+    ///     <see cref="LiveSpan"/> are written as a backfill, so months of them are neither broadcast nor
     ///     written back to Nightscout one by one.
     /// </summary>
     /// <remarks>
@@ -928,7 +969,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         CancellationToken cancellationToken)
     {
         var origin = await GlucosePublishOriginAsync();
-        var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveGlucoseSpan;
+        var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveSpan;
         var recent = readings.Where(r => r.Timestamp >= liveFrom).ToList();
         var older = readings.Where(r => r.Timestamp < liveFrom).ToList();
 
@@ -939,8 +980,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         return (recentLanded || recent.Count == 0) && (olderLanded || older.Count == 0);
     }
 
-    /// <summary>How far back a reading or a dose is still published live, so alerts and followers see it.</summary>
-    protected static readonly TimeSpan LiveGlucoseSpan = TimeSpan.FromHours(24);
+    /// <summary>How far back a record that a run reads again or late is still published live, so alerts and followers see it.</summary>
+    protected static readonly TimeSpan LiveSpan = TimeSpan.FromHours(24);
 
     /// <summary>
     ///     Publishes through a route that hands back its publisher's result, for a caller that needs

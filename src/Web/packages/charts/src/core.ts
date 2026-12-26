@@ -17,6 +17,7 @@ export type { IconProps } from "./icons/types.js";
 export * from "./view/track-layout.js";
 export * from "./view/nightscout-sizing.js";
 export * from "./view/axis-ticks.js";
+export * from "./view/zoned-ticks.js";
 export * from "./view/basal-presentation.js";
 export * from "./view/profile-activation.js";
 export * from "./view/marker-label-layout.js";

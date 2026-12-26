@@ -58,6 +58,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Services.WriteBack;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -553,6 +554,8 @@ public static class ServiceRegistrationExtensions
         services.AddTransient<UndecryptableSecretScanner>();
         services.AddHostedService<InstanceKeyChangeService>();
         services.AddScheduledJob<KeyRingNoticeJob>();
+        services.AddSingleton<IDatabaseDisk, DatabaseDisk>();
+        services.AddScheduledJob<LowDiskNoticeJob>();
         services.AddScheduledJob<MyLifeEndingNoticeJob>();
 
         services.AddScoped<ITranslationDraftService, TranslationDraftService>();
@@ -737,6 +740,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ITenantAppearanceReader>(sp => sp.GetRequiredService<IShareLinkService>());
         services.AddScoped<ITenantGlucoseUnits, TenantGlucoseUnits>();
         services.AddScoped<SubjectGlucoseUnits>();
+        services.AddScoped<SubjectTimeFormat>();
         // Singleton because its consumer runs at startup outside any request scope; it creates its
         // own scope per notification.
         services.AddSingleton<IShareLinkRotatedNotifier, ShareLinkRotatedNotifier>();
@@ -962,6 +966,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IBatteryService, BatteryService>();
         services.AddScoped<IProfileWriteService, ProfileWriteService>();
         services.AddScoped<IProfileDeletionService, ProfileDeletionService>();
+        services.AddScoped<DetachedUpstreamRemoval>();
         services.AddScoped<ProfileOrigins>();
         services.AddScoped<IProfileOrigins>(sp => sp.GetRequiredService<ProfileOrigins>());
         services.AddScoped<IHandEnteredProfiles, HandEnteredProfiles>();
@@ -1165,6 +1170,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<LegacyIdCaseBackfillJob>();
         // Stryker disable once Statement : registration is read by the Postgres integration ScheduledJobRegistrationTests, which Stryker.NET does not run
         services.AddScheduledJob<LegacyIdCaseProfileBackfillJob>();
+        services.AddScheduledJob<WireHashBackfillJob>();
         services.AddScoped<PumpModeFolder>();
         services.AddScoped<IPumpModeFolder, WrittenPumpModeFolder>();
         services.AddScoped<AidConfigurationRecorder>();
@@ -1174,6 +1180,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScoped<IStatusOverrideKeeper, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
+        services.AddScheduledJob<TrioTargetBackfillJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
         services.AddScheduledJob<AapsScheduledRateJob>();
         services.AddScheduledJob<AapsScheduledRateBackfillJob>();

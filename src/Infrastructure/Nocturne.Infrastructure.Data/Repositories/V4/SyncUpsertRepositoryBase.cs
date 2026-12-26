@@ -103,7 +103,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 WriteSyncUpsert(existing, model, hidden);
                 if (hidden)
                     RefuseMoveIntoWindow(ctx, existing);
-                List<Guid> promoted = [];
+                var flips = new StreamFlips();
                 IReadOnlyCollection<Type> regrouped = [];
                 var left = TreatmentGroups.LeftBy(ctx, [existing]);
                 if (ctx.HistoryClamped || left.Count > 0)
@@ -111,7 +111,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                         token => ctx.WriteWithHistoryClampLiftedAsync(
                             async lifted =>
                             {
-                                var saved = await SaveWriteAsync(ctx, existing, before.Timestamp, promoted, lifted);
+                                var saved = await SaveWriteAsync(ctx, existing, before.Timestamp, flips, lifted);
                                 regrouped = await TreatmentGroups.MoveAsync(ctx, left, lifted);
                                 return saved;
                             },
@@ -119,13 +119,13 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                         standsWithoutCheck: _ => false,
                         ct: ct);
                 else
-                    await SaveWriteAsync(ctx, existing, before.Timestamp, promoted, ct);
+                    await SaveWriteAsync(ctx, existing, before.Timestamp, flips, ct);
                 var upserted = hidden ? AsSent(entity, existing) : ToDomain(existing);
                 if (regrouped.Count > 0)
                     await ReportWrittenAsync(regrouped);
                 // A single explicit upsert always broadcasts (no material-change gate on the single path).
                 await RaiseBroadcastAsync([], [upserted], [], origin, ct, vacated: [before], hidden: HiddenCopies([existing]));
-                await AnnouncePromotedAsync(promoted, [existing.Id], origin, ct);
+                await AnnouncePromotedAsync(flips.Promoted, [existing.Id], origin, ct);
                 return new SyncUpsert<TModel>(upserted, Created: false);
             }
         }
@@ -316,6 +316,34 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             .Select(r => (r.Record, ToDomain(stored[r.Entity.SyncKey()!])))];
     }
 
+    /// <inheritdoc cref="ISyncKeyedRepository{T}.FindHiddenInsulinsAsync" />
+    public async Task<IEnumerable<HiddenInsulin<TModel>>> FindHiddenInsulinsAsync(
+        IReadOnlyCollection<TModel> records, CancellationToken ct = default)
+    {
+        var keyed = records
+            .Select(record => (Record: record, Entity: ToEntity(record)))
+            .Where(r => r.Entity.SyncKey() is not null)
+            .ToList();
+        if (keyed.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        if (!ctx.HistoryClamped)
+            return [];
+
+        var stored = await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.Set<TEntity>().AsNoTracking().GoverningRowsBySyncKeyAsync(keyed.Select(r => r.Entity), token), ct);
+        var hidden = await HiddenAsync(ctx, stored.Values, ct);
+        return
+        [
+            .. from r in keyed
+               let row = stored.GetValueOrDefault(r.Entity.SyncKey()!)
+               where row is not null && hidden.Contains(row)
+               select new HiddenInsulin<TModel>(
+                   r.Record, (ToDomain(row) as IInsulinContextHolder)?.InsulinContext?.PatientInsulinId),
+        ];
+    }
+
     /// <inheritdoc cref="ISyncKeyedRepository{T}.OfStoredGroupsAsync" />
     public async Task<IEnumerable<TModel>> OfStoredGroupsAsync(
         IReadOnlyCollection<TModel> records, CancellationToken ct = default)
@@ -414,7 +442,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             vacated: split.Vacated,
             hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
             joined: moves.Joined);
-        await AnnounceShownAsync(moves, split.MateriallyChanged, origin, ct);
+        await AnnounceShownAsync(moves, split.MateriallyChanged, [], origin, ct);
         return changed;
     }
 

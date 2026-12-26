@@ -63,26 +63,16 @@ public class FoodController : BaseV3Controller<Food>
     {
         var parameters = ParseV3QueryParameters();
 
-        // Extract type filter from V3 filter criteria (type$eq=food or type$eq=quickpick)
-        var typeFilter = parameters.FilterCriteria.FirstOrDefault(f =>
-            f.Field.Equals("type", StringComparison.OrdinalIgnoreCase) && f.Operator == "eq"
-        );
-        var type = typeFilter?.Value?.ToString();
+        var foodRecords = await _foods.GetFoodWithAdvancedFilterAsync(count: int.MaxValue, cancellationToken: cancellationToken);
 
-        // Get all food records - we'll apply V3 filtering in memory
-        var foodRecords = await _foods.GetFoodWithAdvancedFilterAsync(
-            count: int.MaxValue, // Get all, filter later
-            skip: 0,
-            findQuery: null,
-            type: type,
-            cancellationToken: cancellationToken
-        );
+        var find = FindQuery.Parse(FindOf(parameters));
+        var matching = foodRecords
+            .Where(food => find.Matches(JsonSerializer.SerializeToElement(ToFilterDocument(food, food.Id))))
+            .ToList();
+        if (find.HasAbandonedRegex)
+            _logger.LogWarning("A food $re filter ran out of its time budget; matches may be incomplete");
 
-        var foodList = foodRecords.ToList();
-
-        // Apply V3 filter criteria
-        foodList = ApplyV3FilterCriteria(foodList, parameters.FilterCriteria);
-        foodList = OrderFood(foodList, parameters.Sort);
+        var foodList = OrderFood(matching, parameters.Sort);
 
         // Apply pagination
         foodList = foodList.Skip(parameters.Offset).Take(parameters.Limit).ToList();
@@ -123,10 +113,31 @@ public class FoodController : BaseV3Controller<Food>
     [ErrorEnvelope]
     public Task<ActionResult> GetFoodHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    )
-        =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get foods written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of foods to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/food/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.FoodRead)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetFoodHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3HistoryResponseAsync(
             "food",
             lastModified,
@@ -136,9 +147,6 @@ public class FoodController : BaseV3Controller<Food>
             echoRequestCursorWhenEmpty: true
         );
 
-    /// <summary>
-    /// Apply V3 filter criteria to a list of food records
-    /// </summary>
     private static readonly IReadOnlyDictionary<string, Func<Food, object?>> SortKeys =
         new Dictionary<string, Func<Food, object?>>
         {
@@ -188,104 +196,6 @@ public class FoodController : BaseV3Controller<Food>
             (string a, string b) => string.CompareOrdinal(a, b),
             _ => ((IComparable)left).CompareTo(right),
         };
-
-    private List<Food> ApplyV3FilterCriteria(List<Food> foods, List<V3FilterCriteria> criteria)
-    {
-        if (criteria == null || criteria.Count == 0)
-            return foods;
-
-        foreach (var filter in criteria)
-        {
-            // Skip type filter as it's already applied at the database level
-            if (filter.Field.Equals("type", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            var regex = filter is { Operator: "re", Value: string pattern } ? BoundedRegex.Create(pattern) : null;
-            foods = foods.Where(f => MatchesFilter(f, filter, regex)).ToList();
-            if (regex?.Abandoned == true)
-                _logger.LogWarning("A food $re filter ran out of its time budget; matches may be incomplete");
-        }
-
-        return foods;
-    }
-
-    /// <summary>
-    /// Check if a food record matches a filter criterion
-    /// </summary>
-    private bool MatchesFilter(Food food, V3FilterCriteria filter, BoundedRegex? regex)
-    {
-        var fieldValue = GetFieldValue(food, filter.Field);
-        if (fieldValue == null && filter.Value == null)
-            return true;
-        if (fieldValue == null || filter.Value == null)
-            return false;
-
-        return filter.Operator switch
-        {
-            "eq" => CompareValues(fieldValue, filter.Value) == 0,
-            "ne" => CompareValues(fieldValue, filter.Value) != 0,
-            "gt" => CompareValues(fieldValue, filter.Value) > 0,
-            "gte" => CompareValues(fieldValue, filter.Value) >= 0,
-            "lt" => CompareValues(fieldValue, filter.Value) < 0,
-            "lte" => CompareValues(fieldValue, filter.Value) <= 0,
-            "in" => filter.Value is string s && s.Split(',').Contains(KeptField.LenientString(fieldValue)),
-            "nin" => filter.Value is string s2 && !s2.Split(',').Contains(KeptField.LenientString(fieldValue)),
-            "re" => regex?.IsMatch(KeptField.LenientString(fieldValue) ?? "") == true,
-            _ => true,
-        };
-    }
-
-    /// <summary>
-    /// Get field value from a food object using reflection
-    /// </summary>
-    private object? GetFieldValue(Food food, string fieldName)
-    {
-        if (fieldName.Equals("_id", StringComparison.OrdinalIgnoreCase)
-            || fieldName.Equals("identifier", StringComparison.OrdinalIgnoreCase))
-            return MongoObjectId.Coerce(food.Id);
-
-        // Map lowercase field names to property names
-        var propertyMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["type"] = "Type",
-            ["category"] = "Category",
-            ["subcategory"] = "Subcategory",
-            ["name"] = "Name",
-            ["portion"] = "Portion",
-            ["carbs"] = "Carbs",
-            ["fat"] = "Fat",
-            ["protein"] = "Protein",
-            ["energy"] = "Energy",
-            ["gi"] = "Gi",
-            ["unit"] = "Unit",
-            ["hidden"] = "Hidden",
-            ["hideafteruse"] = "HideAfterUse",
-            ["position"] = "Position",
-            ["date"] = "Date",
-            ["utcOffset"] = "UtcOffset",
-            ["srvModified"] = "SrvModified",
-            ["srvCreated"] = "SrvCreated",
-        };
-
-        if (!propertyMap.TryGetValue(fieldName, out var propName))
-            propName = fieldName;
-
-        var prop = typeof(Food).GetProperty(propName);
-        return prop?.GetValue(food);
-    }
-
-    /// <summary>
-    /// Compare two values for filtering
-    /// </summary>
-    private int CompareValues(object a, object b)
-    {
-        // Try numeric comparison
-        if (SourceNumber.Of(a) is { } numA && SourceNumber.Of(b) is { } numB)
-            return numA.CompareTo(numB);
-
-        // String comparison (case-insensitive)
-        return string.Compare(KeptField.LenientString(a), KeptField.LenientString(b), StringComparison.OrdinalIgnoreCase);
-    }
 
     /// <summary>
     /// Get a specific food record by ID with V3 format

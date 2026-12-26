@@ -884,6 +884,10 @@ public class StaleRuleDecisionSeamTests
         public Task CloseExcursionAsync(Guid excursionId, DateTime endedAt, CancellationToken ct = default) =>
             inner.CloseExcursionAsync(excursionId, endedAt, ct);
 
+        public Task RecordHoldBacksAsync(
+            Guid alertRuleId, IReadOnlyCollection<Guid> heldBackBy, DateTime at, CancellationToken ct = default) =>
+            inner.RecordHoldBacksAsync(alertRuleId, heldBackBy, at, ct);
+
         public Task SetHysteresisStartedAsync(Guid excursionId, DateTime hysteresisStartedAt, CancellationToken ct = default) =>
             inner.SetHysteresisStartedAsync(excursionId, hysteresisStartedAt, ct);
 

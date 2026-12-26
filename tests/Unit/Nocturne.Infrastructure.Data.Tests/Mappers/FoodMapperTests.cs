@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Mappers;
 
@@ -68,8 +69,12 @@ public class FoodMapperTests
         var updated = created.AddHours(1);
         var inbound = new Core.Models.Food
         {
-            Name = "Oats", Type = "food", Carbs = 30,
-            SrvCreated = 1, SrvModified = 2, IsValid = false,
+            Name = "Oats",
+            Type = "food",
+            Carbs = 30,
+            SrvCreated = 1,
+            SrvModified = 2,
+            IsValid = false,
         };
 
         var inserted = FoodMapper.ToEntity(inbound);
@@ -82,5 +87,68 @@ public class FoodMapperTests
         served.SrvCreated.Should().Be(new DateTimeOffset(created).ToUnixTimeMilliseconds());
         served.SrvModified.Should().Be(new DateTimeOffset(updated).ToUnixTimeMilliseconds());
         served.IsValid.Should().BeNull();
+    }
+
+    private static Dictionary<string, JsonElement> Fields(string json) =>
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
+
+    private static string? ServedFields(FoodEntity entity) =>
+        FoodMapper.ToDomainModel(entity).ExtensionData is { } fields ? JsonSerializer.Serialize(fields) : null;
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void AnUnknownFieldIsStoredAndServedAsSent()
+    {
+        var entity = FoodMapper.ToEntity(new Core.Models.Food
+        {
+            Name = "Oats",
+            Date = 1_766_000_000_000,
+            ExtensionData = Fields("""{"app":"AAPS","tags":["a",1.50,null],"none":null}"""),
+        });
+
+        ServedFields(entity).Should().Be("""{"app":"AAPS","tags":["a",1.50,null],"none":null}""");
+        FoodMapper.ToDomainModel(entity).Date.Should().Be(1_766_000_000_000);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void ACredentialAndAnIdentifierAreNotStored()
+    {
+        var entity = FoodMapper.ToEntity(new Core.Models.Food
+        {
+            Name = "Oats",
+            ExtensionData = Fields("""{"secret":"s","token":"t","identifier":"i"}"""),
+        });
+
+        entity.AdditionalPropertiesJson.Should().BeNull();
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(null, """{"app":"AAPS"}""")]
+    [InlineData("{}", null)]
+    [InlineData("""{"note":1}""", """{"note":1}""")]
+    public void AnUpdateReplacesTheUnknownFieldsOnlyWhenItStatesThem(string? sent, string? expected)
+    {
+        var entity = FoodMapper.ToEntity(new Core.Models.Food
+        {
+            Name = "Oats",
+            Date = 1_766_000_000_000,
+            ExtensionData = Fields("""{"app":"AAPS"}"""),
+        });
+
+        FoodMapper.UpdateEntity(entity, new Core.Models.Food { Name = "Oats", ExtensionData = sent is null ? null : Fields(sent) });
+
+        ServedFields(entity).Should().Be(expected);
+        FoodMapper.ToDomainModel(entity).Date.Should().Be(1_766_000_000_000);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void AKeyAnotherWriterPutBesideTheUploadedFieldsIsNotServed()
+    {
+        var entity = new FoodEntity { Id = Guid.CreateVersion7(), Name = "Oats", AdditionalPropertiesJson = """{"source_url":"x"}""" };
+
+        ServedFields(entity).Should().BeNull();
     }
 }
