@@ -123,7 +123,9 @@
       };
 
       if (submitAction === "create" || submitAction === "saveAsNew") {
-        const newFood: Food = await createNewFood(newFoodFrom(foodPayload));
+        const newFood: Food = await createNewFood(
+          newFoodFrom(foodPayload, submitAction === "saveAsNew" ? originalFood : null)
+        );
         allFoods = [...allFoods, newFood];
         selectedFood = newFood;
         originalFood = { ...newFood };

@@ -121,6 +121,19 @@ public class FoodZeroAmountsIntegrationTests(ApiIntegrationTestFixture fixture, 
     }
 
     [Fact]
+    public async Task AQuickpickMadeOverV4StatesNoZeroOfItsFoods()
+    {
+        var pick = Food("""{"foods":[{"name":"Oats","portion":0,"carbs":0}]}""");
+        pick.Remove("_id");
+        pick["type"] = "quickpick";
+        await SendAsync(HttpMethod.Post, "/api/v4/foods", pick);
+
+        var item = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/food"))!.AsArray().Single()!["foods"]![0]!.AsObject();
+        item.ContainsKey("carbs").Should().BeFalse();
+        item.ContainsKey("portion").Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ASearchForZeroStillFindsAFoodThatDoesNotStateTheAmount()
     {
         await SendAsync(HttpMethod.Post, "/api/v3/food", Food("""{"carbs":12}"""));

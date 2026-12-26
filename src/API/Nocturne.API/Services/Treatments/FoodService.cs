@@ -234,12 +234,15 @@ public class FoodService : IFoodService
 
     /// <summary>
     /// Takes a new food as a whole document, less the zeros the food form fills in. The form has a person type the carbs
-    /// and the portion, and starts every other amount at 0.
+    /// and the portion, and starts every other amount at 0. It makes no quickpick, so the foods of one state no 0 either.
     /// </summary>
     private static void StateTypedZeros(Food food)
     {
         foreach (var amount in Food.Amounts.Where(a => a.Name is not ("carbs" or "portion") && a.Get(food) == 0))
             amount.Set(food, null);
+        foreach (var item in food.Foods ?? [])
+            foreach (var amount in QuickPickFood.Amounts.Where(a => a.Get(item) == 0))
+                amount.Set(item, null);
         food.AsWholeDocument();
     }
 
