@@ -7,8 +7,8 @@ namespace Nocturne.API.Services.Telemetry;
 /// Where usage reports go, or null for a server that sends none.
 /// </summary>
 /// <remarks>
-/// The address is a constant and no setting reads or empties it: the switch on the platform admin page
-/// is the only control. A server sends only as a release build in the Production environment with demo
+/// The address is a constant that no setting changes: the operator's one control is the switch on the
+/// platform admin page. A server sends only as a release build in the Production environment with demo
 /// mode off, so development, tests and CI stacks, whose builds carry no release version, send nothing.
 /// A test registers a receiver of its own.
 /// </remarks>

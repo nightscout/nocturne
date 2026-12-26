@@ -52,9 +52,10 @@ public sealed class UsageReportJob(
             if (created)
                 return JobOutcome.Resume(null, FirstDue(state, now));
 
-            next = DueOn(state, today.AddDays(1));
+            // Not always tomorrow's time: a server that is off at that time would send only every second day.
+            next = NextAt(state, now);
             if (state.AttemptedOn != today)
-                await SendAsync(address, state, today, ct);
+                await SendAsync(address, today, ct);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
@@ -64,9 +65,9 @@ public sealed class UsageReportJob(
         return JobOutcome.Resume(null, next ?? now + StoreRetry);
     }
 
-    private async Task SendAsync(Uri address, UsageReportStateEntity state, DateOnly today, CancellationToken ct)
+    private async Task SendAsync(Uri address, DateOnly today, CancellationToken ct)
     {
-        if (await composer.ComposeAsync(state, ct) is not { } composed)
+        if (await composer.ComposeAsync(ct) is not { } composed)
             return;
         if (!await store.TryClaimAsync(today, ct))
             return;
@@ -87,13 +88,13 @@ public sealed class UsageReportJob(
         await store.RecordSentAsync(body, composed.SettledThrough, ct);
     }
 
-    internal static DateTimeOffset FirstDue(UsageReportStateEntity state, DateTimeOffset now)
-    {
-        var earliest = now + FirstReportAfter;
-        var due = DueOn(state, DateOnly.FromDateTime(earliest.UtcDateTime));
-        return due >= earliest ? due : due.AddDays(1);
-    }
+    internal static DateTimeOffset FirstDue(UsageReportStateEntity state, DateTimeOffset now) =>
+        NextAt(state, now + FirstReportAfter - TimeSpan.FromTicks(1));
 
-    private static DateTimeOffset DueOn(UsageReportStateEntity state, DateOnly day) =>
-        new(day.ToDateTime(TimeOnly.MinValue).AddSeconds(state.SendSecond), TimeSpan.Zero);
+    /// <summary>The first time after <paramref name="now"/> at the server's time of day.</summary>
+    private static DateTimeOffset NextAt(UsageReportStateEntity state, DateTimeOffset now)
+    {
+        var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).AddSeconds(state.SendSecond);
+        return today > now ? today : today.AddDays(1);
+    }
 }

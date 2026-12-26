@@ -111,8 +111,9 @@
     have access to it.
   </li>
   <li>
-    <strong>No health data:</strong> The Nocturne software does not send your health data to us. A
-    server sends us only the usage report that the privacy policy describes.
+    <strong>No health data:</strong> The Nocturne software does not send your health data to us by
+    itself. The usage report that the privacy policy describes is the only data that a server sends
+    us by itself.
   </li>
   <li>
     <strong>You are in control:</strong> You decide where to host Nocturne, who has access, and how

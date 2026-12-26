@@ -10,7 +10,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Telemetry;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Identity;
-using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Telemetry;
@@ -29,7 +29,8 @@ public sealed class UsageReportComposer(
     RunningRelease running,
     IOptions<BaseDomainOptions> baseDomain,
     IConfiguration configuration,
-    TimeProvider time)
+    TimeProvider time,
+    ILogger<UsageReportComposer> logger)
 {
     internal const string AuditEndpoint = "service:usage-report";
 
@@ -52,31 +53,42 @@ public sealed class UsageReportComposer(
         DataSourceService.UploaderApps().Select(a => a.Id).Append(DataSources.OpenAps).ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>The report as of now, or null on a server whose only active tenants are demo tenants.</summary>
-    public async Task<ComposedUsageReport?> ComposeAsync(UsageReportStateEntity state, CancellationToken ct)
+    /// <remarks>
+    /// Reading every tenant takes time, in which an administrator can use the switch. The settled day is
+    /// read after the switch, so a report that finds tracking on knows of the opt-in that turned it on,
+    /// and the switch is read once more at the end, so an opt-out empties a report under way.
+    /// </remarks>
+    public async Task<ComposedUsageReport?> ComposeAsync(CancellationToken ct)
     {
         var all = await tenants.ListAsync(activeOnly: true, ct);
         var active = all.Where(t => !t.IsDemo).ToList();
         if (active.Count == 0 && all.Count > 0)
             return null;
 
-        var report = new UsageReport
+        var alwaysSent = new UsageReport
         {
-            Id = state.ServerId,
+            Id = (await store.GetOrCreateAsync(ct)).State.ServerId,
             Version = running.Version,
             ActiveTenants = active.Count,
             Domain = active.Count > DomainAboveTenants ? baseDomain.Value.SplitHostPort().Host?.ToLowerInvariant() : null,
         };
         if (!await store.IsTrackingOnAsync(ct))
-            return new ComposedUsageReport(report, null);
+            return new ComposedUsageReport(alwaysSent, null);
 
-        report = report with
+        var report = alwaysSent with
         {
             InstallType = InstallType.Of(configuration),
             Connectors = await ConnectorsAsync(ct),
             Uploaders = await UploadersAsync(active, ct),
         };
 
-        var first = state.PageViewsSettledThrough.AddDays(1);
+        var tracked = await WithPageViewsAsync(report, (await store.GetOrCreateAsync(ct)).State.PageViewsSettledThrough, ct);
+        return await store.IsTrackingOnAsync(ct) ? tracked : new ComposedUsageReport(alwaysSent, null);
+    }
+
+    private async Task<ComposedUsageReport> WithPageViewsAsync(UsageReport report, DateOnly settledThrough, CancellationToken ct)
+    {
+        var first = settledThrough.AddDays(1);
         var lastWhole = DateOnly.FromDateTime((time.GetUtcNow() - DaySettles).UtcDateTime).AddDays(-1);
         var last = first.AddDays(MaxDays - 1) < lastWhole ? first.AddDays(MaxDays - 1) : lastWhole;
         if (last < first)
@@ -110,24 +122,36 @@ public sealed class UsageReportComposer(
     private async Task<IReadOnlyDictionary<string, int>> UploadersAsync(IReadOnlyList<TenantRecord> active, CancellationToken ct)
     {
         var perTenant = new List<IEnumerable<string>>();
-        var now = time.GetUtcNow().UtcDateTime;
-        var since = now.AddDays(-DataSourceService.DiscoveryWindowDays);
         foreach (var tenant in active)
         {
-            await using var scope = TenantJobScope.Open(
-                services,
-                new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.IsDemo),
-                AuditEndpoint);
-            var data = scope.ServiceProvider.GetRequiredService<ISourceOwnedDataReader>();
-            var buckets = await data.WriterBucketsAsync(since, now.AddHours(-24), shownOnly: false, ct);
-            var androidAps = (await data.ApsSnapshotDevicesAsync(since, ct))
-                .Where(d => DataSourceService.IsAndroidAps(d.AidAlgorithm))
-                .Select(d => d.Device)
-                .ToHashSet();
-            perTenant.Add(buckets.Select(b => UploaderOf(b, androidAps)).OfType<string>());
+            try
+            {
+                perTenant.Add(await UploadersOfAsync(tenant, ct));
+            }
+            catch (Exception ex) when (StoreFailure.Is(ex))
+            {
+                logger.LogDebug(ex, "The usage report counts no uploaders for tenant {TenantId}", tenant.Id);
+            }
         }
 
         return TenantsPerName(perTenant);
+    }
+
+    private async Task<IReadOnlyList<string>> UploadersOfAsync(TenantRecord tenant, CancellationToken ct)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        var since = now.AddDays(-DataSourceService.DiscoveryWindowDays);
+        await using var scope = TenantJobScope.Open(
+            services,
+            new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.IsDemo),
+            AuditEndpoint);
+        var data = scope.ServiceProvider.GetRequiredService<ISourceOwnedDataReader>();
+        var buckets = await data.WriterBucketsAsync(since, now.AddHours(-24), shownOnly: false, ct);
+        var androidAps = (await data.ApsSnapshotDevicesAsync(since, ct))
+            .Where(d => DataSourceService.IsAndroidAps(d.AidAlgorithm))
+            .Select(d => d.Device)
+            .ToHashSet();
+        return [.. buckets.Select(b => UploaderOf(b, androidAps)).OfType<string>()];
     }
 
     /// <summary>

@@ -42,8 +42,8 @@
     never leave your server unless you choose to share them.
   </li>
   <li>
-    <strong>No personal data:</strong> This server does not send us names, email addresses, or text
-    that people write.
+    <strong>No personal data by itself:</strong> The usage report that this server sends us has no
+    names, no email addresses, and no text that people write.
   </li>
   <li>
     <strong>No selling data:</strong> We do not sell your data because we do not have access to it.
@@ -55,8 +55,9 @@
 </ul>
 
 <p>
-  This server does send us a small usage report. <a href="#usage-report">Section 5</a> lists what is
-  in it.
+  This server sends us a small usage report by itself. <a href="#usage-report">Section 5</a> lists
+  what is in it. Other data goes to us or to a Nocturne service only when a person uses a function
+  that sends it. Examples are an issue report, a translation, and Nocturne Relay.
 </p>
 
 <h2>3. Data Storage</h2>
@@ -305,7 +306,7 @@
 <p>
   The key point: <strong>Nocturne is self-hosted, which means you control your data</strong>. We
   (the developers) do not collect your health data, do not have access to it, and cannot sell it or
-  share it. We receive only the usage report in section 5.
+  share it. The usage report in section 5 is the only data that a server sends us by itself.
 </p>
 
 <p>

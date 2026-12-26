@@ -64,6 +64,8 @@ public class HistoryClampLiftPremiseTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/DuplicateReconciler.cs",
         // page_view_counts is a platform table no policy covers, and its upsert runs as a plain command.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/PageViewCountRepository.cs",
+        // usage_report_state is a platform table no policy covers, and its insert does nothing on conflict.
+        "src/API/Nocturne.API/Services/Telemetry/UsageReportStore.cs",
         // job_ledger is a platform table no policy covers, and its upserts run as plain commands.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/JobLedgerRepository.cs",
         // recreation_blocks is unclamped, and its inserts do nothing on conflict as plain commands.

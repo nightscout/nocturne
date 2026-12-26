@@ -213,6 +213,94 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
         _received.Select(IdOf).Distinct().Should().ContainSingle().Which.Should().NotBe(Guid.Empty.ToString());
     }
 
+    /// <summary>The last second of the day, which the scheduler's poll always reaches on the day after.</summary>
+    [Fact]
+    public async Task A_time_of_day_just_before_midnight_still_gives_a_report_every_day()
+    {
+        var api = Instance();
+        await FirstRunAsync(api, sendSecond: 24 * 60 * 60 - 1);
+        _clock.SetUtcNow(new DateTimeOffset(2026, 12, 27, 0, 0, 3, TimeSpan.Zero));
+        await RunDueAsync(api, dueNow: true);
+
+        for (var day = 2; day <= 4; day++)
+        {
+            _clock.Advance(TimeSpan.FromDays(1));
+            await RunDueAsync(api);
+            _received.Should().HaveCount(day);
+        }
+    }
+
+    [Fact]
+    public async Task A_server_that_is_off_every_night_at_its_time_sends_every_morning()
+    {
+        var api = Instance();
+        await FirstRunAsync(api, sendSecond: 23 * 60 * 60 + 1800);
+        _clock.SetUtcNow(new DateTimeOffset(2026, 12, 27, 8, 0, 0, TimeSpan.Zero));
+        await RunDueAsync(api, dueNow: true);
+
+        for (var morning = 2; morning <= 4; morning++)
+        {
+            _clock.Advance(TimeSpan.FromDays(1));
+            await RunDueAsync(api);
+            _received.Should().HaveCount(morning);
+        }
+    }
+
+    [Fact]
+    public async Task A_report_just_after_midnight_leaves_the_day_that_ended_to_the_next_one()
+    {
+        var api = Instance();
+        await FirstRunAsync(api, sendSecond: 60);
+        await CountAsync(api, (Day0.AddDays(1), Agp, 1), (Day0.AddDays(2), Agp, 2));
+        _clock.SetUtcNow(new DateTimeOffset(2026, 12, 29, 0, 1, 0, TimeSpan.Zero));
+        await RunDueAsync(api, dueNow: true);
+        PagesOf(_received.Last()).Should().Equal(("2026-12-27", 1));
+
+        await CountAsync(api, (Day0.AddDays(2), Agp, 3));
+        await NextDayAsync(api);
+        PagesOf(_received.Last()).Should().Equal(("2026-12-28", 5));
+    }
+
+    [Fact]
+    public async Task An_opt_in_while_a_report_starts_still_settles_the_days_before_it()
+    {
+        Api api = null!;
+        var tenants = new Mock<ITenantRepository>();
+        tenants.Setup(t => t.ListAsync(true, It.IsAny<CancellationToken>())).Returns(async () =>
+        {
+            await Store(api).SetTrackingAsync(true, default);
+            return [];
+        });
+        api = Instance(overrides: s => s.AddSingleton(tenants.Object));
+        await FirstRunAsync(api);
+        await Store(api).SetTrackingAsync(false, default);
+        await CountAsync(api, (Day0.AddDays(1), Agp, 7));
+
+        _clock.Advance(TimeSpan.FromDays(1));
+        await NextDayAsync(api);
+
+        PagesOf(_received.Single()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_opt_out_empties_a_report_under_way()
+    {
+        Api api = null!;
+        var usage = new Mock<ITenantUsageReader>();
+        usage.Setup(u => u.ReadAsync(null, 0, It.IsAny<int>(), It.IsAny<Func<string, TimeSpan>>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                await Store(api).SetTrackingAsync(false, default);
+                return [];
+            });
+        api = Instance(overrides: s => s.AddSingleton(usage.Object));
+        await FirstRunAsync(api);
+
+        await NextDayAsync(api);
+
+        _received.Single().Should().NotContain("installType").And.NotContain("connectors").And.NotContain("pageViews");
+    }
+
     /// <summary>The ledger row lost, or its lease run out with the answer: the day is still claimed.</summary>
     [Fact]
     public async Task A_run_repeated_on_the_day_sends_nothing()
@@ -381,7 +469,7 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
     private static UsageReportStore Store(Api api) => api.Services.GetRequiredService<UsageReportStore>();
 
     /// <summary>Draws the id and the time of day, and moves the clock to that time on the first day.</summary>
-    private async Task FirstRunAsync(Api api)
+    private async Task FirstRunAsync(Api api, int sendSecond = 12 * 60 * 60)
     {
         await RunDueAsync(api);
         if (await Store(api).FindAsync(default) is not { } state)
@@ -389,7 +477,7 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
 
         await using var db = TestContexts.Context(database.AppConnectionString);
         // Noon keeps every report on the day the tests name, whatever time of day was drawn.
-        await db.UsageReportStates.ExecuteUpdateAsync(s => s.SetProperty(r => r.SendSecond, 12 * 60 * 60));
+        await db.UsageReportStates.ExecuteUpdateAsync(s => s.SetProperty(r => r.SendSecond, sendSecond));
         state.PageViewsSettledThrough.Should().Be(Day0);
         await db.JobLedger.Where(j => j.Job == UsageReportJob.JobName)
             .ExecuteUpdateAsync(s => s.SetProperty(j => j.NextDueAt, Start.UtcDateTime.AddDays(1)));
@@ -404,8 +492,14 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
         }
     }
 
-    private static async Task<int> RunDueAsync(Api api)
+    private async Task<int> RunDueAsync(Api api, bool dueNow = false)
     {
+        if (dueNow)
+        {
+            await using var db = TestContexts.Context(database.AppConnectionString);
+            await db.JobLedger.ExecuteUpdateAsync(s => s.SetProperty(j => j.NextDueAt, _clock.GetUtcNow().UtcDateTime));
+        }
+
         await api.Scheduler.EnrolAsync(default);
         var started = await api.Scheduler.PollAsync(default);
         await api.Scheduler.DrainAsync();
@@ -430,7 +524,7 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
         [.. JsonDocument.Parse(body).RootElement.GetProperty("pageViews").EnumerateArray()
             .Select(v => (v.GetProperty("date").GetString()!, v.GetProperty("count").GetInt64()))];
 
-    private Api Instance(Dictionary<string, string?>? settings = null, bool receives = true)
+    private Api Instance(Dictionary<string, string?>? settings = null, bool receives = true, Action<IServiceCollection>? overrides = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings ?? []).Build();
         var services = new ServiceCollection();
@@ -453,6 +547,7 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
         services.AddSingleton(new RunningRelease("0.5.0", true));
         services.AddUsageReports();
         services.AddSingleton(new UsageReportReceiver(receives ? new Uri($"{_receiver.Urls.Single()}/v1/reports") : null));
+        overrides?.Invoke(services);
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);
 
