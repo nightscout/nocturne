@@ -931,7 +931,8 @@ public class DeduplicationTests : IDisposable
     {
         await using var context = NewContext();
         var other = CreateBolus(WideBase - 1_000, 2.0, "mylife-connector");
-        BolusEntity[] copies = [CreateBolus(WideBase, 2.0, Tidepool), CreateBolus(WideBase, 2.0, Tidepool)];
+        // By id, which decides last: ids made in one millisecond have no order.
+        BolusEntity[] copies = [.. new[] { CreateBolus(WideBase, 2.0, Tidepool), CreateBolus(WideBase, 2.0, Tidepool) }.OrderBy(b => b.Id)];
         await LinkAsync(context, [other], copies);
 
         copies[corrected].Insulin = insulin;
