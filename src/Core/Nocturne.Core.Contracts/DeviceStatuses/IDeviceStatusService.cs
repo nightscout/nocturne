@@ -38,9 +38,17 @@ public interface IDeviceStatusService
 
     /// <summary>
     /// <see cref="GetDeviceStatusByIdAsync"/> for the id of an upload, which mostly names no status yet. It does not
-    /// find a status by the ObjectId a text id is served as, since that lookup hashes every stored id.
+    /// find a status by the ObjectId a text id is served as, since that lookup hashes every stored id
+    /// (<see cref="SettleServedIdsAsync"/>).
     /// </summary>
     Task<DeviceStatus?> GetDeviceStatusByUploadedIdAsync(string id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives each of the uploaded <paramref name="statuses"/> whose id is the ObjectId a stored text id is served as
+    /// that stored id. <see cref="CreateDeviceStatusesAsync"/> does so itself for an upload; a caller that looks the
+    /// upload up before the create settles it first.
+    /// </summary>
+    Task SettleServedIdsAsync(IReadOnlyList<DeviceStatus> statuses, CancellationToken cancellationToken);
 
     /// <summary>
     /// Statuses modified after <paramref name="lastModified"/> (Unix milliseconds), for the v3
@@ -175,13 +183,12 @@ public interface IDeviceStatusService
 
     /// <summary>
     /// Writes the pump clock and pump IOB time of each misdated snapshot among the first <paramref name="count"/>
-    /// pump snapshots from the CareLink connector with a pump clock and a row id after <paramref name="afterId"/>,
-    /// by row id, as the connector writes them now: the instant they name, in the pump's offset.
+    /// pump snapshots from the CareLink connector after <paramref name="after"/> (the first when null), by date, as the connector writes them now: the instant they name, in the pump's offset.
     /// </summary>
-    /// <returns>The row id of the last snapshot read, null when there were fewer than <paramref name="count"/>,
+    /// <returns>The last snapshot read, null when there were fewer than <paramref name="count"/>,
     /// and how many were written.</returns>
-    Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(
-        Guid afterId, int count, CancellationToken cancellationToken = default);
+    Task<((DateTime At, Guid Id)? Last, int Written)> CorrectCareLinkClocksAsync(
+        (DateTime At, Guid Id)? after, int count, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes the stored status <paramref name="id"/> names, for a person or a client, and the copy of it that

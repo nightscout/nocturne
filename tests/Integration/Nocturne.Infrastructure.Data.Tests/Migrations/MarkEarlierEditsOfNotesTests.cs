@@ -13,14 +13,12 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 
 /// <summary>Runs the pass over edits that the audit log recorded as a build without the marks wrote them.</summary>
 [Trait("Category", "Integration")]
-public class MarkEarlierEditsOfNotesAndBasalInjectionsTests(MarkEarlierEditsOfNotesAndBasalInjectionsTests.Database database)
-    : IClassFixture<MarkEarlierEditsOfNotesAndBasalInjectionsTests.Database>, IAsyncLifetime
+public class MarkEarlierEditsOfNotesTests(MarkEarlierEditsOfNotesTests.Database database)
+    : IClassFixture<MarkEarlierEditsOfNotesTests.Database>, IAsyncLifetime
 {
     public sealed class Database() : MigratedDatabase("mark_earlier_edits");
 
     private static readonly DateTime Noon = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
-    private static readonly Guid Tresiba = Guid.CreateVersion7();
-    private static readonly Guid Lantus = Guid.CreateVersion7();
 
     private readonly Guid _tenant = Guid.CreateVersion7();
 
@@ -44,17 +42,6 @@ public class MarkEarlierEditsOfNotesAndBasalInjectionsTests(MarkEarlierEditsOfNo
         EventType = null,
     });
 
-    private static BasalInjectionEntity Injection() => BasalInjectionMapper.ToEntity(new BasalInjection
-    {
-        Timestamp = Noon,
-        DataSource = DataSources.NocturneRemoteConnector,
-        LegacyId = $"{Guid.NewGuid():N}",
-        Units = 20,
-        InsulinContext = Insulin(Tresiba, 42),
-    });
-
-    private static TreatmentInsulinContext Insulin(Guid id, double dia) => new() { PatientInsulinId = id, InsulinName = "x", Dia = dia, Peak = 75 };
-
     /// <summary>Stores <paramref name="row"/>, saves <paramref name="edit"/> of it as <paramref name="actor"/>, and then what a sync writes.</summary>
     private async Task EditAsync<T>(T row, TestAuditActor actor, Action<T> edit, Action<T>? sync = null) where T : class
     {
@@ -73,7 +60,7 @@ public class MarkEarlierEditsOfNotesAndBasalInjectionsTests(MarkEarlierEditsOfNo
     {
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
-        await using var cmd = new NpgsqlCommand(MarkEarlierEditsOfNotesAndBasalInjections.MarkSql, conn);
+        await using var cmd = new NpgsqlCommand(MarkEarlierEditsOfNotes.MarkSql, conn);
         await cmd.ExecuteNonQueryAsync();
     }
 
@@ -104,19 +91,6 @@ public class MarkEarlierEditsOfNotesAndBasalInjectionsTests(MarkEarlierEditsOfNo
     }
 
     [Fact]
-    public async Task An_injection_is_marked_with_its_amount_and_with_another_insulin_only()
-    {
-        BasalInjectionEntity amount = Injection(), insulin = Injection();
-        await EditAsync(amount, Person(), i => (i.Units, i.Notes, i.InsulinContextJson) = (18, "right", JsonOf(Insulin(Tresiba, 40))));
-        await EditAsync(insulin, Person(), i => (i.Timestamp, i.InsulinContextJson) = (Noon.AddHours(3), JsonOf(Insulin(Lantus, 24))));
-
-        await MarkAsync();
-
-        (await MarksAsync<BasalInjectionEntity>(amount.Id)).Should().Be("Notes,Units");
-        (await MarksAsync<BasalInjectionEntity>(insulin.Id)).Should().Be("InsulinContext,Timestamp");
-    }
-
-    [Fact]
     public async Task An_uploaders_change_and_a_record_of_no_connector_are_not_marked()
     {
         NoteEntity uploaded = Note(), own = Note("nocturne");
@@ -128,6 +102,4 @@ public class MarkEarlierEditsOfNotesAndBasalInjectionsTests(MarkEarlierEditsOfNo
         (await MarksAsync<NoteEntity>(uploaded.Id)).Should().BeNull();
         (await MarksAsync<NoteEntity>(own.Id)).Should().BeNull();
     }
-
-    private static string JsonOf(TreatmentInsulinContext context) => System.Text.Json.JsonSerializer.Serialize(context);
 }

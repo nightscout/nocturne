@@ -13137,6 +13137,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("device_id");
 
+                    b.Property<string>("EditedFields")
+                        .IsConcurrencyToken()
+                        .HasColumnType("text")
+                        .HasColumnName("edited_fields");
+
                     b.Property<DateTime?>("EndTimestamp")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("end_timestamp");

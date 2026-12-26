@@ -44,7 +44,8 @@ public class PersonEditsTests : IDisposable
     private readonly BGCheckRepository _bgChecks;
     private readonly DeviceEventRepository _deviceEvents;
     private readonly NoteRepository _notes;
-    private readonly BasalInjectionRepository _basalInjections;
+    private readonly TempBasalRepository _tempBasals;
+    private readonly BasalInjectionRepository _injections;
 
     public PersonEditsTests()
     {
@@ -59,10 +60,11 @@ public class PersonEditsTests : IDisposable
             .Returns(Task.CompletedTask);
         _boluses = new BolusRepository(contexts, linker, _actor, NullLogger<BolusRepository>.Instance, changes.Object);
         _carbIntakes = new CarbIntakeRepository(contexts, linker, _actor, NullLogger<CarbIntakeRepository>.Instance, changes.Object);
+        _notes = new NoteRepository(contexts, linker, _actor, NullLogger<NoteRepository>.Instance, changes.Object);
+        _tempBasals = new TempBasalRepository(contexts, linker, _actor, NullLogger<TempBasalRepository>.Instance, changes.Object);
+        _injections = new BasalInjectionRepository(contexts, _actor, NullLogger<BasalInjectionRepository>.Instance, changes.Object);
         _bgChecks = new BGCheckRepository(contexts, linker, _actor, NullLogger<BGCheckRepository>.Instance, changes.Object);
         _deviceEvents = new DeviceEventRepository(contexts, linker, _actor, NullLogger<DeviceEventRepository>.Instance, changes.Object);
-        _notes = new NoteRepository(contexts, linker, _actor, NullLogger<NoteRepository>.Instance, changes.Object);
-        _basalInjections = new BasalInjectionRepository(contexts, _actor, NullLogger<BasalInjectionRepository>.Instance, changes.Object);
     }
 
     public void Dispose()
@@ -190,6 +192,21 @@ public class PersonEditsTests : IDisposable
         EventType = "Note",
     };
 
+    private static TempBasal Basal() => new()
+    {
+        StartTimestamp = Noon,
+        EndTimestamp = Noon.AddHours(1),
+        UtcOffset = 60,
+        DataSource = Source,
+        SyncIdentifier = SyncId,
+        LegacyId = LegacyId,
+        Device = "pump",
+        Rate = 0.85,
+        ScheduledRate = 0.85,
+        Origin = TempBasalOrigin.Scheduled,
+        PatientDeviceId = PumpA,
+    };
+
     private static BasalInjection Injection() => new()
     {
         Timestamp = Noon,
@@ -267,14 +284,97 @@ public class PersonEditsTests : IDisposable
         new("IsAnnouncement", r => r.IsAnnouncement = true, _ => { }, r => r.IsAnnouncement),
     ];
 
+    private static readonly Case<TempBasal>[] BasalCases =
+    [
+        new("EndTimestamp", r => r.EndTimestamp = Noon.AddMinutes(30), r => r.EndTimestamp = Noon.AddHours(2), r => r.EndTimestamp - r.StartTimestamp),
+        new("EndTimestamp", r => r.EndTimestamp = null, r => r.EndTimestamp = Noon.AddHours(2), r => r.EndTimestamp - r.StartTimestamp),
+        new("Rate", r => r.Rate = 0.3, r => r.Rate = 0.5, r => r.Rate),
+        new("Rate", r => r.Rate = 0, r => r.Rate = 0.5, r => r.Rate),
+    ];
+
     private static readonly Case<BasalInjection>[] InjectionCases =
     [
         new("Timestamp", r => r.Timestamp = Noon.AddMinutes(7), r => r.Timestamp = Noon.AddHours(-5), r => r.Timestamp),
-        new("Units", r => r.Units = 18, r => r.Units = 22, r => r.Units),
-        new("Notes", r => r.Notes = "right", r => r.Notes = "abdomen", r => r.Notes),
-        new("Notes", r => r.Notes = null, r => r.Notes = "abdomen", r => r.Notes),
+        new("Units", r => r.Units = 24, r => r.Units = 22, r => r.Units),
         new("InsulinContext", r => r.InsulinContext = Insulin(Fiasp, 3), r => r.InsulinContext = Insulin(Humalog, 5), r => r.InsulinContext),
+        new("Notes", r => r.Notes = "right", r => r.Notes = "abdomen", r => r.Notes),
     ];
+
+    /// <summary>The start and the length are two fields, and the end follows from both.</summary>
+    [Theory]
+    [InlineData(3, 60, "Timestamp", 3, 120)]
+    [InlineData(0, 30, "EndTimestamp", -5, 30)]
+    [InlineData(3, 30, "EndTimestamp,Timestamp", 3, 30)]
+    public async Task A_temp_basal_keeps_the_start_and_the_length_a_person_set_each_by_itself(
+        int startsAt, int minutes, string fields, int expectedStart, int expectedMinutes)
+    {
+        foreach (var path in Enum.GetValues<Path>())
+        {
+            await _context.TempBasals.IgnoreQueryFilters().ExecuteDeleteAsync();
+            ActAsTheConnector();
+            await WriteAsync(_tempBasals, Path.SyncBatch, Basal());
+            ActAsAPerson();
+            await WriteAsync(_tempBasals, Path.ById, At(startsAt, minutes));
+            (await StoredAsync(_tempBasals)).EditedFields.Should().Equal(fields.Split(','));
+
+            ActAsTheConnector();
+            await WriteAsync(_tempBasals, path, At(-5, 120));
+
+            var stored = await StoredAsync(_tempBasals);
+            (stored.StartTimestamp, stored.EndTimestamp).Should().Be(
+                (Noon.AddHours(expectedStart), Noon.AddHours(expectedStart).AddMinutes(expectedMinutes)));
+        }
+
+        static TempBasal At(int hours, int length)
+        {
+            var basal = Basal();
+            (basal.StartTimestamp, basal.EndTimestamp) = (Noon.AddHours(hours), Noon.AddHours(hours).AddMinutes(length));
+            return basal;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public async Task A_suspension_a_person_made_a_basal_stays_one(Path path)
+    {
+        static TempBasal Suspension()
+        {
+            var suspension = Basal();
+            (suspension.Rate, suspension.Origin, suspension.OriginEvidence) =
+                (0, TempBasalOrigin.Suspended, TempBasalOriginEvidence.Reported);
+            return suspension;
+        }
+
+        ActAsTheConnector();
+        await WriteAsync(_tempBasals, Path.SyncBatch, Suspension());
+        ActAsAPerson();
+        var edit = Suspension();
+        (edit.Rate, edit.Origin) = (0.3, TempBasalOrigin.Manual);
+        await WriteAsync(_tempBasals, Path.ById, edit);
+
+        ActAsTheConnector();
+        await WriteAsync(_tempBasals, path, Suspension());
+
+        var stored = await StoredAsync(_tempBasals);
+        (stored.Rate, stored.Origin).Should().Be((0.3, TempBasalOrigin.Manual));
+    }
+
+    /// <summary>A client sends the length in minutes, which can come back a tick short of the seconds stored.</summary>
+    [Fact]
+    public async Task An_edit_of_the_rate_alone_leaves_the_length_to_the_source()
+    {
+        ActAsTheConnector();
+        var sent = Basal();
+        sent.EndTimestamp = Noon.AddSeconds(2096);
+        await WriteAsync(_tempBasals, Path.SyncBatch, sent);
+
+        ActAsAPerson();
+        var edit = Basal();
+        (edit.EndTimestamp, edit.Rate) = (Noon.AddSeconds(2096).AddTicks(-1), 0.3);
+        await WriteAsync(_tempBasals, Path.ById, edit);
+
+        (await StoredAsync(_tempBasals)).EditedFields.Should().Equal("Rate");
+    }
 
     public static TheoryData<string, int, Path> Edits()
     {
@@ -285,7 +385,7 @@ public class PersonEditsTests : IDisposable
                      {
                          ("bolus", BolusCases.Length), ("carbs", CarbCases.Length),
                          ("check", CheckCases.Length), ("device event", ChangeCases.Length),
-                         ("note", RemarkCases.Length), ("basal injection", InjectionCases.Length),
+                         ("note", RemarkCases.Length), ("temp basal", BasalCases.Length), ("injection", InjectionCases.Length),
                      })
                 for (var i = 0; i < count; i++)
                     data.Add(type, i, path);
@@ -303,7 +403,8 @@ public class PersonEditsTests : IDisposable
             "carbs" => KeepsOnlyTheEditAsync(_carbIntakes, Carbs, CarbCases, index, path),
             "check" => KeepsOnlyTheEditAsync(_bgChecks, Check, CheckCases, index, path),
             "note" => KeepsOnlyTheEditAsync(_notes, Remark, RemarkCases, index, path),
-            "basal injection" => KeepsOnlyTheEditAsync(_basalInjections, Injection, InjectionCases, index, path),
+            "temp basal" => KeepsOnlyTheEditAsync(_tempBasals, Basal, BasalCases, index, path),
+            "injection" => KeepsOnlyTheEditAsync(_injections, Injection, InjectionCases, index, path),
             _ => KeepsOnlyTheEditAsync(_deviceEvents, Change, ChangeCases, index, path),
         };
 
@@ -359,8 +460,8 @@ public class PersonEditsTests : IDisposable
 
     public static TheoryData<string, bool> ResumeEdits => new()
     {
-        { "bolus", true }, { "carbs", true }, { "check", true }, { "event", true },
-        { "bolus", false }, { "carbs", false }, { "check", false }, { "event", false },
+        { "bolus", true }, { "carbs", true }, { "check", true }, { "event", true }, { "injection", true }, { "note", true },
+        { "bolus", false }, { "carbs", false }, { "check", false }, { "event", false }, { "injection", false }, { "note", false },
     };
 
     /// <summary>
@@ -374,9 +475,9 @@ public class PersonEditsTests : IDisposable
         {
             "bolus" => ResumesAsync(_boluses, Bolus, r => r.Insulin = 9, moves),
             "carbs" => ResumesAsync(_carbIntakes, Carbs, r => r.CarbTime = 9, moves),
-            "check" => ResumesAsync(_bgChecks, Check, r => r.Glucose = 9, moves),
+            "injection" => ResumesAsync(_injections, Injection, r => r.Units = 9, moves),
             "note" => ResumesAsync(_notes, Remark, r => r.Text = "other", moves),
-            "basal injection" => ResumesAsync(_basalInjections, Injection, r => r.Units = 9, moves),
+            "check" => ResumesAsync(_bgChecks, Check, r => r.Glucose = 9, moves),
             _ => ResumesAsync(_deviceEvents, Change, r => r.Notes = "other", moves),
         };
 
@@ -765,16 +866,16 @@ public class PersonEditsTests : IDisposable
     public async Task An_edit_of_an_injection_that_names_no_other_insulin_leaves_the_insulin_to_the_source(bool sendsIt)
     {
         ActAsTheConnector();
-        await WriteAsync(_basalInjections, Path.SyncBatch, Injection());
+        await WriteAsync(_injections, Path.SyncBatch, Injection());
         ActAsAPerson();
         var edit = Injection();
         (edit.Units, edit.InsulinContext) = (18, sendsIt ? Insulin(Humalog, 6) : null);
-        await WriteAsync(_basalInjections, Path.ById, edit);
+        await WriteAsync(_injections, Path.ById, edit);
 
         ActAsTheConnector();
-        await WriteAsync(_basalInjections, Path.SyncBatch, Corrected(Injection, InjectionCases));
+        await WriteAsync(_injections, Path.SyncBatch, Corrected(Injection, InjectionCases));
 
-        var stored = await StoredAsync(_basalInjections);
+        var stored = await StoredAsync(_injections);
         (stored.Units, stored.InsulinContext).Should().Be((18, Insulin(Humalog, 5)));
         stored.EditedFields.Should().Equal("Units");
     }
@@ -821,7 +922,7 @@ public class PersonEditsTests : IDisposable
         [
             new Bolus { EditedFields = ["Insulin"] }, new CarbIntake { EditedFields = ["Carbs"] },
             new BGCheck { EditedFields = ["Glucose"] }, new DeviceEvent { EditedFields = ["Notes"] },
-            new Note { EditedFields = ["Text"] }, new BasalInjection { EditedFields = ["Units"] },
+            new Note { EditedFields = ["Text"] },
         ];
 
         foreach (var record in records)
@@ -847,12 +948,78 @@ public class PersonEditsTests : IDisposable
     [InlineData(typeof(BGCheckEntity), "Timestamp,Glucose,Units,GlucoseType")]
     [InlineData(typeof(DeviceEventEntity), "Timestamp,EventType,Notes")]
     [InlineData(typeof(NoteEntity), "Timestamp,Text,EventType,IsAnnouncement")]
-    [InlineData(typeof(BasalInjectionEntity), "Timestamp,Units,Notes,InsulinContextJson")]
-    public void Every_column_is_a_persons_to_change_or_follows_the_source(Type entity, string editable)
+    [InlineData(typeof(TempBasalEntity), "Timestamp,EndTimestamp,Rate,Percent,RateFromSchedule,Origin,OriginEvidence", "ScheduledRate,ReportedPercent,InsulinContextJson")]
+    [InlineData(typeof(BasalInjectionEntity), "Timestamp,Units,InsulinContextJson,Notes")]
+    public void Every_column_is_a_persons_to_change_or_follows_the_source(Type entity, string editable, string followsToo = "")
     {
         var columns = _context.Model.FindEntityType(entity)!.GetProperties().Where(p => !p.IsShadowProperty()).Select(p => p.Name);
 
-        columns.Where(c => !FollowTheSource.Contains(c)).Should().BeEquivalentTo(editable.Split(','));
+        columns.Where(c => !FollowTheSource.Contains(c) && !followsToo.Split(',').Contains(c)).Should().BeEquivalentTo(editable.Split(','));
+    }
+
+    [Fact]
+    public void Two_rows_of_one_record_join_their_edits_in_every_table_that_marks_them()
+    {
+        foreach (var type in _context.Model.GetEntityTypes().Select(entity => entity.ClrType).Where(typeof(IPersonEditedEntity).IsAssignableFrom))
+        {
+            var (kept, copy) = ((IPersonEditedEntity)Activator.CreateInstance(type)!, (IPersonEditedEntity)Activator.CreateInstance(type)!);
+            copy.EditedFields = [nameof(IV4TimeSeriesEntity.Timestamp)];
+
+            PersonEdits.Take(kept, copy, _ => false);
+
+            kept.EditedFields.Should().Equal([nameof(IV4TimeSeriesEntity.Timestamp)], type.Name);
+        }
+    }
+
+    /// <summary>Nightscout clients read the flag, and would take a basal a person set for one of the loop.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_automatic_flag_of_a_temp_basal_agrees_with_the_origin_a_person_set(bool onCopy)
+    {
+        TempBasalEntity Basal(string origin, string? kept, params string[] edited) => new()
+        {
+            DataSource = DataSources.NightscoutConnector,
+            Rate = 1,
+            Origin = origin,
+            AdditionalPropertiesJson = kept,
+            EditedFields = edited,
+        };
+        var row = onCopy
+            ? Basal("Algorithm", "{\"automatic\":true,\"enteredBy\":\"loop\"}")
+            : Basal("Manual", "{\"automatic\":false,\"enteredBy\":\"loop\"}", "Rate");
+
+        if (onCopy)
+            PersonEdits.Take(row, Basal("Manual", null, "Rate"), _ => false);
+        else
+            PersonEdits.Write(row, new SystemAuditContext(), () =>
+                (row.Origin, row.AdditionalPropertiesJson) = ("Algorithm", "{\"automatic\":true,\"enteredBy\":\"loop\"}"));
+
+        row.Origin.Should().Be("Manual");
+        row.AdditionalPropertiesJson.Should().Be("{\"automatic\":false,\"enteredBy\":\"loop\"}");
+    }
+
+    [Fact]
+    public void A_temp_basal_takes_the_start_the_length_and_the_rate_a_person_set_on_its_copy()
+    {
+        var at = new DateTime(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+        TempBasalEntity Basal(DateTime start, int minutes, double rate, params string[] edited) => new()
+        {
+            Timestamp = start,
+            EndTimestamp = start.AddMinutes(minutes),
+            Rate = rate,
+            Origin = "Manual",
+            EditedFields = edited.Length == 0 ? null : edited,
+        };
+
+        var length = Basal(at, 30, 1);
+        PersonEdits.Take(length, Basal(at.AddHours(3), 10, 2, "EndTimestamp"), _ => false);
+        var all = Basal(at, 30, 1, "Rate");
+        PersonEdits.Take(all, Basal(at.AddHours(3), 10, 2, "EndTimestamp", "Rate", "Timestamp"), properties => properties.Contains("Percent"));
+
+        (length.Timestamp, length.EndTimestamp, length.Rate).Should().Be((at, at.AddMinutes(10), 1));
+        (all.Timestamp, all.EndTimestamp, all.Rate).Should().Be((at.AddHours(3), at.AddHours(3).AddMinutes(10), 1));
+        all.EditedFields.Should().Equal("EndTimestamp", "Rate", "Timestamp");
     }
 
     public static TheoryData<Path> Paths() => [.. Enum.GetValues<Path>()];

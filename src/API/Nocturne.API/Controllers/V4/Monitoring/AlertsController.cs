@@ -424,21 +424,13 @@ public class AlertsController : ControllerBase
     [RemoteCommand(Invalidates = ["GetActiveAlerts"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> Acknowledge(
-        [FromBody] AcknowledgeRequest request,
-        [FromServices] AlertReceiptService receipts, CancellationToken ct)
+        [FromBody] AcknowledgeRequest request, CancellationToken ct)
     {
-        var answered = await _acknowledgementService.AcknowledgeAllAsync(
+        await _acknowledgementService.AcknowledgeAllAsync(
             _tenantAccessor.TenantId,
             User.ResolveAcknowledger(request.AcknowledgedBy),
             ct,
             request.Origin());
-
-        // As for one excursion: acknowledging an alarm is also seeing it.
-        if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
-        {
-            foreach (var excursionId in answered)
-                await receipts.RecordAsync(excursionId, member, ct);
-        }
 
         return NoContent();
     }
@@ -467,8 +459,7 @@ public class AlertsController : ControllerBase
     [ProducesResponseType(typeof(AcknowledgeExcursionResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AcknowledgeExcursionResponse>> AcknowledgeExcursion(
-        Guid excursionId, [FromBody] AcknowledgeRequest request,
-        [FromServices] AlertReceiptService receipts, CancellationToken ct)
+        Guid excursionId, [FromBody] AcknowledgeRequest request, CancellationToken ct)
     {
         var tenantId = _tenantAccessor.TenantId;
 
@@ -492,12 +483,6 @@ public class AlertsController : ControllerBase
             broadcast: true,
             ct,
             request.Origin());
-
-        // Acknowledging is also seeing it, so the receipts list everyone who did either. An answer from before
-        // the alert was sent again did not see that send.
-        if (outcome != AlertAcknowledgementOutcome.SentAgain
-            && AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
-            await receipts.RecordAsync(excursionId, member, ct);
 
         return Ok(new AcknowledgeExcursionResponse { Outcome = outcome });
     }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { randomUUID } from "#lib/utils/index.js";
+  import { utcOffsetAt } from "#lib/utils/timezone.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -68,7 +69,7 @@
         units,
         kind,
         timestamp: observedAt ? new Date(observedAt).toISOString() : undefined,
-        utcOffset: -new Date().getTimezoneOffset(),
+        utcOffset: utcOffsetAt(observedAt ? new Date(observedAt).getTime() : Date.now()),
         app: "Nocturne",
       });
       toast.success(

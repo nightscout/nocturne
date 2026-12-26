@@ -15,7 +15,8 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="ILegacyKeyedRepository{TRecord}"/>
 public interface IBasalInjectionRepository
     : ILegacyKeyedRepository<BasalInjection>, IDeviceAttributedRepository<BasalInjection>,
-      ISyncKeyedRepository<BasalInjection>, IRepeatableCreateRepository<BasalInjection>, IPersonEditedRepository
+      ISyncKeyedRepository<BasalInjection>, IRepeatableCreateRepository<BasalInjection>,
+      IPersonEditedRepository
 {
     /// <summary>
     /// Delete <see cref="BasalInjection"/> records matching the given data source and sync identifier (the

@@ -20,7 +20,7 @@ describe("BasalInjectionSection", () => {
   });
 
   it("labels the insulin picker and prompts for a choice", async () => {
-    await render(BasalInjectionSection, { injection: {}, mills });
+    await render(BasalInjectionSection, { injection: {}, mills, utcOffset: undefined });
 
     await expect.element(page.getByText("Long-acting injection")).toBeVisible();
     await expect.element(page.getByText("Basal insulin")).toBeVisible();
@@ -40,7 +40,7 @@ describe("BasalInjectionSection", () => {
       { id: "c", name: "Fiasp", role: "Bolus", isCurrent: true, insulinCategory: "RapidActing" },
       { id: "d", name: "Lantus", role: "Basal", isCurrent: false, insulinCategory: "LongActing" },
     ];
-    await render(BasalInjectionSection, { injection: {}, mills });
+    await render(BasalInjectionSection, { injection: {}, mills, utcOffset: undefined });
 
     await page.getByText("Select insulin...").click();
 
@@ -57,6 +57,7 @@ describe("BasalInjectionSection", () => {
     await render(BasalInjectionSection, {
       injection: {},
       mills: Date.parse("2026-03-10T12:00:00Z"),
+      utcOffset: undefined,
     });
 
     await page.getByText("Select insulin...").click();
@@ -67,6 +68,7 @@ describe("BasalInjectionSection", () => {
     await render(BasalInjectionSection, {
       injection: { insulinContext: { patientInsulinId: "gone", insulinName: "Levemir" } },
       mills,
+      utcOffset: undefined,
     });
 
     await expect.element(page.getByText("Levemir")).toBeVisible();
@@ -80,6 +82,7 @@ describe("BasalInjectionSection", () => {
     await render(BasalInjectionSection, {
       injection: { insulinContext: { patientInsulinId: "a", insulinName: "Tresiba" } },
       mills,
+      utcOffset: undefined,
     });
 
     await expect.element(page.getByText("Tresiba")).toBeVisible();
@@ -91,13 +94,14 @@ describe("BasalInjectionSection", () => {
   it.each([
     [-420, 1],
     [0, 0],
-  ])("finds the day by the offset of the injection, %s", async (utcOffset, offered) => {
+  ])("finds the day by the offset the injection is sent with, %s", async (utcOffset, offered) => {
     insulinsCurrent = [
       { id: "a", name: "Tresiba", role: "Basal", isCurrent: true },
       { id: "d", name: "Lantus", role: "Basal", isCurrent: false, endDate: "2026-03-10" },
     ];
     await render(BasalInjectionSection, {
-      injection: { utcOffset },
+      injection: {},
+      utcOffset,
       mills: Date.parse("2026-03-11T03:00:00Z"),
     });
 
@@ -111,13 +115,14 @@ describe("BasalInjectionSection", () => {
     await render(BasalInjectionSection, {
       injection: { insulinContext: { patientInsulinId: "b" } },
       mills,
+      utcOffset: undefined,
     });
 
     await expect.element(page.getByText(words("Log the basal portion only"))).toBeVisible();
   });
 
   it("asks to confirm a dose above 100 U", async () => {
-    await render(BasalInjectionSection, { injection: { units: 150 }, mills });
+    await render(BasalInjectionSection, { injection: { units: 150 }, mills, utcOffset: undefined });
 
     await expect
       .element(page.getByText("Confirm the dose. This dose is higher than typical."))

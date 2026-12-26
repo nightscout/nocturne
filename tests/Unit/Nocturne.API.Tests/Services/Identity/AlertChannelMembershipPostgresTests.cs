@@ -340,26 +340,28 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
     }
 
     [Theory]
-    [InlineData(ChannelType.DiscordDm, "Mmol")]
-    [InlineData(ChannelType.DiscordChannel, "MgDl")]
-    public async Task A_message_is_in_the_members_units_and_a_groups_in_the_sites_with_the_sites_zone(
-        ChannelType type, string units)
+    [InlineData(ChannelType.DiscordDm, "Mmol", "24")]
+    [InlineData(ChannelType.DiscordChannel, "MgDl", "12")]
+    public async Task A_message_is_in_the_members_units_and_clock_and_a_groups_in_the_sites_with_the_sites_zone(
+        ChannelType type, string units, string timeFormat)
     {
         var site = await SeedAsync($"display-{type}".ToLowerInvariant(), accessEndsAt: null);
         var subjects = new Mock<ISubjectRepository>();
         subjects.Setup(s => s.GetAsync(site.Guest, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ChatDisplaysTests.Member(site.Guest, GlucoseUnitDefaults.Mmol));
+            .ReturnsAsync(ChatDisplaysTests.Member(site.Guest, GlucoseUnitDefaults.Mmol, "24"));
         var destination = type == ChannelType.DiscordDm ? await LinkDiscordAsync(site) : Snowflake();
 
         await FireAsync(
             site, await SaveRuleAsync(site, type, destination),
             services: new ServiceCollection().AddSingleton(
-                ChatDisplaysTests.Over(subjects, site: GlucoseUnitDefaults.MgDl, zone: "America/New_York")));
+                ChatDisplaysTests.Over(
+                    subjects, site: GlucoseUnitDefaults.MgDl, zone: "America/New_York", ownerTimeFormat: "12")));
 
         using var document = JsonDocument.Parse(site.Bot.Bodies.Single());
         var display = document.RootElement.GetProperty("recipient").GetProperty("display");
         display.GetProperty("glucoseUnits").GetString().Should().Be(units);
         display.GetProperty("timeZone").GetString().Should().Be("America/New_York");
+        display.GetProperty("timeFormat").GetString().Should().Be(timeFormat);
     }
 
     private static (bool CanSetTherapy, bool CanChangeRule, bool HasFullAccess) RecipientIn(string body)

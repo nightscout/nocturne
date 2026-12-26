@@ -109,6 +109,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("bg_checks", "edited_fields", "text"),
         ("device_events", "edited_fields", "text"),
         ("notes", "edited_fields", "text"),
+        ("temp_basals", "edited_fields", "text"),
         ("basal_injections", "edited_fields", "text"),
         ("notes", "created_by_subject_id", "uuid"),
         ("uploader_snapshots", "has_uploader_block", "boolean NOT NULL DEFAULT true"),

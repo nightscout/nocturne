@@ -334,6 +334,16 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         return pointed;
     }
 
+    /// <inheritdoc />
+    public Task SettleServedIdsAsync(IEnumerable<Entry> entries, CancellationToken ct = default) =>
+        SettleServedIdsAsync(
+            entries, e => Math.Clamp(e.Mills, DateTimeOffset.MinValue.ToUnixTimeMilliseconds(), DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()).ToUtcDateTime(),
+            [
+                _sensorGlucoseRepository.ResolveHashedLegacyIdsAsync, _meterGlucoseRepository.ResolveHashedLegacyIdsAsync,
+                _calibrationRepository.ResolveHashedLegacyIdsAsync,
+            ],
+            ct);
+
     private IEnumerable<(List<Entry> Entries, KeyedTable Table)> ByTable(IEnumerable<Entry> entries)
     {
         foreach (var byType in entries.GroupBy(e => e.Type.ToLowerInvariant()))

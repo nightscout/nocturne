@@ -6,7 +6,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <inheritdoc />
     [OverlapSafe]
-    public partial class AddEditedFieldsToNotesAndBasalInjections : Migration
+    public partial class AddEditedFieldsToNotes : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -14,12 +14,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
             migrationBuilder.AddColumn<string>(
                 name: "edited_fields",
                 table: "notes",
-                type: "text",
-                nullable: true);
-
-            migrationBuilder.AddColumn<string>(
-                name: "edited_fields",
-                table: "basal_injections",
                 type: "text",
                 nullable: true);
         }
@@ -30,10 +24,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
             migrationBuilder.DropColumn(
                 name: "edited_fields",
                 table: "notes");
-
-            migrationBuilder.DropColumn(
-                name: "edited_fields",
-                table: "basal_injections");
         }
     }
 }
