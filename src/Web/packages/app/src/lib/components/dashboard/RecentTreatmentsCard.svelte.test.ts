@@ -22,7 +22,28 @@ describe("RecentTreatmentsCard", () => {
     await expect.element(dialog.getByText("Edit entry")).toBeVisible();
   });
 
-  it.each(["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const)(
+  it("opens a meal by its long-acting injection", async () => {
+    const at = { mills: Date.now() - 60_000, correlationId: "meal" };
+    await render(Harness, {
+      boluses: [{ id: "b1", insulin: 4, ...at }],
+      basalInjections: [{ id: "i1", units: 18, ...at }],
+    });
+
+    await page.getByRole("button", { name: /Long-acting injection/ }).click();
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByLabelText("Units (U)")).toHaveValue(18);
+    await expect.element(dialog.getByLabelText("Insulin (U)")).toHaveValue(4);
+  });
+
+  it.each([
+    "boluses",
+    "carbIntakes",
+    "bgChecks",
+    "notes",
+    "deviceEvents",
+    "basalInjections",
+  ] as const)(
     "shows an error, not the empty state, when the first read of the %s failed",
     async (failed) => {
       await render(Harness, { failed });
@@ -65,13 +86,24 @@ describe("RecentTreatmentsCard", () => {
   });
 
   describe("for a viewer who may not read every list", () => {
-    const ALL = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
+    const ALL = [
+      "boluses",
+      "carbIntakes",
+      "bgChecks",
+      "notes",
+      "deviceEvents",
+      "basalInjections",
+    ] as const;
     const REFUSED = "Not available with your access";
 
     it.each([
-      ["glucose", ["bgChecks"], "Insulin, Carbs, Notes, Device events"],
-      ["treatments", ["boluses", "carbIntakes"], "BG checks, Notes, Device events"],
-      ["devices", ["deviceEvents"], "Insulin, Carbs, BG checks, Notes"],
+      ["glucose", ["bgChecks"], "Insulin, Carbs, Notes, Device events, Long-acting injection"],
+      [
+        "treatments",
+        ["boluses", "carbIntakes", "basalInjections"],
+        "BG checks, Notes, Device events",
+      ],
+      ["devices", ["deviceEvents"], "Insulin, Carbs, BG checks, Notes, Long-acting injection"],
     ])("names what a share of only %s leaves out", async (_share, shared, names) => {
       await render(Harness, { refused: ALL.filter((list) => !shared.includes(list)) });
 
@@ -117,7 +149,14 @@ describe("RecentTreatmentsCard", () => {
       }));
     const rows = () => page.getByRole("listitem");
 
-    it.each(["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const)(
+    it.each([
+      "boluses",
+      "carbIntakes",
+      "bgChecks",
+      "notes",
+      "deviceEvents",
+      "basalInjections",
+    ] as const)(
       "says so beside the rows it lists, until a read of the %s covers the gap",
       async (failed) => {
         let store!: RealtimeStore;

@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bolus, CarbIntake, SensorGlucose, TrackerInstanceDto } from "#lib/api/index.js";
+import type {
+  BasalInjection,
+  Bolus,
+  CarbIntake,
+  SensorGlucose,
+  TrackerInstanceDto,
+} from "#lib/api/index.js";
 
 type Listener = (...args: unknown[]) => void;
 
@@ -80,6 +86,7 @@ vi.mock("#lib/api/browser-clients.js", () => {
     bgCheckClient: () => none,
     noteClient: () => none,
     deviceEventClient: () => none,
+    basalInjectionClient: () => none,
     trackersClient: () => ({
       getDefinitions: async () => served.definitions,
       getActiveInstances: async () => served.instances,
@@ -531,14 +538,45 @@ describe("the treatments behind a marker of the chart", () => {
     expect(store.findCorrelatedEntries({ kind: "carbs", data: store.carbIntakes[0] })).toEqual([]);
   });
 
+  it("are the whole meal by whichever part is opened, its long-acting injection too", async () => {
+    const store = await openPage();
+    store.boluses = [{ id: "b1", correlationId: "meal", ...at } as Bolus];
+    store.carbIntakes = [{ id: "c1", correlationId: "meal", ...at } as CarbIntake];
+    store.basalInjections = [
+      { id: "i0", correlationId: "other", ...at } as BasalInjection,
+      { id: "i1", legacyId: "m1", correlationId: "meal", ...at } as BasalInjection,
+    ];
+    const partsWith = (id: string) => {
+      const entry = store.findEntryByTreatmentId(id)!;
+      return [entry, ...store.findCorrelatedEntries(entry)].map(({ kind, data }) => [
+        kind,
+        data.id,
+      ]);
+    };
+    const [bolus, carbs, injection] = [
+      ["bolus", "b1"],
+      ["carbs", "c1"],
+      ["basalInjection", "i1"],
+    ];
+
+    expect(partsWith("b1")).toEqual([bolus, carbs, injection]);
+    expect(partsWith("c1")).toEqual([carbs, bolus, injection]);
+    expect(partsWith("i1")).toEqual([injection, bolus, carbs]);
+    expect(partsWith("m1")).toEqual([injection, bolus, carbs]);
+  });
+
   it("are listed as recent for a day", async () => {
     const store = await openPage();
     store.boluses = [
       { id: "b1", mills: NOW - 23 * 60 * MINUTE } as Bolus,
       { id: "b2", mills: NOW - 25 * 60 * MINUTE } as Bolus,
     ];
+    store.basalInjections = [
+      { id: "i1", mills: NOW - 22 * 60 * MINUTE } as BasalInjection,
+      { id: "i2", mills: NOW - 26 * 60 * MINUTE } as BasalInjection,
+    ];
 
-    expect(store.recentEntries.map(({ data }) => data.id)).toEqual(["b1"]);
+    expect(store.recentEntries.map(({ data }) => data.id)).toEqual(["i1", "b1"]);
   });
 });
 
