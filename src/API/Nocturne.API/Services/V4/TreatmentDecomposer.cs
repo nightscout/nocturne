@@ -35,6 +35,7 @@ using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 using V4Models = Nocturne.Core.Models.V4;
+using CarbIntakeEntity = Nocturne.Infrastructure.Data.Entities.V4.CarbIntakeEntity;
 using NoteEntity = Nocturne.Infrastructure.Data.Entities.V4.NoteEntity;
 
 namespace Nocturne.API.Services.V4;
@@ -303,7 +304,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// The treatments <see cref="SettleIdentitiesAsync"/> settled onto a content id that only user
-    /// tombstones of their own record hold, with the number of those tombstones.
+    /// tombstones of their own record hold, and those <see cref="LeaveTheBolusOfDeletedCarbsAsync"/> pointed at carbs a
+    /// person deleted, with the number of those tombstones.
     /// </summary>
     private readonly ConditionalWeakTable<Treatment, DeletedByUser> _deletedByUser = new();
 
@@ -643,6 +645,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 plans[treatment] = new PlannedIdentity(planned.DocumentId, Adopt: false, Echo: false) { DocumentId = planned.DocumentId };
         }
 
+        await LeaveTheBolusOfDeletedCarbsAsync(plans, ct);
         return plans;
 
         // With no source to ask, as in an import, nothing tells an old dose from an edit, and the stored one stays.
@@ -656,6 +659,60 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 "Kept treatment {LegacyId} as it is: the document read is under an id an earlier write-back used, and can be older than the record",
                 LogText.Sanitize(name.Key));
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Points each upload of <paramref name="plans"/> that names deleted carbs by the id of their record at that id, when
+    /// they hold the legacy id of a bolus that is still stored, or none. The client knows only the carbs by it, as with
+    /// live ones (<see cref="MealCarbsApartScope"/>). Under the legacy id, or one its whole group is given, the upload
+    /// would drop the bolus. Carbs a person deleted stay deleted.
+    /// </summary>
+    /// <remarks>
+    /// An upload with insulin replaces the bolus. Carbs that were changed into a dose leave the same rows as a meal that
+    /// lost its carbs, and that dose, sent again by the id of the carbs, would count twice. A document read from
+    /// Nightscout is told from an edit by what write-back sent, under the legacy id.
+    /// </remarks>
+    private async Task LeaveTheBolusOfDeletedCarbsAsync(Dictionary<Treatment, PlannedIdentity> plans, CancellationToken ct)
+    {
+        if (ReadFromNightscout)
+            return;
+
+        var named = plans
+            .Where(p => p.Key.Insulin is not > 0 && !p.Key.UnreadDoses.HasFlag(UnreadDoses.Insulin)
+                && p.Value is { Id: not null, DocumentId: not null } && (p.Value.Adopt || p.Value.Id != p.Value.DocumentId))
+            .Select(p => (Treatment: p.Key, Key: p.Value.Adopt ? null : p.Value.Id, Name: p.Value.DocumentId!))
+            .ToList();
+        if (named.Count == 0)
+            return;
+
+        string[] keys = [.. named.Select(n => n.Key).OfType<string>().Distinct(StringComparer.Ordinal)];
+        var (held, deletedByUser) = await _repositories.Boluses.GetHeldLegacyIdsAsync(keys, ct);
+        named.RemoveAll(n => n.Key is { } key && (!held.Contains(key) || deletedByUser.Contains(key)));
+        var ranges = LegacyWireIdLookups.OwnIdRanges([.. named.Select(n => n.Name)]);
+        if (ranges.Count == 0)
+            return;
+
+        var stayDeleted = (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(keys, ct)).DeletedByUser;
+        await using var db = await _contexts.CreateAsync(ct);
+        foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
+        {
+            var deleted = await db.CarbIntakes.IncludingDeleted().AsNoTracking()
+                .Where(e => e.DeletedAt != null)
+                .Where(LegacyWireIdLookups.IdInAnyRange<CarbIntakeEntity>(chunk))
+                .Select(e => new { e.Id, e.LegacyId, ByUser = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) })
+                .ToListAsync(ct);
+            foreach (var row in deleted)
+            {
+                var id = MongoObjectId.FromGuid(row.Id);
+                var names = LegacyWireIdLookups.NamesOf(row.Id, chunk).ToHashSet(StringComparer.Ordinal);
+                foreach (var (treatment, _, name) in named.Where(n => n.Key == row.LegacyId && names.Contains(n.Name)))
+                {
+                    plans[treatment] = new PlannedIdentity(id, Adopt: false, Echo: false) { DocumentId = name };
+                    if (row.LegacyId is { } key ? stayDeleted.Contains(key) : row.ByUser)
+                        _deletedByUser.AddOrUpdate(treatment, new DeletedByUser(id, Tombstones: 1));
+                }
+            }
         }
     }
 
