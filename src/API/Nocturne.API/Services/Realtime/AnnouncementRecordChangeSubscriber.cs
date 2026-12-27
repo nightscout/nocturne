@@ -49,10 +49,6 @@ internal sealed class AnnouncementRecordChangeSubscriber(ISignalRBroadcastServic
                 .OrderBy(announcement => announcement.Mills);
             foreach (var announcement in announcements)
                 await broadcast.BroadcastTreatmentAnnouncementAsync(ToNotify(announcement));
-
-            // Another write stored this part first, and announced the treatment with it.
-            foreach (var record in change.Updated)
-                UploadedAnnouncements.Current?.Take(KeysOf(record).LegacyId, KeysOf(record).CorrelationId);
         }
     }
 

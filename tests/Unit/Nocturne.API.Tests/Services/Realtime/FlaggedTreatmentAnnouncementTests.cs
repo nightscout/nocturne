@@ -10,6 +10,7 @@ using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -34,6 +35,7 @@ public sealed class FlaggedTreatmentAnnouncementTests : IDisposable
     private readonly List<object> _created = [];
     private readonly AnnouncementRecordChangeSubscriber _announcer;
     private readonly TreatmentDecomposer _decomposer;
+    private Func<Task>? _beforeBoluses;
     private Func<Task>? _afterBoluses;
     private readonly V4ToLegacyProjectionService _reads;
 
@@ -68,10 +70,13 @@ public sealed class FlaggedTreatmentAnnouncementTests : IDisposable
         var calculations = new BolusCalculationRepository(contexts, linker, audit, NullLogger<BolusCalculationRepository>.Instance, changes.Object);
         var activations = new ProfileActivationRepository(contexts, audit, NullLogger<ProfileActivationRepository>.Instance, changes.Object);
         var spans = new StateSpanRepository(contexts, linker, audit, NullLogger<StateSpanRepository>.Instance, changes.Object);
+        var stamper = new Mock<IPatientDeviceStamper>();
+        stamper.Setup(s => s.StampAsync(It.IsAny<IReadOnlyList<IDeviceAttributed>>(), DeviceAttributionCategories.Bolus, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Returns(() => _beforeBoluses?.Invoke() ?? Task.CompletedTask);
         _decomposer = TreatmentDecomposerDoubles.Build(
             contexts, bolus: boluses, tempBasal: tempBasals, carbIntake: carbs, bgCheck: checks, note: notes, deviceEvent: events,
             bolusCalculation: calculations, stateSpans: new StateSpanService(spans, NullLogger<StateSpanService>.Instance),
-            profileActivations: activations, foods: foods.Object, audit: audit, time: time, changes: changes.Object);
+            profileActivations: activations, foods: foods.Object, stamper: stamper.Object, audit: audit, time: time, changes: changes.Object);
         _reads = new V4ToLegacyProjectionService(
             TestLegacyRepositories.Of(
                 boluses: boluses, carbIntakes: carbs, bgChecks: checks, notes: notes, deviceEvents: events, tempBasals: tempBasals,
@@ -277,18 +282,36 @@ public sealed class FlaggedTreatmentAnnouncementTests : IDisposable
         (await ServedAsync()).Should().ContainSingle().Which.Notes.Should().Be("Pod expired");
     }
 
-    /// <summary>Each of two writes under way finds nothing stored, and one stores the bolus and the other the Note.</summary>
+    /// <summary>
+    /// The write that finds nothing stored goes on after another has stored the same bolus, and stores the Note itself.
+    /// </summary>
     [Fact]
     public async Task An_upload_that_comes_twice_at_once_is_sent_once()
     {
-        _afterBoluses = () =>
+        var upload = () => SendAsync(Upload("Correction Bolus", """ "insulin": 1.2 """, "Pod expired"));
+        _beforeBoluses = async () =>
         {
+            _beforeBoluses = null;
+            _afterBoluses = () => throw new OperationCanceledException();
+            await upload.Should().ThrowAsync<OperationCanceledException>();
             _afterBoluses = null;
-            return SendAsync(Upload("Correction Bolus", """ "insulin": 1.2 """, "Pod expired"));
         };
-        await SendAsync(Upload("Correction Bolus", """ "insulin": 1.2 """, "Pod expired"));
 
+        await upload();
+
+        (await ServedAsync()).Should().ContainSingle().Which.Notes.Should().Be("Pod expired");
         _sent.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_version_of_a_treatment_that_is_not_stored_is_not_sent()
+    {
+        await SendAsync(Upload("Site Change", notes: "a"), Upload("Site Change", notes: "b", flag: false));
+        _sent.Should().BeEmpty();
+
+        await SendAsync(
+            Upload("Site Change", notes: "a", id: "65f000000000000000000002"), Upload("Site Change", notes: "b", id: "65f000000000000000000002"));
+        _sent.Should().ContainSingle().Which.Message.Should().Be("b");
     }
 
     [Theory]
