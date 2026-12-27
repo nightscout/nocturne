@@ -26,6 +26,15 @@ public interface IUpstreamDeletion<T>
 
     /// <summary>Removes the upstream copies of records that are deleted already, by the ids upstream accepted them under.</summary>
     Task RemoveAsync(IReadOnlyCollection<string> sentIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Removes the copy a send of <paramref name="sent"/> by this instance left upstream, when another write deleted the
+    /// record meanwhile. Nothing is removed when upstream accepted no such send, or when the document may be one another
+    /// writer stored.
+    /// </summary>
+    /// <param name="sent">The document, as the same object the send was given.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task RemoveAcceptedAsync(T sent, CancellationToken ct = default);
 }
 
 public static class UpstreamDeletionExtensions
