@@ -105,7 +105,7 @@ public class UnrepresentableTimeIntegrationTests(ApiIntegrationTestFixture fixtu
         var unread = With(Dose("mills", Good + 60_000), "carbs", "many");
         var echo = await SendAsync(HttpMethod.Post, "/api/v1/treatments", new JsonArray(
             With(meal, "_id", "65f0000000000000000000a1"), With(Dose(field, Bad), "_id", "65f0000000000000000000a2"),
-            Dose(field, -Bad), With(unread, "_id", "65f0000000000000000000a3")), HttpStatusCode.OK);
+            With(Dose(field, -Bad), "_id", "65f0000000000000000000a4"), With(unread, "_id", "65f0000000000000000000a3")), HttpStatusCode.OK);
 
         ReasonsIn(echo).Should().HaveCount(5).And.SatisfyRespectively(
             bolus => bolus.Should().BeNull(), carbs => carbs.Should().BeNull(),

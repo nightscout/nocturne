@@ -45,16 +45,18 @@ public class NocturneRemoteDeviceStatusPagerTests
         harness.Published.Should().BeEquivalentTo(source.Ids);
     }
 
-    [Fact]
-    public async Task A_status_with_a_time_no_date_can_hold_does_not_stop_the_crawl()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(15)]
+    public async Task A_status_with_a_time_no_date_can_hold_does_not_stop_the_crawl(int others)
     {
         var source = new Source { ServesATimeNoDateCanHold = true };
-        source.Add(15, Crowded, step: TimeSpan.FromMinutes(-1));
+        source.Add(others, Crowded, step: TimeSpan.FromMinutes(-1));
         var harness = new Harness(source);
 
         (await harness.SyncAsync()).Success.Should().BeTrue();
 
-        harness.Published.Should().Contain(source.Ids);
+        harness.Published.Should().Contain([.. source.Ids, "ffffffffffffffffffffffff"]);
     }
 
     [Fact]
