@@ -457,6 +457,31 @@ public interface ITreatmentService
     Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince);
 
     /// <summary>
+    /// Takes back what <paramref name="statuses"/>, pump snapshots already deleted or that say something else since, did to
+    /// the pump suspensions, and gives that time to the records left.
+    /// </summary>
+    /// <remarks>As <see cref="SettleDeletedPumpEventsAsync"/>, it is not cancelled, and a failure is logged.</remarks>
+    /// <param name="statuses">The snapshots, as they were.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
+    Task SettleGonePumpStatusesAsync(IReadOnlyCollection<PumpSnapshot> statuses, WriteOrigin origin);
+
+    /// <summary>
+    /// Deletes the pump suspensions stored under <paramref name="keys"/>, less those a person edited, and gives their time to
+    /// the stored records.
+    /// </summary>
+    /// <returns>How many were deleted.</returns>
+    Task<int> RemovePumpSuspensionsAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Runs <paramref name="write"/>, which writes a person's or an app's <paramref name="edits"/> of stored device events,
+    /// and moves what a suspend or resume among them gave the pump suspensions to its new time, or takes it back when it
+    /// has another type.
+    /// </summary>
+    /// <remarks>As <see cref="SettleDeletedPumpEventsAsync"/> once the write is done.</remarks>
+    /// <returns>What <paramref name="write"/> returns.</returns>
+    Task<T> EditPumpEventsAsync<T>(IReadOnlyCollection<(DeviceEvent Stored, DeviceEvent Sent)> edits, Func<Task<T>> write);
+
+    /// <summary>
     /// Folds the pump suspends and resumes among <paramref name="deviceEventIds"/>, device events already restored, and
     /// their copies into the pump suspensions.
     /// </summary>

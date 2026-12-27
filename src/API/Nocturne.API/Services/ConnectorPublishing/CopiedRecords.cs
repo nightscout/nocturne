@@ -33,6 +33,8 @@ internal sealed class CopiedRecords(
     ITempBasalRepository tempBasals,
     IBasalInjectionRepository basalInjections,
     ISensorGlucoseRepository sensorGlucose,
+    ITreatmentService treatments,
+    WithdrawnReadings withdrawn,
     ICopiedRowRepository copiedRows,
     IDecomposedDeviceStatusKeys statusKeys,
     IDevicePublisher devices,
@@ -107,8 +109,15 @@ internal sealed class CopiedRecords(
         where T : class, IV4Record
     {
         using (PushSystemAudit())
-            return await RepositoryOf<T>().DeleteUneditedFromSourceAsync(
-                source, legacyIds, await auditHorizon.CompleteSinceAsync(cancellationToken), WriteOrigin.Live, cancellationToken);
+        {
+            var auditedSince = await auditHorizon.CompleteSinceAsync(cancellationToken);
+            return await InPartsAsync(legacyIds, ids => typeof(T) == typeof(SensorGlucose)
+                ? withdrawn.DeletingAsync(source, ids, () => DeleteStoredAsync(ids, auditedSince))
+                : treatments.DeletingByConnectorAsync(() => DeleteStoredAsync(ids, auditedSince)));
+        }
+
+        Task<int> DeleteStoredAsync(IReadOnlySet<string> ids, DateTime? auditedSince) =>
+            RepositoryOf<T>().DeleteUneditedFromSourceAsync(source, ids, auditedSince, WriteOrigin.Live, cancellationToken);
     }
 
     public async Task<IReadOnlyList<CopiedRow>> GetRowsAsync(

@@ -1189,6 +1189,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
         services.AddScheduledJob<BackfillAapsPumpModesJob>();
+        services.AddScheduledJob<RemoveUnsupportedPumpSuspensionsJob>();
         services.AddScheduledJob<RestoreCutTreatmentOverridesJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
         services.AddScoped<IProfileDecomposer, ProfileDecomposer>();
@@ -1480,6 +1481,7 @@ public static class ServiceRegistrationExtensions
         services.AddBaseConnectorServices();
         services.AddScoped<PublishSkipTally>();
         services.AddScoped<IHeldByAnotherSourceTally>(sp => sp.GetRequiredService<PublishSkipTally>());
+        services.AddScoped<WithdrawnReadings>();
         services.AddScoped<IGlucosePublisher, GlucosePublisher>();
         services.AddScoped<ITreatmentPublisher, TreatmentPublisher>();
         services.AddScoped<IDevicePublisher, DevicePublisher>();

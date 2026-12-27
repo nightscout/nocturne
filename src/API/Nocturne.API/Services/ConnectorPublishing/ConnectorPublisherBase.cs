@@ -77,6 +77,19 @@ internal abstract class ConnectorPublisherBase
     }
 
     /// <summary>
+    /// Runs <paramref name="delete"/> over <paramref name="legacyIds"/> in parts that name each row they delete. A delete of
+    /// more rows than <see cref="BulkDeleteLimits.NamedRows"/> names none, so the documents
+    /// upstream holds of them would stay, and a copy that takes the place of a deleted one would not be announced.
+    /// </summary>
+    protected static async Task<int> InPartsAsync(IReadOnlyCollection<string> legacyIds, Func<IReadOnlySet<string>, Task<int>> delete)
+    {
+        var deleted = 0;
+        foreach (var part in legacyIds.Distinct(StringComparer.Ordinal).Chunk(BulkDeleteLimits.NamedRows))
+            deleted += await delete(part.ToHashSet(StringComparer.Ordinal));
+        return deleted;
+    }
+
+    /// <summary>
     /// Records what a write this base does not itself perform left out because the user had deleted
     /// it, as <see cref="PublishAsync"/> does for its own.
     /// </summary>

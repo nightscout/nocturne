@@ -109,6 +109,30 @@ public class NightscoutTreatmentWriteBackSink(
             : null;
 
     /// <remarks>
+    /// A record that upstream already has a document of is sent as an edit: a new one can join the dose an app took back
+    /// while its document stayed.
+    /// </remarks>
+    public override async Task OnCreatedAsync(IReadOnlyList<Treatment> items, CancellationToken ct = default)
+    {
+        if (NightscoutPull.IsUnderWay || items.Count == 0 || await ResolveIfReadyAsync(ct) is null)
+            return;
+
+        var held = await sentRecords.GetSentRowsAsync([.. items.SelectMany(RowsOf).Distinct()], ct);
+        await OnCreatedAsync(items, item => RowsOf(item).Any(held.Contains), ct);
+    }
+
+    public override Task OnCreatedAsync(Treatment item, CancellationToken ct = default) => OnCreatedAsync([item], ct);
+
+    private static IEnumerable<Guid> RowsOf(Treatment treatment) =>
+        (treatment.CarriedRows ?? []).Concat(new[] { treatment.RecordId, treatment.CarbsRecordId }.OfType<Guid>());
+
+    public override async Task OnUpdatedAsync(Treatment item, CancellationToken ct = default)
+    {
+        if (!NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is { } config)
+            await WriteAbsorbingAsync(config, await AsHeldUpstreamAsync(item, ct), [], ct);
+    }
+
+    /// <remarks>
     /// In that order, so a failure between the two leaves both documents, and the next edit that absorbs the one left
     /// behind removes it. The exception is a document of the same time and event type under a string <c>_id</c>, as up to 15.0.6
     /// a POST stores it, which is removed first: there a POST upserts onto it and is refused for the <c>_id</c> it
@@ -128,6 +152,21 @@ public class NightscoutTreatmentWriteBackSink(
             if (own.Count == 0)
                 return true;
         }
+
+        return await WriteAbsorbingAsync(config, treatment, absorbed, ct);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="treatment"/> in place of the documents <paramref name="absorbed"/> names and of those that
+    /// stayed for the records it carries alone (<see cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>). So whatever
+    /// writes such a record next removes one that an earlier send, lost or refused, had left.
+    /// </summary>
+    private async Task<bool> WriteAbsorbingAsync(
+        NightscoutConnectorConfiguration config, Treatment treatment, IReadOnlyCollection<SentDocument> absorbed, CancellationToken ct)
+    {
+        Guid[] rows = [.. RowsOf(treatment).Distinct()];
+        if (rows.Length > 0 && !treatment.StaysUnderItsId)
+            absorbed = [.. absorbed.Union((await sentRecords.GetStayedDocumentsAsync(rows, ct)).Values.SelectMany(stayed => stayed))];
 
         var copies = new List<(string Key, List<UpstreamCopy> Held, IReadOnlyList<string>? SplitCarbs)>();
         // The treatment may be written onto one of them, held under the id of another copy of it.

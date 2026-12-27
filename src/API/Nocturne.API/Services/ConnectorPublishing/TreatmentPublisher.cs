@@ -241,11 +241,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         where TRecord : class, IV4Record
     {
         var auditedSince = await _auditHorizon.CompleteSinceAsync(cancellationToken);
-        var deleted = await DeletingAsync(
-            () => repository.WithdrawUneditedAsync(source, keys, auditedSince, WriteOrigin.Live, cancellationToken));
-        if (deleted.OfType<DeviceEvent>().Select(deviceEvent => deviceEvent.Id).ToList() is { Count: > 0 } events)
-            await _treatmentService.SettleWithdrawnPumpEventsAsync(events, auditedSince);
-        return deleted.Count;
+        return await InPartsAsync(keys, async part =>
+        {
+            var deleted = await DeletingAsync(
+                () => repository.WithdrawUneditedAsync(source, part, auditedSince, WriteOrigin.Live, cancellationToken));
+            if (deleted.OfType<DeviceEvent>().Select(deviceEvent => deviceEvent.Id).ToList() is { Count: > 0 } events)
+                await _treatmentService.SettleWithdrawnPumpEventsAsync(events, auditedSince);
+            return deleted.Count;
+        });
     }
 
     /// <inheritdoc />
@@ -301,13 +304,13 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 .Where(id => held.TryGetValue(id, out var row) && !Held(row).Edited
                     && (!settled.Successors.TryGetValue(id, out var successor) || held.ContainsKey(successor)))
                 .ToList();
-            await DeletingAsync(async () =>
+            await InPartsAsync(surplus, ids => DeletingAsync(async () =>
             {
-                foreach (var id in surplus.Where(settled.Successors.ContainsKey))
+                foreach (var id in ids.Where(settled.Successors.ContainsKey))
                     await _repositories.CarbIntakes.HandOverFoodsAsync(
                         held[id].Id, held[settled.Successors[id]].Id, cancellationToken);
-                return await _repositories.CarbIntakes.DeleteFromSourceAsync(source, surplus, origin, cancellationToken);
-            });
+                return await _repositories.CarbIntakes.DeleteFromSourceAsync(source, ids, origin, cancellationToken);
+            }));
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -697,8 +700,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 }
             }
 
-            await _repositories.TempBasals.SoftDeleteAbsentBySourceAndDateRangeAsync(
-                source, from, to, incomingLegacyIds, _clock.GetUtcNow().UtcDateTime - CurrentTreatments.Window, origin, cancellationToken);
+            await DeletingAsync(() => _repositories.TempBasals.SoftDeleteAbsentBySourceAndDateRangeAsync(
+                source, from, to, incomingLegacyIds, _clock.GetUtcNow().UtcDateTime - CurrentTreatments.Window, origin, cancellationToken));
         }
 
         var reclassifiedCount = await ReportedTempBasals.SettleAsync(_basalRateResolver, recordList, cancellationToken);
@@ -921,20 +924,21 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
     {
         using (PushSystemAudit())
-            return await _treatmentService.DeleteFromSourceAsync(source, legacyIds, cancellationToken);
+            return await InPartsAsync(legacyIds, ids => _treatmentService.DeleteFromSourceAsync(source, ids, cancellationToken));
     }
 
     /// <inheritdoc />
     public Task<int> DeleteTempBasalsAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
-        => DeletingAsync(() => _repositories.TempBasals.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken));
+        => InPartsAsync(legacyIds, ids => DeletingAsync(
+            () => _repositories.TempBasals.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, cancellationToken)));
 
     /// <inheritdoc />
     public Task<int> DeleteBolusesAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
-        => DeletingAsync(async () =>
-            await _repositories.Boluses.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
-            + await _repositories.BolusCalculations.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken));
+        => InPartsAsync(legacyIds, ids => DeletingAsync(async () =>
+            await _repositories.Boluses.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, cancellationToken)
+            + await _repositories.BolusCalculations.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, cancellationToken)));
 
     /// <inheritdoc />
     public async Task<MirroredRows?> MirrorPatientInsulinsAsync(
