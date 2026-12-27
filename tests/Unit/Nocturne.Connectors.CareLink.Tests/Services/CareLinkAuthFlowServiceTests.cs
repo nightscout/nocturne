@@ -218,6 +218,9 @@ public class CareLinkAuthFlowServiceTests
         }
 
         logger.Messages.Should().Contain($"Requesting the authorize page of https://{CareLinkFakeHandler.LoginHost}");
+    }
+
+    [Fact]
     public async Task FetchUserInfoAsync_ReadsTheUsernameAndCountryOfTheAccount()
     {
         var handler = new FakeHttpHandler().On(CareLinkConstants.Endpoints.UsersMe,
