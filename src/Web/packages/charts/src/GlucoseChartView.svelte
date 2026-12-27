@@ -235,7 +235,7 @@
               <DeviceEventMarkers {onMarkerClick} />
               <SystemEventMarkers />
               <TrackerMarkers />
-              <BasalInjectionMarkers />
+              <BasalInjectionMarkers {onMarkerClick} />
               <BgCheckMarkers />
               <FluidMarkers />
               <NoteMarkers {onMarkerClick} />
