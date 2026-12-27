@@ -81,13 +81,7 @@ internal interface ITreatmentDecomposer
     /// <inheritdoc cref="ITreatmentService.SettleWithdrawnPumpEventsAsync"/>
     Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince);
 
-    /// <summary>
-    /// Takes back what <paramref name="statuses"/>, pump snapshots already deleted or that say something else since, did to
-    /// the pump suspensions, and gives that time to the records left (<see cref="V4.RemovedPumpEvents.SettleStatusAsync"/>).
-    /// </summary>
-    /// <remarks>As <see cref="SettleDeletedPumpEventsAsync"/>, it is not cancelled, and a failure is logged.</remarks>
-    /// <param name="statuses">The snapshots, as they were.</param>
-    /// <param name="origin">Whether the write is live or a backfill import.</param>
+    /// <inheritdoc cref="ITreatmentService.SettleGonePumpStatusesAsync"/>
     Task SettleGonePumpStatusesAsync(IReadOnlyCollection<PumpSnapshot> statuses, WriteOrigin origin);
 
     /// <inheritdoc cref="ITreatmentService.RemovePumpSuspensionsAsync"/>

@@ -4,12 +4,12 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.DeviceStatuses;
-using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -49,7 +49,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private readonly ILoopClosedLoopStamper _closedLoop;
     private readonly AidConfigurationRecorder _configurations;
     private readonly PumpModeFolder _pumpModes;
-    private readonly ITreatmentDecomposer _treatments;
+    private readonly ITreatmentService _treatments;
     private readonly TimeProvider _time;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -70,7 +70,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         ILoopClosedLoopStamper closedLoop,
         AidConfigurationRecorder configurations,
         PumpModeFolder pumpModes,
-        ITreatmentDecomposer treatments,
+        ITreatmentService treatments,
         TimeProvider timeProvider,
         ILogger<DeviceStatusDecomposer> logger)
         : base(logger)

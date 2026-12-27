@@ -1562,6 +1562,10 @@ internal class TreatmentService : ITreatmentService
         _decomposer.SettleWithdrawnPumpEventsAsync(deviceEventIds, auditedSince);
 
     /// <inheritdoc />
+    public Task SettleGonePumpStatusesAsync(IReadOnlyCollection<Core.Models.V4.PumpSnapshot> statuses, WriteOrigin origin) =>
+        _decomposer.SettleGonePumpStatusesAsync(statuses, origin);
+
+    /// <inheritdoc />
     public Task<int> RemovePumpSuspensionsAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>
         _decomposer.RemovePumpSuspensionsAsync(keys, cancellationToken);
 

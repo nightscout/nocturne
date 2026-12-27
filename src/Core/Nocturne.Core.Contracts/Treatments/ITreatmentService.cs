@@ -427,6 +427,15 @@ public interface ITreatmentService
     Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince);
 
     /// <summary>
+    /// Takes back what <paramref name="statuses"/>, pump snapshots already deleted or that say something else since, did to
+    /// the pump suspensions, and gives that time to the records left.
+    /// </summary>
+    /// <remarks>As <see cref="SettleDeletedPumpEventsAsync"/>, it is not cancelled, and a failure is logged.</remarks>
+    /// <param name="statuses">The snapshots, as they were.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
+    Task SettleGonePumpStatusesAsync(IReadOnlyCollection<PumpSnapshot> statuses, WriteOrigin origin);
+
+    /// <summary>
     /// Deletes the pump suspensions stored under <paramref name="keys"/>, less those a person edited, and gives their time to
     /// the stored records.
     /// </summary>

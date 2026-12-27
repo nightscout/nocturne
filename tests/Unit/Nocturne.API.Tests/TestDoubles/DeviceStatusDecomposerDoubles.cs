@@ -3,12 +3,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.Audit;
-using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -34,7 +34,7 @@ internal static class DeviceStatusDecomposerDoubles
         ILogger<DeviceStatusDecomposer>? logger = null,
         IAidConfigurationRepository? configurations = null,
         IDeviceEventRepository? deviceEvents = null,
-        ITreatmentDecomposer? treatments = null) =>
+        ITreatmentService? treatments = null) =>
         new(
             aps ?? Mock.Of<IApsSnapshotRepository>(),
             pump ??= Mock.Of<IPumpSnapshotRepository>(),
@@ -49,7 +49,7 @@ internal static class DeviceStatusDecomposerDoubles
                 configurations ?? Mock.Of<IAidConfigurationRepository>(), time ?? TimeProvider.System,
                 NullLogger<AidConfigurationRecorder>.Instance),
             new PumpModeFolder(pump, stateSpans, deviceEvents ?? Mock.Of<IDeviceEventRepository>()),
-            treatments ?? Mock.Of<ITreatmentDecomposer>(),
+            treatments ?? Mock.Of<ITreatmentService>(),
             time ?? TimeProvider.System,
             logger ?? NullLogger<DeviceStatusDecomposer>.Instance);
 

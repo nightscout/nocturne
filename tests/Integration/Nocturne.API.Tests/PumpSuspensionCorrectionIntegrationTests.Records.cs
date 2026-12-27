@@ -158,6 +158,7 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     [InlineData("0s 600n 1500n 1800d")]
     [InlineData("0s 600n 1500n")]
     [InlineData("0s 1200s 2300d")]
+    [InlineData("0s 1200s 1500n 1600n")]
     [InlineData("0s 1200s 2300s 2305d")]
     [InlineData("0s 1500s 1505s 1510d")]
     [InlineData("-5d 0S 2s 7s 12d")]

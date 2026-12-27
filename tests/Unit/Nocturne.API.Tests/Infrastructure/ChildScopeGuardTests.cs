@@ -141,6 +141,8 @@ public class ChildScopeGuardTests
         // the matched meal's id (TreatmentService.HiddenMatchEcho).
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.DropAbsentAsync",
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
+        // The settle of the pump suspensions after a delete, a move or a new type of a pump record, in the same way.
+        "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.SettleAsNoOneAsync",
 
         // What the clamp hides of a treatment another write overlapped goes into the document upstream holds, and never into
         // the answer.
