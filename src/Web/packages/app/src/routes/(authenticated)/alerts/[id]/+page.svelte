@@ -103,6 +103,7 @@
     passesDnd,
     buildBody,
     freshnessIssue,
+    markChannelsSaved,
     markSaved,
     renotifyIssue,
     toReplayRule,
@@ -252,10 +253,12 @@
     // The person can go on editing, or open another alert, until the answer comes.
     const sent = $state.snapshot(editor);
     try {
-      await updateRule({ id, request: buildBody(sent) });
+      const stored = await updateRule({ id, request: buildBody(sent) });
       if (seededId === id) {
         markSaved(editor, sent);
         markSaved(sent, sent);
+        markChannelsSaved(editor, sent, stored?.channels);
+        markChannelsSaved(sent, sent, stored?.channels);
         savedBody = JSON.stringify(buildBody(sent));
         savedEnabled = sent.isEnabled;
         toChange = [];
