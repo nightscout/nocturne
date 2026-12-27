@@ -329,10 +329,10 @@ pub(crate) fn eval_held(node: &Node, path: &str, env: &mut Env) -> Held {
 /// Records the node in [`Env::nodes`], its place taken before its children
 /// take theirs.
 fn eval_payload_held(payload: &Payload, path: &str, env: &mut Env) -> Held {
-    let id = env.nodes.as_mut().map(|nodes| {
+    let id = env.nodes.as_ref().map(Vec::len);
+    if let Some(nodes) = &mut env.nodes {
         nodes.push(Truth::Unknown);
-        nodes.len() - 1
-    });
+    }
     let held = dispatch(payload, path, env);
     if let Some(node) = id.and_then(|id| env.nodes.as_mut()?.get_mut(id)) {
         *node = held.truth;

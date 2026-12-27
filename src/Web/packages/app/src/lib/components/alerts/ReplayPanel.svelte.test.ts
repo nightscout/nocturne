@@ -42,6 +42,7 @@ describe("ReplayPanel", () => {
     asked.requests.length = 0;
     asked.result = null;
     savedRules = [];
+    sessionStorage.clear();
   });
 
   it("asks the user to try again when the replay fails for no stated reason", async () => {
@@ -88,6 +89,94 @@ describe("ReplayPanel", () => {
 
     await expect.element(page.getByRole("switch", { name: "Disable Night low" })).toBeVisible();
     expect(page.getByRole("switch", { name: "Disable Night low" }).elements()).toHaveLength(1);
+  });
+
+  describe("a rule switched off", () => {
+    const saved = (id: string, name: string): AlertRuleResponse => ({
+      id,
+      name,
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+    });
+    const request = (index: number) => asked.requests[index] as Record<string, unknown>;
+    const turn = (name: string) => page.getByRole("switch", { name }).click();
+
+    beforeEach(() => {
+      asked.result = {
+        windowStart: "2026-03-04T05:00:00.1234567Z",
+        windowEnd: "2026-03-05T05:00:00.1234567Z",
+        events: [],
+      };
+      savedRules = [saved("R1", "Night low"), saved("R2", "Day low")];
+    });
+
+    it("is left out of a new replay of the same window, and comes back", async () => {
+      await render(ReplayPanel, {});
+      await turn("Disable Night low");
+
+      await expect.poll(() => asked.requests).toHaveLength(2);
+      expect(request(0).excludedRuleIds).toBeUndefined();
+      expect(request(1)).toMatchObject({
+        from: "2026-03-04T05:00:00.123Z",
+        to: "2026-03-05T05:00:00.123Z",
+        excludedRuleIds: ["R1"],
+      });
+
+      await turn("Enable Night low");
+      await expect.poll(() => asked.requests).toHaveLength(3);
+      expect(request(2).excludedRuleIds).toBeUndefined();
+    });
+
+    it("is left out of the replay of a rule under test, which can be that rule", async () => {
+      await render(ReplayPanel, { rule: nightLow, editingRuleId: "R1" });
+      await turn("Disable Night low");
+
+      await expect.poll(() => asked.requests).toHaveLength(2);
+      expect(request(1)).toMatchObject({ rule: nightLow, excludedRuleIds: ["R1"] });
+    });
+
+    it("keeps the replay on screen while the next one runs, and then shows both switches that moved", async () => {
+      await render(ReplayPanel, {});
+      const first = asked.result;
+      const waiting = Promise.withResolvers<unknown>();
+      await expect.element(page.getByRole("switch", { name: "Disable Night low" })).toBeVisible();
+      asked.result = waiting.promise;
+      await turn("Disable Night low");
+      await expect.element(page.getByText("Running…")).toBeVisible();
+      await turn("Disable Day low");
+      expect(asked.requests).toHaveLength(2);
+
+      asked.result = first;
+      waiting.resolve(first);
+
+      await expect.poll(() => asked.requests).toHaveLength(3);
+      expect(request(2).excludedRuleIds).toEqual(["R1", "R2"]);
+    });
+
+    it("is left out of the first replay of the next visit in the tab", async () => {
+      const { unmount } = await render(ReplayPanel, {});
+      await turn("Disable Night low");
+      await expect.poll(() => asked.requests).toHaveLength(2);
+      await unmount();
+
+      await render(ReplayPanel, {});
+
+      await expect.poll(() => asked.requests).toHaveLength(3);
+      expect(request(2).excludedRuleIds).toEqual(["R1"]);
+      await expect.element(page.getByRole("switch", { name: "Enable Night low" })).toBeVisible();
+      expect(asked.requests).toHaveLength(3);
+    });
+
+    it("takes the old replay away when the new one fails", async () => {
+      await render(ReplayPanel, {});
+      await expect.element(page.getByRole("switch", { name: "Disable Night low" })).toBeVisible();
+      asked.result = null;
+      await turn("Disable Night low");
+
+      await expect.element(page.getByRole("alert")).toBeVisible();
+      expect(page.getByRole("switch").elements()).toHaveLength(0);
+      expect(asked.requests).toHaveLength(2);
+    });
   });
 
   describe("for a person in New York", () => {
