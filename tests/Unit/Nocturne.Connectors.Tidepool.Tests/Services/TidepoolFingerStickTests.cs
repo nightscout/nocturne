@@ -322,6 +322,58 @@ public class TidepoolFingerStickTests
         CheckIds.Should().Equal("s1");
     }
 
+    /// <summary>A run that stops while it deletes leaves nothing that the next run takes for a test of its own.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ALongHistoryThatStops_EndsWithEveryTestOnce(int deletesDone)
+    {
+        var tests = TidepoolConnectorService.FingerStickBatch + 1;
+        var sticks = Enumerable.Range(1, tests).SelectMany(i => new[]
+        {
+            Stick($"meter{i}", Noon.AddYears(-1).AddHours(-i).AddMinutes(3)), Linked($"pump{i}", Noon.AddYears(-1).AddHours(-i)),
+        }).ToArray();
+        _account.Sticks.AddRange(sticks);
+        await StoredAsReadingAsync(sticks);
+        _store.FailsReadingDelete = () => _store.DeletedReadings.Count >= deletesDone;
+
+        (await SyncAsync()).Success.Should().BeFalse();
+        _store.FailsReadingDelete = () => false;
+        _clock.Advance(TidepoolConstants.LookBackRetryInterval);
+        (await SyncAsync()).Success.Should().BeTrue();
+
+        CheckIds.Should().BeEquivalentTo(Enumerable.Range(1, tests).Select(i => $"meter{i}"));
+        ReadingIds.Should().BeEmpty();
+    }
+
+    /// <summary>An account with no other treatment writes its first ones as a backfill. A check in the place of a reading is announced with its delete.</summary>
+    [Fact]
+    public async Task ACheckInThePlaceOfARecentReading_IsAnnounced()
+    {
+        JsonObject[] sticks = [Stick("old", Noon.AddHours(-25)), Stick("new", Noon.AddHours(-23))];
+        _account.Sticks.AddRange(sticks);
+        await StoredAsReadingAsync(sticks);
+
+        await SyncAsync();
+
+        _store.CheckOrigins.Should().Contain("tidepool_new", WriteOrigin.Live).And.Contain("tidepool_old", WriteOrigin.Backfill);
+    }
+
+    /// <summary>With no sensor reading stored, the sensor glucose is read from the first-sync start once, not on every run.</summary>
+    [Fact]
+    public async Task WithoutASensor_TheSensorGlucoseGoesOnFromItsLastLookBack()
+    {
+        await SyncAsync();
+        _account.Queries.Clear();
+        _clock.Advance(TimeSpan.FromMinutes(5));
+
+        await SyncAsync();
+
+        _account.Queries.Should().ContainSingle(query => query.Contains("type=cbg", StringComparison.Ordinal))
+            .Which.Should().Contain("startDate=2026-03-01T11:55:00");
+    }
+
     [Fact]
     public async Task ALongHistory_IsWrittenInBatches()
     {
@@ -337,7 +389,6 @@ public class TidepoolFingerStickTests
         _store.DeletedReadings.Select(delete => delete.LegacyIds.Count).Should().Equal(TidepoolConnectorService.FingerStickBatch, 1);
     }
 
-    /// <summary>The runs after the first read every stick from the newest stored one, and none a second time under another id.</summary>
     [Fact]
     public async Task ARangeAPersonAsksFor_CorrectsTheReadingsInIt()
     {

@@ -311,6 +311,12 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     /// <summary>Each delete of sensor readings, with how it was announced.</summary>
     public List<(IReadOnlySet<string> LegacyIds, WriteOrigin Origin)> DeletedReadings { get; } = [];
 
+    /// <summary>Whether the next delete of sensor readings fails.</summary>
+    public Func<bool> FailsReadingDelete { get; set; } = () => false;
+
+    /// <summary>How each BG check was first announced, by legacy id.</summary>
+    public Dictionary<string, WriteOrigin> CheckOrigins { get; } = [];
+
     public Task<HeldLegacyIds> GetHeldSensorGlucoseIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
     {
         var deleted = legacyIds.Where(ReadingsDeletedByPerson.Contains).ToHashSet();
@@ -321,6 +327,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     public Task<int> DeleteSensorGlucoseAsync(string source, IReadOnlySet<string> legacyIds, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
+        if (FailsReadingDelete())
+            throw new HttpRequestException("store down");
         DeletedReadings.Add((legacyIds, origin));
         return Remove(key => key.Type == nameof(SensorGlucose) && legacyIds.Contains(key.Key));
     }
@@ -383,7 +391,13 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
             return Task.FromResult(_stored.Keys.Where(gone).ToList().Count(_stored.Remove));
     }
 
-    public Task<bool> PublishBGChecksAsync(IEnumerable<BGCheck> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> PublishBGChecksAsync(IEnumerable<BGCheck> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        var checks = records.ToList();
+        foreach (var check in checks.Where(check => check.LegacyId is not null))
+            CheckOrigins.TryAdd(check.LegacyId!, origin);
+        return Keep(checks);
+    }
     public Task<bool> PublishBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, IReadOnlySet<string>? kept = null, bool reconcile = true, Func<string, SourcePosition?>? positionOf = null, bool scheduleAsRead = false) { var spans = records.ToList(); lock (_gate) { _schedulesAsRead.Add(scheduleAsRead); _positionReaders.Add(positionOf); _tempBasalPublishes.Add(([.. spans.Select(span => span.LegacyId)], reconcile)); } return Keep(spans); }
     public Task<bool> PublishBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);

@@ -3,7 +3,7 @@ using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Connectors;
 
@@ -15,6 +15,7 @@ namespace Nocturne.API.Services.Connectors;
 /// Finger sticks from Tidepool were once stored as sensor readings, so an alert could rest on them alone. It must not end
 /// without a word.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Writes only notifications and the ledger of who got one. The guard reads the sensor readings the job looks for as written, hence the declaration.")]
 public sealed class FingerSticksOnlyNoticeJob(
     IServiceProvider serviceProvider,
     OwnerNotices notices,
@@ -32,8 +33,6 @@ public sealed class FingerSticksOnlyNoticeJob(
 
     /// <summary>How long a site has no sensor reading before it counts as one without a sensor, a break between two included.</summary>
     internal static readonly TimeSpan Recent = TimeSpan.FromDays(30);
-
-    private const int ChecksRead = 100;
 
     internal static readonly OwnerNotice Notice = new(
         Source, "finger_sticks_only", InAppNotificationType.ConnectorFingerSticksOnly, ConnectorId,
@@ -65,8 +64,8 @@ public sealed class FingerSticksOnlyNoticeJob(
     {
         var now = time.GetUtcNow().UtcDateTime;
         var checks = await services.GetRequiredService<IBGCheckRepository>().GetAsync(
-            now - Recent, null, null, DataSources.TidepoolConnector, limit: ChecksRead, ct: ct);
-        return checks.Any(check => check.GlucoseType != GlucoseType.Sensor)
+            now - Recent, null, null, DataSources.TidepoolConnector, limit: 1, ct: ct);
+        return checks.Any()
             && !(await services.GetRequiredService<ISensorGlucoseRepository>().GetAsync(now - Recent, null, null, null, limit: 1, ct: ct)).Any();
     }
 }

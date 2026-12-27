@@ -10,7 +10,7 @@ namespace Nocturne.Connectors.Tidepool.Services;
 
 public partial class TidepoolConnectorService
 {
-    /// <summary>How many finger sticks are written at a time, so that a long history that stops goes on where it was.</summary>
+    /// <summary>How many finger sticks are looked up, written or deleted at a time.</summary>
     internal const int FingerStickBatch = 500;
 
     private Task<DateTime?> FingerStickHistoryReadAsync(CancellationToken cancellationToken) =>
@@ -28,7 +28,7 @@ public partial class TidepoolConnectorService
             var lastRead = await LookBackStampAsync(TidepoolConstants.LookBackReadStamp(SyncDataType.ManualBG), cancellationToken);
             from = await FingerStickHistoryReadAsync(cancellationToken) is null
                 ? Clock.GetUtcNow().UtcDateTime - LiveSpan
-                : TreatmentResumePoint(request, sync.Config, SyncDataType.ManualBG, lastRead);
+                : ResumePointOf(request, sync.Config, SyncDataType.ManualBG, lastRead);
         }
 
         await ReadFingerSticksAsync(sync, from, request.To, cancellationToken);
@@ -48,12 +48,10 @@ public partial class TidepoolConnectorService
     {
         var now = Clock.GetUtcNow().UtcDateTime;
         var lookBackStamp = TidepoolConstants.LookBackReadStamp(SyncDataType.ManualBG);
-        if (await FingerStickHistoryReadAsync(cancellationToken) is null)
+        if (await FingerStickHistoryReadAsync(cancellationToken) is null
+            && await LookBackIsDueAsync(
+                TidepoolConstants.FingerStickHistoryAttemptStamp, null, TidepoolConstants.LookBackInterval, now, cancellationToken))
         {
-            if (!await LookBackIsDueAsync(
-                    TidepoolConstants.FingerStickHistoryAttemptStamp, null, TidepoolConstants.LookBackInterval, now, cancellationToken))
-                return;
-
             await RecordLookBackAsync([TidepoolConstants.FingerStickHistoryAttemptStamp], now, cancellationToken);
             if (await ReadFingerSticksAsync(sync, null, null, cancellationToken, isHistory: true))
                 await RecordLookBackAsync(
@@ -62,7 +60,8 @@ public partial class TidepoolConnectorService
                         : [TidepoolConstants.FingerStickHistoryReadStamp],
                     now, cancellationToken);
         }
-        else if (sync.ActiveTypes.Contains(SyncDataType.ManualBG)
+
+        if (sync.ActiveTypes.Contains(SyncDataType.ManualBG)
             && await LookBackIsDueAsync(
                 SyncDataType.ManualBG, await LookBackStampAsync(lookBackStamp, cancellationToken), now, cancellationToken))
         {
@@ -91,7 +90,7 @@ public partial class TidepoolConnectorService
         }
 
         if (Publisher is not { IsAvailable: true } publisher)
-            return await SaveFingerSticksAsync(sync, [.. _fingerStickMapper.Map(answer).Select(stick => stick.Check)], isHistory, cancellationToken);
+            return await SaveFingerSticksAsync(sync, _fingerStickMapper.Map(answer), _ => null, cancellationToken);
 
         var sticks = _fingerStickMapper.Map(answer);
         HashSet<string> readings = new(StringComparer.Ordinal);
@@ -117,51 +116,58 @@ public partial class TidepoolConnectorService
             .Distinct()
             .OrderBy(stick => stick.Check.Timestamp)
             .ToList();
-        if (chosen.Count == 0)
-            return await SaveFingerSticksAsync(sync, [], isHistory, cancellationToken);
 
-        // Newest first, so what a person looks at now is right first.
-        foreach (var batch in Enumerable.Reverse(chosen).Chunk(FingerStickBatch))
-        {
-            if (!await SaveFingerSticksAsync(
-                    sync, [.. batch.Where(stick => !copies.ContainsKey(stick)).Select(stick => stick.Check)], isHistory, cancellationToken))
-                return false;
+        // A check that takes the place of a reading is announced as the delete of that reading is.
+        var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveSpan;
+        WriteOrigin? OriginOf(FingerStick stick) =>
+            stick.Check.Timestamp < liveFrom && (isHistory || IsReading(stick)) ? WriteOrigin.Backfill
+                : IsReading(stick) ? WriteOrigin.Live
+                : null;
+        if (!await SaveFingerSticksAsync(
+                sync, [.. chosen.Where(stick => !copies.ContainsKey(stick))], OriginOf, cancellationToken))
+            return false;
 
-            // After the publish, so that a stick is never missing.
-            var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveSpan;
-            foreach (var part in batch.Where(stick => readings.Contains(stick.Check.LegacyId!)).GroupBy(stick => stick.Check.Timestamp >= liveFrom))
-                await publisher.Glucose.DeleteSensorGlucoseAsync(
-                    ConnectorSource, IdsOf(part), part.Key ? WriteOrigin.Live : WriteOrigin.Backfill, cancellationToken);
-            if (batch.Any(copies.ContainsKey))
-                await publisher.Treatments.WithdrawTreatmentsAsync(
-                    SyncDataType.ManualBG, ConnectorSource, IdsOf(batch.Where(copies.ContainsKey)), cancellationToken);
-        }
+        // Only now, so that a stick is never missing, and the copies first: a run that stops between leaves no copy
+        // without the original that hides it from the next run.
+        var hidden = chosen.Where(copies.ContainsKey).ToList();
+        foreach (var batch in hidden.Chunk(FingerStickBatch))
+            await publisher.Treatments.WithdrawTreatmentsAsync(
+                SyncDataType.ManualBG, ConnectorSource, IdsOf(batch), cancellationToken);
+        foreach (var part in chosen.Where(IsReading).GroupBy(stick => (IsOriginal: !copies.ContainsKey(stick), Origin: OriginOf(stick)!.Value))
+                     .OrderBy(part => part.Key.IsOriginal))
+            foreach (var batch in part.Chunk(FingerStickBatch))
+                await publisher.Glucose.DeleteSensorGlucoseAsync(ConnectorSource, IdsOf(batch), part.Key.Origin, cancellationToken);
 
         return true;
+
+        bool IsReading(FingerStick stick) => readings.Contains(stick.Check.LegacyId!);
 
         static HashSet<string> IdsOf(IEnumerable<FingerStick> sticks) =>
             sticks.Select(stick => stick.Check.LegacyId!).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>
-    ///     Publishes <paramref name="checks"/>. Those of a history older than <see cref="BaseConnectorService{TConfig}.LiveSpan"/>
-    ///     are written as a backfill, so years of them are neither broadcast nor written back to Nightscout one by one.
+    ///     Publishes the checks of <paramref name="sticks"/>, the newest first, each with the origin of
+    ///     <paramref name="originOf"/> or, for null, that of the run.
     /// </summary>
     private async Task<bool> SaveFingerSticksAsync(
-        TypeSync sync, List<BGCheck> checks, bool isHistory, CancellationToken cancellationToken)
+        TypeSync sync, List<FingerStick> sticks, Func<FingerStick, WriteOrigin?> originOf, CancellationToken cancellationToken)
     {
-        var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveSpan;
-        var older = isHistory ? checks.Where(check => check.Timestamp < liveFrom).ToList() : [];
-        var recent = checks.Except(older).ToList();
-        return await SaveAsync(recent, null) && (older.Count == 0 || await SaveAsync(older, WriteOrigin.Backfill));
+        var isOn = sync.ActiveTypes.Contains(SyncDataType.ManualBG);
+        if (isOn && sticks.Count == 0)
+            await PublishRecordTypeAsync(sync.Result, sync.ActiveTypes, new List<BGCheck>(), sync.Config, cancellationToken);
 
-        async Task<bool> SaveAsync(List<BGCheck> batch, WriteOrigin? origin)
+        foreach (var part in Enumerable.Reverse(sticks).GroupBy(originOf))
         {
-            if (sync.ActiveTypes.Contains(SyncDataType.ManualBG))
-                return await PublishRecordTypeAsync(sync.Result, sync.ActiveTypes, batch, sync.Config, cancellationToken, origin: origin)
-                       || batch.Count == 0;
-
-            return batch.Count == 0 || await PublishByRouteAsync(batch, sync.Config, cancellationToken, origin);
+            foreach (var batch in part.Select(stick => stick.Check).Chunk(FingerStickBatch))
+            {
+                if (!(isOn
+                        ? await PublishRecordTypeAsync(sync.Result, sync.ActiveTypes, [.. batch], sync.Config, cancellationToken, origin: part.Key)
+                        : await PublishByRouteAsync(batch, sync.Config, cancellationToken, part.Key)))
+                    return false;
+            }
         }
+
+        return true;
     }
 }

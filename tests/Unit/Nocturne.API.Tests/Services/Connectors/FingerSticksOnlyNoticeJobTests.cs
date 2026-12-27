@@ -82,7 +82,7 @@ public sealed class FingerSticksOnlyNoticeJobTests : IDisposable
     [InlineData("tidepool", true, null, 1, null, 1)]
     [InlineData("tidepool", true, GlucoseType.Finger, 1, 31, 1)]
     [InlineData("tidepool", true, GlucoseType.Finger, 1, 29, 0)]
-    [InlineData("tidepool", true, GlucoseType.Sensor, 1, null, 0)]
+    [InlineData("tidepool", true, GlucoseType.Sensor, 1, null, 1)]
     [InlineData("tidepool", true, GlucoseType.Finger, 31, null, 0)]
     [InlineData("tidepool", false, GlucoseType.Finger, 1, null, 0)]
     [InlineData("glooko", true, GlucoseType.Finger, 1, null, 0)]

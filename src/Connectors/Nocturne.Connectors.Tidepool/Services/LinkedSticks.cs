@@ -1,4 +1,5 @@
 using Nocturne.Connectors.Tidepool.Mappers;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Tidepool.Services;
@@ -10,9 +11,6 @@ internal static class LinkedSticks
 {
     /// <summary>How far the clocks of a meter and a pump may lie apart.</summary>
     internal static readonly TimeSpan Window = DuplicateMatchingWindow.Drifted;
-
-    /// <summary>How much of a value the change of units and its rounding can take.</summary>
-    private const double SameMgdl = 0.5;
 
     /// <summary>
     ///     The sticks of <paramref name="sticks"/>, in time order, that a device got from a meter and that another
@@ -35,7 +33,7 @@ internal static class LinkedSticks
             var original = shown.Skip(first)
                 .TakeWhile(stick => stick.Check.Timestamp - linked.Check.Timestamp <= Window)
                 .FirstOrDefault(stick => stick.DeviceId != linked.DeviceId
-                    && Math.Abs(stick.Check.Mgdl - linked.Check.Mgdl) < SameMgdl
+                    && IsSameValue(stick.Check.Mgdl, linked.Check.Mgdl)
                     && !taken.Contains((linked.DeviceId, stick)));
             if (original is null)
             {
@@ -50,5 +48,21 @@ internal static class LinkedSticks
         }
 
         return copies;
+    }
+
+    /// <summary>
+    ///     Whether two values are the same whole mg/dL, or one is given in tenths of a mmol/L and the other rounds to it:
+    ///     120 mg/dL in one device is 6.7 mmol/L, or 120.7 mg/dL, in another.
+    /// </summary>
+    private static bool IsSameValue(double a, double b)
+    {
+        if (Math.Abs(a - b) < 0.5)
+            return true;
+
+        double tenthsOfA = Tenths(a), tenthsOfB = Tenths(b);
+        return Math.Round(tenthsOfA) == Math.Round(tenthsOfB) && (IsWhole(tenthsOfA) || IsWhole(tenthsOfB));
+
+        static double Tenths(double mgdl) => mgdl / GlucoseConstants.MgdlPerMmol * 10;
+        static bool IsWhole(double value) => Math.Abs(value - Math.Round(value)) < 1e-6;
     }
 }

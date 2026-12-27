@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Nocturne.Connectors.Tidepool.Mappers;
 using Nocturne.Connectors.Tidepool.Services;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -32,6 +33,18 @@ public class LinkedSticksTests
     [InlineData(1, 119, false)]
     public void ALinkedStick_IsACopyOfTheSameValueCloseInTime(double minutes, double mgdl, bool isCopy) =>
         CopiesIn(Of("meter", 0), Linked("pump", minutes, mgdl)).Any().Should().Be(isCopy);
+
+    [Theory]
+    [InlineData(120, true)]
+    [InlineData(121, true)]
+    [InlineData(119, false)]
+    [InlineData(122, false)]
+    public void AValueInTenthsOfAMmol_IsTheMgdlThatRoundsToIt(double mgdl, bool isCopy)
+    {
+        var mmol = 6.7 * GlucoseConstants.MgdlPerMmol;
+        CopiesIn(Of("meter", 0, mmol), Linked("pump", 1, mgdl)).Any().Should().Be(isCopy);
+        CopiesIn(Of("meter", 0, mgdl), Linked("pump", 1, mmol)).Any().Should().Be(isCopy);
+    }
 
     [Fact]
     public void AStickThatIsNotLinked_IsNeverACopy() =>
