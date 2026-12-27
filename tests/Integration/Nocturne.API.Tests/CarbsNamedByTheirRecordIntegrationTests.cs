@@ -170,16 +170,55 @@ public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture f
     public async Task Carbs_of_a_meal_with_no_legacy_id_leave_its_bolus(string way, bool wholeUuid)
     {
         var carbs = await StoreMealAsync();
-        await using (var conn = await OpenPostgresAsync())
-        {
-            await conn.PinTenantAsync(Fixture.TenantId);
-            await conn.ExecuteAsync("UPDATE carb_intakes SET legacy_id = NULL; UPDATE boluses SET legacy_id = NULL");
-        }
+        await ExecuteAsync("UPDATE carb_intakes SET legacy_id = NULL; UPDATE boluses SET legacy_id = NULL");
+        var sent = Carbs(NameOf(carbs, wholeUuid), 20);
+        // v3 finds the meal by the id and may not change its type.
+        sent["eventType"] = way == "v3 post" ? "Meal Bolus" : "Carb Correction";
 
-        await SendAsync(way, Carbs(NameOf(carbs, wholeUuid), 20), mayRefuse: true);
+        await SendAsync(way, sent);
 
-        (await ServedAsync()).Sum(t => t.Insulin).Should().Be(1);
+        (await ServedAsync()).Should().Equal((1, Replaces(way) ? 20 : 10));
         (await CarbRowAsync()).Should().Be(carbs);
+    }
+
+    [Theory]
+    [MemberData(nameof(WaysAndIds))]
+    public async Task Carbs_a_person_deleted_from_a_meal_with_no_legacy_id_stay_deleted_and_leave_its_bolus(string way, bool wholeUuid)
+    {
+        var carbs = await StoreMealAsync();
+        await ExecuteAsync("UPDATE carb_intakes SET legacy_id = NULL; UPDATE boluses SET legacy_id = NULL");
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{carbs}")).IsSuccessStatusCode.Should().BeTrue();
+
+        await SendAsync(way, Carbs(NameOf(carbs, wholeUuid), 10), mayRefuse: true);
+
+        (await ServedAsync()).Should().Equal((1, null));
+    }
+
+    [Theory]
+    [MemberData(nameof(WaysAndIds))]
+    public async Task Carbs_the_system_deleted_from_a_meal_with_no_legacy_id_are_stored_beside_its_bolus(string way, bool wholeUuid)
+    {
+        var carbs = await StoreMealAsync();
+        await ExecuteAsync(
+            "UPDATE carb_intakes SET legacy_id = NULL, deleted_at = now(), deleted_by_user = false; UPDATE boluses SET legacy_id = NULL");
+
+        await SendAsync(way, Carbs(NameOf(carbs, wholeUuid), 10));
+
+        (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (1, null), (null, 10) });
+    }
+
+    [Fact]
+    public async Task Insulin_that_cannot_be_read_is_refused_and_leaves_the_bolus()
+    {
+        var carbs = await StoreMealAsync();
+        await TakeCarbsAsync("edit");
+        var sent = Carbs(NameOf(carbs, wholeUuid: false), 0);
+        sent.Remove("carbs");
+        sent["insulin"] = "abc";
+
+        await SendAsync("v1 post", sent, mayRefuse: true);
+
+        (await ServedAsync()).Should().Equal((1, null));
     }
 
     [Theory]
@@ -187,11 +226,7 @@ public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture f
     public async Task Stored_carbs_served_apart_from_the_bolus_are_replaced_alone(string way, bool wholeUuid)
     {
         var carbs = await StoreMealAsync();
-        await using (var conn = await OpenPostgresAsync())
-        {
-            await conn.PinTenantAsync(Fixture.TenantId);
-            await conn.ExecuteAsync("UPDATE carb_intakes SET correlation_id = @group WHERE id = @id", ("group", Guid.CreateVersion7()), ("id", carbs));
-        }
+        await ExecuteAsync("UPDATE carb_intakes SET correlation_id = @group WHERE id = @id", ("group", Guid.CreateVersion7()), ("id", carbs));
         (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (1, null), (null, 10) });
 
         var sent = Carbs(NameOf(carbs, wholeUuid), 20);
@@ -254,6 +289,13 @@ public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture f
     {
         await SendAsync("v1 post", Bolus(Meal, 1, 10));
         return await CarbRowAsync();
+    }
+
+    private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
+    {
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        await conn.ExecuteAsync(sql, parameters);
     }
 
     private async Task<Guid> CarbRowAsync() =>

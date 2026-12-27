@@ -664,9 +664,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// Points each upload of <paramref name="plans"/> that names deleted carbs by the id of their record at that id, when
-    /// they hold the legacy id of a bolus that is still stored. The client knows only the carbs by it, as with live ones
-    /// (<see cref="MealCarbsApartScope"/>), and under the legacy id the upload would drop the bolus. Carbs a person
-    /// deleted stay deleted.
+    /// they hold the legacy id of a bolus that is still stored, or none. The client knows only the carbs by it, as with
+    /// live ones (<see cref="MealCarbsApartScope"/>). Under the legacy id, or one its whole group is given, the upload
+    /// would drop the bolus. Carbs a person deleted stay deleted.
     /// </summary>
     /// <remarks>
     /// An upload with insulin replaces the bolus. Carbs that were changed into a dose leave the same rows as a meal that
@@ -679,26 +679,25 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return;
 
         var named = plans
-            .Where(p => p.Key.Insulin is not > 0 && p.Value is { Adopt: false, Id: not null, DocumentId: not null } && p.Value.Id != p.Value.DocumentId)
-            .Select(p => (Treatment: p.Key, Key: p.Value.Id!, Name: p.Value.DocumentId!))
+            .Where(p => p.Key.Insulin is not > 0 && !p.Key.UnreadDoses.HasFlag(UnreadDoses.Insulin)
+                && p.Value is { Id: not null, DocumentId: not null } && (p.Value.Adopt || p.Value.Id != p.Value.DocumentId))
+            .Select(p => (Treatment: p.Key, Key: p.Value.Adopt ? null : p.Value.Id, Name: p.Value.DocumentId!))
             .ToList();
-        if (named.Count == 0)
-            return;
-
-        var (held, deletedByUser) = await _repositories.Boluses.GetHeldLegacyIdsAsync([.. named.Select(n => n.Key).Distinct(StringComparer.Ordinal)], ct);
-        named.RemoveAll(n => !held.Contains(n.Key) || deletedByUser.Contains(n.Key));
+        string[] keys = [.. named.Select(n => n.Key).OfType<string>().Distinct(StringComparer.Ordinal)];
+        var (held, deletedByUser) = await _repositories.Boluses.GetHeldLegacyIdsAsync(keys, ct);
+        named.RemoveAll(n => n.Key is { } key && (!held.Contains(key) || deletedByUser.Contains(key)));
         var ranges = LegacyWireIdLookups.OwnIdRanges([.. named.Select(n => n.Name)]);
         if (ranges.Count == 0)
             return;
 
-        var stayDeleted = (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync([.. named.Select(n => n.Key)], ct)).DeletedByUser;
+        var stayDeleted = (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(keys, ct)).DeletedByUser;
         await using var db = await _contexts.CreateAsync(ct);
         foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
         {
             var deleted = await db.CarbIntakes.IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null && e.LegacyId != null)
+                .Where(e => e.DeletedAt != null)
                 .Where(LegacyWireIdLookups.IdInAnyRange<CarbIntakeEntity>(chunk))
-                .Select(e => new { e.Id, LegacyId = e.LegacyId! })
+                .Select(e => new { e.Id, e.LegacyId, ByUser = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) })
                 .ToListAsync(ct);
             foreach (var row in deleted)
             {
@@ -707,7 +706,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 foreach (var (treatment, _, name) in named.Where(n => n.Key == row.LegacyId && names.Contains(n.Name)))
                 {
                     plans[treatment] = new PlannedIdentity(id, Adopt: false, Echo: false) { DocumentId = name };
-                    if (stayDeleted.Contains(row.LegacyId))
+                    if (row.LegacyId is { } key ? stayDeleted.Contains(key) : row.ByUser)
                         _deletedByUser.AddOrUpdate(treatment, new DeletedByUser(id, Tombstones: 1));
                 }
             }
