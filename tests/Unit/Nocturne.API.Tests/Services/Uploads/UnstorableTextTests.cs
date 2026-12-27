@@ -65,6 +65,43 @@ public class UnstorableTextTests
         UnstorableText.ReasonFor(profile).Should().Be(reason);
     }
 
+    /// <summary>A time in microseconds, sent as if it were in milliseconds.</summary>
+    private const long Microseconds = 1_767_268_800_000_000;
+
+    [Theory]
+    [InlineData(null, 0, Microseconds, null, true)]
+    [InlineData(null, -Microseconds, null, "2026-01-01T12:00:00Z", true)]
+    [InlineData("2026-01-01T12:00:00Z", Microseconds, Microseconds, null, false)]
+    [InlineData(null, 0, Microseconds, "2026-01-01T12:00:00Z", false)]
+    [InlineData(null, 1_767_268_800_000, Microseconds, null, false)]
+    public void A_profile_is_refused_for_the_time_it_would_start_at(
+        string? startDate, long mills, long? date, string? createdAt, bool refused)
+    {
+        Profile Of(bool? isValid) => new()
+        {
+            StartDate = startDate, Mills = mills, Date = date, CreatedAt = createdAt, IsValid = isValid,
+            Store = new() { ["Default"] = new ProfileData() },
+        };
+
+        UnstorableText.ReasonFor(Of(null)).Should().Be(refused ? RepresentableInstant.Message : null);
+        UnstorableText.ReasonFor(Of(false)).Should().BeNull("a delete names the profile by its id");
+    }
+
+    [Theory]
+    [InlineData(Microseconds, null, true)]
+    [InlineData(-Microseconds, null, true)]
+    [InlineData(0, Microseconds, true)]
+    [InlineData(1_767_268_800_000, Microseconds, false)]
+    [InlineData(0, null, false)]
+    public void A_status_or_an_activity_is_refused_for_the_time_it_would_be_dated_by(long mills, long? other, bool refused)
+    {
+        var reason = refused ? RepresentableInstant.Message : null;
+
+        UnstorableText.TimeReasonFor(new DeviceStatus { Mills = mills, Date = other }).Should().Be(reason);
+        UnstorableText.TimeReasonFor(new DeviceStatus { Mills = mills, Date = other, IsValid = false }).Should().BeNull();
+        UnstorableText.ReasonFor(new Activity { Type = "Exercise", Mills = mills, Timestamp = other }).Should().Be(reason);
+    }
+
     [Fact]
     public void A_profile_store_that_is_not_written_refuses_nothing()
     {
