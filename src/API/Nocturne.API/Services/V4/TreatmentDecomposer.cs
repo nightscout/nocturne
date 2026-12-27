@@ -665,16 +665,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// Points each upload of <paramref name="plans"/> that names deleted carbs by the id of their record at that id, when
     /// they hold the legacy id of a bolus that is still stored. The client knows only the carbs by it, as with live ones
-    /// (<see cref="MealCarbsApartScope"/>), and under the legacy id the upload would replace the bolus. Carbs a person
-    /// deleted stay deleted; insulin sent with them is a dose of its own, which is not left out.
+    /// (<see cref="MealCarbsApartScope"/>), and under the legacy id the upload would drop the bolus. Carbs a person
+    /// deleted stay deleted.
     /// </summary>
+    /// <remarks>
+    /// An upload with insulin replaces the bolus. Carbs that were changed into a dose leave the same rows as a meal that
+    /// lost its carbs, and that dose, sent again by the id of the carbs, would count twice. A document read from
+    /// Nightscout is told from an edit by what write-back sent, under the legacy id.
+    /// </remarks>
     private async Task LeaveTheBolusOfDeletedCarbsAsync(Dictionary<Treatment, PlannedIdentity> plans, CancellationToken ct)
     {
         if (ReadFromNightscout)
             return;
 
         var named = plans
-            .Where(p => p.Value is { Adopt: false, Id: not null, DocumentId: not null } && p.Value.Id != p.Value.DocumentId)
+            .Where(p => p.Key.Insulin is not > 0 && p.Value is { Adopt: false, Id: not null, DocumentId: not null } && p.Value.Id != p.Value.DocumentId)
             .Select(p => (Treatment: p.Key, Key: p.Value.Id!, Name: p.Value.DocumentId!))
             .ToList();
         if (named.Count == 0)
@@ -686,13 +691,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (ranges.Count == 0)
             return;
 
+        var stayDeleted = (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync([.. named.Select(n => n.Key)], ct)).DeletedByUser;
         await using var db = await _contexts.CreateAsync(ct);
         foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
         {
             var deleted = await db.CarbIntakes.IncludingDeleted().AsNoTracking()
                 .Where(e => e.DeletedAt != null && e.LegacyId != null)
                 .Where(LegacyWireIdLookups.IdInAnyRange<CarbIntakeEntity>(chunk))
-                .Select(e => new { e.Id, e.LegacyId, ByUser = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) })
+                .Select(e => new { e.Id, LegacyId = e.LegacyId! })
                 .ToListAsync(ct);
             foreach (var row in deleted)
             {
@@ -701,7 +707,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 foreach (var (treatment, _, name) in named.Where(n => n.Key == row.LegacyId && names.Contains(n.Name)))
                 {
                     plans[treatment] = new PlannedIdentity(id, Adopt: false, Echo: false) { DocumentId = name };
-                    if (row.ByUser && treatment.Insulin is not > 0)
+                    if (stayDeleted.Contains(row.LegacyId))
                         _deletedByUser.AddOrUpdate(treatment, new DeletedByUser(id, Tombstones: 1));
                 }
             }

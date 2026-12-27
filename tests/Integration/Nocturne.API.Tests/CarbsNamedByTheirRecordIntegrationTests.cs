@@ -76,17 +76,110 @@ public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture f
         (await ServedAsync()).Should().Equal((1, null));
     }
 
+    /// <summary>The stored carbs a person deleted may be a later record than the one the id names.</summary>
     [Fact]
-    public async Task Insulin_sent_with_carbs_a_person_deleted_is_a_dose_beside_the_one_stored()
+    public async Task Carbs_the_meal_got_back_and_a_person_deleted_stay_deleted()
+    {
+        var first = await StoreMealAsync();
+        await TakeCarbsAsync("resend");
+        var second = await StoreMealAsync();
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{second}")).IsSuccessStatusCode.Should().BeTrue();
+
+        await SendAsync("v1 post", Carbs(NameOf(first, wholeUuid: false), 10));
+
+        (await ServedAsync()).Should().Equal((1, null));
+    }
+
+    /// <summary>Carbs changed into a dose leave the rows a meal without its carbs leaves.</summary>
+    [Theory]
+    [InlineData("v1 post", false)]
+    [InlineData("v1 post", true)]
+    [InlineData("v3 bulk", false)]
+    [InlineData("v3 bulk", true)]
+    public async Task A_dose_that_was_carbs_before_counts_once_when_it_is_sent_again_by_their_id(string way, bool wholeUuid)
+    {
+        await SendAsync("v1 post", Carbs(Meal, 10));
+        var id = NameOf(await CarbRowAsync(), wholeUuid);
+
+        foreach (var insulin in new[] { 1, 1, 2 })
+        {
+            await SendAsync(way, Bolus(id, insulin));
+            (await ServedAsync()).Should().Equal((insulin, null));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Insulin_sent_with_carbs_a_person_deleted_does_not_bring_them_back(bool wholeUuid)
     {
         var carbs = await StoreMealAsync();
         (await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{carbs}")).IsSuccessStatusCode.Should().BeTrue();
-        var sent = Carbs(NameOf(carbs, wholeUuid: false), 10);
-        sent["insulin"] = 2;
 
-        await SendAsync("v1 post", sent);
+        await SendAsync("v1 post", Bolus(NameOf(carbs, wholeUuid), 2, 10));
 
-        (await ServedAsync()).Select(t => t.Insulin).Should().BeEquivalentTo(new double?[] { 1, 2 });
+        (await ServedAsync()).Should().Equal((2, null));
+    }
+
+    [Fact]
+    public async Task Carbs_with_no_bolus_that_were_taken_back_come_back_as_the_document_they_were()
+    {
+        await SendAsync("v1 post", Carbs(Meal, 10));
+        var id = NameOf(await CarbRowAsync(), wholeUuid: false);
+        var invalid = Carbs(Meal, 10);
+        invalid["isValid"] = false;
+        await SendAsync("v1 post", invalid);
+
+        await SendAsync("v1 post", Carbs(id, 10));
+        await SendAsync("v1 post", Carbs(Meal, 10));
+
+        (await ServedAsync()).Should().Equal((null, 10));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_batch_with_the_bolus_and_its_former_carbs_stores_both(bool bolusFirst)
+    {
+        var carbs = Carbs(NameOf(await StoreMealAsync(), wholeUuid: false), 10);
+        await TakeCarbsAsync("edit");
+        var bolus = Bolus(Meal, 3);
+
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", bolusFirst ? new JsonArray(bolus, carbs) : new JsonArray(carbs, bolus)))
+            .IsSuccessStatusCode.Should().BeTrue();
+
+        (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (3, null), (null, 10) });
+    }
+
+    [Theory]
+    [MemberData(nameof(WaysAndIds))]
+    public async Task Former_carbs_taken_back_by_their_old_id_leave_the_bolus(string way, bool wholeUuid)
+    {
+        var carbs = Carbs(NameOf(await StoreMealAsync(), wholeUuid), 10);
+        await TakeCarbsAsync("edit");
+        carbs["isValid"] = false;
+
+        await SendAsync(way, carbs, mayRefuse: true);
+
+        (await ServedAsync()).Should().Equal((1, null));
+    }
+
+    /// <summary>A meal entered in Nocturne has no legacy id.</summary>
+    [Theory]
+    [MemberData(nameof(WaysAndIds))]
+    public async Task Carbs_of_a_meal_with_no_legacy_id_leave_its_bolus(string way, bool wholeUuid)
+    {
+        var carbs = await StoreMealAsync();
+        await using (var conn = await OpenPostgresAsync())
+        {
+            await conn.PinTenantAsync(Fixture.TenantId);
+            await conn.ExecuteAsync("UPDATE carb_intakes SET legacy_id = NULL; UPDATE boluses SET legacy_id = NULL");
+        }
+
+        await SendAsync(way, Carbs(NameOf(carbs, wholeUuid), 20), mayRefuse: true);
+
+        (await ServedAsync()).Sum(t => t.Insulin).Should().Be(1);
+        (await CarbRowAsync()).Should().Be(carbs);
     }
 
     [Theory]
