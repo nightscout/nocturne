@@ -471,7 +471,7 @@ public static class PersonEdits
     internal static bool MayHoldUnmarkedEdit<T>(T row, IEnumerable<string> logged, DateTime? auditedSince)
         where T : class, ISystemTimestamped
     {
-        if (row is not IPersonEditedEntity { EditedFields.Length: > 0 } || (row.SysCreatedAt < auditedSince && row.SysUpdatedAt > row.SysCreatedAt))
+        if (row is not IPersonEditedEntity || (row.SysCreatedAt < auditedSince && row.SysUpdatedAt > row.SysCreatedAt))
             return true;
 
         return logged.Intersect(PropertiesOf(row, markedAlone: false)).Except(PropertiesMarked(row)).Any();
@@ -569,7 +569,8 @@ public static class PersonEdits
     /// The rows that hold a person's edit, or the others. A table that does not mark every edit
     /// (<see cref="MarksEveryEdit"/>) is read from the audit log too, and
     /// a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
-    /// holds all that was done to it.
+    /// holds all that was done to it. An update in the log counts when it changed a field that is a person's to change, or does not say what it changed: a pump
+    /// they add is stamped in their request on every dose it explains.
     /// </summary>
     internal static IQueryable<T> WhereEdited<T>(
         this IQueryable<T> rows, NocturneDbContext context, bool edited, DateTime? auditedSince)
@@ -582,6 +583,9 @@ public static class PersonEdits
         var since = auditedSince ?? DateTime.MinValue.ToUniversalTime();
         var edits = context.MutationAuditLog.Where(a =>
             a.EntityType == type && a.Action == "update" && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!));
+        string[] fields = [.. PropertiesOf(Activator.CreateInstance<T>(), markedAlone: false)];
+        if (fields.Length > 0 && context.Database.IsNpgsql())
+            edits = edits.Where(a => a.ChangesJson == null || EF.Functions.JsonExistAny(a.ChangesJson, fields));
         return typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T))
             ? rows.Where(row =>
                 ((string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) != null

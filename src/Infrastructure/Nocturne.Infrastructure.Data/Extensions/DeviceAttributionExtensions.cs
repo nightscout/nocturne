@@ -1,6 +1,8 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
 
@@ -47,6 +49,11 @@ public static class DeviceAttributionExtensions
     /// Sets <c>patient_device_id</c> on the given record ids in one batch, ignoring ids absent for
     /// this tenant. Returns the number of rows updated.
     /// </summary>
+    /// <remarks>
+    /// A dose or note that nothing changed since it was stored still counts as unchanged: once the audit log is purged, a
+    /// change is all that is left to tell that a person may have edited it (<see cref="PersonEdits"/>). A reading is left
+    /// out, as its stream's history reads that time.
+    /// </remarks>
     public static async Task<int> SetPatientDeviceIdsAsync<TEntity>(
         this NocturneDbContext ctx,
         IReadOnlyDictionary<Guid, Guid> patientDeviceIdByRecordId,
@@ -60,6 +67,22 @@ public static class DeviceAttributionExtensions
         foreach (var entity in entities)
             entity.PatientDeviceId = patientDeviceIdByRecordId[entity.Id];
 
-        return entities.Count > 0 ? await ctx.SaveChangesAsync(ct) : 0;
+        Guid[] unchanged = typeof(IPartlyMarkedEdits).IsAssignableFrom(typeof(TEntity)) && typeof(TEntity) != typeof(SensorGlucoseEntity)
+            ? [.. entities.OfType<ISystemTimestamped>().Where(e => e.SysUpdatedAt == e.SysCreatedAt).Cast<IIdentified>().Select(e => e.Id)]
+            : [];
+        if (unchanged.Length == 0)
+            return entities.Count > 0 ? await ctx.SaveChangesAsync(ct) : 0;
+
+        return await ctx.ExecuteInTransactionAsync(
+            async token =>
+            {
+                var saved = await ctx.SaveChangesAsync(token);
+                await ctx.Set<TEntity>().Where(e => unchanged.Contains(e.Id)).ExecuteUpdateAsync(
+                    s => s.SetProperty(
+                        e => EF.Property<DateTime>(e, nameof(ISystemTimestamped.SysUpdatedAt)),
+                        e => EF.Property<DateTime>(e, nameof(ISystemTimestamped.SysCreatedAt))),
+                    token);
+                return saved;
+            }, ct: ct);
     }
 }

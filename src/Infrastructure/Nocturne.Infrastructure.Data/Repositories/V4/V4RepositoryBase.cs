@@ -1683,10 +1683,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             return new HashSet<string>();
 
         var logged = (await StoredCopies.PersonWritesAsync<TEntity>(ctx, [.. edited.Select(e => e.Id)], ct))
-            .Where(a => a is { Action: "update", ChangesJson: not null })
-            .ToLookup(a => a.EntityId!.Value, a => PersonEdits.PropertiesIn(a.ChangesJson!));
+            .Where(a => a.Action == "update")
+            .ToLookup(a => a.EntityId!.Value, a => a.ChangesJson is { } changes ? PersonEdits.PropertiesIn(changes) : null);
         return edited
-            .Where(e => PersonEdits.MayHoldUnmarkedEdit(e, logged[e.Id].SelectMany(names => names), auditedSince))
+            .Where(e => logged[e.Id].Contains(null)
+                || PersonEdits.MayHoldUnmarkedEdit(e, logged[e.Id].SelectMany(names => names!), auditedSince))
             .Select(e => e.LegacyId!)
             .ToHashSet(StringComparer.Ordinal);
     }

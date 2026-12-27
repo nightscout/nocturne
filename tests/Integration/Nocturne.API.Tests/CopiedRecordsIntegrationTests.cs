@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -401,6 +402,47 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             var stored = (await services.GetRequiredService<ITempBasalRepository>().GetByLegacyIdAsync(id))!;
             (stored.Rate, stored.EndTimestamp).Should().Be((0.5, _t0.AddMinutes(10)));
             (await copied.DeleteAsync<TempBasal>(Source, [id])).Should().Be(0);
+        });
+    }
+
+    /// <summary>
+    /// A pump that a sync copies, or that a person adds, is linked to the temp basals it explains, old ones too. That is no
+    /// edit of them, so they still follow the remote.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_temp_basal_that_a_pump_was_linked_to_counts_as_nobodys_edit(bool byPerson)
+    {
+        var tenant = await NewTenantAsync();
+        var id = Guid.CreateVersion7().ToString();
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Treatments
+            .PublishTempBasalsAsync([Record<TempBasal>(id, 0)], Source, WriteOrigin.Live));
+        var pump = Guid.CreateVersion7();
+        await using (var db = Fixture.CreateDbContext(tenant.TenantId))
+        {
+            db.PatientDevices.Add(new PatientDeviceEntity { Id = pump, TenantId = tenant.TenantId });
+            await db.SaveChangesAsync();
+            if (!byPerson)
+                await db.TempBasals.ExecuteUpdateAsync(t => t
+                    .SetProperty(e => e.SysUpdatedAt, e => e.SysCreatedAt.AddDays(-100)).SetProperty(e => e.SysCreatedAt, e => e.SysCreatedAt.AddDays(-100)));
+        }
+
+        async Task LinkAsync(IServiceProvider services)
+        {
+            var repository = services.GetRequiredService<ITempBasalRepository>();
+            var stored = (await repository.GetByLegacyIdAsync(id))!;
+            (await repository.SetPatientDeviceIdsAsync(new Dictionary<Guid, Guid> { [stored.Id] = pump })).Should().BePositive();
+        }
+        await (byPerson ? AsPersonAsync(tenant, LinkAsync) : InScopeAsync(tenant, LinkAsync));
+
+        await InScopeAsync(tenant, async services =>
+        {
+            (await services.GetRequiredService<ITempBasalRepository>().GetByLegacyIdAsync(id))!.PatientDeviceId.Should().Be(pump);
+            var copied = services.GetRequiredService<IConnectorPublisher>().Copied;
+            (await copied.GetLeftWholeAsync<TempBasal>([id], Source)).Should().BeEmpty();
+            (await copied.GetNewestAsync<TempBasal>(Source, null, 1)).Should().ContainSingle().Which.EditedByPerson.Should().BeFalse();
+            (await copied.DeleteAsync<TempBasal>(Source, [id])).Should().Be(1);
         });
     }
 
