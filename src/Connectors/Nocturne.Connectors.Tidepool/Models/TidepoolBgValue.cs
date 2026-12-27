@@ -32,6 +32,9 @@ public class TidepoolBgValue
     [JsonPropertyName("type")]
     public string? Type { get; set; }
 
+    [JsonPropertyName("subType")]
+    public string? SubType { get; set; }
+
     /// <summary>
     /// Notes Tidepool's uploader leaves about the datum: an array of objects with a <c>code</c>. Kept as JSON, since what
     /// the other members hold depends on the code, and an odd one must not cost the page it came in.

@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -189,6 +190,19 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
                 + await _meterGlucoseRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
                 + await _calibrationRepository.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
         }
+    }
+
+    /// <inheritdoc />
+    public Task<HeldLegacyIds> GetHeldSensorGlucoseIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+        => _sensorGlucoseRepository.GetHeldLegacyIdsAsync(legacyIds, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<int> DeleteSensorGlucoseAsync(
+        string source, IReadOnlySet<string> legacyIds, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        using (PushSystemAudit())
+            return await _sensorGlucoseRepository.DeleteFromSourceAsync(source, legacyIds, origin, cancellationToken);
     }
 
     /// <remarks>
