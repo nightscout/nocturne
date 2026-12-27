@@ -40,8 +40,12 @@ public class PendingIdentityLinkServiceTests
     private readonly TaskCompletionSource<AccountLinkMessage> _delivered = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly OidcProvider _gitHub = new()
     {
-        Id = Guid.NewGuid(), Name = "GitHub", IssuerUrl = "https://github.com", ClientId = "nocturne",
-        IsEnabled = true, TrustEmailForAccountMatching = true,
+        Id = Guid.NewGuid(),
+        Name = "GitHub",
+        IssuerUrl = "https://github.com",
+        ClientId = "nocturne",
+        IsEnabled = true,
+        TrustEmailForAccountMatching = true,
     };
     private readonly PendingIdentityLinkService _service;
     private SubjectRecord _account;

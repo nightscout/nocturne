@@ -44,13 +44,13 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
 
     private RelayDiscordController Controller(bool platformAdmin = false) =>
         new(_rig.DiscordStore, _rig.Links, _rig.Chat, SettableTenantAccessor.Resolved())
-    {
-        ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
-        ControllerContext = new ControllerContext
         {
-            HttpContext = new DefaultHttpContext
+            ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
+            ControllerContext = new ControllerContext
             {
-                Items =
+                HttpContext = new DefaultHttpContext
+                {
+                    Items =
                 {
                     ["AuthContext"] = new AuthContext
                     {
@@ -60,9 +60,9 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
                         IsPlatformAdmin = platformAdmin,
                     },
                 },
+                },
             },
-        },
-    };
+        };
 
     private static string? CodeOf(IActionResult result) =>
         (result as ObjectResult)?.Value is ProblemDetails problem
