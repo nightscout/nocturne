@@ -33,20 +33,11 @@ internal sealed record GlookoV2SpanFeed<T>(
     IReadOnlyList<GlookoV2Span<T>> Spans, IReadOnlyList<DateTime> Deleted, IReadOnlyList<DateTime> Replaced, int Skipped,
     IReadOnlyList<FeedRecord> Times);
 
-/// <summary>
-///     Reads the times of a V2 basal feed. Glooko sends the pump's wall clock with no zone, so when the clocks go back
-///     one hour comes twice.
-/// </summary>
-/// <remarks>
-///     A time that came twice is read at its first showing, unless the record has the offset of the second one, or an
-///     earlier record of the batch starts at the same time: of two that start together, the later one in the order Glooko
-///     sent ran an hour later. Spans that only overlap are left as they are, since nothing shows that a length is the
-///     time that ran and not the time programmed. A record with no length shows nothing either, since Glooko sends such
-///     ones beside a real basal at its start. The first showing keeps the id without a mark, since stored spans have
-///     it, and so does a second showing that is alone in its batch.
-/// </remarks>
+/// <summary>Reads the times of a V2 basal feed (<see cref="GlookoRepeatedHour"/>).</summary>
 internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper timeMapper, ILogger logger)
 {
+    private readonly GlookoRepeatedHour _repeatedHour = new(timeMapper);
+
     /// <summary>
     ///     The earliest time of <paramref name="records"/> that a batch of changed records alone does not settle: that of a
     ///     deleted record, whose id a live one may have, and the earlier one of a record with a time that came twice. Null
@@ -109,21 +100,8 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
 
     private List<GlookoV2Span<T>> Place<T>(List<(T Record, DateTime Raw, DateTime Clock)> timed) where T : class, IGlookoV2Span
     {
-        var starts = timed.Select(span => timeMapper.GetCorrectedGlookoTime(span.Clock)).ToArray();
-        var second = timed.Select(span => timeMapper.SecondShowing(span.Clock)).ToArray();
-        var repeated = Enumerable.Range(0, timed.Count).Where(i => second[i] is not null).ToList();
-        var known = repeated.Where(i => OffsetOf(timed[i].Record) is { } offset
-            && (offset == timed[i].Clock - starts[i] || offset == timed[i].Clock - second[i])).ToHashSet();
-        foreach (var i in known.Where(i => OffsetOf(timed[i].Record) == timed[i].Clock - second[i]))
-            starts[i] = second[i]!.Value;
-
-        var taken = known.Select(i => starts[i]).ToHashSet();
-        foreach (var i in repeated.Where(i => !known.Contains(i) && Length(i) > 0))
-        {
-            if (!taken.Add(starts[i]) && taken.Add(second[i]!.Value))
-                starts[i] = second[i]!.Value;
-        }
-
+        var starts = _repeatedHour.StartsOf(
+            [.. timed.Select((span, i) => new GlookoRepeatedHour.Reading(span.Clock, Length(i) > 0, OffsetOf(span.Record)))]);
         var sharedRaws = Enumerable.Range(0, timed.Count).ToLookup(i => timed[i].Raw, i => starts[i]);
         var again = timed.Select((span, i) => timeMapper.BasalCameTwice(span.Raw, span.Clock) && starts[i] > sharedRaws[span.Raw].Min()).ToArray();
         var startsById = Enumerable.Range(0, timed.Count).ToLookup(i => (timed[i].Raw, again[i]), i => starts[i]);
@@ -146,11 +124,15 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
         int Length(int i) => timed[i].Record.Duration ?? 0;
     }
 
+    /// <summary>
+    ///     The offset Glooko sent, or null for none that says something. Accounts far from UTC were seen to send an offset
+    ///     of zero on every record, so it is what Glooko sends when it does not know the offset.
+    /// </summary>
     private static TimeSpan? OffsetOf(IGlookoV2Span span)
     {
         var text = span.PumpTimestampUtcOffset;
         return TimeSpan.TryParseExact(
-            text?.TrimStart('+', '-'), [@"hh\:mm", "hhmm"], CultureInfo.InvariantCulture, out var size)
+            text?.TrimStart('+', '-'), [@"hh\:mm", "hhmm"], CultureInfo.InvariantCulture, out var size) && size != TimeSpan.Zero
             ? text!.StartsWith('-') ? -size : size
             : null;
     }

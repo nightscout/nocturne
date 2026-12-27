@@ -891,14 +891,15 @@ public class GlookoConnectorService
         await AttributeFoodEntriesAsync(foodEntryImports, foodEntries ?? [], cancellationToken);
 
         var stateSpans = context.StateSpanMapper.TransformV2ToStateSpans(batchData);
-        landed &= Landed(activeTypes, SyncDataType.StateSpans, stateSpans,
+        var modesLanded = Landed(activeTypes, SyncDataType.StateSpans, stateSpans,
             await PublishFeedsAsync(context, result, activeTypes, stateSpans, span => span.StartTimestamp, cancellationToken,
                 GlookoConstants.SuspendBasalsPath));
 
         TakeTempBasals(activeTypes, tempBasals);
-        landed &= await MoveBasalsToPumpClockAsync(result, activeTypes, tempBasals, cancellationToken);
-        landed &= Landed(activeTypes, SyncDataType.TempBasals, tempBasals.Spans,
+        landed &= modesLanded & await MoveBasalsToPumpClockAsync(result, activeTypes, tempBasals, cancellationToken);
+        var basalsLanded = Landed(activeTypes, SyncDataType.TempBasals, tempBasals.Spans,
             await PublishTempBasalsAsync(context, result, activeTypes, tempBasals, basalRead, cancellationToken));
+        landed &= basalsLanded;
 
         landed &= await RemoveDeletedAsync(
             activeTypes, SyncDataType.StateSpans, context.StateSpanMapper.DeletedV2StateSpans(batchData),
@@ -907,6 +908,11 @@ public class GlookoConnectorService
             activeTypes, SyncDataType.TempBasals, tempBasals.DeletedIds,
             (publisher, ids) => publisher.Treatments.DeleteTempBasalsAsync(ConnectorSource, ids, cancellationToken),
             held: context.InsulinHeld);
+        if (basalRead is { Window: not null, ShortFeeds.Count: 0 })
+        {
+            landed &= !basalsLanded || await RemoveUnrepeatedBasalsAsync(context, activeTypes, tempBasals, cancellationToken);
+            landed &= !modesLanded || await RemoveUnrepeatedModesAsync(activeTypes, stateSpans, cancellationToken);
+        }
 
         return landed && await RemoveDeletedDosesAsync(context, activeTypes, deleted, cancellationToken);
     }
@@ -967,9 +973,33 @@ public class GlookoConnectorService
             removed += await remove(publisher, ids.ToHashSet());
         if (removed > 0)
             _logger.LogInformation(
-                "[{ConnectorSource}] Removed {Count} {Type} records that Glooko deleted", ConnectorSource, removed, type);
+                "[{ConnectorSource}] Removed {Count} {Type} records that Glooko no longer gives", ConnectorSource, removed, type);
         return true;
     }
+
+    /// <summary>
+    ///     Removes the stored basals of a second showing (<see cref="GlookoRepeatedHour"/>) that a complete read no longer
+    ///     gives, in a run that moves rows: in the new zone that hour can come once. The basal of the first showing keeps
+    ///     its id and moves, and the other one would stay at the old time beside it.
+    /// </summary>
+    private Task<bool> RemoveUnrepeatedBasalsAsync(
+        GlookoSyncContext context, HashSet<SyncDataType> activeTypes, GlookoTempBasals tempBasals, CancellationToken cancellationToken) =>
+        !MovesRows || tempBasals.SkippedRecords > 0
+            ? Task.FromResult(true)
+            : RemoveDeletedAsync(
+                activeTypes, SyncDataType.TempBasals,
+                GlookoTempBasalId.WithoutSecond(tempBasals.Spans.Select(span => span.LegacyId!).Concat(tempBasals.LeftOutIds)),
+                (publisher, ids) => publisher.Treatments.DeleteTempBasalsAsync(ConnectorSource, ids, cancellationToken),
+                held: context.InsulinHeld);
+
+    /// <summary>As <see cref="RemoveUnrepeatedBasalsAsync"/>, for the pump modes.</summary>
+    private Task<bool> RemoveUnrepeatedModesAsync(
+        HashSet<SyncDataType> activeTypes, GlookoStateSpans modes, CancellationToken cancellationToken) =>
+        !MovesRows || modes.SkippedRecords > 0
+            ? Task.FromResult(true)
+            : RemoveDeletedAsync(
+                activeTypes, SyncDataType.StateSpans, GlookoTempBasalId.WithoutSecond(modes.Select(mode => mode.OriginalId!)),
+                (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(ConnectorSource, ids, cancellationToken));
 
     /// <summary>A Glooko feed that carries insulin.</summary>
     /// <param name="Id">Its V2 or SSV2 path, or the name of its V3 series.</param>
@@ -1334,7 +1364,7 @@ public class GlookoConnectorService
     ///     shows whether Glooko cuts a basal off at the end of what was asked for, so one that comes within a minute of
     ///     it can be longer: the end is a time of the clock, and Glooko sends whole seconds.
     ///     A span of an hour that came twice can have the id of the one an hour before it when its feed was not read in
-    ///     full (<see cref="GlookoV2Spans"/>).
+    ///     full (<see cref="GlookoRepeatedHour"/>).
     /// </summary>
     private static bool IsCertain(GlookoSyncContext context, TempBasal span, GlookoBasalRead basalRead)
     {
@@ -1524,16 +1554,20 @@ public class GlookoConnectorService
         }
 
         var stateSpans = context.StateSpanMapper.TransformV3ToStateSpans(v3Data);
-        stateSpans.AddRange(context.StateSpanMapper.TransformV3PumpModeToStateSpans(v3Data));
-        await PublishRecordTypeAsync(result, activeTypes,
-            stateSpans, config, cancellationToken);
+        var pumpModes = context.StateSpanMapper.TransformV3PumpModeToStateSpans(v3Data);
+        stateSpans.AddRange(pumpModes);
+        stateSpans.SkippedRecords += pumpModes.SkippedRecords;
+        var modesLanded = await PublishRecordTypeAsync(result, activeTypes, stateSpans, config, cancellationToken);
         await PublishRecordTypeAsync(result, activeTypes,
             context.StateSpanMapper.TransformV3ToProfileActivations(v3Data),
             config, cancellationToken, "profile changes");
 
         TakeTempBasals(activeTypes, tempBasals);
-        await PublishTempBasalsAsync(context, result, activeTypes, tempBasals,
-            new GlookoBasalRead((readFrom, readTo), [], missingBasalSeries), cancellationToken);
+        if (await PublishTempBasalsAsync(context, result, activeTypes, tempBasals,
+                new GlookoBasalRead((readFrom, readTo), [], missingBasalSeries), cancellationToken))
+            await RemoveUnrepeatedBasalsAsync(context, activeTypes, tempBasals, cancellationToken);
+        if (modesLanded)
+            await RemoveUnrepeatedModesAsync(activeTypes, stateSpans, cancellationToken);
 
         // Device events and system events share one ItemsSynced entry: system events count under DeviceEvents.
         await PublishRecordTypeAsync(result, activeTypes,
@@ -2960,10 +2994,10 @@ public class GlookoConnectorService
                 return;
             }
 
-            if (!await PublishFeedAsync(
-                    result, SyncDataType.StateSpans, context.StateSpanMapper.TransformV3PumpModeToStateSpans(modes),
-                    context.Config, cancellationToken))
+            var spans = context.StateSpanMapper.TransformV3PumpModeToStateSpans(modes);
+            if (!await PublishFeedAsync(result, SyncDataType.StateSpans, spans, context.Config, cancellationToken))
                 return;
+            await RemoveUnrepeatedModesAsync(activeTypes, spans, cancellationToken);
         }
 
         if (incremental)
