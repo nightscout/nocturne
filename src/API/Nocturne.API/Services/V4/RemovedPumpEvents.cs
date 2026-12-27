@@ -182,7 +182,10 @@ internal sealed class RemovedPumpEvents(
         }
 
         foreach (var suspension in removed.Suspensions)
+        {
+            await StartWhereSuspendedAsync(suspension.StartTimestamp, suspension.EndTimestamp, origin, ct);
             await FoldCoveredAsync(suspension.StartTimestamp, suspension.EndTimestamp, foldAgain, origin, ct);
+        }
     }
 
     /// <summary>
@@ -220,8 +223,7 @@ internal sealed class RemovedPumpEvents(
                 && (OpenPastIt(s) || (s.EndTimestamp > s.StartTimestamp && (InTheSilence(s) || resumes.Any(r => r.Ended(s))))),
             origin, ct);
 
-        foreach (var suspension in removed.Suspensions)
-            await FoldCoveredAsync(suspension.StartTimestamp, suspension.EndTimestamp, foldAgain, origin, ct);
+        await SettleAsync(removed, foldAgain, origin, ct);
         if (after is not null)
             await FoldStatusAsync(after, origin, ct);
     }
@@ -303,6 +305,17 @@ internal sealed class RemovedPumpEvents(
             endsNow[span] = endsSooner ? next : end;
         }
 
+        // One that a moved suspension now starts inside is left for the store to end there: the two would count the time twice.
+        foreach (var covering in around[StateSpanCategory.PumpMode].Where(s => PumpModeSpanClock.EndedSuspension(s)
+            && changed.All(c => c.Span != s)
+            && changed.Any(c => s.StartTimestamp < c.Span.StartTimestamp && s.EndTimestamp > c.Span.StartTimestamp
+                && endsNow.GetValueOrDefault(c.Span, c.End) != c.Span.StartTimestamp)).ToList())
+        {
+            changed.Add((covering, covering.StartTimestamp, covering.EndTimestamp));
+            endsNow[covering] = covering.EndTimestamp;
+            (covering.EndTimestamp, covering.SupersededById) = (null, null);
+        }
+
         await spans.UpdateStateSpansAsync([.. changed.Select(c => c.Span)], origin, ct);
         return [.. changed.SelectMany(c => UncoveredBy(c, endsNow.GetValueOrDefault(c.Span, c.End)))];
     }
@@ -322,7 +335,49 @@ internal sealed class RemovedPumpEvents(
         IReadOnlyList<Uncovered> uncovered, Func<IReadOnlyCollection<Guid>, Task> foldAgain, WriteOrigin origin, CancellationToken ct)
     {
         foreach (var (from, until) in uncovered)
+        {
+            await StartWhereSuspendedAsync(from, until, origin, ct);
             await FoldCoveredAsync(from, until, foldAgain, origin, ct);
+        }
+    }
+
+    /// <summary>
+    /// Moves back to its own suspend each suspension the fold started at <paramref name="until"/>, past the suspension that
+    /// covered that suspend (<see cref="PumpSuspensionEnds.StartPastEnded"/>), now that nothing covers the time from
+    /// <paramref name="from"/>.
+    /// </summary>
+    private async Task StartWhereSuspendedAsync(DateTime from, DateTime? until, WriteOrigin origin, CancellationToken ct)
+    {
+        if (until is not { } end)
+            return;
+
+        var around = new SpanState(await spans.GetStateSpansAroundAsync(
+            StateSpanCategory.PumpMode, from, end, [null], PumpModeSpanClock.FollowingRead, ct));
+        var suspensions = around[StateSpanCategory.PumpMode].Where(s => PumpModeLines.IsSuspension(s.State)).ToList();
+        var moved = suspensions.Where(s => s.StartTimestamp == end && s.EndTimestamp > end
+            && s.OriginalId?.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix, StringComparison.Ordinal) == true).ToList();
+        if (moved.Count == 0)
+            return;
+
+        var suspends = (await events.GetByLegacyIdsPastClampAsync(
+                moved.Select(s => s.OriginalId![PumpSuspensionSpanKeys.DeviceEventPrefix.Length..]), ct))
+            .Where(e => PumpSuspensionEvents.Reads(e) && e.EventType == DeviceEventType.PumpSuspend)
+            .ToLookup(e => LegacyIdCase.Stored(e.LegacyId)!, e => ClockOf(e).At, StringComparer.Ordinal);
+        var back = new List<StateSpan>();
+        foreach (var span in moved)
+        {
+            var at = suspends[LegacyIdCase.Stored(span.OriginalId![PumpSuspensionSpanKeys.DeviceEventPrefix.Length..])!]
+                .Where(own => own >= from && own < end).Order().Cast<DateTime?>().FirstOrDefault();
+            if (at is not { } own || suspensions.Any(s => s != span && s.StartTimestamp <= own && !(s.EndTimestamp <= own)))
+                continue;
+            span.StartTimestamp = own;
+            back.Add(span);
+        }
+
+        if (back.Count == 0)
+            return;
+        await EndAtTheNextRecordAsync(around, back, [], [], ct);
+        await spans.UpdateStateSpansAsync(back, origin, ct);
     }
 
     private static PumpModeSpanClock.Transition ClockOf(DeviceEvent stored) => new(stored.Timestamp, stored.CreatedAt);

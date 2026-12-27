@@ -253,13 +253,13 @@ public class PumpSuspensionFoldSequenceTests
 
     /// <summary>
     /// A person deletes the span of a suspend, which is then sent again with a time inside a span that was moved past the
-    /// deleted one. It ends nothing. When its span is not deleted, or another suspend comes with it, the moved one gives its
-    /// time up.
+    /// deleted one. It ends nothing. When another suspend comes with it, the moved one gives its time up. When its span is not
+    /// deleted, it moves with its suspend, and the one it had covered starts at its own suspend.
     /// </summary>
     [Theory]
     [InlineData("S0", 60, null, "50-80")]
     [InlineData("S0", 60, "S70", "50-50 70-80")]
-    [InlineData(null, 60, null, "50-50 60-80")]
+    [InlineData(null, 60, null, "40-50 60-80")]
     public async Task ASuspendWhoseSpanWasDeleted_MovedIntoAMovedSpan_LeavesItsTime(
         string? deleted, int movedTo, string? beside, string expected)
     {
@@ -316,14 +316,14 @@ public class PumpSuspensionFoldSequenceTests
     }
 
     /// <summary>
-    /// A span that starts later than its suspend because a person set its start (<c>SET</c>), or edited the time of the
-    /// suspend (<c>EDIT</c>), was not moved by the fold, and keeps its time as one nobody edited does. When a resume is
+    /// A span that starts later than its suspend because a person set its start (<c>SET</c>) was not moved by the fold, and
+    /// keeps its time as one nobody edited does, or as one that followed an edit of its suspend (<c>EDIT</c>). When a resume is
     /// dated at the start a person set, the records say the pump was delivering from there, so it gives the time up.
     /// </summary>
     [Theory]
     [InlineData("S10 R60 | S40", "10-60")]
     [InlineData("S10 R60 | SET S10 20 | S40", "20-60")]
-    [InlineData("S10 R60 | EDIT S10 5 | S40", "10-60")]
+    [InlineData("S10 R60 | EDIT S10 5 | S40", "5-60")]
     [InlineData("S0 | S20 R60 | SET S20 25 | R15", "0-15 25-60")]
     [InlineData("S0 R60 | S50 R90 | SET S50 70 | S80", "0-60 70-90")]
     [InlineData("S0 R60 | SET S0 30 | R30 | S40", "30-30 40-60")]

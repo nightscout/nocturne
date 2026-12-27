@@ -71,6 +71,8 @@ public partial class PumpSuspensionCorrectionIntegrationTests
             var (from, until) = ((start - _t0).TotalMinutes, (end - _t0)?.TotalMinutes);
             if (from == until)
                 continue;
+            if (merged.Count > 0)
+                merged[^1].End.Should().BeLessThanOrEqualTo(from, "no time is counted in two suspensions");
             if (merged.Count > 0 && !(merged[^1].End < from))
                 merged[^1] = (merged[^1].Start, merged[^1].End is { } held && until is { } next ? Math.Max(held, next) : null);
             else
@@ -314,6 +316,7 @@ public partial class PumpSuspensionCorrectionIntegrationTests
                 data.Add("0S 5S 10R", 0, "0R", how);
                 data.Add("0S", 0, "4S", how);
                 data.Add("-5d 0S 2s 7s 12d", 1, "4S", how);
+                data.Add("0S 50R 40S 80R", 0, "60S", how);
             }
 
             return data;
@@ -348,6 +351,18 @@ public partial class PumpSuspensionCorrectionIntegrationTests
             new { timestamp = At(records[at].Minute), eventType = kind })).EnsureSuccessStatusCode();
 
         (await SuspendedAsync()).Should().Equal(expected);
+    }
+
+    /// <summary>The suspension of the suspend at 40 had started at 50, where the deleted one ended.</summary>
+    [Fact]
+    public async Task Deleting_a_suspend_gives_a_suspend_it_covered_its_own_start()
+    {
+        var records = History("0S 50R 40S 80R");
+        await SendAllAsync(records);
+
+        await DeleteAsync(BodyOf(records[0]), Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(40), (DateTime?)At(50))]);
     }
 
     [Fact]
