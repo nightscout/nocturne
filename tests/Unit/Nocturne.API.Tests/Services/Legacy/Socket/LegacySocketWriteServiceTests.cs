@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Legacy.Socket;
 
 namespace Nocturne.API.Tests.Services.Legacy.Socket;
@@ -20,7 +21,8 @@ public class LegacySocketWriteServiceTests
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 4, 5, 6, 789, TimeSpan.Zero));
         _service = new LegacySocketWriteService(
-            [_treatments, _food], clock, NullLogger<LegacySocketWriteService>.Instance);
+            [_treatments, _food], new DocumentProcessingService(clock, NullLogger<DocumentProcessingService>.Instance),
+            clock, NullLogger<LegacySocketWriteService>.Instance);
     }
 
     private Task<JsonNode> Handle(

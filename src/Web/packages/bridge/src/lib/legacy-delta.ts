@@ -223,6 +223,55 @@ export function deltaEntry(eventType: StorageEventType, event: Payload): DeltaEn
   };
 }
 
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** How far back upstream holds each collection (`lib/server/cache.js`). It holds the others whole. */
+const HELD_FOR_MS: Partial<Record<DeltaKey, number>> = {
+  sgvs: 2 * DAY_MS,
+  mbgs: 2 * DAY_MS,
+  cals: 2 * DAY_MS,
+  devicestatus: DAY_MS,
+  treatments: 60 * HOUR_MS,
+};
+
+/** The treatments whose latest one upstream holds for longer (`lib/data/dataloader.js`). */
+const LATEST_HELD_FOR_MS: Readonly<Record<string, number>> = {
+  "Profile Switch": 372 * DAY_MS,
+  "Sensor Start": 62 * DAY_MS,
+  "Sensor Change": 62 * DAY_MS,
+  "Sensor Stop": 62 * DAY_MS,
+  "Site Change": 62 * DAY_MS,
+  "Insulin Change": 62 * DAY_MS,
+  "Pump Battery Change": 62 * DAY_MS,
+};
+
+/** Whether a treatment dated `mills` still runs at `now`. */
+function stillRuns(treatment: Payload, mills: number, now: number): boolean {
+  if (treatment.durationType === "indefinite") return true;
+  return typeof treatment.duration === "number" && mills + treatment.duration * 60_000 > now;
+}
+
+/**
+ * What a delta sent at `now` holds of `doc`: nothing of one older than the data a client holds, since
+ * a client takes the last reading of a delta as the newest. The key stays in the delta, and that is
+ * what makes LoopFollow read the collection again. An edit that dates a treatment before that data
+ * is sent as its removal.
+ *
+ * NIGHTSCOUT-COMPAT: upstream sends no key for a record outside its data, and leaves out a treatment
+ * that began before its window and still runs.
+ */
+function heldDocument(key: DeltaKey, doc: Payload, now: number): Payload | undefined {
+  const heldFor = HELD_FOR_MS[key];
+  const mills = millsOf(doc);
+  if (heldFor === undefined || mills === undefined || mills >= now - heldFor) return doc;
+  if (key !== "treatments") return undefined;
+
+  const latestHeldFor = LATEST_HELD_FOR_MS[stringField(doc, "eventType") ?? ""] ?? 0;
+  if (mills >= now - latestHeldFor || stillRuns(doc, mills, now)) return doc;
+  return doc.action === "update" ? { _id: doc._id, action: "remove", mills } : undefined;
+}
+
 /**
  * How long a tenant's storage events of one collection are gathered into one delta. One loop cycle
  * writes several records, and each delta makes a LoopFollow refetch.
@@ -279,12 +328,17 @@ function gather(pending: PendingDocuments, key: DeltaKey, doc: Payload): void {
  * The documents oldest first, one per id. An id that was removed and sent again has two, and all
  * such removals come first, as a client applies a delta in order.
  */
-function deltaDocuments({ asSent, byId }: PendingDocuments): Payload[] {
+function deltaDocuments(key: DeltaKey, { asSent, byId }: PendingDocuments): Payload[] {
+  const now = Date.now();
+  const held = (doc: Payload) => {
+    const sent = heldDocument(key, doc, now);
+    return sent ? [sent] : [];
+  };
   const replaced: Payload[] = [];
-  const documents = [...asSent];
+  const documents = asSent.flatMap(held);
   for (const { removal, doc, created } of byId.values()) {
     if (removal) (doc ? replaced : documents).push(removal);
-    if (doc) documents.push(created ? doc : { ...doc, action: "update" });
+    if (doc) documents.push(...held(created ? doc : { ...doc, action: "update" }));
   }
   return [...replaced, ...documents.sort(byMills)];
 }
@@ -328,7 +382,7 @@ export class LegacyDeltaBuffer {
 
     const delta: Payload = { delta: true };
     for (const [key, records] of Object.entries(pending.records)) {
-      delta[key] = deltaDocuments(records);
+      delta[key] = deltaDocuments(key as DeltaKey, records);
     }
     this.emit(pending.tenantSlug, pending.family, delta);
   }

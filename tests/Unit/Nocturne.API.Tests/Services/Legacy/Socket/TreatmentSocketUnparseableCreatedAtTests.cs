@@ -44,7 +44,8 @@ public class TreatmentSocketUnparseableCreatedAtTests
     private async Task<string> DbUpdate(string data)
     {
         var service = new LegacySocketWriteService(
-            [_collection], new FakeTimeProvider(Now), NullLogger<LegacySocketWriteService>.Instance);
+            [_collection], new DocumentProcessingService(new FakeTimeProvider(Now), NullLogger<DocumentProcessingService>.Instance),
+            new FakeTimeProvider(Now), NullLogger<LegacySocketWriteService>.Instance);
 
         var answer = await service.HandleAsync(
             LegacySocketEvent.DbUpdate,

@@ -126,6 +126,12 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     /// <summary>A document read as the collection's v1 endpoints read it, prepared as they prepare it.</summary>
     protected T Read(JsonObject document)
     {
+        if (document["_id"]?.GetValueKind() == JsonValueKind.Number)
+        {
+            document = (JsonObject)document.DeepClone();
+            document["_id"] = SentId(document);
+        }
+
         var sent = JsonSerializer.SerializeToElement(document);
         var record = NightscoutJsonBody.ReadObject<T>(sent)
             ?? throw new JsonException($"A {Name} document read as null.");

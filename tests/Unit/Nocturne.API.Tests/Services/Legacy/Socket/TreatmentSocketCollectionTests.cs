@@ -610,7 +610,8 @@ public class TreatmentSocketCollectionTests
             .Setup(t => t.GetWholeTreatmentToEditAsync(stored.Id!, It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         var service = new LegacySocketWriteService(
-            [_collection], new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+            [_collection], new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
 
         var answer = await service.HandleAsync(
             socketEvent,
@@ -647,7 +648,8 @@ public class TreatmentSocketCollectionTests
             .ReturnsAsync(read)
             .ReturnsAsync(changedSince);
         var service = new LegacySocketWriteService(
-            [_collection], new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+            [_collection], new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
 
         var answer = await service.HandleAsync(
             LegacySocketEvent.DbUpdate,

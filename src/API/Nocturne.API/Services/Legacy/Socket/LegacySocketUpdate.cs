@@ -16,6 +16,13 @@ public static class LegacySocketUpdate
     };
 
     /// <summary>
+    /// Whether MongoDB takes <paramref name="path"/> as the name of a field to update, whatever is stored: no
+    /// part of it is empty, and it starts with no update operator (<c>$set</c>).
+    /// </summary>
+    public static bool IsUpdatePath(string path) =>
+        !path.StartsWith('$') && path.Split('.').All(segment => segment.Length > 0);
+
+    /// <summary>
     /// Sets each field of <paramref name="fields"/> on <paramref name="document"/>. False, with the
     /// document unchanged, when a path runs through a value that is not an object or changes the
     /// <c>_id</c>, both of which MongoDB refuses.
