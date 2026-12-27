@@ -111,7 +111,7 @@ public class MyFitnessPalVendorAnswerTests
 
         imports.Select(i => (i.ExternalEntryId, i.Carbs)).Should().Equal(("entry-1", 31.25m), ("entry-2", 31.25m));
         (imports[0].Servings, imports[0].ServingDescription).Should().Be(((decimal)servings, description));
-        (imports[0].Food is not null).Should().Be(hasFood);
+        (imports[0].Food!.Carbs is not null).Should().Be(hasFood);
         imports[1].Food.Should().NotBeNull();
     }
 

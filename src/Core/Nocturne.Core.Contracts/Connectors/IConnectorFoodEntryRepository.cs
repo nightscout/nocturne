@@ -113,6 +113,19 @@ public interface IConnectorFoodEntryRepository
         CancellationToken ct = default);
 
     /// <summary>
+    /// Marks the entries of <paramref name="connectorSource"/> stored under <paramref name="externalEntryIds"/> as
+    /// <see cref="MarkMissingAsDeletedAsync"/> does, for entries the source says that it deleted. Beside the pending
+    /// ones it takes those matched to a carb intake that is deleted, so that one the source sends again is matched to
+    /// its new carbs.
+    /// </summary>
+    /// <returns>The ids of the entries marked.</returns>
+    Task<IReadOnlyList<Guid>> MarkDeletedAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        DateTimeOffset resolvedAt,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// The entries of <paramref name="connectorSource"/> consumed in <c>[from, to)</c> that are not
     /// withdrawn, whatever else their status.
     /// </summary>
@@ -132,6 +145,14 @@ public interface IConnectorFoodEntryRepository
     /// </summary>
     Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredEntriesAsync(
         string connectorSource, CancellationToken ct = default);
+
+    /// <summary>
+    /// The entries of <paramref name="connectorSource"/> among <paramref name="externalEntryIds"/> that are a
+    /// food line of a carb intake that is not deleted, with the legacy id of that intake, null when it has none. An
+    /// entry a person unlinked is not one. One that waits for a match after a purge is, while the meal has its line.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default);
 
     /// <summary>
     /// Those of <paramref name="externalEntryIds"/> that a new entry of <paramref name="connectorSource"/> cannot take,

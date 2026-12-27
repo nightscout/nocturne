@@ -83,6 +83,10 @@ public interface ISensorGlucoseRepository
     Task<SensorGlucose?> GetLatestUsableOfDeviceAsync(
         Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default);
 
+    /// <summary>Every reading <see cref="GetLatestUsableOfDeviceAsync"/> chooses among, newest first.</summary>
+    Task<IReadOnlyList<SensorGlucose>> GetUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default);
+
     /// <summary>
     /// Counts the readings <see cref="GetTrustedAsync"/> pages through with its default source and
     /// streams: every source, the canonical stream.
@@ -105,10 +109,11 @@ public interface ISensorGlucoseRepository
         => CountAsync(from, to, device, source, patientDeviceId: null, ct: ct);
 
     /// <summary>
-    /// The readings of every stream in [<paramref name="from"/>, <paramref name="to"/>] that the
-    /// legacy entries count, which leaves out the untrusted ones as <see cref="GetForEntriesAsync"/> does.
+    /// How many readings <see cref="GetForEntriesAsync"/> pages through for the same window, source and
+    /// <paramref name="streams"/>.
     /// </summary>
-    Task<int> CountForEntriesAsync(DateTime? from, DateTime? to, CancellationToken ct = default);
+    Task<int> CountForEntriesAsync(
+        DateTime? from, DateTime? to, string? source, GlucoseStreams streams, CancellationToken ct = default);
 
     /// <summary>
     /// Partial readings for statistics only; these must not be returned as raw records or projected

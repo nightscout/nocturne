@@ -51,6 +51,9 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
     /// <summary>The number of stored profile documents <see cref="GetDocumentIdsAsync"/> lists.</summary>
     Task<long> CountDocumentsAsync(CancellationToken ct = default);
 
+    /// <summary>The date and start of each stored profile document, in no order.</summary>
+    Task<IReadOnlyList<ProfileDocumentDate>> GetDocumentDatesAsync(CancellationToken ct = default);
+
     /// <summary>
     /// A page of the stored profile documents, ranked as <see cref="GetDocumentIdsAsync"/> ranks them
     /// or, when <paramref name="descending"/> is <c>false</c>, in the reverse of that order, each as
@@ -148,3 +151,9 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
 public sealed record ProfileStoreRow(
     string DocumentId, bool FromDocument, string ProfileName, DateTime Timestamp, bool IsDefault,
     string? DocumentDefault = null);
+
+/// <summary>When a stored profile document is dated, as <see cref="ITherapySettingsRepository.GetDocumentDatesAsync"/> lists it.</summary>
+/// <param name="Id">The document's <c>_id</c>, as <see cref="TherapySettings.DocumentIdOf"/> computes it.</param>
+/// <param name="Date">The <c>date</c> it was uploaded with, else <paramref name="Start"/>, in Unix milliseconds.</param>
+/// <param name="Start">The time it is served as its <c>startDate</c>, in Unix milliseconds.</param>
+public sealed record ProfileDocumentDate(string Id, long Date, long Start);

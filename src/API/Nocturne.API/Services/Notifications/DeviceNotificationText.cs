@@ -68,14 +68,18 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                     NotificationLabel.InstanceKeyChanged => "Enter some secrets again",
                     NotificationLabel.InstanceKeyChangedPlatform => "Enter the platform credentials again",
                     NotificationLabel.KeyRingUnencrypted => "Set DATA_PROTECTION_KEY on the server",
+                    NotificationLabel.DatabaseDiskLow => "The disk of the database is almost full",
                     NotificationLabel.RelayEnding => "Nocturne Relay stops",
                     NotificationLabel.RelayDown => "Nocturne Relay does not send alerts",
                     NotificationLabel.RelayRestored => "Nocturne Relay sends alerts again",
+                    NotificationLabel.FallbackFailed => "A fallback channel does not work",
                     NotificationLabel.RelayDiscordNotLinked => "Your Discord alerts do not arrive",
                     NotificationLabel.ShareLinkRotated => "Your sharing link was replaced",
                     NotificationLabel.RawMmolProfileValues => "Some profile values look like mmol/L",
                     NotificationLabel.CompressionLowDetected => "Compression low detected",
                     NotificationLabel.MyLifeCloudEnding => "mylife Cloud ends",
+                    NotificationLabel.DosesUnread => "Nocturne could not read a dose",
+                    NotificationLabel.BasalProgramUnread => "Nocturne could not read your basal program",
                     NotificationLabel.RotateApiKey => "Rotate your API key",
                     _ => null,
                 };
@@ -133,6 +137,8 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "The instance key changed, so Nocturne cannot read some saved platform credentials.",
             NotificationLabel.KeyRingUnencryptedSubtitle =>
                 "The keys that protect saved secrets are not encrypted in the database.",
+            NotificationLabel.DatabaseDiskLowSubtitle =>
+                "Less than 2 GB is free, and Nocturne stores no readings and sends no alerts when the disk is full.",
             NotificationLabel.RelayEnding when Flag(metadata, RelayEndingNoticeJob.EndedMetadata) =>
                 "The relay plan is not paid, so alerts through Nocturne Relay are not sent.",
             NotificationLabel.RelayEnding when Text(metadata, RelayEndingNoticeJob.GraceUntilMetadata) is not null =>
@@ -143,6 +149,8 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "Alerts through Nocturne Relay are not sent now.",
             NotificationLabel.RelayRestored =>
                 "Alerts go through Nocturne Relay again.",
+            NotificationLabel.FallbackFailed =>
+                "A fallback channel did not take a message about Nocturne Relay.",
             NotificationLabel.RelayDiscordNotLinked =>
                 "Nocturne Relay has no link for your Discord account.",
             NotificationLabel.ShareLinkRotatedSubtitle =>
@@ -153,6 +161,14 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "Possible overnight compression lows are ready to review.",
             NotificationLabel.MyLifeCloudEndingSubtitle =>
                 "mylife Cloud ends on December 31, 2026 in Australia and Canada, and soon in other countries.",
+            NotificationLabel.DosesUnreadSubtitle =>
+                "The amount of insulin is missing from your data, so insulin on board is possibly too low.",
+            NotificationLabel.BasalProgramUnreadSubtitle when Text(metadata, NotificationParameters.KeepsEarlierVersion) is null =>
+                "A rate in the active basal program could not be read, so the basal rate in Nocturne is possibly wrong.",
+            NotificationLabel.BasalProgramUnreadSubtitle when Flag(metadata, NotificationParameters.KeepsEarlierVersion) =>
+                "A rate in the active basal program could not be read, so Nocturne uses an earlier version of it.",
+            NotificationLabel.BasalProgramUnreadSubtitle =>
+                "A rate in the active basal program could not be read, so Nocturne has no basal rate for it.",
             NotificationLabel.RotateApiKeySubtitle =>
                 "Your API key has full access, so a separate key for each device is safer.",
             _ => null,

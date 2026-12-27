@@ -310,7 +310,8 @@ public class CareLinkConnectorService
             var readings = _sgMapper.Map(data, pumpOffsetMs, silentSince, firstSeen, undated);
             if (undated.Count > 0)
             {
-                result.ItemsUnreadable += undated.Count;
+                // Most are stored from before the silence, and the connection list shows the last upload.
+                Unread.CountedOnly += undated.Count;
                 _logger.LogWarning(
                     "[{ConnectorSource}] Left out {Count} readings: the pump time stood still since the last pump upload at {LastUpload:o}, so it cannot date them",
                     ConnectorSource, undated.Count, silentSince);
@@ -491,23 +492,28 @@ public class CareLinkConnectorService
         var pumpOffsetMs = pumpOffset.Ms;
         try
         {
-            var withoutAmount = new List<DateTime>();
-            var boluses = CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs, withoutAmount);
-            if (withoutAmount.Count > 0 && activeTypes.Contains(SyncDataType.Boluses))
-            {
-                result.DosesUnreadable += withoutAmount.Count;
+            var served = new List<FeedRecord>();
+            var boluses = CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs, served);
+            if (activeTypes.Contains(SyncDataType.Boluses)
+                && Unread.Take(UnreadRecordKind.Insulin, served) is > 0 and var withoutAmount)
                 _logger.LogWarning(
-                    "[{ConnectorSource}] Left out {Count} boluses with no delivered amount",
-                    ConnectorSource, withoutAmount.Count);
-            }
+                    "[{ConnectorSource}] Left out {Count} boluses with no delivered amount or time",
+                    ConnectorSource, withoutAmount);
 
             await PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken);
 
             await PublishRecordTypeAsync(result, activeTypes,
                 CareLinkTreatmentMapper.MapCarbIntakes(data, pumpOffsetMs), config, cancellationToken);
 
-            await PublishRecordTypeAsync(result, activeTypes,
-                CareLinkTreatmentMapper.MapTempBasals(data, pumpOffsetMs), config, cancellationToken,
+            var servedBasals = new List<FeedRecord>();
+            var tempBasals = CareLinkTreatmentMapper.MapTempBasals(data, pumpOffsetMs, servedBasals);
+            if (activeTypes.Contains(SyncDataType.TempBasals)
+                && Unread.Take(UnreadRecordKind.Insulin, servedBasals) is > 0 and var unreadBasals)
+                _logger.LogWarning(
+                    "[{ConnectorSource}] Left out {Count} automatic basal deliveries with no amount or time",
+                    ConnectorSource, unreadBasals);
+
+            await PublishRecordTypeAsync(result, activeTypes, tempBasals, config, cancellationToken,
                 publish: Recorrecting || pumpOffset.Source is CareLinkPumpOffsetSource.ServerTime
                     ? null
                     : (publisher, spans, source, origin, token) =>

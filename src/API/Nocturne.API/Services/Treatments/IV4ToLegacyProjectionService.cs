@@ -28,6 +28,9 @@ internal interface IV4ToLegacyProjectionService
         CancellationToken ct = default
     );
 
+    /// <inheritdoc cref="ITreatmentService.GetDosesByRangeAsync"/>
+    Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
+
     /// <summary>
     /// The treatments that start exactly at one of <paramref name="instants"/>, each served as a read
     /// of its instant alone serves it: a bolus and a carb intake at different instants are not paired.
@@ -43,6 +46,13 @@ internal interface IV4ToLegacyProjectionService
     /// </summary>
     Task<IReadOnlyList<Treatment>> GetProjectedTogetherAsync(
         IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
+
+    /// <summary>
+    /// The treatments reads serve from the boluses, carb intakes and calculations of <paramref name="correlationIds"/>,
+    /// whatever their times.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetProjectedOfCorrelationsAsync(
+        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetLatestTreatmentOfTypeAsync"/>
     /// <remarks>Served by an index seek, not a scan of the window.</remarks>
@@ -100,10 +110,10 @@ internal interface IV4ToLegacyProjectionService
     Task<ServedRows> GetServedAroundAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
 
     /// <summary>
-    /// The treatments reads serve now from the rows of <paramref name="before"/>, and from the copies linked with the
-    /// written rows since.
+    /// The treatments reads serve now from the rows of <paramref name="before"/>, and from those another write put around
+    /// the written rows since: a linked copy, or the other half of a meal.
     /// </summary>
-    Task<IReadOnlyList<Treatment>> GetServedNowAsync(ServedRows before, CancellationToken ct = default);
+    Task<ServedRows> GetServedNowAsync(ServedRows before, CancellationToken ct = default);
 
     /// <summary>What <paramref name="write"/> changed of the treatments reads serve, for the records it hid as copies.</summary>
     Task<ServedCopies> GetServedCopiesAsync(CopyWrite write, CancellationToken ct = default);

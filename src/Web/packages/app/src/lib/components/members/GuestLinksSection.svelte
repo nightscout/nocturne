@@ -13,7 +13,7 @@
   import { toggled } from "#lib/utils/collections.js";
   import { categoriesIn } from "./data-categories";
   import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import UserAvatar from "#lib/components/account/UserAvatar.svelte";
   import { slide } from "svelte/transition";
   import { flip } from "svelte/animate";
@@ -397,7 +397,11 @@
     {/if}
 
     <!-- Guest Links List -->
-    {#if allLinks.length === 0 && !showCreateForm && !signInRequired}
+    {#if guestLinksQuery?.current === undefined && guestLinksQuery?.error}
+      <ReadFailed compact message="Could not load the guest links. Reload the page to try again." />
+    {:else if guestLinksQuery && guestLinksQuery.current === undefined}
+      <ReadPending />
+    {:else if allLinks.length === 0 && !showCreateForm && !signInRequired}
       <EmptyState
         art="key"
         variant="dashed"

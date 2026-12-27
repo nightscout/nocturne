@@ -6,6 +6,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.Services.DeviceStatuses;
 using Nocturne.API.Tests.Services.Entries;
 using Nocturne.Connectors.Core.Models;
@@ -107,7 +109,13 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
     {
         static Entry Calibration() => new()
         {
-            Id = "cal-edited", Type = "cal", Mills = 1700000000000, Slope = 850, Intercept = 32000, Scale = 1, DataSource = Source,
+            Id = "cal-edited",
+            Type = "cal",
+            Mills = 1700000000000,
+            Slope = 850,
+            Intercept = 32000,
+            Scale = 1,
+            DataSource = Source,
         };
         var publisher = RealGlucosePublisher();
         await publisher.PublishEntriesAsync([Calibration()], Source, WriteOrigin.Live);
@@ -405,12 +413,12 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
     public async Task A_delete_takes_only_the_device_statuses_this_source_stored()
     {
         var publisher = StatusPublisher([], ("mine", null), ("mine", "f"));
-        _deviceStatuses.Setup(d => d.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _deviceStatuses.Setup(d => d.DeleteDeviceStatusHereAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         (await publisher.DeleteDeviceStatusesAsync(Source, new HashSet<string> { "mine", "theirs" })).Should().Be(1);
 
-        _deviceStatuses.Verify(d => d.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
-        _deviceStatuses.Verify(d => d.DeleteDeviceStatusAsync("mine", It.IsAny<CancellationToken>()), Times.Once);
+        _deviceStatuses.Verify(d => d.DeleteDeviceStatusHereAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _deviceStatuses.Verify(d => d.DeleteDeviceStatusHereAsync("mine", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>
@@ -525,9 +533,9 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         new() { Id = id, Type = "sgv", Mills = mills, Sgv = sgv, DataSource = Source };
 
     private static DevicePublisher DevicePublisher(IDeviceStatusService deviceStatuses, IDecomposedDeviceStatusKeys keys) =>
-        new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), new AuditContext(),
+        new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(), new AuditContext(),
             Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-            Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), keys, new PublishSkipTally(),
+            Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), keys, TimeProvider.System, new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
 
     private GlucosePublisher RealGlucosePublisher()

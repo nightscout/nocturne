@@ -19,6 +19,9 @@ internal sealed class OverlappingWrites(
     // A repository or service holds this object before it loads a row, so no change to one it loads is older.
     private readonly long _start = recent.Next();
 
+    /// <inheritdoc cref="RecentWrites.HeldBy"/>
+    public HeldDocuments Held => recent.HeldBy(tenant.TenantId);
+
     /// <summary>Tells overlapping writes that this one changed <paramref name="rows"/>.</summary>
     public void Note(IReadOnlyCollection<Guid> rows) => recent.Note(tenant.TenantId, _start, rows);
 
@@ -60,10 +63,6 @@ internal sealed class OverlappingWrites(
         since = now;
         return moved;
     }
-
-    /// <summary>Whether another write noted one of <paramref name="rows"/> in the last minutes (<see cref="RecentWrites.Kept"/>).</summary>
-    public bool WasNotedLately(IReadOnlyCollection<Guid> rows) =>
-        recent.NotedByOthers(tenant.TenantId, _start, rows, since: 0).Count > 0;
 
     /// <summary>
     /// Runs <paramref name="correct"/>, which reads and sends again, for those of <paramref name="rows"/> another write

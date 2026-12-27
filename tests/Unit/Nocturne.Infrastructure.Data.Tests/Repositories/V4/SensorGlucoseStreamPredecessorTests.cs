@@ -386,5 +386,11 @@ public class SensorGlucoseStreamPredecessorTests : IDisposable
         (await Latest(Start.AddMinutes(-6), Start.AddMinutes(-1))).Should().Be(90);
         (await Latest(Start.AddSeconds(1), Start.AddMinutes(10))).Should().BeNull();
         (await Latest(Start, Start.AddMinutes(10), Nocturne.Core.Constants.DataSources.DemoService)).Should().Be(140);
+
+        await WriteAsync(Xdrip, Start.AddMinutes(-10), 95, device);
+        (await _glucose.GetUsableOfDeviceAsync(device, Start.AddMinutes(-10), Start.AddMinutes(10), null))
+            .Select(r => r.Mgdl).Should().Equal([84, 90, 95], "every uploader of the device counts");
+        (await _glucose.GetUsableOfDeviceAsync(device, Start.AddMinutes(-9), Start.AddMinutes(-1), null))
+            .Select(r => r.Mgdl).Should().Equal(90);
     }
 }

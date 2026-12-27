@@ -89,6 +89,7 @@ public static class WithheldSpanSources
         WriterGrantId = s.ReopenedIntoWindow ? null : s.WriterGrantId,
         MetadataJson = s.MetadataJson,
         LegacyId = s.LegacyId,
+        LegacyIdHash = s.LegacyIdHash,
         SupersededById = s.SupersededById,
         ReopenedIntoWindow = s.ReopenedIntoWindow,
         IsDuplicate = s.IsDuplicate,

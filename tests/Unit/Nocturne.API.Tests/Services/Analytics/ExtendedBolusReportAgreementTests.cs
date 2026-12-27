@@ -74,7 +74,7 @@ public class ExtendedBolusReportAgreementTests
     {
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(Day(), PumpSuspensions.None, To);
         var series = await new BasalSeriesBuilder(Segments(schedule), NullLogger<BasalSeriesBuilder>.Instance)
-            .BuildAsync(clipped, From, To, []);
+            .BuildAsync(clipped, From, To, [], null);
         var insulin = LoopAnalysisService.NetInsulinOf(
             NetInsulinAboveSchedule.DeliveredFromSeries(series, To, evidence),
             new ScheduledBasal(schedule, []).Segments(clipped), [], From, To, To, clipped);
@@ -147,7 +147,7 @@ public class ExtendedBolusReportAgreementTests
 
     private static async Task<BasalPoint> FirstPointAsync(BasalSegment[] schedule, TempBasal temp, long from) =>
         (await new BasalSeriesBuilder(Segments(schedule), NullLogger<BasalSeriesBuilder>.Instance)
-            .BuildAsync([temp], from, temp.EndMills!.Value, [])).Single();
+            .BuildAsync([temp], from, temp.EndMills!.Value, [], null)).Single();
 
     [Fact]
     public async Task TheChartSplitsTheExtendedBolusFromTheScheduleUnderIt()
@@ -163,6 +163,47 @@ public class ExtendedBolusReportAgreementTests
         var whole = await FirstPointAsync([], extended, extended.StartMills);
         (whole.Origin, whole.Rate, whole.ExtendedBolusRate, whole.FillColor).Should().Be(
             (BasalDeliveryOrigin.ExtendedBolus, 2.5, null, ChartColor.InsulinTempBasal));
+    }
+
+    [Theory]
+    [InlineData("bolus-1")]
+    [InlineData(null)]
+    public async Task TheChartDrawsTheExtendedBolusOfTwoSourcesOnTheScheduleAndNamesItsMarker(string? legacyId)
+    {
+        var bolus = new Bolus
+        {
+            Id = Guid.NewGuid(),
+            LegacyId = legacyId,
+            Timestamp = Start.AddHours(10).AddMinutes(-2),
+            Insulin = 5,
+            ImmediateInsulin = 2,
+            BolusType = Core.Models.V4.BolusType.Dual,
+            Duration = 120,
+            DataSource = "glooko-connector",
+        };
+        var temps = new ExtendedBolusCopies(
+            [Temp(10, 12, 2.5, TempBasalOrigin.ExtendedBolus)], [bolus], new ScheduledBasal(Schedule, [])).TempBasals;
+        var pieces = ChartDataService.SelectDisplayTempBasals(temps, PumpSuspensions.None, From + 11 * Hour, To, To);
+
+        var point = await FirstPointAsync(Schedule, pieces.Single(), From + 11 * Hour);
+
+        (point.Rate, point.ScheduledRate, point.ExtendedBolusRate, point.Origin, point.FillColor).Should().Be(
+            (1.0, 1.0, null, BasalDeliveryOrigin.Scheduled, ChartColor.InsulinBasal), "the bolus counts the rest");
+        var drawn = point.Drawn!;
+        (drawn.Rate, drawn.ExtendedBolusRate, drawn.Origin).Should().Be((2.5, 1.5, BasalDeliveryOrigin.ExtendedBolus));
+        (drawn.FillColor, drawn.StrokeColor).Should().Be((ChartColor.InsulinExtendedBolus, ChartColor.InsulinExtendedBolus));
+        (drawn.CountedByBolus!.Time, drawn.CountedByBolus.Insulin).Should().Be((bolus.Mills, 5));
+
+        var span = ChartDataService.MapBasalDeliverySpans(pieces).Single();
+        (span.Rate, span.Origin).Should().Be((1.0, BasalDeliveryOrigin.Scheduled));
+        span.Drawn.Should().BeEquivalentTo(drawn);
+
+        var other = new Bolus { Id = Guid.NewGuid(), Timestamp = bolus.Timestamp.AddMinutes(1), Insulin = 1 };
+        var markers = ChartDataService.BuildBolusMarkers([bolus, other], pieces);
+        markers.Select(m => m.ExtendedPartInBasal).Should().Equal(true, false);
+        markers[0].TreatmentId.Should().Be(drawn.CountedByBolus.TreatmentId);
+        (await FirstPointAsync(Schedule, Temp(10, 12, 2.5, TempBasalOrigin.ExtendedBolus), From + 10 * Hour))
+            .Drawn.Should().BeNull("no bolus counts it");
     }
 
     [Fact]

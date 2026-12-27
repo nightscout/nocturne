@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Relay;
@@ -27,6 +28,7 @@ namespace Nocturne.API.Services.Relay;
 /// while the instance was offline) is told under the version a warning would have had, so a person
 /// warned already is not told twice.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Writes only in-app notifications and the ledger that claims them. The guard reads the device status extras a shared helper names as written, hence the declaration.")]
 public class RelayEndingNoticeJob(
     IServiceProvider serviceProvider,
     RelayEntitlements entitlements,

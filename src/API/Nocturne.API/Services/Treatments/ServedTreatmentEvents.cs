@@ -81,7 +81,8 @@ internal sealed class ServedTreatmentEvents(
                 overlapping, began);
             // Carbs that were left out of their meal keep the document they are held in.
             var carbs = corrected.Select(change => change.Served.CarbsRecordId).ToHashSet();
-            gone.RemoveAll(t => now.Served.Any(meal => meal.CarbsRecordId == t.RecordId) && !carbs.Contains(t.RecordId));
+            gone.RemoveAll(t => t.RecordId is { } record
+                && now.Served.Any(meal => meal.CarbsRecordId is { } half && CopiesOf(record).Contains(half) && !carbs.Contains(half)));
             gone.AddRange(corrected.Select(CarbsThatTookOver).OfType<Treatment>().Where(t => !servedIds.Contains(t.Id)));
             gone = [.. gone.DistinctBy(t => t.Id)];
             crossed = await SendAsync(corrected, [.. gone.Select(Deleted)]);
@@ -90,7 +91,7 @@ internal sealed class ServedTreatmentEvents(
             deleted.ExceptWith(corrected.Select(change => change.Served.Id!));
             sent = [.. sent.Where(change => !goneIds.Contains(change.Served.Id!)), .. corrected];
 
-            bool IsFolded(Treatment t) => t.RecordId is { } record && now.Folded.Contains(record) && !partsLeftAlone.Contains(record);
+            bool IsFolded(Treatment t) => t.RecordId is { } record && CopiesOf(record).Any(now.Folded.Contains) && !CopiesOf(record).Any(partsLeftAlone.Contains);
 
             bool TakesThePlaceOfOneSent(Treatment t) =>
                 t.RecordId is { } record
@@ -150,6 +151,12 @@ internal sealed class ServedTreatmentEvents(
         if (changes.Count + removed.Count == 0)
             return [];
 
+        if (overlapping is not null)
+        {
+            var creates = overlapping.Held.Send([.. changes.Select(change => (change.Served, change.Created))], removed);
+            changes = [.. changes.Zip(creates, (change, created) => change with { Created = created })];
+        }
+
         var began = overlapping?.Begin() ?? 0;
         var crossed = new List<CrossedRow>();
         try
@@ -188,6 +195,8 @@ internal sealed class ServedTreatmentEvents(
         var removed = told.Removed.Select(treatment => treatment.Id).OfType<string>().ToHashSet();
         var removedRows = told.Removed.SelectMany(RowsOf).ToHashSet();
         var sent = told.Changes.Select(change => change.Served.Id).OfType<string>().Concat(removed).ToHashSet();
+        // A write that reads twice can have the carbs in a meal, and on their own since an overlapping delete of its bolus.
+        var leads = told.Changes.Select(change => change.Served.RecordId).OfType<Guid>().ToHashSet();
         var changes = new List<ServedChange>();
         foreach (var change in told.Changes)
         {
@@ -206,8 +215,9 @@ internal sealed class ServedTreatmentEvents(
 
             var holdsDocument = creates || telling != Telling.Unknown;
             var carbsElsewhere = change.Served.CarbsRecordId is { } carbs
-                && overlapping.Tell(
-                    CopiesOf(carbs), document, sent, holdsDocument || LosesItsDocument(carbs), began) == Telling.Elsewhere;
+                && (leads.Contains(carbs)
+                    || overlapping.Tell(
+                        CopiesOf(carbs), document, sent, holdsDocument || LosesItsDocument(carbs), began) == Telling.Elsewhere);
             if (change.Served.CalculationRecordId is { } calculation && LosesItsDocument(calculation))
                 overlapping.Tell(CopiesOf(calculation), document, sent, creates: true, began);
             changes.Add(new ServedChange(

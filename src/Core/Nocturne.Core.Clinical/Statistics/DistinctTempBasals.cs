@@ -12,11 +12,12 @@ namespace Nocturne.Core.Clinical.Statistics;
 /// Records of different streams and one <see cref="Kind"/> that start within
 /// <see cref="StatisticsService.MirrorSkewTolerance"/> of each other are copies of one temp basal, the closest starts
 /// first, and two of one stream never are. They are matched as recorded, not as delivered: a copy that clipping left
-/// no piece of would otherwise free its place for the next temp of its device.
+/// no piece of would otherwise free its place for the next temp of its device. A cancel, which ends where it starts,
+/// is a kind of its own: it is no copy of the temp that starts with it.
 /// </remarks>
 internal sealed class DistinctTempBasals
 {
-    private enum Kind { Temp, NoDelivery, Schedule, ScheduleFill, ExtendedBolus }
+    private enum Kind { Cancel, Temp, NoDelivery, Schedule, ScheduleFill, ExtendedBolus }
 
     // No id: clipping leaves one of two records of a stream with one start, and which one depends on their order.
     private readonly record struct RecordKey(Kind Kind, long Start, string Stream);
@@ -26,7 +27,7 @@ internal sealed class DistinctTempBasals
     /// <param name="records">The records whose delivered pieces are counted.</param>
     public DistinctTempBasals(IEnumerable<TempBasal> records)
     {
-        foreach (var kind in records.Where(t => t.EndMills != t.StartMills).Select(KeyOf).Distinct().GroupBy(r => r.Kind))
+        foreach (var kind in records.Select(KeyOf).Distinct().GroupBy(r => r.Kind))
             Match([.. kind.OrderBy(r => r.Start).ThenBy(r => r.Stream, StringComparer.Ordinal)]);
     }
 
@@ -70,12 +71,17 @@ internal sealed class DistinctTempBasals
 
     private static Kind KindOf(TempBasal record) => record.Origin switch
     {
+        _ when record.EndMills == record.StartMills => Kind.Cancel,
         _ when record.Device == StatisticsService.ScheduledBasalFillDevice => Kind.ScheduleFill,
         // The rest of a record whose start runs at the schedule, so the two are one record
         _ when record.ContinuesABolus => Kind.Schedule,
         TempBasalOrigin.Scheduled or TempBasalOrigin.Inferred => Kind.Schedule,
         TempBasalOrigin.ExtendedBolus => Kind.ExtendedBolus,
         TempBasalOrigin.Suspended => Kind.NoDelivery,
-        _ => record.DeliveredRate() == 0 ? Kind.NoDelivery : Kind.Temp,
+        _ => GaveNothing(record) ? Kind.NoDelivery : Kind.Temp,
     };
+
+    /// <summary>Of any schedule, -100 percent is nothing, so it says so where no rate is known.</summary>
+    private static bool GaveNothing(TempBasal record) =>
+        (record.DeliveredRate() ?? (record.Percent <= -100 || record.ReportedPercent <= -100 ? 0 : null)) == 0;
 }

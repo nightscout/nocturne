@@ -40,8 +40,8 @@ internal sealed record StorageDocumentEvent(
 
     /// <summary>
     /// The event with its document serialized as the hub sends payloads, less every <c>null</c>
-    /// property, and with the Loop target ranges as arrays
-    /// (<see cref="LoopTargetRangeArrayConverter.ServeAsArrays"/>). A property that declares its own
+    /// property and every food amount nobody sent (<see cref="FoodAmounts.OmitUnstated"/>), and with the Loop
+    /// target ranges as arrays (<see cref="LoopTargetRangeArrayConverter.ServeAsArrays"/>). A property that declares its own
     /// <see cref="JsonIgnoreCondition"/> keeps it.
     /// </summary>
     /// <param name="payloadOptions">
@@ -55,7 +55,8 @@ internal sealed record StorageDocumentEvent(
             {
                 DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
                 TypeInfoResolver = (payload.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver())
-                    .WithAddedModifier(LoopTargetRangeArrayConverter.ServeAsArrays),
+                    .WithAddedModifier(LoopTargetRangeArrayConverter.ServeAsArrays)
+                    .WithAddedModifier(FoodAmounts.OmitUnstated),
             }
         );
 

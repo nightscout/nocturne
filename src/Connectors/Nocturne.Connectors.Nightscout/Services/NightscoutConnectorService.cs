@@ -207,8 +207,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         CancellationToken cancellationToken)
     {
         var result = new SyncResult { Success = true };
-        _unreadable.Clear();
-        _unreadDoses.Clear();
         _movedFinds = new FindAllowance();
         _spanFinds = new FindAllowance();
         _lookups.Prune(LookupSource, Clock.GetUtcNow().UtcDateTime);
@@ -356,8 +354,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
         }
 
-        result.ItemsUnreadable = _unreadable.Count;
-        result.DosesUnreadable = _unreadDoses.Count;
         return result;
     }
 
@@ -1140,18 +1136,18 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         string[] named = [.. stillHeld, .. kept.Where(k => stillHeld.Contains(k.Id)).Select(k => k.SourceId)];
         var found = FoundUpstream(source, named, recent);
         Treatment[] foundTreatments = [.. found.OfType<Treatment>()];
-        // Both read the source's ids, which what follows rewrites.
+        // Both read the source's ids, which the publish rewrites.
         CountUnreadDoses([.. foundTreatments.Where(t => t.UnreadDoses != UnreadDoses.None)], "FollowMovedTreatments");
         var readable = foundTreatments.Where(t => t.UnreadDoses == UnreadDoses.None)
             .Select(t => LegacyIdCase.Stored(t.Id)!).ToHashSet(StringComparer.Ordinal);
-        var pointed = PointAtHashedRows(foundTreatments, named);
+        foreach (var treatment in foundTreatments.Where(t => t.UnreadDoses == UnreadDoses.None && t.Id is not null))
+            Unread.AddRead(UnreadKeyOf<Treatment>(treatment.Id!));
         var followed = await PublishRecentAsync(found, config, cancellationToken);
         var left = recent is RecentRecords<Treatment> read
             ? await PublishRecentAsync(OtherDocuments(read, deleted: gone.Count > 0), config, cancellationToken)
             : new PagedCrawlOutcome(0, true);
         if (followed.Success)
         {
-            await DeleteCopiesOfHashedRowsAsync(source, pointed, cancellationToken);
             var until = Clock.GetUtcNow().UtcDateTime + LookUpAgainAfter;
             foreach (var id in stillHeld)
                 _lookups.Remember(LookupSource, id, until);
@@ -1197,10 +1193,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         public required List<ProcessableDocumentBase> Found { get; init; }
 
         /// <summary>
-        ///     Each a find, at any date, of a list of ids by a field other than <c>_id</c>, for
-        ///     <see cref="FindMovedAsync"/>. None of these fields is indexed, so only a collection small enough has them.
+        ///     Each the path of a find, at any date, of a list of ids by a field other than <c>_id</c>, given the most
+        ///     documents to serve, for <see cref="FindMovedAsync"/>. None of these fields is indexed, so a find can read
+        ///     the whole collection. A search sends no more of them than the delete pass sends for the few missing
+        ///     (<see cref="FindAtAnyDateAsync{T}"/>), in the same limit of time. Device statuses have none (<see cref="DeviceStatusesGoneUpstream"/>).
         /// </summary>
-        public IReadOnlyList<Func<string[], string>> ClientKeyFinds { get; init; } = [];
+        public IReadOnlyList<Func<string[], int, string>> ClientKeyFinds { get; init; } = [];
     }
 
     /// <summary>Adds what a lookup served to <paramref name="found"/>.</summary>
@@ -1231,7 +1229,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             FindOnceAsync<Treatment>)
         {
             Found = found,
-            ClientKeyFinds = [ids => FindAny("id", [.. ids.SelectMany(LegacyIdCase.UpstreamForms)]), FindIdentifiers],
+            ClientKeyFinds =
+            [
+                (ids, count) => BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, count)
+                    + FindAny("id", [.. ids.SelectMany(LegacyIdCase.UpstreamForms)]),
+                (ids, count) => BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, count) + FindIdentifiers(ids),
+            ],
         };
     }
 
@@ -1253,6 +1256,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             FindOnceAsync<Entry>)
         {
             Found = found,
+            ClientKeyFinds = [(ids, count) => BuildEntriesUrl(DateTime.UnixEpoch, null, count) + FindIdentifiers(ids)],
         };
     }
 
@@ -1271,12 +1275,16 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             FindOnceAsync<Activity>)
         {
             Found = found,
+            ClientKeyFinds =
+                [(ids, count) => BuildCreatedAtUrl("activity", DateTime.UnixEpoch, null, count) + FindIdentifiers(ids)],
         };
     }
 
     /// <remarks>
     ///     Only an ObjectId can be asked for, as for <see cref="EntriesGoneUpstream"/>. The <c>identifier</c> is asked for
-    ///     near the stored time alone: it is not indexed, and this is the largest collection of a site.
+    ///     near the stored time alone, also when many are missing: it is not indexed, and this is the largest collection
+    ///     of a site. A status is held under it alone only once write-back sent an edit of it, or an uploader copied it,
+    ///     so of many that moved few are. Such a one keeps its row at the old time.
     /// </remarks>
     private GoneUpstream DeviceStatusesGoneUpstream(IConnectorPublisher publisher)
     {
@@ -1765,6 +1773,9 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         }
 
         var foods = ReadPublished(documents, operation, new NightscoutDocumentReader<Food>());
+        foreach (var food in foods)
+            food.AsWholeDocument();
+
         _logger.LogInformation(
             "[{ConnectorSource}] Retrieved {Count} food records from Nightscout",
             ConnectorSource,

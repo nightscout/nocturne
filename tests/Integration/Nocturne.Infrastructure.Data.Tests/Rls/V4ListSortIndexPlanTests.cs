@@ -21,8 +21,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// </para>
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
+public class V4ListSortIndexPlanTests() : MigratedDatabase("v4_list_sort_plan")
 {
     private const int Rows = 20_000;
     private const int Limit = 12;
@@ -34,7 +33,7 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
         AssertIndexWalkAsync(
             "sensor_glucose",
             "(id, tenant_id, timestamp, mgdl, data_source, sys_created_at, sys_updated_at)",
-            "gen_random_uuid(), @tid, now() - make_interval(mins => g), 100, 'dexcom', now(), now()",
+            "gen_random_uuid(), @tid, now() - interval '30 days' - make_interval(mins => g), 100, 'dexcom', now(), now()",
             "ix_sensor_glucose_tenant_visible_timestamp_id",
             async (factory, now) =>
             {
@@ -45,7 +44,8 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
                     NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
                 (await repository.GetAsync(null, null, null, null, Limit, 0, descending: true))
                     .Should().HaveCount(Limit);
-            });
+            },
+            otherTenantsValues: "gen_random_uuid(), @tid, now() - make_interval(mins => g), 100, 'dexcom', now(), now()");
 
     [Fact]
     public Task PumpSnapshots_TimelineWalksTheSortIndex() =>
@@ -85,18 +85,15 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
 
     private async Task AssertIndexWalkAsync(
         string table, string columns, string values, string index,
-        Func<TestNocturneDbContextFactory, DateTime, Task> read, string? otherTenantsValues = null)
+        Func<TestNocturneDbContextFactory, DateTime, Task> read, string otherTenantsValues)
     {
-        if (otherTenantsValues is not null)
-        {
-            for (var i = 0; i < OtherTenants; i++)
-                await PlanTestSupport.SeedAsync(fx, Guid.NewGuid(), table, columns, otherTenantsValues, Rows);
-        }
+        for (var i = 0; i < OtherTenants; i++)
+            await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), table, columns, otherTenantsValues, Rows);
 
         var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, table, columns, values, Rows);
+        await PlanTestSupport.SeedAsync(this, tenant, table, columns, values, Rows);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();

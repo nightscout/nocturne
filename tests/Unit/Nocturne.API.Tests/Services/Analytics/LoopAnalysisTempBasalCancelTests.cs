@@ -33,7 +33,7 @@ public class LoopAnalysisTempBasalCancelTests
             .Returns((long from, long to, CancellationToken _) =>
                 new[] { new BasalSegment(from, to, 1.0, 1.0, "Default") }.ToAsyncEnumerable());
         var series = await new BasalSeriesBuilder(schedule.Object, NullLogger<BasalSeriesBuilder>.Instance)
-            .BuildAsync(clipped, From, To, []);
+            .BuildAsync(clipped, From, To, [], null);
 
         NetInsulinAboveSchedule.DeliveredFromSeries(series, To, evidence)
             .Select(d => (d.Start, d.End, d.Rate))

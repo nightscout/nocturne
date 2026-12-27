@@ -1,3 +1,4 @@
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories.Health;
@@ -112,20 +113,20 @@ public class HealthSeriesUpsertPlanTests : IDisposable
     private static IEnumerable<int> Values<T>(ActivitySeriesWrite<T> write, Func<T, int> value) =>
         write.Created.Concat(write.Updated).Concat(write.Unchanged).OrderBy(r => r.Index).Select(r => value(r.Record));
 
-    private async Task<Guid> StoreAsync(Writer writer, State state, string? originalId = null, string? sync = null, Guid? id = null)
+    private async Task<Guid> StoreAsync(Writer writer, State state, string? originalId = null, string? sync = null, Guid? id = null, string source = Source)
     {
         await using var db = _db.CreateContext(_tenant);
         var key = id ?? Guid.CreateVersion7();
-        var source = sync is null ? null : Source;
+        var storedSource = sync is null ? null : source;
         ISoftDeletable row = writer switch
         {
             Writer.ActivityHeartRate or Writer.HeartRate =>
-                new HeartRateEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Timestamp = At, Bpm = Stored, DataSource = source, SyncIdentifier = sync },
+                new HeartRateEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Timestamp = At, Bpm = Stored, DataSource = storedSource, SyncIdentifier = sync },
             Writer.ActivityStepCount or Writer.StepCount =>
-                new StepCountEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Timestamp = At, Metric = Stored, DataSource = source, SyncIdentifier = sync },
+                new StepCountEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Timestamp = At, Metric = Stored, DataSource = storedSource, SyncIdentifier = sync },
             Writer.BodyWeight =>
-                new BodyWeightEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Mills = At.ToMills(), WeightKg = Stored, DataSource = source, SyncIdentifier = sync },
-            _ => new FluidIntakeEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Timestamp = At, VolumeMl = Stored, DataSource = source, SyncIdentifier = sync },
+                new BodyWeightEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Mills = At.ToMills(), WeightKg = Stored, DataSource = storedSource, SyncIdentifier = sync },
+            _ => new FluidIntakeEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Timestamp = At, VolumeMl = Stored, DataSource = storedSource, SyncIdentifier = sync },
         };
         db.Add(row);
         if (state != State.Live)
@@ -279,6 +280,60 @@ public class HealthSeriesUpsertPlanTests : IDisposable
         (await WriteAsync(writer, new Sent(Id, Sync, 90))).Should().Equal(90);
 
         (await RowsAsync(writer)).Should().BeEquivalentTo([(bySync, 90, true), (byId, Stored, false)]);
+    }
+
+    [Theory]
+    [MemberData(nameof(Writers))]
+    public async Task ALiveRowWithTheSyncKeyOfTheDeletedRow_IsWrittenAndTheDeletedRowStays(Writer writer)
+    {
+        var deleted = await StoreAsync(writer, State.DeletedBySystem, originalId: Id, sync: Sync);
+        var live = await StoreAsync(writer, State.Live, sync: Sync);
+
+        (await WriteAsync(writer, new Sent(Id, null, 90))).Should().Equal(90);
+        (await WriteAsync(writer, new Sent(Id, OtherSync, 91))).Should().Equal(91);
+
+        (await RowsAsync(writer)).Should().BeEquivalentTo([(live, 91, true), (deleted, Stored, false)]);
+    }
+
+    [Theory]
+    [MemberData(nameof(Writers))]
+    public async Task ARecordThatRevivesARow_SharesTheSyncKeyOfThatRowWithTheBatch(Writer writer)
+    {
+        var deleted = await StoreAsync(writer, State.DeletedBySystem, originalId: Id, sync: Sync);
+        var other = await StoreAsync(writer, State.DeletedBySystem, originalId: OtherId, sync: OtherSync);
+
+        (await WriteAsync(
+            writer,
+            new Sent(Id, null, 80), new Sent(null, Sync, 81),
+            new Sent(null, OtherSync, 82), new Sent(OtherId, null, 83))).Should().Equal(81, 83);
+
+        var rows = await RowsAsync(writer);
+        rows.Should().HaveCount(3).And.Contain([(deleted, Stored, false), (other, 83, true)]);
+        rows.Should().ContainSingle(r => r.Value == 81 && r.Live);
+    }
+
+    [Theory]
+    [MemberData(nameof(Writers))]
+    public async Task TwoDeletedRowsOfOneSyncKey_AreNotBothRevived(Writer writer)
+    {
+        var first = await StoreAsync(writer, State.DeletedBySystem, originalId: Id, sync: Sync);
+        var last = await StoreAsync(writer, State.DeletedBySystem, originalId: OtherId, sync: Sync);
+
+        (await WriteAsync(writer, new Sent(Id, null, 80), new Sent(OtherId, null, 81))).Should().Equal(81);
+
+        (await RowsAsync(writer)).Should().BeEquivalentTo([(first, Stored, false), (last, 81, true)]);
+    }
+
+    /// <summary>A row stored under an import's label takes the key of the uploader that sends it, and so gives up its own.</summary>
+    [Fact]
+    public async Task ARevivedRowThatTheUploadClaims_IsRevivedBesideALiveRowWithTheKeyItGivesUp()
+    {
+        var deleted = await StoreAsync(Writer.HeartRate, State.DeletedBySystem, originalId: Id, sync: Sync, source: DataSources.NightscoutApiImport);
+        var live = await StoreAsync(Writer.HeartRate, State.Live, sync: Sync, source: DataSources.NightscoutApiImport);
+
+        (await WriteAsync(Writer.HeartRate, new Sent(Id, Sync, 90))).Should().Equal(90);
+
+        (await RowsAsync(Writer.HeartRate)).Should().BeEquivalentTo([(deleted, 90, true), (live, Stored, true)]);
     }
 
     [Theory]

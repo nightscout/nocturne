@@ -12,8 +12,9 @@ import {
 
 const MINUTE_MS = 60_000;
 
+/** Half a minute more than `minutes`, so an age in whole minutes stays the same while a test runs. */
 export function minutesAgo(minutes: number): string {
-  return new Date(Date.now() - minutes * MINUTE_MS).toISOString();
+  return new Date(Date.now() - (minutes + 0.5) * MINUTE_MS).toISOString();
 }
 
 export function makePerson(overrides: Partial<TenantOverviewItem> = {}): TenantOverviewItem {

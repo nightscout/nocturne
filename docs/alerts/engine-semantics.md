@@ -637,8 +637,8 @@ about theirs. How old a forecast
 the host sends is the host's choice: the backend's device-status source sends none older than
 its recency limit, and its own forecast (`PredictionService`) starts at the current time from the
 newest reading that measured glucose, so an error code or a reading marked invalid after it does not
-stop it. It gives none when that reading arrived more than 12 minutes ago or was measured more than
-30 minutes ago, whatever `glucose_freshness_minutes` the rule has.
+stop it. With a primary CGM, that is the newest one of the CGM the context reads (§4). It gives none
+when that reading arrived more than 12 minutes ago or was measured more than 30 minutes ago, whatever `glucose_freshness_minutes` the rule has.
 
 Under `hold` (§6.4) a rule with a stale fact opens nothing, an excursion open when the reading
 went stale stays open and does not enter hysteresis, a `sustained` timer over a stale leaf is
@@ -781,8 +781,14 @@ by an `or` whose every child does, and by a `sustained` whose child does. A leaf
 
 **What a rule alerts on.** An `undirected` rule can still alert on a low: "below 70, or down more than
 30 in 15 minutes". Beside the class the engine lists what the rule has conditions on (`alerts_on`),
-from each leaf not under a `not`: `low` and `high` from a leaf that says where glucose is, `fall` and
-`rise` from one that says how it moves, a `trend` among them. The backend reads this, not the class:
+from each leaf: `low` and `high` from a leaf that says where glucose is, `fall` and `rise` from one that
+says how it moves, a `trend` among them. Under an odd number of `not`s a leaf counts as what it says the
+other way round: "not above 70" is "70 or below" and alerts on a `low`, and "not in range" alerts on both. That side
+does not count where a condition that must hold beside it, on the same quantity (current glucose, the
+same forecast curve, the rate, or the change over the same window), rules it out: "above 180 and not above 250" alerts on
+a `high` only, and "not above 180 and not below 70" on nothing. A lower bound rules a low out from 70 mg/dL
+or a target up, and an upper bound a high from 180 mg/dL or a target down. A window that says every reading in
+it is past a limit bounds the current one too. A forecast condition rules out a side only up to its own horizon. The backend reads this, not the class:
 
 - a rule that alerts on a `low` counts as a low alert, where it warns that no alert is on for lows and
   where it asks an urgent low for a channel off Nocturne Relay;
@@ -931,7 +937,12 @@ in §3 plus:
   selected reading can therefore move back in time, to a reading the primary sent before the other CGM's.
   Nothing is written at the instant the primary falls silent, so the sweep evaluates the reading the
   selection falls back to, as a reading with no recorded evaluation (§5.2).
-  The forecast Nocturne computes itself is not the primary's: it starts from the newest reading of any CGM.
+  The forecast Nocturne computes itself follows the choice of the context: when that is the primary's reading, the
+  forecast is made from that CGM's readings alone, of every uploader, so a `predicted` leaf and `latest_glucose` read
+  one CGM. When the primary sends again after a gap, there is no forecast until it has a reading at least 2.5 minutes
+  older than its newest to give a change. An error code of 1 to 38 counts as a value here but not as a
+  measurement, so while the primary sends only those there is no forecast once its last measurement is too old
+  (§3). A forecast a loop uploads starts from the glucose the loop used.
 - **A newest reading with no glucose value.** It is still the newest reading: `LatestTimestamp`
   and `LatestReceivedAt` are its own, so the context is that reading's. `LatestValue`,
   `TrendRate`, `TrendBucket` and `GlucoseBucket` are absent, and `SensorState` is `no_value`, with
@@ -1207,7 +1218,7 @@ in §3 plus:
   acknowledged or snoozed, or when Do Not Disturb begins, since somebody was told.
   **Host.** The engine knows no channels. The backend sends the earlier of the acknowledgement in
   force, unless it is the automatic one of an info rule, and the first `delivered` delivery of the
-  open excursion, of an instance not marked as muted, through a channel that reaches somebody
+  open excursion, through a channel that reaches somebody
   outside the app (`ChannelDestinations.ReachesOutsideApp`): a chat platform, an email, a webhook or
   Home Assistant. An `in_app` notice alone does not count, nor does a `device_action`, which is
   recorded as delivered with no device connected. A delivery still pending, or one the platform
@@ -1826,10 +1837,19 @@ leaves the excursion open, and an evaluation reads only rules that are on. The b
 (`CloseDisabledRulesAsync`, every 30 s) closes each excursion that a rule that is off still holds,
 with the same reason (`rule_disabled`), and then releases what it silenced (§6.5.6). The close of a rule that
 was turned off (`CloseDisabledAsync`) is written only while the rule, read under its transition
-lock, is still off: a rule turned on again before it keeps its excursion. A delete removes the excursion with
-the rule, so the excursion of a rule that is deleted is closed first, whether the rule is on or off. When
+lock, is still off: a rule turned on again before it keeps its excursion. When
 another process moves the rule between active and hysteresis as it is closed, the close is decided again.
-An excursion that opens between that close and the delete is still removed without a close.
+
+A delete removes the excursion with the rule, so the excursion of a rule that is deleted is closed
+first, whether the rule is on or off. The delete then takes the rule's transition lock, holds it to
+its commit and reads the excursions again. While one is open, or its close is not finished, it lets
+the lock go and closes again; after five closes it fails and the rule stays. While an alert is being
+sent it waits, for at most 5 seconds, so that the send finds the excursion ended and tells the
+clients. A send that is still running then is not told that its alert ended, also
+when its alert opened late in the 5 seconds. An open excursion that is not the
+active one of the rule's tracker state is resolved too, since no close of the rule ends it. An
+evaluation that waited for the lock finds no rule and opens nothing. A notice about the rule (§1.4)
+is resolved with the close; one that is recorded after it goes with the rule.
 
 ### 6.3 Re-arm after auto-resolve
 
@@ -2396,8 +2416,8 @@ channels of one type and destination reach the same place. A row that matches no
 is settled as removed. An unmute does not revive a settled row: a later re-notification writes a
 fresh row when the channel is owed. A row already delivered, failed or expired is left alone, and a
 report of the send that lands first keeps its outcome. A lapse and a release record their level and
-cause in their own writes the same way. Each of the three writes also clears the mark of an opening
-that Do Not Disturb silenced (`suppression_reason`), as the send after Do Not Disturb does (§7), so the alert sounds in the app and on a clock
+cause in their own writes the same way. Each of the three writes also clears the mark of a send
+that Do Not Disturb holds back (`suppression_reason`), as the send after Do Not Disturb does (§7), so the alert sounds in the app and on a clock
 face once it is sent.
 
 Do Not Disturb, a rule disabled or unreadable, and building the payload gate the send. For a repeat
@@ -2586,6 +2606,26 @@ drops `alert_state` chains whose parents are disabled/deleted — host-side):
 6. `next_change_at` (§5.3) is read from the trees, the context, and the timers and
    tracker as steps 2 to 5 left them.
 
+### 7.1 Held back by another alert
+
+A rule can wait on another alert: "below 70, unless Low is `delivered`". While that alert holds, the body is
+false, as it is while the glucose is fine. So that a host can tell the two apart, an evaluation whose root is
+false names the alerts the rule waits for (`held_back_by`, their ids in order):
+
+- a candidate is the alert of an `alert_state` leaf that is true under an odd number of `not`s, in the body
+  only. A leaf over an alert that could not be read is unknown, and holds nothing back;
+- the body is evaluated once more, at the same instant and with the timers this evaluation left, with every such leaf
+  over a candidate read as false. Where the root is then not true, nothing is reported: the rule waits for
+  more than an alert. That covers a `sustained` around the leaf, whose run has not started;
+- of several candidates, those are named without which the root stays not true. Where releasing those is not
+  enough, each that would complete it is named too: "not A, or not B" names both, and "not A, and (not B or not
+  C)" all three.
+
+It changes nothing: no timer, no transition and no `next_change_at`. The backend records each period in which
+one alert holds a rule back (`alert_hold_backs`), from the evaluation that first names it to the first that does
+not. The alert sweep ends the periods of a rule that is no longer evaluated: one that is off, or that reads a
+rule that is off or deleted.
+
 Evaluation errors in one rule are caught and logged; remaining rules still evaluate. A
 rule whose tree cannot be evaluated (§1.4) is skipped before step 2, so it writes no
 timers and reports no next change.
@@ -2675,10 +2715,13 @@ sweep (`AlertSweepJob`), whose first run after a start is the start's pass.
 
 DND suppression of **delivery** (non-critical, non-`AllowThroughDnd` rules while
 `ActiveDoNotDisturb != null`) is a dispatch-time decision and stays host-side; the
-`do_not_disturb` *leaf* (§3) is in the crate. An instance with a delivery row may have reached a
-channel, so a late run of its opening never records it as silenced by a scope begun since.
+`do_not_disturb` *leaf* (§3) is in the crate. An instance with a delivery row of its latest send may have reached a
+channel, so a late run of that send never records it as silenced by a scope begun since.
 
-An alert that Do Not Disturb kept from being sent is sent once it no longer covers the rule. Each
+A send that Do Not Disturb holds back goes out once it no longer covers the rule: an opening, and the
+re-notification due when a snooze lapses, a silence ends (§6.5.6) or a long gap ends an acknowledgement
+(§6.5.8). Until then the alert is quiet everywhere, as an opening that was held back is, and its rule
+silences no other. Each
 sweep looks for one after it has sent the repeats that are due, since a repeat sends the alert itself.
 The alert is sent when all of this holds, and otherwise the next sweep asks again:
 
@@ -2689,8 +2732,9 @@ The alert is sent when all of this holds, and otherwise the next sweep asks agai
   condition. A root that is unknown does not count as true, whatever `on_unknown` says;
 - the time zone of a scheduled Do Not Disturb could be read, since without it the end is a guess.
 
-It is the opening's own dispatch, at level 0, and not a re-notification: one write clears the mark
-(`suppression_reason`), holds the opening owed and moves the repeat clock (§6.5.7), when the excursion
+For an alert never sent it is the opening's own dispatch, at level 0, and not a re-notification. For one
+sent before it is the re-notification that was held back, at its level and with its cause. One write clears the mark
+(`suppression_reason`), records the start of a re-notification, holds the opening owed and moves the repeat clock (§6.5.7), when the excursion
 has one, to `now`, only while the alert is still as it was read, and the opening is then acted on as above. A rule is asked about
 after the rules that supersede it, so a higher alert sent here silences the lower one first.
 
@@ -2854,8 +2898,11 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - **Output**: the evaluation order; events by instant then evaluation order; the leaf log per
   rule in evaluation order; and, on request, every evaluation instant with each rule evaluated
   there: its `met` (with `unknown` beside it when unknown) and `firing`, whether an excursion is
-  open after it, or `skipped` on a tick. The backend's API keeps `fired`, `suppressed_by_dnd`,
-  `superseded` and `auto_resolved`, so it reports one fire per excursion.
+  open after it, or `skipped` on a tick. The backend's API keeps each opening, `closed` and
+  `auto_resolved`, so it reports one opening and at most one close per excursion, and gives each
+  opening the instant of its close. It also gives the instants each rule was evaluated at
+  (`EvaluationsByRule`), without which a reader of the leaf log would take a `sustained` for true
+  in a gap where nothing evaluated it.
 
 **Host side** (`AlertReplayService`; out of the driver's scope):
 
@@ -2945,7 +2992,8 @@ these, each by at most its 30 s sweep where the point does not say otherwise:
   opening that the backend, which reads the span again, never makes (§3).
 - **The server's own forecast.** At a tick it reads the readings dated by the tick, among them any
   stored after it, and ages one stored after the tick from its own time. So where a source delivers
-  late, replay can forecast from a reading live did not have yet, or have no forecast for some
+  late, replay can forecast from a reading live did not have yet (with two CGMs, one of the primary
+  that hides the reading the context holds), or have no forecast for some
   minutes where live had one, and through an outage that a catch-up filled later it shows
   forecasts live did not make.
 - **A reading's trend.** Replay derives it from the readings before the reading by timestamp,

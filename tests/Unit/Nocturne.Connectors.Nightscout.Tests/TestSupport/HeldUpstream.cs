@@ -80,7 +80,7 @@ internal sealed class HeldUpstream
 
     public TSends Record<TSends>(Action<Mock<TSends>>? setUp = null) where TSends : class, IWriteBackSends
     {
-        var sends = new Mock<TSends>();
+        var sends = SentRecords.Of<TSends>();
         sends.Setup(s => s.RecordSendingAsync(It.IsAny<IReadOnlyList<WriteBackSentRecord>>(), It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<WriteBackSentRecord>, CancellationToken>((records, _) =>
                 Sending.AddRange(records.Select(r => (r, _handler.RequestCount))))

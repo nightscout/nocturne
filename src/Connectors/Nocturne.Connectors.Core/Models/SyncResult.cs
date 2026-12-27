@@ -81,6 +81,12 @@ public class SyncResult
     public int DosesUnreadable { get; set; }
 
     /// <summary>
+    /// Carb entries left out because the source gives them only on its graph, where they can be the carbs of a meal or
+    /// a bolus drawn again.
+    /// </summary>
+    public int CarbsLeftOut { get; set; }
+
+    /// <summary>
     /// Foods left out because the source gave them no id, and they cannot be told apart from a stored food with the
     /// same time and carbs.
     /// </summary>
@@ -103,6 +109,12 @@ public class SyncResult
     /// legacy id. That row is left as it is.
     /// </summary>
     public int ItemsHeldByAnotherSource { get; set; }
+
+    /// <summary>
+    /// The types the run left out because the token the connector signs in with has no right to read them. The run
+    /// is good without them.
+    /// </summary>
+    public List<SyncDataType> TypesNotPermitted { get; init; } = [];
 
     /// <summary>
     /// The history this run left out between the records stored before it and the start it was asked for,

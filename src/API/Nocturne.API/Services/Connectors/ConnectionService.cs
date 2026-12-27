@@ -106,6 +106,8 @@ public class ConnectionService(
             var connection = FromConnector(status, owned, androidApsDevices);
             connection.TimeZone = ConnectorTimeZone.FromStored(
                 await ReadVendorStateAsync(status, ConnectorTimeZone.VendorStateKey, ct));
+            connection.TypesNotPermitted = ConnectorTypesNotPermitted.FromStored(
+                await ReadVendorStateAsync(status, ConnectorTypesNotPermitted.VendorStateKey, ct));
             connection.LastPumpUploadAt = ConnectorLastUpload.FromStored(
                 await ReadVendorStateAsync(status, ConnectorLastUpload.VendorStateKey, ct))?.UploadedAt;
             connections.Add(connection);

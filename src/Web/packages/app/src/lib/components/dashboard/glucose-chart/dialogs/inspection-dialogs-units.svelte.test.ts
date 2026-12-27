@@ -27,7 +27,7 @@ vi.mock("#lib/api/generated/bolusCalculations.generated.remote.js", () => ({
 }));
 
 import { Direction, MealPeriod } from "#lib/api/index.js";
-import { MissingTherapySetting } from "@nocturne/charts/core";
+import { BasalDeliveryOrigin, MissingTherapySetting } from "@nocturne/charts/core";
 import { getAll as getApsSnapshots } from "#lib/api/generated/apsSnapshots.generated.remote.js";
 import { getAll as getBolusCalculations } from "#lib/api/generated/bolusCalculations.generated.remote.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -413,7 +413,7 @@ describe("inspection dialogs' reason for an unknown COB", () => {
 });
 
 describe("inspection dialogs' reason for an unknown IOB", () => {
-  type Extra = { iob?: number; noInsulinActionTime?: boolean };
+  type Extra = { iob?: number; iobMissingSettings?: MissingTherapySetting[] };
 
   const dialogs = [
     [
@@ -467,7 +467,7 @@ describe("inspection dialogs' reason for an unknown IOB", () => {
   ])("for %s", (_reader, effectivePermissions) => {
     it.each(dialogs)("the %s dialog says why the IOB is missing", async (_name, show) => {
       pageState.data = { effectivePermissions };
-      show({ noInsulinActionTime: true });
+      show({ iobMissingSettings: [MissingTherapySetting.InsulinActionTime] });
 
       const dialog = page.getByRole("dialog");
       await expect.element(dialog.getByText("IOB", { exact: true })).toBeVisible();
@@ -490,7 +490,7 @@ describe("inspection dialogs' reason for an unknown IOB", () => {
   );
 
   it.each(dialogs)("the %s dialog shows the IOB it has, not the reason", async (_name, show) => {
-    show({ iob: 1.5, noInsulinActionTime: true });
+    show({ iob: 1.5, iobMissingSettings: [MissingTherapySetting.InsulinActionTime] });
 
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText(/1\.5/)).toBeVisible();
@@ -503,6 +503,8 @@ describe("glucose inspection dialog range", () => {
     [200, "High"],
     [60, "Low"],
     [120, "In range"],
+    [70, "In range"],
+    [180, "In range"],
   ])("names the range of %s only once the thresholds are known", async (glucoseValue, range) => {
     const { rerender } = await render(GlucoseInspectionDialog, {
       ...shared,
@@ -587,5 +589,166 @@ describe("the glucose dialog's range badge", () => {
     const badge = page.getByRole("dialog").getByText("Low", { exact: true });
     await expect.element(badge).toBeVisible();
     expect(getComputedStyle(badge.element()).color).toBe("rgb(1, 2, 3)");
+  });
+});
+
+describe("inspection dialogs' delivery", () => {
+  const loop = { scheduledBasalRate: 0.8, basalOrigin: BasalDeliveryOrigin.Algorithm };
+  const suspended = {
+    basalRate: 0,
+    scheduledBasalRate: 0.8,
+    basalOrigin: BasalDeliveryOrigin.Suspended,
+  };
+  const showGlucose = (extra: object) =>
+    render(GlucoseInspectionDialog, {
+      ...shared,
+      glucoseValue: 120,
+      glucoseColor: "green",
+      hasDeliveryContext: true,
+      hasTreatmentContext: false,
+      ...extra,
+    });
+  const showDelivery = (extra: object) =>
+    render(DeliveryInspectionDialog, {
+      ...shared,
+      isStaleBasal: false,
+      hasGlucoseContext: false,
+      hasTreatmentContext: false,
+      ...extra,
+    });
+  const snapshotOnce = (snapshot: object) =>
+    vi
+      .mocked(getApsSnapshots)
+      .mockReturnValueOnce(remoteQuery(() => ({ data: [snapshot] })) as never);
+
+  it("the glucose dialog gives the delivered rate, with the schedule's beside it", async () => {
+    await showGlucose({ basalRate: 2, ...loop });
+
+    await expect
+      .element(page.getByRole("dialog").getByText("2.00 U/hr (sched: 0.80)", { exact: true }))
+      .toBeVisible();
+  });
+
+  it("the glucose dialog shows an IOB of 0 and a suspended pump's rate of 0", async () => {
+    await showGlucose({ iob: 0, ...suspended });
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("0.0 U", { exact: true })).toBeVisible();
+    await expect.element(dialog.getByText("0.00 U/hr", { exact: true })).toBeVisible();
+  });
+
+  it("the delivery dialog is headed by the delivered rate, not the schedule's", async () => {
+    await showDelivery({ basalRate: 2, ...loop });
+
+    const dialog = page.getByRole("dialog");
+    await expect
+      .element(dialog.getByRole("heading"))
+      .toMatchTextContent(/^\s*2\.00 U\/hr\s*Auto\s*$/);
+    await expect.element(dialog.getByText("Scheduled: 0.80 U/hr")).toBeVisible();
+  });
+
+  it("the delivery dialog heads a suspended pump with 0 and Suspended", async () => {
+    await showDelivery(suspended);
+
+    await expect
+      .element(page.getByRole("dialog").getByRole("heading"))
+      .toMatchTextContent(/^\s*0\.00 U\/hr\s*Suspended\s*$/);
+  });
+
+  it.each([
+    [true, "Enacted"],
+    [false, "Suggested only"],
+  ])("the delivery dialog names a loop decision with enacted %s", async (enacted, status) => {
+    snapshotOnce({ mills: timestamp.getTime(), enacted });
+    await showDelivery({ basalRate: 0.8 });
+
+    await expect
+      .element(page.getByRole("dialog"))
+      .toMatchTextContent(new RegExp(`Status\\s*${status}`));
+  });
+
+  it("the delivery dialog splits a loop decision's IOB into its basal and bolus parts", async () => {
+    snapshotOnce({
+      mills: timestamp.getTime(),
+      enacted: true,
+      iob: 2.4,
+      basalIob: 0.3,
+      bolusIob: 2.1,
+    });
+    await showDelivery({ basalRate: 0.8 });
+
+    await expect
+      .element(page.getByRole("dialog"))
+      .toMatchTextContent(/IOB\s*2\.40 U\s*\(basal 0\.30\s*,\s*bolus 2\.10\)/);
+  });
+
+  it("the delivery dialog says that a rate from before the last pump sync can be out of date", async () => {
+    const { rerender } = await showDelivery({ basalRate: 0.8, isStaleBasal: true });
+    const notice = page.getByRole("dialog").getByText(/possibly out of date/);
+    await expect.element(notice).toBeVisible();
+
+    await rerender({ isStaleBasal: false });
+    await expect.element(notice).not.toBeInTheDocument();
+  });
+});
+
+describe("an extended bolus that two sources report", () => {
+  it("is named in the delivery dialog with the bolus that includes it", async () => {
+    const delivery = {
+      ...shared,
+      basalRate: 2.5,
+      scheduledBasalRate: 1,
+      basalOrigin: BasalDeliveryOrigin.ExtendedBolus,
+      isStaleBasal: false,
+      hasGlucoseContext: false,
+      hasTreatmentContext: false,
+    };
+    const { rerender } = await render(DeliveryInspectionDialog, {
+      ...delivery,
+      basalCountedByBolus: { insulin: 5, time: timestamp },
+    });
+    const said = page
+      .getByRole("dialog")
+      .getByText(/The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/);
+    await expect.element(said).toBeVisible();
+
+    await rerender({ basalCountedByBolus: undefined });
+    await expect.element(said).not.toBeInTheDocument();
+  });
+
+  it("is named in the treatment dialog as shown in the basal area", async () => {
+    const { rerender } = await render(TreatmentInspectionDialog, {
+      ...shared,
+      bolusInsulin: 5,
+      extendedPartInBasal: true,
+      hasGlucoseContext: false,
+      hasDeliveryContext: false,
+    });
+    const said = page.getByRole("dialog").getByText(/It is the same insulin/);
+    await expect.element(said).toBeVisible();
+
+    await rerender({ extendedPartInBasal: false });
+    await expect.element(said).not.toBeInTheDocument();
+  });
+});
+
+describe("treatment inspection dialog's bolus calculation", () => {
+  it("gives the recommended, the programmed and the split amounts each as its own", async () => {
+    vi.mocked(getBolusCalculations).mockReturnValueOnce(
+      remoteQuery(() => ({
+        data: [{ insulinRecommendation: 3, insulinProgrammed: 4.5, splitNow: 70, splitExt: 30 }],
+      })) as never
+    );
+    await render(TreatmentInspectionDialog, {
+      ...shared,
+      bolusInsulin: 4.5,
+      hasGlucoseContext: false,
+      hasDeliveryContext: false,
+    });
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toMatchTextContent(/Recommended\s*3\.00 U/);
+    await expect.element(dialog).toMatchTextContent(/Programmed\s*4\.50 U/);
+    await expect.element(dialog.getByText("70% now / 30% ext")).toBeVisible();
   });
 });

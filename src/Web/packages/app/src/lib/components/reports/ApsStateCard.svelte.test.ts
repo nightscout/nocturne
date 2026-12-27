@@ -22,6 +22,12 @@ describe("ApsStateCard", () => {
     await expect.element(page.getByText(reason)).toBeVisible();
   });
 
+  it("reads the time of the decision in the zone it is given", async () => {
+    await render(ApsStateCard, { props: { snapshot, timeZone: "Asia/Kathmandu" } });
+
+    await expect.element(page.getByText(/decision at (22|10):55/)).toBeVisible();
+  });
+
   it("says HIGH and the number the loop used, and marks its forecast as an estimate", async () => {
     await render(ApsStateCard, {
       props: {

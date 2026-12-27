@@ -34,6 +34,7 @@ import Target from "@lucide/svelte/icons/target";
 import Sparkles from "@lucide/svelte/icons/sparkles";
 import PlayCircle from "@lucide/svelte/icons/circle-play";
 import HistoryIcon from "@lucide/svelte/icons/history";
+import { demoSubjectAccess, type DemoSubjectGrant } from "#lib/authorization/demo-subject.js";
 import { satisfiesAllScopes, satisfiesScope } from "#lib/authorization/scopes.js";
 import { getSidebarReportItems } from "#lib/navigation/report-navigation.svelte.js";
 import { SECTION_ACCESS } from "#lib/navigation/section-access.js";
@@ -124,6 +125,20 @@ export interface NavViewer {
   tenantless: boolean;
   /** Whether the viewer's year in review is open now. Absent reads as it is not. */
   wrappedAvailable?: boolean;
+}
+
+/** What of a viewer decides the pages they are offered, read from `page.data` in one place. */
+export function navViewer(
+  session: Pick<NavViewer, "user" | "isGuestSession" | "isPlatformAdmin">,
+  data: DemoSubjectGrant & { effectivePermissions?: readonly string[] | null }
+): Omit<NavViewer, "tenantCount" | "tenantless" | "wrappedAvailable"> {
+  return {
+    user: session.user,
+    isGuestSession: session.isGuestSession,
+    isPlatformAdmin: session.isPlatformAdmin,
+    canReadTeams: demoSubjectAccess(data).canReadTeams,
+    grantedScopes: data.effectivePermissions ?? [],
+  };
 }
 
 /** Entries a guest link session keeps. */
@@ -340,4 +355,24 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
   }
 
   return visible;
+}
+
+/**
+ * Whether the sidebar of a read-only viewer leads to an address, or `null` for a member. Any other
+ * list of pages holds itself to it, so it offers such a viewer nothing the menu withholds. An entry
+ * leads to the pages below its own too, unless it is `strict`.
+ */
+export function readOnlyMenu(
+  viewer: ReturnType<typeof navViewer>
+): ((href: string) => boolean) | null {
+  if (viewer.user && !viewer.isGuestSession) return null;
+
+  const links = buildAppNavigation({ ...viewer, tenantCount: 0, tenantless: false }).flatMap(
+    (item): Pick<NavItem, "href" | "strict">[] => [item, ...(item.children ?? [])]
+  );
+  return (href) =>
+    links.some(
+      (link) =>
+        link.href === href || (!!link.href && !link.strict && href.startsWith(`${link.href}/`))
+    );
 }

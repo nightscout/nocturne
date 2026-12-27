@@ -5,6 +5,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
@@ -70,7 +71,7 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
         Func<string, DateTime, int, double, V4RecordBase> Make,
         Func<double, JsonObject> Body,
         Func<IConnectorPublisher, V4RecordBase, Task<bool>> Publish,
-        Func<IConnectorPublisher, V4RecordBase, Task<bool>> Redate);
+        Func<IConnectorPublisher, V4RecordBase, Task<bool>>? Redate);
 
     private static readonly Dictionary<string, Kind> Kinds = new()
     {
@@ -107,15 +108,28 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
             value => new JsonObject { ["eventType"] = "SiteChange", ["notes"] = $"{value}" },
             (p, r) => p.Device.PublishDeviceEventsAsync([(DeviceEvent)r], Source, WriteOrigin.Live),
             (p, r) => p.Device.RedateDeviceEventsAsync([(DeviceEvent)r], Source)),
+        ["note"] = new(
+            "notes", "text", "/api/v4/observations/notes",
+            (id, at, offset, value) => new Note { LegacyId = id, SyncIdentifier = id, DataSource = Source, Timestamp = at, UtcOffset = offset, Text = $"{value}" },
+            value => new JsonObject { ["text"] = $"{value}" },
+            (p, r) => p.Metadata.PublishNotesAsync([(Note)r], Source, WriteOrigin.Live),
+            Redate: null),
+        ["basal injection"] = new(
+            "basal_injections", "units", "/api/v4/insulin/basal-injections",
+            (id, at, offset, value) => new BasalInjection { LegacyId = id, SyncIdentifier = id, DataSource = Source, Timestamp = at, UtcOffset = offset, Units = value },
+            value => new JsonObject { ["units"] = value },
+            (p, r) => p.Treatments.PublishBasalInjectionsAsync([(BasalInjection)r], Source, WriteOrigin.Live),
+            (p, r) => p.Treatments.RedateBasalInjectionsAsync([(BasalInjection)r], Source)),
     };
 
     public static TheoryData<string, bool> Cases()
     {
         var data = new TheoryData<string, bool>();
-        foreach (var kind in Kinds.Keys)
+        foreach (var (name, kind) in Kinds)
         {
-            data.Add(kind, true);
-            data.Add(kind, false);
+            if (kind.Redate is not null)
+                data.Add(name, true);
+            data.Add(name, false);
         }
 
         return data;
@@ -137,7 +151,7 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
         (await RowAsync(kind.Table, kind.Column, legacyId)).At.Should().Be(Edited);
 
         var again = kind.Make(legacyId, Corrected, SourceOffset, 50);
-        await PublishAsync(p => reimport ? kind.Redate(p, again) : kind.Publish(p, again));
+        await PublishAsync(p => reimport ? kind.Redate!(p, again) : kind.Publish(p, again));
 
         var row = await RowAsync(kind.Table, kind.Column, legacyId);
         row.Id.Should().Be(stored.Id);
@@ -160,6 +174,30 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
         var row = await EditAndReadAgainAsync(Kinds[kind], signedIn: false, reimport);
 
         row.Should().Be((Corrected, SourceOffset, reimport ? 40 : 50));
+    }
+
+    /// <summary>The next sync has to ask the source for what it dated between the record and the time a person gave it.</summary>
+    [Theory]
+    [InlineData("note", SyncDataType.Notes)]
+    [InlineData("basal injection", SyncDataType.BasalInjections)]
+    public async Task A_record_a_person_moved_ahead_does_not_move_the_resume_point(string name, SyncDataType type)
+    {
+        var kind = Kinds[name];
+        string earlier = $"resume-{Guid.NewGuid():N}", moved = $"resume-{Guid.NewGuid():N}";
+        await PublishAsync(p => kind.Publish(p, kind.Make(earlier, Stored.AddHours(-1), 0, 40)));
+        await PublishAsync(p => kind.Publish(p, kind.Make(moved, Stored, 0, 40)));
+        var row = await RowAsync(kind.Table, kind.Column, moved);
+        var body = kind.Body(40);
+        body["timestamp"] = Stored.AddHours(3);
+        using var client = await SignedInAsync();
+        (await client.PutAsJsonAsync($"{kind.Route}/{row.Id}", body)).EnsureSuccessStatusCode();
+
+        await PublishAsync(async p =>
+        {
+            (await p.Treatments.GetLatestTreatmentTimestampAsync(type, Source, Stored.AddDays(1))).Should().Be(Stored.AddHours(-1));
+            (await p.Treatments.GetLatestTreatmentTimestampAsync(Source, Stored.AddDays(1))).Should().Be(Stored.AddHours(-1));
+            return true;
+        });
     }
 
     private static Treatment Meal(string id, DateTime at, double insulin, double carbs) => new()

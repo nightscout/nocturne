@@ -72,6 +72,7 @@ public class TreatmentBatchPublishTests
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
+            TestAuditHorizon.NeverPurged(),
             new AuditContext(),
             new PublishSkipTally(),
             new SettableTenantAccessor(),

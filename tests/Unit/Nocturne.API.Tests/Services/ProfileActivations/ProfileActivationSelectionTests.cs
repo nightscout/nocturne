@@ -52,6 +52,16 @@ public sealed class ProfileActivationSelectionTests
     }
 
     [Fact]
+    public void ASwitchWithALengthBelowZeroStoredWithNoEnd_NeverApplies()
+    {
+        var never = Uploaded(0, ProfileActivationPhase.Requested, durationMs: -1);
+
+        ProfileActivationSelection.At([never], 0).Should().BeNull();
+        ProfileActivationSelection.At([never], 60_000).Should().BeNull();
+        ProfileActivationSelection.Segments([never], 0, 60_000).Should().BeEmpty();
+    }
+
+    [Fact]
     public void ATemporarySwitchStoredWithNoEnd_StopsAfterTheLengthItAskedFor()
     {
         var permanent = Uploaded(Hour, ProfileActivationPhase.Effective);
