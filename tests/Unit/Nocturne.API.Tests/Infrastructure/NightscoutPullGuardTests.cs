@@ -102,6 +102,7 @@ public class NightscoutPullGuardTests
     [
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetStoredEntryIdsAsync)}",
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetHeldSensorGlucoseTimesAsync)}",
+        $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetHeldSensorGlucoseIdsAsync)}",
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetLatestEntryTimestampAsync)}",
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetLatestSensorGlucoseTimestampAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetLatestTreatmentTimestampAsync)}",
