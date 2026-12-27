@@ -654,7 +654,7 @@ public sealed class DuplicateReconciler(
         foreach (var p in primaries)
             parent[p.CanonicalId] = p.CanonicalId;
 
-        bool TightUnionRefused(Guid ra, Guid rb)
+        bool TightUnionRefused(Guid ra, Guid rb, bool asRepeat)
         {
             if (rootMembers?.GetValueOrDefault(ra) is not { } membersA
                 || rootMembers.GetValueOrDefault(rb) is not { } membersB)
@@ -662,15 +662,15 @@ public sealed class DuplicateReconciler(
             if (JoinsOnlyDeletedChanges(recordType, membersA, membersB, info))
                 return true;
             // One way is enough: a copy may join a record a person holds, and not the reverse (JoinsItsSource).
-            return membersB.Exists(b => RefusesTightJoin(recordType, b, membersA, info))
-                && membersA.Exists(a => RefusesTightJoin(recordType, a, membersB, info));
+            return membersB.Exists(b => RefusesTightJoin(recordType, b, membersA, info, asRepeat))
+                && membersA.Exists(a => RefusesTightJoin(recordType, a, membersB, info, asRepeat));
         }
 
-        void TightUnion(Guid a, Guid b)
+        void TightUnion(Guid a, Guid b, bool asRepeat = false)
         {
             var ra = Find(a);
             var rb = Find(b);
-            if (!ra.Equals(rb) && !TightUnionRefused(ra, rb))
+            if (!ra.Equals(rb) && !TightUnionRefused(ra, rb, asRepeat))
                 Union(ra, rb);
         }
 
@@ -685,7 +685,7 @@ public sealed class DuplicateReconciler(
             for (int i = first; i < j; i++)
             {
                 if (IsRepeat(recordType, copies[i].Given, copies[j].Given))
-                    TightUnion(copies[i].Canonical, copies[j].Canonical);
+                    TightUnion(copies[i].Canonical, copies[j].Canonical, asRepeat: true);
             }
         }
 
@@ -698,8 +698,9 @@ public sealed class DuplicateReconciler(
             {
                 if (!info.TryGetValue(primaries[j].RecordId, out var infoJ))
                     continue;
-                // The pass above judged the copies of one source, and only among live records.
-                if (CriteriaMatch(recordType, infoI.Criteria, infoJ.Criteria) && !IsRepeat(recordType, infoI.Criteria, infoJ.Criteria))
+                // The pass above judged the copies that must agree exactly, and only among live records.
+                if (CriteriaMatch(recordType, infoI.Criteria, infoJ.Criteria)
+                    && !(reach == 0 && IsRepeat(recordType, infoI.Criteria, infoJ.Criteria)))
                     TightUnion(primaries[i].CanonicalId, primaries[j].CanonicalId);
             }
         }
@@ -986,13 +987,19 @@ public sealed class DuplicateReconciler(
                         .Select(line => line.CarbIntakeId).ToHashSetAsync(token)
                     : [];
 
-                // A copy joined to a record a person holds, or that they gave foods, stays behind it.
+                bool IsHeld(LinkedRecordEntity r) => info.TryGetValue(r.RecordId, out var ri) && ri.HeldByPerson;
+
+                // Foods decide between the copies of one source, and not against another source's record a person changed.
+                bool LeadsByFoods(LinkedRecordEntity r) => withFoods.Contains(r.RecordId)
+                    && !rows.Exists(o => o.IsPrimary && o.DataSource != r.DataSource && (IsHeld(o) || withFoods.Contains(o.RecordId)));
+
+                // A copy joined to a record a person holds, or that has foods, stays behind it.
                 var survivor = rows.Where(r => r.IsPrimary && info.TryGetValue(r.RecordId, out var held)
                             && held is { IsDeleted: false, Criteria.RepeatableAt: not null }
-                            && (held.HeldByPerson || withFoods.Contains(r.RecordId))
+                            && (held.HeldByPerson || LeadsByFoods(r))
                             && rows.Exists(other => other != r && info.TryGetValue(other.RecordId, out var copy)
                                 && IsRepeat(recordType, held.Given, copy.Given)))
-                        .OrderByDescending(r => info[r.RecordId].HeldByPerson).ThenBy(r => r.RecordId).FirstOrDefault()
+                        .OrderByDescending(IsHeld).ThenBy(r => r.RecordId).FirstOrDefault()
                     ?? PickSurvivor(recordType, rows, rowInfo);
 
                 foreach (var r in rows)

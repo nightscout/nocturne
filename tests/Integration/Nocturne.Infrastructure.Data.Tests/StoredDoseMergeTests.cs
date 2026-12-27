@@ -245,6 +245,59 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
         shown.Should().HaveCount(4, "nothing says when a person changed the absorption of the last entry");
     }
 
+    /// <summary>The first two of a row of entries are one already; the third is close to the hidden one only.</summary>
+    [Fact]
+    public async Task ARowOfStoredCarbsIsNotJoinedFromEndToEnd()
+    {
+        var tenant = await SeedTenantAsync();
+        var row = new[] { 0, 25, 50 }.Select(at => Carbs(tenant, Tidepool, at, 4)).ToArray();
+        await SeedAsync(tenant, linked: true, row);
+        await JoinAsync(tenant, row[0].Id, row[1].Id);
+
+        await RunAsync(tenant);
+
+        await using var db = Context(tenant);
+        (await db.CarbIntakes.CountAsync(c => !c.IsDuplicate)).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("mylife-connector", true, false)]
+    [InlineData("mylife-connector", false, true)]
+    [InlineData(Tidepool, true, false)]
+    public async Task ACopyWithFoods_DoesNotTakeTheLeadFromAnEntryAPersonChanged(string source, bool changed, bool hasFoods)
+    {
+        var tenant = await SeedTenantAsync();
+        foreach (var hour in new[] { 0, 1, 2, 3 })
+        {
+            var at = hour * 3600;
+            var (lead, hidden, withFoods) = (Carbs(tenant, source, at, 45), Carbs(tenant, Tidepool, at, 45), Carbs(tenant, Tidepool, at, 45));
+            if (changed)
+                (lead.Carbs, lead.EditedFields) = (60, [nameof(CarbIntakeEntity.Carbs)]);
+            await SeedAsync(tenant, linked: true, lead, hidden, withFoods);
+            await JoinAsync(tenant, lead.Id, hidden.Id);
+            await using (var db = Context(tenant))
+            {
+                if (changed)
+                    db.MutationAuditLog.Add(new MutationAuditLogEntity
+                    {
+                        Id = Guid.CreateVersion7(), TenantId = tenant, EntityType = "CarbIntake", EntityId = lead.Id, Action = "update",
+                        ActorSubjectId = Guid.NewGuid(), AuthType = "SessionCookie", ChangesJson = """{"Carbs":{"old":45,"new":60}}""",
+                        CreatedAt = DateTime.UtcNow.AddDays(-40),
+                    });
+                Guid[] given = hasFoods ? [withFoods.Id, lead.Id] : [withFoods.Id];
+                db.TreatmentFoods.AddRange(given.Select(id =>
+                    new TreatmentFoodEntity { Id = Guid.CreateVersion7(), TenantId = tenant, CarbIntakeId = id, Carbs = 45 }));
+                await db.SaveChangesAsync();
+            }
+
+            await RunAsync(tenant);
+
+            await using var check = Context(tenant);
+            (await check.CarbIntakes.AsNoTracking().Where(c => !c.IsDuplicate && c.Timestamp == lead.Timestamp).Select(c => c.Id).ToListAsync())
+                .Should().Equal(lead.Id);
+        }
+    }
+
     /// <summary>One slice per page, so each resumes from the cursor of the one before, across both types.</summary>
     [Fact]
     public async Task ALongHistoryIsWalkedInSlicesAndNoneIsLeftOut()

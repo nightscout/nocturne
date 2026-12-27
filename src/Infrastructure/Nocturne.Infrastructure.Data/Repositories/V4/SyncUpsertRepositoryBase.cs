@@ -571,6 +571,38 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct) =>
         await WithoutRepeatsOfDeletedAsync(ctx, await SplitBySyncKeyAsync(ctx, entities, matchedByLegacyId, ct), ct);
 
+    /// <summary>The records of <paramref name="rows"/> that their source can hold several times (<see cref="MatchCriteria.RepeatableAt"/>).</summary>
+    private static List<(TEntity Row, MatchCriteria Criteria)> RepeatableAmong(IEnumerable<TEntity> rows)
+    {
+        var candidates = rows.Where(e => MatchCriteriaMapper.RepeatsEvents(e.DataSource)).ToList();
+        return DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is { } recordType
+            ? [.. candidates.Zip(LinkedRecordTypes.InputsOf(recordType, candidates), (row, input) => (row, input.Criteria))
+                .Where(e => e.Criteria.RepeatableAt is not null)]
+            : [];
+    }
+
+    /// <summary>
+    /// The records of a source that repeats events that were written after they were last judged: their time and amount
+    /// say whether two of them are one event. The link's stamp says when that was, so one whose judging failed is judged
+    /// when the source sends it next. A link that is gone, as one is after a day alone in its group, says nothing, so a row
+    /// written again since it was stored is judged and linked.
+    /// </summary>
+    protected override async Task<IReadOnlyList<TEntity>> JudgedAgainAsync(
+        NocturneDbContext ctx, IReadOnlyList<TEntity> read, IReadOnlyList<TEntity> changed, CancellationToken ct)
+    {
+        var repeatable = RepeatableAmong(read).Where(e => !e.Criteria.RepeatableChanged).Select(e => e.Row).ToList();
+        if (repeatable.Count == 0 || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
+            return [];
+
+        var judged = await LinkedRecordTypes.LinkedAtAsync(ctx, recordType, [.. repeatable.Select(e => e.Id)], ct);
+        return
+        [
+            .. repeatable.Where(e => judged.TryGetValue(e.Id, out var at)
+                ? at < e.SysUpdatedAt
+                : changed.Contains(e) || e.SysUpdatedAt - e.SysCreatedAt > TimeSpan.FromMinutes(1)),
+        ];
+    }
+
     /// <summary>
     /// Leaves out each new record that repeats, to the same time and amount, one a person deleted
     /// (<see cref="DuplicateMatching.IsRepeat"/>), as that one is, unless another copy of it is live: then they deleted
@@ -579,13 +611,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     private static async Task<UpsertSplit> WithoutRepeatsOfDeletedAsync(
         NocturneDbContext ctx, UpsertSplit split, CancellationToken ct)
     {
-        if (DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
-            return split;
-        var candidates = split.ToInsert.Where(e => MatchCriteriaMapper.RepeatsEvents(e.DataSource)).ToList();
-        var repeatable = candidates.Zip(LinkedRecordTypes.InputsOf(recordType, candidates), (Row, input) => (Row, input.Criteria))
-            .Where(e => e.Criteria.RepeatableAt is not null)
-            .ToList();
-        if (repeatable.Count == 0)
+        var repeatable = RepeatableAmong(split.ToInsert);
+        if (repeatable.Count == 0 || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
             return split;
 
         var sources = repeatable.Select(e => e.Row.DataSource).Distinct().ToArray();

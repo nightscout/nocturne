@@ -378,10 +378,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             !groupMembers.TryGetValue(canonical, out var members)
             || members.Any(m => !info.TryGetValue(m.RecordId, out var member) || !(member.IsDeleted || member.NeverServed));
 
-        bool Refused(Guid canonical, DeduplicationInput record) =>
+        bool Refused(Guid canonical, DeduplicationInput record, bool asRepeat = false) =>
             RefusesTightJoin(
                 recordType, new LinkedRecordTypes.GroupMember(record.RecordId, record.DataSource),
-                groupMembers.GetValueOrDefault(canonical), info);
+                groupMembers.GetValueOrDefault(canonical), info, asRepeat);
 
         // 4. One query: which input records are already linked?
         var inputIds = records.Select(r => r.RecordId).ToList();
@@ -444,7 +444,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 .Where(m => info.TryGetValue(m.RecordId, out var other) && !other.IsDeleted && IsRepeat(recordType, other.Given, record.Criteria))
                 .Select(m => m.CanonicalId)
                 .Concat(chunkAssignments.Where(a => IsRepeat(recordType, a.criteria, record.Criteria)).Select(a => a.canonicalId))
-                .Where(canonical => !Refused(canonical, record))
+                .Where(canonical => !Refused(canonical, record, asRepeat: true))
                 .Select(canonical => (Guid?)canonical)
                 .FirstOrDefault();
 

@@ -200,15 +200,24 @@ internal static class DuplicateMatching
     /// <see cref="DeduplicationInput.UnknownDataSource"/> counts as one source like any other.
     /// Only dose-like record types are guarded; see <see cref="TracksTightSources"/>.
     /// </summary>
+    /// <param name="recordType">The type of the record and the members.</param>
+    /// <param name="record">The record that would join.</param>
+    /// <param name="members">The members of the group.</param>
+    /// <param name="info">The records behind them.</param>
+    /// <param name="asRepeat">
+    /// Whether <paramref name="record"/> joins because it repeats one member. It must then repeat every member of its
+    /// source, so that a row of entries each within reach of the next does not become one.
+    /// </param>
     internal static bool RefusesTightJoin(
         RecordType recordType,
         LinkedRecordTypes.GroupMember record,
         IReadOnlyList<LinkedRecordTypes.GroupMember>? members,
-        IReadOnlyDictionary<Guid, RecordInfo> info) =>
+        IReadOnlyDictionary<Guid, RecordInfo> info,
+        bool asRepeat = false) =>
         TracksTightSources(recordType)
         && members is not null
         && HoldsSourceAgainst(members, record, info)
-        && !JoinsItsSource(recordType, members, record, info);
+        && !JoinsItsSource(recordType, members, record, info, asRepeat || RepeatReachMillis(recordType) == 0);
 
     /// <summary>
     /// How far apart one source's records of one event of <paramref name="recordType"/> can lie. Zero says that they agree
@@ -232,9 +241,9 @@ internal static class DuplicateMatching
 
     /// <summary>
     /// Whether <paramref name="record"/> may join <paramref name="members"/> of its own source, which holds one event
-    /// several times. Where copies agree exactly (<see cref="RepeatReachMillis"/>), every member of that source must be
-    /// that event too, since an old group can hold two doses; one a person gave another time or amount does not count
-    /// against it when nothing says what it was.
+    /// several times. With <paramref name="everyMember"/> every member of that source must be that event too, since an old
+    /// group can hold two doses; one a person gave another time or amount does not count against it when nothing says what
+    /// it was.
     /// </summary>
     /// <remarks>
     /// A person who edited or restored a record decided about it, and about the copies they saw beside it: it is not
@@ -244,13 +253,13 @@ internal static class DuplicateMatching
         RecordType recordType,
         IReadOnlyList<LinkedRecordTypes.GroupMember> members,
         LinkedRecordTypes.GroupMember record,
-        IReadOnlyDictionary<Guid, RecordInfo> info)
+        IReadOnlyDictionary<Guid, RecordInfo> info,
+        bool everyMember)
     {
         if (!info.TryGetValue(record.RecordId, out var own) || own.HeldByPerson || own.Given.RepeatableAt is null)
             return false;
 
-        var exact = RepeatReachMillis(recordType) == 0;
-        var joins = !exact;
+        var joins = !everyMember;
         foreach (var member in members)
         {
             if (!string.Equals(member.DataSource, record.DataSource, StringComparison.OrdinalIgnoreCase)
@@ -262,7 +271,7 @@ internal static class DuplicateMatching
                 return false;
             if (IsRepeat(recordType, own.Given, other.Given))
                 joins = true;
-            else if (exact && !other.Given.RepeatableChanged)
+            else if (everyMember && !other.Given.RepeatableChanged)
                 return false;
         }
 

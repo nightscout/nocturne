@@ -286,6 +286,24 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await CarbsCountedAsync()).Should().Equal([45], "carbs entered again seconds later are not the deleted ones");
     }
 
+    [Fact]
+    public async Task ACopyOfCarbsTidepoolCorrects_CountsAsLongAsTheAmountsDiffer()
+    {
+        await SyncNightscoutAsync(insulin: null, carbs: 45, secondsLater: -300);
+        await SyncAsync(Food("c1"), Food("c2"));
+        (await CarbsCountedAsync()).Should().Equal(45);
+
+        await SyncAsync(Food("c1"), Food("c2", carbs: 20));
+        (await CarbsCountedAsync()).Should().Equal(20, 45);
+
+        await SyncAsync(Food("c1"), Food("c2"));
+        await ReconcileAsync();
+        (await CarbsCountedAsync()).Should().Equal(45);
+
+        await SyncAsync(Food("c1"), Food("c2", secondsLater: 3600));
+        (await CarbsCountedAsync()).Should().Equal(45, 45);
+    }
+
     private sealed class Tidepool(JsonObject[] records) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

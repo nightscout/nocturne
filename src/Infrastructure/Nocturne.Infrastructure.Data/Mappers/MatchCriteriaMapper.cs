@@ -45,7 +45,8 @@ public static class MatchCriteriaMapper
 
     /// <summary>
     /// Whether <paramref name="dataSource"/> can hold one dose or carb entry several times: Tidepool keeps a record for
-    /// each app that uploads it, with the same time and amount, and imports some carbs as two food records. Times are compared as they are stored, to the millisecond.
+    /// each app that uploads it, with the same time and amount, and imports some carbs as two food records.
+    /// Times are compared as they are stored, to the millisecond.
     /// </summary>
     internal static bool RepeatsEvents(string? dataSource) =>
         string.Equals(dataSource, DataSources.TidepoolConnector, StringComparison.OrdinalIgnoreCase);

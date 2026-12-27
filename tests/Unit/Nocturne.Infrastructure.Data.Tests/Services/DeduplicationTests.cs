@@ -1042,6 +1042,57 @@ public class DeduplicationTests : IDisposable
         (await context.LinkedRecords.AsNoTracking().SingleAsync(l => l.IsPrimary)).RecordId.Should().Be(held.Id);
     }
 
+    /// <summary>Quick entries one after another are not one because each is close to the next.</summary>
+    [Theory]
+    [InlineData(25_000, 0)]
+    [InlineData(0, 0.8)]
+    public async Task ARowOfTidepoolCarbs_IsNotJoinedFromEndToEnd(long apartMillis, double apartGrams)
+    {
+        await using var context = NewContext();
+        var row = Enumerable.Range(0, 3).Select(i => CreateCarbIntake(WideBase + i * apartMillis, 4 + i * apartGrams, Tidepool)).ToArray();
+        context.CarbIntakes.AddRange(row);
+        await context.SaveChangesAsync();
+
+        await CreateService(context).DeduplicateBatchAsync(RecordType.CarbIntake, [.. row.Select(c => ToInput(c))]);
+
+        (await context.LinkedRecords.CountAsync(l => l.IsPrimary)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task TidepoolCarbsThatOnlyAnotherSourcesEntryLiesBetween_JoinIt()
+    {
+        await using var context = NewContext();
+        foreach (var entry in new[]
+        {
+            CreateCarbIntake(WideBase, 45, "mylife-connector"), CreateCarbIntake(WideBase, 44.2, Tidepool), CreateCarbIntake(WideBase, 45.8, Tidepool),
+        })
+        {
+            context.CarbIntakes.Add(entry);
+            await context.SaveChangesAsync();
+            await CreateService(context).DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(entry)]);
+        }
+
+        (await context.LinkedRecords.CountAsync(l => l.IsPrimary)).Should().Be(1);
+    }
+
+    /// <summary>The twin was stored before the restore, so the person saw it; the later one is a copy.</summary>
+    [Fact]
+    public async Task CarbsAPersonRestoredBesideATwin_StayApart()
+    {
+        await using var context = NewContext();
+        CarbIntakeEntity[] entries = [CreateCarbIntake(WideBase, 45, Tidepool), CreateCarbIntake(WideBase + 10_000, 45, Tidepool)];
+        context.CarbIntakes.AddRange(entries);
+        await context.SaveChangesAsync();
+        var before = DateTime.UtcNow.AddDays(-2);
+        await context.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.SysCreatedAt, before));
+        context.MutationAuditLog.Add(PersonsAct(entries[0].Id, "restore", type: "CarbIntake"));
+        await context.SaveChangesAsync();
+
+        await CreateService(context).DeduplicateBatchAsync(RecordType.CarbIntake, [.. entries.Select(c => ToInput(c))]);
+
+        (await context.LinkedRecords.CountAsync(l => l.IsPrimary)).Should().Be(2);
+    }
+
     [Theory]
     [InlineData(40_000, 45)]
     [InlineData(0, 47)]
