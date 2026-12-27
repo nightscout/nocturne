@@ -512,7 +512,9 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
             var body = "[]";
             foreach (var (collection, seeded) in _seeded)
             {
-                if (!request.RequestUri.AbsolutePath.EndsWith($"/{collection}.json", StringComparison.Ordinal))
+                // The sign-in reads one entry.
+                if (!request.RequestUri.AbsolutePath.EndsWith($"/{collection}.json", StringComparison.Ordinal)
+                    || request.RequestUri.Query == "?count=1")
                     continue;
                 body = seeded;
                 _seeded.Remove(collection);

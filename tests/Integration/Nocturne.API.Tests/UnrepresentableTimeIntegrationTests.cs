@@ -311,19 +311,30 @@ public class UnrepresentableTimeIntegrationTests(ApiIntegrationTestFixture fixtu
     }
 
     [Fact]
-    public async Task A_connector_or_an_import_stores_the_others()
+    public async Task A_connector_stores_the_other_profiles()
     {
         Profile Copied(string name, long? srvModified) => new()
         {
             Id = $"65f0000000000000000000d{name}", DefaultProfile = "Default", StartDate = "2026-01-01T12:00:00Z",
             SrvModified = srvModified, Store = new() { ["Default"] = new ProfileData { Dia = 5 } },
         };
+
+        await WithTenantScopeAsync(async sp =>
+            (await sp.GetRequiredService<IMetadataPublisher>().PublishProfilesAsync(
+                [Copied("1", Bad), Copied("2", Good)], "test-connector", WriteOrigin.Live)).Should().BeTrue());
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<TherapySettingsEntity>().Select(t => t.LegacyId).ToListAsync())
+            .Should().ContainSingle().Which.Should().StartWith("65f0000000000000000000d2");
+    }
+
+    [Fact]
+    public async Task A_connector_or_an_import_stores_the_other_treatments()
+    {
         Treatment Bolus(long mills) => new() { Id = MongoObjectId.NewObjectId(), EventType = "Correction Bolus", Insulin = 1, Mills = mills };
 
         await WithTenantScopeAsync(async sp =>
         {
-            (await sp.GetRequiredService<IMetadataPublisher>().PublishProfilesAsync(
-                [Copied("1", Bad), Copied("2", Good)], "test-connector", WriteOrigin.Live)).Should().BeTrue();
             using (NightscoutPull.Begin())
                 (await sp.GetRequiredService<ITreatmentPublisher>().PublishTreatmentsAsync(
                     [Bolus(Bad), Bolus(Good + 1000)], "test-connector", WriteOrigin.Live)).Should().BeTrue();
@@ -332,9 +343,6 @@ public class UnrepresentableTimeIntegrationTests(ApiIntegrationTestFixture fixtu
             return true;
         });
 
-        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        (await db.Set<TherapySettingsEntity>().Select(t => t.LegacyId).ToListAsync())
-            .Should().ContainSingle().Which.Should().StartWith("65f0000000000000000000d2");
         await ShouldHoldAsync<BolusEntity>(Good, Good + 1000);
     }
 }
