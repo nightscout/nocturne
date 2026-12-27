@@ -8,7 +8,15 @@
   import Syringe from "@lucide/svelte/icons/syringe";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
-  import { bgLabel, formatShortDate, time, bgText, typedPercent } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    formatInsulinDisplay,
+    formatShortDate,
+    time,
+    bgText,
+    typedPercent,
+  } from "#lib/utils/formatting.js";
+  import { basalCountedByBolusText } from "#lib/utils/extended-bolus-text.svelte.js";
   import { estimated, loopGlucoseText } from "#lib/utils/shown-glucose.svelte.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
@@ -30,6 +38,8 @@
     basalRate?: number;
     scheduledBasalRate?: number;
     basalOrigin?: BasalDeliveryOrigin;
+    /** The bolus that is the same insulin as the extended bolus in the basal. */
+    basalCountedByBolus?: { insulin: number; time: Date };
     tempBasalRate?: number | null;
     tempBasalPercent?: number | null;
     pumpMode?: string;
@@ -63,6 +73,7 @@
     basalRate,
     scheduledBasalRate,
     basalOrigin,
+    basalCountedByBolus,
     tempBasalRate,
     tempBasalPercent,
     pumpMode,
@@ -185,6 +196,14 @@
             basalOrigin === BasalDeliveryOrigin.ExtendedBolus)
         }
           <span class="block text-xs mt-1">Scheduled: {scheduledBasalRate.toFixed(2)} U/hr</span>
+        {/if}
+        {#if basalCountedByBolus}
+          <span class="block text-xs mt-1">
+            {basalCountedByBolusText(
+              formatInsulinDisplay(basalCountedByBolus.insulin),
+              time(basalCountedByBolus.time, { timeZone: zone.current })
+            )}
+          </span>
         {/if}
       </Dialog.Description>
     </Dialog.Header>

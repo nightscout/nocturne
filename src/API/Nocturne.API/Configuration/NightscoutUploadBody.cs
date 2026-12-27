@@ -139,7 +139,7 @@ public static class NightscoutUploadBody
             property.CustomConverter = (JsonConverter)Activator.CreateInstance(
                 typeof(EveryFormConverter<>).MakeGenericType(property.PropertyType),
                 ReaderOf(typeInfo.Type, property),
-                () => property.Get?.Invoke(typeInfo.CreateObject!()),
+                () => FoodAmounts.IsAmount(typeInfo.Type, property.Name) ? double.NaN : property.Get?.Invoke(typeInfo.CreateObject!()),
                 leaveOutUnreadable)!;
         }
     }

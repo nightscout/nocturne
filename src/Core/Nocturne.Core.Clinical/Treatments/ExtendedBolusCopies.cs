@@ -152,11 +152,11 @@ public sealed class ExtendedBolusCopies
         var end = temp.StartMills + RanForMs(temp);
         var covered = temp.StartMills + delivery.ExtendedMs;
         if (delivery.ExtendedMs == 0 || end - covered <= LengthTolerance.TotalMilliseconds)
-            return [temp.AtSchedule(scheduledRate)];
+            return [temp.AtSchedule(scheduledRate, bolus)];
 
         var rest = temp.WithSpan(covered, end);
         (rest.ScheduledRate, rest.ContinuesABolus) = (scheduledRate, true);
-        return [temp.WithSpan(temp.StartMills, covered).AtSchedule(scheduledRate), rest];
+        return [temp.WithSpan(temp.StartMills, covered).AtSchedule(scheduledRate, bolus), rest];
     }
 
     private static bool GaveTheSame(double aboveSchedule, long ranFor, Bolus bolus)

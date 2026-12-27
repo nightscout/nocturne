@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
@@ -45,7 +46,11 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
     private static readonly JsonSerializerOptions DocumentOptions = NightscoutJsonOptions.Create();
 
-    private static readonly JsonSerializerOptions FilterOptions = new(DocumentOptions) { DefaultIgnoreCondition = JsonIgnoreCondition.Never };
+    private static readonly JsonSerializerOptions FilterOptions = new(DocumentOptions)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        TypeInfoResolver = DocumentOptions.TypeInfoResolver!.WithAddedModifier(FoodAmounts.WriteAll),
+    };
 
     /// <summary>
     /// Initializes the base V3 controller with shared services.

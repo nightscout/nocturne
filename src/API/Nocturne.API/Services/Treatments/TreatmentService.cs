@@ -1558,6 +1558,10 @@ internal class TreatmentService : ITreatmentService
         _decomposer.SettleDeletedPumpEventsAsync(deviceEventIds);
 
     /// <inheritdoc />
+    public Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince) =>
+        _decomposer.SettleWithdrawnPumpEventsAsync(deviceEventIds, auditedSince);
+
+    /// <inheritdoc />
     public Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds) =>
         _decomposer.FoldRestoredPumpEventsAsync(deviceEventIds);
 

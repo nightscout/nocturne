@@ -60,7 +60,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
 
         var find = FindQuery
             .ParseDeviceStatus(FindOf(parameters))
-            .WithFieldRenamed("identifier", "_id")
+            .WithIdentifierAsId()
             .OnlyValid();
 
         var deviceStatusList = (

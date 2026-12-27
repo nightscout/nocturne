@@ -77,7 +77,8 @@ public abstract class SyncKeyedRepositoryBase<TModel, TEntity> : V4RepositoryBas
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.ISyncKeyedRepository{T}.WithdrawUneditedAsync"/>
     public async Task<IReadOnlyList<TModel>> WithdrawUneditedAsync(
-        string dataSource, IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken ct = default)
+        string dataSource, IReadOnlyCollection<string> keys, DateTime? auditedSince, WriteOrigin origin,
+        CancellationToken ct = default)
     {
         if (keys.Count == 0)
             return [];
@@ -88,7 +89,7 @@ public abstract class SyncKeyedRepositoryBase<TModel, TEntity> : V4RepositoryBas
             ctx => WithoutAdditions(ctx, ctx.Set<TEntity>().Where(e => e.DataSource == dataSource
                 && (syncIdentifiers.Contains(e.SyncIdentifier!)
                     || (e.SyncIdentifier == null && legacyIds.Contains(e.LegacyId!)))), dataSource),
-            $"data_source={dataSource};key={string.Join(",", syncIdentifiers)}", auditedSince: null, origin, ct);
+            $"data_source={dataSource};key={string.Join(",", syncIdentifiers)}", auditedSince, origin, ct);
         return [.. deleted.Entities.Select(ToDomain)];
     }
 

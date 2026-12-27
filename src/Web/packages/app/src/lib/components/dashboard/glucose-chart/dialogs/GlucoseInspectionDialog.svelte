@@ -8,11 +8,13 @@
   import {
     bgDelta,
     bgLabel,
+    formatInsulinDisplay,
     formatList,
     formatShortDate,
     time,
     bgText,
   } from "#lib/utils/formatting.js";
+  import { basalCountedByBolusText } from "#lib/utils/extended-bolus-text.svelte.js";
   import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { glucoseTextColor } from "#lib/utils/glucose-status.js";
@@ -55,6 +57,8 @@
     basalRate?: number;
     scheduledBasalRate?: number;
     basalOrigin?: BasalDeliveryOrigin;
+    /** The bolus that is the same insulin as the extended bolus in the basal. */
+    basalCountedByBolus?: { insulin: number; time: Date };
     pumpMode?: string;
     overrideState?: string;
     profileName?: string;
@@ -86,6 +90,7 @@
     basalRate,
     scheduledBasalRate,
     basalOrigin,
+    basalCountedByBolus,
     pumpMode,
     overrideState,
     profileName,
@@ -219,6 +224,14 @@
       {#if basalDisplay}
         <span class="text-muted-foreground">Basal</span>
         <span class="font-medium">{basalDisplay}</span>
+        {#if basalCountedByBolus}
+          <span class="col-span-full text-xs text-muted-foreground">
+            {basalCountedByBolusText(
+              formatInsulinDisplay(basalCountedByBolus.insulin),
+              time(basalCountedByBolus.time, { timeZone: zone.current })
+            )}
+          </span>
+        {/if}
       {/if}
 
       {#if pumpMode}

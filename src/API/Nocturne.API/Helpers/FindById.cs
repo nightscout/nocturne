@@ -22,6 +22,12 @@ public static class FindById
     public const int MaxScanningLookups = 20;
 
     /// <summary>
+    /// <paramref name="find"/> with <c>identifier</c> read as <c>_id</c>: a record is served with the same value in
+    /// both, so either name finds what the other does.
+    /// </summary>
+    public static FindQuery WithIdentifierAsId(this FindQuery find) => find.WithFieldRenamed("identifier", "_id");
+
+    /// <summary>
     /// The ids <paramref name="find"/> names, or <see langword="null"/> when it is not one to resolve by
     /// id: it names none, names too many, or reads deleted records, which a read by id does not serve.
     /// </summary>
