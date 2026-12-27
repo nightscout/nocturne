@@ -16,7 +16,9 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
@@ -339,6 +341,16 @@ public abstract class WriteBackNightscoutTestBase<TNightscout>(
     }
 
     private protected IEnumerable<RecordedUpstreamWrite> Sent => _upstream.Writes.Where(w => w.Method != "DELETE");
+
+    private protected async Task<string> UploadAsync(Kind kind, double value, string? id = null)
+    {
+        var document = kind.Document(_at, value);
+        if (id is not null)
+            document["_id"] = id;
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, $"/api/v1/{kind.Collection}", new JsonArray(document));
+        (await OneUpstreamAsync(kind)).Should().Be(value);
+        return (string)(await StoredAsync(kind)).Should().ContainSingle().Subject["_id"]!;
+    }
 
     private protected async Task DeleteAsync(string path)
     {

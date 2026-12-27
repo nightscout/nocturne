@@ -21,6 +21,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -411,16 +412,6 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
         static string? WithoutKeptFields(string? stored) =>
             stored is null ? null : System.Text.RegularExpressions.Regex.Replace(stored, @"\.[0-9a-f]*", "");
-    }
-
-    private async Task<string> UploadAsync(Kind kind, double value, string? id = null)
-    {
-        var document = kind.Document(_at, value);
-        if (id is not null)
-            document["_id"] = id;
-        await SendAsync(AuthenticatedClient, HttpMethod.Post, $"/api/v1/{kind.Collection}", new JsonArray(document));
-        (await OneUpstreamAsync(kind)).Should().Be(value);
-        return (string)(await StoredAsync(kind)).Should().ContainSingle().Subject["_id"]!;
     }
 
     [Theory]
