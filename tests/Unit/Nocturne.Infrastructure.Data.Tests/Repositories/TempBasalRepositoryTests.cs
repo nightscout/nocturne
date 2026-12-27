@@ -3,12 +3,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -170,6 +172,56 @@ public class TempBasalRepositoryTests : IDisposable
             .Should().Be(3, "the row without a legacy id goes too");
         (await _context.MutationAuditLog.AsNoTracking().SingleAsync(l => l.Action == "bulk_delete")).ChangesJson
             .Should().Contain($"data_source=pump;timestamp={from:O}..{from.AddHours(5):O}", "the summary names the window the source was reconciled over");
+    }
+
+    /// <summary>
+    /// A sweep reports those of its rows that upstream may hold a document for, however many it deletes, and no other.
+    /// </summary>
+    [Theory]
+    [InlineData(5)]
+    [InlineData(AuditedBulkDeleteExtensions.BroadcastMaterializationCap + 5)]
+    public async Task SoftDeleteAbsentBySourceAndDateRangeAsync_ReportsTheRowsUpstreamMayHoldADocumentFor(int count)
+    {
+        var from = new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedAsync(TenantA, [.. Enumerable.Range(0, count).Select(i => (from.AddSeconds(i), (DateTime?)null, 1.0))]);
+        await _context.TempBasals.ExecuteUpdateAsync(u => u.SetProperty(t => t.DataSource, "pump"));
+        await KeepSentAsync(ids[0], "sent-document");
+        await KeepSentAsync(ids[1], WriteBackFingerprint.NoSendAccepted + "refused-document");
+        await KeepSentAsync(ids[4], "kept-document");
+        await _context.TempBasals.Where(t => t.Id == ids[4]).ExecuteUpdateAsync(u => u.SetProperty(t => t.LegacyId, "kept"));
+        var (shared, alone) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        _context.LinkedRecords.AddRange(
+            Link(shared, ids[2], primary: true), Link(shared, Guid.CreateVersion7(), primary: false), Link(alone, ids[3], primary: true));
+        await _context.SaveChangesAsync();
+        var changes = new Mock<IRecordChangePublisher>();
+        List<RecordTypeChange> told = [];
+        changes.Setup(c => c.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+            .Callback((RecordsChanged batch, CancellationToken _) => told.AddRange(batch.Changes)).Returns(Task.CompletedTask);
+        var repository = new TempBasalRepository(
+            new TestNocturneDbContextFactory(_context), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
+            NullLogger<TempBasalRepository>.Instance, changes.Object);
+
+        (await repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(1), new HashSet<string> { "kept" }))
+            .Should().Be(count - 1);
+
+        var change = told.Should().ContainSingle().Subject;
+        change.Origin.Should().Be(WriteOrigin.Backfill, "no client is told of a sweep");
+        change.Deleted.Cast<TempBasal>().Select(t => t.Id).Should().BeEquivalentTo([ids[0], ids[2]]);
+
+        Task KeepSentAsync(Guid id, string kept) =>
+            _context.TempBasals.Where(t => t.Id == id).ExecuteUpdateAsync(u => u.SetProperty(t => t.WriteBackSentFingerprint, kept));
+
+        LinkedRecordEntity Link(Guid group, Guid record, bool primary) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantA,
+            CanonicalId = group,
+            RecordType = "tempbasal",
+            RecordId = record,
+            SourceTimestamp = 0,
+            DataSource = "any",
+            IsPrimary = primary,
+        };
     }
 
     [Fact]
