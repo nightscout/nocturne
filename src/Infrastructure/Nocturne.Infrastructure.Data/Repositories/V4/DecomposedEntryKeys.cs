@@ -115,6 +115,18 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
     }
 
     /// <inheritdoc />
+    public async Task<bool> IsHeldBeforeAsync(string key, CancellationToken ct = default)
+    {
+        var forms = LegacyIdCase.LookupForms(key);
+        var rowIds = WriteBackSendAcceptedQuery.RowIds([key]);
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.AnyOfASiteAsync([Sources(db.SensorGlucose), Sources(db.MeterGlucose), Sources(db.Calibrations)], ct);
+
+        IQueryable<string?> Sources<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase =>
+            rows.IncludingDeleted().Where(e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id)).Select(e => e.DataSource);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<SentDocument>> GetSentDocumentsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
@@ -132,18 +144,6 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
                 live, e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id),
                 e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), ct);
         }
-    }
-
-    /// <inheritdoc />
-    public async Task<bool> IsHeldBeforeAsync(string key, CancellationToken ct = default)
-    {
-        var forms = LegacyIdCase.LookupForms(key);
-        var rowIds = WriteBackSendAcceptedQuery.RowIds([key]);
-        await using var db = await contexts.CreateAsync(ct);
-        return await db.AnyOfASiteAsync([Sources(db.SensorGlucose), Sources(db.MeterGlucose), Sources(db.Calibrations)], ct);
-
-        IQueryable<string?> Sources<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase =>
-            rows.IncludingDeleted().Where(e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id)).Select(e => e.DataSource);
     }
 
     /// <inheritdoc />
