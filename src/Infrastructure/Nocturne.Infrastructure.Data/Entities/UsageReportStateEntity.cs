@@ -30,7 +30,7 @@ public class UsageReportStateEntity
 
     /// <summary>
     /// The last UTC day whose page views were delivered or are never to be sent: a report takes them
-    /// from the day after.
+    /// from the day after. A day far in the future while the server sends no report.
     /// </summary>
     [Column("page_views_settled_through")]
     public DateOnly PageViewsSettledThrough { get; set; }
