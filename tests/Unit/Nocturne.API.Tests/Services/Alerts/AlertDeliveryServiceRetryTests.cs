@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Identity;
