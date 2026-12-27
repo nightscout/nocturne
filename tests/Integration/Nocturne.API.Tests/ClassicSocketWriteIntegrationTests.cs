@@ -23,7 +23,9 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
     {
         using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v4/legacy-socket", new JsonObject
         {
-            ["event"] = socketEvent, ["message"] = message, ["authorized"] = true,
+            ["event"] = socketEvent,
+            ["message"] = message,
+            ["authorized"] = true,
         });
         var body = await response.Content.ReadAsStringAsync();
         response.IsSuccessStatusCode.Should().BeTrue(body);
@@ -36,7 +38,9 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
     private async Task<string?> UpdateAsync(string collection, string id, string data) =>
         (await SendAsync("dbUpdate", new JsonObject
         {
-            ["collection"] = collection, ["_id"] = id, ["data"] = JsonNode.Parse(data),
+            ["collection"] = collection,
+            ["_id"] = id,
+            ["data"] = JsonNode.Parse(data),
         }))["result"]?.GetValue<string>();
 
     private async Task<string?> RemoveAsync(string collection, string id) =>
@@ -231,8 +235,13 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
     {
         var data = new JsonObject
         {
-            ["created_at"] = At, ["date"] = _at.ToUnixTimeMilliseconds(), ["type"] = collection == "entries" ? "sgv" : "food",
-            ["sgv"] = 120, ["eventType"] = "Note", ["startDate"] = At, ["carbs"] = 1,
+            ["created_at"] = At,
+            ["date"] = _at.ToUnixTimeMilliseconds(),
+            ["type"] = collection == "entries" ? "sgv" : "food",
+            ["sgv"] = 120,
+            ["eventType"] = "Note",
+            ["startDate"] = At,
+            ["carbs"] = 1,
         };
         if (collection == "profile")
             data["store"] = Store();
@@ -257,8 +266,15 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         JsonObject Data() => new()
         {
             ["store"] = Store(),
-            ["type"] = collection == "entries" ? "sgv" : "food", ["sgv"] = 120, ["date"] = _at.ToUnixTimeMilliseconds(),
-            ["eventType"] = "Note", ["notes"] = "n", ["device"] = "d", ["name"] = "f", ["defaultProfile"] = "Day", ["startDate"] = At,
+            ["type"] = collection == "entries" ? "sgv" : "food",
+            ["sgv"] = 120,
+            ["date"] = _at.ToUnixTimeMilliseconds(),
+            ["eventType"] = "Note",
+            ["notes"] = "n",
+            ["device"] = "d",
+            ["name"] = "f",
+            ["defaultProfile"] = "Day",
+            ["startDate"] = At,
         };
 
         var byId = Data();
