@@ -559,7 +559,10 @@ public class TenantOverviewPersonTests : TenantOverviewDatabases
         var other = new SensorGlucose { Id = Guid.NewGuid(), Mgdl = 84, Timestamp = Now.AddMinutes(-1) };
         var primary = new SensorGlucose
         {
-            Id = Guid.NewGuid(), Mgdl = 66, Timestamp = Now.AddMinutes(-6), PatientDeviceId = PrimaryDevice,
+            Id = Guid.NewGuid(),
+            Mgdl = 66,
+            Timestamp = Now.AddMinutes(-6),
+            PatientDeviceId = PrimaryDevice,
         };
         harness.Data[tenantId] = new TenantData { Stored = [other, primary] };
 

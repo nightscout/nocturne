@@ -148,7 +148,8 @@ public class V4SummaryResponse
     /// <summary>
     /// The bounds <see cref="Current"/>'s <see cref="V4GlucoseReading.Status"/> was classified
     /// against: the tenant's enabled threshold alert rules over the configured defaults, or the
-    /// defaults alone on a public share. Null when there is no current reading, the thresholds
+    /// defaults alone on a public share. A rule whose limit is the profile's target takes part only for a
+    /// caller who may read the therapy profile. Null when there is no current reading, the thresholds
     /// could not be read, or the caller may not read glucose.
     /// </summary>
     [JsonPropertyName("thresholds")]

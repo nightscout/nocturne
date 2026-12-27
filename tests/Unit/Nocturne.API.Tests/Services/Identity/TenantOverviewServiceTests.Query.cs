@@ -2,7 +2,6 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Nocturne.API.Services.Identity;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -30,7 +29,11 @@ public partial class TenantOverviewServiceTests
     private static PeopleFilter FactFilter(double value = 4) =>
         Filter(PeopleFilterKind.Fact) with
         {
-            Dataset = "glucose_statistics", Field = "timeBelow", Days = 14, Comparison = FlagRuleComparison.Above, Value = value,
+            Dataset = "glucose_statistics",
+            Field = "timeBelow",
+            Days = 14,
+            Comparison = FlagRuleComparison.Above,
+            Value = value,
         };
 
     private static PeopleQuery Filtered(params PeopleFilter[] filters) => new(null, filters, null);
@@ -280,7 +283,10 @@ public partial class TenantOverviewServiceTests
         using var db = new NocturneDbContext(options) { TenantId = tenantId };
         db.PatientRecords.Add(new PatientRecordEntity
         {
-            Id = Guid.NewGuid(), TenantId = tenantId, DateOfBirth = dateOfBirth, TakesNoInsulin = takesNoInsulin,
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            DateOfBirth = dateOfBirth,
+            TakesNoInsulin = takesNoInsulin,
         });
         db.SaveChanges();
     }
@@ -291,8 +297,13 @@ public partial class TenantOverviewServiceTests
         using var db = new NocturneDbContext(options) { TenantId = tenantId };
         db.PatientDevices.Add(new PatientDeviceEntity
         {
-            Id = Guid.NewGuid(), TenantId = tenantId, DeviceCategory = category.ToString(), AidAlgorithm = algorithm.ToString(),
-            Manufacturer = "Maker", Model = "Model", IsCurrent = true,
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            DeviceCategory = category.ToString(),
+            AidAlgorithm = algorithm.ToString(),
+            Manufacturer = "Maker",
+            Model = "Model",
+            IsCurrent = true,
         });
         db.SaveChanges();
     }
@@ -302,7 +313,11 @@ public partial class TenantOverviewServiceTests
         using var db = new NocturneDbContext(options) { TenantId = tenantId };
         db.PatientInsulins.Add(new PatientInsulinEntity
         {
-            Id = Guid.NewGuid(), TenantId = tenantId, InsulinCategory = "RapidActing", Name = "Rapid", IsCurrent = true,
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            InsulinCategory = "RapidActing",
+            Name = "Rapid",
+            IsCurrent = true,
         });
         db.SaveChanges();
     }

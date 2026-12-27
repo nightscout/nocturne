@@ -1,5 +1,4 @@
 using FluentAssertions;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -26,7 +25,11 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options, rules);
         var fact = QueryFilter(PeopleFilterKind.Fact) with
         {
-            Dataset = "glucose_statistics", Field = "timeBelow", Days = 14, Comparison = FlagRuleComparison.Above, Value = 4,
+            Dataset = "glucose_statistics",
+            Field = "timeBelow",
+            Days = 14,
+            Comparison = FlagRuleComparison.Above,
+            Value = 4,
         };
 
         var review = await harness.Service.GetReviewAsync(
