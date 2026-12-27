@@ -1265,7 +1265,7 @@ public class GlookoConnectorService
     ///     shows whether Glooko cuts a basal off at the end of what was asked for, so one that comes within a minute of
     ///     it can be longer: the end is a time of the clock, and Glooko sends whole seconds.
     ///     A span of an hour that came twice can have the id of the one an hour before it when its feed was not read in
-    ///     full (<see cref="GlookoV2Spans"/>).
+    ///     full (<see cref="GlookoRepeatedHour"/>).
     /// </summary>
     private static bool IsCertain(GlookoSyncContext context, TempBasal span, GlookoBasalRead basalRead)
     {

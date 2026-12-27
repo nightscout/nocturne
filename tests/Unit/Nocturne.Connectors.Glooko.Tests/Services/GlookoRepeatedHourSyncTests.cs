@@ -35,4 +35,29 @@ public class GlookoRepeatedHourSyncTests
         account.Of<TempBasal>().Select(span => (span.StartTimestamp, span.Rate)).Should()
             .Equal((night.AddHours(5), 0.5), (night.AddHours(6), 0.9));
     }
+
+    [Fact]
+    public async Task On_V3_both_hours_of_the_night_are_stored_with_their_basal()
+    {
+        var night = new DateTime(2025, 11, 2, 0, 0, 0, DateTimeKind.Utc);
+        var x = new DateTimeOffset(night.AddHours(1)).ToUnixTimeSeconds();
+        var account = new GlookoAccount
+        {
+            History = { GlookoAccount.From("America/New_York", DateTime.MinValue) },
+            Answers =
+            {
+                [GlookoAccount.Graph] =
+                    $$$"""
+                    {"series":{"scheduledBasal":[{"x":{{{x}}},"y":0.5,"duration":3600},{"x":{{{x}}},"y":0.9,"duration":3600}],
+                    "temporaryBasal":[],"suspendBasal":[],"lgsPlgs":[]}}
+                    """,
+            },
+        };
+
+        await account.SyncAsync(new SyncRequest { From = night, To = night.AddDays(1), DataTypes = [SyncDataType.TempBasals] });
+
+        account.Of<TempBasal>().Select(span => (span.StartTimestamp, span.Rate)).Should()
+            .Equal((night.AddHours(5), 0.5), (night.AddHours(6), 0.9));
+        account.Corrected.Select(span => span.LegacyId).Should().OnlyHaveUniqueItems().And.HaveCount(2);
+    }
 }

@@ -24,7 +24,7 @@ public sealed class GlookoTempBasalId
     public static readonly GlookoTempBasalId V2Temporary = Ticks("v2_tempbasal");
     public static readonly GlookoTempBasalId V2Suspend = Ticks("v2_suspend_basal");
 
-    /// <summary>Ends the id of a span whose raw start another span of its feed holds the id of (<see cref="GlookoV2Spans"/>).</summary>
+    /// <summary>Ends the id of a span whose raw start another span of its feed holds the id of (<see cref="GlookoRepeatedHour"/>).</summary>
     public const string Again = "_again";
 
     private readonly string _kind;

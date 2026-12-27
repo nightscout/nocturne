@@ -15,6 +15,7 @@ public class GlookoStateSpanMapper
     private readonly ILogger _logger;
     private readonly GlookoTimeMapper _timeMapper;
     private readonly GlookoV2Spans _v2Spans;
+    private readonly GlookoV3Spans _v3Spans;
 
     public GlookoStateSpanMapper(
         string connectorSource,
@@ -25,6 +26,7 @@ public class GlookoStateSpanMapper
         _timeMapper = timeMapper ?? throw new ArgumentNullException(nameof(timeMapper));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _v2Spans = new GlookoV2Spans(connectorSource, timeMapper, logger);
+        _v3Spans = new GlookoV3Spans(timeMapper);
     }
 
     public List<StateSpan> TransformV3ToStateSpans(GlookoV3GraphResponse graphData)
@@ -38,19 +40,15 @@ public class GlookoStateSpanMapper
 
         // Pump mode only: the zero-rate delivery is a TempBasal from GlookoTempBasalMapper.
         if (series.SuspendBasal != null)
-            foreach (var suspend in ConnectorFaults.NonNullRecords(series.SuspendBasal, _logger, _connectorSource, "V3 suspendBasal"))
+            foreach (var (suspend, startTimestamp, endTimestamp, again) in _v3Spans.Place(
+                         ConnectorFaults.NonNullRecords(series.SuspendBasal, _logger, _connectorSource, "V3 suspendBasal")))
             {
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(suspend.X);
                 var durationSeconds = suspend.Duration ?? 0;
-                var endTimestamp =
-                    durationSeconds > 0
-                        ? startTimestamp.AddSeconds(durationSeconds)
-                        : (DateTime?)null;
 
                 stateSpans.Add(
                     new StateSpan
                     {
-                        OriginalId = LegacyIds.Of("suspend", suspend.X),
+                        OriginalId = Marked(LegacyIds.Of("suspend", suspend.X), again),
                         Category = StateSpanCategory.PumpMode,
                         State = PumpModeState.Suspended.ToString(),
                         StartTimestamp = startTimestamp,
@@ -66,14 +64,10 @@ public class GlookoStateSpanMapper
 
         // Pump mode only: the zero-rate delivery is a TempBasal from GlookoTempBasalMapper.
         if (series.LgsPlgs != null)
-            foreach (var lgsEvent in ConnectorFaults.NonNullRecords(series.LgsPlgs, _logger, _connectorSource, "V3 lgsPlgs"))
+            foreach (var (lgsEvent, startTimestamp, endTimestamp, again) in _v3Spans.Place(
+                         ConnectorFaults.NonNullRecords(series.LgsPlgs, _logger, _connectorSource, "V3 lgsPlgs")))
             {
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(lgsEvent.X);
                 var durationSeconds = lgsEvent.Duration ?? 0;
-                var endTimestamp =
-                    durationSeconds > 0
-                        ? startTimestamp.AddSeconds(durationSeconds)
-                        : (DateTime?)null;
 
                 var stateValue = lgsEvent.EventType?.ToUpperInvariant() switch
                 {
@@ -86,7 +80,7 @@ public class GlookoStateSpanMapper
                 stateSpans.Add(
                     new StateSpan
                     {
-                        OriginalId = LegacyIds.Of("lgsplgs", lgsEvent.X),
+                        OriginalId = Marked(LegacyIds.Of("lgsplgs", lgsEvent.X), again),
                         Category = StateSpanCategory.PumpMode,
                         State = stateValue,
                         StartTimestamp = startTimestamp,
@@ -193,22 +187,14 @@ public class GlookoStateSpanMapper
         if (dataPoints == null)
             return;
 
-        foreach (var point in ConnectorFaults.NonNullRecords(dataPoints, _logger, _connectorSource, $"V3 {glookoType}"))
+        foreach (var (point, startTimestamp, endTimestamp, again) in PlaceEvents(dataPoints, glookoType))
         {
-            if (point.Interpolated)
-                continue;
-
-            var startTimestamp = _timeMapper.GetCorrectedGlookoTime(point.X);
             var durationSeconds = point.Duration ?? 0;
-            var endTimestamp =
-                durationSeconds > 0
-                    ? startTimestamp.AddSeconds(durationSeconds)
-                    : (DateTime?)null;
 
             stateSpans.Add(
                 new StateSpan
                 {
-                    OriginalId = LegacyIds.Of("pumpmode", glookoType, point.X),
+                    OriginalId = Marked(LegacyIds.Of("pumpmode", glookoType, point.X), again),
                     Category = StateSpanCategory.PumpMode,
                     State = state.ToString(),
                     StartTimestamp = startTimestamp,
@@ -233,24 +219,17 @@ public class GlookoStateSpanMapper
         if (dataPoints == null)
             return;
 
-        foreach (var point in ConnectorFaults.NonNullRecords(dataPoints, _logger, _connectorSource, $"V3 {glookoType}"))
+        foreach (var (point, startTimestamp, end, again) in PlaceEvents(dataPoints, glookoType))
         {
-            if (point.Interpolated)
-                continue;
-
-            var startTimestamp = _timeMapper.GetCorrectedGlookoTime(point.X);
             var durationSeconds = point.Duration ?? 0;
             // Assumed: a length of 0 is a lost connection that was over at once. No sample shows what Glooko means
             // by it, and left open it would count as lost for ever. With no length the end is not known.
-            var endTimestamp =
-                point.Duration is >= 0
-                    ? startTimestamp.AddSeconds(durationSeconds)
-                    : (DateTime?)null;
+            var endTimestamp = point.Duration is 0 ? startTimestamp : end;
 
             stateSpans.Add(
                 new StateSpan
                 {
-                    OriginalId = LegacyIds.Of("pumpconn", glookoType, point.X),
+                    OriginalId = Marked(LegacyIds.Of("pumpconn", glookoType, point.X), again),
                     Category = StateSpanCategory.PumpConnectivity,
                     State = state.ToString(),
                     StartTimestamp = startTimestamp,
@@ -265,6 +244,12 @@ public class GlookoStateSpanMapper
             );
         }
     }
+
+    private IEnumerable<GlookoV3Span<GlookoV3PumpModeDataPoint>> PlaceEvents(GlookoV3PumpModeDataPoint[] dataPoints, string glookoType) =>
+        _v3Spans.Place([.. ConnectorFaults.NonNullRecords(dataPoints, _logger, _connectorSource, $"V3 {glookoType}")
+            .Where(point => !point.Interpolated)]);
+
+    private static string Marked(string id, bool again) => again ? id + GlookoTempBasalId.Again : id;
 
     private static string V2SuspendId(DateTime raw) => LegacyIds.Of("v2_suspend", raw.Ticks);
 
@@ -284,7 +269,7 @@ public class GlookoStateSpanMapper
             stateSpans.Add(
                 new StateSpan
                 {
-                    OriginalId = V2SuspendId(span.Raw) + (span.Again ? GlookoTempBasalId.Again : ""),
+                    OriginalId = Marked(V2SuspendId(span.Raw), span.Again),
                     Category = StateSpanCategory.PumpMode,
                     State = PumpModeState.Suspended.ToString(),
                     StartTimestamp = span.Start,
