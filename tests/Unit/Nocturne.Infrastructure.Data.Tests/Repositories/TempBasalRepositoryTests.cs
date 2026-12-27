@@ -27,6 +27,7 @@ public class TempBasalRepositoryTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TempBasalRepository _repository;
+    private readonly TestAuditActor _actor = new();
 
     public TempBasalRepositoryTests()
     {
@@ -37,7 +38,7 @@ public class TempBasalRepositoryTests : IDisposable
         _repository = new TempBasalRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new TestAuditActor(),
+            _actor,
             NullLogger<TempBasalRepository>.Instance);
     }
 
@@ -165,17 +166,20 @@ public class TempBasalRepositoryTests : IDisposable
         await _context.SaveChangesAsync();
         IReadOnlySet<string> keep = new HashSet<string> { "kept" };
 
+        _actor.IsSystem = true;
+
         var absent = await _repository.GetAbsentLegacyIdsAsync("pump", from, from.AddHours(5), keep);
 
         absent.Should().BeEquivalentTo("first", "last");
-        (await _repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(5), keep))
+        (await _repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(5), keep, from.AddDays(1), WriteOrigin.Live))
             .Should().Be(3, "the row without a legacy id goes too");
         (await _context.MutationAuditLog.AsNoTracking().SingleAsync(l => l.Action == "bulk_delete")).ChangesJson
             .Should().Contain($"data_source=pump;timestamp={from:O}..{from.AddHours(5):O}", "the summary names the window the source was reconciled over");
     }
 
     /// <summary>
-    /// A sweep reports those of its rows that upstream may hold a document for, however many it deletes, and no other.
+    /// A sweep reports those of its rows from before the time clients are told of that upstream may hold a document for,
+    /// however many it deletes, and no other.
     /// </summary>
     [Theory]
     [InlineData(5)]
@@ -201,11 +205,11 @@ public class TempBasalRepositoryTests : IDisposable
             new TestNocturneDbContextFactory(_context), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
             NullLogger<TempBasalRepository>.Instance, changes.Object);
 
-        (await repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(1), new HashSet<string> { "kept" }))
+        (await repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(1), new HashSet<string> { "kept" }, from.AddDays(1), WriteOrigin.Live))
             .Should().Be(count - 1);
 
         var change = told.Should().ContainSingle().Subject;
-        change.Origin.Should().Be(WriteOrigin.Backfill, "no client is told of a sweep");
+        change.Origin.Should().Be(WriteOrigin.Backfill, "no client is told of the old rows of a sweep");
         change.Deleted.Cast<TempBasal>().Select(t => t.Id).Should().BeEquivalentTo([ids[0], ids[2]]);
 
         Task KeepSentAsync(Guid id, string kept) =>
@@ -222,6 +226,29 @@ public class TempBasalRepositoryTests : IDisposable
             DataSource = "any",
             IsPrimary = primary,
         };
+    }
+
+    [Fact]
+    public async Task SoftDeleteAbsentBySourceAndDateRangeAsync_NamesAnOldRowThatLastsUntilTheTimeClientsAreToldOf()
+    {
+        var from = new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc);
+        const int Old = AuditedBulkDeleteExtensions.BroadcastMaterializationCap + 5;
+        var ids = await SeedAsync(TenantA,
+            [.. Enumerable.Range(0, Old).Select(i => (from.AddSeconds(i), (DateTime?)from.AddHours(i == 0 ? 20 : 1), 1.0))]);
+        await _context.TempBasals.ExecuteUpdateAsync(u => u.SetProperty(t => t.DataSource, "pump"));
+        var changes = new Mock<IRecordChangePublisher>();
+        List<RecordTypeChange> told = [];
+        changes.Setup(c => c.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+            .Callback((RecordsChanged batch, CancellationToken _) => told.AddRange(batch.Changes)).Returns(Task.CompletedTask);
+        var repository = new TempBasalRepository(
+            new TestNocturneDbContextFactory(_context), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
+            NullLogger<TempBasalRepository>.Instance, changes.Object);
+
+        (await repository.SoftDeleteAbsentBySourceAndDateRangeAsync(
+            "pump", from, from.AddHours(1), new HashSet<string>(), from.AddHours(10), WriteOrigin.Live)).Should().Be(Old);
+
+        told.Where(change => change.Origin == WriteOrigin.Live).SelectMany(change => change.Deleted).Cast<TempBasal>()
+            .Select(t => t.Id).Should().Equal(ids[0]);
     }
 
     [Fact]

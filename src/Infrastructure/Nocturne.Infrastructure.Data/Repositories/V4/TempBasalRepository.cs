@@ -123,11 +123,18 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A delete of more rows than <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/> names none, so
+    /// the rows that start or end from <paramref name="nameFrom"/> on are deleted first, a cap at a time. Of the others
+    /// clients are told nothing, and only those upstream may hold are named (<see cref="HeldUpstreamAsync"/>).
+    /// </remarks>
     public async Task<int> SoftDeleteAbsentBySourceAndDateRangeAsync(
         string source,
         DateTime from,
         DateTime to,
         IReadOnlySet<string> keepLegacyIds,
+        DateTime nameFrom,
+        WriteOrigin origin,
         CancellationToken ct = default
     )
     {
@@ -136,19 +143,29 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         // tenant. Soft-delete only the window's rows whose legacy id the source no longer reports;
         // a row with no legacy id can't be matched against the incoming set, so treat it as absent.
         var keep = LegacyIdCase.LookupForms(keepLegacyIds);
+        var absent = AbsentFromSource(ctx, source, from, to, keep);
+        var scope = $"data_source={source};timestamp={from:O}..{to:O}";
+        var named = await ctx.ReadPlannedForAsync(keep.Length, token => absent
+            .Where(e => e.Timestamp >= nameFrom || e.EndTimestamp >= nameFrom)
+            .OrderByDescending(e => e.Timestamp).Select(e => e.Id).ToListAsync(token), ct);
+        var count = 0;
+        foreach (var ids in named.Chunk(AuditedBulkDeleteExtensions.BroadcastMaterializationCap))
+            count += await AuditedSoftDeleteAndBroadcastAsync(
+                ctx, ctx.TempBasals.Where(e => ids.Contains(e.Id)), scope, DuplicateDelete.PromoteSurvivor, origin, ct, ids.Length);
+        if (from >= nameFrom)
+            return count;
+
         var deleted = await ctx.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
                 await ctx.PlanForEachArrayAsync(keep.Length, token);
-                return await ctx.AuditedSoftDeleteListingIdsAsync(
-                    AbsentFromSource(ctx, source, from, to, keep),
-                    AuditContext, $"data_source={source};timestamp={from:O}..{to:O}", token);
+                return await ctx.AuditedSoftDeleteListingIdsAsync(absent, AuditContext, scope, token);
             },
             standsWithoutCheck: _ => false,
             ct: ct);
         if (deleted.Count > 0)
             await ReportSweptAsync(await HeldUpstreamAsync(ctx, [.. deleted]));
-        return deleted.Count;
+        return count + deleted.Count;
     }
 
     /// <summary>

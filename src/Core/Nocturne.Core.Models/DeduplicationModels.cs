@@ -138,7 +138,7 @@ public record DeduplicationBatchResult(int Processed, int GroupsCreated, int Rec
 
     /// <summary>
     /// The live records from outside the batch that the call made the one reads show of their group, or that a backfill
-    /// stored as that record while the batch's live write was under way, which no client was told of.
+    /// stored as that record while the batch's live write was under way, which the live write tells clients of.
     /// </summary>
     public IReadOnlyList<Guid> Promoted { get; init; } = [];
 
@@ -147,6 +147,12 @@ public record DeduplicationBatchResult(int Processed, int GroupsCreated, int Rec
     /// one v1 and v3 never serve or one a backfill stored while the batch's live write was under way.
     /// </summary>
     public IReadOnlyList<Guid> Joined { get; init; } = [];
+
+    /// <summary>
+    /// The live records that reads show under an id of their own since the call took their duplicate group apart, where
+    /// the group was served under another.
+    /// </summary>
+    public IReadOnlyList<Guid> Separated { get; init; } = [];
 
     /// <summary>The glucose readings the call made their bucket's shown stream, by hiding or showing a copy.</summary>
     public IReadOnlyList<Guid> StreamPromoted { get; init; } = [];
