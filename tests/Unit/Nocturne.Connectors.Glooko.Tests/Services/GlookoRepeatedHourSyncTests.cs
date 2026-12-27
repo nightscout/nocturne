@@ -3,6 +3,7 @@ using FluentAssertions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -117,5 +118,35 @@ public class GlookoRepeatedHourSyncTests
             account.Removed.Should().BeEquivalentTo([basal, .. modes]);
         else
             account.Removed.Should().NotContain(basal);
+    }
+
+    /// <summary>The record that cannot be read may be the second showing, which is then still at Glooko.</summary>
+    [Theory]
+    [InlineData("v3")]
+    [InlineData("ssv2")]
+    [InlineData("v2")]
+    public async Task A_re_correction_removes_no_pump_mode_while_one_cannot_be_read(string route)
+    {
+        var night = new DateTime(2025, 11, 2, 0, 0, 0, DateTimeKind.Utc);
+        var x = new DateTimeOffset(night.AddHours(1)).ToUnixTimeSeconds();
+        var account = new GlookoAccount
+        {
+            History = { GlookoAccount.From("America/Chicago", DateTime.MinValue) },
+            Answers =
+            {
+                [GlookoAccount.Graph] = $$$"""{"series":{"pumpOp5AutomaticMode":[{"x":{{{x}}},"duration":3600},null]}}""",
+                [GlookoConstants.ScheduledBasalsPath] = """{"scheduledBasals":[],"lastPage":true}""",
+                [GlookoConstants.TemporaryBasalsPath] = """{"temporaryBasals":[],"lastPage":true}""",
+                [GlookoConstants.SuspendBasalsPath] =
+                    """{"suspendBasals":[{"timestamp":"2025-11-02T01:00:00.000Z","duration":3600},{"timestamp":"soon","duration":3600}],"lastPage":true}""",
+            },
+        };
+        account.Config.UseV3Api = route == "v3";
+        account.Config.UseSsv2Sync = route == "ssv2";
+
+        await account.SyncAsync(SyncRequest.Recorrection(night, night.AddDays(1)));
+
+        account.Of<StateSpan>().Should().NotBeEmpty();
+        account.Removed.Should().BeEmpty();
     }
 }

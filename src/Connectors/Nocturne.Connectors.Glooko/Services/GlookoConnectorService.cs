@@ -972,8 +972,8 @@ public class GlookoConnectorService
 
     /// <summary>As <see cref="RemoveUnrepeatedBasalsAsync"/>, for the pump modes.</summary>
     private Task<bool> RemoveUnrepeatedModesAsync(
-        HashSet<SyncDataType> activeTypes, IReadOnlyList<StateSpan> modes, CancellationToken cancellationToken) =>
-        !MovesRows
+        HashSet<SyncDataType> activeTypes, GlookoStateSpans modes, CancellationToken cancellationToken) =>
+        !MovesRows || modes.SkippedRecords > 0
             ? Task.FromResult(true)
             : RemoveDeletedAsync(
                 activeTypes, SyncDataType.StateSpans, GlookoTempBasalId.WithoutSecond(modes.Select(mode => mode.OriginalId!)),
@@ -1467,9 +1467,10 @@ public class GlookoConnectorService
         }
 
         var stateSpans = context.StateSpanMapper.TransformV3ToStateSpans(v3Data);
-        stateSpans.AddRange(context.StateSpanMapper.TransformV3PumpModeToStateSpans(v3Data));
-        if (await PublishRecordTypeAsync(result, activeTypes, stateSpans, config, cancellationToken))
-            await RemoveUnrepeatedModesAsync(activeTypes, stateSpans, cancellationToken);
+        var pumpModes = context.StateSpanMapper.TransformV3PumpModeToStateSpans(v3Data);
+        stateSpans.AddRange(pumpModes);
+        stateSpans.SkippedRecords += pumpModes.SkippedRecords;
+        var modesLanded = await PublishRecordTypeAsync(result, activeTypes, stateSpans, config, cancellationToken);
         await PublishRecordTypeAsync(result, activeTypes,
             context.StateSpanMapper.TransformV3ToProfileActivations(v3Data),
             config, cancellationToken, "profile changes");
@@ -1478,6 +1479,8 @@ public class GlookoConnectorService
         if (await PublishTempBasalsAsync(context, result, activeTypes, tempBasals,
                 new GlookoBasalRead((fromDate, toDate), [], missingBasalSeries), cancellationToken))
             await RemoveUnrepeatedBasalsAsync(context, activeTypes, tempBasals, cancellationToken);
+        if (modesLanded)
+            await RemoveUnrepeatedModesAsync(activeTypes, stateSpans, cancellationToken);
 
         // Device events and system events share one ItemsSynced entry: system events count under DeviceEvents.
         await PublishRecordTypeAsync(result, activeTypes,
