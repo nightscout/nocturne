@@ -1261,6 +1261,21 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
+    public async Task<LegacyWireIdLookups.KeyedRow?> GetSystemDeletedRowAsync(string id, CancellationToken ct = default)
+    {
+        var ranges = LegacyWireIdLookups.OwnIdRanges([id]);
+        if (ranges.Count == 0)
+            return null;
+
+        await using var db = await _contexts.CreateAsync(ct);
+        return await LegacyTreatmentTables.All
+            .Select(table => table.SystemDeleted(db, ranges))
+            .Aggregate(Queryable.Concat)
+            .OrderBy(row => row.Id)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <inheritdoc />
     /// <remarks>Resolves an id as <see cref="GetProjectedStateSpanTreatmentAsync"/> does.</remarks>
     public async Task<IReadOnlyList<StoredTombstone>> GetStateSpanTombstonesAsync(string id, CancellationToken ct = default)
     {

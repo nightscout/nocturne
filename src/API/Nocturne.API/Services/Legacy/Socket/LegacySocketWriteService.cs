@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 
@@ -13,6 +14,7 @@ namespace Nocturne.API.Services.Legacy.Socket;
 /// </summary>
 public sealed class LegacySocketWriteService(
     IEnumerable<ILegacySocketCollection> collections,
+    IDocumentProcessingService processing,
     TimeProvider timeProvider,
     ILogger<LegacySocketWriteService> logger)
 {
@@ -50,7 +52,7 @@ public sealed class LegacySocketWriteService(
             LegacySocketEvent.DbAdd => await AddAsync(
                 collection, message.GetProperty("data"), permissions, cancellationToken),
             LegacySocketEvent.DbUpdate => await SetAsync(
-                collection, id!, Object(message.GetProperty("data")), permissions, cancellationToken),
+                collection, id!, Purified(message.GetProperty("data")), permissions, cancellationToken),
             LegacySocketEvent.DbUpdateUnset => await UnsetAsync(
                 collection, id!, message.GetProperty("data"), permissions, cancellationToken),
             _ => await RemoveAsync(collection, id!, permissions, cancellationToken),
@@ -68,7 +70,7 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
-        var documents = LegacySocketConditions.Documents(data).Select(Object).ToList();
+        var documents = LegacySocketConditions.Documents(data).Select(Purified).ToList();
         foreach (var document in documents)
         {
             ApplyDefaults(collection.Name, document);
@@ -112,6 +114,9 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
+        if (!data.All(field => LegacySocketUpdate.IsPath(field.Key)))
+            return Task.FromResult<JsonNode>(Result(UnableToUpdate));
+
         var fields = new JsonObject();
         foreach (var (path, value) in data)
         {
@@ -132,6 +137,9 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
+        if (!data.EnumerateObject().All(field => LegacySocketUpdate.IsPath(field.Name)))
+            return Task.FromResult<JsonNode>(Result(UnableToUpdate));
+
         var paths = data.EnumerateObject().Select(field => Resolve(collection, field.Name)).Distinct(StringComparer.Ordinal)
             .Where(name => !LegacySocketUpdate.ServerFields.Contains(name)).ToList();
         return UpdateAsync(
@@ -261,8 +269,17 @@ public sealed class LegacySocketWriteService(
         return echo;
     }
 
-    private static JsonObject Object(JsonElement element) =>
-        JsonObject.Create(element) ?? throw new JsonException("A classic socket document was not an object.");
+    /// <summary>
+    /// The document with its text sanitized, as upstream does before it reads or stores any of it: what is
+    /// acked is then what is stored.
+    /// </summary>
+    private JsonObject Purified(JsonElement element)
+    {
+        var document = JsonObject.Create(element)
+            ?? throw new JsonException("A classic socket document was not an object.");
+        processing.PurifyDocument(document);
+        return document;
+    }
 
     private static JsonObject Result(string result) => new() { ["result"] = result };
 }

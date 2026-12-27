@@ -1,6 +1,7 @@
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -171,6 +172,12 @@ internal interface IV4ToLegacyProjectionService
     /// </summary>
     Task<IReadOnlyDictionary<string, Treatment>> GetProjectedStateSpanTreatmentsAsync(
         IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// The row of a treatment with the own id <paramref name="id"/> names that the system deleted
+    /// (<see cref="ILegacyTreatmentTable.SystemDeleted"/>), or none.
+    /// </summary>
+    Task<LegacyWireIdLookups.KeyedRow?> GetSystemDeletedRowAsync(string id, CancellationToken ct = default);
 
     /// <summary>
     /// The deleted state spans decomposed from a treatment that has that id, by any id a client may

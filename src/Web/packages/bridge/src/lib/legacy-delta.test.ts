@@ -224,7 +224,7 @@ describe("LegacyDeltaBuffer", () => {
   afterEach(() => vi.useRealTimers());
 
   it("keeps tenants and collections apart, and emits each once per window", () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: 0 });
     const emit = vi.fn();
     const buffer = new LegacyDeltaBuffer(emit);
 
@@ -263,7 +263,7 @@ describe("LegacyDeltaBuffer", () => {
 
   /** The treatments of the one delta `events` give. */
   function treatmentsAfter(...events: [StorageEventType, Payload][]) {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: 0 });
     const emit = vi.fn();
     const buffer = new LegacyDeltaBuffer(emit);
     for (const [eventType, event] of events) buffer.add("demo", eventType, event);
@@ -339,8 +339,115 @@ describe("LegacyDeltaBuffer", () => {
     ]);
   });
 
+  describe("of a record older than the data a client holds", () => {
+    const HOUR = 3_600_000;
+    const DAY = 24 * HOUR;
+    const NOW = Date.UTC(2026, 10, 14);
+
+    /** The one delta an event of `doc`, sent `age` after its time, gives. */
+    function deltaOf(eventType: StorageEventType, colName: string, age: number, doc: Payload) {
+      vi.useFakeTimers({ now: NOW - LEGACY_DELTA_WINDOW_MS });
+      const emit = vi.fn();
+      const buffer = new LegacyDeltaBuffer(emit);
+      buffer.add("demo", eventType, { colName, doc: { _id: "a", mills: NOW - age, ...doc } });
+      vi.advanceTimersByTime(LEGACY_DELTA_WINDOW_MS);
+      expect(emit).toHaveBeenCalledTimes(1);
+      return emit.mock.calls[0][2] as Record<string, Payload[]>;
+    }
+
+    it.each([
+      ["entries", "sgvs", { type: "sgv", sgv: 100 }, 2 * DAY],
+      ["entries", "mbgs", { type: "mbg", mbg: 100 }, 2 * DAY],
+      ["treatments", "treatments", { eventType: "Note" }, 60 * HOUR],
+      ["treatments", "treatments", { eventType: "Site Change" }, 62 * DAY],
+      ["treatments", "treatments", { eventType: "Insulin Change" }, 62 * DAY],
+      ["treatments", "treatments", { eventType: "Pump Battery Change" }, 62 * DAY],
+      ["treatments", "treatments", { eventType: "Sensor Start" }, 62 * DAY],
+      ["treatments", "treatments", { eventType: "Sensor Change" }, 62 * DAY],
+      ["treatments", "treatments", { eventType: "Sensor Stop" }, 62 * DAY],
+      ["treatments", "treatments", { eventType: "Profile Switch" }, 372 * DAY],
+    ])("names %s and holds nothing under %s for %j past %d ms", (colName, key, doc, heldFor) => {
+      expect(deltaOf("create", colName, heldFor, doc)[key]).toHaveLength(1);
+      expect(deltaOf("create", colName, heldFor + 1, doc)).toEqual({ delta: true, [key]: [] });
+    });
+
+    it.each([
+      [{ duration: 24 * 60 * 5 + 1 }, 1],
+      [{ duration: 24 * 60 * 5 }, 0],
+      [{ durationType: "indefinite" }, 1],
+    ])("keeps a treatment of five days ago while it still runs: %j", (doc, count) => {
+      const delta = deltaOf("create", "treatments", 5 * DAY, {
+        eventType: "Temporary Override",
+        ...doc,
+      });
+      expect(delta.treatments).toHaveLength(count);
+    });
+
+    it("keeps a food and a profile of any age", () => {
+      expect(deltaOf("create", "food", 900 * DAY, {}).food).toHaveLength(1);
+      expect(deltaOf("create", "profiles", 900 * DAY, {}).profiles).toHaveLength(1);
+    });
+
+    it("sends an edit and a removal whatever the age", () => {
+      const mills = NOW - 5 * DAY;
+      expect(deltaOf("update", "treatments", 5 * DAY, { insulin: 1 }).treatments).toEqual([
+        { _id: "a", mills, insulin: 1, action: "update" },
+      ]);
+      expect(deltaOf("delete", "treatments", 5 * DAY, {}).treatments).toEqual([
+        { _id: "a", action: "remove", mills },
+      ]);
+    });
+
+    it.each([
+      ["devicestatus", { device: "phone" }, DAY + 1],
+      ["entries", { type: "cal", slope: 1 }, 2 * DAY + 1],
+    ])("sends no delta for an old %s: an empty list would clear", (colName, doc, age) => {
+      vi.useFakeTimers({ now: NOW });
+      const emit = vi.fn();
+      const buffer = new LegacyDeltaBuffer(emit);
+      buffer.add("demo", "create", {
+        colName,
+        doc: { _id: "a", mills: NOW + LEGACY_DELTA_WINDOW_MS - age, ...doc },
+      });
+      vi.advanceTimersByTime(LEGACY_DELTA_WINDOW_MS);
+      expect(emit).not.toHaveBeenCalled();
+    });
+
+    it("keeps the key of a live V4 status beside an old one", () => {
+      vi.useFakeTimers({ now: NOW });
+      const emit = vi.fn();
+      const buffer = new LegacyDeltaBuffer(emit);
+      buffer.add("demo", "create", { colName: "device", recordType: "pumpSnapshot" });
+      const doc = { _id: "a", mills: NOW - 5 * DAY };
+      buffer.add("demo", "create", { colName: "devicestatus", doc });
+      vi.advanceTimersByTime(LEGACY_DELTA_WINDOW_MS);
+      expect(emit.mock.calls[0][2]).toEqual({ delta: true, devicestatus: [] });
+    });
+
+    it("keeps a calibration for two days and a device status for one", () => {
+      expect(deltaOf("create", "entries", 2 * DAY, { type: "cal" }).cals).toHaveLength(1);
+      expect(deltaOf("create", "devicestatus", DAY, {}).devicestatus).toHaveLength(1);
+    });
+
+    it("sends the newer reading of a batch alone", () => {
+      vi.useFakeTimers({ now: NOW });
+      const emit = vi.fn();
+      const buffer = new LegacyDeltaBuffer(emit);
+      for (const [_id, age] of [
+        ["new", 0],
+        ["old", 3 * DAY],
+      ] as const)
+        buffer.add("demo", "create", {
+          colName: "entries",
+          doc: { _id, sgv: 100, mills: NOW - age },
+        });
+      vi.advanceTimersByTime(LEGACY_DELTA_WINDOW_MS);
+      expect(emit.mock.calls[0][2].sgvs).toEqual([expect.objectContaining({ _id: "new" })]);
+    });
+  });
+
   it("emits nothing once cleared", () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: 0 });
     const emit = vi.fn();
     const buffer = new LegacyDeltaBuffer(emit);
 
