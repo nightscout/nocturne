@@ -2057,8 +2057,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// </summary>
     internal DateTime ResolveTimestamp(DeviceStatus ds)
     {
-        if (ds.Mills > 0)
-            return ds.Mills.ToUtcDateTime();
+        // Only a status that deletes by its id gets here with a time no date can hold.
+        if (ds.Mills > 0 && RepresentableInstant.Of(ds.Mills) is { } at)
+            return at;
 
         if (RecordTime.ParseUploaded(ds.OpenAps?.Iob?.Time) is { } iobTime)
             return iobTime;

@@ -210,9 +210,22 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 .ToList();
             if (copies.Count == 0 || copies[0].Criteria.RepeatableChanged)
                 continue;
-            leaving.AddRange(copies
-                .Where(c => !c.Criteria.RepeatableChanged && !IsRepeat(copies[0].Criteria, c.Criteria))
-                .Select(c => new DeduplicationInput(c.Link.RecordId, c.Criteria.RepeatableAt!.Value, c.Link.DataSource, c.Criteria)));
+
+            // Where copies can lie apart, one stays as long as it is close to a record that stays, as it joined: linking
+            // would only put it back.
+            var reach = RepeatReachMillis(recordType);
+            List<(long At, MatchCriteria Criteria)> staying = [(copies[0].Criteria.RepeatableAt!.Value, copies[0].Criteria)];
+            if (reach > 0)
+                staying.AddRange(group
+                    .Where(l => info.TryGetValue(l.RecordId, out var ri) && ri is { IsDeleted: false, Criteria.RepeatableAt: null })
+                    .Select(l => (linkedAt[l.RecordId], info[l.RecordId].Criteria)));
+            var apart = copies.Skip(1).Where(c => !c.Criteria.RepeatableChanged).ToList();
+            bool Stays(MatchCriteria copy) => staying.Exists(s =>
+                Math.Abs(s.At - copy.RepeatableAt!.Value) <= reach && CriteriaMatch(recordType, s.Criteria, copy, exact: reach == 0));
+            for (int next; (next = apart.FindIndex(c => Stays(c.Criteria))) >= 0; apart.RemoveAt(next))
+                staying.Add((apart[next].Criteria.RepeatableAt!.Value, apart[next].Criteria));
+
+            leaving.AddRange(apart.Select(c => new DeduplicationInput(c.Link.RecordId, c.Criteria.RepeatableAt!.Value, c.Link.DataSource, c.Criteria)));
         }
 
         foreach (var record in corrected.Where(r => !r.Criteria.RepeatableChanged
@@ -407,10 +420,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             !groupMembers.TryGetValue(canonical, out var members)
             || members.Any(m => !info.TryGetValue(m.RecordId, out var member) || !(member.IsDeleted || member.NeverServed));
 
-        bool Refused(Guid canonical, DeduplicationInput record) =>
+        bool Refused(Guid canonical, DeduplicationInput record, bool asRepeat = false) =>
             RefusesTightJoin(
                 recordType, new LinkedRecordTypes.GroupMember(record.RecordId, record.DataSource),
-                groupMembers.GetValueOrDefault(canonical), info);
+                groupMembers.GetValueOrDefault(canonical), info, asRepeat);
 
         // 4. One query: which input records are already linked?
         var inputIds = records.Select(r => r.RecordId).ToList();
@@ -470,10 +483,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         // and the record that started the group can lie outside the tight window.
         Guid? GroupHoldingRepeat(DeduplicationInput record, int lo, int hi) =>
             allPotentialMatches[lo..hi]
-                .Where(m => info.TryGetValue(m.RecordId, out var other) && !other.IsDeleted && IsRepeat(other.Given, record.Criteria))
+                .Where(m => info.TryGetValue(m.RecordId, out var other) && !other.IsDeleted && IsRepeat(recordType, other.Given, record.Criteria))
                 .Select(m => m.CanonicalId)
-                .Concat(chunkAssignments.Where(a => IsRepeat(a.criteria, record.Criteria)).Select(a => a.canonicalId))
-                .Where(canonical => !Refused(canonical, record))
+                .Concat(chunkAssignments.Where(a => IsRepeat(recordType, a.criteria, record.Criteria)).Select(a => a.canonicalId))
+                .Where(canonical => !Refused(canonical, record, asRepeat: true))
                 .Select(canonical => (Guid?)canonical)
                 .FirstOrDefault();
 

@@ -169,7 +169,7 @@ public static class LinkedRecordTypes
 
     /// <summary>
     /// Reads into <paramref name="info"/> what the audit log holds of persons who edited or restored a record that its
-    /// source holds twice, or that the source may have given with another time or amount: when they did
+    /// source may hold twice, or that is marked as edited already: when they did
     /// (<see cref="RecordInfo.HeldAt"/>) and what they replaced (<see cref="RecordInfo.Given"/>). No other record is
     /// looked up, as nothing reads this of it.
     /// </summary>
@@ -180,16 +180,13 @@ public static class LinkedRecordTypes
     internal static async Task MarkPersonActsAsync(
         NocturneDbContext db, RecordType recordType, Dictionary<Guid, RecordInfo> info, CancellationToken ct)
     {
-        var repeated = info.Values.Where(ri => ri.Criteria.RepeatableAt is not null)
-            .CountBy(ri => ri.Criteria.RepeatableAt!.Value)
-            .Where(at => at.Value > 1)
-            .Select(at => at.Key)
-            .ToHashSet();
-        Guid[] asked =
-        [
-            .. info.Where(e => e.Value.Criteria is { RepeatableAt: { } at } given && (given.RepeatableChanged || repeated.Contains(at)))
-                .Select(e => e.Key),
-        ];
+        var repeatable = info.Where(e => e.Value.Criteria.RepeatableAt is not null)
+            .Select(e => (Id: e.Key, At: e.Value.Criteria.RepeatableAt!.Value, e.Value.HeldByPerson))
+            .OrderBy(e => e.At)
+            .ToList();
+        bool IsRepeated(int first) => first >= 0 && first + 1 < repeatable.Count
+            && repeatable[first + 1].At - repeatable[first].At <= RepeatReachMillis(recordType);
+        Guid[] asked = [.. repeatable.Where((e, i) => e.HeldByPerson || IsRepeated(i - 1) || IsRepeated(i)).Select(e => e.Id)];
         if (asked.Length == 0 || V4RecordTables.Of(recordType) is not { } table)
             return;
 
@@ -202,22 +199,25 @@ public static class LinkedRecordTypes
             .Select(a => new { Id = a.EntityId!.Value, a.Action, a.ChangesJson, a.CreatedAt })
             .ToListAsync(ct);
         foreach (var record in acts
-            .Where(a => a.Action == "restore" || (a.ChangesJson is not null && PersonEdits.ChangesABolus(a.ChangesJson)))
+            .Where(a => a.Action == "restore" || (a.ChangesJson is not null && PersonEdits.ChangesAPersonsField(table.Entity, a.ChangesJson)))
             .GroupBy(a => a.Id))
         {
             var held = info[record.Key];
             var edits = record.Where(a => a.Action == "update").Select(a => a.ChangesJson!).ToList();
             var time = edits.Select(PersonEdits.TimeReplacedBy).FirstOrDefault(at => at is not null);
-            var insulin = edits.Select(PersonEdits.InsulinReplacedBy).FirstOrDefault(units => units is not null);
+            double? Replaced(string property) =>
+                edits.Select(edit => PersonEdits.NumberReplacedBy(edit, property)).FirstOrDefault(number => number is not null);
+            var (insulin, carbs) = (Replaced(nameof(MatchCriteria.Insulin)), Replaced(nameof(MatchCriteria.Carbs)));
             info[record.Key] = held with
             {
                 HeldByPerson = true,
                 HeldAt = record.Last().CreatedAt,
-                Given = held.Criteria.RepeatableChanged && (time is not null || insulin is not null)
+                Given = held.Criteria.RepeatableChanged && (time ?? (object?)insulin ?? carbs) is not null
                     ? held.Criteria with
                     {
                         RepeatableAt = time?.ToMills() ?? held.Criteria.RepeatableAt,
                         Insulin = insulin ?? held.Criteria.Insulin,
+                        Carbs = carbs ?? held.Criteria.Carbs,
                         RepeatableChanged = false,
                     }
                     : held.Criteria,

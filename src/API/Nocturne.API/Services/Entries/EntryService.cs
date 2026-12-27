@@ -131,7 +131,7 @@ internal class EntryService : IEntryService
         var refused = new List<BulkWriteRejection<Entry>>();
 
         var probes = processed
-            .Select(entry => new EntryDuplicateProbe(entry.Device, entry.Type, entry.Mills))
+            .Select(entry => new EntryDuplicateProbe(entry.Device, entry.Type, RepresentableInstant.Clamp(entry.Mills)))
             .ToArray();
 
         var duplicates = await _store.CheckDuplicatesAsync(probes, cancellationToken);
@@ -352,7 +352,7 @@ internal class EntryService : IEntryService
             refused.Count,
             entries.Count,
             FutureDatedReadings.Margin,
-            DateTimeOffset.FromUnixTimeMilliseconds(refused.Max(r => r.Record.Mills)),
+            RepresentableInstant.Clamp(refused.Max(r => r.Record.Mills)).ToUtcDateTime(),
             LogText.Sanitize(uploader));
         return refused;
     }

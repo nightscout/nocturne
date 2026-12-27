@@ -78,8 +78,21 @@ public static class NightscoutUploadBody
             MarkUnreadDoses(document, treatment);
             UnreadDoseFields.KeepSent(treatment, document);
         }
+        if (read is Treatment { Mills: 0 } or Entry { Mills: 0 } || (read is Activity { Mills: 0 } activity && ActivityTime.IsUndated(activity)))
+            ((ProcessableDocumentBase)read).Mills = OutOfRangeTime(document);
         return read;
     }
+
+    private static readonly string[] TextTimes = ["created_at", "eventTime", "dateString"];
+
+    /// <summary>
+    /// The number a text field of time holds when no date can hold it, or 0. As text it would read as no time, which
+    /// dates the record now, where the write must refuse it (<see cref="RepresentableInstant"/>). A device status is left out: its sections can hold
+    /// the time it is dated by.
+    /// </summary>
+    private static long OutOfRangeTime(JsonElement document) =>
+        TextTimes.Select(field => document.TryGetProperty(field, out var sent) ? RepresentableInstant.OutOfRange(sent) : null)
+            .FirstOrDefault(mills => mills is not null) ?? 0;
 
     /// <summary>
     /// Marks the doses of a treatment that cannot be read. A temp basal is marked on its rate alone
@@ -228,13 +241,10 @@ public static class NightscoutUploadBody
     /// <summary>Reads a number of Unix milliseconds in a time field that is text as its ISO 8601 form, and zero as no time.</summary>
     private sealed class MillisecondsOrTextConverter : FlexibleStringConverter
     {
-        private static readonly double Earliest = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
-        private static readonly double Latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-
         public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType != JsonTokenType.Number || !reader.TryGetDouble(out var mills)
-                || mills < Earliest || mills > Latest)
+                || mills < RepresentableInstant.EarliestMills || mills > RepresentableInstant.LatestMills)
                 return base.Read(ref reader, typeToConvert, options);
 
             return mills == 0 ? null : IsoTimestamp.FromUnixMilliseconds((long)mills);
@@ -274,7 +284,7 @@ public static class NightscoutUploadBody
     }
 
     /// <summary>Reads the text of a time in a field that holds Unix milliseconds.</summary>
-    private sealed class MillisecondsFromTextConverter : FlexibleNullableLongConverter
+    private sealed class MillisecondsFromTextConverter : FlexibleNullableMillsConverter
     {
         public override long? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
             base.Read(ref reader, typeToConvert, options)

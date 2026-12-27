@@ -46,7 +46,7 @@ public class Profile
     /// Nightscout may send this as either a number or a string
     /// </summary>
     [JsonPropertyName("mills")]
-    [JsonConverter(typeof(FlexibleLongConverter))]
+    [JsonConverter(typeof(FlexibleMillsConverter))]
     public long Mills { get; set; }
 
     /// <summary>
@@ -98,7 +98,7 @@ public class Profile
 
     /// <summary>The document's time in Unix milliseconds, served as uploaded; null when it sent none.</summary>
     [JsonPropertyName("date")]
-    [JsonConverter(typeof(FlexibleNullableLongConverter))]
+    [JsonConverter(typeof(FlexibleNullableMillsConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Date { get; set; }
 

@@ -118,7 +118,7 @@ public sealed class TreatmentSocketCollection(
     protected override async Task<IReadOnlyList<LegacySocketStored>?> DeduplicateAsync(
         Treatment record, JsonObject document, CancellationToken cancellationToken)
     {
-        if (record.Mills <= 0)
+        if (record.Mills <= 0 || !RepresentableInstant.Holds(record.Mills))
             return null;
 
         if (TreatmentFallbackKey.OfTheApp(record, await treatments.GetUploadsAtAsync(record.Mills, cancellationToken))

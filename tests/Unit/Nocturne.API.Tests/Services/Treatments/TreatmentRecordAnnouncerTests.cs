@@ -637,17 +637,17 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
     private IEnumerable<double?> InsulinOfV1() => _v1.Select(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin);
 
     /// <summary>
-    /// <see cref="HoldsWhatReadsServeAsync"/> by id and insulin alone: a dose that stays when its copy leaves is stamped
+    /// <see cref="HoldsWhatReadsServeAsync"/> by id and by insulin, or carbs without any, alone: a dose that stays when its copy leaves is stamped
     /// again, and no client is told of that.
     /// </summary>
-    private async Task HoldsTheDosesReadsServeAsync(params double[] insulin)
+    private async Task HoldsTheDosesReadsServeAsync(params double[] amounts)
     {
         var served = (await new Scope(this).Service.GetTreatmentsAsync(find: null, count: 100)).Select(t => DoseOf(Wire(t))).ToList();
-        served.Select(t => t.Insulin).Should().BeEquivalentTo(insulin);
+        served.Select(t => t.Amount).Should().BeEquivalentTo(amounts);
         _v1.Select(d => DoseOf(d.Json)).Should().BeEquivalentTo(served);
         _v3.Values.Select(DoseOf).Should().BeEquivalentTo(served);
 
-        static (string? Id, double? Insulin) DoseOf(string json) => JsonSerializer.Deserialize<Treatment>(json) is { } t ? (t.Id, t.Insulin) : default;
+        static (string? Id, double? Amount) DoseOf(string json) => JsonSerializer.Deserialize<Treatment>(json) is { } t ? (t.Id, t.Insulin ?? t.Carbs) : default;
     }
 
     /// <summary>Boluses of one time from a source that can hold one dose several times, each under a key of its own.</summary>
@@ -658,6 +658,35 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         return sync
             ? SyncAsync(scope => scope.Boluses.BulkCreateAsync(boluses, WriteOrigin.Live))
             : new Scope(this).Boluses.BulkCreateAsync(boluses, WriteOrigin.Live);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Carbs_a_source_corrects_out_of_their_copies_get_a_document(bool sync)
+    {
+        Task ReportAsync(params (string Id, double Grams)[] entries)
+        {
+            _clock.Advance(TimeSpan.FromMinutes(2));
+            List<CarbIntake> carbs = [];
+            foreach (var (id, grams) in entries)
+            {
+                var entry = Carbs(Now);
+                (entry.DataSource, entry.SyncIdentifier, entry.Carbs) = (DataSources.TidepoolConnector, id, grams);
+                carbs.Add(entry);
+            }
+
+            return sync
+                ? SyncAsync(scope => scope.Carbs.BulkCreateAsync(carbs, WriteOrigin.Live))
+                : new Scope(this).Carbs.BulkCreateAsync(carbs, WriteOrigin.Live);
+        }
+
+        await ReportAsync(("a", 20), ("b", 20));
+        _v1.Should().ContainSingle();
+
+        await ReportAsync(("a", 20), ("b", 50));
+
+        await HoldsTheDosesReadsServeAsync(20, 50);
     }
 
     [Fact]

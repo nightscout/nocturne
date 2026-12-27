@@ -123,14 +123,12 @@ public sealed class FindQuery
     {
         from = null;
         to = null;
-        var earliest = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
-        var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-        if (FromMills > latest || ToMills < earliest || FromMills > ToMills)
+        if (FromMills > RepresentableInstant.LatestMills || ToMills < RepresentableInstant.EarliestMills || FromMills > ToMills)
             return false;
 
-        if (FromMills > earliest)
+        if (FromMills > RepresentableInstant.EarliestMills)
             from = FromMills.Value.ToUtcDateTime();
-        if (ToMills < latest)
+        if (ToMills < RepresentableInstant.LatestMills)
             to = ToMills.Value.ToUtcDateTime() + toPadding;
         return true;
     }
