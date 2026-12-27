@@ -419,13 +419,14 @@ internal sealed class RemovedPumpEvents(
     /// Ends again each suspension that a delivering status ended while <paramref name="resume"/>, dated inside it and now
     /// restored, was deleted. The fold of events takes such an end for one a person set, so it would not cut it.
     /// </summary>
-    public async Task EndAtRestoredAsync(DeviceEvent resume, WriteOrigin origin, CancellationToken ct)
+    /// <returns>The time they gave up, to fold again with <see cref="FoldUncoveredAsync"/>.</returns>
+    public async Task<IReadOnlyList<Uncovered>> EndAtRestoredAsync(DeviceEvent resume, WriteOrigin origin, CancellationToken ct)
     {
         var at = ClockOf(resume).At;
         if (await FirstDeliveringAfterAsync(at, ct) is not { } status)
-            return;
+            return [];
         var ending = PumpModeFolder.TransitionOf(status);
-        await EndAtTheNextRecordAsync(
+        return await EndAtTheNextRecordAsync(
             at, at,
             s => PumpModeSpanClock.EndedSuspension(s) && s.SupersededById is null && OpenedByAFold(s)
                 && s.StartTimestamp < at && s.EndTimestamp > at && ending.Ended(s),
@@ -444,7 +445,8 @@ internal sealed class RemovedPumpEvents(
     /// Ends each suspension around <paramref name="from"/> through <paramref name="through"/> that
     /// <paramref name="which"/> names at the first stored record after its start that ends it; open when none does.
     /// </summary>
-    private async Task EndAtTheNextRecordAsync(
+    /// <returns>The time each no longer covers.</returns>
+    private async Task<IReadOnlyList<Uncovered>> EndAtTheNextRecordAsync(
         DateTime from, DateTime through, Func<StateSpan, bool> which, WriteOrigin origin, CancellationToken ct)
     {
         var around = new SpanState(await spans.GetStateSpansAroundAsync(
@@ -452,10 +454,12 @@ internal sealed class RemovedPumpEvents(
         var pumpModes = around[StateSpanCategory.PumpMode];
         var ended = pumpModes.Where(which).ToList();
         if (ended.Count == 0)
-            return;
+            return [];
 
-        await EndAtTheNextRecordAsync(around, ended, [], [], ct);
+        var was = ended.Select(s => (Span: s, Start: s.StartTimestamp, End: s.EndTimestamp)).ToList();
+        var ends = await EndAtTheNextRecordAsync(around, ended, [], [], ct);
         await spans.UpdateStateSpansAsync(ended, origin, ct);
+        return [.. was.Zip(ends).SelectMany(e => UncoveredBy(e.First, e.Second))];
     }
 
     /// <summary>
@@ -570,9 +574,17 @@ internal sealed class RemovedPumpEvents(
         if (inside.Count > 0)
         {
             var held = await spans.GetTakenKeysAsync([.. inside.SelectMany(e => e.Keys)], ct);
-            Guid[] covered = [.. inside.Where(e => !e.Keys.Any(held.Contains)).Select(e => e.Id)];
-            if (covered.Length > 0)
-                await foldAgain(covered);
+            var covered = inside.Where(e => !e.Keys.Any(held.Contains)).ToList();
+            if (covered.Count > 0)
+            {
+                await foldAgain([.. covered.Select(e => e.Id)]);
+                // The fold of events reads no statuses, so one that a status ends is still open.
+                var keys = covered.SelectMany(e => e.Keys).ToHashSet(StringComparer.Ordinal);
+                await EndAtTheNextRecordAsync(
+                    start, end ?? DateTime.MaxValue,
+                    s => s.EndTimestamp is null && PumpModeLines.IsSuspension(s.State) && s.OriginalId is { } key && keys.Contains(key),
+                    origin, ct);
+            }
         }
 
         if (await snapshots.GetFirstSuspendedAsync(start, end, ct) is not { } first)
