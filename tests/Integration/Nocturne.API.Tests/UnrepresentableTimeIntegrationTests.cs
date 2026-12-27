@@ -34,27 +34,44 @@ public class UnrepresentableTimeIntegrationTests(ApiIntegrationTestFixture fixtu
 
     private static JsonObject Entry(long date) => new()
     {
-        ["type"] = "sgv", ["sgv"] = 120, ["date"] = date, ["device"] = "G7", ["app"] = "it",
+        ["type"] = "sgv",
+        ["sgv"] = 120,
+        ["date"] = date,
+        ["device"] = "G7",
+        ["app"] = "it",
     };
 
     private static JsonObject Dose(string field, long time) => new()
     {
-        ["eventType"] = "Correction Bolus", ["insulin"] = 2, ["enteredBy"] = "it", ["app"] = "it", [field] = time,
+        ["eventType"] = "Correction Bolus",
+        ["insulin"] = 2,
+        ["enteredBy"] = "it",
+        ["app"] = "it",
+        [field] = time,
     };
 
     private static JsonObject Status(string field, long time) => new()
     {
-        ["device"] = "openaps://phone", ["app"] = "it", ["uploader"] = new JsonObject { ["battery"] = 70 }, [field] = time,
+        ["device"] = "openaps://phone",
+        ["app"] = "it",
+        ["uploader"] = new JsonObject { ["battery"] = 70 },
+        [field] = time,
     };
 
     private static JsonObject ProfileAt(string field, long time) => new()
     {
-        ["defaultProfile"] = "Default", ["app"] = "it", [field] = time,
-        ["store"] = new JsonObject { ["Default"] = new JsonObject
+        ["defaultProfile"] = "Default",
+        ["app"] = "it",
+        [field] = time,
+        ["store"] = new JsonObject
         {
-            ["dia"] = 5, ["units"] = "mg/dl",
-            ["basal"] = new JsonArray(new JsonObject { ["time"] = "00:00", ["value"] = 0.8 }),
-        } },
+            ["Default"] = new JsonObject
+            {
+                ["dia"] = 5,
+                ["units"] = "mg/dl",
+                ["basal"] = new JsonArray(new JsonObject { ["time"] = "00:00", ["value"] = 0.8 }),
+            }
+        },
     };
 
     private static JsonObject With(JsonObject document, string field, JsonNode? value)
@@ -306,7 +323,10 @@ public class UnrepresentableTimeIntegrationTests(ApiIntegrationTestFixture fixtu
     {
         JsonObject Span(long? start, long? end) => new()
         {
-            ["category"] = "Exercise", ["state"] = "exercise", ["startMills"] = start, ["endMills"] = end,
+            ["category"] = "Exercise",
+            ["state"] = "exercise",
+            ["startMills"] = start,
+            ["endMills"] = end,
         };
         var stored = (await SendAsync(HttpMethod.Post, "/api/v4/state-spans", Span(Good, Good + 60_000), HttpStatusCode.Created))!["id"]!;
 
@@ -332,8 +352,11 @@ public class UnrepresentableTimeIntegrationTests(ApiIntegrationTestFixture fixtu
     {
         Profile Copied(string name, long? srvModified) => new()
         {
-            Id = $"65f0000000000000000000d{name}", DefaultProfile = "Default", StartDate = "2026-01-01T12:00:00Z",
-            SrvModified = srvModified, Store = new() { ["Default"] = new ProfileData { Dia = 5 } },
+            Id = $"65f0000000000000000000d{name}",
+            DefaultProfile = "Default",
+            StartDate = "2026-01-01T12:00:00Z",
+            SrvModified = srvModified,
+            Store = new() { ["Default"] = new ProfileData { Dia = 5 } },
         };
 
         await WithTenantScopeAsync(async sp =>

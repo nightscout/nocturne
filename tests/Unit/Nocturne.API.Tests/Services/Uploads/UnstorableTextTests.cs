@@ -79,7 +79,11 @@ public class UnstorableTextTests
     {
         Profile Of(bool? isValid) => new()
         {
-            StartDate = startDate, Mills = mills, Date = date, CreatedAt = createdAt, IsValid = isValid,
+            StartDate = startDate,
+            Mills = mills,
+            Date = date,
+            CreatedAt = createdAt,
+            IsValid = isValid,
             Store = new() { ["Default"] = new ProfileData() },
         };
 
