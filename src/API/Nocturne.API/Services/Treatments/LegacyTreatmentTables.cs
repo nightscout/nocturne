@@ -250,6 +250,10 @@ internal interface ILegacyTreatmentTable
 
     /// <summary>The treatment ids this table's live records were written under.</summary>
     IQueryable<string> TreatmentKeys(NocturneDbContext context);
+
+    /// <summary>This table's <see cref="LegacyWireIdLookups.SystemDeleted{TEntity}"/>.</summary>
+    IQueryable<LegacyWireIdLookups.KeyedRow> SystemDeleted(
+        NocturneDbContext context, IReadOnlyCollection<(string Id, Guid Low, Guid High)> ranges);
 }
 
 /// <summary>
@@ -443,6 +447,11 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         Table(context)
             .Where(e => EF.Property<string?>(e, nameof(IV4Record.LegacyId)) != null)
             .Select(e => EF.Property<string>(e, nameof(IV4Record.LegacyId)));
+
+    /// <inheritdoc />
+    public IQueryable<LegacyWireIdLookups.KeyedRow> SystemDeleted(
+        NocturneDbContext context, IReadOnlyCollection<(string Id, Guid Low, Guid High)> ranges) =>
+        LegacyWireIdLookups.SystemDeleted(Table(context), ranges);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> InRangeAsync(
@@ -794,6 +803,11 @@ internal sealed class LegacyStateSpanTable(
     /// <inheritdoc />
     public IQueryable<string> TreatmentKeys(NocturneDbContext context) => Rows(context).Select(s => s.LegacyId!);
 
+    /// <inheritdoc />
+    public IQueryable<LegacyWireIdLookups.KeyedRow> SystemDeleted(
+        NocturneDbContext context, IReadOnlyCollection<(string Id, Guid Low, Guid High)> ranges) =>
+        LegacyWireIdLookups.SystemDeleted(Served(context.StateSpans), ranges);
+
     private IQueryable<StateSpanEntity> Served(IQueryable<StateSpanEntity> spans) =>
         spans.Where(s => s.Category == _category).Where(fromTreatment);
 
@@ -1061,6 +1075,11 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
 
     /// <inheritdoc />
     public IQueryable<string> TreatmentKeys(NocturneDbContext context) => Rows(context).Select(a => a.LegacyId!);
+
+    /// <inheritdoc />
+    public IQueryable<LegacyWireIdLookups.KeyedRow> SystemDeleted(
+        NocturneDbContext context, IReadOnlyCollection<(string Id, Guid Low, Guid High)> ranges) =>
+        LegacyWireIdLookups.SystemDeleted(context.ProfileActivations, ranges);
 
     internal static IQueryable<ProfileActivationEntity> Served(IQueryable<ProfileActivationEntity> rows) =>
         rows.Where(a => a.LegacyId != null);

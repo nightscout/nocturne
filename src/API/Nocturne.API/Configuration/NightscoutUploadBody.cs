@@ -34,13 +34,13 @@ public static class NightscoutUploadBody
 
     internal static JsonOptions Foods { get; } = Create(info => ReadEveryForm(info, leaveOutUnreadable: false));
 
-    internal static JsonOptions ProfileTimes { get; } = Create(ReadProfileTimes);
+    internal static JsonOptions ProfileTexts { get; } = Create(ReadProfileTexts);
 
     /// <summary>The options a v1 write of a <paramref name="document"/> is read with, or null for a type that is no uploaded document.</summary>
     internal static JsonOptions? OptionsFor(Type document) =>
         LenientDocuments.Contains(document) ? Lenient
         : document == typeof(Food) ? Foods
-        : document == typeof(Profile) ? ProfileTimes
+        : document == typeof(Profile) ? ProfileTexts
         : null;
 
     /// <inheritdoc cref="NightscoutJsonBody.ReadObject{T}(JsonElement)"/>
@@ -120,13 +120,20 @@ public static class NightscoutUploadBody
         return options;
     }
 
-    private static void ReadProfileTimes(JsonTypeInfo typeInfo)
+    private static void ReadProfileTexts(JsonTypeInfo typeInfo)
     {
         if (typeInfo.Type != typeof(Profile))
             return;
 
-        foreach (var property in typeInfo.Properties.Where(p => p.Name is "startDate" or "created_at"))
-            property.CustomConverter = new MillisecondsOrTextConverter();
+        foreach (var property in typeInfo.Properties)
+        {
+            property.CustomConverter = property.Name switch
+            {
+                "startDate" or "created_at" => new MillisecondsOrTextConverter(),
+                "_id" => new FlexibleStringConverter(),
+                _ => property.CustomConverter,
+            };
+        }
     }
 
     private static void ReadEveryForm(JsonTypeInfo typeInfo, bool leaveOutUnreadable)

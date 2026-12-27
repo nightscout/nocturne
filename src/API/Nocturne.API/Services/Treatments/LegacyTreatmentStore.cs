@@ -69,11 +69,25 @@ internal sealed class LegacyTreatmentStore(
     private readonly ILogger _logger = logger;
 
     /// <summary>
-    /// What a client-sent treatment id names, or none. A Note a treatment wrote beside another record
+    /// What a client-sent treatment id names, or none: a treatment stored under it, else the one it named before an edit
+    /// changed its type (<see cref="IV4ToLegacyProjectionService.GetKeysOfFormerIdsAsync"/>).
+    /// </summary>
+    internal async Task<LegacyResolvedTreatment?> ResolveAsync(string id, CancellationToken ct)
+    {
+        if (await ResolveStoredAsync(id, ct) is { } stored)
+            return stored;
+
+        return (await _projection.GetKeysOfFormerIdsAsync([id], ct)).FirstOrDefault() is { } former
+            ? await ResolveStoredAsync(former.LegacyId, ct)
+            : null;
+    }
+
+    /// <summary>
+    /// The treatment stored under a client-sent id, or none. A Note a treatment wrote beside another record
     /// or a span is served as part of it, so it resolves to it; see
     /// <see cref="LegacyTreatmentTables.NotesServedWithAnotherRecord"/>.
     /// </summary>
-    internal async Task<LegacyResolvedTreatment?> ResolveAsync(string id, CancellationToken ct)
+    private async Task<LegacyResolvedTreatment?> ResolveStoredAsync(string id, CancellationToken ct)
     {
         var spanId = id;
         if (await FindStoredAsync(LegacyRecordKey.For(id), id, ct) is { } stored)
@@ -358,6 +372,9 @@ internal sealed class LegacyTreatmentStore(
         }
 
         var spanKeys = await _projection.GetStateSpanTreatmentIdsAsync([.. ids.Where(id => !named.ContainsKey(id))], ct);
+        var formerKeys = (await _projection.GetKeysOfFormerIdsAsync(
+                [.. ids.Where(id => !named.ContainsKey(id) && !spanKeys.ContainsKey(id))], ct))
+            .ToDictionary(former => former.WireId, former => former.LegacyId, StringComparer.Ordinal);
         var rowKeys = new Dictionary<int, string>();
         for (var index = 0; index < treatments.Count; index++)
         {
@@ -372,6 +389,10 @@ internal sealed class LegacyTreatmentStore(
             else if (!named.ContainsKey(id) && spanKeys.TryGetValue(id, out var spanKey))
             {
                 treatment.Id = spanKey;
+            }
+            else if (formerKeys.TryGetValue(id, out var formerKey))
+            {
+                treatment.Id = formerKey;
             }
         }
 
@@ -1478,7 +1499,9 @@ internal sealed class LegacyTreatmentStore(
             if (await Store.WriteUnderKeyAsync(treatment, upsertKey, Served, mode, ct) is { } invalidated)
                 return invalidated;
 
+            // An edit of the event type can store the treatment as a record instead.
             return await Store._projection.GetProjectedStateSpanTreatmentAsync(servedId, ct)
+                ?? await Store.ReadAsync(upsertKey, ct)
                 ?? throw ReadBackFailed(Id);
         }
 

@@ -114,7 +114,7 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
-        if (!data.All(field => LegacySocketUpdate.IsUpdatePath(field.Key)))
+        if (!data.All(field => LegacySocketUpdate.IsPath(field.Key)))
             return Task.FromResult<JsonNode>(Result(UnableToUpdate));
 
         var fields = new JsonObject();
@@ -137,7 +137,7 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
-        if (!data.EnumerateObject().All(field => LegacySocketUpdate.IsUpdatePath(field.Name)))
+        if (!data.EnumerateObject().All(field => LegacySocketUpdate.IsPath(field.Name)))
             return Task.FromResult<JsonNode>(Result(UnableToUpdate));
 
         var paths = data.EnumerateObject().Select(field => Resolve(collection, field.Name)).Distinct(StringComparer.Ordinal)

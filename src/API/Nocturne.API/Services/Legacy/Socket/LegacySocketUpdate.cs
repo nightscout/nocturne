@@ -16,22 +16,24 @@ public static class LegacySocketUpdate
     };
 
     /// <summary>
-    /// Whether MongoDB takes <paramref name="path"/> as the name of a field to update, whatever is stored: no
-    /// part of it is empty, and it starts with no update operator (<c>$set</c>).
+    /// Whether no part of <paramref name="path"/> is empty. MongoDB refuses one that has an empty part whether
+    /// or not the update matches a document; every other refusal is of a document it matched.
     /// </summary>
-    public static bool IsUpdatePath(string path) =>
-        !path.StartsWith('$') && path.Split('.').All(segment => segment.Length > 0);
+    public static bool IsPath(string path) => path.Split('.').All(segment => segment.Length > 0);
 
     /// <summary>
     /// Sets each field of <paramref name="fields"/> on <paramref name="document"/>. False, with the
-    /// document unchanged, when a path runs through a value that is not an object or changes the
-    /// <c>_id</c>, both of which MongoDB refuses.
+    /// document unchanged, when a path runs through a value that is not an object, changes the
+    /// <c>_id</c>, starts with an operator (<c>$set</c>) or names a position in an array (<c>$</c>), all of
+    /// which MongoDB refuses.
     /// </summary>
     public static bool Set(JsonObject document, JsonObject fields)
     {
         var updated = (JsonObject)document.DeepClone();
         foreach (var (path, value) in fields)
         {
+            if (path.StartsWith('$') || NamesPosition(path))
+                return false;
             if (NamesId(path) && !(path == IdField && JsonNode.DeepEquals(value, document[IdField])))
                 return false;
             if (Parent(updated, path, create: true) is not { } parent)
@@ -45,13 +47,13 @@ public static class LegacySocketUpdate
 
     /// <summary>
     /// Removes each field <paramref name="paths"/> names that is not a server field; a missing one is
-    /// passed over. False, with the document unchanged, when a path names the <c>_id</c>, which MongoDB
-    /// refuses to remove.
+    /// passed over. False, with the document unchanged, when a path names the <c>_id</c> or a position
+    /// in an array (<c>$</c>), which MongoDB refuses to remove.
     /// </summary>
     public static bool Unset(JsonObject document, IEnumerable<string> paths)
     {
         var removed = paths.Where(path => !ServerFields.Contains(path)).ToList();
-        if (removed.Any(NamesId))
+        if (removed.Any(path => NamesId(path) || NamesPosition(path)))
             return false;
 
         foreach (var path in removed)
@@ -88,6 +90,8 @@ public static class LegacySocketUpdate
     private const string IdField = "_id";
 
     private static bool NamesId(string path) => path == IdField || path.StartsWith(IdField + ".", StringComparison.Ordinal);
+
+    private static bool NamesPosition(string path) => path.Split('.').Contains("$");
 
     private static (JsonObject Object, string Key)? Parent(JsonObject document, string path, bool create)
     {

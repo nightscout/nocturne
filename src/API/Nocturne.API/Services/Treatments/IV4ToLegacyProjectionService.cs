@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Treatments;
@@ -171,6 +172,13 @@ internal interface IV4ToLegacyProjectionService
     /// </summary>
     Task<IReadOnlyDictionary<string, Treatment>> GetProjectedStateSpanTreatmentsAsync(
         IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// The treatment id that each of <paramref name="ids"/> stands for now, for one a treatment was served under before
+    /// an edit stored it as another type (<see cref="ILegacyTreatmentTable.SystemDeleted"/>). A treatment is
+    /// served under the id of its row, and such an edit writes another row.
+    /// </summary>
+    Task<IEnumerable<WireLegacyId>> GetKeysOfFormerIdsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
     /// The deleted state spans decomposed from a treatment that has that id, by any id a client may

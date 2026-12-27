@@ -253,13 +253,13 @@ function stillRuns(treatment: Payload, mills: number, now: number): boolean {
 }
 
 /**
- * What a delta sent at `now` holds of `doc`: nothing of one older than the data a client holds, since
- * a client takes the last reading of a delta as the newest. The key stays in the delta, and that is
- * what makes LoopFollow read the collection again. An edit that dates a treatment before that data
- * is sent as its removal.
+ * What a delta sent at `now` holds of `doc`: nothing of one older than the data a client holds,
+ * since a client takes the last reading of a delta as the newest. The key stays in the delta, and
+ * that is what makes LoopFollow read the collection again. An edit that dates a treatment before
+ * that data is sent as its removal.
  *
- * NIGHTSCOUT-COMPAT: upstream sends no key for a record outside its data, and leaves out a treatment
- * that began before its window and still runs.
+ * NIGHTSCOUT-COMPAT: upstream sends no key for a record outside its data, and leaves out a
+ * treatment that began before its window and still runs.
  */
 function heldDocument(key: DeltaKey, doc: Payload, now: number): Payload | undefined {
   const heldFor = HELD_FOR_MS[key];
@@ -296,7 +296,7 @@ interface PendingDocuments {
 interface PendingDelta {
   tenantSlug: string;
   family: LegacyFamily;
-  records: Partial<Record<DeltaKey, PendingDocuments>>;
+  records: Map<DeltaKey, PendingDocuments>;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -361,11 +361,12 @@ export class LegacyDeltaBuffer {
     if (!pending) {
       const timer = setTimeout(() => this.flush(id), this.windowMs);
       timer.unref();
-      pending = { tenantSlug, family: entry.family, records: {}, timer };
+      pending = { tenantSlug, family: entry.family, records: new Map(), timer };
       this.pending.set(id, pending);
     }
 
-    const records = (pending.records[entry.key] ??= { asSent: [], byId: new Map() });
+    const records = pending.records.get(entry.key) ?? { asSent: [], byId: new Map() };
+    pending.records.set(entry.key, records);
     if (entry.doc) gather(records, entry.key, entry.doc);
   }
 
@@ -381,8 +382,8 @@ export class LegacyDeltaBuffer {
     this.pending.delete(id);
 
     const delta: Payload = { delta: true };
-    for (const [key, records] of Object.entries(pending.records)) {
-      delta[key] = deltaDocuments(key as DeltaKey, records);
+    for (const [key, records] of pending.records) {
+      delta[key] = deltaDocuments(key, records);
     }
     this.emit(pending.tenantSlug, pending.family, delta);
   }

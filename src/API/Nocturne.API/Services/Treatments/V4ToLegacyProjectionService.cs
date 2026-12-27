@@ -6,6 +6,7 @@ using Nocturne.API.Helpers;
 using Nocturne.API.Services.Entries;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -1251,6 +1252,29 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         }
 
         return null;
+    }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<WireLegacyId>> GetKeysOfFormerIdsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        var ranges = LegacyWireIdLookups.OwnIdRanges(ids);
+        if (ranges.Count == 0)
+            return [];
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var found = new List<WireLegacyId>();
+        foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.IdsPerStatement))
+        {
+            var rows = await LegacyTreatmentTables.All
+                .Select(table => table.SystemDeleted(db, chunk))
+                .Aggregate(Queryable.Concat)
+                .ToListAsync(ct);
+            found.AddRange(rows.OrderBy(row => row.Id).SelectMany(row =>
+                LegacyWireIdLookups.NamesOf(row.Id, chunk).Select(id => new WireLegacyId(id, row.LegacyId))));
+        }
+
+        return found.Where(former => former.WireId != former.LegacyId).DistinctBy(former => former.WireId);
     }
 
     /// <inheritdoc />

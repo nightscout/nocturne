@@ -50,13 +50,18 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         "Correction Bolus", "Temp Basal", "Temporary Target", "Temporary Override", "Profile Switch", "My Own Type",
     ];
 
-    public static TheoryData<string, string, bool> Changes()
+    /// <summary>
+    /// Every type changed to the one after it, and to the one half the list on, so each kind of record is left for a
+    /// record and for a span.
+    /// </summary>
+    public static TheoryData<string, string> Changes()
     {
-        var data = new TheoryData<string, string, bool>();
-        foreach (var from in EventTypes)
-            foreach (var to in EventTypes.Where(to => to != from))
-                foreach (var ownId in new[] { false, true })
-                    data.Add(from, to, ownId);
+        var data = new TheoryData<string, string>();
+        for (var i = 0; i < EventTypes.Length; i++)
+        {
+            foreach (var step in new[] { 1, EventTypes.Length / 2 })
+                data.Add(EventTypes[i], EventTypes[(i + step) % EventTypes.Length]);
+        }
         return data;
     }
 
@@ -78,26 +83,64 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
 
     [Theory]
     [MemberData(nameof(Changes))]
-    public async Task ATreatment_KeepsItsIdWhenItsEventTypeChanges(string from, string to, bool ownId)
+    public async Task ATreatment_IsEditedAndRemovedByTheIdItWasAcked_AfterItsEventTypeChanged(string from, string to)
     {
-        var data = Treatment(from);
-        var sent = MongoObjectId.NewObjectId();
-        if (ownId)
-            data["_id"] = sent;
-        var id = (await AddAsync("treatments", data))[0]!["_id"]!.GetValue<string>();
-        if (ownId)
-            id.Should().Be(sent);
-        (await StoredAsync("treatments")).Should().ContainSingle().Which!["_id"]!.GetValue<string>().Should().Be(id);
+        var id = (await AddAsync("treatments", Treatment(from)))[0]!["_id"]!.GetValue<string>();
 
         (await UpdateAsync("treatments", id, $$"""{"eventType":"{{to}}"}""")).Should().Be("success");
-        var changed = (await StoredAsync("treatments")).Should().ContainSingle().Subject!;
-        (changed["_id"]!.GetValue<string>(), changed["eventType"]!.GetValue<string>()).Should().Be((id, to));
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["eventType"]!.GetValue<string>().Should().Be(to);
 
         (await UpdateAsync("treatments", id, """{"notes":"second"}""")).Should().Be("success");
-        changed = (await StoredAsync("treatments")).Should().ContainSingle().Subject!;
-        (changed["_id"]!.GetValue<string>(), changed["notes"]?.GetValue<string>()).Should().Be((id, "second"));
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["notes"]?.GetValue<string>().Should().Be("second");
 
         (await RemoveAsync("treatments", id)).Should().Be("success");
+        (await StoredAsync("treatments")).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// An insulin or carb type under the id of a temp basal is refused, so that no bolus is stored beside the insulin
+    /// the temp basal gave.
+    /// </summary>
+    [Fact]
+    public async Task ATempBasal_StaysOneWhenItsEventTypeIsChangedToABolus()
+    {
+        var id = (await AddAsync("treatments", Treatment("Temp Basal")))[0]!["_id"]!.GetValue<string>();
+
+        await UpdateAsync("treatments", id, """{"eventType":"Correction Bolus"}""");
+
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["eventType"]!.GetValue<string>().Should().Be("Temp Basal");
+    }
+
+    /// <summary>An app that sends a treatment again as it holds it names it by the id it was acked.</summary>
+    [Theory]
+    [InlineData("Note", "Exercise")]
+    [InlineData("Exercise", "Site Change")]
+    public async Task ATreatment_SentAgainByTheIdItWasAcked_IsStoredOnceAfterItsEventTypeChanged(string from, string to)
+    {
+        var id = (await AddAsync("treatments", Treatment(from)))[0]!["_id"]!.GetValue<string>();
+        await UpdateAsync("treatments", id, $$"""{"eventType":"{{to}}"}""");
+        var sent = Treatment(to);
+        sent["_id"] = id;
+        sent["notes"] = "again";
+
+        using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(sent));
+
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["notes"]!.GetValue<string>().Should().Be("again");
+    }
+
+    [Fact]
+    public async Task ATreatmentRemovedAfterItsEventTypeChanged_IsNotStoredAgainByTheIdItWasAcked()
+    {
+        var data = Treatment("Note");
+        var id = (await AddAsync("treatments", data))[0]!["_id"]!.GetValue<string>();
+        await UpdateAsync("treatments", id, """{"eventType":"Exercise"}""");
+        await RemoveAsync("treatments", id);
+        data["_id"] = id;
+
+        using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(data));
+
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
         (await StoredAsync("treatments")).Should().BeEmpty();
     }
 
