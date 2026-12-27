@@ -126,20 +126,23 @@ public static class PersonEdits
         {
             Properties = [nameof(TempBasalEntity.Timestamp), nameof(TempBasalEntity.EndTimestamp)],
         },
-        Of<TempBasalEntity, (double? Rate, double? Percent, bool FromSchedule, string Origin, string? Evidence)>(
+        Of<TempBasalEntity, (double? Rate, double? Extended, double? Percent, bool FromSchedule, string Origin, string? Evidence)>(
             nameof(TempBasal.Rate),
-            e => (e.Rate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence),
+            e => (e.Rate, e.ExtendedBolusRate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence),
             (e, v) =>
             {
                 if (e.Origin != v.Origin)
                     RestateOrigin(e, v.Origin);
-                (e.Rate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence) = v;
+                (e.Rate, e.ExtendedBolusRate, e.Percent, e.RateFromSchedule, e.Origin, e.OriginEvidence) = v;
             },
-            (before, after) => before.Rate != after.Rate || before.Origin != after.Origin) with
+            // The rate over the schedule of an extended bolus moves with the schedule, which is no edit of the bolus.
+            (before, after) => before.Origin != after.Origin || before.Extended != after.Extended
+                || (after.Extended is null && before.Rate != after.Rate)) with
         {
             Properties =
             [
-                nameof(TempBasalEntity.Rate), nameof(TempBasalEntity.Percent), nameof(TempBasalEntity.RateFromSchedule),
+                nameof(TempBasalEntity.Rate), nameof(TempBasalEntity.ExtendedBolusRate), nameof(TempBasalEntity.Percent),
+                nameof(TempBasalEntity.RateFromSchedule),
                 nameof(TempBasalEntity.Origin), nameof(TempBasalEntity.OriginEvidence),
             ],
         },

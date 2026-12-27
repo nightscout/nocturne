@@ -163,7 +163,7 @@ internal sealed class V4TreatmentChanges(
 
         Written[row.Id] = row;
         // Only the leaving of a dose changes what the rest of its group is sent as.
-        if (left is { } group && moved is Bolus or CarbIntake or BolusCalculation)
+        if (left is { } group && (moved is Bolus or CarbIntake || LegacyTreatmentTables.IsPartOfDose(moved)))
             LeftGroups[(group, row.Id)] = 0;
     }
 

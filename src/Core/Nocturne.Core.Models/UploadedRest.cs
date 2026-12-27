@@ -100,7 +100,8 @@ public static class UploadedRest
     /// </summary>
     public static void TakeLost(Treatment edit, Treatment replaced)
     {
-        if (!string.Equals(edit.EventType, replaced.EventType, StringComparison.OrdinalIgnoreCase)
+        if (edit.ExtendedPartIsTakenAway
+            || !string.Equals(edit.EventType, replaced.EventType, StringComparison.OrdinalIgnoreCase)
             || edit.Insulin is > 0 != replaced.Insulin is > 0)
             return;
 
@@ -111,7 +112,8 @@ public static class UploadedRest
             edit.DurationIsUploaded = true;
         }
 
-        if (edit.KeepsUploadedRest)
+        // An extended part was never stored without them.
+        if (edit.KeepsUploadedRest || ExtendedBolusPart.Of(edit) is not null)
             return;
 
         edit.IsAnnouncement ??= replaced.IsAnnouncement;
@@ -135,6 +137,7 @@ public static class UploadedRest
 
     /// <inheritdoc cref="DoseOf(Bolus)"/>
     public static string DoseOf(TempBasal tempBasal) =>
+        tempBasal.ExtendedBolusRate is not null ? ExtendedBolusPart.DoseOf(tempBasal) :
         (tempBasal.Percent is { } percent ? Text(percent) + "%" : Text(tempBasal.Rate))
         + "/" + (tempBasal.EndMills - tempBasal.StartMills)?.ToString(CultureInfo.InvariantCulture);
 

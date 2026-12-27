@@ -988,7 +988,7 @@ public class PersonEditsTests : IDisposable
     [InlineData(typeof(BGCheckEntity), "Timestamp,Glucose,Units,GlucoseType")]
     [InlineData(typeof(DeviceEventEntity), "Timestamp,EventType,Notes")]
     [InlineData(typeof(NoteEntity), "Timestamp,Text,EventType,IsAnnouncement")]
-    [InlineData(typeof(TempBasalEntity), "Timestamp,EndTimestamp,Rate,Percent,RateFromSchedule,Origin,OriginEvidence", "ScheduledRate,ReportedPercent,InsulinContextJson")]
+    [InlineData(typeof(TempBasalEntity), "Timestamp,EndTimestamp,Rate,ExtendedBolusRate,Percent,RateFromSchedule,Origin,OriginEvidence", "ScheduledRate,ReportedPercent,InsulinContextJson")]
     [InlineData(typeof(BasalInjectionEntity), "Timestamp,Units,InsulinContextJson,Notes")]
     [InlineData(typeof(SensorGlucoseEntity), "Timestamp,Mgdl,GlucoseProcessing,SmoothedMgdl,UnsmoothedMgdl,OutsideSensorRange,Direction,TrendRate,Noise,Filtered,Unfiltered,Delta,Quality,SensorStatus")]
     [InlineData(typeof(StateSpanEntity), "StartTimestamp,EndTimestamp,State,Category,MetadataJson")]
@@ -1062,6 +1062,20 @@ public class PersonEditsTests : IDisposable
         (length.Timestamp, length.EndTimestamp, length.Rate).Should().Be((at, at.AddMinutes(10), 1));
         (all.Timestamp, all.EndTimestamp, all.Rate).Should().Be((at.AddHours(3), at.AddHours(3).AddMinutes(10), 1));
         all.EditedFields.Should().Equal("EndTimestamp", "Rate", "Timestamp");
+    }
+
+    [Fact]
+    public void The_rate_a_person_gave_an_extended_bolus_stays_when_its_source_sends_it_again()
+    {
+        var row = new TempBasalEntity
+        {
+            DataSource = DataSources.NightscoutConnector, Rate = 1.3, ExtendedBolusRate = 0.5, RateFromSchedule = true,
+            Origin = "ExtendedBolus", EditedFields = ["Rate"],
+        };
+
+        PersonEdits.Write(row, new SystemAuditContext(), () => (row.Rate, row.ExtendedBolusRate) = (1.8, 1));
+
+        (row.Rate, row.ExtendedBolusRate).Should().Be((1.3, 0.5));
     }
 
     public static TheoryData<Path> Paths() => [.. Enum.GetValues<Path>()];

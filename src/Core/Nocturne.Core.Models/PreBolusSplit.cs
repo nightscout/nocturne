@@ -87,7 +87,7 @@ public static class PreBolusSplit
     public static IReadOnlyList<long> TimesOf(Treatment treatment) =>
         CarbsAt(treatment) is { } carbsAt ? [treatment.Mills, carbsAt] : [treatment.Mills];
 
-    private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0;
+    private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0 || ExtendedBolusPart.Of(treatment) is not null;
 
     private static long? CarbsAt(Treatment treatment) =>
         treatment.Carbs is > 0 ? CarbsAt(treatment.EventType, treatment.PreBolus, treatment.Mills) : null;

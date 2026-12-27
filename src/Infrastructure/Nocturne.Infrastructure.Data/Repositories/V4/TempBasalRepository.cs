@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
@@ -88,6 +89,8 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
                 EndTimestamp = e.EndTimestamp,
                 Rate = e.Rate,
                 ScheduledRate = e.ScheduledRate,
+                ExtendedBolusRate = e.ExtendedBolusRate,
+                CorrelationId = e.CorrelationId,
                 Origin = TempBasalOriginColumns.OriginOf(e.Origin),
                 OriginEvidence = TempBasalOriginColumns.EvidenceOf(e.OriginEvidence),
                 DataSource = e.DataSource,
@@ -237,30 +240,73 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
             && (e.LegacyId == null || !keep.Contains(e.LegacyId)));
     }
 
+    public static readonly Expression<Func<TempBasalEntity, bool>> IsExtendedBolus = e => e.ExtendedBolusRate != null;
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<TempBasal>> GetExtendedBolusesByCorrelationIdsAsync(
+        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default) =>
+        [.. (await GetCorrelatedExtendedBolusesAsync(correlationIds, ct)).Where(c => !c.IsCopy).Select(c => c.Record)];
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<CorrelatedRecord<TempBasal>>> GetCorrelatedExtendedBolusesAsync(
+        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default)
+    {
+        if (correlationIds.Count == 0)
+            return [];
+
+        var ids = correlationIds.Select(id => (Guid?)id).ToList();
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return (await ctx.LookUpPlannedForAsync(
+                ids.Count,
+                token => ctx.TempBasals.AsNoTracking().Where(IsExtendedBolus)
+                    .Where(e => ids.Contains(e.CorrelationId)).ToListAsync(token),
+                ct))
+            .Select(e => new CorrelatedRecord<TempBasal>(ToDomain(e), e.IsDuplicate)).ToList();
+    }
+
+    /// <summary>
+    /// The two kinds of temp basal whose rate can follow the schedule. Each has an index of its own, which a read of both
+    /// at once would sort all of for every page.
+    /// </summary>
+    private static readonly Expression<Func<TempBasalEntity, bool>>[] FollowTheSchedule =
+        [t => t.Percent != null, t => t.ExtendedBolusRate != null && t.Percent == null];
+
+    private static IQueryable<TempBasalEntity> ScheduleDerived(NocturneDbContext ctx, Expression<Func<TempBasalEntity, bool>> kind) =>
+        ctx.TempBasals.Where(kind).Where(t => (t.Rate == null || t.RateFromSchedule) && t.Origin != Suspended);
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<TempBasal>> GetScheduleDerivedAsync(
         DateTime? from, DateTime? to, (DateTime Start, Guid Id)? after, int limit, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.TempBasals.AsNoTracking()
-            .Where(t => t.Percent != null && (t.Rate == null || t.RateFromSchedule) && t.Origin != Suspended);
-        if (from is { } begin)
-            query = query.Where(t => t.Timestamp >= begin);
-        if (to is { } end)
-            query = query.Where(t => t.Timestamp < end);
-        if (after is ({ } start, { } id))
-            query = query.Where(t => t.Timestamp > start || (t.Timestamp == start && t.Id.CompareTo(id) > 0));
+        var entities = new List<TempBasalEntity>();
+        foreach (var kind in FollowTheSchedule)
+        {
+            var query = ScheduleDerived(ctx, kind).AsNoTracking();
+            if (from is { } begin)
+                query = query.Where(t => t.Timestamp >= begin);
+            if (to is { } end)
+                query = query.Where(t => t.Timestamp < end);
+            if (after is ({ } start, { } id))
+                query = query.Where(t => t.Timestamp > start || (t.Timestamp == start && t.Id.CompareTo(id) > 0));
 
-        var entities = await query.OrderBy(t => t.Timestamp).ThenBy(t => t.Id).Take(limit).ToListAsync(ct);
-        return entities.Select(TempBasalMapper.ToDomainModel).ToList();
+            entities.AddRange(await query.OrderBy(t => t.Timestamp).ThenBy(t => t.Id).Take(limit).ToListAsync(ct));
+        }
+
+        return entities.OrderBy(t => t.Timestamp).ThenBy(t => t.Id).Take(limit).Select(TempBasalMapper.ToDomainModel).ToList();
     }
 
     /// <inheritdoc />
     public async Task<bool> HasScheduleDerivedAsync(CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await ctx.TempBasals.AnyAsync(
-            t => t.Percent != null && (t.Rate == null || t.RateFromSchedule) && t.Origin != Suspended, ct);
+        foreach (var kind in FollowTheSchedule)
+        {
+            if (await ScheduleDerived(ctx, kind).AnyAsync(ct))
+                return true;
+        }
+
+        return false;
     }
 
     private const string Suspended = nameof(TempBasalOrigin.Suspended);
@@ -269,7 +315,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
 
     /// <inheritdoc />
     public async Task<bool> SetScheduleDerivedRateAsync(
-        Guid id, double percent, double? readRate, double? rate, double? scheduledRate, CancellationToken ct = default)
+        Guid id, double? percent, double? readRate, double? rate, double? scheduledRate, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var fromSchedule = rate is not null;

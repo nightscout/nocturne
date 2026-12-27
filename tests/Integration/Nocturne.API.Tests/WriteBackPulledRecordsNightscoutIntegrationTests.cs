@@ -35,7 +35,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 {
     public static TheoryData<string> EveryKind => [.. Kinds.Keys];
 
-    public static TheoryData<string> Fingerprinted => ["sgv", "mbg", "cal", "treatment", "target", "activity", "heart rate", "steps", "sleep"];
+    public static TheoryData<string> Fingerprinted => ["sgv", "mbg", "cal", "treatment", "extended bolus", "target", "activity", "heart rate", "steps", "sleep"];
 
     /// <summary>Changes the one document of <paramref name="kind"/> at Nightscout, as another app does.</summary>
     /// <remarks>
@@ -82,7 +82,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     }
 
     private static IQueryable<IWriteBackFingerprinted>[] Rows(NocturneDbContext db) =>
-        [db.SensorGlucose, db.MeterGlucose, db.Calibrations, db.Boluses, db.StateSpans, db.HeartRates, db.StepCounts, db.SleepSessions];
+        [db.SensorGlucose, db.MeterGlucose, db.Calibrations, db.Boluses, db.TempBasals, db.StateSpans, db.HeartRates, db.StepCounts, db.SleepSessions];
 
     [Theory]
     [MemberData(nameof(EveryKind))]
@@ -112,9 +112,9 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         get
         {
             var data = new TheoryData<string, string>();
-            foreach (var kind in (string[])["sgv", "mbg", "cal", "treatment", "target", "activity", "heart rate", "steps", "sleep", "device status", "food", "profile"])
+            foreach (var kind in (string[])["sgv", "mbg", "cal", "treatment", "extended bolus", "target", "activity", "heart rate", "steps", "sleep", "device status", "food", "profile"])
                 data.Add(kind, "by id");
-            foreach (var kind in (string[])["sgv", "mbg", "cal", "treatment", "target", "activity", "heart rate", "steps", "sleep", "device status", "food", "profile"])
+            foreach (var kind in (string[])["sgv", "mbg", "cal", "treatment", "extended bolus", "target", "activity", "heart rate", "steps", "sleep", "device status", "food", "profile"])
                 data.Add(kind, "sent again");
             return data;
         }
@@ -207,7 +207,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         get
         {
             var data = new TheoryData<string, string>();
-            foreach (var kind in (string[])["sgv", "mbg", "cal", "treatment", "target", "activity", "heart rate", "steps"])
+            foreach (var kind in (string[])["sgv", "mbg", "cal", "treatment", "extended bolus", "target", "activity", "heart rate", "steps"])
                 foreach (var row in (string[])["pulled live", "pulled before", "edited and sent", "another uploader's"])
                     data.Add(kind, row);
             return data;
@@ -490,13 +490,14 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
             await db.MeterGlucose.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, source));
             await db.Calibrations.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, source));
             await db.Boluses.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, source));
+            await db.TempBasals.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, source));
             await db.StateSpans.ExecuteUpdateAsync(u => u.SetProperty(r => r.Source, source));
             await db.HeartRates.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, source));
             await db.StepCounts.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, source));
             IQueryable<string?>[] legacyIds =
             [
                 db.SensorGlucose.Select(r => r.LegacyId), db.MeterGlucose.Select(r => r.LegacyId), db.Calibrations.Select(r => r.LegacyId),
-                db.Boluses.Select(r => r.LegacyId), db.StateSpans.Select(r => r.LegacyId),
+                db.Boluses.Select(r => r.LegacyId), db.TempBasals.Select(r => r.LegacyId), db.StateSpans.Select(r => r.LegacyId),
             ];
             foreach (var stored in legacyIds)
                 id = await stored.SingleOrDefaultAsync() ?? id;

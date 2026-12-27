@@ -408,4 +408,37 @@ public class ExtendedBolusCopiesTests
 
         _segments.VerifyNoOtherCalls();
     }
+
+    /// <summary>1.5 U/h given beside the basal for two hours, as AAPS sends an extended bolus.</summary>
+    private static TempBasal Beside(double? scheduled = Schedule)
+    {
+        var part = Temp(3);
+        (part.Rate, part.ScheduledRate, part.ExtendedBolusRate) = ((scheduled ?? 0) + 1.5, scheduled, 1.5);
+        return part;
+    }
+
+    private static double UnitsOf(IReadOnlyList<TempBasal> temps) =>
+        StatisticsService.ClipOverlappingTempBasals(temps, PumpSuspensions.None, StartMills + 86_400_000)
+            .Sum(piece => StatisticsService.GetTempBasalInsulin(piece) ?? 0);
+
+    /// <summary>The loop's zero temp runs in the first hour, and the schedule of 0.8 U/h in the second.</summary>
+    [Fact]
+    public void ABolusGivenBesideTheBasalThatAnotherSourceReports_CountsOnce_AndLeavesTheLoopsTempAsItWas()
+    {
+        var zero = Temp(0, minutes: 60);
+        (zero.Rate, zero.ScheduledRate, zero.Origin) = (0, Schedule, TempBasalOrigin.Algorithm);
+
+        UnitsOf(CountOnce([zero, Beside()])).Should().BeApproximately(3 + Schedule, 1e-9);
+        UnitsOf(CountOnce([zero, Beside()], Square(3))).Should().BeApproximately(Schedule, 1e-9);
+        UnitsOf(CountOnce([Beside()], Square(3))).Should().BeApproximately(2 * Schedule, 1e-9);
+    }
+
+    [Fact]
+    public void ABolusGivenBesideTheBasal_CountsOnce_WithNoScheduleInForce() =>
+        UnitsOf(new ExtendedBolusCopies([Beside(scheduled: null)], [Square(3)], new ScheduledBasal([], [])).TempBasals).Should().Be(0);
+
+    /// <summary>One bolus as the temp basal that delivered it, as the bolus beside the basal, and as the bolus of another source.</summary>
+    [Fact]
+    public void ABolusReportedThreeWays_CountsOnce() =>
+        UnitsOf(CountOnce([Temp(3), Beside()], Square(3))).Should().BeApproximately(2 * Schedule, 1e-9);
 }
