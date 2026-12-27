@@ -318,7 +318,10 @@ public partial class TandemConnectorService
         // tconnectsync, which processes the whole requested range in one pass. The pump's clock
         // changes are read over the same set.
         (_pumpLogAnswered, _pumpLogFaulted, _windowTold, _newestDayAnswered) = (false, false, false, null);
-        var windows = Chunk(fetchFrom, fetchTo).ToList();
+        // The days before an open-ended run are asked for apart, so that one of them left unanswered takes no new day along.
+        List<(DateTime Start, DateTime End)> windows = window is null && fetchFrom.Date < start.Date
+            ? [.. Chunk(fetchFrom, start.Date.AddDays(-1)), .. Chunk(start, fetchTo)]
+            : [.. Chunk(fetchFrom, fetchTo)];
         FetchedEvents fetched;
         try
         {
@@ -418,6 +421,9 @@ public partial class TandemConnectorService
         // A run that ends between two publishes has stored some types up to now and others not at all.
         if (holdsStart)
             await StorePositionAsync(device, TandemPosition.HeldFrom(position, holdFrom), cancellationToken);
+
+        if (!Recorrecting && records.Basals is { } basals && activeTypes.Contains(SyncDataType.TempBasals))
+            await EndStoredBasalsAsync(basals, result, cancellationToken);
 
         var before = others.Count > 0 && start < resumePoint;
         var unclosed = await PublishAsync(records, before ? asked : activeTypes);
@@ -958,10 +964,6 @@ public partial class TandemConnectorService
     /// The other records upsert on their ids and take their new times as they are written.
     /// </para>
     /// <para>
-    /// A stored basal span also takes the length this read holds for it, unless a person set its own (<see cref="ITreatmentPublisher.CorrectTempBasalsAsync"/>):
-    /// a sync that read it as the pump's newest ended it at the point it had read to.
-    /// </para>
-    /// <para>
     /// A re-correction (<see cref="SyncRequest.IsRecorrection"/>) moves every fetched temp basal, bolus,
     /// carb intake and bolus calculation, not only those the clock changes read, and before the window
     /// filter, so a record the new zone moves across the window's edge moves with the rest of its dose.
@@ -1053,17 +1055,10 @@ public partial class TandemConnectorService
                 : [.. published.GroupBy(span => (stretchOf(span), spans.Runs[span.LegacyId!])).Select(batch => batch.ToList())];
             foreach (var batch in batches)
                 await PublishRecordTypeAsync(result, activeTypes, batch, config, cancellationToken,
-                    publish: async (publisher, part, source, origin, token) =>
-                    {
-                        var ended = Recorrecting || await CorrectTempBasalsAsync(
-                            publisher,
-                            part.Where(span => !keepLengthOf.Contains(span.LegacyId!) && !spans.OverDateSet.Contains(span.LegacyId!))
-                                .Select(LengthOf),
-                            origin, token);
-                        return await publisher.Treatments.PublishTempBasalsAsync(
-                            part, source, origin, token, kept, reconcile: !Recorrecting,
-                            positionOf: TandemBasalMapper.PositionOf) && ended;
-                    });
+                    publish: (publisher, spans, source, origin, token) =>
+                        publisher.Treatments.PublishTempBasalsAsync(
+                            spans, source, origin, token, kept, reconcile: !Recorrecting,
+                            positionOf: TandemBasalMapper.PositionOf));
         }
 
         await PublishRecordTypeAsync(result, activeTypes, records.DeviceEvents, config, cancellationToken);
@@ -1083,6 +1078,23 @@ public partial class TandemConnectorService
             await PublishRecordTypeAsync(result, activeTypes, deviceStatuses, config, cancellationToken);
 
         return unclosed;
+    }
+
+    /// <summary>
+    /// Gives each stored span of <paramref name="basals"/> the length this read holds for it, unless a person set its own:
+    /// a sync that read it as the pump's newest ended it at the point it had read to. It covers every span read, those the
+    /// run publishes nothing of included, since a run that stores the next basal is the last one led back to them
+    /// (<see cref="FromRunningBasal"/>).
+    /// </summary>
+    private async Task EndStoredBasalsAsync(TandemBasalSpans basals, SyncResult result, CancellationToken cancellationToken)
+    {
+        var ended = basals.Spans
+            .Where(span => span.LegacyId is { } id && id != basals.Newest && !basals.EndUnknown.Contains(id) && !basals.OverDateSet.Contains(id))
+            .Select(LengthOf)
+            .ToList();
+        if (ended.Count > 0 && Publisher is { IsAvailable: true } publisher
+            && !await CorrectTempBasalsAsync(publisher, ended, await TreatmentPublishOriginAsync(), cancellationToken))
+            RecordPublishOutcome(result, SyncDataType.TempBasals, 0, success: false);
     }
 
     /// <summary>

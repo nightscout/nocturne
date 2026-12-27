@@ -472,7 +472,8 @@ internal sealed class TandemRedate(
     /// length: what ends it is not in the log read, so its end moves with its start. A span
     /// the clock reads as the zone does, stored at its start, is not moved: only its end can differ, and
     /// that end is the one the sync's fetch bound gave it when it was the newest span, so it is replaced whatever
-    /// <see cref="TandemRedateOptions.Rezone"/> says. A span whose start a person moved is not told from a zone move. A moved span's programmed rate and origin are settled again for
+    /// <see cref="TandemRedateOptions.Rezone"/> says.
+    /// A span whose start a person moved is not told from a zone move. A moved span's programmed rate and origin are settled again for
     /// its new start, as a sync settles them.
     /// </summary>
     private Task<TablePlan> PlanTempBasalsAsync(
