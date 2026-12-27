@@ -57,14 +57,13 @@ public class SupportController(
     /// <remarks>
     /// Validated against <see cref="RelayImageLimits"/> when this instance will relay, so a
     /// submission the relay would refuse is refused here instead of after the upload.
+    /// <para>
+    /// <paramref name="shareReporter"/> is true when the form told the person that their name, email
+    /// and site are sent. Without it the report names nobody and <paramref name="contactEmail"/>, the
+    /// address they typed for replies, is not used, so a client that shows no such notice cannot share
+    /// them unannounced.
+    /// </para>
     /// </remarks>
-    /// <param name="contactEmail">
-    /// An address the person typed for replies. Used only with <paramref name="shareReporter"/>.
-    /// </param>
-    /// <param name="shareReporter">
-    /// True when the form told the person that their name, email and site are sent. Without it the
-    /// report names nobody, so a client that shows no such notice cannot share them unannounced.
-    /// </param>
     // No [RemoteCommand]: command arguments are devalue-serialised and cannot
     // carry File objects. The frontend submits through the hand-maintained
     // form remote in support.remote.ts, which models the multipart upload.
