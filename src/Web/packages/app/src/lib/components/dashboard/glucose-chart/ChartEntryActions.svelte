@@ -2,7 +2,7 @@
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import { loadEntryGroup, type EntryGroup } from "#lib/components/entries/entry-group.js";
+  import { loadEntryGroup, type EntryGroup } from "#lib/components/entries/entry-group.svelte.js";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import type { PointInspection } from "./engine/point-inspection.svelte";
   import PointActionsDialog from "./dialogs/PointActionsDialog.svelte";

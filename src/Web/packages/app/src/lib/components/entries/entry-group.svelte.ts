@@ -26,10 +26,10 @@ export async function loadEntryGroup(
   try {
     const found = await fresh(getEntryByTreatmentId({ treatmentId }));
     if (found) return found;
-    console.warn(`No entry found for treatmentId: ${treatmentId}`);
+    toast.error("Could not find this entry.");
   } catch (err) {
     console.error("Failed to load an entry:", err);
+    toast.error("Could not load this entry. Try again.");
   }
-  toast.error("Could not load this entry. Try again.");
   return null;
 }

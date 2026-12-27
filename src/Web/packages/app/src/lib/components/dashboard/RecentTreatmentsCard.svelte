@@ -21,7 +21,7 @@
   } from "#lib/components/shared/index.js";
   import { time } from "#lib/utils/formatting.js";
   import { entryDetails, entryLabel } from "#lib/utils/entry-summary.svelte.js";
-  import { loadEntryGroup } from "#lib/components/entries/entry-group.js";
+  import { loadEntryGroup } from "#lib/components/entries/entry-group.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { DAY_MS } from "#lib/stores/initial-reads.js";
 

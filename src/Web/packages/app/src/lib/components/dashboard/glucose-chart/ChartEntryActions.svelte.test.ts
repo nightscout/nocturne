@@ -1,4 +1,4 @@
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { deferredQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, it, expect, vi } from "vitest";
@@ -136,8 +136,8 @@ describe("ChartEntryActions", () => {
     });
 
     it("drops a late answer once another entry was opened", async () => {
-      let answer!: (group: unknown) => void;
-      lookup.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const { query, settle } = deferredQuery();
+      lookup.mockReturnValue(query);
       let editTreatment!: (id: string) => Promise<void>;
       await render(Harness, {
         props: {
@@ -154,16 +154,25 @@ describe("ChartEntryActions", () => {
 
       const late = editTreatment("b1");
       await editTreatment("b9");
-      answer({ entry: bolus, correlated: [] });
+      settle({ entry: bolus, correlated: [] });
       await late;
 
       const insulin = page.getByRole("dialog").getByLabelText("Insulin (U)");
       await expect.element(insulin).toHaveValue(9);
     });
 
+    it("says that it found nothing, with no advice to try again", async () => {
+      lookup.mockReturnValue(remoteQuery(() => null));
+
+      await click("gone", false);
+
+      expect(toastError.mock.calls).toEqual([["Could not find this entry."]]);
+      expect(page.getByRole("dialog").elements()).toHaveLength(0);
+    });
+
     it("says so, and opens nothing, when the meal cannot be read", async () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
-      lookup.mockReturnValue(Promise.reject({ status: 500 }));
+      lookup.mockReturnValue(remoteQueryError({ status: 500 }));
 
       await click("b1", false);
 
