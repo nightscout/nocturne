@@ -10239,8 +10239,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("pump_record_id");
 
-                    b.PrimitiveCollection<Guid[]>("StayedCopyIds")
-                        .HasColumnType("uuid[]")
+                    b.Property<string>("StayedCopyIds")
+                        .HasColumnType("text")
                         .HasColumnName("stayed_copy_ids");
 
                     b.Property<string>("SyncIdentifier")
@@ -10591,8 +10591,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("split_carbs_hash");
 
-                    b.PrimitiveCollection<Guid[]>("StayedCopyIds")
-                        .HasColumnType("uuid[]")
+                    b.Property<string>("StayedCopyIds")
+                        .HasColumnType("text")
                         .HasColumnName("stayed_copy_ids");
 
                     b.Property<string>("SyncIdentifier")

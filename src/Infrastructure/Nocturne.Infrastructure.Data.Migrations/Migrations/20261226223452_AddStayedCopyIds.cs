@@ -1,4 +1,3 @@
-using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -12,16 +11,16 @@ namespace Nocturne.Infrastructure.Data.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<Guid[]>(
+            migrationBuilder.AddColumn<string>(
                 name: "stayed_copy_ids",
                 table: "carb_intakes",
-                type: "uuid[]",
+                type: "text",
                 nullable: true);
 
-            migrationBuilder.AddColumn<Guid[]>(
+            migrationBuilder.AddColumn<string>(
                 name: "stayed_copy_ids",
                 table: "boluses",
-                type: "uuid[]",
+                type: "text",
                 nullable: true);
         }
 

@@ -106,6 +106,8 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("step_counts", "write_back_sent_fingerprint", "text"),
         ("boluses", "edited_fields", "text"),
         ("carb_intakes", "edited_fields", "text"),
+        ("boluses", "stayed_copy_ids", "text"),
+        ("carb_intakes", "stayed_copy_ids", "text"),
         ("bg_checks", "edited_fields", "text"),
         ("device_events", "edited_fields", "text"),
         ("notes", "edited_fields", "text"),
