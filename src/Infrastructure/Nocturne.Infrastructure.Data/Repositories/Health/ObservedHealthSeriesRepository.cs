@@ -36,12 +36,18 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     protected sealed override IQueryable<TEntity> ObservedIn(IQueryable<TEntity> query, DateTime from, DateTime to) =>
         query.Where(e => e.Timestamp >= from && e.Timestamp < to);
 
+    /// <summary>The rows whose source owns their day. A series that no day rule covers hides nothing.</summary>
+    protected virtual IQueryable<TEntity> WithoutHidden(IQueryable<TEntity> query, HiddenSourceSpans hidden) =>
+        hidden.Sources.Count == 0
+            ? query
+            : throw new NotSupportedException($"No day of {typeof(TModel).Name} belongs to one source.");
+
     /// <inheritdoc />
     public async Task<bool> AnyObservedInAsync(
         DateTime from, DateTime to, HiddenSourceSpans hidden, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
-        return await ObservedIn(Set(lease.Context).AsNoTracking(), from, to).ExceptHidden(hidden).AnyAsync(ct);
+        return await WithoutHidden(ObservedIn(Set(lease.Context).AsNoTracking(), from, to), hidden).AnyAsync(ct);
     }
 
     /// <inheritdoc />
@@ -59,7 +65,7 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
         async Task<List<TEntity>> ReadAsync(HistoryReadWindow.TimePage page)
         {
             await using var lease = await OpenAsync(ct);
-            var rows = Set(lease.Context).AsNoTracking().InWindow(page.From, page.To).ExceptHidden(hidden);
+            var rows = WithoutHidden(Set(lease.Context).AsNoTracking().InWindow(page.From, page.To), hidden);
             return await (page.Descending ? NewestFirst(rows) : rows.OrderBy(e => e.Timestamp).ThenBy(e => e.Id))
                 .Skip(page.Offset)
                 .Take(page.Limit)
@@ -73,10 +79,7 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
-        var query = Set(db)
-            .AsNoTracking()
-            .Where(e => e.Timestamp >= from && e.Timestamp < to)
-            .ExceptHidden(hidden)
+        var query = WithoutHidden(ObservedIn(Set(db).AsNoTracking(), from, to), hidden)
             .OrderBy(e => e.Timestamp)
             .Skip(skip);
 

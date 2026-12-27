@@ -80,7 +80,7 @@ internal static class ChartDataReadScopeGuard
         {
             data.IobSeries = [];
             data.CobSeries = [];
-            data.NoInsulinActionTime = false;
+            data.IobMissingSettings = null;
             data.CobMissingSettings = null;
             data.BasalSeries = [];
             data.BolusMarkers = [];
@@ -159,7 +159,7 @@ internal static class RetrospectiveReadScopeGuard
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
         {
-            data.NoInsulinActionTime = false;
+            data.IobMissingSettings = null;
             data.CobMissingSettings = null;
             data.Iob = null;
             data.Cob = null;
@@ -464,7 +464,7 @@ internal static class WidgetSummaryReadScopeGuard
         {
             data.Iob = 0;
             data.IobKnown = false;
-            data.NoInsulinActionTime = false;
+            data.IobMissingSettings = null;
             data.Cob = 0;
             data.CobKnown = false;
             data.CobMissingSettings = null;

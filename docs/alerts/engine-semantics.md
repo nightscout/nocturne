@@ -1218,7 +1218,7 @@ in §3 plus:
   acknowledged or snoozed, or when Do Not Disturb begins, since somebody was told.
   **Host.** The engine knows no channels. The backend sends the earlier of the acknowledgement in
   force, unless it is the automatic one of an info rule, and the first `delivered` delivery of the
-  open excursion, of an instance not marked as muted, through a channel that reaches somebody
+  open excursion, through a channel that reaches somebody
   outside the app (`ChannelDestinations.ReachesOutsideApp`): a chat platform, an email, a webhook or
   Home Assistant. An `in_app` notice alone does not count, nor does a `device_action`, which is
   recorded as delivered with no device connected. A delivery still pending, or one the platform
@@ -1837,10 +1837,19 @@ leaves the excursion open, and an evaluation reads only rules that are on. The b
 (`CloseDisabledRulesAsync`, every 30 s) closes each excursion that a rule that is off still holds,
 with the same reason (`rule_disabled`), and then releases what it silenced (§6.5.6). The close of a rule that
 was turned off (`CloseDisabledAsync`) is written only while the rule, read under its transition
-lock, is still off: a rule turned on again before it keeps its excursion. A delete removes the excursion with
-the rule, so the excursion of a rule that is deleted is closed first, whether the rule is on or off. When
+lock, is still off: a rule turned on again before it keeps its excursion. When
 another process moves the rule between active and hysteresis as it is closed, the close is decided again.
-An excursion that opens between that close and the delete is still removed without a close.
+
+A delete removes the excursion with the rule, so the excursion of a rule that is deleted is closed
+first, whether the rule is on or off. The delete then takes the rule's transition lock, holds it to
+its commit and reads the excursions again. While one is open, or its close is not finished, it lets
+the lock go and closes again; after five closes it fails and the rule stays. While an alert is being
+sent it waits, for at most 5 seconds, so that the send finds the excursion ended and tells the
+clients. A send that is still running then is not told that its alert ended, also
+when its alert opened late in the 5 seconds. An open excursion that is not the
+active one of the rule's tracker state is resolved too, since no close of the rule ends it. An
+evaluation that waited for the lock finds no rule and opens nothing. A notice about the rule (§1.4)
+is resolved with the close; one that is recorded after it goes with the rule.
 
 ### 6.3 Re-arm after auto-resolve
 
@@ -2407,8 +2416,8 @@ channels of one type and destination reach the same place. A row that matches no
 is settled as removed. An unmute does not revive a settled row: a later re-notification writes a
 fresh row when the channel is owed. A row already delivered, failed or expired is left alone, and a
 report of the send that lands first keeps its outcome. A lapse and a release record their level and
-cause in their own writes the same way. Each of the three writes also clears the mark of an opening
-that Do Not Disturb silenced (`suppression_reason`), as the send after Do Not Disturb does (§7), so the alert sounds in the app and on a clock
+cause in their own writes the same way. Each of the three writes also clears the mark of a send
+that Do Not Disturb holds back (`suppression_reason`), as the send after Do Not Disturb does (§7), so the alert sounds in the app and on a clock
 face once it is sent.
 
 Do Not Disturb, a rule disabled or unreadable, and building the payload gate the send. For a repeat
@@ -2706,10 +2715,13 @@ sweep (`AlertSweepJob`), whose first run after a start is the start's pass.
 
 DND suppression of **delivery** (non-critical, non-`AllowThroughDnd` rules while
 `ActiveDoNotDisturb != null`) is a dispatch-time decision and stays host-side; the
-`do_not_disturb` *leaf* (§3) is in the crate. An instance with a delivery row may have reached a
-channel, so a late run of its opening never records it as silenced by a scope begun since.
+`do_not_disturb` *leaf* (§3) is in the crate. An instance with a delivery row of its latest send may have reached a
+channel, so a late run of that send never records it as silenced by a scope begun since.
 
-An alert that Do Not Disturb kept from being sent is sent once it no longer covers the rule. Each
+A send that Do Not Disturb holds back goes out once it no longer covers the rule: an opening, and the
+re-notification due when a snooze lapses, a silence ends (§6.5.6) or a long gap ends an acknowledgement
+(§6.5.8). Until then the alert is quiet everywhere, as an opening that was held back is, and its rule
+silences no other. Each
 sweep looks for one after it has sent the repeats that are due, since a repeat sends the alert itself.
 The alert is sent when all of this holds, and otherwise the next sweep asks again:
 
@@ -2720,8 +2732,9 @@ The alert is sent when all of this holds, and otherwise the next sweep asks agai
   condition. A root that is unknown does not count as true, whatever `on_unknown` says;
 - the time zone of a scheduled Do Not Disturb could be read, since without it the end is a guess.
 
-It is the opening's own dispatch, at level 0, and not a re-notification: one write clears the mark
-(`suppression_reason`), holds the opening owed and moves the repeat clock (§6.5.7), when the excursion
+For an alert never sent it is the opening's own dispatch, at level 0, and not a re-notification. For one
+sent before it is the re-notification that was held back, at its level and with its cause. One write clears the mark
+(`suppression_reason`), records the start of a re-notification, holds the opening owed and moves the repeat clock (§6.5.7), when the excursion
 has one, to `now`, only while the alert is still as it was read, and the opening is then acted on as above. A rule is asked about
 after the rules that supersede it, so a higher alert sent here silences the lower one first.
 
@@ -2887,7 +2900,9 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   there: its `met` (with `unknown` beside it when unknown) and `firing`, whether an excursion is
   open after it, or `skipped` on a tick. The backend's API keeps each opening, `closed` and
   `auto_resolved`, so it reports one opening and at most one close per excursion, and gives each
-  opening the instant of its close.
+  opening the instant of its close. It also gives the instants each rule was evaluated at
+  (`EvaluationsByRule`), without which a reader of the leaf log would take a `sustained` for true
+  in a gap where nothing evaluated it.
 
 **Host side** (`AlertReplayService`; out of the driver's scope):
 

@@ -754,6 +754,8 @@ ensure_env() {
   sed -i 's/\r$//' .env
 
   set_env BASE_DOMAIN "$BASE_DOMAIN"
+  # Another installer names itself here, e.g. Proxmox's.
+  [[ -z "${NOCTURNE_INSTALL_TYPE:-}" ]] || set_env NOCTURNE_INSTALL_TYPE "$NOCTURNE_INSTALL_TYPE"
   # Compose reads COMPOSE_FILE from .env, so a bare docker compose here runs this edge.
   grep -q '^COMPOSE_FILE=' .env || printf 'COMPOSE_FILE=\n' >> .env
   set_env COMPOSE_FILE "$(compose_files | paste -sd :)"

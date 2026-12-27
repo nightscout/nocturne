@@ -16,7 +16,8 @@ namespace Nocturne.API.Services.Treatments;
 /// Tells v1 and v3 clients what a write that names stored rows, not one treatment, changed of the
 /// treatments reads serve: a time range, a v4 edit, delete or restore, the recent part of a whole source. A row need not
 /// be a treatment of its own. It can be a copy another source's record is served in place of, half of a meal, or a
-/// treatment's Note, so what clients hold is read before the write and again after it, and the difference is sent.
+/// treatment's Note, so what clients hold is read before the write and again after it, and the difference is sent. What
+/// writes that overlap sent meanwhile is kept in <see cref="HeldDocuments"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -54,8 +55,8 @@ internal sealed class ServedRowChanges(
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Gates = new();
 
     /// <summary>
-    /// How long a write waits for the one before it, which can be waiting for an upstream. It then goes on: a delete is
-    /// worth more than the order of its events.
+    /// How long a write waits for the one before it, which can be waiting for an upstream. It then goes on, and compares
+    /// with what that one sends (<see cref="HeldDocuments"/>).
     /// </summary>
     private static readonly TimeSpan TurnWithin = TimeSpan.FromSeconds(10);
 
@@ -96,42 +97,71 @@ internal sealed class ServedRowChanges(
         Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, Guid? joins, CancellationToken ct)
     {
         using var told = telling?.ByTheWriter();
-        var began = overlapping?.Begin();
-        var before = await TryReadAsync(
-            async projection =>
-            {
-                List<ServedRows> served = [];
-                foreach (var chunk in (await rows()).Distinct().Chunk(RowsPerRead))
-                    served.Add(await projection.GetServedAroundAsync(chunk, joins, ct));
-                return served;
-            },
-            []);
+        var held = overlapping?.Held ?? new HeldDocuments();
+        held.Enter();
         try
         {
-            return await write();
+            var began = overlapping?.Begin();
+            var before = await TryReadAsync(
+                async projection =>
+                {
+                    List<ServedRows> served = [];
+                    foreach (var chunk in (await rows()).Distinct().Chunk(RowsPerRead))
+                    {
+                        served.Add(await projection.GetServedAroundAsync(chunk, joins, ct));
+                        held.Read(served[^1].Treatments, served[^1].Around.Select(row => row.Id));
+                    }
+
+                    return served;
+                },
+                []);
+            try
+            {
+                return await write();
+            }
+            finally
+            {
+                if (before.Count > 0)
+                    await SendChangesAsync(held, before, began);
+            }
         }
         finally
         {
-            if (before.Count > 0)
-                await SendChangesAsync(before, began);
+            held.Leave();
         }
     }
 
-    private async Task SendChangesAsync(IReadOnlyList<ServedRows> before, long? began)
+    private async Task SendChangesAsync(HeldDocuments held, IReadOnlyList<ServedRows> before, long? began)
     {
-        var after = await TryReadAsync(
+        var entered = await held.Telling.WaitAsync(TurnWithin);
+        try
+        {
+            await SendChangesInTurnAsync(held, before, began);
+        }
+        finally
+        {
+            if (entered)
+                held.Telling.Release();
+        }
+    }
+
+    private async Task SendChangesInTurnAsync(HeldDocuments clients, IReadOnlyList<ServedRows> before, long? began)
+    {
+        var now = await TryReadAsync<List<ServedRows>?>(
             async projection =>
             {
-                List<Treatment> served = [];
+                List<ServedRows> served = [];
                 foreach (var around in before)
-                    served.AddRange(await projection.GetServedNowAsync(around, CancellationToken.None));
-                return ById(served);
+                    served.Add(await projection.GetServedNowAsync(around, CancellationToken.None));
+                return served;
             },
             null);
-        if (after is null)
+        if (now is null)
             return;
 
-        var held = ById(before.SelectMany(b => b.Treatments));
+        var held = clients.Of(
+            before.Concat(now).SelectMany(read => read.Treatments), before.Concat(now).SelectMany(read => read.Around).Select(row => row.Id));
+        var after = ById(now.SelectMany(n => n.Treatments));
         List<Treatment> created = [.. after.Values.Where(t => !held.ContainsKey(t.Id!))];
         List<Treatment> updated = [.. after.Values.Where(t => held.TryGetValue(t.Id!, out var was) && Json(was) != Json(t))];
         List<Treatment> removed = [.. held.Values.Where(t => !after.ContainsKey(t.Id!))];

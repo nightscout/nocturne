@@ -287,6 +287,12 @@ internal sealed class ServedTreatmentEvents(
         if (changes.Count + removed.Count == 0)
             return [];
 
+        if (overlapping is not null)
+        {
+            var creates = overlapping.Held.Send([.. changes.Select(change => (change.Served, change.Created))], removed);
+            changes = [.. changes.Zip(creates, (change, created) => change with { Created = created })];
+        }
+
         var began = overlapping?.Begin() ?? 0;
         var crossed = new List<CrossedRow>();
         try
@@ -326,6 +332,8 @@ internal sealed class ServedTreatmentEvents(
         var removed = told.Removed.Select(treatment => treatment.Id).OfType<string>().ToHashSet();
         var removedRows = told.Removed.SelectMany(RowsOf).ToHashSet();
         var sent = told.Changes.Select(change => change.Served.Id).OfType<string>().Concat(removed).ToHashSet();
+        // A write that reads twice can have the carbs in a meal, and on their own since an overlapping delete of its bolus.
+        var leads = told.Changes.Select(change => change.Served.RecordId).OfType<Guid>().ToHashSet();
         var changes = new List<ServedChange>();
         foreach (var change in told.Changes)
         {
@@ -344,8 +352,9 @@ internal sealed class ServedTreatmentEvents(
 
             var holdsDocument = creates || telling != Telling.Unknown;
             var carbsElsewhere = change.Served.CarbsRecordId is { } carbs
-                && overlapping.Tell(
-                    CopiesOf(carbs), document, sent, holdsDocument || LosesItsDocument(carbs), began) == Telling.Elsewhere;
+                && (leads.Contains(carbs)
+                    || overlapping.Tell(
+                        CopiesOf(carbs), document, sent, holdsDocument || LosesItsDocument(carbs), began) == Telling.Elsewhere);
             if (change.Served.CalculationRecordId is { } calculation && LosesItsDocument(calculation))
                 overlapping.Tell(CopiesOf(calculation), document, sent, creates: true, began);
             changes.Add(new ServedChange(

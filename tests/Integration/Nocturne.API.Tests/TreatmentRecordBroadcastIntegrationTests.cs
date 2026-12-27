@@ -83,6 +83,18 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
     }
 
     [Fact]
+    public async Task The_deletes_a_mirror_follows_are_told_of_for_its_recent_doses()
+    {
+        var now = DateTime.UtcNow;
+        await PublishAsync([Dose("followed", now.AddHours(-1), 2), Dose("followed-old", now.AddDays(-30), 9)], WriteOrigin.Live);
+        Log.Clear();
+
+        await InSyncAsync(async p => await p.Copied.DeleteAsync<Bolus>(Source, ["followed", "followed-old"]) == 2);
+
+        Log.Served.Select(s => (s.Action, s.Treatment.Insulin)).Should().Equal(("delete", 2.0));
+    }
+
+    [Fact]
     public async Task The_temp_basals_a_reconcile_deletes_are_told_of()
     {
         var start = DateTimeOffset.FromUnixTimeMilliseconds(_at.AddHours(-3).ToUnixTimeMilliseconds()).UtcDateTime;
