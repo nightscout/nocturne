@@ -331,6 +331,13 @@
   }
 </script>
 
+<!-- Channels opens an alert in a new tab, so an alert can be turned on or off there while this page waits. -->
+<svelte:document
+  onvisibilitychange={() => {
+    if (!document.hidden) void definitionsQuery.refresh().catch(() => {});
+  }}
+/>
+
 <svelte:head>
   <title>Trackers - Nocturne</title>
 </svelte:head>

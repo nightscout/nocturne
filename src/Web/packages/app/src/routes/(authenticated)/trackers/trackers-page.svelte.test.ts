@@ -62,6 +62,7 @@ const presets: TrackerPresetDto[] = [
 const server = vi.hoisted(() => ({
   deleteAnswer: (): Promise<unknown> => Promise.resolve(),
   refresh: undefined as MockInstance | undefined,
+  refreshDefinitions: undefined as MockInstance | undefined,
   refreshActive: undefined as MockInstance | undefined,
   replacement: (): TrackerReplacementDto => ({}),
   asked: [] as unknown[],
@@ -71,7 +72,11 @@ const server = vi.hoisted(() => ({
 }));
 
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
-  getDefinitions: () => remoteQuery(() => definitions),
+  getDefinitions: () => {
+    const query = remoteQuery(() => definitions);
+    server.refreshDefinitions = vi.spyOn(query, "refresh");
+    return query;
+  },
   getActiveInstances: () => {
     const query = remoteQuery(() => active);
     server.refreshActive = vi.spyOn(query, "refresh");
@@ -150,6 +155,15 @@ describe("trackers settings page", () => {
     const row = presets.findIndex((p) => p.name === preset);
     await page.getByRole("button", { name: "Apply" }).nth(row).click();
   }
+
+  it("reads the definitions again when the person returns from another tab", async () => {
+    await render(TrackersPage, {});
+    expect(server.refreshDefinitions).not.toHaveBeenCalled();
+
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    expect(server.refreshDefinitions).toHaveBeenCalledOnce();
+  });
 
   it.each<[string, TrackerDefinitionDto, number]>([
     ["a threshold's alert is off", { notificationThresholds: [{ alertIsOff: true }] }, 1],

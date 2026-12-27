@@ -40,8 +40,8 @@ public class TrackerServiceTests
 
     public TrackerServiceTests()
     {
-        _ruleSync.Setup(s => s.SyncRulesAsync(It.IsAny<DbUnitOfWork>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Callback((DbUnitOfWork _, Guid id, CancellationToken _) => _steps.Add($"sync {id}"))
+        _ruleSync.Setup(s => s.SyncRulesAsync(It.IsAny<DbUnitOfWork>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback((DbUnitOfWork _, Guid id, bool _, CancellationToken _) => _steps.Add($"sync {id}"))
             .ReturnsAsync(Synced);
         _ruleSync.Setup(s => s.FinishAsync(Synced, CancellationToken.None))
             .Callback(() => _steps.Add("finish"))

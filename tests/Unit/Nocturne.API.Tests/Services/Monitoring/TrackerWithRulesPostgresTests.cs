@@ -464,13 +464,15 @@ public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Databas
         await using var db = Context(_tenant);
         var tag = TrackerAlertRuleSyncService.ManagedByTag(definition);
         return [.. (await db.AlertRules.AsNoTracking().Where(r => r.ManagedBy == tag).ToListAsync())
-            .Select(r =>
-            {
-                using var condition = JsonDocument.Parse(r.ConditionParams);
-                var number = r.ConditionType == AlertConditionType.Reservoir ? "value" : "minutes";
-                return (r.ConditionType, condition.RootElement.GetProperty(number).GetDouble());
-            })
+            .Select(Condition)
             .Order()];
+    }
+
+    private static (AlertConditionType Type, double Value) Condition(AlertRuleEntity r)
+    {
+        using var condition = JsonDocument.Parse(r.ConditionParams);
+        var number = r.ConditionType == AlertConditionType.Reservoir ? "value" : "minutes";
+        return (r.ConditionType, condition.RootElement.GetProperty(number).GetDouble());
     }
 
     private static (AlertConditionType, double) Age(int hours) => (AlertConditionType.TrackerAge, hours * 60);
@@ -766,5 +768,85 @@ public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Databas
         var served = TrackerDefinitionDto.From(stored, off);
         served.LowReservoirAlertIsOff.Should().BeTrue();
         served.NotificationThresholds.Should().ContainSingle().Which.AlertIsOff.Should().BeTrue();
+    }
+
+    /// <summary>What the page posts: a stored threshold under its id, a new one under the empty id.</summary>
+    private static TrackerDefinitionEdit Named(double? units, params TrackerNotificationThreshold[] thresholds) =>
+        new() { LowReservoirUnits = units, NotificationThresholds = thresholds, NamesThresholds = true };
+
+    private async Task<Dictionary<(AlertConditionType, double), bool>> EnabledAsync(Guid definition)
+    {
+        var enabled = (await RulesAsync(definition)).ToDictionary(r => r.Id, r => r.Enabled);
+        await using var db = Context(_tenant);
+        var tag = TrackerAlertRuleSyncService.ManagedByTag(definition);
+        return (await db.AlertRules.AsNoTracking().Where(r => r.ManagedBy == tag).ToListAsync())
+            .ToDictionary(Condition, r => enabled[r.Id]);
+    }
+
+    [Fact]
+    public async Task An_edit_that_names_its_thresholds_moves_the_one_that_is_off_and_turns_on_the_new_one()
+    {
+        var definition = await CreateAsync(ReservoirDraft(null, 48));
+        await TurnOffAsync(definition);
+        var stored = (await StoredTrackerAsync(definition)).NotificationThresholds.Single();
+
+        await Service().UpdateDefinitionAsync(definition, Named(null, At(12), stored with { Hours = 60 }), default);
+
+        (await EnabledAsync(definition)).Should().BeEquivalentTo(
+            new Dictionary<(AlertConditionType, double), bool> { [Age(12)] = true, [Age(60)] = false });
+    }
+
+    [Fact]
+    public async Task An_edit_that_replaces_the_threshold_that_is_off_gets_one_that_is_on()
+    {
+        var definition = await CreateAsync(ReservoirDraft(null, 48));
+        await TurnOffAsync(definition);
+
+        await Service().UpdateDefinitionAsync(definition, Named(null, At(12)), default);
+
+        (await EnabledAsync(definition)).Should().BeEquivalentTo(
+            new Dictionary<(AlertConditionType, double), bool> { [Age(12)] = true });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_edit_that_names_a_threshold_it_cannot_find_or_twice_keeps_what_is_off(bool replacedMeanwhile)
+    {
+        var definition = await CreateAsync(ReservoirDraft(null, 48));
+        await TurnOffAsync(definition);
+        var read = (await StoredTrackerAsync(definition)).NotificationThresholds.Single();
+        if (replacedMeanwhile)
+            await Service().UpdateDefinitionAsync(definition, Named(null, read), default);
+        var edit = replacedMeanwhile ? Named(null, read with { Hours = 60 }) : Named(null, read, read with { Hours = 60 });
+
+        await Service().UpdateDefinitionAsync(definition, edit, default);
+
+        var enabled = await EnabledAsync(definition);
+        enabled.Should().HaveCount(edit.NotificationThresholds!.Count);
+        enabled.Should().Contain(replacedMeanwhile ? Age(60) : Age(48), false);
+    }
+
+    [Fact]
+    public async Task Rules_whose_condition_a_person_changed_and_turned_off_stay_off_when_the_tracker_is_saved()
+    {
+        var definition = await CreateAsync(ReservoirDraft(20, 48));
+        var rules = await RulesAsync(definition);
+        await using (var db = Context(_tenant))
+        {
+            foreach (var rule in await db.AlertRules.ToListAsync())
+            {
+                rule.IsEnabled = false;
+                rule.ConditionType = AlertConditionType.Composite;
+                rule.ConditionParams = """{"schema_version":2,"operator":"and","conditions":[]}""";
+            }
+            await db.SaveChangesAsync();
+        }
+        var stored = (await StoredTrackerAsync(definition)).NotificationThresholds.Single();
+
+        await Service().UpdateDefinitionAsync(definition, Named(20, stored), default);
+
+        (await ConditionsAsync(definition)).Should().Equal(Below(20), Age(48));
+        (await RulesAsync(definition)).Should().Equal(rules.Select(r => (r.Id, false)));
     }
 }

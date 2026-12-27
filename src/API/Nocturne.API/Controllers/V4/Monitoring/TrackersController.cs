@@ -71,7 +71,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
         );
 
     private static TrackerNotificationThreshold Threshold(CreateNotificationThresholdRequest request) =>
-        new(Guid.Empty, request.Urgency, request.Hours, request.Description, request.DisplayOrder);
+        new(request.Id ?? Guid.Empty, request.Urgency, request.Hours, request.Description, request.DisplayOrder);
 
     #endregion
 
@@ -248,6 +248,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
                 LowReservoirUnits = request.LowReservoirUnits,
                 LowReservoirUrgency = request.LowReservoirUrgency,
                 NotificationThresholds = request.NotificationThresholds?.Select(Threshold).ToList(),
+                NamesThresholds = request.NotificationThresholds?.Any(t => t.Id is not null) ?? false,
                 IsFavorite = request.IsFavorite,
                 DashboardVisibility = request.DashboardVisibility,
                 StartEventType = request.StartEventType,
@@ -967,6 +968,12 @@ public class UpdateTrackerDefinitionRequest
 
 public class CreateNotificationThresholdRequest
 {
+    /// <summary>
+    /// For an update: the stored threshold this one is, which keeps its alert, or the empty id for a new one.
+    /// When no threshold of the update has an id, the stored alerts are paired with the thresholds by time.
+    /// </summary>
+    public Guid? Id { get; set; }
+
     public NotificationUrgency Urgency { get; set; }
     public int Hours { get; set; }
     public string? Description { get; set; }

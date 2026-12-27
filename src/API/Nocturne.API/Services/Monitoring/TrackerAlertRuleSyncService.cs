@@ -44,7 +44,15 @@ public interface ITrackerAlertRuleSyncService
     /// so the rules commit with the definition the caller wrote there, or neither does. The caller passes
     /// the result to <see cref="FinishAsync"/> once it commits.
     /// </summary>
-    Task<TrackerRuleChanges> SyncRulesAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct = default);
+    /// <param name="unit">The caller's unit, inside its transaction.</param>
+    /// <param name="definitionId">The definition whose rules are synced.</param>
+    /// <param name="adopt">
+    /// Whether a threshold linked to no rule takes over one that no threshold is linked to. False when the caller
+    /// linked each threshold that stays, so that a new one always gets a new rule, which is on.
+    /// </param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<TrackerRuleChanges> SyncRulesAsync(
+        DbUnitOfWork unit, Guid definitionId, bool adopt = true, CancellationToken ct = default);
 
     /// <summary>
     /// Releases the managed rules of <paramref name="stored"/> that are off and that it does not ask for, so that
@@ -150,7 +158,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     public async Task SyncDefinitionAsync(Guid definitionId, CancellationToken ct = default)
     {
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
-        var changes = await unit.CommitAsync(token => SyncRulesAsync(unit, definitionId, token), ct: ct);
+        var changes = await unit.CommitAsync(token => SyncRulesAsync(unit, definitionId, ct: token), ct: ct);
         await FinishAsync(changes, CancellationToken.None);
     }
 
@@ -165,10 +173,11 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     /// owner's save waits for the sync or the sync for it, so a stand-in or review reason the sync
     /// keeps is judged on the value it writes over.
     /// </remarks>
-    public async Task<TrackerRuleChanges> SyncRulesAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct = default)
+    public async Task<TrackerRuleChanges> SyncRulesAsync(
+        DbUnitOfWork unit, Guid definitionId, bool adopt = true, CancellationToken ct = default)
     {
         await LockRulesAsync(unit, ct);
-        return await SyncAsync(unit, definitionId, ct);
+        return await SyncAsync(unit, definitionId, adopt, ct);
     }
 
     /// <inheritdoc />
@@ -180,14 +189,14 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         if ((await rules.GetManagedRulesAsync(tag, ct)).Count > 0)
             throw new InvalidOperationException($"Tracker definition {definitionId} already has managed rules");
 
-        await SyncAsync(unit, definitionId, ct);
+        await SyncAsync(unit, definitionId, adopt: false, ct);
     }
 
     /// <summary>
     /// Syncs the definition's managed rules on <paramref name="unit"/>, whose transaction holds the
     /// relation lock.
     /// </summary>
-    private async Task<TrackerRuleChanges> SyncAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct)
+    private async Task<TrackerRuleChanges> SyncAsync(DbUnitOfWork unit, Guid definitionId, bool adopt, CancellationToken ct)
     {
         var tenantId = unit.Context.TenantId;
         var trackers = new TrackerRepository(unit, _time);
@@ -217,7 +226,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             await trackers.LinkThresholdRuleAsync(threshold.Id, ruleId, ct);
         }
 
-        // The threshold editor replaces the whole threshold list (new row ids), which
+        // A client that does not name the thresholds it keeps replaces the whole list, which
         // clears the AlertRuleId links. Adopt orphaned managed rules so a threshold keeps
         // its rule — and with it the user's channel edits and the rule's open excursion
         // (deleting a rule cascade-deletes its excursions, which would re-dispatch an
@@ -234,7 +243,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             .Select(p => p.Threshold.AlertRuleId!.Value)
             .ToHashSet();
         var adoptable = managedRules.Values
-            .Where(r => !claimedRuleIds.Contains(r.Rule.Id))
+            .Where(r => adopt && !claimedRuleIds.Contains(r.Rule.Id))
             .Select(r => (Rule: r, Minutes: RuleMinutes(r)))
             .Where(r => r.Minutes is not null)
             .OrderBy(r => r.Minutes)
@@ -505,9 +514,8 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     /// Synthesises the single reservoir-level rule for a definition that holds insulin
     /// (<see cref="TrackerCoverage.HoldsInsulin(TrackerDefinition)"/>) with
     /// <see cref="TrackerDefinition.LowReservoirUnits"/> set. The rule is
-    /// identified within the definition's managed set by its Reservoir condition type
-    /// (there is at most one, besides a threshold's rule that a person gave that type, which the
-    /// threshold keeps), so edits adopt the existing rule and preserve user edits
+    /// the managed one that no threshold keeps and that is no tracker-age rule, whatever condition
+    /// a person gave it since (one of the Reservoir type first), so edits adopt the existing rule and preserve user edits
     /// exactly like the tracker_age rules. When the units are cleared — or the definition
     /// stops holding insulin — the rule is not marked kept, so the shared orphan
     /// pass removes it.
@@ -532,13 +540,17 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         var scopeClass = _scopeClassifier.Classify(AlertConditionType.Reservoir, conditionParams);
 
         var existing = managedRules.Values
-            .FirstOrDefault(r => r.Rule.ConditionType == AlertConditionType.Reservoir && !keptRuleIds.Contains(r.Rule.Id));
+            .Where(r => r.Rule.ConditionType != AlertConditionType.TrackerAge && !keptRuleIds.Contains(r.Rule.Id))
+            .OrderByDescending(r => r.Rule.ConditionType == AlertConditionType.Reservoir)
+            .FirstOrDefault();
         if (existing is not null)
         {
-            var same = ConditionTreeEquality.Same(existing.Rule.ConditionParams, conditionParams);
+            var same = existing.Rule.ConditionType == AlertConditionType.Reservoir
+                && ConditionTreeEquality.Same(existing.Rule.ConditionParams, conditionParams);
             var owned = (AlertRuleWrite.Of(existing) with
             {
                 Name = name,
+                ConditionType = AlertConditionType.Reservoir,
                 ConditionParams = same ? existing.Rule.ConditionParams : conditionParams,
                 ScopeClass = scopeClass,
                 Severity = severity,

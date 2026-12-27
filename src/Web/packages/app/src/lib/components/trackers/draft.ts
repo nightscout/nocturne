@@ -120,11 +120,15 @@ export function beginLifespanEdit(draft: TrackerDraft): (hours: number | undefin
   };
 }
 
+/** The id a threshold that is not stored yet is posted under, which tells the server it is new. */
+const NEW_THRESHOLD = "00000000-0000-0000-0000-000000000000";
+
 /** The thresholds a save posts: one with no time is not a threshold yet. */
 export function postedThresholds(draft: TrackerDraft) {
   return draft.notifications
     .filter((n) => n.hours !== undefined)
     .map((n, i) => ({
+      id: n.id ?? NEW_THRESHOLD,
       urgency: n.urgency,
       hours: n.hours!,
       description: n.description || undefined,

@@ -53,6 +53,8 @@ public interface ITrackerService
     /// <summary>
     /// Applies <paramref name="edit"/> to the definition and syncs its managed rules in one transaction, then
     /// broadcasts it, as <see cref="CreateDefinitionAsync"/> does. Posted thresholds replace the stored ones.
+    /// A stored threshold that the edit names keeps its rule, whatever its new time, and one it names as new gets
+    /// a new rule; an edit that names none has them paired by time.
     /// If the save fails, the tracker and its rules stay as they were, and an open alert of a rule the save
     /// would have deleted is closed and can open again.
     /// </summary>
@@ -231,6 +233,9 @@ public sealed class TrackerService(
     public async Task<TrackerAlertsOff> GetAlertsOffAsync(
         IReadOnlyList<TrackerDefinition> definitions, CancellationToken ct)
     {
+        if (definitions.Count == 0)
+            return new TrackerAlertsOff(new HashSet<Guid>(), new HashSet<Guid>());
+
         var off = (await alerts.GetRulesAsync(ct)).Where(r => !r.IsEnabled && r.ManagedBy is not null).ToLookup(r => r.ManagedBy);
         var thresholdRules = new HashSet<Guid>();
         var lowReservoirOf = new HashSet<Guid>();
@@ -272,7 +277,7 @@ public sealed class TrackerService(
             return result;
 
         var saved = await SaveWithRulesAsync(
-            async (tx, _, token) => new TrackerDefinitionResult(await tx.CreateDefinitionAsync(definition, token)), ct);
+            async (tx, _, token) => (new TrackerDefinitionResult(await tx.CreateDefinitionAsync(definition, token)), false), ct);
 
         logger.LogInformation("Tracker definition {Id} created by {CreatedBy}", saved!.Definition!.Id, userId);
         return saved;
@@ -285,37 +290,44 @@ public sealed class TrackerService(
             async (tx, unit, token) =>
             {
                 if (await tx.GetDefinitionByIdAsync(id, token) is not { } existing)
-                    return null;
+                    return (null, false);
 
                 var result = existing.Revise(edit);
                 if (result.Definition is not { } revised)
-                    return result;
+                    return (result, false);
 
                 await ruleSync.ReleaseUnaskedOffRulesAsync(unit, existing, token);
                 if (edit.NotificationThresholds is not null)
                     await tx.UpdateNotificationThresholdsAsync(id, revised.NotificationThresholds, token);
-                return new TrackerDefinitionResult(
+                var updated = new TrackerDefinitionResult(
                     await tx.UpdateDefinitionAsync(revised, token)
                     ?? throw new InvalidOperationException($"Tracker definition {id} was deleted while it was updated"));
+
+                // A named threshold with no rule was replaced by another save since the person read it, or lost
+                // its rule, so what stays is not known for certain.
+                var namesEachRule = edit.NamesThresholds
+                    && revised.NotificationThresholds.All(t => t.Id == Guid.Empty || t.AlertRuleId is not null);
+                return (updated, !namesEachRule);
             },
             ct);
 
     /// <summary>
     /// Runs <paramref name="write"/> and the sync of the managed rules of the definition it stored in one
     /// transaction, then has the rules evaluated and broadcasts the definition. A write that stored none
-    /// ends there. The rules are synced on every write: lifespan, mode and name shift their conditions
+    /// ends there. It also says whether the sync pairs the thresholds that have no rule
+    /// (<see cref="ITrackerAlertRuleSyncService.SyncRulesAsync"/>). The rules are synced on every write: lifespan, mode and name shift their conditions
     /// even when the thresholds did not change.
     /// </summary>
     private async Task<TrackerDefinitionResult?> SaveWithRulesAsync(
-        Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<TrackerDefinitionResult?>> write, CancellationToken ct)
+        Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<(TrackerDefinitionResult? Result, bool Adopt)>> write, CancellationToken ct)
     {
         var (result, rules) = await consumableLock.ExecuteAsync<(TrackerDefinitionResult?, TrackerRuleChanges?)>(
             async (tx, unit, token) =>
             {
                 await ruleSync.LockRulesAsync(unit, token);
-                var written = await write(tx, unit, token);
+                var (written, adopt) = await write(tx, unit, token);
                 return written?.Definition is { } stored
-                    ? (written, await ruleSync.SyncRulesAsync(unit, stored.Id, token))
+                    ? (written, await ruleSync.SyncRulesAsync(unit, stored.Id, adopt, token))
                     : (written, null);
             },
             standsWithoutCheck: attempt => attempt.Item2 is null,
