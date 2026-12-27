@@ -56,10 +56,14 @@ public partial class TandemConnectorService
 
     /// <summary>
     ///     A scheduled run starts at the earliest point of the families that are switched on. A range reads them too:
-    ///     what it leaves out above them is recorded as owed (<see cref="TandemOwedHistory"/>).
+    ///     what it leaves out above them is recorded as owed (<see cref="TandemOwedHistory"/>). The newest basal is read
+    ///     again with the one that ends it (<see cref="FromRunningBasal"/>).
     /// </summary>
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, TandemConnectorConfiguration config) =>
-        Families(config).Keys.Select(family => (ResumeKey)family);
+        [
+            .. Families(config).Keys.Select(family => (ResumeKey)family),
+            .. EnabledTypes(config).Contains(SyncDataType.TempBasals) ? [ResumeKey.Of(SyncDataType.TempBasals)] : Array.Empty<ResumeKey>(),
+        ];
 
     /// <summary>The families of the pump's log with a type switched on, each with those types.</summary>
     private Dictionary<ResumeFamily, HashSet<SyncDataType>> Families(TandemConnectorConfiguration config) =>
@@ -293,11 +297,14 @@ public partial class TandemConnectorService
         // stop. The fetch reaches a day past each edge so those events are in hand — the pump-logs
         // endpoint is day-granular, so this is one more chunk-day, not a different request shape —
         // and only the window itself is published. An open-ended run has no upper edge, and at its lower
-        // one, the day of its resume point, it reads the held days of exercises and boluses instead.
+        // one, the day of its resume point, it reads the held days of exercises and boluses instead,
+        // and it starts no later than the basal that was running.
         var window = request.To is null
             ? (PublishWindow?)null
             : new PublishWindow(start.Date, end.Date.AddDays(1).AddTicks(-1));
-        var fetchFrom = window is null ? start : TimeBounds.Later(start.Date.AddDays(-1), first);
+        var fetchFrom = window is null
+            ? activeTypes.Contains(SyncDataType.TempBasals) ? FromRunningBasal(start, request, position, first, time) : start
+            : TimeBounds.Later(start.Date.AddDays(-1), first);
         var fetchTo = window is null ? end : TimeBounds.Earlier(end.AddDays(1), ceiling);
 
         // LID_DAILY_BASAL (device status) is not in the backend's default event filter, so the full
@@ -891,11 +898,22 @@ public partial class TandemConnectorService
     /// Where the sync after one that read a pump to <paramref name="newest"/> starts. The log is asked for by pump dates,
     /// and a pump behind UTC logs its evening under the day before the UTC date.
     /// </summary>
-    private static DateTime ReadFrom(DateTime newest, TandemTimeResolver time)
-    {
-        var from = newest - CatchUpOverlap;
-        return TimeBounds.Earlier(from, PumpDate(from, time).AddDays(1).AddTicks(-1));
-    }
+    private static DateTime ReadFrom(DateTime newest, TandemTimeResolver time) =>
+        OnPumpDate(newest - CatchUpOverlap, time);
+
+    private static DateTime OnPumpDate(DateTime from, TandemTimeResolver time) =>
+        TimeBounds.Earlier(from, PumpDate(from, time).AddDays(1).AddTicks(-1));
+
+    /// <summary>
+    /// <paramref name="start"/>, or where the newest stored basal started, so the run reads it together with the one that
+    /// ends it. One that ran for more than <see cref="TempBasal.MaxDuration"/> by then is left, or a pump that logs no
+    /// basal would have each run read more days.
+    /// </summary>
+    private static DateTime FromRunningBasal(
+        DateTime start, SyncRequest request, TandemPosition? position, DateTime? first, TandemTimeResolver time) =>
+        request.Resume.Point(SyncDataType.TempBasals) is { } basal && start - basal <= TempBasal.MaxDuration
+            ? TimeBounds.Earlier(start, TimeBounds.Later(TimeBounds.Later(OnPumpDate(basal, time), position?.NotBefore), first))
+            : start;
 
     private Task StorePositionAsync(TandemBffPump device, TandemPosition? position, CancellationToken cancellationToken) =>
         WriteStateBestEffortAsync(
@@ -940,12 +958,15 @@ public partial class TandemConnectorService
     /// The other records upsert on their ids and take their new times as they are written.
     /// </para>
     /// <para>
+    /// A stored basal span also takes the length this read holds for it, unless a person set its own (<see cref="ITreatmentPublisher.CorrectTempBasalsAsync"/>):
+    /// a sync that read it as the pump's newest ended it at the point it had read to.
+    /// </para>
+    /// <para>
     /// A re-correction (<see cref="SyncRequest.IsRecorrection"/>) moves every fetched temp basal, bolus,
     /// carb intake and bolus calculation, not only those the clock changes read, and before the window
     /// filter, so a record the new zone moves across the window's edge moves with the rest of its dose.
     /// It soft-deletes no span and publishes the exercise spans whole, since they begin at their start
-    /// event and a re-correction ends now. The span the fetch bound ends keeps its stored length, as
-    /// <c>tandem-redate</c> keeps it, so its end moves with its start.
+    /// event and a re-correction ends now.
     /// </para>
     /// <para>
     /// The basal spans are published one batch per clock stretch and per run of the log between two gaps
@@ -1016,9 +1037,9 @@ public partial class TandemConnectorService
 
             var published = Inside(spans.Spans, record => record.StartTimestamp);
             var kept = published.Select(span => span.LegacyId).OfType<string>().ToHashSet();
-            // What ends these is not read, so a stored row keeps the end an earlier read gave it.
+            // What ends these is not read, so a stored row keeps the length an earlier read gave it.
             var keepLengthOf = spans.EndUnknown.ToHashSet();
-            if (Recorrecting && spans.Spans.MaxBy(span => span.StartTimestamp) is { LegacyId: { } newest })
+            if (spans.Newest is { } newest)
                 keepLengthOf.Add(newest);
             await RedateAsync(result, activeTypes, SyncDataType.TempBasals,
                 Recorrecting
@@ -1032,10 +1053,17 @@ public partial class TandemConnectorService
                 : [.. published.GroupBy(span => (stretchOf(span), spans.Runs[span.LegacyId!])).Select(batch => batch.ToList())];
             foreach (var batch in batches)
                 await PublishRecordTypeAsync(result, activeTypes, batch, config, cancellationToken,
-                    publish: (publisher, spans, source, origin, token) =>
-                        publisher.Treatments.PublishTempBasalsAsync(
-                            spans, source, origin, token, kept, reconcile: !Recorrecting,
-                            positionOf: TandemBasalMapper.PositionOf));
+                    publish: async (publisher, part, source, origin, token) =>
+                    {
+                        var ended = Recorrecting || await CorrectTempBasalsAsync(
+                            publisher,
+                            part.Where(span => !keepLengthOf.Contains(span.LegacyId!) && !spans.OverDateSet.Contains(span.LegacyId!))
+                                .Select(LengthOf),
+                            origin, token);
+                        return await publisher.Treatments.PublishTempBasalsAsync(
+                            part, source, origin, token, kept, reconcile: !Recorrecting,
+                            positionOf: TandemBasalMapper.PositionOf) && ended;
+                    });
         }
 
         await PublishRecordTypeAsync(result, activeTypes, records.DeviceEvents, config, cancellationToken);
@@ -1056,6 +1084,13 @@ public partial class TandemConnectorService
 
         return unclosed;
     }
+
+    /// <summary>
+    /// The length of <paramref name="span"/> and no rate: the pump logs the rate once, so a stored row with another one
+    /// was given it by someone else.
+    /// </summary>
+    private static TempBasal LengthOf(TempBasal span) =>
+        new() { LegacyId = span.LegacyId, StartTimestamp = span.StartTimestamp, EndTimestamp = span.EndTimestamp };
 
     /// <summary>
     /// The snapshots a status was stored as: under its id, and for a pump that owns the bare keys under

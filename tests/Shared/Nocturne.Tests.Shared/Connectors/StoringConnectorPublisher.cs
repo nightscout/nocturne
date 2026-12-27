@@ -328,7 +328,22 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<int> DeleteTempBasalsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(TempBasal) && legacyIds.Contains(key.Key));
     public Task<int> DeleteBolusesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type is nameof(Bolus) or nameof(BolusCalculation) && legacyIds.Contains(key.Key));
 
-    public Task<int> CorrectTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult(0);
+    /// <summary>Gives the stored spans the length alone.</summary>
+    public Task<int> CorrectTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        var corrected = 0;
+        lock (_gate)
+            foreach (var record in records)
+                if (record.EndTimestamp is { } end
+                    && _stored.GetValueOrDefault((nameof(TempBasal), record.LegacyId!)) is TempBasal stored
+                    && stored.EndTimestamp != stored.StartTimestamp + (end - record.StartTimestamp))
+                {
+                    stored.EndTimestamp = stored.StartTimestamp + (end - record.StartTimestamp);
+                    corrected++;
+                }
+
+        return Task.FromResult(corrected);
+    }
 
     public Task<int> WithdrawTreatmentsAsync(SyncDataType type, string source, IReadOnlySet<string> keys, CancellationToken cancellationToken = default)
     {
@@ -376,7 +391,14 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> RedateDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<bool> RedateBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<DateTime?> GetLatestTreatmentTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
-    public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
+    public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken cancellationToken = default)
+    {
+        if (type != SyncDataType.TempBasals)
+            return WatermarkBy(notAfter);
+        lock (_gate)
+            return Task.FromResult(_stored.Values.OfType<TempBasal>().Select(span => (DateTime?)span.StartTimestamp).Where(at => at <= notAfter).Max());
+    }
+
     public Task<DateTime?> GetMovedTreatmentPointAsync(SyncDataType? type, string source, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
 
     private Task<DateTime?> WatermarkBy(DateTime notAfter) => Task.FromResult(Watermark <= notAfter ? Watermark : null);

@@ -130,6 +130,8 @@ public partial class TandemE2eSyncTests
 
         Ends(cut.Publisher.TempBasals).Should().StartWith([("1010", (DateTime?)null), ("1310", Utc(2026, 3, 11, 15, 0, 0))]);
         Ends(whole.Publisher.TempBasals).Should().StartWith([("1010", (DateTime?)Utc(2026, 3, 11, 14, 0, 0))]);
+        // A stored row can hold a nearer end, from a read of the dates the pump was set to in between.
+        whole.Publisher.CorrectedTempBasals.Select(corrected => corrected.Span.LegacyId).Should().Equal("tandem_basal_1310");
     }
 
     /// <summary>The pump's date was set past the unanswered window and back, so it logged nothing under those dates.</summary>
