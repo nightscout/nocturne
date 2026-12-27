@@ -106,7 +106,7 @@ describe("RelayFallbackCard", () => {
   it.each([
     [
       ChannelUnavailableReason.AdapterNotConfigured,
-      "Email is not set up on this server. Nothing is delivered.",
+      "Email is not set up on this server, or it did not start. This channel sends nothing.",
     ],
     [
       ChannelUnavailableReason.HeartbeatStale,
@@ -114,7 +114,7 @@ describe("RelayFallbackCard", () => {
     ],
     [
       ChannelUnavailableReason.RelayUnavailable,
-      "This channel uses Nocturne Relay, which does not send alerts now. Nothing is delivered.",
+      "This channel uses Nocturne Relay, which does not send alerts now.",
     ],
   ])("says why a fallback channel does not deliver: %s", async (reason, text) => {
     statuses = emailReports(reason);
@@ -132,16 +132,16 @@ describe("RelayFallbackCard", () => {
     expect(page.getByTestId("relay-fallback-unavailable").elements()).toHaveLength(1);
   });
 
-  it("marks a kind that is not set up before it is added", async () => {
+  it("marks a kind that the server cannot send before it is added", async () => {
     statuses = emailReports(ChannelUnavailableReason.AdapterNotConfigured);
     await render(RelayFallbackCard, { canEdit: true });
 
     await expect
       .element(page.getByRole("button", { name: "Email" }))
-      .toMatchTextContent("(not set up)");
+      .toMatchTextContent("(unavailable)");
     await expect
       .element(page.getByRole("button", { name: "Webhook" }))
-      .not.toMatchTextContent("(not set up)");
+      .not.toMatchTextContent("(unavailable)");
   });
 
   it.each([
@@ -158,7 +158,7 @@ describe("RelayFallbackCard", () => {
 
     await expect.element(page.getByTestId("relay-fallback-channel")).toBeVisible();
     expect(page.getByTestId("relay-fallback-unavailable").elements()).toHaveLength(0);
-    expect(page.getByText("(not set up)").elements()).toHaveLength(0);
+    expect(page.getByText("(unavailable)").elements()).toHaveLength(0);
   });
 
   it("saves a webhook fallback only once its URL is valid", async () => {

@@ -18,8 +18,8 @@
     updateRelayFallback,
   } from "#lib/api/generated/tenantAlertSettings.generated.remote.js";
   import { getInAppRecipients } from "#lib/api/generated/alertRules.generated.remote.js";
-  import { getChannelStatuses } from "#lib/api/generated/systems.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { liveChannelStatuses } from "./channelStatuses.svelte";
   import { findChannelMeta, isChannelKind, type ChannelKind } from "./channelMeta";
   import {
     channelDestinationLabel,
@@ -46,14 +46,14 @@
   const recipientsQuery = $derived(canEdit ? getInAppRecipients() : null);
   const recipients = $derived(recipientsQuery?.current ?? []);
 
-  const statusQuery = getChannelStatuses();
+  const statusQuery = liveChannelStatuses();
 
   function statusOf(type: ChannelKind): ChannelStatusEntry | undefined {
     return statusQuery.current?.channels?.find((c) => c.channelType === type);
   }
 
   function unavailableText(type: ChannelKind): string | null {
-    return channelUnavailableText(type, statusOf(type), { asFallback: true });
+    return channelUnavailableText(type, statusOf(type));
   }
 
   let draft = $state<RelayFallbackChannelDto[] | null>(null);
@@ -203,7 +203,7 @@
               <Plus class="mr-1 h-4 w-4" />
               {channelLabel(type)}
               {#if statusOf(type)?.reason === ChannelUnavailableReason.AdapterNotConfigured}
-                <span class="text-xs text-muted-foreground">(not set up)</span>
+                <span class="text-xs text-muted-foreground">(unavailable)</span>
               {/if}
             </Button>
           {/each}

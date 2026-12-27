@@ -18,7 +18,7 @@ public enum ChannelUnavailableReason
     AdapterNotConfigured,
 
     /// <summary>
-    /// The adapter's last heartbeat is stale, indicating the service may be down or unresponsive.
+    /// The bot has not reported for too long, or never has since the API started, so it may be down.
     /// </summary>
     [EnumMember(Value = "heartbeat_stale"), JsonStringEnumMemberName("heartbeat_stale")]
     HeartbeatStale,

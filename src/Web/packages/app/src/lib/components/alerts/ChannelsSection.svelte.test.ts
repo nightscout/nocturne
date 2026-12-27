@@ -34,6 +34,8 @@ let catalogError: Error | undefined;
 let statusCurrent: ChannelStatusResponse | undefined;
 let statusError: Error | undefined;
 
+const statusRefreshed = vi.fn();
+
 let linkedCurrent: { platforms: string[] } | undefined;
 let linkedError: Error | undefined;
 
@@ -47,7 +49,11 @@ vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", async () => {
 vi.mock("#lib/api/generated/systems.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    getChannelStatuses: () => remoteQuery(() => statusCurrent, { error: () => statusError }),
+    getChannelStatuses: () =>
+      remoteQuery(() => statusCurrent, {
+        error: () => statusError,
+        refresh: () => statusRefreshed(),
+      }),
   };
 });
 
@@ -844,7 +850,11 @@ describe("ChannelsSection", () => {
         await render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
 
         await expect
-          .element(page.getByText("Email is not set up on this server. Nothing is delivered."))
+          .element(
+            page.getByText(
+              "Email is not set up on this server, or it did not start. This channel sends nothing."
+            )
+          )
           .toBeVisible();
       });
 
@@ -853,16 +863,15 @@ describe("ChannelsSection", () => {
         await render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning });
 
         await page.getByRole("button", { name: "Add channel" }).click();
-        await expect.element(page.getByRole("menuitem", { name: /Not set up/ })).toBeVisible();
-        expect(page.getByRole("menuitem", { name: /Not set up/ }).elements()).toHaveLength(1);
+        await expect.element(page.getByRole("menuitem", { name: /Unavailable/ })).toBeVisible();
+        expect(page.getByRole("menuitem", { name: /Unavailable/ }).elements()).toHaveLength(1);
       });
     });
 
     describe("for a kind the server does not deliver now", () => {
       const NOT_SET_UP = ChannelUnavailableReason.AdapterNotConfigured;
       const STALE = "The Nocturne bot does not respond now. Alerts to this channel may not arrive.";
-      const RELAY =
-        "This channel uses Nocturne Relay, which does not send alerts now. Alerts go to the fallback channels.";
+      const RELAY = "This channel uses Nocturne Relay, which does not send alerts now.";
 
       function reports(type: ChannelType, reason: ChannelUnavailableReason) {
         statusCurrent = {
@@ -894,7 +903,7 @@ describe("ChannelsSection", () => {
         reports(type, NOT_SET_UP);
         await showChannel(type);
 
-        const text = `${platform} is not set up on this server. Nothing is delivered.`;
+        const text = `${platform} is not set up on this server, or it did not start. This channel sends nothing.`;
         await expect.element(warning()).toHaveTextContent(text);
         await expect
           .element(page.getByRole("group", { name: /./ }).first())
@@ -926,7 +935,7 @@ describe("ChannelsSection", () => {
           state: AlertChannelState.RelayUnavailable,
         });
 
-        await expect.element(page.getByTestId("channel-state")).toHaveTextContent(RELAY);
+        await expect.element(page.getByTestId("channel-state")).toMatchTextContent(RELAY);
         expect(warning().elements()).toHaveLength(0);
       });
 
@@ -941,8 +950,33 @@ describe("ChannelsSection", () => {
         await expect
           .element(page.getByRole("group", { name: /./ }).first())
           .toHaveAccessibleDescription(
-            "Slack is not set up on this server. Nothing is delivered. This channel has stopped."
+            "Slack is not set up on this server, or it did not start. This channel sends nothing. This channel has stopped."
           );
+      });
+
+      it.each([
+        ["stopped", { id: "s", storedDestination: "x", state: AlertChannelState.Stopped }],
+        [
+          "without a recipient",
+          { id: "s", storedDestination: "x", state: AlertChannelState.NoRecipient },
+        ],
+        ["new and not linked", {}],
+      ])("promises no fallback for a relay channel that is %s", async (_what, over) => {
+        reports(ChannelType.DiscordDm, ChannelUnavailableReason.RelayUnavailable);
+        await showChannel(ChannelType.DiscordDm, over);
+
+        await expect.element(warning()).toHaveTextContent(RELAY);
+        expect(page.getByText(/fallback/i).elements()).toHaveLength(0);
+      });
+
+      it("reads the statuses again when the reader comes back to the page", async () => {
+        reports(ChannelType.SlackChannel, ChannelUnavailableReason.NotReportedYet);
+        await showChannel(ChannelType.SlackChannel);
+        expect(warning().elements()).toHaveLength(0);
+
+        document.dispatchEvent(new Event("visibilitychange"));
+
+        expect(statusRefreshed).toHaveBeenCalledOnce();
       });
 
       it("marks a platform that is not set up in the menu, and does not ask to link it", async () => {
@@ -952,7 +986,7 @@ describe("ChannelsSection", () => {
 
         await page.getByRole("button", { name: "Add channel" }).click();
         const item = page.getByRole("menuitem", { name: /Telegram DM/ });
-        await expect.element(item).toMatchTextContent("Not set up");
+        await expect.element(item).toMatchTextContent("Unavailable");
         await expect.element(item).not.toMatchTextContent("Not linked");
         await expect.element(item).not.toHaveAttribute("title");
       });
@@ -979,7 +1013,7 @@ describe("ChannelsSection", () => {
         await expect
           .element(page.getByRole("menuitem", { name: /Post to a Slack channel/ }))
           .toBeVisible();
-        expect(page.getByText(/not set up|does not respond/i).elements()).toHaveLength(0);
+        expect(page.getByTestId("channel-option-unavailable").elements()).toHaveLength(0);
       });
     });
 

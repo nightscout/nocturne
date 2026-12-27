@@ -14,10 +14,10 @@ namespace Nocturne.API.Services.Platform;
 /// The heartbeat only speaks for the bot's adapters, so a channel type the bot does not deliver
 /// is reported available regardless of heartbeat state. The bot counts as stopped once it was silent
 /// for <c>StalenessThreshold</c>, which runs from the start of this process until the first heartbeat:
-/// a restart of the API alone does not count as a stopped bot, nor as one with no platforms. The state
-/// is per process, as the API runs as one (<see cref="TenantRunGuard"/>). The platforms the bot
-/// reaches through Nocturne Relay are stored with the relay registration, not here, so that every
-/// replica reads the same ones (<see cref="Relay.RelayHealth.RelayPlatforms"/>).
+/// a restart of the API alone does not count as a stopped bot, nor as one with no platforms. A second
+/// replica that gets no heartbeats would take a running bot for a stopped one. The platforms the bot
+/// reaches through Nocturne Relay are stored with the relay registration, so that every replica reads
+/// the same ones (<see cref="Relay.RelayHealth.RelayPlatforms"/>).
 /// </remarks>
 public sealed class BotHealthService(TimeProvider time)
 {
@@ -39,7 +39,6 @@ public sealed class BotHealthService(TimeProvider time)
         }
     }
 
-    /// <summary>The platforms of the last heartbeat, null until the first one, and whether the bot counts as stopped.</summary>
     private (string[]? Platforms, bool Stopped) Read()
     {
         lock (_lock)

@@ -43,6 +43,20 @@ public class BotHealthServiceTests
     }
 
     [Fact]
+    public void A_stopped_bot_hides_neither_a_platform_it_did_not_run_nor_a_relay_that_is_down()
+    {
+        _sut.Record(["discord", "telegram"]);
+        _time.Advance(TimeSpan.FromMinutes(3));
+
+        var statuses = _sut.GetChannelStatuses(Health(RelayHold.NotReachable, "discord"));
+
+        ChannelUnavailableReason? ReasonOf(ChannelType type) => statuses.First(s => s.ChannelType == type).Reason;
+        ReasonOf(ChannelType.SlackDm).Should().Be(ChannelUnavailableReason.AdapterNotConfigured);
+        ReasonOf(ChannelType.DiscordDm).Should().Be(ChannelUnavailableReason.RelayUnavailable);
+        ReasonOf(ChannelType.TelegramDm).Should().Be(ChannelUnavailableReason.HeartbeatStale);
+    }
+
+    [Fact]
     public void A_relayed_channel_names_the_relay_before_the_bot_has_reported()
     {
         var statuses = _sut.GetChannelStatuses(Health(RelayHold.NotReachable, "discord"));

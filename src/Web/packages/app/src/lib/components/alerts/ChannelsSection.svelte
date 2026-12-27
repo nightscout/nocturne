@@ -13,7 +13,6 @@
   import RadioTower from "@lucide/svelte/icons/radio-tower";
   import { Debounced } from "runed";
   import { getLinkedPlatforms } from "#lib/api/generated/linkedPlatforms.generated.remote.js";
-  import { getChannelStatuses } from "#lib/api/generated/systems.generated.remote.js";
   import { getCapabilityCatalog } from "#lib/api/generated/clientDevices.generated.remote.js";
   import {
     classifyRelayChannelRequirement,
@@ -52,6 +51,7 @@
     type ConditionNode,
   } from "./types";
   import { channelStateLine } from "./channelState.svelte";
+  import { liveChannelStatuses } from "./channelStatuses.svelte";
   import { CHANNEL_META, findChannelMeta, type ChannelMetaEntry } from "./channelMeta";
   import {
     channelDescription,
@@ -111,7 +111,7 @@
 
   // The API decides which kinds may be added and which of them need a destination
   // typed in; this table only says how to present them.
-  const statusQuery = getChannelStatuses();
+  const statusQuery = liveChannelStatuses();
   const statuses = $derived<Map<string, ChannelStatusEntry>>(
     new Map(
       (statusQuery.current?.channels ?? []).flatMap((c): [string, ChannelStatusEntry][] =>
@@ -206,8 +206,8 @@
 
   /** Why the server does not deliver on this channel, unless the channel's own state says it. */
   function channelWarning(ch: ChannelDef, opt: ChannelMetaEntry | undefined): string | null {
-    const text = opt ? unavailableText(opt) : null;
-    return text === channelStateLine(currentChannelState(ch))?.text ? null : text;
+    if (!opt || currentChannelState(ch).state === AlertChannelState.RelayUnavailable) return null;
+    return unavailableText(opt);
   }
 
   function isOffered(opt: ChannelMetaEntry): boolean {
@@ -649,7 +649,7 @@
         {@const Glyph = o.icon ?? Bell}
         {@const notSetUp = isNotSetUp(o.type)}
         {@const linked = notSetUp || isLinked(o)}
-        {@const warning = notSetUp ? null : unavailableText(o)}
+        {@const warning = unavailableText(o)}
         {@const catalogFailed =
           o.isDeviceAction === true && catalog === null && catalogQuery.error != null}
         {@const catalogPending = o.isDeviceAction === true && catalog === null && !catalogFailed}
@@ -686,7 +686,7 @@
                 >
                   Loading
                 </span>
-              {:else if unavailable}
+              {:else if unavailable || notSetUp}
                 <span
                   class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
                 >
@@ -697,12 +697,6 @@
                   class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
                 >
                   Not linked
-                </span>
-              {:else if notSetUp}
-                <span
-                  class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
-                >
-                  Not set up
                 </span>
               {:else if isRelayed(o.type)}
                 <span
@@ -716,7 +710,12 @@
               {channelDescription(o.type)}
             </span>
             {#if warning}
-              <span class="text-xs text-status-warning leading-tight">{warning}</span>
+              <span
+                class="text-xs text-status-warning leading-tight"
+                data-testid="channel-option-unavailable"
+              >
+                {warning}
+              </span>
             {/if}
             {#if waitsForNonRelay}
               <span class="text-xs text-status-warning leading-tight">

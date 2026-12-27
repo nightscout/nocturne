@@ -1,3 +1,4 @@
+import { platformName } from "@nocturne/bot/platform-names";
 import { ChannelType, ChannelUnavailableReason } from "@nocturne/api-client";
 import type { ChannelStatusEntry } from "@nocturne/api-client";
 import type { ChannelKind, ChannelMetaEntry } from "./channelMeta";
@@ -64,59 +65,41 @@ export function channelDescription(kind: ChannelKind): string {
   }
 }
 
-/**
- * What the server must have set up to send on this kind of channel, or undefined when it needs
- * nothing.
- */
-function channelService(kind: ChannelKind): string | undefined {
+/** The service that carries this kind of channel, or the channel's own name when none does. */
+function channelService(kind: ChannelKind): string {
   switch (kind) {
     case ChannelType.DiscordDm:
     case ChannelType.DiscordChannel:
-      return "Discord";
+      return platformName("discord");
     case ChannelType.SlackDm:
     case ChannelType.SlackChannel:
-      return "Slack";
+      return platformName("slack");
     case ChannelType.TelegramDm:
     case ChannelType.TelegramGroup:
-      return "Telegram";
+      return platformName("telegram");
     case ChannelType.WhatsAppDm:
-      return "WhatsApp";
-    case ChannelType.ResendEmail:
-      return "Email";
-    case ChannelType.InApp:
-    case ChannelType.Webhook:
-    case ChannelType.DeviceAction:
-      return undefined;
-    default: {
-      const unhandled: never = kind;
-      return unhandled;
-    }
+      return platformName("whatsapp");
+    default:
+      return channelLabel(kind);
   }
-}
-
-export function relayStoppedText(): string {
-  return "This channel uses Nocturne Relay, which does not send alerts now. Alerts go to the fallback channels.";
 }
 
 /**
  * Why the server does not deliver on this kind of channel now, or null when it does or when the
- * server does not know. A fallback channel has no fallback of its own to name.
+ * server does not know. It promises no fallback: a channel that has stopped, and a fallback channel
+ * itself, have none.
  */
 export function channelUnavailableText(
   kind: ChannelKind,
-  status: Pick<ChannelStatusEntry, "reason"> | undefined,
-  { asFallback = false }: { asFallback?: boolean } = {}
+  status: Pick<ChannelStatusEntry, "reason"> | undefined
 ): string | null {
-  const service = channelService(kind) ?? channelLabel(kind);
   switch (status?.reason) {
     case ChannelUnavailableReason.AdapterNotConfigured:
-      return `${service} is not set up on this server. Nothing is delivered.`;
+      return `${channelService(kind)} is not set up on this server, or it did not start. This channel sends nothing.`;
     case ChannelUnavailableReason.HeartbeatStale:
       return "The Nocturne bot does not respond now. Alerts to this channel may not arrive.";
     case ChannelUnavailableReason.RelayUnavailable:
-      return asFallback
-        ? "This channel uses Nocturne Relay, which does not send alerts now. Nothing is delivered."
-        : relayStoppedText();
+      return "This channel uses Nocturne Relay, which does not send alerts now.";
     default:
       return null;
   }
