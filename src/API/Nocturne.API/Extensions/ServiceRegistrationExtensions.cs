@@ -935,7 +935,7 @@ public static class ServiceRegistrationExtensions
             {
                 sp.GetRequiredService<SignalREntryEventSink>(),
             };
-            var writeBack = sp.GetService<NightscoutEntryWriteBackSink>();
+            var writeBack = sp.GetService<OverlappedWriteBack<Entry>>();
             if (writeBack is not null) sinks.Add(writeBack);
 
             return new CompositeDataEventSink<Entry>(
@@ -953,7 +953,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IDataEventSink<DeviceStatus>>(sp =>
         {
             var sinks = new List<IDataEventSink<DeviceStatus>>();
-            var writeBack = sp.GetService<NightscoutDeviceStatusWriteBackSink>();
+            var writeBack = sp.GetService<OverlappedWriteBack<DeviceStatus>>();
             if (writeBack is not null) sinks.Add(writeBack);
             return new CompositeDataEventSink<DeviceStatus>(
                 sinks,
@@ -991,7 +991,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IDataEventSink<Profile>>(sp =>
         {
             var sinks = new List<IDataEventSink<Profile>>();
-            var writeBack = sp.GetService<NightscoutProfileWriteBackSink>();
+            var writeBack = sp.GetService<OverlappedWriteBack<Profile>>();
             if (writeBack is not null) sinks.Add(writeBack);
             return new CompositeDataEventSink<Profile>(
                 sinks,
@@ -1013,7 +1013,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IDataEventSink<Activity>>(sp =>
         {
             var sinks = new List<IDataEventSink<Activity>>();
-            var writeBack = sp.GetService<NightscoutActivityWriteBackSink>();
+            var writeBack = sp.GetService<OverlappedWriteBack<Activity>>();
             if (writeBack is not null) sinks.Add(writeBack);
             return new CompositeDataEventSink<Activity>(
                 sinks,
@@ -1118,7 +1118,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IDataEventSink<Food>>(sp =>
         {
             var sinks = new List<IDataEventSink<Food>>();
-            var writeBack = sp.GetService<NightscoutFoodWriteBackSink>();
+            var writeBack = sp.GetService<OverlappedWriteBack<Food>>();
             if (writeBack is not null) sinks.Add(writeBack);
             return new CompositeDataEventSink<Food>(
                 sinks,
@@ -1230,6 +1230,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<RecentWrites>();
         services.AddScoped<OverlappingWrites>();
         services.AddScoped<StoredRecordCorrections>();
+        services.AddScoped<ServedDocuments>();
         services.AddScoped<IRecordChangeSubscriber, SignalRRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, StateSpanRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, SettledSpanTreatments>();
@@ -1480,6 +1481,7 @@ public static class ServiceRegistrationExtensions
             configuration,
             pollingService: typeof(ConnectorBackgroundService<,>)
         );
+        services.AddOverlappedWriteBack();
         services.AddSingleton(ConnectorSyncBudget.FromConfiguration(configuration, out var refused));
         services.AddRefusedConnectorSettings(refused);
         services.AddHostedService<ConnectorRealtimeSupervisor>();

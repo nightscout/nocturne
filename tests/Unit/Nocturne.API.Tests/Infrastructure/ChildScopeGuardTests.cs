@@ -102,6 +102,10 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Health/HealthSourceRule.cs: HealthSourceRule.HiddenAsync",
         "src/API/Nocturne.API/Services/Health/HealthSourceRule.cs: HealthSourceRule.ListAsync",
 
+        // What a live event or a write-back says of a document two writes overlapped on. It goes to clients and upstream,
+        // as the events of both writes do, and the caller is answered nothing of it.
+        "src/API/Nocturne.API/Services/Realtime/ServedDocuments.cs: ServedDocuments.ReadAsync",
+
         // Which CGM is the primary, so a share is shown the current glucose the members are. It returns only the
         // device's id, which the readings a share sees already carry.
         "src/API/Nocturne.API/Services/Glucose/PrimaryCgm.cs: PrimaryCgm.InUseAsync",

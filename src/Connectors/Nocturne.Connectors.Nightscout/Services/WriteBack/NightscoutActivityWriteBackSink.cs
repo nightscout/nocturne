@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -30,6 +31,10 @@ public class NightscoutActivityWriteBackSink(
     protected override JsonSerializerOptions SerializerOptions => UpstreamIdentityJson.Options;
 
     protected override string Endpoint => "/api/v1/activity";
+
+    /// <remarks>By the <c>identifier</c> alone, so an original upstream held without one stays.</remarks>
+    protected override Task<IReadOnlyCollection<SentDocument>> OwnDocumentsOfAsync(Activity sent, CancellationToken ct) =>
+        Task.FromResult(OwnDocuments(UpstreamIdentityJson.ActivityKey(sent) is { Length: > 0 } id ? [id] : []));
 
     protected override bool CanRemove(UpstreamCopy copy) => !copy.IsStringId;
 

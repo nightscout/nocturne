@@ -19,6 +19,9 @@ internal sealed class OverlappingWrites(
     // A repository or service holds this object before it loads a row, so no change to one it loads is older.
     private readonly long _start = recent.Next();
 
+    /// <summary>When the scope began, for a first look of a write that has no <see cref="Begin"/>.</summary>
+    public long Start => _start;
+
     /// <summary>Tells overlapping writes that this one changed <paramref name="rows"/>.</summary>
     public void Note(IReadOnlyCollection<Guid> rows) => recent.Note(tenant.TenantId, _start, rows);
 

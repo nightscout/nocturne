@@ -15,7 +15,10 @@ namespace Nocturne.API.Services.Realtime;
 /// A change that deletes more than <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/>
 /// documents is sent as one <see cref="StorageBulkDeleteEvent"/> rather than one event per document.
 /// </remarks>
-internal sealed class LegacyStorageRecordChangeSubscriber(ISignalRBroadcastService broadcast) : IRecordChangeSubscriber
+/// <param name="broadcast">The sends.</param>
+/// <param name="served">None in tests of one write.</param>
+internal sealed class LegacyStorageRecordChangeSubscriber(
+    ISignalRBroadcastService broadcast, ServedDocuments? served = null) : IRecordChangeSubscriber
 {
     internal static readonly IReadOnlyDictionary<Type, string> Collections = new Dictionary<Type, string>
     {
@@ -34,22 +37,48 @@ internal sealed class LegacyStorageRecordChangeSubscriber(ISignalRBroadcastServi
             if (change.Origin != WriteOrigin.Live || !Collections.TryGetValue(change.RecordType, out var collection))
                 continue;
 
-            foreach (var document in change.Created)
-                await broadcast.BroadcastStorageCreateAsync(collection, new StorageDocumentEvent(collection, document));
-
-            foreach (var document in change.Updated)
-                await broadcast.BroadcastStorageUpdateAsync(collection, new StorageDocumentEvent(collection, document));
-
-            var deleted = change.Deleted.ToList();
-            if (deleted.Count > AuditedBulkDeleteExtensions.BroadcastMaterializationCap)
+            if (served is null || !change.HasRecords)
             {
-                await broadcast.BroadcastStorageDeleteAsync(collection, new StorageBulkDeleteEvent(collection, deleted.Count));
+                await SendAsync();
                 continue;
             }
 
-            foreach (var document in deleted)
-                await broadcast.BroadcastStorageDeleteAsync(
-                    collection, new StorageDeleteEvent(collection, (document as IProcessableDocument)?.Id, document));
+            await served.AnnounceAsync(
+                change.RecordType,
+                change.Created.Concat(change.Updated),
+                change.Deleted.Select(document => (Id: ServedDocuments.IdOf(document), Document: document))
+                    .Where(deleted => deleted.Id is not null)
+                    .Select(deleted => (deleted.Id!, (object?)deleted.Document)),
+                SendAsync,
+                new DocumentSends(CreateAsync, UpdateAsync, DeleteAsync));
+
+            async Task SendAsync()
+            {
+                foreach (var document in change.Created)
+                    await CreateAsync(document);
+
+                foreach (var document in change.Updated)
+                    await UpdateAsync(document);
+
+                if (change.Deleted.Count > AuditedBulkDeleteExtensions.BroadcastMaterializationCap)
+                {
+                    await broadcast.BroadcastStorageDeleteAsync(
+                        collection, new StorageBulkDeleteEvent(collection, change.Deleted.Count));
+                    return;
+                }
+
+                foreach (var document in change.Deleted)
+                    await DeleteAsync((document as IProcessableDocument)?.Id, document);
+            }
+
+            Task CreateAsync(object document) =>
+                broadcast.BroadcastStorageCreateAsync(collection, new StorageDocumentEvent(collection, document));
+
+            Task UpdateAsync(object document) =>
+                broadcast.BroadcastStorageUpdateAsync(collection, new StorageDocumentEvent(collection, document));
+
+            Task DeleteAsync(string? id, object? document) =>
+                broadcast.BroadcastStorageDeleteAsync(collection, new StorageDeleteEvent(collection, id, document));
         }
     }
 }
