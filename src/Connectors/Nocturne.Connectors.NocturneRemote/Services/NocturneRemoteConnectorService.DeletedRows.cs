@@ -177,7 +177,9 @@ public partial class NocturneRemoteConnectorService
 
         TimeSpan Apart(ListedRow row) => (row.At - found.StartTimestamp).Duration();
         return (true, listed
-            .Where(row => row.Record is StateSpan span && span.Category == found.Category && span.State == found.State
+            .Where(row => row.Record is StateSpan span && span.Category == found.Category
+                && string.Equals(span.State, found.State, StringComparison.OrdinalIgnoreCase)
+                && span.Metadata.IsSamePresetAs(found.Metadata)
                 && Apart(row) <= DuplicateMatchingWindow.Width)
             .MinBy(Apart)?.Key);
     }

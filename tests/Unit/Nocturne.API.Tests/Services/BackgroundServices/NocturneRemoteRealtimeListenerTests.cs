@@ -618,7 +618,9 @@ public class NocturneRemoteRealtimeListenerTests
         using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
         var loader = new ChangingConfigLoader(new NocturneRemoteConnectorConfiguration
         {
-            Enabled = true, Url = remote.Urls.Single(), AccessToken = "test-token",
+            Enabled = true,
+            Url = remote.Urls.Single(),
+            AccessToken = "test-token",
         });
         var clock = new FakeTimeProvider();
         var sut = NewService(
@@ -1653,7 +1655,9 @@ public class NocturneRemoteRealtimeListenerTests
         public Task<NocturneRemoteConnectorConfiguration> LoadForTenantAsync(CancellationToken ct) =>
             Task.FromResult(new NocturneRemoteConnectorConfiguration
             {
-                Enabled = true, Url = urls[tenant.Context!.Slug], AccessToken = "test-token",
+                Enabled = true,
+                Url = urls[tenant.Context!.Slug],
+                AccessToken = "test-token",
             });
     }
 
