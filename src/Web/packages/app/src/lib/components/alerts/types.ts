@@ -1215,7 +1215,7 @@ export function toChannelRequest(c: ChannelDef): CreateAlertRuleChannelRequest {
     metadata: c.metadata ?? undefined,
     // Omitted keeps the stored secret, empty clears it — the editor only ever
     // knows whether one exists, never what it is.
-    secret: c.secret ? c.secret : c.hasSecret ? undefined : "",
+    secret: c.secret ? c.secret : keepsStoredSecret(c) ? undefined : "",
     sendsFollowUps: c.channelType === ChannelType.Webhook ? (c.sendsFollowUps ?? false) : undefined,
   };
 }
@@ -1272,23 +1272,64 @@ export function currentChannelState(channel: ChannelDef): ChannelState {
 }
 
 /**
- * Applies a destination edit to a channel row. A stored secret is held against the channel's type
- * and destination, so retyping the destination leaves it behind — the row must stop reporting a
- * saved secret unless the editor is carrying a replacement the user typed. Another address is also
- * another receiver, so end and acknowledge messages chosen for the stored one turn off.
+ * Whether a save that carries no secret keeps the stored one. The server holds a secret against the
+ * channel's type and destination, so another address has none until the stored one is back.
+ */
+export function keepsStoredSecret(channel: ChannelDef): boolean {
+  return channel.hasSecret === true && isStoredChannel(channel);
+}
+
+/**
+ * Applies a destination edit to a channel row. Another address is another receiver, so end and
+ * acknowledge messages chosen for the stored one turn off, and are as they were when it is back.
  */
 export function applyChannelDestination(channel: ChannelDef, destination: string): void {
-  if (channel.hasSecret && !channel.secret && destination !== channel.destination) {
-    channel.hasSecret = false;
-  }
-  if (
-    channel.storedDestination &&
-    isStoredChannel(channel) &&
-    destination !== channel.destination
-  ) {
-    channel.sendsFollowUps = false;
-  }
+  const wasStored = isStoredChannel(channel);
+  const sendsFollowUps = channel.sendsFollowUps;
   channel.destination = destination;
+  if (!channel.storedDestination || isStoredChannel(channel) === wasStored) return;
+  if (wasStored) {
+    channel.storedAddressFollowUps = sendsFollowUps;
+    channel.sendsFollowUps = false;
+  } else {
+    channel.sendsFollowUps = channel.storedAddressFollowUps;
+  }
+}
+
+/**
+ * Gives each channel of a save of `sent` what the server stored for it: its id, state and address.
+ * `stored` answers the channels in the order they were sent. What the person changed in `state`
+ * since then stays as they left it.
+ */
+export function markChannelsSaved(
+  state: RuleEditorState,
+  sent: RuleEditorState,
+  stored: AlertRuleChannelResponse[] | undefined
+): void {
+  // Another save can come between this one and its answer, which then lists the channels of that one.
+  if (stored?.length !== sent.channels.length) return;
+  for (const [i, was] of sent.channels.entries()) {
+    const row = state.channels.find((c) => c._uid === was._uid);
+    if (!row || stored[i].channelType !== was.channelType) continue;
+    const { _uid, ...now } = toChannelDef(stored[i]);
+    const moved = row.destination !== was.destination;
+    const edited: Partial<ChannelDef> = {};
+    if (moved) {
+      edited.destination = row.destination;
+      edited.storedAddressFollowUps = now.sendsFollowUps;
+    }
+    if (moved || row.sendsFollowUps !== was.sendsFollowUps)
+      edited.sendsFollowUps = row.sendsFollowUps;
+    if (row.destinationLabel !== was.destinationLabel)
+      edited.destinationLabel = row.destinationLabel;
+    if (JSON.stringify(row.metadata) !== JSON.stringify(was.metadata))
+      edited.metadata = row.metadata;
+    if (row.fromLevel !== was.fromLevel) edited.fromLevel = row.fromLevel;
+    if (row.hasSecret !== was.hasSecret) edited.hasSecret = row.hasSecret;
+    // A typed secret is stored now, but only for the address it was sent with.
+    const secret = moved || row.secret !== was.secret ? row.secret : undefined;
+    Object.assign(row, now, edited, { secret });
+  }
 }
 
 /**
@@ -1378,15 +1419,17 @@ export interface ChannelDef extends ChannelState {
   /** Signing secret typed into the webhook editor. Write-only; never read back. */
   secret?: string;
   /**
-   * Whether a stored signing secret backs this channel. Loaded from the server and cleared by the
-   * editor's remove action, which is what distinguishes "keep the secret I was never shown" from
-   * "there should be no secret".
+   * Whether the server holds a signing secret for the stored address. Cleared by the editor's
+   * remove action, which is what distinguishes "keep the secret I was never shown" from "there
+   * should be no secret". See {@link keepsStoredSecret}.
    */
   hasSecret?: boolean;
   /** The lowest escalation level a send goes to this channel at; 0 or unset for every send. */
   fromLevel?: number;
   /** Whether a webhook also gets a message when an alert it got ends or is acknowledged. */
   sendsFollowUps?: boolean;
+  /** `sendsFollowUps` as it was at the stored address, while the row holds another one. */
+  storedAddressFollowUps?: boolean;
 }
 
 /** Metadata shape for a <c>device_action</c> channel. */

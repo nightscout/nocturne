@@ -47,6 +47,7 @@
     currentChannelState,
     isDestinationWithheld,
     isStoredChannel,
+    keepsStoredSecret,
     savedLevel,
     type ChannelDef,
     type ConditionNode,
@@ -521,7 +522,7 @@
                   autocomplete="off"
                   size="sm"
                   placeholder={
-                    ch.hasSecret ? "Saved. Type to replace" : "Shared with your receiver"
+                    keepsStoredSecret(ch) ? "Saved. Type to replace" : "Shared with your receiver"
                   }
                   aria-describedby="channel-secret-helper-{i}"
                   value={ch.secret ?? ""}
@@ -529,7 +530,7 @@
                     channels[i].secret = e.currentTarget.value;
                   }}
                 />
-                {#if ch.hasSecret}
+                {#if keepsStoredSecret(ch)}
                   <Button
                     type="button"
                     variant="ghost"
@@ -548,7 +549,7 @@
                 Set this to have Nocturne sign each request with an
                 <code>X-Nocturne-Signature</code> header your receiver can verify. Leave blank if
                 your receiver does not check signatures.{#if
-                  ch.hasSecret && !isDestinationWithheld(ch)
+                  keepsStoredSecret(ch) && !isDestinationWithheld(ch)
                 }
                   Changing the URL above does not carry the saved secret over. Enter it again.
                 {/if}
