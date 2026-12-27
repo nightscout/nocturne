@@ -207,8 +207,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         CancellationToken cancellationToken)
     {
         var result = new SyncResult { Success = true };
-        _unreadable.Clear();
-        _unreadDoses.Clear();
         _movedFinds = new FindAllowance();
         _spanFinds = new FindAllowance();
         _lookups.Prune(LookupSource, Clock.GetUtcNow().UtcDateTime);
@@ -356,8 +354,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
         }
 
-        result.ItemsUnreadable = _unreadable.Count;
-        result.DosesUnreadable = _unreadDoses.Count;
         return result;
     }
 
@@ -1144,6 +1140,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         CountUnreadDoses([.. foundTreatments.Where(t => t.UnreadDoses != UnreadDoses.None)], "FollowMovedTreatments");
         var readable = foundTreatments.Where(t => t.UnreadDoses == UnreadDoses.None)
             .Select(t => LegacyIdCase.Stored(t.Id)!).ToHashSet(StringComparer.Ordinal);
+        foreach (var treatment in foundTreatments.Where(t => t.UnreadDoses == UnreadDoses.None && t.Id is not null))
+            Unread.AddRead(UnreadKeyOf<Treatment>(treatment.Id!));
         var followed = await PublishRecentAsync(found, config, cancellationToken);
         var left = recent is RecentRecords<Treatment> read
             ? await PublishRecentAsync(OtherDocuments(read, deleted: gone.Count > 0), config, cancellationToken)
@@ -1775,9 +1773,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         }
 
         var foods = ReadPublished(documents, operation, new NightscoutDocumentReader<Food>());
-        // The upstream document is whole: a field it no longer has is removed here too
         foreach (var food in foods)
-            food.ExtensionData ??= [];
+            food.AsWholeDocument();
 
         _logger.LogInformation(
             "[{ConnectorSource}] Retrieved {Count} food records from Nightscout",

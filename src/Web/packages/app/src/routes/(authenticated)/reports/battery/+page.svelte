@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    formatLocale,
+    formatDateTimeCompact,
     formatNumericDate,
     onePlacePercent,
     typedPercent,
@@ -31,6 +31,8 @@
   import { getBatteryReportData } from "#lib/api/battery.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -66,13 +68,7 @@
     minutes ? formatMinutesDuration(minutes) : "N/A";
 
   function formatDateShort(mills?: number | null): string {
-    if (!mills) return "Unknown";
-    return new Date(mills).toLocaleDateString(formatLocale(), {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return mills ? formatDateTimeCompact(mills, reportTimeZone()) : "Unknown";
   }
 
   /** Icon for each `level` bucket the API serves (0, 25, 50, 75, 100). */
@@ -134,6 +130,8 @@
         body="Battery data is collected from devices that report uploader status. Make sure your CGM uploader app is sending device status data."
       />
     {:else}
+      <TimeZoneLine />
+
       {#if allDevices.length > 1}
         <div class="flex gap-2 flex-wrap print:hidden">
           <Button

@@ -14,7 +14,7 @@ import {
   type RecurringEventsRules,
 } from "#lib/api/index.js";
 import { bgDelta, bgLabel, hourLabel, time, bgText, wholePercent } from "#lib/utils/formatting.js";
-import { shownGlucoseWithUnit } from "#lib/utils/shown-glucose.svelte.js";
+import { estimated, shownGlucoseWithUnit } from "#lib/utils/shown-glucose.svelte.js";
 import { plural } from "#lib/utils/plural.js";
 import { atMinute, twoPlaces } from "./daily-profile-view";
 import type { HourBar } from "./loop-health-view";
@@ -264,7 +264,7 @@ export function occurrenceFigures(o: RecurringEventOccurrence): string[] {
   if (o.drop != null) figures.push(`Decrease ${bgDelta(o.drop, false)} ${units}`);
   if (o.nadir != null)
     figures.push(`Lowest ${shownGlucoseWithUnit(o.nadir, o.nadirOutsideSensorRange)}`);
-  if (o.mean != null) figures.push(`Mean ${bgText(o.mean)} ${units}`);
+  if (o.mean != null) figures.push(`Mean ${estimated(bgText(o.mean), o.meanIsEstimate)} ${units}`);
   if (o.hoursAfterMeal != null)
     figures.push(`Peak ${twoPlaces(o.hoursAfterMeal)} h after the meal`);
   if (o.minutes != null) figures.push(plural(Math.round(o.minutes), ["# minute", "# minutes"]));

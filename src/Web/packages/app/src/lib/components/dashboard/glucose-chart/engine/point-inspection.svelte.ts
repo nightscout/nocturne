@@ -20,13 +20,15 @@ export type InspectionDialog = "picker" | "glucose" | "delivery" | "treatment" |
 export interface InspectionContext {
   iob?: number;
   /** The server's reason `iob` is unknown. */
-  noInsulinActionTime: boolean;
+  iobMissingSettings?: readonly MissingTherapySetting[];
   cob?: number;
   /** The settings whose absence left `cob` unknown, as the server gave them. */
   cobMissingSettings?: readonly MissingTherapySetting[];
   basalRate?: number;
   scheduledBasalRate?: number;
   basalOrigin?: BasalDeliveryOrigin;
+  /** The bolus that is the same insulin as the extended bolus in the basal. */
+  basalCountedByBolus?: ChartBasalPoint["countedByBolus"];
   pumpMode?: string;
   overrideState?: string;
   profileName?: string;
@@ -37,6 +39,7 @@ export interface InspectionContext {
     bolusType?: string;
     treatmentId?: string;
     dataSource?: string;
+    extendedPartInBasal?: boolean;
   };
   nearbyCarbs?: {
     carbs?: number;
@@ -82,7 +85,7 @@ export interface PointInspection {
 /** Series data getters needed for context gathering */
 export interface InspectionSeriesData {
   iobData: () => SeriesPoint[];
-  noInsulinActionTime: () => boolean;
+  iobMissingSettings: () => readonly MissingTherapySetting[];
   cobData: () => SeriesPoint[];
   cobMissingSettings: () => readonly MissingTherapySetting[];
   basalData: () => ChartBasalPoint[];
@@ -99,8 +102,8 @@ export function createPointInspection(
    * than inspection there (logging an entry at that time).
    */
   alwaysPick: () => boolean = () => false,
-  /** The chart is on a public share. */
-  shared: () => boolean = () => false
+  /** `basalMayBeHidden` of the viewer. */
+  basalHidden: () => boolean = () => false
 ): PointInspection {
   let timestamp = $state<Date | null>(null);
   let glucosePoint = $state<InspectedGlucose | null>(null);
@@ -137,7 +140,7 @@ export function createPointInspection(
       opts.push({
         type: "delivery",
         label: "Delivery",
-        preview: noBasalScheduleLabel(shared()),
+        preview: noBasalScheduleLabel(basalHidden()),
       });
     }
 
@@ -190,12 +193,13 @@ export function createPointInspection(
 
     context = {
       iob: iobVal?.value ?? undefined,
-      noInsulinActionTime: iobVal?.value == null && seriesData.noInsulinActionTime(),
+      iobMissingSettings: iobVal?.value == null ? seriesData.iobMissingSettings() : undefined,
       cob: cobVal?.value ?? undefined,
       cobMissingSettings: cobVal?.value == null ? seriesData.cobMissingSettings() : undefined,
       basalRate: basal ? basal.rate : basalDelivery?.rate,
       scheduledBasalRate: basal?.scheduledRate,
       basalOrigin: basal?.origin ?? basalDelivery?.origin,
+      basalCountedByBolus: basal?.countedByBolus,
       pumpMode: pumpMode?.state,
       overrideState: override?.state,
       profileName: profile?.state,
@@ -207,6 +211,7 @@ export function createPointInspection(
             bolusType: nearbyBol.bolusType,
             treatmentId: nearbyBol.treatmentId,
             dataSource: nearbyBol.dataSource,
+            extendedPartInBasal: nearbyBol.extendedPartInBasal,
           }
         : undefined,
       nearbyCarbs: nearbyCarb

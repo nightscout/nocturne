@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Legacy;
@@ -39,6 +40,8 @@ public sealed class TreatmentSocketCollection(
 
     protected override Treatment Prepare(Treatment record) => processing.ProcessTreatment(record);
 
+    protected override void KeepSent(Treatment record, JsonElement sent) => UnreadDoseFields.KeepSent(record, sent);
+
     /// <summary>
     /// Moves the treatment as <see cref="LegacyRetime"/> does on every path. A change that leaves no time
     /// is dated as <see cref="IDocumentProcessingService.ProcessTimestamp"/> dates it, as the v1 write does.
@@ -53,7 +56,7 @@ public sealed class TreatmentSocketCollection(
 
     /// <remarks>Its own app can take back an upload that reads show nothing of, being another source's copy.</remarks>
     protected override async Task<IReadOnlyList<Treatment>> GetAsync(string id, CancellationToken cancellationToken) =>
-        NoneOrOne(await treatments.GetTreatmentToEditAsync(id, cancellationToken)
+        NoneOrOne(await treatments.GetWholeTreatmentToEditAsync(id, cancellationToken)
             ?? await treatments.GetUploadedTreatmentAsync(id, cancellationToken));
 
     protected override async Task<IReadOnlyList<Treatment>> CreateAsync(

@@ -308,6 +308,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PageViewCountEntity> PageViewCounts { get; set; }
 
+    public DbSet<UsageReportStateEntity> UsageReportStates { get; set; }
+
     /// <summary>
     /// Notices senders outside Nocturne sent to members (not tenant-scoped), one per sender, tenant,
     /// member and key.
@@ -423,6 +425,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     /// <summary>Submitted records answered but not stored; see <see cref="RejectedUploadEntity"/>.</summary>
     public DbSet<RejectedUploadEntity> RejectedUploads { get; set; }
+
+    /// <summary>What the connectors could not read; see <see cref="ConnectorUnreadRecordEntity"/>.</summary>
+    public DbSet<ConnectorUnreadRecordEntity> ConnectorUnreadRecords { get; set; }
 
     public DbSet<CalibrationEntity> Calibrations { get; set; }
 
@@ -561,6 +566,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// One row per tenant: the Do Not Disturb manual toggle, scheduled DND window, and timezone.
     /// </summary>
     public DbSet<TenantAlertSettingsEntity> TenantAlertSettings { get; set; }
+
+    /// <summary>The messages of a Nocturne Relay outage to the fallback channels.</summary>
+    public DbSet<RelayNoticeDeliveryEntity> RelayNoticeDeliveries { get; set; }
 
     /// <summary>
     /// Scoped Do Not Disturb windows (ADR 0004): independent per-scope mutes with client-supplied ids.

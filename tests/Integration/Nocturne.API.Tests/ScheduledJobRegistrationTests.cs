@@ -38,7 +38,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("demo-sample-seed", JobEnrolment.OnRequest),
         ("duplicate-flag-audit", JobEnrolment.PerTenant),
         ("duplicate-relay-primary-repick-v3", JobEnrolment.PerTenant),
-        ("duplicate-stored-dose-merge", JobEnrolment.PerTenant),
+        ("duplicate-stored-dose-merge-v2", JobEnrolment.PerTenant),
         ("glucose-stream-recompute", JobEnrolment.PerTenant),
         ("glucose-stream-recompute-repair", JobEnrolment.OnRequest),
         ("glucose-stream-recompute-requested", JobEnrolment.OnRequest),
@@ -46,7 +46,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("key-ring-notice", JobEnrolment.Platform),
         ("legacy-id-case-backfill", JobEnrolment.PerTenant),
         ("legacy-id-case-profile-backfill", JobEnrolment.PerTenant),
-        ("wire-hash-backfill", JobEnrolment.PerTenant),
+        ("wire-hash-backfill-v2", JobEnrolment.PerTenant),
         ("low-disk-notice", JobEnrolment.Platform),
         ("membership-lapse", JobEnrolment.Platform),
         ("migration-run", JobEnrolment.OnRequest),
@@ -78,6 +78,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("tracker-alert-rule-backfill", JobEnrolment.PerTenant),
         ("trio-target-backfill", JobEnrolment.PerTenant),
         ("trusted-device-cleanup", JobEnrolment.Platform),
+        ("usage-report", JobEnrolment.Platform),
         ("wrapped-link-purge", JobEnrolment.PerTenant),
     ];
 

@@ -119,7 +119,7 @@ describe("data quality page", () => {
 
       detect = () => ({ totalSuggestionsCreated: 2, nightsProcessed: 1 });
       await run().click();
-      await expect.element(page.getByText(/Found 2 compression/)).toBeVisible();
+      await expect.element(page.getByText(/2 compression lows found/)).toBeVisible();
       await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
     });
   });

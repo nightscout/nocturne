@@ -5,8 +5,9 @@ using Nocturne.Infrastructure.Data;
 namespace Nocturne.API.Services.BackgroundServices;
 
 /// <summary>
-/// Once per tenant, merges the stored boluses and temp basals that two sources reported one pump step apart and that
-/// were left as two doses (<see cref="IDuplicateReconciler.MergeStoredDosesAsync"/>), a slice at a time.
+/// Once per tenant, merges the stored boluses and temp basals that two sources reported one pump step apart, or that
+/// Tidepool holds several times, and that were left as doses of their own
+/// (<see cref="IDuplicateReconciler.MergeStoredDosesAsync"/>), a slice at a time.
 /// </summary>
 /// <remarks>
 /// A job that returns <see cref="JobOutcome.Done"/> never comes due again for its row, so a later change to what counts
@@ -15,7 +16,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Merges stored duplicate groups of boluses and temp basals (MergeStoredDosesAsync): links, is_duplicate and the group's primary. It changes no insulin, carbs, time, duration, rate or identity column of a record row.")]
 internal sealed class StoredDoseMergeJob : IScheduledJob
 {
-    internal const string JobName = "duplicate-stored-dose-merge";
+    internal const string JobName = "duplicate-stored-dose-merge-v2";
 
     /// <summary>From the start of one slice to the next, longer than a slice.</summary>
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);

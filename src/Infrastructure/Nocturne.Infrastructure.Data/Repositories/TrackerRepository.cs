@@ -393,6 +393,14 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         return await InstanceByIdAsync(lease.Context, id, cancellationToken);
     }
 
+    /// <inheritdoc />
+    public virtual async Task<TrackerInstance?> FindRunAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        var db = lease.Context;
+        return await db.WriteWithHistoryClampLiftedAsync(token => InstanceByIdAsync(db, id, token), cancellationToken);
+    }
+
     private static async Task<TrackerInstance?> InstanceByIdAsync(
         NocturneDbContext db, Guid id, CancellationToken cancellationToken) =>
         await Runs(db).FirstOrDefaultAsync(i => i.Id == id, cancellationToken) is { } row

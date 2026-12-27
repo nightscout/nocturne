@@ -52,7 +52,7 @@ public class ExtendedBolusOfTwoSourcesReaderTests
     }
 
     private CurrentBasalReader Current(bool bolusStored) => new(
-        Reader(bolusStored), Mock.Of<IApsSnapshotRepository>(), new CategoryReadContext(), NullLogger<CurrentBasalReader>.Instance);
+        Reader(bolusStored), Mock.Of<IApsSnapshotRepository>(), new CategoryReadContext(), TimeProvider.System, NullLogger<CurrentBasalReader>.Instance);
 
     [Theory]
     [InlineData(true, 1.0, TempBasalOrigin.Scheduled)]
@@ -72,7 +72,7 @@ public class ExtendedBolusOfTwoSourcesReaderTests
     public async Task ATempBasalThatRunsOnAfterTheBolusIsShownWithItsOwnEnd()
     {
         var current = new CurrentBasalReader(
-            Reader(bolusStored: true, minutes: 30), Mock.Of<IApsSnapshotRepository>(), new CategoryReadContext(),
+            Reader(bolusStored: true, minutes: 30), Mock.Of<IApsSnapshotRepository>(), new CategoryReadContext(), TimeProvider.System,
             NullLogger<CurrentBasalReader>.Instance);
 
         var basal = (await current.ReadAsync(new DateTimeOffset(Start.AddHours(1)).ToUnixTimeMilliseconds(), CancellationToken.None))!;

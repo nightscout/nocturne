@@ -147,6 +147,7 @@ public class GlookoDeletedBasalSyncTests
                     GlookoConstants.NormalBolusesPath, GlookoConstants.FoodsPath, GlookoConstants.Ssv2ExtendedBolusesPath,
                     GlookoConstants.Ssv2InjectionBolusesPath, GlookoConstants.Ssv2InjectionBasalsPath,
                     GlookoConstants.Ssv2InsulinEventsPath, GlookoConstants.Ssv2CarbsEventsPath,
+                    .. GlookoDeletedRecordSyncTests.Records.Select(row => (string)row[0]),
                 ]);
         account.Requests.Should().Contain(uri => uri.Query.Contains("sendSoftDeleted=false"));
     }

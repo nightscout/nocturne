@@ -789,7 +789,7 @@ public class CobCalculatorTests
 
     private static CobCalculator CalculatorAcrossTime(
         double? dia, Func<long, double?> carbRatioAt, Func<long, double?> carbAbsorptionRateAt,
-        double? sensitivityValue = DefaultSensitivity)
+        double? sensitivityValue = DefaultSensitivity, bool takesNoInsulin = false)
     {
         var sensitivity = new Mock<ISensitivityResolver>();
         sensitivity
@@ -806,6 +806,7 @@ public class CobCalculatorTests
         therapySettings
             .Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(dia);
+        therapySettings.Setup(t => t.TakesNoInsulinAsync(It.IsAny<CancellationToken>())).ReturnsAsync(takesNoInsulin);
         var aps = new Mock<IApsSnapshotRepository>();
         aps
             .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -937,6 +938,43 @@ public class CobCalculatorTests
             CarbsAt(Now - 30 * Minute, 40), [], null, PumpSuspensions.None, Now);
 
         Assert.Null(result);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(DefaultSensitivity)]
+    public async Task APersonWhoTakesNoInsulin_NeedsNoCarbRatio_TheirCarbsAbsorbAtTheRateAlone(double? sensitivity)
+    {
+        var carbs = CarbsAt(Now - 60 * Minute, 45);
+        var snapshot = new TherapySnapshot(
+            null, CarbAbsorptionRate, null, null, 0,
+            sensitivity is { } value ? [new ScheduleEntry { TimeAsSeconds = 0, Value = value }] : null,
+            carbRatioEntries: null, takesNoInsulin: true);
+
+        var live = await CalculatorAcrossTime(null, _ => null, _ => CarbAbsorptionRate, sensitivity, takesNoInsulin: true)
+            .CalculateTotalAsync(carbs, [], null, PumpSuspensions.None, Now);
+        var chart = _calculator.FromCarbIntakes(carbs, [], null, snapshot, (_, _) => null, Now);
+
+        Assert.Equal(25, live!.Cob, 6);
+        Assert.Equal(25, chart!.Cob, 6);
+        Assert.Null(live.RawCarbImpact);
+    }
+
+    [Fact]
+    public async Task APersonWhoTakesNoInsulin_StillNeedsTheAbsorptionRate_AndIsAskedForNothingElse()
+    {
+        var live = new List<IReadOnlyList<MissingTherapySetting>>();
+        var chart = new List<IReadOnlyList<MissingTherapySetting>>();
+        var carbs = CarbsAt(Now - 60 * Minute, 45);
+
+        Assert.Null(await CalculatorAcrossTime(null, _ => null, _ => null, takesNoInsulin: true)
+            .CalculateTotalAsync(carbs, [], null, PumpSuspensions.None, Now, onUnknown: live.Add));
+        Assert.Null(_calculator.FromCarbIntakes(
+            carbs, [], null, new TherapySnapshot(null, null, null, null, 0, null, null, takesNoInsulin: true),
+            (_, _) => null, Now, chart.Add));
+
+        Assert.Equal([MissingTherapySetting.AbsorptionRate], Assert.Single(live));
+        Assert.Equal([MissingTherapySetting.AbsorptionRate], Assert.Single(chart));
     }
 
     [Fact]

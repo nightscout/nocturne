@@ -1,8 +1,10 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.MyFitnessPal.Mappers;
 
@@ -81,6 +83,16 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
 
         return imports;
     }
+
+    /// <summary>The key of a diary entry that could not be read (<see cref="UnreadRecord.Key"/>).</summary>
+    internal static string KeyOf(string entryId) => UnreadRecord.KeyOf("entry", entryId);
+
+    /// <summary>
+    ///     Stands for the <paramref name="count"/> diary entries that came with no id. Nothing tells one of them from
+    ///     another, so each is only a number. A read of the whole diary that has none ends them all.
+    /// </summary>
+    internal static List<FeedRecord> WithoutId(int count) =>
+        [.. Enumerable.Range(1, count).Select(n => new FeedRecord(UnreadRecord.KeyOf("entry-without-id", n), At: null, IsUnread: true))];
 
     /// <summary>
     ///     The catalogue food of an entry, with its nutrients and the serving they are for. It has only a name
