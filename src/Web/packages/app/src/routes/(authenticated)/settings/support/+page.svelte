@@ -423,4 +423,9 @@
   </Card>
 </div>
 
-<IssueCreatorDialog bind:open={dialogOpen} template={selectedTemplate} {useOperatorSupport} />
+<IssueCreatorDialog
+  bind:open={dialogOpen}
+  template={selectedTemplate}
+  {useOperatorSupport}
+  reporterShared={supportConfig?.reporterShared ?? false}
+/>

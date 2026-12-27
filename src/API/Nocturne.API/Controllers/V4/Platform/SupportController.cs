@@ -6,7 +6,9 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
 
@@ -29,6 +31,7 @@ internal sealed record SupportImageLimits(int MaxCount, long MaxBytesEach, long 
 public class SupportController(
     GitHubIssueService githubService,
     ISupportDiagnosticsService diagnosticsService,
+    ISubjectRepository subjects,
     IOptions<GitHubIssueOptions> options,
     IOptions<OperatorConfiguration> operatorOptions,
     ILogger<SupportController> logger) : ControllerBase
@@ -55,6 +58,13 @@ public class SupportController(
     /// Validated against <see cref="RelayImageLimits"/> when this instance will relay, so a
     /// submission the relay would refuse is refused here instead of after the upload.
     /// </remarks>
+    /// <param name="contactEmail">
+    /// An address the person typed for replies. Used only with <paramref name="shareReporter"/>.
+    /// </param>
+    /// <param name="shareReporter">
+    /// True when the form told the person that their name, email and site are sent. Without it the
+    /// report names nobody, so a client that shows no such notice cannot share them unannounced.
+    /// </param>
     // No [RemoteCommand]: command arguments are devalue-serialised and cannot
     // carry File objects. The frontend submits through the hand-maintained
     // form remote in support.remote.ts, which models the multipart upload.
@@ -75,6 +85,8 @@ public class SupportController(
         [FromForm] string? timeRange,
         [FromForm] string diagnosticInfo,
         [FromForm] List<IFormFile>? images,
+        [FromForm] string? contactEmail,
+        [FromForm] bool? shareReporter,
         CancellationToken ct)
     {
         var request = new CreateIssueRequest
@@ -98,7 +110,8 @@ public class SupportController(
             return validationError;
 
         return relay
-            ? await SubmitAsync(() => RelayAsync(request, images, ct), "support issue (relayed)")
+            ? await SubmitAsync(
+                () => RelayAsync(request, images, shareReporter == true, contactEmail, ct), "support issue (relayed)")
             : await SubmitAsync(() => CreateLocallyAsync(request, images, ct), "support issue");
     }
 
@@ -234,7 +247,11 @@ public class SupportController(
     }
 
     private async Task<CreateIssueResponse> RelayAsync(
-        CreateIssueRequest request, IReadOnlyList<IFormFile> images, CancellationToken ct)
+        CreateIssueRequest request,
+        IReadOnlyList<IFormFile> images,
+        bool shareReporter,
+        string? contactEmail,
+        CancellationToken ct)
     {
         using var content = new MultipartFormDataContent();
         content.Add(new StringContent(request.Template), "template");
@@ -254,7 +271,69 @@ public class SupportController(
             content.Add(streamContent, "images", image.FileName);
         }
 
+        if (shareReporter && await FindReporterAsync(ct) is { } reporter)
+            AddReporter(content, reporter, contactEmail);
+
         return await githubService.RelayAsync(content, ct);
+    }
+
+    private void AddReporter(MultipartFormDataContent content, SubjectRecord reporter, string? contactEmail)
+    {
+        AddIfPresent("reporterName", reporter.Name);
+        if (!string.IsNullOrWhiteSpace(reporter.Email))
+        {
+            AddIfPresent("reporterEmail", reporter.Email);
+            AddIfPresent("reporterEmailConfirmed", reporter.EmailConfirmedAt is null ? "false" : "true");
+        }
+        AddIfPresent("reporterSite", HttpContext.GetTenantContext()?.Slug);
+        AddIfPresent("contactEmail", contactEmail?.Trim());
+
+        void AddIfPresent(string field, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+                content.Add(new StringContent(value), field);
+        }
+    }
+
+    /// <summary>
+    /// The account a report from this caller names, or null when it names nobody: the instance does
+    /// not share reporters, or the credential is not the person's own sign-in to an account of this
+    /// server.
+    /// </summary>
+    /// <remarks>
+    /// Read from the account's row, because the session carries no email confirmation and can hold a
+    /// name or address that has changed since.
+    /// </remarks>
+    private async Task<SubjectRecord?> FindReporterAsync(CancellationToken ct)
+    {
+        if (!githubService.SharesReporter
+            || RequireInteractiveSessionAttribute.Refuses(HttpContext)
+            || OwnAccountCaller.SubjectId(HttpContext) is not { } subjectId)
+            return null;
+
+        return await subjects.GetAsync(subjectId, ct) is { HoldsStanding: true } subject ? subject : null;
+    }
+
+    /// <summary>
+    /// Returns what a report from the caller would tell the support team about them. Names nobody
+    /// when this server does not share it, or when the caller is not signed in with their own account.
+    /// </summary>
+    [HttpGet("reporter")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(SupportReporterResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<SupportReporterResponse>> GetSupportReporter(CancellationToken ct)
+    {
+        if (await FindReporterAsync(ct) is not { } reporter)
+            return Ok(new SupportReporterResponse());
+
+        return Ok(new SupportReporterResponse
+        {
+            Identified = true,
+            Name = reporter.Name,
+            Email = reporter.Email,
+            EmailConfirmed = reporter.Email is not null && reporter.EmailConfirmedAt is not null,
+            Site = HttpContext.GetTenantContext()?.Slug,
+        });
     }
 
     /// <summary>
@@ -355,6 +434,7 @@ public class SupportController(
                     Label = portal.Label ?? operatorLabel,
                 }
                 : null,
+            ReporterShared = githubService.SharesReporter,
         });
     }
 }

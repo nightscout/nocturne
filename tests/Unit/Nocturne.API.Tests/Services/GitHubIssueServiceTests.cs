@@ -199,6 +199,7 @@ public class GitHubIssueServiceTests
         // /issues is [Authorize], and the relay carries no credential.
         options.RelayUrl.Should().Be("https://nocturne.run/api/v4/support/relay");
         options.AcceptRelayedIssues.Should().BeFalse();
+        options.RelayReporter.Should().BeFalse();
     }
 
     [Fact]

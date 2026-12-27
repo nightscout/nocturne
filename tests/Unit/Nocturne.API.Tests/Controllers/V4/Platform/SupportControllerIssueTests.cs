@@ -14,6 +14,8 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Services;
 using Nocturne.API.Tests.RateLimiting;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Controllers.V4.Platform;
 
@@ -45,12 +47,14 @@ public class SupportControllerIssueTests : IDisposable
             : Json(HttpStatusCode.Created, """{"number":7,"html_url":"https://github.com/o/r/issues/7"}""");
     }
 
-    private SupportController CreateController(string? pat = Pat, bool acceptRelay = true)
+    private SupportController CreateController(
+        string? pat = Pat, bool acceptRelay = true, bool relayReporter = false, SubjectRecord? subject = null)
     {
         var options = Options.Create(new GitHubIssueOptions
         {
             IssuesPat = pat,
             AcceptRelayedIssues = acceptRelay,
+            RelayReporter = relayReporter,
             RelayUrl = RelayUrl,
             Owner = "o",
             Repo = "r",
@@ -69,9 +73,14 @@ public class SupportControllerIssueTests : IDisposable
 
         var service = new GitHubIssueService(factory.Object, options, NullLogger<GitHubIssueService>.Instance);
 
+        var subjects = new Mock<ISubjectRepository>();
+        if (subject is not null)
+            subjects.Setup(s => s.GetAsync(subject.Id, It.IsAny<CancellationToken>())).ReturnsAsync(subject);
+
         return new SupportController(
             service,
             Mock.Of<ISupportDiagnosticsService>(),
+            subjects.Object,
             options,
             Options.Create(new OperatorConfiguration()),
             NullLogger<SupportController>.Instance)
@@ -93,10 +102,11 @@ public class SupportControllerIssueTests : IDisposable
             form.Template, form.Title, form.Description, "1. Open", "Works", "Blank",
             null, null, form.DiagnosticInfo, form.Images, CancellationToken.None);
 
-    private static Task<ActionResult<CreateIssueResponse>> Direct(SupportController controller, Form form) =>
+    private static Task<ActionResult<CreateIssueResponse>> Direct(
+        SupportController controller, Form form, string? contactEmail = null, bool? shareReporter = null) =>
         controller.CreateIssue(
             form.Template, form.Title, form.Description, "1. Open", "Works", "Blank",
-            null, null, form.DiagnosticInfo, form.Images, CancellationToken.None);
+            null, null, form.DiagnosticInfo, form.Images, contactEmail, shareReporter, CancellationToken.None);
 
     private IFormFile Image(
         string contentType = "image/png", long size = 64, byte[]? header = null, string name = "shot.png")
@@ -426,6 +436,199 @@ public class SupportControllerIssueTests : IDisposable
 
         StatusOf(result).Should().Be(502);
     }
+
+    // --- who sent it -----------------------------------------------------------
+
+    private const string ContactEmail = "typed@example.test";
+
+    private static readonly string[] ReporterFields =
+        ["reporterName", "reporterEmail", "reporterEmailConfirmed", "reporterSite", "contactEmail"];
+
+    private static readonly SubjectRecord Reporter = new(
+        Guid.CreateVersion7(), "Ada Example", null, "ada@example.test", DateTime.UtcNow.AddDays(-3), null,
+        IsActive: true, IsSystemSubject: false, IsDemoSubject: false, SubjectKind.Local, IsPlatformAdmin: false,
+        "Approved", null, null, null, null, DateTime.UtcNow, DateTime.UtcNow, null, []);
+
+    private static AuthContext Session(
+        AuthType type = AuthType.SessionCookie, bool handedOff = false) => new()
+    {
+        IsAuthenticated = true,
+        AuthType = type,
+        SubjectId = Reporter.Id,
+        SubjectName = "Name in the token",
+        Email = "token@example.test",
+        IsHandedOff = handedOff,
+    };
+
+    private static SupportController SignedIn(SupportController controller, AuthContext auth)
+    {
+        controller.HttpContext.Items[AuthContextKeys.AuthContext] = auth;
+        controller.HttpContext.SetTenantContext(
+            new TenantContext(Guid.CreateVersion7(), "ada-site", "Ada's site", IsActive: true, IsDemo: false));
+        return controller;
+    }
+
+    private static string? FieldOf(string body, string field)
+    {
+        var lines = body.ReplaceLineEndings("\n").Split('\n');
+        var header = Array.FindIndex(lines, l =>
+            l.StartsWith("Content-Disposition", StringComparison.Ordinal)
+            && l.EndsWith($"name={field}", StringComparison.Ordinal));
+        return header < 0 ? null : lines[Array.IndexOf(lines, "", header) + 1];
+    }
+
+    private void AssertTheReportNamesNobody()
+    {
+        var body = _sent.Should().ContainSingle().Subject.Body;
+        ReporterFields.Should().OnlyContain(field => FieldOf(body, field) == null);
+        body.Should().NotContain(Reporter.Name).And.NotContain(Reporter.Email!).And.NotContain(ContactEmail)
+            .And.NotContain("ada-site");
+    }
+
+    [Fact]
+    public async Task Reporter_IsReadFromTheAccount_AndSentToTheRelay()
+    {
+        var controller = SignedIn(CreateController(pat: null, relayReporter: true, subject: Reporter), Session());
+
+        StatusOf(await Direct(controller, new Form(), $" {ContactEmail} ", shareReporter: true)).Should().Be(201);
+
+        var body = _sent.Should().ContainSingle().Subject.Body;
+        FieldOf(body, "reporterName").Should().Be("Ada Example");
+        FieldOf(body, "reporterEmail").Should().Be("ada@example.test");
+        FieldOf(body, "reporterEmailConfirmed").Should().Be("true");
+        FieldOf(body, "reporterSite").Should().Be("ada-site");
+        FieldOf(body, "contactEmail").Should().Be(ContactEmail);
+    }
+
+    [Fact]
+    public async Task Reporter_WithAnUnconfirmedEmail_IsSentAsUnconfirmed()
+    {
+        var subject = Reporter with { EmailConfirmedAt = null };
+        var controller = SignedIn(CreateController(pat: null, relayReporter: true, subject: subject), Session());
+
+        await Direct(controller, new Form(), shareReporter: true);
+
+        var body = _sent.Should().ContainSingle().Subject.Body;
+        FieldOf(body, "reporterEmail").Should().Be("ada@example.test");
+        FieldOf(body, "reporterEmailConfirmed").Should().Be("false");
+        FieldOf(body, "contactEmail").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Reporter_WithNoEmail_SendsNoEmailFields()
+    {
+        var subject = Reporter with { Email = null, EmailConfirmedAt = null };
+        var controller = SignedIn(CreateController(pat: null, relayReporter: true, subject: subject), Session());
+
+        await Direct(controller, new Form(), shareReporter: true);
+
+        var body = _sent.Should().ContainSingle().Subject.Body;
+        FieldOf(body, "reporterName").Should().Be("Ada Example");
+        FieldOf(body, "reporterEmail").Should().BeNull();
+        FieldOf(body, "reporterEmailConfirmed").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Reporter_IsNotSent_UnlessTheInstanceOptedIn()
+    {
+        var controller = SignedIn(CreateController(pat: null, subject: Reporter), Session());
+
+        await Direct(controller, new Form(), ContactEmail, shareReporter: true);
+
+        AssertTheReportNamesNobody();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public async Task Reporter_IsNotSent_WhenTheFormGaveNoNotice(bool? shareReporter)
+    {
+        var controller = SignedIn(CreateController(pat: null, relayReporter: true, subject: Reporter), Session());
+
+        await Direct(controller, new Form(), ContactEmail, shareReporter);
+
+        AssertTheReportNamesNobody();
+    }
+
+    [Theory]
+    [InlineData(AuthType.Guest)]
+    [InlineData(AuthType.ApiKey)]
+    [InlineData(AuthType.DirectGrant)]
+    [InlineData(AuthType.InstanceKey)]
+    [InlineData(AuthType.PlatformAccess)]
+    [InlineData(AuthType.RemoteSession)]
+    public async Task Reporter_IsNotSent_ForACredentialThatIsNotTheirSignIn(AuthType type)
+    {
+        var controller = SignedIn(CreateController(pat: null, relayReporter: true, subject: Reporter), Session(type));
+
+        await Direct(controller, new Form(), ContactEmail, shareReporter: true);
+
+        AssertTheReportNamesNobody();
+        (await ReadReporterAsync(controller)).Should().BeEquivalentTo(new SupportReporterResponse());
+    }
+
+    [Fact]
+    public async Task Reporter_IsNotSent_ForAHandedOffSession()
+    {
+        var controller = SignedIn(
+            CreateController(pat: null, relayReporter: true, subject: Reporter), Session(handedOff: true));
+
+        await Direct(controller, new Form(), ContactEmail, shareReporter: true);
+
+        AssertTheReportNamesNobody();
+        (await ReadReporterAsync(controller)).Should().BeEquivalentTo(new SupportReporterResponse());
+    }
+
+    [Fact]
+    public async Task Reporter_IsNotSent_ForTheDemoVisitor()
+    {
+        var controller = SignedIn(
+            CreateController(pat: null, relayReporter: true, subject: Reporter with { IsDemoSubject = true }), Session());
+
+        await Direct(controller, new Form(), ContactEmail, shareReporter: true);
+
+        AssertTheReportNamesNobody();
+        (await ReadReporterAsync(controller)).Should().BeEquivalentTo(new SupportReporterResponse());
+    }
+
+    [Fact]
+    public async Task Reporter_IsNeverInAnIssueFiledFromHere()
+    {
+        var controller = SignedIn(CreateController(relayReporter: true, subject: Reporter), Session());
+
+        await Direct(controller, new Form(), ContactEmail, shareReporter: true);
+
+        AssertTheReportNamesNobody();
+        (await ReadReporterAsync(controller)).Should().BeEquivalentTo(new SupportReporterResponse());
+    }
+
+    [Theory]
+    [InlineData(nameof(SupportController.CreateIssue))]
+    [InlineData(nameof(SupportController.AcceptRelayedIssue))]
+    public void NoIngress_BindsAReporterFromTheClient(string action)
+    {
+        ActionMethod(action).GetParameters().Select(p => p.Name)
+            .Should().NotContain(name => name!.StartsWith("reporter", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task GetSupportReporter_ReturnsWhatAReportWouldSend()
+    {
+        var controller = SignedIn(CreateController(pat: null, relayReporter: true, subject: Reporter), Session());
+
+        (await ReadReporterAsync(controller)).Should().BeEquivalentTo(new SupportReporterResponse
+        {
+            Identified = true,
+            Name = "Ada Example",
+            Email = "ada@example.test",
+            EmailConfirmed = true,
+            Site = "ada-site",
+        });
+    }
+
+    private static async Task<SupportReporterResponse> ReadReporterAsync(SupportController controller) =>
+        (await controller.GetSupportReporter(CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>()
+            .Subject.Value.Should().BeOfType<SupportReporterResponse>().Subject;
 
     // --- attributes -------------------------------------------------------------
 
