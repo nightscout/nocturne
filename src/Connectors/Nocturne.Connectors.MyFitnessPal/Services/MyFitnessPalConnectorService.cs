@@ -136,26 +136,33 @@ public class MyFitnessPalConnectorService
         var storedMealNames = stored is null
             ? await StoredMealNamesOfMovedAsync(read.Entries, clock, from, to, mealNames, cancellationToken)
             : stored.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal);
-        var foodEntryImports = _mapper.Map(entries, clock, from, to, mealNames, storedMealNames);
-        if (stored is not null)
-        {
-            foodEntryImports.ForEach(import => import.IsRecorrection = true);
-            var undated = StoredInWindow().Count(read.Undated.Contains);
-            if (undated > 0)
-            {
-                result.ItemsUnreadable += undated;
-                _logger.LogWarning(
-                    "[{ConnectorSource}] Left {Count} stored food entries at their old time: no usable date",
-                    ConnectorSource, undated);
-            }
-        }
+        var moved = stored is null
+            ? storedMealNames.Keys.ToHashSet(StringComparer.Ordinal)
+            : entries.Where(e => !IsOnDay(clock, ParseEntryDate(e.Date)!.Value, stored[e.Id].ConsumedAt))
+                .Select(e => e.Id)
+                .ToHashSet(StringComparer.Ordinal);
+        var foodEntryImports = _mapper.Map(entries, clock, from, to, mealNames, storedMealNames, moved);
+        // Only an entry with no usable date is left out, so any date ends its note, also one outside the window.
+        foreach (var id in read.Entries.Select(entry => entry.Id).Concat(read.Deleted))
+            Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(id));
+        if (read is { CoversDiary: true, Unreadable: 0 })
+            Unread.AddReadAll(UnreadRecordKind.Record, read.Present.Select(MyFitnessPalFoodEntryMapper.KeyOf).ToHashSet());
 
-        if (read.Unreadable > 0)
-        {
-            result.ItemsUnreadable += read.Unreadable;
+        if (stored is not null)
+            foodEntryImports.ForEach(import => import.IsRecorrection = true);
+
+        // No date tells whether one is in the window, so a sync reports each it reads.
+        var undated = (stored is null ? read.Undated : StoredInWindow().Where(read.Undated.Contains))
+            .Except(read.Entries.Select(entry => entry.Id))
+            .Select(id => new FeedRecord(MyFitnessPalFoodEntryMapper.KeyOf(id), At: null, IsUnread: true)).ToList();
+        if (Unread.Take(UnreadRecordKind.Record, undated) > 0)
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out {Count} food entries with no usable date. One that is stored keeps its old time",
+                ConnectorSource, undated.Count);
+
+        if (Unread.Take(UnreadRecordKind.Record, MyFitnessPalFoodEntryMapper.WithoutId(read.Unreadable)) > 0)
             _logger.LogWarning(
                 "[{ConnectorSource}] Left out {Count} food entries that came with no id", ConnectorSource, read.Unreadable);
-        }
 
         // A bound the caller named is a request for that range, suggestions included.
         if (owedFrom is not null && request.IsCatchUp)
@@ -462,6 +469,9 @@ public class MyFitnessPalConnectorService
         /// </summary>
         public IEnumerable<string> Present => Entries.Select(e => e.Id).Concat(Undated);
 
+        /// <summary>The entries the source reports as deleted.</summary>
+        public IEnumerable<string> Deleted => Ids.Except(Present);
+
         /// <summary>Whether the read stopped at an answer that names an earlier page and gives no cursor to it.</summary>
         public bool LostCursor { get; init; }
 
@@ -521,7 +531,9 @@ public class MyFitnessPalConnectorService
             read.Entries, clock, DateTimeOffset.MinValue, headroom, rows, cancellationToken);
         var imports = _mapper.Map(
             read.Entries.Where(e => rows.ContainsKey(e.Id)), clock, DateTimeOffset.MinValue, headroom, mealNames,
-            rows.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal));
+            rows.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal), moved);
+        foreach (var import in imports)
+            Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(import.ExternalEntryId));
         await PublishRecordTypeAsync(result, activeTypes, imports, config, cancellationToken, context: "moved to another day");
 
         // An inferred time can be hours off, so one is outside only when its whole day is.
@@ -611,8 +623,9 @@ public class MyFitnessPalConnectorService
     }
 
     /// <summary>
-    /// The stored meal names of the entries in the window that the diary now has on another day, with neither a time
-    /// nor a meal name. On its stored day such an entry keeps its time, which can be better than the hour of its name.
+    /// The stored meal names of the entries that the diary now has on another day, one that overlaps the window, with
+    /// no time. Asks only for those that have no meal name either, and those whose meal hour is outside the window.
+    /// On its stored day such an entry keeps its time, which can be better than the hour of its name.
     /// </summary>
     private async Task<Dictionary<string, string>> StoredMealNamesOfMovedAsync(
         List<MfpFoodDiaryEntryNode> entries,
@@ -623,19 +636,26 @@ public class MyFitnessPalConnectorService
         CancellationToken cancellationToken)
     {
         var days = entries
-            .Where(e => !mealNames.ContainsKey(e.Id))
             .Select(e => (Entry: e, Date: ParseEntryDate(e.Date)!.Value))
-            .Where(e => clock.Overlaps(e.Date, from, to)
-                && MyFitnessPalFoodEntryMapper.ResolveConsumedAt(e.Entry, e.Date, mealName: null, clock).IsTimeInferred)
+            .Where(e => clock.Overlaps(e.Date, from, to) && NeedsTheStoredDay(e.Entry, e.Date))
             .ToDictionary(e => e.Entry.Id, e => e.Date, StringComparer.Ordinal);
         if (days.Count == 0 || Publisher is not { IsAvailable: true } publisher)
             return [];
 
         var stored = await publisher.Metadata.GetFoodEntriesByIdAsync(days.Keys, ConnectorSource, cancellationToken);
         return stored
-            .Where(e => !clock.Overlaps(days[e.ExternalEntryId], e.ConsumedAt, e.ConsumedAt))
+            .Where(e => !IsOnDay(clock, days[e.ExternalEntryId], e.ConsumedAt))
             .ToDictionary(e => e.ExternalEntryId, e => e.MealName, StringComparer.Ordinal);
+
+        bool NeedsTheStoredDay(MfpFoodDiaryEntryNode entry, DateOnly date)
+        {
+            var mealName = mealNames.GetValueOrDefault(entry.Id);
+            var (at, isInferred) = MyFitnessPalFoodEntryMapper.ResolveConsumedAt(entry, date, mealName, clock);
+            return isInferred && (mealName is null || at < from || at > to);
+        }
     }
+
+    private static bool IsOnDay(MyFitnessPalClock clock, DateOnly date, DateTimeOffset at) => clock.Overlaps(date, at, at);
 
     /// <summary>
     /// Resolves a meal name for each entry falling inside the sync window.

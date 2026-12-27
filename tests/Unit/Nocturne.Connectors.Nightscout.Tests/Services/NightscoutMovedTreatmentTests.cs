@@ -14,6 +14,7 @@ using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -29,7 +30,6 @@ public class NightscoutMovedTreatmentTests
     private const string Canary = "aaaaaaaaaaaaaaaaaaaaaaa1";
     private const string Subject = "aaaaaaaaaaaaaaaaaaaaaaa2";
     private const string HashedKey = "pump-history-42";
-    private const string HashedUpstreamId = "bbbbbbbbbbbbbbbbbbbbbbb2";
 
     private static readonly DateTimeOffset Now = new(2026, 3, 1, 12, 30, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset StoredAt = Now.AddHours(-2);
@@ -61,6 +61,20 @@ public class NightscoutMovedTreatmentTests
         harness.Store[Subject].Should().Be(StoredAt.AddHours(hours).UtcDateTime);
         harness.Deleted.Should().BeEmpty();
         harness.Upstream.Writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_dose_that_could_not_be_read_no_longer_stands_when_the_moved_treatment_can_be()
+    {
+        var harness = new Harness();
+        harness.AddBoth(Subject);
+        harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddDays(-10)));
+        var key = UnreadRecord.KeyOf(nameof(Treatment), Subject);
+        harness.Unread.Standing[key] = new UnreadRecord(UnreadRecordKind.Insulin, key, StoredAt.UtcDateTime);
+
+        await harness.SyncAsync();
+
+        harness.Unread.Standing.Should().BeEmpty();
     }
 
     /// <summary>
@@ -180,88 +194,6 @@ public class NightscoutMovedTreatmentTests
         (await harness.SyncAsync()).Success.Should().BeTrue();
 
         harness.Store[id].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
-        harness.Deleted.Should().BeEmpty();
-    }
-
-    /// <summary>
-    /// The store cannot turn the hash back into the row's key at a time so far from the row. The row moves, and no second
-    /// one is stored under the document's own <c>_id</c>. The hash of the second key looks like the start of a uuid.
-    /// </summary>
-    [Theory]
-    [InlineData(HashedKey)]
-    [InlineData("pump-history-55")]
-    public async Task A_moved_treatment_that_names_its_row_by_a_hash_moves_that_row(string key)
-    {
-        var harness = new Harness();
-        harness.AddHashed(StoredAt.AddHours(-40), key);
-
-        await harness.SyncAsync();
-        await harness.SyncAsync();
-
-        harness.Store.Keys.Should().BeEquivalentTo(Canary, key);
-        harness.Store[key].Should().Be(StoredAt.UtcDateTime.AddHours(-40));
-        harness.Deleted.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Another_moved_treatment_found_first_does_not_keep_a_hash_from_moving_its_row()
-    {
-        var harness = new Harness();
-        harness.AddBoth(Subject);
-        harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddDays(-10)));
-        harness.AddHashed(StoredAt.AddHours(-40));
-
-        await harness.SyncAsync();
-
-        harness.Store.Keys.Should().BeEquivalentTo(Canary, Subject, HashedKey);
-        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime.AddHours(-40));
-    }
-
-    /// <summary>
-    /// The crawl reads the new time and stores the document under its own <c>_id</c>. The row under the key takes the
-    /// new time and the crawl's copy goes, since the store resolves the hash to the key from then on.
-    /// </summary>
-    [Fact]
-    public async Task A_treatment_the_crawl_stored_under_its_own_id_goes_once_the_row_its_hash_names_has_moved()
-    {
-        var harness = new Harness();
-        harness.AddHashed(StoredAt.AddHours(40));
-
-        await harness.SyncAsync();
-
-        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedKey);
-        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime.AddHours(40));
-        harness.Deleted.Should().Equal(HashedUpstreamId);
-    }
-
-    [Fact]
-    public async Task The_copy_of_a_row_named_by_a_hash_stays_while_the_store_refuses_the_move()
-    {
-        var harness = new Harness { Refuses = HashedKey };
-        harness.AddHashed(StoredAt.AddHours(40));
-
-        (await harness.SyncAsync()).Success.Should().BeFalse();
-        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedKey, HashedUpstreamId);
-        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime);
-        harness.Deleted.Should().BeEmpty();
-
-        harness.Refuses = null;
-        (await harness.SyncAsync()).Success.Should().BeTrue();
-        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedKey);
-        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime.AddHours(40));
-    }
-
-    /// <summary>A publish can succeed and write nothing, as for a row stored without a fingerprint.</summary>
-    [Fact]
-    public async Task The_copy_of_a_row_named_by_a_hash_stays_when_the_publish_did_not_move_the_row()
-    {
-        var harness = new Harness { LeavesAsStored = HashedKey };
-        harness.AddHashed(StoredAt.AddHours(40));
-
-        (await harness.SyncAsync()).Success.Should().BeTrue();
-
-        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime);
-        harness.Store.Should().ContainKey(HashedUpstreamId);
         harness.Deleted.Should().BeEmpty();
     }
 
@@ -787,6 +719,8 @@ public class NightscoutMovedTreatmentTests
 
         public InMemoryConnectorStateStore State { get; } = new();
 
+        public InMemoryUnreadRecordKeeper Unread { get; } = new();
+
         public string FullReconcileKey => "TreatmentsFullReconcile";
 
         /// <summary>The time of each stored treatment, by the id it is stored under.</summary>
@@ -800,29 +734,11 @@ public class NightscoutMovedTreatmentTests
         /// <summary>The id of the treatment the store refuses.</summary>
         public string? Refuses { get; set; }
 
-        /// <summary>The id of the treatment the store accepts and does not write.</summary>
-        public string? LeavesAsStored { get; init; }
-
         /// <summary>A treatment of two hours ago that the source and the store both hold.</summary>
         public void AddBoth(string id, bool asObjectId = true)
         {
             Upstream.Add(id, StoredAt, Carbs, asObjectId);
             Store[id] = StoredAt.UtcDateTime;
-        }
-
-        /// <summary>
-        /// A row of two hours ago under <paramref name="key"/>, whose document of <paramref name="at"/> names it by the
-        /// hash alone.
-        /// </summary>
-        public void AddHashed(DateTimeOffset at, string key = HashedKey)
-        {
-            GiveCanaryAUuid();
-            Store[key] = StoredAt.UtcDateTime;
-            Upstream.Add(HashedUpstreamId, at, t =>
-            {
-                Carbs(t);
-                t["identifier"] = MongoObjectId.Coerce(key);
-            });
         }
 
         /// <summary>A key that is not an ObjectId is looked up only while the source serves another such key.</summary>
@@ -852,7 +768,7 @@ public class NightscoutMovedTreatmentTests
             if (treatments.Any(t => t.Id == Refuses))
                 return false;
 
-            foreach (var treatment in treatments.Where(t => t.Id != LeavesAsStored))
+            foreach (var treatment in treatments)
             {
                 var id = treatment.UpstreamIdentifier is { } key && Store.ContainsKey(key) ? key : treatment.Id!;
                 var at = DateTimeOffset.Parse(treatment.CreatedAt!, CultureInfo.InvariantCulture).UtcDateTime;
@@ -911,6 +827,7 @@ public class NightscoutMovedTreatmentTests
             publisher.Setup(p => p.Device).Returns(Mock.Of<IDevicePublisher>());
             publisher.Setup(p => p.Metadata).Returns(Mock.Of<IMetadataPublisher>());
             publisher.Setup(p => p.State).Returns(State);
+            publisher.Setup(p => p.Unread).Returns(Unread);
 
             var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
             registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());

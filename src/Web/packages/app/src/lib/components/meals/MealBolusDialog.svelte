@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { randomUUID } from "#lib/utils/index.js";
+  import { utcOffsetAt } from "#lib/utils/timezone.js";
   import { formatClock, formatInsulinDisplay, formatLocale } from "#lib/utils/formatting.js";
   import { reportTimeZone } from "#lib/reports/report-day.js";
   import { BolusType } from "#lib/api/index.js";
@@ -257,14 +258,13 @@
         })}
       />
     {:else}
+      {@const newBolusMills = meal.carbIntakes?.[0]?.mills ?? Date.now()}
       <input {...createBolusForm.fields.recordId.as("hidden", newBolusId)} />
       <input {...createBolusForm.fields.isRepeat.as("hidden", newBolusAttempted)} />
       <input
-        {...createBolusForm.fields.timestamp.as(
-          "hidden",
-          new Date(meal.carbIntakes?.[0]?.mills ?? Date.now()).toISOString()
-        )}
+        {...createBolusForm.fields.timestamp.as("hidden", new Date(newBolusMills).toISOString())}
       />
+      <input {...createBolusForm.fields.utcOffset.as("hidden", utcOffsetAt(newBolusMills))} />
       {#if editForm.insulin != null}
         <input {...createBolusForm.fields.insulin.as("hidden", editForm.insulin)} />
       {/if}

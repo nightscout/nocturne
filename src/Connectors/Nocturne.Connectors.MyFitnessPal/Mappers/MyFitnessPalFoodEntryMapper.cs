@@ -1,8 +1,10 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.MyFitnessPal.Mappers;
 
@@ -26,13 +28,18 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     ///     Entry id to stored meal name, which an entry missing from <paramref name="mealNames"/> and
     ///     reported without a time takes its hour from (<see cref="ConnectorFoodEntryImport.StoredMealName"/>).
     /// </param>
+    /// <param name="moved">
+    ///     Ids of the entries stored on another local day than the diary has them on. The hour of one with no time
+    ///     is a guess, so it is kept when any part of its day is in the window.
+    /// </param>
     public List<ConnectorFoodEntryImport> Map(
         IEnumerable<MfpFoodDiaryEntryNode> entries,
         MyFitnessPalClock clock,
         DateTimeOffset from,
         DateTimeOffset to,
         IReadOnlyDictionary<string, string>? mealNames = null,
-        IReadOnlyDictionary<string, string>? storedMealNames = null)
+        IReadOnlyDictionary<string, string>? storedMealNames = null,
+        IReadOnlySet<string>? moved = null)
     {
         var imports = new List<ConnectorFoodEntryImport>();
 
@@ -47,7 +54,8 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
             var mealName = mealNames?.GetValueOrDefault(entry.Id);
             var storedMealName = mealName is null ? storedMealNames?.GetValueOrDefault(entry.Id) : null;
             var (consumedAt, isTimeInferred) = ResolveConsumedAt(entry, date, mealName ?? storedMealName, clock);
-            if (consumedAt < from || consumedAt > to)
+            var goesToItsDay = isTimeInferred && moved?.Contains(entry.Id) == true && clock.Overlaps(date, from, to);
+            if ((consumedAt < from || consumedAt > to) && !goesToItsDay)
                 continue;
 
             var nutrition = entry.ConsumedNutrientSet;
@@ -75,6 +83,16 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
 
         return imports;
     }
+
+    /// <summary>The key of a diary entry that could not be read (<see cref="UnreadRecord.Key"/>).</summary>
+    internal static string KeyOf(string entryId) => UnreadRecord.KeyOf("entry", entryId);
+
+    /// <summary>
+    ///     Stands for the <paramref name="count"/> diary entries that came with no id. Nothing tells one of them from
+    ///     another, so each is only a number. A read of the whole diary that has none ends them all.
+    /// </summary>
+    internal static List<FeedRecord> WithoutId(int count) =>
+        [.. Enumerable.Range(1, count).Select(n => new FeedRecord(UnreadRecord.KeyOf("entry-without-id", n), At: null, IsUnread: true))];
 
     /// <summary>
     ///     The catalogue food of an entry, with its nutrients and the serving they are for. It has only a name

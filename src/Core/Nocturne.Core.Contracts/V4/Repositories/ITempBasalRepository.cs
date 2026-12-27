@@ -19,7 +19,8 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="Treatments.IIobCalculator"/>
 /// <seealso cref="IStateSpanService"/>
 public interface ITempBasalRepository
-    : ILegacyKeyedRepository<TempBasal>, IDeviceAttributedRepository<TempBasal>, ISyncKeyedRepository<TempBasal>
+    : ILegacyKeyedRepository<TempBasal>, IDeviceAttributedRepository<TempBasal>, ISyncKeyedRepository<TempBasal>,
+      IPersonEditedRepository
 {
     /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     /// <remarks>Filters and orders on the span start.</remarks>

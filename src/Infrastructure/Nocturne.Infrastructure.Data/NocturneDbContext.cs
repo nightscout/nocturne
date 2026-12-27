@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -307,6 +308,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PageViewCountEntity> PageViewCounts { get; set; }
 
+    public DbSet<UsageReportStateEntity> UsageReportStates { get; set; }
+
     /// <summary>
     /// Notices senders outside Nocturne sent to members (not tenant-scoped), one per sender, tenant,
     /// member and key.
@@ -422,6 +425,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     /// <summary>Submitted records answered but not stored; see <see cref="RejectedUploadEntity"/>.</summary>
     public DbSet<RejectedUploadEntity> RejectedUploads { get; set; }
+
+    /// <summary>What the connectors could not read; see <see cref="ConnectorUnreadRecordEntity"/>.</summary>
+    public DbSet<ConnectorUnreadRecordEntity> ConnectorUnreadRecords { get; set; }
 
     public DbSet<CalibrationEntity> Calibrations { get; set; }
 
@@ -560,6 +566,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// One row per tenant: the Do Not Disturb manual toggle, scheduled DND window, and timezone.
     /// </summary>
     public DbSet<TenantAlertSettingsEntity> TenantAlertSettings { get; set; }
+
+    /// <summary>The messages of a Nocturne Relay outage to the fallback channels.</summary>
+    public DbSet<RelayNoticeDeliveryEntity> RelayNoticeDeliveries { get; set; }
 
     /// <summary>
     /// Scoped Do Not Disturb windows (ADR 0004): independent per-scope mutes with client-supplied ids.
@@ -805,6 +814,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <see cref="StateSpanEntity"/>, which carries no decomposition correlation.
     /// </summary>
     internal static readonly Type[] LegacyIdKeyedEntities = Implementing<ILegacyIdentified>();
+
+    /// <summary>The tables a legacy treatment is stored in, whose rows a pull finds by the hash of their legacy id.</summary>
+    internal static readonly Type[] WireHashedEntities = Implementing<IWireHashedKey>();
 
     /// <summary>
     /// The <see cref="LegacyIdKeyedEntities"/> an isValid:false upload asks for deleted rows of
@@ -1192,6 +1204,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             }
 
             ApplyEntitySpecificTimestamps(entry, isAdded, stampUpdated, utcNow);
+            ApplyWireHash(entry);
         }
     }
 
@@ -1205,7 +1218,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             || entry.Entity is not IUpstreamFingerprinted row
             || row.UpstreamKey is not { } key
             || !UpstreamFingerprintScope.TryGet(row.UpstreamSource, key, out var fingerprint)
-            || row.UpstreamFingerprint == fingerprint)
+            || row.UpstreamFingerprint == fingerprint
+            // A restated meal still waits for its carbs document.
+            || (fingerprint is null && StoredFingerprint.IsKeptForSplit(row.UpstreamFingerprint)))
             return;
 
         entry.Property(nameof(IUpstreamFingerprinted.UpstreamFingerprint)).CurrentValue = fingerprint;
@@ -1239,6 +1254,17 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             && LegacyKeyCase.Stored(entry.Entity.GetType(), legacyId) is { } stored
             && stored != legacyId)
             entry.Property(nameof(ILegacyIdentified.LegacyId)).CurrentValue = stored;
+    }
+
+    /// <summary>Keeps the stored hashes of a legacy id in step with it (<see cref="IWireHashedKey"/>).</summary>
+    private static void ApplyWireHash(EntityEntry entry)
+    {
+        if (entry.State is not (EntityState.Added or EntityState.Modified) || entry.Entity is not IWireHashedKey row)
+            return;
+
+        entry.Property(nameof(IWireHashedKey.LegacyIdHash)).CurrentValue = MongoObjectId.HashOf(row.LegacyId);
+        if (row is CarbIntakeEntity)
+            entry.Property(nameof(CarbIntakeEntity.SplitCarbsHash)).CurrentValue = PreBolusSplit.WriteBackCarbsHash(row.LegacyId);
     }
 
     /// <summary>Marks a row a live write inserts or modifies, per <see cref="LiveWriteScope"/>.</summary>

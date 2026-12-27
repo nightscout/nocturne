@@ -26,6 +26,7 @@
     numberText,
     parseIsoDate,
     parseLocalDateTime,
+    readingText,
     shortDayText,
     storyView,
     weekdayDateText,
@@ -75,7 +76,7 @@
         style:--top="{top(best.high?.mgdl ?? 0)}%"
       >
         <span class="call above">
-          Highest {glucoseText(best.high?.mgdl ?? 0, view.unit)} {view.unitLabel},
+          Highest {readingText(best.high, view.unit)},
           {clockText(best.high?.minute ?? 0, view.hour12)}
         </span>
       </div>
@@ -86,7 +87,7 @@
         style:--top="{top(best.low?.mgdl ?? 0)}%"
       >
         <span class="call below">
-          Lowest {glucoseText(best.low?.mgdl ?? 0, view.unit)} {view.unitLabel},
+          Lowest {readingText(best.low, view.unit)},
           {clockText(best.low?.minute ?? 0, view.hour12)}
         </span>
       </div>

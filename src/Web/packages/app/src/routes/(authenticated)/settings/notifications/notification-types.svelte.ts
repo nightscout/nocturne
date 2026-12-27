@@ -87,6 +87,11 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       description:
         "Nocturne Relay stopped or started to send alerts again. While it does not send them, alerts go to the fallback channels.",
     },
+    [InAppNotificationType.SystemFallbackFailed]: {
+      name: "Fallback channel does not work",
+      description:
+        "A fallback channel did not get a message. An alert would not arrive there either.",
+    },
     [InAppNotificationType.SystemRelayDiscordNotLinked]: {
       name: "Discord alerts do not arrive",
       description:
@@ -108,6 +113,11 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     [InAppNotificationType.SystemDatabaseDiskLow]: {
       name: "Disk almost full",
       description: "The disk that holds the database has less than 2 GB free.",
+    },
+    [InAppNotificationType.ConnectorInsulinUnread]: {
+      name: "Dose or basal program not read",
+      description:
+        "A connector could not read a dose of the last 24 hours, or the active basal program.",
     },
     [InAppNotificationType.DataRejectedUploads]: {
       name: "Uploads not stored",

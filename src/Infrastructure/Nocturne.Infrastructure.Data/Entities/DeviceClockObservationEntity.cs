@@ -54,6 +54,7 @@ public class DeviceClockObservationEntity : ITenantScoped
     /// <summary>The IANA zone the account declared at observation time (profile source only).</summary>
     [Column("declared_timezone")]
     [MaxLength(64)]
+    [FitToColumn]
     public string? DeclaredTimezone { get; set; }
 
     /// <summary>

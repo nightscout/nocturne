@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
@@ -75,11 +76,12 @@ public class ReservoirReportsController(
         }
 
         var timestamp = (request.Timestamp ?? DateTimeOffset.UtcNow).UtcDateTime;
+        var utcOffset = request.UtcOffset ?? request.Timestamp?.WrittenOffsetMinutes();
 
         var snapshot = await StoreAsync(pumpSnapshots, new PumpSnapshot
         {
             Timestamp = timestamp,
-            UtcOffset = request.UtcOffset,
+            UtcOffset = utcOffset,
             Device = request.Device,
             App = request.App,
             DataSource = DataSources.ManualEntry,
@@ -91,7 +93,7 @@ public class ReservoirReportsController(
             await StoreAsync(deviceEvents, new DeviceEvent
             {
                 Timestamp = timestamp,
-                UtcOffset = request.UtcOffset,
+                UtcOffset = utcOffset,
                 Device = request.Device,
                 App = request.App,
                 DataSource = DataSources.ManualEntry,

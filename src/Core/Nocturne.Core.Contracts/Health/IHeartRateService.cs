@@ -100,4 +100,11 @@ public interface IHeartRateService
     /// </summary>
     /// <returns>True if deleted successfully, false otherwise</returns>
     Task<bool> DeleteHeartRateAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Soft-deletes the live heart rates of <paramref name="source"/> under <paramref name="ids"/>, which it deleted, as a
+    /// system delete, so a later sync may store them again.
+    /// </summary>
+    /// <returns>How many were deleted.</returns>
+    Task<int> WithdrawAsync(string source, IReadOnlyCollection<string> ids, CancellationToken cancellationToken = default);
 }

@@ -58,6 +58,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Services.WriteBack;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -479,6 +480,7 @@ public static class ServiceRegistrationExtensions
         services.Configure<PageCountsOptions>(configuration.GetSection(PageCountsOptions.SectionName));
         services.AddSingleton<PageViewCounter>();
         services.AddHostedService<PageViewCountFlusher>();
+        services.AddUsageReports();
         services.AddScoped<IStoreSizeReader, StoreSizeReader>();
         services.AddScoped<IDDataService, DDataService>();
         services.AddScoped<IPropertiesService, PropertiesService>();
@@ -516,11 +518,6 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IErroneousReadingsService, ErroneousReadingsService>();
         services.AddScoped<GlucoseGapsService>();
 
-        // Analytics
-        services.Configure<AnalyticsConfiguration>(
-            configuration.GetSection(AnalyticsConfiguration.SectionName)
-        );
-        services.AddScoped<IAnalyticsService, AnalyticsService>();
         services.AddScoped<IConnectorHealthService, ConnectorHealthService>();
 
         // GitHub issue creation
@@ -739,6 +736,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ITenantAppearanceReader>(sp => sp.GetRequiredService<IShareLinkService>());
         services.AddScoped<ITenantGlucoseUnits, TenantGlucoseUnits>();
         services.AddScoped<SubjectGlucoseUnits>();
+        services.AddScoped<SubjectTimeFormat>();
         // Singleton because its consumer runs at startup outside any request scope; it creates its
         // own scope per notification.
         services.AddSingleton<IShareLinkRotatedNotifier, ShareLinkRotatedNotifier>();
@@ -964,6 +962,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IBatteryService, BatteryService>();
         services.AddScoped<IProfileWriteService, ProfileWriteService>();
         services.AddScoped<IProfileDeletionService, ProfileDeletionService>();
+        services.AddScoped<DetachedUpstreamRemoval>();
         services.AddScoped<ProfileOrigins>();
         services.AddScoped<IProfileOrigins>(sp => sp.GetRequiredService<ProfileOrigins>());
         services.AddScoped<IHandEnteredProfiles, HandEnteredProfiles>();
@@ -1038,6 +1037,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IPatientDeviceStamper, PatientDeviceStamper>();
         services.AddScoped<DeviceDateClockResolver>();
         services.AddScoped<IDeviceReattributionService, DeviceReattributionService>();
+        services.AddScoped<IPatientDeviceHistory, PatientDeviceHistory>();
 
         // Canonical glucose stream (single-stream view for v1/v3, alarms, unfiltered analytics)
         services.AddScoped<ICanonicalGlucoseService, CanonicalGlucoseService>();
@@ -1167,6 +1167,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<LegacyIdCaseBackfillJob>();
         // Stryker disable once Statement : registration is read by the Postgres integration ScheduledJobRegistrationTests, which Stryker.NET does not run
         services.AddScheduledJob<LegacyIdCaseProfileBackfillJob>();
+        services.AddScheduledJob<WireHashBackfillJob>();
         services.AddScoped<PumpModeFolder>();
         services.AddScoped<IPumpModeFolder, WrittenPumpModeFolder>();
         services.AddScoped<AidConfigurationRecorder>();
@@ -1351,6 +1352,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IAlertSupersessionCheck, AlertSupersessionCheck>();
         services.AddScoped<IAlertRepeatCheck, AlertRepeatCheck>();
         services.AddScoped<IMutedAlertCheck, MutedAlertCheck>();
+        services.AddScoped<IChatRetryCheck, ChatRetryCheck>();
         services.AddScoped<IExcursionResolutionHandler, ExcursionResolutionHandler>();
         services.AddScoped<IWebhookFollowUps, WebhookFollowUps>();
         services.AddScoped<IExcursionOpenedHandler, ExcursionOpenedHandler>();
@@ -1470,6 +1472,9 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IDevicePublisher, DevicePublisher>();
         services.AddScoped<IMetadataPublisher, MetadataPublisher>();
         services.AddScoped<ICopiedRecords, CopiedRecords>();
+        services.AddScoped<ConnectorUnreadRecords>();
+        services.AddScoped<IUnreadRecordKeeper>(sp => sp.GetRequiredService<ConnectorUnreadRecords>());
+        services.AddScoped<IConnectorUnreadRecords>(sp => sp.GetRequiredService<ConnectorUnreadRecords>());
         services.AddScoped<IConnectorPublisher, InProcessConnectorPublisher>();
         services.AddConnectors(
             configuration,

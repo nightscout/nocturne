@@ -382,9 +382,9 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         }
     }
 
-    /// <summary>A document sent with <c>isValid: false</c> is deleted by the system, whose deletes stay here.</summary>
+    /// <summary>A document sent with <c>isValid: false</c> is deleted by the system. No send of the dose was accepted by then.</summary>
     [Fact]
-    public async Task AnUploadTheSystemDeletesDuringItsSend_KeepsItsCopyUpstream()
+    public async Task AnUploadTakenBackDuringItsSend_LeavesNoCopyUpstream()
     {
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
@@ -400,16 +400,15 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             Bolus(legacyId, slot));
 
         (await LiveInsulinAsync(legacyId)).Should().BeEmpty();
-        Deletes(upstream).Should().Be(0);
-        Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
+        Identifiers(upstream).Should().Equal(AnotherClient);
     }
 
     /// <summary>
-    /// The deleted row keeps the send, so a restore of it reads as a record that was sent: its edit is stored upstream
-    /// once, and its delete removes that copy.
+    /// The removal took the copy, so a restore of the deleted row reads as a record that upstream does not hold: its edit
+    /// is stored upstream once, and its delete removes that copy.
     /// </summary>
     [Fact]
-    public async Task AnUploadDeletedDuringItsSend_ThenRestored_IsEditedAndDeletedUpstreamAsOneThatWasSent()
+    public async Task AnUploadDeletedDuringItsSend_ThenRestored_IsStoredUpstreamByItsEdit_AndDeletedThere()
     {
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
@@ -424,7 +423,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             var id = await db.Boluses.IncludingDeleted().Where(b => b.LegacyId == legacyId).Select(b => b.Id).SingleAsync();
             await scope.ServiceProvider.GetRequiredService<IBolusRepository>().RestoreAsync(id, WriteOrigin.Live);
         }
-        WriteBackFingerprint.SendAccepted(await KeptAsync(legacyId)).Should().BeTrue();
+        WriteBackFingerprint.SendAccepted(await KeptAsync(legacyId)).Should().BeFalse();
 
         await EditAsync(upstream, legacyId, slot, 1.2);
         Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
@@ -515,13 +514,15 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
     /// <summary>
     /// A record a migration imported, then edited in Nocturne, was written upstream by that edit onto
     /// the uploader's document. Once upstream accepts the edit the record counts as sent, so its delete
-    /// removes that document where it holds the legacy id as its <c>identifier</c>. A document with no
-    /// <c>identifier</c>, as a v1 upload leaves it, is not found by the delete and stays.
+    /// removes that document. One that kept its uploader's source counts as a direct upload: only a copy that holds
+    /// the legacy id as its <c>identifier</c> goes.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AnImportedTreatmentEditedAndWrittenBack_DeletedByItsId_LosesTheCopyHeldUnderItsId(bool heldUnderIdentifier)
+    [InlineData(DataSources.NightscoutApiImport, true)]
+    [InlineData(DataSources.NightscoutApiImport, false)]
+    [InlineData("careportal", true)]
+    [InlineData("careportal", false)]
+    public async Task AnImportedTreatmentEditedAndWrittenBack_DeletedByItsId_LosesTheCopyHeldUnderItsId(string source, bool heldUnderIdentifier)
     {
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
@@ -529,17 +530,20 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         HoldUploadersDocument(upstream, legacyId, slot, heldUnderIdentifier);
         await WithWriteBackAsync(upstream, async s =>
         {
-            (await s.ImportTreatmentsAsync([Bolus(legacyId, slot)])).CreatedRecords.Should().NotBeEmpty();
+            var imported = Bolus(legacyId, slot);
+            imported.DataSource = source;
+            (await s.ImportTreatmentsAsync([imported])).CreatedRecords.Should().NotBeEmpty();
             var edit = Bolus(legacyId, slot);
+            edit.DataSource = source;
             edit.Insulin = 1.2;
             (await s.UpdateTreatmentAsync(legacyId, edit)).Should().NotBeNull();
             return true;
         });
         upstream.Documents.Should().HaveCount(2);
 
-        (await DeleteAsync(upstream, legacyId)).Should().BeTrue();
+        (await DeleteAsACallerAsync(upstream, legacyId)).Should().BeTrue();
 
-        Identifiers(upstream).Should().BeEquivalentTo(heldUnderIdentifier ? [AnotherClient] : [null, AnotherClient]);
+        Identifiers(upstream).Should().BeEquivalentTo(heldUnderIdentifier || source != "careportal" ? [AnotherClient] : [null, AnotherClient]);
     }
 
     /// <summary>
@@ -718,8 +722,9 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
     }
 
+    /// <summary>The delete takes all that is stored under the id, so the document of the note goes with the note.</summary>
     [Fact]
-    public async Task ATreatmentNeverSent_WhoseIdANoteUpstreamAcceptedHolds_DeletedByItsId_SendsNothingUpstream()
+    public async Task ATreatmentNeverSent_WhoseIdANoteUpstreamAcceptedHolds_DeletedByItsId_LosesTheNotesCopy()
     {
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
@@ -749,12 +754,15 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
 
         (await DeleteAsync(upstream, legacyId)).Should().BeTrue();
 
-        Deletes(upstream).Should().Be(0);
-        Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
+        Deletes(upstream).Should().Be(1);
+        Identifiers(upstream).Should().Equal(AnotherClient);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Notes.AnyAsync(n => n.LegacyId == legacyId)).Should().BeFalse();
     }
 
+    /// <summary>An edit upstream accepted made the pulled document one Nocturne wrote.</summary>
     [Fact]
-    public async Task AMealWhoseCarbsTheNightscoutConnectorPulled_DeletedByItsId_KeepsTheCarbsCopyUpstream()
+    public async Task AMealWhoseCarbsTheNightscoutConnectorPulled_DeletedByItsId_LosesTheCarbsCopyUpstreamAcceptedAnEditOf()
     {
         var slot = UniqueSlot();
         var (bolusId, carbsId) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
@@ -764,10 +772,9 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         Hold(upstream, bolusId, slot);
         Hold(upstream, carbsId, slot.AddMinutes(1));
 
-        (await DeleteAsync(upstream, MongoObjectId.FromGuid(meal))).Should().BeTrue();
+        (await DeleteAsACallerAsync(upstream, MongoObjectId.FromGuid(meal))).Should().BeTrue();
 
-        Deletes(upstream).Should().Be(0);
-        Identifiers(upstream).Should().BeEquivalentTo([bolusId, carbsId, AnotherClient]);
+        Identifiers(upstream).Should().BeEquivalentTo([bolusId, AnotherClient]);
     }
 
     /// <summary>The delete takes the span and the record beside it, so nothing here stands for the copy any more.</summary>
@@ -808,7 +815,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
     }
 
     [Fact]
-    public async Task AnUploadBesideAnotherSourcesCopy_TakenBackByItsApp_LosesItsOwnCopyUpstream()
+    public async Task AnUploadBesideAnotherSourcesCopy_TakenBackByItsApp_KeepsItsCopyForThatOne()
     {
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
@@ -817,13 +824,17 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         await CreateAsync(upstream, Bolus(legacyId, slot));
         await CreateAsync(upstream, new Treatment
         {
-            Id = pumpId, EventType = "Correction Bolus", Insulin = 0.7, CreatedAt = At(slot.AddSeconds(5)), DataSource = DataSources.MyLifeConnector,
+            Id = pumpId,
+            EventType = "Correction Bolus",
+            Insulin = 0.7,
+            CreatedAt = At(slot.AddSeconds(5)),
+            DataSource = DataSources.MyLifeConnector,
         }, writeBackEnabled: false);
 
         (await WithWriteBackAsync(upstream, s => s.TakeBackTreatmentAsync(legacyId))).Should().BeTrue();
 
-        Deletes(upstream).Should().Be(1);
-        Identifiers(upstream).Should().Contain(AnotherClient).And.NotContain(legacyId);
+        Deletes(upstream).Should().Be(0);
+        Identifiers(upstream).Should().Contain([AnotherClient, legacyId]);
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Boluses.Where(b => b.LegacyId == pumpId || b.LegacyId == legacyId).Select(b => b.LegacyId).ToListAsync()).Should().Equal(pumpId);
     }
@@ -840,7 +851,12 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         var upstream = Upstream(slot);
         await CreateAsync(upstream, new Treatment
         {
-            Id = legacyId, EventType = "Meal Bolus", Insulin = 0.7, Carbs = 20, CreatedAt = At(slot), DataSource = "careportal",
+            Id = legacyId,
+            EventType = "Meal Bolus",
+            Insulin = 0.7,
+            Carbs = 20,
+            CreatedAt = At(slot),
+            DataSource = "careportal",
         });
         await UpstreamAcceptedAsync(legacyId);
         var own = await WithWriteBackAsync(upstream, async (ITreatmentService _, IServiceProvider services) =>
@@ -849,13 +865,20 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             var sent = (await carbs.GetByLegacyIdAsync(legacyId))!;
             await carbs.CreateAsync(new CarbIntake
             {
-                Timestamp = sent.Timestamp, CorrelationId = sent.CorrelationId, Carbs = 50, DataSource = "careportal", LegacyId = MongoObjectId.NewObjectId(),
+                Timestamp = sent.Timestamp,
+                CorrelationId = sent.CorrelationId,
+                Carbs = 50,
+                DataSource = "careportal",
+                LegacyId = MongoObjectId.NewObjectId(),
             }, WriteOrigin.Live);
             return sent.Id;
         });
         await CreateAsync(upstream, new Treatment
         {
-            Id = MongoObjectId.NewObjectId(), EventType = "Carb Correction", Carbs = 20, CreatedAt = At(slot.AddSeconds(5)),
+            Id = MongoObjectId.NewObjectId(),
+            EventType = "Carb Correction",
+            Carbs = 20,
+            CreatedAt = At(slot.AddSeconds(5)),
             DataSource = DataSources.MyLifeConnector,
         }, writeBackEnabled: false);
 

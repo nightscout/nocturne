@@ -1,6 +1,6 @@
 /**
  * The waits between the tries to record an alert's outcome. An alert whose outcome the API does not
- * know goes out again on its fallback: an urgent or low one through the relay after 60 seconds
+ * know goes out again on its fallback: an urgent or low one after 60 seconds
  * (`RelayDeliveryWatch.Bound`), any other after 5 minutes (`ChatBotProvider.ReportBound`). So the
  * tries are close together up to the first, and end before the second.
  */

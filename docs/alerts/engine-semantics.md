@@ -637,8 +637,8 @@ about theirs. How old a forecast
 the host sends is the host's choice: the backend's device-status source sends none older than
 its recency limit, and its own forecast (`PredictionService`) starts at the current time from the
 newest reading that measured glucose, so an error code or a reading marked invalid after it does not
-stop it. It gives none when that reading arrived more than 12 minutes ago or was measured more than
-30 minutes ago, whatever `glucose_freshness_minutes` the rule has.
+stop it. With a primary CGM, that is the newest one of the CGM the context reads (§4). It gives none
+when that reading arrived more than 12 minutes ago or was measured more than 30 minutes ago, whatever `glucose_freshness_minutes` the rule has.
 
 Under `hold` (§6.4) a rule with a stale fact opens nothing, an excursion open when the reading
 went stale stays open and does not enter hysteresis, a `sustained` timer over a stale leaf is
@@ -937,7 +937,12 @@ in §3 plus:
   selected reading can therefore move back in time, to a reading the primary sent before the other CGM's.
   Nothing is written at the instant the primary falls silent, so the sweep evaluates the reading the
   selection falls back to, as a reading with no recorded evaluation (§5.2).
-  The forecast Nocturne computes itself is not the primary's: it starts from the newest reading of any CGM.
+  The forecast Nocturne computes itself follows the choice of the context: when that is the primary's reading, the
+  forecast is made from that CGM's readings alone, of every uploader, so a `predicted` leaf and `latest_glucose` read
+  one CGM. When the primary sends again after a gap, there is no forecast until it has a reading at least 2.5 minutes
+  older than its newest to give a change. An error code of 1 to 38 counts as a value here but not as a
+  measurement, so while the primary sends only those there is no forecast once its last measurement is too old
+  (§3). A forecast a loop uploads starts from the glucose the loop used.
 - **A newest reading with no glucose value.** It is still the newest reading: `LatestTimestamp`
   and `LatestReceivedAt` are its own, so the context is that reading's. `LatestValue`,
   `TrendRate`, `TrendBucket` and `GlucoseBucket` are absent, and `SensorState` is `no_value`, with
@@ -1213,7 +1218,7 @@ in §3 plus:
   acknowledged or snoozed, or when Do Not Disturb begins, since somebody was told.
   **Host.** The engine knows no channels. The backend sends the earlier of the acknowledgement in
   force, unless it is the automatic one of an info rule, and the first `delivered` delivery of the
-  open excursion, of an instance not marked as muted, through a channel that reaches somebody
+  open excursion, through a channel that reaches somebody
   outside the app (`ChannelDestinations.ReachesOutsideApp`): a chat platform, an email, a webhook or
   Home Assistant. An `in_app` notice alone does not count, nor does a `device_action`, which is
   recorded as delivered with no device connected. A delivery still pending, or one the platform
@@ -2402,8 +2407,8 @@ channels of one type and destination reach the same place. A row that matches no
 is settled as removed. An unmute does not revive a settled row: a later re-notification writes a
 fresh row when the channel is owed. A row already delivered, failed or expired is left alone, and a
 report of the send that lands first keeps its outcome. A lapse and a release record their level and
-cause in their own writes the same way. Each of the three writes also clears the mark of an opening
-that Do Not Disturb silenced (`suppression_reason`), as the send after Do Not Disturb does (§7), so the alert sounds in the app and on a clock
+cause in their own writes the same way. Each of the three writes also clears the mark of a send
+that Do Not Disturb holds back (`suppression_reason`), as the send after Do Not Disturb does (§7), so the alert sounds in the app and on a clock
 face once it is sent.
 
 Do Not Disturb, a rule disabled or unreadable, and building the payload gate the send. For a repeat
@@ -2701,10 +2706,13 @@ sweep (`AlertSweepJob`), whose first run after a start is the start's pass.
 
 DND suppression of **delivery** (non-critical, non-`AllowThroughDnd` rules while
 `ActiveDoNotDisturb != null`) is a dispatch-time decision and stays host-side; the
-`do_not_disturb` *leaf* (§3) is in the crate. An instance with a delivery row may have reached a
-channel, so a late run of its opening never records it as silenced by a scope begun since.
+`do_not_disturb` *leaf* (§3) is in the crate. An instance with a delivery row of its latest send may have reached a
+channel, so a late run of that send never records it as silenced by a scope begun since.
 
-An alert that Do Not Disturb kept from being sent is sent once it no longer covers the rule. Each
+A send that Do Not Disturb holds back goes out once it no longer covers the rule: an opening, and the
+re-notification due when a snooze lapses, a silence ends (§6.5.6) or a long gap ends an acknowledgement
+(§6.5.8). Until then the alert is quiet everywhere, as an opening that was held back is, and its rule
+silences no other. Each
 sweep looks for one after it has sent the repeats that are due, since a repeat sends the alert itself.
 The alert is sent when all of this holds, and otherwise the next sweep asks again:
 
@@ -2715,8 +2723,9 @@ The alert is sent when all of this holds, and otherwise the next sweep asks agai
   condition. A root that is unknown does not count as true, whatever `on_unknown` says;
 - the time zone of a scheduled Do Not Disturb could be read, since without it the end is a guess.
 
-It is the opening's own dispatch, at level 0, and not a re-notification: one write clears the mark
-(`suppression_reason`), holds the opening owed and moves the repeat clock (§6.5.7), when the excursion
+For an alert never sent it is the opening's own dispatch, at level 0, and not a re-notification. For one
+sent before it is the re-notification that was held back, at its level and with its cause. One write clears the mark
+(`suppression_reason`), records the start of a re-notification, holds the opening owed and moves the repeat clock (§6.5.7), when the excursion
 has one, to `now`, only while the alert is still as it was read, and the opening is then acted on as above. A rule is asked about
 after the rules that supersede it, so a higher alert sent here silences the lower one first.
 
@@ -2972,7 +2981,8 @@ these, each by at most its 30 s sweep where the point does not say otherwise:
   opening that the backend, which reads the span again, never makes (§3).
 - **The server's own forecast.** At a tick it reads the readings dated by the tick, among them any
   stored after it, and ages one stored after the tick from its own time. So where a source delivers
-  late, replay can forecast from a reading live did not have yet, or have no forecast for some
+  late, replay can forecast from a reading live did not have yet (with two CGMs, one of the primary
+  that hides the reading the context holds), or have no forecast for some
   minutes where live had one, and through an outage that a catch-up filled later it shows
   forecasts live did not make.
 - **A reading's trend.** Replay derives it from the readings before the reading by timestamp,

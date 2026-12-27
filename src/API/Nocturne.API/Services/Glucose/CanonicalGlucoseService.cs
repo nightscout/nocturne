@@ -63,11 +63,20 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
     }
 
     /// <inheritdoc />
-    public async Task<SensorGlucose?> GetPrimaryAsync(DateTime now, CancellationToken ct = default) =>
+    public Task<SensorGlucose?> GetPrimaryAsync(DateTime now, CancellationToken ct = default) =>
+        GetPrimaryAsync(now, DeviceClockSkew.LatestCredible(now), ct);
+
+    /// <inheritdoc />
+    public async Task<SensorGlucose?> GetPrimaryAsync(DateTime now, DateTime notAfter, CancellationToken ct = default) =>
         await _primaryCgm.InUseAsync(ct) is { } primary
             ? await _sensorGlucoseRepository.GetLatestUsableOfDeviceAsync(
-                primary, now - PrimarySendsWithin, DeviceClockSkew.LatestCredible(now), Selection.Source, ct)
+                primary, now - PrimarySendsWithin, notAfter, Selection.Source, ct)
             : null;
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SensorGlucose>> GetUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime since, DateTime to, CancellationToken ct = default) =>
+        _sensorGlucoseRepository.GetUsableOfDeviceAsync(patientDeviceId, since, to, Selection.Source, ct);
 
     /// <inheritdoc />
     public async Task<SensorGlucose?> GetLatestAsync(DateTime notAfter, CancellationToken ct = default)

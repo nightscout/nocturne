@@ -36,6 +36,21 @@ describe("getGlucoseStatusClass", () => {
   });
 });
 
+describe("the text colour of a reading", () => {
+  it.each([
+    [GlucoseStatus.UrgentLow, "text-glucose-very-low-text"],
+    [GlucoseStatus.Low, "text-glucose-low-text"],
+    [GlucoseStatus.InRange, "text-glucose-in-range-text"],
+    [GlucoseStatus.High, "text-glucose-high-text"],
+    [GlucoseStatus.UrgentHigh, "text-glucose-very-high-text"],
+    [GlucoseStatus.Stale, "text-muted-foreground"],
+    [GlucoseStatus.Unknown, "text-muted-foreground"],
+    [undefined, "text-muted-foreground"],
+  ])("for status %s is %s", (status, color) => {
+    expect(getGlucoseStatusClass(status)).toBe(color);
+  });
+});
+
 describe("getGlucoseTileVariant", () => {
   it.each([
     [GlucoseStatus.UrgentLow, "very-low"],

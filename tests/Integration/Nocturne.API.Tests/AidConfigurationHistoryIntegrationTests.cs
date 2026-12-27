@@ -45,7 +45,7 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
                 (string?)c!["version"], (string?)c["aps"], (string?)c["insulin"], (string?)c["source"],
                 Hour(c["mills"]), Hour(c["lastSeenMills"]), Hour(c["endMills"])))
             .Should().Equal(
-                ("3.4.0", "SMB", "5", "DeviceStatus", -5, -4, -2),
+                ("3.4.0", "OpenAPSSMBPlugin", "InsulinLyumjevPlugin", "DeviceStatus", -5, -4, -2),
                 ("4.0.0", "OpenAPSSMBPlugin", null, "SettingsDocument", -2, -1, null));
         history["configurations"]![0]!["settings"]!.ToJsonString().Should().Be("""{"openapsmb_max_iob":7.5}""");
         history["unknown"]!.AsArray().Select(u => (Hour(u!["from"]), Hour(u["to"]))).Should().Equal((-24, -5));
@@ -54,6 +54,26 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
         ((string?)document!["result"]!["signed"]).Should().Be(Signed(-1, "Dana-i", 2));
         var statuses = await AuthenticatedClient.GetFromJsonAsync<JsonArray>("/api/v1/devicestatus.json?count=10");
         statuses!.Count(s => JsonNode.DeepEquals(s!["configuration"], Configuration("3.4.0"))).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_comparison_says_what_differs_between_two_windows()
+    {
+        await PostStatusAsync(-50, Configuration("3.4.0"));
+        await PostStatusAsync(-5, Configuration("3.4.1"));
+
+        var answer = await AuthenticatedClient.GetFromJsonAsync<JsonObject>(Comparison((-60, -40), (-10, 0)));
+
+        answer!["differences"]!.AsArray().Select(d => ((string?)d!["part"], (string?)d["before"], (string?)d["after"]))
+            .Should().Equal(("Version", "3.4.0", "3.4.1"));
+        (await AuthenticatedClient.GetAsync(Comparison((-40, -60), (-10, 0)))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await AuthenticatedClient.GetAsync(Comparison((-60, -40), (0, -10)))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await AuthenticatedClient.GetAsync($"{Route}/comparison")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        using var limited = await CreateHistoryClampedClientAsync();
+        var seen = await limited.GetFromJsonAsync<JsonObject>(Comparison((-60, -40), (-10, 0)));
+        seen!["a"]!["configurations"]!.AsArray().Should().BeEmpty();
+        seen["differences"].Should().BeNull();
     }
 
     [Theory]
@@ -66,6 +86,7 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
         using var client = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, token);
 
         (await client.GetAsync(Route)).StatusCode.Should().Be(expected);
+        (await client.GetAsync(Comparison((-2, -1), (-1, 0)))).StatusCode.Should().Be(expected);
     }
 
     [Fact]
@@ -140,6 +161,13 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
 
         await RunBackfillAsync();
         JsonNode.DeepEquals(await ConfigurationsAsync(), history).Should().BeTrue("a second run changes nothing");
+    }
+
+    private string Comparison((int From, int To) a, (int From, int To) b)
+    {
+        return $"{Route}/comparison?aFrom={Iso(a.From)}&aTo={Iso(a.To)}&bFrom={Iso(b.From)}&bTo={Iso(b.To)}";
+
+        string Iso(int hour) => Uri.EscapeDataString(_now.AddHours(hour).ToString("O"));
     }
 
     private int? Hour(JsonNode? mills) =>

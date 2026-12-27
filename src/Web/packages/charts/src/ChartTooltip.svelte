@@ -131,6 +131,11 @@
           color="var(--insulin-bolus)"
           class="font-medium"
         />
+        {#if showBasal && nearbyBolus.extendedPartInBasal}
+          <div class="col-span-full max-w-56 whitespace-normal text-muted-foreground">
+            {labels.extendedPartInBasal}
+          </div>
+        {/if}
       {/if}
       {#if showCarbs && nearbyCarbs}
         <Tooltip.Item
@@ -206,6 +211,14 @@
             format="decimal"
             color="var(--insulin-extended-bolus)"
           />
+          {#if activeBasal.countedByBolus}
+            <div class="col-span-full max-w-56 whitespace-normal text-muted-foreground">
+              {labels.basalCountedByBolus(
+                formatInsulinDisplay(activeBasal.countedByBolus.insulin),
+                formatClockTime(activeBasal.countedByBolus.time, ctx.format)
+              )}
+            </div>
+          {/if}
           <Tooltip.Item
             label={labels.basal}
             value={activeBasal.scheduledRate}
