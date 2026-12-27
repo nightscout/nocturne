@@ -396,7 +396,7 @@ public class NocturneRemoteConnectorBackgroundService
 
     /// <summary>
     /// Stops and disposes <paramref name="connection"/>, waiting for the remote no longer than
-    /// <see cref="ConnectTimeout"/>: on long polling the client asks the remote to end the connection,
+    /// <see cref="ConnectorBackgroundService{TConfig}.ConnectTimeout"/>: on long polling the client asks the remote to end the connection,
     /// and one that does not answer would hold the caller. The dispose then ends behind it.
     /// </summary>
     private Task StopAndDisposeAsync(HubConnection connection) =>

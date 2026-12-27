@@ -584,7 +584,7 @@ public class NightscoutConnectorBackgroundService
     /// <summary>
     /// Disposes <paramref name="client"/>, telling the site first only while it is connected: a client
     /// that lost its connection would post the disconnect to a session the site has dropped. The site gets
-    /// <see cref="ConnectTimeout"/> to answer: the client waits for its Close frame, and one that sends
+    /// <see cref="ConnectorBackgroundService{TConfig}.ConnectTimeout"/> to answer: the client waits for its Close frame, and one that sends
     /// anything but that would hold the supervision pass of every tenant.
     /// </summary>
     private async Task DisconnectAndDisposeAsync(SocketIO client)
