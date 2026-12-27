@@ -533,7 +533,8 @@ public static class AuditedBulkDeleteExtensions
     /// re-creates their records (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>),
     /// also from the documents write-back sent of them, which are forgotten
     /// (<see cref="Core.Contracts.V4.Repositories.WriteBackSendable.Swept"/>), and records one <c>allow_reimport</c> summary row for <paramref name="scope"/>. The rows stay
-    /// deleted.
+    /// deleted, and a patient record still counts as a person's delete for the retention purge
+    /// (<see cref="PatientRecordRetention"/>).
     /// </summary>
     /// <returns>The number of tombstones released.</returns>
     public static async Task<int> AuditedAllowReimportAsync<T>(
@@ -548,6 +549,8 @@ public static class AuditedBulkDeleteExtensions
                 s =>
                 {
                     s.SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), false);
+                    if (PatientRecordRetention.Covers(typeof(T)))
+                        s.SetProperty(e => EF.Property<DateTime?>(e, NocturneDbContext.ReleasedDeleteAtProperty), e => e.DeletedAt);
                     if (typeof(IWriteBackFingerprinted).IsAssignableFrom(typeof(T)))
                         s.SetProperty(e => EF.Property<string?>(e, nameof(IWriteBackFingerprinted.WriteBackSentFingerprint)), (string?)null);
                 }, token);

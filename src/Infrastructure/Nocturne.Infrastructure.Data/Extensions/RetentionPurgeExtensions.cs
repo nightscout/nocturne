@@ -70,8 +70,8 @@ public static partial class RetentionPurgeExtensions
     /// row is gone. A row the system deleted leaves none.
     /// </param>
     /// <param name="userDeletesOnly">
-    /// Whether a row the system deleted (<c>deleted_by_user = false</c>) stays, however old. Only for a
-    /// soft-deletable <paramref name="table"/>, which carries that column.
+    /// Whether a row that no person asked to delete stays, however old. Only for the table of an entity
+    /// <see cref="PatientRecordRetention"/> covers, which carries the columns that say so.
     /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Total number of rows deleted, links not counted.</returns>
@@ -102,7 +102,7 @@ public static partial class RetentionPurgeExtensions
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
         var cutoff = DateTime.UtcNow - minAge;
-        var expired = $"tenant_id = {{1}} AND {timestampColumn} < {{0}}{(userDeletesOnly ? " AND deleted_by_user" : "")}";
+        var expired = $"tenant_id = {{1}} AND {timestampColumn} < {{0}}{(userDeletesOnly ? " AND (deleted_by_user OR released_delete_at = deleted_at)" : "")}";
 
         // Values are bound as parameters; only the validated identifiers and the batch size are
         // interpolated. The ctid sub-select keeps each statement to a bounded slice of the table.

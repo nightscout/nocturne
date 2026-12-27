@@ -14,9 +14,10 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// Hard-deletes a tenant's soft-deleted records past its retention period, in batches to avoid WAL
 /// bloat. The tables behind the Nightscout v3 collections (<see cref="V3CollectionTables"/>) are never
 /// purged: a v3 history read sends a deleted document whole for as long as it is kept. Of every other
-/// table but the <see cref="NotPatientRecords"/>, only the rows a user deleted are purged: a patient record
-/// that a connector, a sync or a job deleted stays, hidden, since no person asked for it to be erased. A
-/// purged row the user deleted leaves its re-creation blocks, so its delete still holds against a resync.
+/// table that holds patient records (<see cref="PatientRecordRetention"/>), only the rows a user deleted
+/// are purged: one that a connector, a sync or a job deleted stays, hidden, since no person asked for it to be
+/// erased. A purged row the user deleted leaves its re-creation blocks, so its delete still holds against a
+/// resync, unless the user allowed one.
 /// </summary>
 [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Hard-deletes the user-deleted rows past retention of every tenant-scoped soft-deletable table except the V3 collection tables, which holds three sendable ones: heart_rates, step_counts and sleep_sessions. Deletes of these tables are not sent upstream, so upstream keeps its copy of a purged row (#6199). The echo match of these tables reads live rows only, so after the soft delete it no longer reads the row or its write_back_sent_fingerprint, and the purge removes nothing write-back reads. A user's delete leaves its re-creation block, which still holds the delete against a resync. No insulin, carbs, time, duration or rate of a live row changes.")]
 public class SoftDeleteCleanupJob(
@@ -34,13 +35,6 @@ public class SoftDeleteCleanupJob(
     public JobEnrolment Enrolment => JobEnrolment.PerTenant;
 
     /// <summary>
-    /// The entities that hold no patient record, whose deleted rows are purged whoever deleted them. A new
-    /// soft-deletable entity is taken to hold patient records until it is named here.
-    /// </summary>
-    private static readonly IReadOnlySet<Type> NotPatientRecords =
-        new HashSet<Type> { typeof(GoalEntity), typeof(ReportSpecEntity) };
-
-    /// <summary>
     /// Every table this job purges: the one behind each tenant-scoped soft-deletable entity, except the
     /// <see cref="V3CollectionTables"/>. Restricted to tenant-scoped entities because
     /// <see cref="RetentionPurgeExtensions.PurgeOlderThanAsync"/> relies on row-level security to keep
@@ -56,7 +50,7 @@ public class SoftDeleteCleanupJob(
                         && t.GetTableName() is { } table
                         && !kept.Contains(table))
             .Select(t => new PurgeTable(
-                t.GetTableName()!, LinkedRecordTypes.LinkedRecordTypeKeyOf(t.ClrType), t, !NotPatientRecords.Contains(t.ClrType)))
+                t.GetTableName()!, LinkedRecordTypes.LinkedRecordTypeKeyOf(t.ClrType), t, PatientRecordRetention.Covers(t.ClrType)))
             .DistinctBy(t => t.Table)
             .OrderBy(t => t.Table, StringComparer.Ordinal)];
     }
@@ -64,7 +58,7 @@ public class SoftDeleteCleanupJob(
     /// <summary>
     /// A table the job purges, with the <see cref="Nocturne.Core.Models.RecordTypeKeys"/> key its
     /// rows are linked under when deduplication covers them, the entity its blocks are read from, and
-    /// whether the rows the system deleted stay.
+    /// whether the rows no user deleted stay.
     /// </summary>
     internal sealed record PurgeTable(string Table, string? LinkedRecordType, IEntityType Entity, bool UserDeletesOnly);
 

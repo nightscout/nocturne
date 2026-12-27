@@ -1,16 +1,21 @@
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.API.Tests.Services.Jobs;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.Health;
@@ -50,8 +55,8 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
         outcome.Should().BeOfType<JobOutcome.Resumed>().Which.Cursor.Should().BeNull();
     }
 
-    private NocturneDbContext Context() =>
-        TestContexts.Context(database.AppConnectionString);
+    private NocturneDbContext Context(params IInterceptor[] interceptors) =>
+        TestContexts.Context(database.AppConnectionString, interceptors: interceptors);
 
     private async Task SeedTenantAsync(Guid tenant, int? retentionDays, int deletedDaysAgo)
     {
@@ -196,6 +201,169 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
 
         await RunForAsync(tenant);
 
+        (await ExpiredAsync(tenant, table)).Should().Equal(bySystem);
+    }
+
+    /// <summary>
+    /// Allowing a re-import clears the flag that blocks one, but the delete stays a person's: the row is erased,
+    /// and leaves no block, so its source can still send the record.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PatientRecordTables))]
+    public async Task RunAsync_ErasesAUserDeleteReleasedForReimport(string table)
+    {
+        var tenant = Guid.NewGuid();
+        await SeedTenantAsync(tenant, retentionDays: null, deletedDaysAgo: 1);
+        var id = await SeedExpiredAsync(tenant, table, byUser: true);
+        await OnTableAsync(tenant, table, nameof(ReleaseAsync), id);
+
+        await RunForAsync(tenant);
+
+        (await ExpiredAsync(tenant, table)).Should().BeEmpty();
+        await using var db = Context();
+        db.TenantId = tenant;
+        (await db.RecreationBlocks.AnyAsync(b => b.RecordTable == table)).Should().BeFalse();
+    }
+
+    /// <summary>A released row that is live again and is then deleted by a sync is the sync's delete, and stays.</summary>
+    [Theory]
+    [MemberData(nameof(PatientRecordTables))]
+    public async Task RunAsync_KeepsAReleasedRowThatWasLiveAgainAndThenDeletedByASync(string table)
+    {
+        var tenant = Guid.NewGuid();
+        await SeedTenantAsync(tenant, retentionDays: null, deletedDaysAgo: 1);
+        var id = await SeedExpiredAsync(tenant, table, byUser: true);
+        await OnTableAsync(tenant, table, nameof(ReleaseAsync), id);
+        await OnTableAsync(tenant, table, nameof(ReviveAsync), id);
+        (await ReleasedAtAsync(tenant, table, id)).Should().BeNull("a live row keeps no mark");
+        await OnTableAsync(tenant, table, nameof(SyncDeleteAsync), id);
+        await AgeAsync(tenant, table);
+
+        await RunForAsync(tenant);
+
+        (await ExpiredAsync(tenant, table)).Should().Equal(id);
+    }
+
+    /// <summary>
+    /// A version of Nocturne from before the mark, serving beside this one, makes a row live again without
+    /// clearing it: the later sync delete has another time, so the row stays.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_KeepsASyncDeleteOfARowWhoseMarkWasNotCleared()
+    {
+        const string table = "heart_rates";
+        var tenant = Guid.NewGuid();
+        await SeedTenantAsync(tenant, retentionDays: null, deletedDaysAgo: 1);
+        var id = await SeedExpiredAsync(tenant, table, byUser: true);
+        await OnTableAsync(tenant, table, nameof(ReleaseAsync), id);
+        await ExecuteAsync(tenant, $"UPDATE {table} SET deleted_at = NULL WHERE tenant_id = @tenant");
+        await OnTableAsync(tenant, table, nameof(SyncDeleteAsync), id);
+        await AgeAsync(tenant, table);
+        (await ReleasedAtAsync(tenant, table, id)).Should().NotBeNull();
+
+        await RunForAsync(tenant);
+
+        (await ExpiredAsync(tenant, table)).Should().Equal(id);
+    }
+
+    /// <summary>
+    /// The whole path of one record through its repositories: deleted with its source by a person who allowed a
+    /// re-import, sent again under the same id, then withdrawn by the source.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_AHeartRateSentAgainAfterAnAllowedReimportAndWithdrawnByItsSource_Stays()
+    {
+        const string source = "watch";
+        var tenant = Guid.NewGuid();
+        await SeedTenantAsync(tenant, retentionDays: null, deletedDaysAgo: 1);
+        var contexts = new SuppliedContextFactory(() =>
+        {
+            var context = Context(new MutationAuditInterceptor());
+            context.TenantId = tenant;
+            return context;
+        });
+        var heartRates = new HeartRateRepository(contexts, TimeProvider.System);
+        var sources = new SourceOwnedDataRepository(
+            contexts, new TestAuditActor { SubjectName = "tester" }, Mock.Of<IStatusOverrideKeeper>());
+        HeartRate Sent(string id) => new() { Id = id, Mills = 1_780_000_000_000, Bpm = 60, DataSource = source };
+        const string again = "0197a0000000000000000001", gone = "0197a0000000000000000002";
+        await heartRates.UpsertAsync([Sent(again), Sent(gone)]);
+        await sources.SoftDeleteAsync(RecordSelector.ForSource(source), CancellationToken.None);
+        await sources.AllowReimportAsync(RecordSelector.ForSource(source), CancellationToken.None);
+
+        await heartRates.UpsertAsync([Sent(again)]);
+        Guid live;
+        await using (var db = Context())
+        {
+            db.TenantId = tenant;
+            live = (await db.HeartRates.SingleAsync()).Id;
+        }
+
+        (await heartRates.RetireAsync(source, [live], deletedAt: null)).Should().Be(1);
+        await AgeAsync(tenant, "heart_rates");
+
+        await RunForAsync(tenant);
+
+        (await ExpiredAsync(tenant, "heart_rates")).Should().Equal(live);
+    }
+
+    private async Task OnTableAsync(Guid tenant, string table, string operation, Guid id)
+    {
+        await using var db = Context(new MutationAuditInterceptor());
+        db.TenantId = tenant;
+        var entity = SoftDeleteCleanupJob.SoftDeletableTables(db.Model).Single(t => t.Table == table).Entity.ClrType;
+        await (Task)typeof(SoftDeleteCleanupPostgresTests)
+            .GetMethod(operation, BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(entity).Invoke(null, [db, id])!;
+    }
+
+    private static IQueryable<T> Row<T>(NocturneDbContext db, Guid id) where T : class, ISoftDeletable =>
+        db.Set<T>().IncludingDeleted().Where(e => EF.Property<Guid>(e, "Id") == id);
+
+    private static async Task ReleaseAsync<T>(NocturneDbContext db, Guid id) where T : class, ITenantScoped, ISoftDeletable =>
+        (await db.AuditedAllowReimportAsync(Row<T>(db, id), new TestAuditActor { SubjectName = "tester" }, "test")).Should().Be(1);
+
+    private static async Task ReviveAsync<T>(NocturneDbContext db, Guid id) where T : class, ISoftDeletable
+    {
+        (await Row<T>(db, id).SingleAsync()).DeletedAt = null;
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task SyncDeleteAsync<T>(NocturneDbContext db, Guid id) where T : class, ISoftDeletable =>
+        (await db.AuditedSoftDeleteAsync(Row<T>(db, id), auditContext: null, "test")).Should().Be(1);
+
+    /// <summary>Moves every delete of <paramref name="table"/>, and its mark, 40 days back.</summary>
+    private Task AgeAsync(Guid tenant, string table) => ExecuteAsync(tenant, $"""
+        UPDATE {table} SET deleted_at = deleted_at - interval '40 days', released_delete_at = released_delete_at - interval '40 days'
+        WHERE tenant_id = @tenant
+        """);
+
+    private async Task ExecuteAsync(Guid tenant, string sql)
+    {
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await conn.OpenAsync();
+        await conn.PinTenantAsync(tenant);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Parameters.Add(new NpgsqlParameter("@tenant", tenant));
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    private async Task<object?> ReleasedAtAsync(Guid tenant, string table, Guid id)
+    {
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await conn.OpenAsync();
+        await conn.PinTenantAsync(tenant);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT released_delete_at FROM {table} WHERE id = @id";
+        cmd.Parameters.Add(new NpgsqlParameter("@id", id));
+        var value = await cmd.ExecuteScalarAsync();
+        return value is DBNull ? null : value;
+    }
+
+    /// <summary>The rows of <paramref name="table"/> left that were deleted more than 30 days ago.</summary>
+    private async Task<List<Guid>> ExpiredAsync(Guid tenant, string table)
+    {
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
         await conn.PinTenantAsync(tenant);
@@ -206,7 +374,7 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
         await using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
             left.Add(reader.GetGuid(0));
-        left.Should().Equal(bySystem);
+        return left;
     }
 
     /// <summary>
