@@ -55,8 +55,11 @@ public class TidepoolFingerStickIntegrationTests(ApiIntegrationTestFixture fixtu
         store.Glucose.PublishSensorGlucoseAsync(
             readings.Select(reading => new SensorGlucose
             {
-                LegacyId = $"tidepool_{reading.Id}", Timestamp = reading.At.UtcDateTime, Mgdl = reading.Mgdl,
-                Device = DataSources.TidepoolConnector, DataSource = DataSources.TidepoolConnector,
+                LegacyId = $"tidepool_{reading.Id}",
+                Timestamp = reading.At.UtcDateTime,
+                Mgdl = reading.Mgdl,
+                Device = DataSources.TidepoolConnector,
+                DataSource = DataSources.TidepoolConnector,
             }), DataSources.TidepoolConnector, WriteOrigin.Live));
 
     private async Task SyncAsync(params JsonObject[] sticks)

@@ -14,7 +14,10 @@ public class LinkedSticksTests
     private static FingerStick Of(string device, double minutes, double mgdl = 120, bool linked = false) => new(
         new BGCheck
         {
-            LegacyId = $"{device}{minutes}", Timestamp = At.AddMinutes(minutes), Glucose = mgdl, Units = GlucoseUnit.MgDl,
+            LegacyId = $"{device}{minutes}",
+            Timestamp = At.AddMinutes(minutes),
+            Glucose = mgdl,
+            Units = GlucoseUnit.MgDl,
         }, device, linked);
 
     private static FingerStick Linked(string device, double minutes, double mgdl = 120) => Of(device, minutes, mgdl, linked: true);
