@@ -848,16 +848,20 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         await foreach (var page in FetchPagesAsync<SleepSession>(
                            NocturneRemoteConstants.SleepSessions, from, to, config, ct, limit: SleepPageSize))
         {
-            var sessions = new SleepSession[page.Length];
-            for (var i = 0; i < page.Length; i++)
-            {
-                sessions[i] = await FetchOrFailAsync<SleepSession>(
-                    $"{NocturneRemoteConstants.SleepSessions}/{page[i].Id}",
-                    NocturneRemoteConstants.SleepSessions, config, ct);
-            }
-
-            yield return sessions;
+            yield return await WithStagesAsync(page, config, ct);
         }
+    }
+
+    /// <summary>The <paramref name="listed"/> sessions as the read by id returns them, with their stages and samples.</summary>
+    private async Task<SleepSession[]> WithStagesAsync(
+        IEnumerable<SleepSession> listed, NocturneRemoteConnectorConfiguration config, CancellationToken ct)
+    {
+        var sessions = new List<SleepSession>();
+        foreach (var session in listed)
+            sessions.Add(await FetchOrFailAsync<SleepSession>(
+                $"{NocturneRemoteConstants.SleepSessions}/{session.Id}",
+                NocturneRemoteConstants.SleepSessions, config, ct));
+        return [.. sessions];
     }
 
     /// <summary>The narrowest window a heart rate read covers.</summary>
