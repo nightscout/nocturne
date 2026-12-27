@@ -804,8 +804,10 @@
               <div class="space-y-3">
                 <div class="flex items-center justify-between">
                   <div class="space-y-0.5">
-                    <Label>Tenant slug</Label>
-                    <p class="text-xs text-muted-foreground">Your instance identifier</p>
+                    <Label>Site address</Label>
+                    <p class="text-xs text-muted-foreground">
+                      The first part of the address of your site
+                    </p>
                   </div>
                   <Switch bind:checked={includeTenantSlug} />
                 </div>
