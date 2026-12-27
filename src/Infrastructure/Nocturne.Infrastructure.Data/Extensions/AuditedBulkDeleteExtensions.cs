@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -83,12 +84,8 @@ public static class AuditedBulkDeleteExtensions
     /// </summary>
     private const int HardDeletePageSize = 1000;
 
-    /// <summary>
-    /// Upper bound on the entities an audited soft delete materializes for its caller's realtime
-    /// broadcast. A per-record event stream longer than this is worse for subscribers than one coarse
-    /// invalidation, and materializing a source's whole history is what this cap exists to prevent.
-    /// </summary>
-    public const int BroadcastMaterializationCap = 500;
+    /// <inheritdoc cref="BulkDeleteLimits.NamedRows"/>
+    public const int BroadcastMaterializationCap = BulkDeleteLimits.NamedRows;
 
     /// <summary>What a <c>bulk_delete</c> or <c>allow_reimport</c> summary row records in place of per-row snapshots.</summary>
     private readonly record struct BulkSummary(int Count, string Scope);

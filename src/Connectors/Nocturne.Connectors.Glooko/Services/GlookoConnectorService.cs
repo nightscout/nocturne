@@ -793,12 +793,17 @@ public class GlookoConnectorService
 
         var sensorGlucose = context.SensorGlucoseMapper.TransformBatchDataToSensorGlucose(batchData).ToList();
         landed &= Landed(activeTypes, SyncDataType.Glucose, sensorGlucose,
-            await PublishSensorGlucoseAsync(context, sensorGlucose, result, activeTypes, cancellationToken));
+            await PublishSensorGlucoseAsync(context, sensorGlucose, result, activeTypes, cancellationToken))
+            && await RemoveDeletedGlucoseAsync(
+                activeTypes, context.SensorGlucoseMapper.DeletedIds(batchData.Readings ?? []), cancellationToken);
 
         var bgChecks = context.SensorGlucoseMapper.TransformBatchDataToBGChecks(batchData).ToList();
         landed &= Landed(activeTypes, SyncDataType.ManualBG, bgChecks,
             await PublishFeedsAsync(context, result, activeTypes, bgChecks, check => check.Timestamp, cancellationToken,
-                GlookoConstants.MeterReadingsPath));
+                GlookoConstants.MeterReadingsPath))
+            && await RemoveDeletedTreatmentsAsync(
+                activeTypes, SyncDataType.ManualBG, context.SensorGlucoseMapper.DeletedIds(batchData.MeterReadings ?? []),
+                cancellationToken);
 
         var foodsHoldAll = context.FeedsReadInFull.Contains(GlookoConstants.FoodsPath)
             && !context.FeedsReadFromCursor.Contains(GlookoConstants.FoodsPath);
@@ -900,10 +905,24 @@ public class GlookoConnectorService
             activeTypes, SyncDataType.Food, deleted.FoodEntries,
             (publisher, ids) => publisher.Metadata.WithdrawConnectorFoodEntriesAsync(ConnectorSource, ids, cancellationToken));
 
-        Task<bool> RemoveAsync(SyncDataType type, IReadOnlySet<string> ids, bool held) => RemoveDeletedAsync(
-            activeTypes, type, ids,
-            (publisher, chunk) => publisher.Treatments.WithdrawDosesAsync(type, ConnectorSource, chunk, cancellationToken), held);
+        Task<bool> RemoveAsync(SyncDataType type, IReadOnlySet<string> ids, bool held) =>
+            RemoveDeletedTreatmentsAsync(activeTypes, type, ids, cancellationToken, held);
     }
+
+    /// <inheritdoc cref="RemoveDeletedAsync"/>
+    private Task<bool> RemoveDeletedTreatmentsAsync(
+        HashSet<SyncDataType> activeTypes, SyncDataType type, IReadOnlySet<string> deletedIds,
+        CancellationToken cancellationToken, bool held = false) =>
+        RemoveDeletedAsync(
+            activeTypes, type, deletedIds,
+            (publisher, ids) => publisher.Treatments.WithdrawTreatmentsAsync(type, ConnectorSource, ids, cancellationToken), held);
+
+    /// <inheritdoc cref="RemoveDeletedAsync"/>
+    private Task<bool> RemoveDeletedGlucoseAsync(
+        HashSet<SyncDataType> activeTypes, IReadOnlySet<string> deletedIds, CancellationToken cancellationToken) =>
+        RemoveDeletedAsync(
+            activeTypes, SyncDataType.Glucose, deletedIds,
+            (publisher, ids) => publisher.Copied.DeleteAsync<SensorGlucose>(ConnectorSource, ids, cancellationToken));
 
     /// <summary>
     ///     Removes the stored rows of records Glooko sent as deleted. A windowed read also removes a span it no
@@ -1797,10 +1816,10 @@ public class GlookoConnectorService
             GlookoConstants.ScheduledBasalsPath, "scheduledBasals", SyncDataType.TempBasals));
         batchData.NormalBoluses = WithKnownDeletions(context, GlookoConstants.NormalBolusesPath, await ReadAsync<GlookoBolus>(
             GlookoConstants.NormalBolusesPath, "normalBoluses", SyncDataType.Boluses, SyncDataType.CarbIntake));
-        batchData.Readings = await ReadAsync<GlookoCgmReading>(
-            GlookoConstants.CgmReadingsPath, "readings", SyncDataType.Glucose);
-        batchData.MeterReadings = await ReadAsync<GlookoMeterReading>(
-            GlookoConstants.MeterReadingsPath, "readings", SyncDataType.ManualBG);
+        batchData.Readings = WithKnownDeletions(context, GlookoConstants.CgmReadingsPath, await ReadAsync<GlookoCgmReading>(
+            GlookoConstants.CgmReadingsPath, "readings", SyncDataType.Glucose));
+        batchData.MeterReadings = WithKnownDeletions(context, GlookoConstants.MeterReadingsPath, await ReadAsync<GlookoMeterReading>(
+            GlookoConstants.MeterReadingsPath, "readings", SyncDataType.ManualBG));
         batchData.SuspendBasals = WithKnownDeletions(context, GlookoConstants.SuspendBasalsPath, await ReadAsync<GlookoSuspendBasal>(
             GlookoConstants.SuspendBasalsPath, "suspendBasals", SyncDataType.StateSpans, SyncDataType.TempBasals));
         batchData.TempBasals = WithKnownDeletions(context, GlookoConstants.TemporaryBasalsPath, await ReadAsync<GlookoTempBasal>(
@@ -2079,7 +2098,8 @@ public class GlookoConnectorService
         for (var page = 0; page < GlookoConstants.Ssv2MaxPages; page++)
         {
             var url = ConstructSsv2Url(
-                resource, startDate, lastUpdatedAt, lastGuid, withDeleted: FeedsWithDeletions.Contains(resource));
+                resource, startDate, lastUpdatedAt, lastGuid,
+                withDeleted: typeof(TRecord).IsAssignableTo(typeof(IGlookoDeletable)));
             var result = await FetchFromGlookoEndpointWithRetry(context, url);
             if (!result.HasValue) break;
 
@@ -2211,19 +2231,21 @@ public class GlookoConnectorService
 
         if (activeTypes.Contains(SyncDataType.Glucose))
         {
-            var egvs = await FetchSsv2SafelyAsync<GlookoEgvPage, GlookoEgv>(
+            var egvs = await FetchSsv2WithDeletionsAsync<GlookoEgvPage, GlookoEgv>(
                 context,
-                GlookoConstants.Ssv2EgvsPath,
                 result,
                 activeTypes,
                 [SyncDataType.Glucose],
+                GlookoConstants.Ssv2EgvsPath,
                 p => p.Egvs,
+                unsettledFrom: _ => null,
                 incremental,
                 batchStart);
             var egvGlucose = context.SensorGlucoseMapper.TransformEgvsToSensorGlucose(egvs).ToList();
             await CommitSsv2CursorsAsync(context, result,
                 Landed(activeTypes, SyncDataType.Glucose, egvGlucose,
-                    await PublishSensorGlucoseAsync(context, egvGlucose, result, activeTypes, cancellationToken)),
+                    await PublishSensorGlucoseAsync(context, egvGlucose, result, activeTypes, cancellationToken))
+                && await RemoveDeletedGlucoseAsync(activeTypes, context.SensorGlucoseMapper.DeletedIds(egvs), cancellationToken),
                 GlookoConstants.Ssv2EgvsPath);
         }
 
@@ -2254,12 +2276,12 @@ public class GlookoConnectorService
                 activeTypes,
                 [SyncDataType.StateSpans, SyncDataType.TempBasals],
                 GlookoConstants.SuspendBasalsPath, p => p.SuspendBasals, basals.UnsettledFrom, incremental, batchStart),
-            MeterReadings = await FetchSsv2BatchResourceAsync<GlookoMeterReadingPage, GlookoMeterReading>(
+            MeterReadings = await FetchSsv2WithDeletionsAsync<GlookoMeterReadingPage, GlookoMeterReading>(
                 context,
                 result,
                 activeTypes,
                 [SyncDataType.ManualBG],
-                GlookoConstants.MeterReadingsPath, p => p.Readings, incremental, batchStart),
+                GlookoConstants.MeterReadingsPath, p => p.Readings, context.SensorGlucoseMapper.UnsettledFrom, incremental, batchStart),
             Foods = await FetchSsv2WithDeletionsAsync<GlookoFoodPage, GlookoFood>(
                 context,
                 result,
@@ -2427,13 +2449,14 @@ public class GlookoConnectorService
         // Notes — app-logged free-text notes (camelCase /api/v2/notes) → Note.
         if (activeTypes.Contains(SyncDataType.Notes))
         {
-            var rawNotes = await FetchSsv2SafelyAsync<GlookoNotePage, GlookoSsv2Note>(
+            var rawNotes = await FetchSsv2WithDeletionsAsync<GlookoNotePage, GlookoSsv2Note>(
                 context,
-                GlookoConstants.Ssv2NotesPath,
                 result,
                 activeTypes,
                 [SyncDataType.Notes],
+                GlookoConstants.Ssv2NotesPath,
                 p => p.Notes,
+                context.NoteMapper.UnsettledFrom,
                 incremental,
                 batchStart);
             context.ClockCheck.Add("note timestamp", rawNotes, note => note.Timestamp);
@@ -2441,7 +2464,9 @@ public class GlookoConnectorService
             await CommitSsv2CursorsAsync(context, result,
                 Landed(activeTypes, SyncDataType.Notes, notes,
                     await PublishRecordTypeAsync(result, activeTypes,
-                        notes, config, cancellationToken)),
+                        notes, config, cancellationToken))
+                && await RemoveDeletedTreatmentsAsync(
+                    activeTypes, SyncDataType.Notes, context.NoteMapper.DeletedIds(rawNotes), cancellationToken),
                 GlookoConstants.Ssv2NotesPath);
         }
 
@@ -2450,13 +2475,14 @@ public class GlookoConnectorService
         // to minutes. PublishRecordTypeAsync accumulates the count across the two sources.
         if (activeTypes.Contains(SyncDataType.Activity))
         {
-            var rawExercises = await FetchSsv2SafelyAsync<GlookoExercisePage, GlookoSsv2Exercise>(
+            var rawExercises = await FetchSsv2WithDeletionsAsync<GlookoExercisePage, GlookoSsv2Exercise>(
                 context,
-                GlookoConstants.Ssv2ExercisesPath,
                 result,
                 activeTypes,
                 [SyncDataType.Activity],
+                GlookoConstants.Ssv2ExercisesPath,
                 p => p.Exercises,
+                context.ActivityMapper.UnsettledFrom,
                 incremental,
                 batchStart);
             context.ClockCheck.Add("exercise timestamp", rawExercises, exercise => exercise.Timestamp);
@@ -2464,23 +2490,30 @@ public class GlookoConnectorService
             await CommitSsv2CursorsAsync(context, result,
                 Landed(activeTypes, SyncDataType.Activity, exerciseActivities,
                     await PublishRecordTypeAsync(result, activeTypes,
-                        exerciseActivities, config, cancellationToken)),
+                        exerciseActivities, config, cancellationToken))
+                && await RemoveDeletedAsync(
+                    activeTypes, SyncDataType.Activity, context.ActivityMapper.DeletedIds(rawExercises),
+                    (publisher, ids) => publisher.Metadata.WithdrawActivitiesAsync(ConnectorSource, ids, cancellationToken)),
                 GlookoConstants.Ssv2ExercisesPath);
 
-            var rawExerciseEvents = await FetchSsv2SafelyAsync<GlookoExerciseEventPage, GlookoSsv2ExerciseEvent>(
+            var rawExerciseEvents = await FetchSsv2WithDeletionsAsync<GlookoExerciseEventPage, GlookoSsv2ExerciseEvent>(
                 context,
-                GlookoConstants.Ssv2ExerciseEventsPath,
                 result,
                 activeTypes,
                 [SyncDataType.Activity],
+                GlookoConstants.Ssv2ExerciseEventsPath,
                 p => p.ExerciseEvents,
+                context.ActivityMapper.UnsettledFrom,
                 incremental,
                 batchStart);
             var exerciseEventActivities = context.ActivityMapper.MapSsv2ExerciseEvents(rawExerciseEvents);
             await CommitSsv2CursorsAsync(context, result,
                 Landed(activeTypes, SyncDataType.Activity, exerciseEventActivities,
                     await PublishRecordTypeAsync(result, activeTypes,
-                        exerciseEventActivities, config, cancellationToken)),
+                        exerciseEventActivities, config, cancellationToken))
+                && await RemoveDeletedAsync(
+                    activeTypes, SyncDataType.Activity, context.ActivityMapper.DeletedIds(rawExerciseEvents),
+                    (publisher, ids) => publisher.Metadata.WithdrawActivitiesAsync(ConnectorSource, ids, cancellationToken)),
                 GlookoConstants.Ssv2ExerciseEventsPath);
 
             // Biometric/health series — body weight, daily step counts, and resting heart rate. These map to
@@ -2489,22 +2522,24 @@ public class GlookoConnectorService
             // SyncDataType for weight/steps/HR), and not counted, since they would inflate the Activity count.
 
             // Body weight — two sources: manual/HealthKit (grams) + third-party/Validic (kilograms).
-            var weights = await FetchSsv2SafelyAsync<GlookoWeightPage, GlookoSsv2Weight>(
+            var weights = await FetchSsv2WithDeletionsAsync<GlookoWeightPage, GlookoSsv2Weight>(
                 context,
-                GlookoConstants.Ssv2WeightsPath,
                 result,
                 activeTypes,
                 [SyncDataType.Activity],
+                GlookoConstants.Ssv2WeightsPath,
                 p => p.Weights,
+                context.BodyWeightMapper.UnsettledFrom,
                 incremental,
                 batchStart);
-            var validicWeights = await FetchSsv2SafelyAsync<GlookoValidicWeightPage, GlookoSsv2ValidicWeight>(
+            var validicWeights = await FetchSsv2WithDeletionsAsync<GlookoValidicWeightPage, GlookoSsv2ValidicWeight>(
                 context,
-                GlookoConstants.Ssv2ValidicWeightsPath,
                 result,
                 activeTypes,
                 [SyncDataType.Activity],
+                GlookoConstants.Ssv2ValidicWeightsPath,
                 p => p.Weights,
+                context.BodyWeightMapper.UnsettledFrom,
                 incremental,
                 batchStart);
 
@@ -2514,42 +2549,53 @@ public class GlookoConnectorService
             bodyWeights.AddRange(context.BodyWeightMapper.MapSsv2ValidicWeights(validicWeights));
             await CommitSsv2CursorsAsync(context, result,
                 await PublishFeedAsync(
-                    result, SyncDataType.Activity, bodyWeights, config, cancellationToken, counted: false),
+                    result, SyncDataType.Activity, bodyWeights, config, cancellationToken, counted: false)
+                && await RemoveDeletedAsync(
+                    activeTypes, SyncDataType.Activity, context.BodyWeightMapper.DeletedIds(weights, validicWeights),
+                    (publisher, ids) => publisher.Metadata.WithdrawBodyWeightsAsync(ConnectorSource, ids, cancellationToken)),
                 GlookoConstants.Ssv2WeightsPath, GlookoConstants.Ssv2ValidicWeightsPath);
 
             // Daily step counts — validic/routines (per-day total).
-            var routines = await FetchSsv2SafelyAsync<GlookoRoutinePage, GlookoSsv2Routine>(
+            var routines = await FetchSsv2WithDeletionsAsync<GlookoRoutinePage, GlookoSsv2Routine>(
                 context,
-                GlookoConstants.Ssv2RoutinesPath,
                 result,
                 activeTypes,
                 [SyncDataType.Activity],
+                GlookoConstants.Ssv2RoutinesPath,
                 p => p.Routines,
+                context.StepCountMapper.UnsettledFrom,
                 incremental,
                 batchStart);
             context.ClockCheck.Add("steps timestamp", routines, routine => routine.Timestamp);
             var stepCounts = context.StepCountMapper.MapSsv2Routines(routines);
             await CommitSsv2CursorsAsync(context, result,
                 await PublishFeedAsync(
-                    result, SyncDataType.Activity, stepCounts, config, cancellationToken, counted: false),
+                    result, SyncDataType.Activity, stepCounts, config, cancellationToken, counted: false)
+                && await RemoveDeletedAsync(
+                    activeTypes, SyncDataType.Activity, context.StepCountMapper.DeletedIds(routines),
+                    (publisher, ids) => publisher.Metadata.WithdrawStepCountsAsync(ConnectorSource, ids, cancellationToken)),
                 GlookoConstants.Ssv2RoutinesPath);
 
             // Resting heart rate — the only HR-bearing SSV2 source (validic/biometric_measurements);
             // most records carry other vitals and no HR, so the mapper skips those.
-            var biometrics = await FetchSsv2SafelyAsync<GlookoBiometricMeasurementPage, GlookoSsv2BiometricMeasurement>(
+            var biometrics = await FetchSsv2WithDeletionsAsync<GlookoBiometricMeasurementPage, GlookoSsv2BiometricMeasurement>(
                 context,
-                GlookoConstants.Ssv2BiometricMeasurementsPath,
                 result,
                 activeTypes,
                 [SyncDataType.Activity],
+                GlookoConstants.Ssv2BiometricMeasurementsPath,
                 p => p.BiometricMeasurements,
+                context.HeartRateMapper.UnsettledFrom,
                 incremental,
                 batchStart);
             context.ClockCheck.Add("heart rate timestamp", biometrics, measurement => measurement.Timestamp);
             var heartRates = context.HeartRateMapper.MapSsv2BiometricMeasurements(biometrics);
             await CommitSsv2CursorsAsync(context, result,
                 await PublishFeedAsync(
-                    result, SyncDataType.Activity, heartRates, config, cancellationToken, counted: false),
+                    result, SyncDataType.Activity, heartRates, config, cancellationToken, counted: false)
+                && await RemoveDeletedAsync(
+                    activeTypes, SyncDataType.Activity, context.HeartRateMapper.DeletedIds(biometrics),
+                    (publisher, ids) => publisher.Metadata.WithdrawHeartRatesAsync(ConnectorSource, ids, cancellationToken)),
                 GlookoConstants.Ssv2BiometricMeasurementsPath);
         }
 
@@ -2558,32 +2604,39 @@ public class GlookoConnectorService
         // its graph series. Both are reported under the DeviceEvents count, matching the v3 path.
         if (activeTypes.Contains(SyncDataType.DeviceEvents))
         {
-            var pumpEvents = await FetchSsv2SafelyAsync<GlookoPumpEventPage, GlookoPumpEvent>(
+            var pumpEvents = await FetchSsv2WithDeletionsAsync<GlookoPumpEventPage, GlookoPumpEvent>(
                 context,
-                GlookoConstants.Ssv2PumpEventsPath,
                 result,
                 activeTypes,
                 [SyncDataType.DeviceEvents],
+                GlookoConstants.Ssv2PumpEventsPath,
                 p => p.Events,
+                context.PumpEventMapper.UnsettledFrom,
                 incremental,
                 batchStart);
             var deviceEvents = context.PumpEventMapper.TransformPumpEventsToDeviceEvents(pumpEvents);
             await CommitSsv2CursorsAsync(context, result,
-                await PublishFeedAsync(result, SyncDataType.DeviceEvents, deviceEvents, config, cancellationToken),
+                await PublishFeedAsync(result, SyncDataType.DeviceEvents, deviceEvents, config, cancellationToken)
+                && await RemoveDeletedTreatmentsAsync(
+                    activeTypes, SyncDataType.DeviceEvents, context.PumpEventMapper.DeletedIds(pumpEvents), cancellationToken),
                 GlookoConstants.Ssv2PumpEventsPath);
 
-            var alarms = await FetchSsv2SafelyAsync<GlookoSsv2AlarmPage, GlookoSsv2Alarm>(
+            var alarms = await FetchSsv2WithDeletionsAsync<GlookoSsv2AlarmPage, GlookoSsv2Alarm>(
                 context,
-                GlookoConstants.Ssv2AlarmsPath,
                 result,
                 activeTypes,
                 [SyncDataType.DeviceEvents],
+                GlookoConstants.Ssv2AlarmsPath,
                 p => p.Alarms,
+                context.SystemEventMapper.UnsettledFrom,
                 incremental,
                 batchStart);
             var systemEvents = context.SystemEventMapper.TransformSsv2AlarmsToSystemEvents(alarms);
             await CommitSsv2CursorsAsync(context, result,
-                await PublishFeedAsync(result, SyncDataType.DeviceEvents, systemEvents, config, cancellationToken),
+                await PublishFeedAsync(result, SyncDataType.DeviceEvents, systemEvents, config, cancellationToken)
+                && await RemoveDeletedAsync(
+                    activeTypes, SyncDataType.DeviceEvents, context.SystemEventMapper.DeletedIds(alarms),
+                    (publisher, ids) => publisher.Metadata.WithdrawSystemEventsAsync(ConnectorSource, ids, cancellationToken)),
                 GlookoConstants.Ssv2AlarmsPath);
 
             // Patient hardware inventory — the pumps / cgm_devices feeds map to PatientDevice (the user's
@@ -2898,14 +2951,6 @@ public class GlookoConnectorService
         && at <= utc
             ? cursor
             : new GlookoSsv2Cursor(FormatSsv2Cursor(utc), GlookoConstants.Ssv2InitialLastGuid);
-
-    /// <summary>The SSV2 feeds whose deleted records the run removes, so the others would only page through them.</summary>
-    private static readonly string[] FeedsWithDeletions =
-    [
-        .. BasalFeeds, GlookoConstants.NormalBolusesPath, GlookoConstants.FoodsPath, GlookoConstants.Ssv2ExtendedBolusesPath,
-        GlookoConstants.Ssv2InjectionBolusesPath, GlookoConstants.Ssv2InjectionBasalsPath,
-        GlookoConstants.Ssv2InsulinEventsPath, GlookoConstants.Ssv2CarbsEventsPath,
-    ];
 
     private static string ConstructSsv2Url(
         string resource, DateTime? startDate, string lastUpdatedAt, string lastGuid, bool withDeleted)

@@ -80,12 +80,13 @@ public class GlookoFood : GlookoStampedRecord, IGlookoDeletable
     public JsonElement? ManuallyEnteredText { get; set; }
 }
 
-/// <summary>What the feeds share whose deleted records Nocturne follows.</summary>
+/// <summary>What the feeds share whose deleted records Nocturne follows. SSV2 is asked to send those of these feeds alone.</summary>
+/// <remarks>A deleted record can come without its values, so no value of one may be required: one that is would lose its page.</remarks>
 public interface IGlookoDeletable
 {
     string? Guid { get; }
 
-    /// <summary>Whether Glooko deleted the record, so its insulin or carbs do not count.</summary>
+    /// <summary>Whether Glooko deleted the record, so it does not count.</summary>
     bool IsDeleted { get; }
 
     /// <summary>
@@ -173,7 +174,7 @@ public class GlookoBolus : IGlookoDeletable
     [JsonIgnore] public bool IsNamedByGuid => false;
 }
 
-public class GlookoCgmReading
+public class GlookoCgmReading : IGlookoDeletable
 {
     [JsonPropertyName("display_time")] public string Timestamp { get; set; } = string.Empty;
 
@@ -181,13 +182,17 @@ public class GlookoCgmReading
     /// Glucose value in mg/dL × 100 (integer encoding for 2-decimal precision).
     /// Must be divided by 100 to get actual mg/dL.
     /// </summary>
-    [JsonPropertyName("bg_value")] public double Value { get; set; }
+    [JsonPropertyName("bg_value")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double Value { get; set; }
 
     [JsonPropertyName("trend")] public string? Trend { get; set; }
 
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("soft_deleted")] public bool? SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted == true;
 }
 
 public class GlookoSuspendBasal : IGlookoV2Span
@@ -228,7 +233,7 @@ public class GlookoTempBasal : IGlookoV2Span
     [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 }
 
-public class GlookoMeterReading
+public class GlookoMeterReading : IGlookoDeletable
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
@@ -236,7 +241,9 @@ public class GlookoMeterReading
     /// Glucose value in mg/dL × 100 (integer encoding for 2-decimal precision).
     /// Must be divided by 100 to get actual mg/dL.
     /// </summary>
-    [JsonPropertyName("value")] public double Value { get; set; }
+    [JsonPropertyName("value")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double Value { get; set; }
 
     [JsonPropertyName("meterUnits")] public string? MeterUnits { get; set; }
 
@@ -245,6 +252,8 @@ public class GlookoMeterReading
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted == true;
 
     [JsonPropertyName("meterGuid")] public string? MeterGuid { get; set; }
 }

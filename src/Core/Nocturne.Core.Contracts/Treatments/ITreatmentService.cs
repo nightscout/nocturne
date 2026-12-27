@@ -419,6 +419,14 @@ public interface ITreatmentService
     Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 
     /// <summary>
+    /// As <see cref="SettleDeletedPumpEventsAsync"/>, for device events that their source deleted: a suspension a person
+    /// edited stays, and so does another source's copy of one.
+    /// </summary>
+    /// <param name="deviceEventIds">The deleted events.</param>
+    /// <param name="auditedSince">Since when the audit log is complete, or null when it is never purged.</param>
+    Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince);
+
+    /// <summary>
     /// Folds the pump suspends and resumes among <paramref name="deviceEventIds"/>, device events already restored, and
     /// their copies into the pump suspensions.
     /// </summary>

@@ -11,7 +11,6 @@ using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Logging;
 
@@ -62,13 +61,13 @@ internal abstract class ConnectorPublisherBase
 
     /// <summary>
     /// Runs <paramref name="delete"/> over <paramref name="legacyIds"/> in parts that name each row they delete. A delete of
-    /// more rows than <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/> names none, so the documents
+    /// more rows than <see cref="BulkDeleteLimits.NamedRows"/> names none, so the documents
     /// upstream holds of them would stay, and a copy that takes the place of a deleted one would not be announced.
     /// </summary>
     protected static async Task<int> InPartsAsync(IReadOnlyCollection<string> legacyIds, Func<IReadOnlySet<string>, Task<int>> delete)
     {
         var deleted = 0;
-        foreach (var part in legacyIds.Distinct(StringComparer.Ordinal).Chunk(AuditedBulkDeleteExtensions.BroadcastMaterializationCap))
+        foreach (var part in legacyIds.Distinct(StringComparer.Ordinal).Chunk(BulkDeleteLimits.NamedRows))
             deleted += await delete(part.ToHashSet(StringComparer.Ordinal));
         return deleted;
     }
