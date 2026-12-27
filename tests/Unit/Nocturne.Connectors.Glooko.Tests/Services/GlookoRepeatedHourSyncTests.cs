@@ -1,6 +1,8 @@
+using System.Net;
 using FluentAssertions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -59,5 +61,61 @@ public class GlookoRepeatedHourSyncTests
         account.Of<TempBasal>().Select(span => (span.StartTimestamp, span.Rate)).Should()
             .Equal((night.AddHours(5), 0.5), (night.AddHours(6), 0.9));
         account.Corrected.Select(span => span.LegacyId).Should().OnlyHaveUniqueItems().And.HaveCount(2);
+    }
+
+    /// <summary>In Phoenix the clocks do not change, so the basal of the second showing has no hour of its own.</summary>
+    [Theory]
+    [InlineData("v3", "America/Phoenix", true, true)]
+    [InlineData("v3", "America/New_York", true, false)]
+    [InlineData("v3", "America/Phoenix", false, false)]
+    [InlineData("v2", "America/Phoenix", true, true)]
+    [InlineData("v2", "America/New_York", true, false)]
+    [InlineData("ssv2", "America/Phoenix", true, true)]
+    [InlineData("cut", "America/Phoenix", true, false)]
+    [InlineData("null", "America/Phoenix", true, false)]
+    public async Task A_re_correction_removes_the_second_showing_only_when_the_hour_comes_once(
+        string route, string zone, bool recorrects, bool removes)
+    {
+        var night = new DateTime(2025, 11, 2, 0, 0, 0, DateTimeKind.Utc);
+        var raw = night.AddHours(1);
+        var x = new DateTimeOffset(raw).ToUnixTimeSeconds();
+        var isV3 = route is "v3" or "null";
+        var stop = $$"""{"timestamp":"{{raw:s}}.000Z","duration":3600}""";
+        var account = new GlookoAccount
+        {
+            History = { GlookoAccount.From(zone, DateTime.MinValue) },
+            Answers =
+            {
+                [GlookoAccount.Graph] =
+                    $$$"""
+                    {"series":{"scheduledBasal":[{{{(route == "null" ? "null," : "")}}}{"x":{{{x}}},"y":0.5,"duration":3600},{"x":{{{x}}},"y":0.9,"duration":3600}],
+                    "temporaryBasal":[],"suspendBasal":[],"lgsPlgs":[],
+                    "pumpOp5AutomaticMode":[{"x":{{{x}}},"duration":3600},{"x":{{{x}}},"duration":3600}]}}
+                    """,
+                [GlookoConstants.ScheduledBasalsPath] = """{"scheduledBasals":[],"lastPage":true}""",
+                [GlookoConstants.TemporaryBasalsPath] = """{"temporaryBasals":[],"lastPage":true}""",
+                [GlookoConstants.SuspendBasalsPath] = $$"""{"suspendBasals":[{{stop}},{{stop}}],"lastPage":true}""",
+            },
+        };
+        if (route == "cut")
+            account.Fails[GlookoConstants.ScheduledBasalsPath] = HttpStatusCode.InternalServerError;
+        account.Config.UseV3Api = isV3;
+        account.Config.UseSsv2Sync = route == "ssv2";
+
+        await account.SyncAsync(recorrects
+            ? SyncRequest.Recorrection(night, night.AddDays(1))
+            : new SyncRequest { From = night, To = night.AddDays(1), DataTypes = [SyncDataType.TempBasals, SyncDataType.StateSpans] });
+
+        var basal = isV3
+            ? GlookoTempBasalId.V3Scheduled.Of(x, again: true)
+            : GlookoTempBasalId.V2Suspend.Of(raw.Ticks, again: true);
+        List<string> modes = isV3 || route == "ssv2" ? [$"glooko_pumpmode_op5_automatic_{x}_again"] : [];
+        if (!isV3)
+            modes.Add($"glooko_v2_suspend_{raw.Ticks}_again");
+
+        if (removes)
+            account.Removed.Should().BeEquivalentTo([basal, .. modes]);
+        else
+            account.Removed.Should().NotContain(basal);
     }
 }

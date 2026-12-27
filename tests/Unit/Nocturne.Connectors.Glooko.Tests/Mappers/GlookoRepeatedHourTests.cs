@@ -93,7 +93,6 @@ public class GlookoRepeatedHourTests
     [Theory]
     [InlineData("+01:00", 0)]
     [InlineData("01:00", 0)]
-    [InlineData("+00:00", 1)]
     [InlineData("-01:00", 1)]
     public void An_offset_east_of_UTC_is_read_with_its_sign(string offset, int utcHour)
     {

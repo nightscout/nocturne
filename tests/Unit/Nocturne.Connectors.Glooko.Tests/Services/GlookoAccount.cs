@@ -252,7 +252,7 @@ internal sealed class GlookoAccount
             if (!asked(records!.AsArray(), name))
                 lists.Remove(name);
             else
-                lists[name] = new JsonArray([.. records.AsArray().Where(r => at(r!) >= from && at(r!) <= to).Select(r => r!.DeepClone())]);
+                lists[name] = new JsonArray([.. records.AsArray().Where(r => r is null || (at(r) >= from && at(r) <= to)).Select(r => r?.DeepClone())]);
         }
 
         return root.ToJsonString();
