@@ -44,7 +44,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
     public sealed class Database() : MigratedDatabase("member_invite_grant_ceiling");
 
     private NocturneDbContext _dbContext = null!;
-    private readonly PublicAccessCacheService _publicAccessCache = TestPublicAccessCache.Create();
     private readonly Guid _tenantId = Guid.CreateVersion7();
     private readonly Guid _callerSubjectId = Guid.CreateVersion7();
     private readonly Guid _targetSubjectId = Guid.CreateVersion7();
@@ -193,7 +192,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberPermissions(
             _targetMemberId,
             new SetMemberPermissionsRequest([Scope.FullAccess]),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(
@@ -213,7 +211,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberPermissions(
             _targetMemberId,
             new SetMemberPermissionsRequest([Scope.AuditManage]),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(
@@ -235,7 +232,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberPermissions(
             _targetMemberId,
             new SetMemberPermissionsRequest(["glucose.destroy"]),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(
@@ -254,7 +250,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberPermissions(
             _targetMemberId,
             new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.TreatmentsReadWrite]),
-            _publicAccessCache,
             CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
@@ -272,7 +267,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberPermissions(
             _targetMemberId,
             new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.AuditRead]),
-            _publicAccessCache,
             CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
@@ -289,7 +283,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberPermissions(
             _targetMemberId,
             new SetMemberPermissionsRequest([Scope.FullAccess]),
-            _publicAccessCache,
             CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
@@ -305,7 +298,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberPermissions(
             _callerMemberId,
             new SetMemberPermissionsRequest([Scope.GlucoseRead]),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status400BadRequest, SelfEditReason);
@@ -321,7 +313,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _targetMemberId,
             new SetMemberRolesRequest([_ownerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(
@@ -341,7 +332,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _targetMemberId,
             new SetMemberRolesRequest([_caretakerRoleId, _ownerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         // Every Caretaker atom is within the Administrator ceiling, so the owner role's superuser
@@ -362,7 +352,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _targetMemberId,
             new SetMemberRolesRequest([_caretakerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
@@ -391,7 +380,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _targetMemberId,
             new SetMemberRolesRequest([_caretakerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status400BadRequest, "Cannot remove the only owner, or the last owner who can sign in");
@@ -409,7 +397,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _targetMemberId,
             new SetMemberRolesRequest([_ownerRoleId, _caretakerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
@@ -447,7 +434,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _targetMemberId,
             new SetMemberRolesRequest([_caretakerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
@@ -481,7 +467,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _targetMemberId,
             new SetMemberRolesRequest([_ownerRoleId, _caretakerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
@@ -498,7 +483,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _targetMemberId,
             new SetMemberRolesRequest([_ownerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
@@ -515,7 +499,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _targetMemberId,
             new SetMemberRolesRequest([_caretakerRoleId, _ownerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
@@ -533,7 +516,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _targetMemberId,
             new SetMemberRolesRequest([_caretakerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status403Forbidden, "Cannot remove a role you cannot grant.");
@@ -548,7 +530,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _callerMemberId,
             new SetMemberRolesRequest([_ownerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status400BadRequest, SelfEditReason);
@@ -565,7 +546,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberLimitTo24Hours(
             _callerMemberId,
             new SetMemberLimitTo24HoursRequest(true),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status400BadRequest, SelfEditReason);
@@ -597,7 +577,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberLimitTo24Hours(
             _targetMemberId,
             new SetMemberLimitTo24HoursRequest(true),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status400BadRequest, AdministratorClampReason);
@@ -616,7 +595,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberLimitTo24Hours(
             _targetMemberId,
             new SetMemberLimitTo24HoursRequest(true),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status400BadRequest, AdministratorClampReason);
@@ -631,7 +609,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberLimitTo24Hours(
             _targetMemberId,
             new SetMemberLimitTo24HoursRequest(true),
-            _publicAccessCache,
             CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
@@ -680,7 +657,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberLimitTo24Hours(
             _targetMemberId,
             new SetMemberLimitTo24HoursRequest(false),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status403Forbidden, HistoryCeilingReason);
@@ -696,7 +672,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberLimitTo24Hours(
             _targetMemberId,
             new SetMemberLimitTo24HoursRequest(true),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.MemberReadsMoreHistoryDetail);
@@ -724,7 +699,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _targetMemberId,
             new SetMemberRolesRequest([_ownerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status403Forbidden, HistoryCeilingReason);
@@ -741,7 +715,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberPermissions(
             _targetMemberId,
             new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.TenantSettings]),
-            _publicAccessCache,
             CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status403Forbidden, HistoryCeilingReason);
@@ -758,7 +731,6 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var result = await controller.SetMemberRoles(
             _targetMemberId,
             new SetMemberRolesRequest([_ownerRoleId]),
-            _publicAccessCache,
             CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
@@ -804,7 +776,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var controller = BuildMixedController(DirectMembersManage);
 
         var result = await controller.SetMemberPermissions(
-            _targetMemberId, new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.TreatmentsRead]), _publicAccessCache, CancellationToken.None);
+            _targetMemberId, new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.TreatmentsRead]), CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status403Forbidden, "Cannot grant 'treatments.read' because the caller does not hold it.");
         (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.GlucoseRead]);
@@ -816,7 +788,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var controller = BuildMixedController(DirectMembersManage);
 
         var result = await controller.SetMemberPermissions(
-            _targetMemberId, new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.MembersInvite]), _publicAccessCache, CancellationToken.None);
+            _targetMemberId, new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.MembersInvite]), CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
     }
@@ -831,7 +803,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var controller = BuildMixedController(DirectMembersManage with { HistoryClamped = true });
 
         var result = await controller.SetMemberLimitTo24Hours(
-            _targetMemberId, new SetMemberLimitTo24HoursRequest(false), _publicAccessCache, CancellationToken.None);
+            _targetMemberId, new SetMemberLimitTo24HoursRequest(false), CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status403Forbidden, HistoryCeilingReason);
         (await TargetClampAsync()).Should().BeTrue();
@@ -913,14 +885,14 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         await ClampTargetAsync();
 
         var refused = await BuildMixedController(Mock.Of<IMemberInviteService>(), MixedCeiling(directEnd)).SetMemberRoles(
-            _targetMemberId, new SetMemberRolesRequest([_caretakerRoleId]), _publicAccessCache, CancellationToken.None);
+            _targetMemberId, new SetMemberRolesRequest([_caretakerRoleId]), CancellationToken.None);
 
         refused.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         (await TargetRoleIdsAsync()).Should().BeEmpty();
 
         var given = await BuildMixedController(
                 Mock.Of<IMemberInviteService>(), MixedCeiling(directEnd, [.. RoleSeeds.Permissions[RoleSeeds.Caretaker]]))
-            .SetMemberRoles(_targetMemberId, new SetMemberRolesRequest([_caretakerRoleId]), _publicAccessCache, CancellationToken.None);
+            .SetMemberRoles(_targetMemberId, new SetMemberRolesRequest([_caretakerRoleId]), CancellationToken.None);
 
         given.Should().BeOfType<NoContentResult>();
         (await TargetRoleIdsAsync()).Should().BeEquivalentTo([_caretakerRoleId]);
@@ -962,11 +934,11 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var controller = BuildMixedController(null);
 
         GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(await controller.SetMemberPermissions(
-            _targetMemberId, new SetMemberPermissionsRequest([Scope.GlucoseRead]), _publicAccessCache, CancellationToken.None));
+            _targetMemberId, new SetMemberPermissionsRequest([Scope.GlucoseRead]), CancellationToken.None));
         GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(await controller.SetMemberRoles(
-            _targetMemberId, new SetMemberRolesRequest([_caretakerRoleId]), _publicAccessCache, CancellationToken.None));
+            _targetMemberId, new SetMemberRolesRequest([_caretakerRoleId]), CancellationToken.None));
         GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(await controller.SetMemberLimitTo24Hours(
-            _targetMemberId, new SetMemberLimitTo24HoursRequest(true), _publicAccessCache, CancellationToken.None));
+            _targetMemberId, new SetMemberLimitTo24HoursRequest(true), CancellationToken.None));
         GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(await SetTargetAccessEndAsync(controller, AccessEndNow.AddDays(30)));
         GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(await controller.RemoveMember(_targetSubjectId, CancellationToken.None));
         GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(await controller.CreateInvite(
@@ -1162,7 +1134,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var controller = BuildController(Scope.FullAccess);
 
         var result = await controller.SetMemberRoles(
-            _targetMemberId, new SetMemberRolesRequest([_ownerRoleId]), _publicAccessCache, CancellationToken.None);
+            _targetMemberId, new SetMemberRolesRequest([_ownerRoleId]), CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status400BadRequest, AccessEndRequest.ClearBeforeOwnerDetail);
         (await RolesHere.AnyAsync()).Should().BeFalse();
@@ -1210,12 +1182,11 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
     private async Task<IActionResult> EditTargetAsync(MemberInviteController controller, string edit) => edit switch
     {
         "roles" => await controller.SetMemberRoles(
-            _targetMemberId, new SetMemberRolesRequest([_caretakerRoleId]), _publicAccessCache, CancellationToken.None),
+            _targetMemberId, new SetMemberRolesRequest([_caretakerRoleId]), CancellationToken.None),
         "permissions" => await controller.SetMemberPermissions(
-            _targetMemberId, new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.TreatmentsRead]),
-            _publicAccessCache, CancellationToken.None),
+            _targetMemberId, new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.TreatmentsRead]), CancellationToken.None),
         _ => await controller.SetMemberLimitTo24Hours(
-            _targetMemberId, new SetMemberLimitTo24HoursRequest(true), _publicAccessCache, CancellationToken.None),
+            _targetMemberId, new SetMemberLimitTo24HoursRequest(true), CancellationToken.None),
     };
 
     private async Task<(string Permissions, bool Limited, int Roles)> TargetStateAsync()
@@ -1556,7 +1527,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         await MakeTargetAsync("above");
 
         var result = await BuildController(AdministratorScopes).SetMemberPermissions(
-            _targetMemberId, new SetMemberPermissionsRequest([Scope.AuditManage, Scope.TreatmentsRead]), _publicAccessCache, CancellationToken.None);
+            _targetMemberId, new SetMemberPermissionsRequest([Scope.AuditManage, Scope.TreatmentsRead]), CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
         (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.AuditManage, Scope.TreatmentsRead]);
@@ -1701,7 +1672,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
                 .ExecuteDeleteAsync());
 
         var result = await BuildController(Mock.Of<IMemberInviteService>(), members, [Scope.FullAccess]).SetMemberRoles(
-            _targetMemberId, new SetMemberRolesRequest([other.Id]), _publicAccessCache, CancellationToken.None);
+            _targetMemberId, new SetMemberRolesRequest([other.Id]), CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status400BadRequest, "Cannot remove all roles when member has no direct permissions");
         (await TargetRoleIdsAsync()).Should().Equal(_caretakerRoleId);
@@ -1729,9 +1700,9 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
 
         var result = edit == "roles"
             ? await controller.SetMemberRoles(
-                _targetMemberId, new SetMemberRolesRequest([_ownerRoleId]), _publicAccessCache, CancellationToken.None)
+                _targetMemberId, new SetMemberRolesRequest([_ownerRoleId]), CancellationToken.None)
             : await controller.SetMemberPermissions(
-                _targetMemberId, new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.TenantSettings]), _publicAccessCache,
+                _targetMemberId, new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.TenantSettings]),
                 CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status403Forbidden, HistoryCeilingReason);
@@ -1782,7 +1753,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
             : GiveTargetPermissionsAsync(Scope.GlucoseRead, Scope.AuditManage, Scope.ReportsRead));
 
         var result = await BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes).SetMemberPermissions(
-            _targetMemberId, new SetMemberPermissionsRequest([Scope.AuditManage, Scope.TreatmentsRead]), _publicAccessCache, CancellationToken.None);
+            _targetMemberId, new SetMemberPermissionsRequest([Scope.AuditManage, Scope.TreatmentsRead]), CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
         (await TargetPermissionsAsync()).Should().BeEquivalentTo(ownerRemoves
@@ -1797,7 +1768,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         var members = new ChangedAfterRead(_dbContext.AsFactory(), () => GiveTargetPermissionsAsync(Scope.GlucoseRead));
 
         var result = await BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes).SetMemberPermissions(
-            _targetMemberId, new SetMemberPermissionsRequest([Scope.TreatmentsRead]), _publicAccessCache, CancellationToken.None);
+            _targetMemberId, new SetMemberPermissionsRequest([Scope.TreatmentsRead]), CancellationToken.None);
 
         ShouldRefuse(result, StatusCodes.Status400BadRequest, "Cannot remove all permissions when member has no roles");
         (await TargetPermissionsAsync()).Should().Equal(Scope.GlucoseRead);
@@ -1825,7 +1796,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
         _dbContext.ChangeTracker.Clear();
 
         var result = await BuildController(Scope.FullAccess).SetMemberRoles(
-            _targetMemberId, new SetMemberRolesRequest([]), _publicAccessCache, CancellationToken.None);
+            _targetMemberId, new SetMemberRolesRequest([]), CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
         (await RolesHere.AnyAsync()).Should().BeFalse();
