@@ -182,7 +182,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             if (copies.Count == 0 || copies[0].Criteria.RepeatableChanged)
                 continue;
             leaving.AddRange(copies
-                .Where(c => !c.Criteria.RepeatableChanged && !IsRepeat(copies[0].Criteria, c.Criteria))
+                .Where(c => !c.Criteria.RepeatableChanged && !IsRepeat(recordType, copies[0].Criteria, c.Criteria))
                 .Select(c => new DeduplicationInput(c.Link.RecordId, c.Criteria.RepeatableAt!.Value, c.Link.DataSource, c.Criteria)));
         }
 
@@ -441,9 +441,9 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         // and the record that started the group can lie outside the tight window.
         Guid? GroupHoldingRepeat(DeduplicationInput record, int lo, int hi) =>
             allPotentialMatches[lo..hi]
-                .Where(m => info.TryGetValue(m.RecordId, out var other) && !other.IsDeleted && IsRepeat(other.Given, record.Criteria))
+                .Where(m => info.TryGetValue(m.RecordId, out var other) && !other.IsDeleted && IsRepeat(recordType, other.Given, record.Criteria))
                 .Select(m => m.CanonicalId)
-                .Concat(chunkAssignments.Where(a => IsRepeat(a.criteria, record.Criteria)).Select(a => a.canonicalId))
+                .Concat(chunkAssignments.Where(a => IsRepeat(recordType, a.criteria, record.Criteria)).Select(a => a.canonicalId))
                 .Where(canonical => !Refused(canonical, record))
                 .Select(canonical => (Guid?)canonical)
                 .FirstOrDefault();

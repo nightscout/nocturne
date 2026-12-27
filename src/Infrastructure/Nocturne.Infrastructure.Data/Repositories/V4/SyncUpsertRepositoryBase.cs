@@ -10,6 +10,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -567,6 +568,54 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// <see cref="KeepsRowsMatchedByLegacyId"/>.
     /// </remarks>
     protected override async Task<UpsertSplit> SplitUpsertsAsync(
+        NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct) =>
+        await WithoutRepeatsOfDeletedAsync(ctx, await SplitBySyncKeyAsync(ctx, entities, matchedByLegacyId, ct), ct);
+
+    /// <summary>
+    /// Leaves out each new record that repeats, to the same time and amount, one a person deleted
+    /// (<see cref="DuplicateMatching.IsRepeat"/>), as that one is, unless another copy of it is live: then they deleted
+    /// a copy, and the new one joins what is left.
+    /// </summary>
+    private static async Task<UpsertSplit> WithoutRepeatsOfDeletedAsync(
+        NocturneDbContext ctx, UpsertSplit split, CancellationToken ct)
+    {
+        if (DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
+            return split;
+        var candidates = split.ToInsert.Where(e => MatchCriteriaMapper.RepeatsEvents(e.DataSource)).ToList();
+        var repeatable = candidates.Zip(LinkedRecordTypes.InputsOf(recordType, candidates), (Row, input) => (Row, input.Criteria))
+            .Where(e => e.Criteria.RepeatableAt is not null)
+            .ToList();
+        if (repeatable.Count == 0)
+            return split;
+
+        var sources = repeatable.Select(e => e.Row.DataSource).Distinct().ToArray();
+        var times = repeatable.Select(e => RecordTime.AtMillisecond(e.Row.Timestamp)).Distinct().ToArray();
+        var deleted = await ctx.UserTombstones<TEntity>()
+            .Where(e => sources.Contains(e.DataSource) && times.Contains(e.Timestamp))
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+        if (deleted.Count == 0)
+            return split;
+
+        var live = await ctx.Set<TEntity>().AsNoTracking()
+            .Where(e => sources.Contains(e.DataSource) && times.Contains(e.Timestamp))
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+        var info = await LinkedRecordTypes.LoadRecordInfoAsync(ctx, recordType, [.. deleted, .. live], ct);
+        await LinkedRecordTypes.MarkPersonActsAsync(ctx, recordType, info, ct);
+        var refused = repeatable
+            .Where(e => deleted.Exists(id => DuplicateMatching.IsRepeat(recordType, info[id].Given, e.Criteria, exact: true))
+                && !live.Exists(id => DuplicateMatching.IsRepeat(recordType, info[id].Given, e.Criteria, exact: true)))
+            .Select(e => e.Row)
+            .ToHashSet();
+        return split with
+        {
+            ToInsert = [.. split.ToInsert.Where(e => !refused.Contains(e))],
+            SkippedDeleted = split.SkippedDeleted + refused.Count,
+        };
+    }
+
+    private async Task<UpsertSplit> SplitBySyncKeyAsync(
         NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
     {
         var now = ctx.Clock.GetUtcNow();

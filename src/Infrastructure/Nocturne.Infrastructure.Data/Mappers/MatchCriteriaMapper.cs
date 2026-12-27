@@ -39,20 +39,26 @@ public static class MatchCriteriaMapper
         {
             Insulin = entity.Insulin,
             InsulinTolerance = PumpStep.Size,
-            RepeatableAt = RepeatsDoses(entity.DataSource) ? entity.Timestamp.ToMills() : null,
+            RepeatableAt = RepeatsEvents(entity.DataSource) ? entity.Timestamp.ToMills() : null,
             RepeatableChanged = entity.EditedFields?.Any(field => field is nameof(Bolus.Timestamp) or nameof(Bolus.Insulin)) == true,
         };
 
     /// <summary>
-    /// Whether <paramref name="dataSource"/> can hold one dose several times: Tidepool keeps a record for each app that
-    /// uploads the dose, with the same time and amount. Times are compared as they are stored, to the millisecond.
+    /// Whether <paramref name="dataSource"/> can hold one dose or carb entry several times: Tidepool keeps a record for
+    /// each app that uploads it, with the same time and amount, and imports some carbs as two food records. Times are compared as they are stored, to the millisecond.
     /// </summary>
-    internal static bool RepeatsDoses(string? dataSource) =>
+    internal static bool RepeatsEvents(string? dataSource) =>
         string.Equals(dataSource, DataSources.TidepoolConnector, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Criteria for a carb intake.</summary>
     public static MatchCriteria From(CarbIntakeEntity entity) =>
-        new() { Carbs = entity.Carbs, CarbsTolerance = DuplicateMatchingWindow.CarbsTolerance };
+        new()
+        {
+            Carbs = entity.Carbs,
+            CarbsTolerance = DuplicateMatchingWindow.CarbsTolerance,
+            RepeatableAt = RepeatsEvents(entity.DataSource) ? entity.Timestamp.ToMills() : null,
+            RepeatableChanged = entity.EditedFields?.Any(field => field is nameof(CarbIntake.Timestamp) or nameof(CarbIntake.Carbs)) == true,
+        };
 
     /// <summary>
     /// Criteria for a bolus calculation. A correction-only calculation carries no carb input and is

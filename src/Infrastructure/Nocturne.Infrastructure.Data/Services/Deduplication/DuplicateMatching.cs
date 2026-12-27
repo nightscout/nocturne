@@ -195,9 +195,8 @@ internal static class DuplicateMatching
     /// Whether the tight path refuses to put <paramref name="record"/> into a group of
     /// <paramref name="members"/>. Two same-amount records from one source seconds apart are two doses,
     /// and the tight window's tolerances cannot tell them from one, so a group takes at most one record
-    /// per source (<see cref="HoldsSourceAgainst"/>). The exceptions are a source and record type that
-    /// <see cref="EmitsDuplicateEvents"/>, whose twins must still merge, and a dose the source holds again
-    /// (<see cref="RepeatsAMember"/>).
+    /// per source (<see cref="HoldsSourceAgainst"/>). The exception is a source that holds one event several times
+    /// (<see cref="JoinsItsSource"/>).
     /// <see cref="DeduplicationInput.UnknownDataSource"/> counts as one source like any other.
     /// Only dose-like record types are guarded; see <see cref="TracksTightSources"/>.
     /// </summary>
@@ -207,29 +206,42 @@ internal static class DuplicateMatching
         IReadOnlyList<LinkedRecordTypes.GroupMember>? members,
         IReadOnlyDictionary<Guid, RecordInfo> info) =>
         TracksTightSources(recordType)
-        && !EmitsDuplicateEvents(recordType, record.DataSource)
         && members is not null
         && HoldsSourceAgainst(members, record, info)
-        && !RepeatsAMember(members, record, info);
+        && !JoinsItsSource(recordType, members, record, info);
 
     /// <summary>
-    /// Whether two doses are one that their source holds twice (<see cref="MatchCriteria.RepeatableAt"/>): the same time
-    /// and the same amount, exactly.
+    /// How far apart one source's records of one event of <paramref name="recordType"/> can lie. Zero says that they agree
+    /// exactly, in time and in amount: two boluses seconds apart are two. The same carbs twice in the matching window are
+    /// one entry, as they are for two sources.
     /// </summary>
-    internal static bool IsRepeat(MatchCriteria a, MatchCriteria b) =>
-        a.RepeatableAt is { } at && at == b.RepeatableAt && !a.RepeatableChanged && !b.RepeatableChanged
-        && a.Insulin is { } insulin && b.Insulin is { } other && PumpStep.Within(insulin, other, 0);
+    internal static long RepeatReachMillis(RecordType recordType) =>
+        recordType == RecordType.CarbIntake ? MatchingWindowMillis : 0;
 
     /// <summary>
-    /// Whether <paramref name="record"/> is a dose of <paramref name="members"/> that its source holds again
-    /// (<see cref="IsRepeat"/>). Every member of that source must be that dose too, since an old group can hold two doses.
-    /// One a person gave another time or amount does not count against it when nothing says what it was.
+    /// Whether two records are one event that their source holds twice (<see cref="MatchCriteria.RepeatableAt"/>), by
+    /// <see cref="RepeatReachMillis"/> or, when <paramref name="exact"/>, by the same time and amount.
+    /// </summary>
+    internal static bool IsRepeat(RecordType recordType, MatchCriteria a, MatchCriteria b, bool exact = false)
+    {
+        var reach = exact ? 0 : RepeatReachMillis(recordType);
+        return a.RepeatableAt is { } at && b.RepeatableAt is { } other && Math.Abs(at - other) <= reach
+            && !a.RepeatableChanged && !b.RepeatableChanged
+            && CriteriaMatch(recordType, a, b, exact: reach == 0);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="record"/> may join <paramref name="members"/> of its own source, which holds one event
+    /// several times. Where copies agree exactly (<see cref="RepeatReachMillis"/>), every member of that source must be
+    /// that event too, since an old group can hold two doses; one a person gave another time or amount does not count
+    /// against it when nothing says what it was.
     /// </summary>
     /// <remarks>
     /// A person who edited or restored a record decided about it, and about the copies they saw beside it: it is not
     /// hidden, and neither are those. A copy that is stored later is. When the log no longer says when they did, no copy is.
     /// </remarks>
-    private static bool RepeatsAMember(
+    private static bool JoinsItsSource(
+        RecordType recordType,
         IReadOnlyList<LinkedRecordTypes.GroupMember> members,
         LinkedRecordTypes.GroupMember record,
         IReadOnlyDictionary<Guid, RecordInfo> info)
@@ -237,7 +249,8 @@ internal static class DuplicateMatching
         if (!info.TryGetValue(record.RecordId, out var own) || own.HeldByPerson || own.Given.RepeatableAt is null)
             return false;
 
-        var repeats = false;
+        var exact = RepeatReachMillis(recordType) == 0;
+        var joins = !exact;
         foreach (var member in members)
         {
             if (!string.Equals(member.DataSource, record.DataSource, StringComparison.OrdinalIgnoreCase)
@@ -247,13 +260,13 @@ internal static class DuplicateMatching
                 return false;
             if (other.HeldByPerson && !(other.HeldAt < (own.StoredAt ?? DateTime.MaxValue)))
                 return false;
-            if (IsRepeat(own.Given, other.Given))
-                repeats = true;
-            else if (!other.Given.RepeatableChanged)
+            if (IsRepeat(recordType, own.Given, other.Given))
+                joins = true;
+            else if (exact && !other.Given.RepeatableChanged)
                 return false;
         }
 
-        return repeats;
+        return joins;
     }
 
     /// <summary>
@@ -328,14 +341,6 @@ internal static class DuplicateMatching
         && info.TryGetValue(b.RecordId, out var second)
         && (first.IsDeleted || second.IsDeleted)
         && (first.Criteria.EventType is not null || first.IsWrittenAgainAs(second));
-
-    /// <summary>
-    /// True for a source and record type known to report one event twice under two ids. Tidepool
-    /// imports some carb events as two food records. Its boluses follow the narrower <see cref="IsRepeat"/>.
-    /// </summary>
-    internal static bool EmitsDuplicateEvents(RecordType recordType, string source) =>
-        recordType == RecordType.CarbIntake
-        && string.Equals(source, DataSources.TidepoolConnector, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Whether <see cref="RefusesTightJoin"/> applies to this record type. Sensor glucose and state

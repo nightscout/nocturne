@@ -167,18 +167,82 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
         var tenant = await SeedTenantAsync();
         var (lead, hidden, apart) = (Bolus(tenant, "mylife-connector", 0, 1.00), Bolus(tenant, Tidepool, 300, 1.00), Bolus(tenant, Tidepool, 300, 1.00));
         await SeedAsync(tenant, linked: true, lead, hidden, apart);
-        await using (var db = Context(tenant))
-        {
-            var group = (await db.LinkedRecords.AsNoTracking().SingleAsync(l => l.RecordId == lead.Id)).CanonicalId;
-            await db.LinkedRecords.Where(l => l.RecordId == hidden.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(l => l.CanonicalId, group).SetProperty(l => l.IsPrimary, false));
-            await db.Boluses.Where(b => b.Id == hidden.Id).ExecuteUpdateAsync(s => s.SetProperty(b => b.IsDuplicate, true));
-        }
+        await JoinAsync(tenant, lead.Id, hidden.Id);
 
         await RunAsync(tenant);
 
         await using var check = Context(tenant);
         (await check.Boluses.AsNoTracking().Where(b => !b.IsDuplicate).Select(b => b.Id).ToListAsync()).Should().Equal(lead.Id);
+    }
+
+    /// <summary>
+    /// Another source's drifted entry leads the group of the first copy. Only what Tidepool holds twice is joined: carbs of
+    /// two other sources that were left apart are no matter of this walk.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheCopiesTidepoolHoldsOfOneCarbEntryBecomeOne(bool linked)
+    {
+        var tenant = await SeedTenantAsync();
+        var (lead, first) = (Carbs(tenant, "mylife-connector", 0, 45), Carbs(tenant, Tidepool, 300, 45));
+        await SeedAsync(tenant, linked: true, lead, first);
+        await JoinAsync(tenant, lead.Id, first.Id);
+        await SeedAsync(tenant, linked,
+            Carbs(tenant, Tidepool, 300, 45), Carbs(tenant, Tidepool, 320, 45),
+            Carbs(tenant, Tidepool, 7200, 30), Carbs(tenant, Tidepool, 7200, 30),
+            Carbs(tenant, Tidepool, 10_800, 30), Carbs(tenant, Tidepool, 10_860, 30),
+            Carbs(tenant, "a", 14_400, 20), Carbs(tenant, "b", 14_410, 20));
+
+        async Task ShouldCountAsync()
+        {
+            await using var db = Context(tenant);
+            (await db.CarbIntakes.AsNoTracking().Where(c => !c.IsDuplicate).OrderBy(c => c.Timestamp).ToListAsync())
+                .Select(c => ((int)(c.Timestamp - Day).TotalSeconds, c.Carbs))
+                .Should().Equal((0, 45), (7200, 30), (10_800, 30), (10_860, 30), (14_400, 20), (14_410, 20));
+        }
+
+        await RunAsync(tenant);
+        await ShouldCountAsync();
+        await RunAsync(tenant);
+        await ShouldCountAsync();
+    }
+
+    [Fact]
+    public async Task ACarbEntryAPersonHeldOrAddedFoodsTo_StaysTheOneShown()
+    {
+        var tenant = await SeedTenantAsync();
+        CarbIntakeEntity Of(int seconds, Action<CarbIntakeEntity>? change = null)
+        {
+            var carbs = Carbs(tenant, Tidepool, seconds, 45);
+            change?.Invoke(carbs);
+            return carbs;
+        }
+
+        var (corrected, withFoods, plain) = (Of(0, c => (c.Carbs, c.EditedFields) = (30, [nameof(CarbIntakeEntity.Carbs)])), Of(3600), Of(3600));
+        if (withFoods.Id.CompareTo(plain.Id) < 0)
+            (withFoods, plain) = (plain, withFoods);
+        await SeedAsync(tenant, linked: false,
+            corrected, Of(0), plain, withFoods,
+            Of(7200, c => c.EditedFields = [nameof(CarbIntakeEntity.AbsorptionTime)]), Of(7200));
+        await using (var db = Context(tenant))
+        {
+            db.MutationAuditLog.Add(new MutationAuditLogEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, EntityType = "CarbIntake", EntityId = corrected.Id, Action = "update",
+                ActorSubjectId = Guid.NewGuid(), AuthType = "SessionCookie", ChangesJson = """{"Carbs":{"old":45,"new":30}}""",
+                CreatedAt = DateTime.UtcNow.AddDays(-40),
+            });
+            db.TreatmentFoods.Add(new TreatmentFoodEntity { Id = Guid.CreateVersion7(), TenantId = tenant, CarbIntakeId = withFoods.Id, Carbs = 45 });
+            await db.SaveChangesAsync();
+        }
+
+        await RunAsync(tenant);
+
+        await using var check = Context(tenant);
+        var shown = await check.CarbIntakes.AsNoTracking().Where(c => !c.IsDuplicate).ToListAsync();
+        shown.Select(c => c.Id).Should().Contain([corrected.Id, withFoods.Id]);
+        shown.Should().HaveCount(4, "nothing says when a person changed the absorption of the last entry");
     }
 
     /// <summary>One slice per page, so each resumes from the cursor of the one before, across both types.</summary>
@@ -287,6 +351,26 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
         Insulin = insulin,
     };
 
+    private async Task JoinAsync(Guid tenant, Guid lead, Guid hidden)
+    {
+        await using var db = Context(tenant);
+        var group = (await db.LinkedRecords.AsNoTracking().SingleAsync(l => l.RecordId == lead)).CanonicalId;
+        await db.LinkedRecords.Where(l => l.RecordId == hidden)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.CanonicalId, group).SetProperty(l => l.IsPrimary, false));
+        await db.Boluses.Where(b => b.Id == hidden).ExecuteUpdateAsync(s => s.SetProperty(b => b.IsDuplicate, true));
+        await db.CarbIntakes.Where(c => c.Id == hidden).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsDuplicate, true));
+    }
+
+    private static CarbIntakeEntity Carbs(Guid tenant, string source, int seconds, double carbs) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        Timestamp = Day.AddSeconds(seconds),
+        LegacyId = Guid.NewGuid().ToString("N"),
+        DataSource = source,
+        Carbs = carbs,
+    };
+
     private static TempBasalEntity Temp(Guid tenant, string source, int seconds, double rate) => new()
     {
         Id = Guid.CreateVersion7(),
@@ -308,6 +392,7 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
             db.LinkedRecords.AddRange(rows.Select(row => row switch
             {
                 BolusEntity b => Link(tenant, RecordType.Bolus, b.Id, b.Timestamp, b.DataSource!),
+                CarbIntakeEntity c => Link(tenant, RecordType.CarbIntake, c.Id, c.Timestamp, c.DataSource!),
                 TempBasalEntity t => Link(tenant, RecordType.TempBasal, t.Id, t.Timestamp, t.DataSource!),
                 _ => throw new ArgumentOutOfRangeException(nameof(rows)),
             }));
@@ -316,6 +401,7 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
         await db.SaveChangesAsync();
         var stored = DateTime.UtcNow.AddDays(-30);
         await db.Boluses.IncludingDeleted().ExecuteUpdateAsync(s => s.SetProperty(b => b.SysCreatedAt, stored));
+        await db.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.SysCreatedAt, stored));
         await db.TempBasals.ExecuteUpdateAsync(s => s.SetProperty(t => t.SysCreatedAt, stored));
     }
 

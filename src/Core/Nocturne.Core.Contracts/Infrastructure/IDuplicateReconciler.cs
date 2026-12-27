@@ -69,8 +69,8 @@ public interface IDuplicateReconciler
     Task<RelayPrimaryRepickSlice> RepickRelayPrimariesAsync(JobCursor? from, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Merges the current tenant's stored boluses and temp basals that the matching rules now join, for groups left
-    /// apart under an older rule. Walks them in time order in small steps, each a transaction of its own, and announces
+    /// Merges the current tenant's stored boluses and temp basals that the matching rules now join, and the carbs that one
+    /// source holds several times, for groups left apart under an older rule. Walks them in time order in small steps, each a transaction of its own, and announces
     /// the types it merged. Merging again changes nothing. The caller's reads must not be history-clamped.
     /// </summary>
     /// <param name="from">Where the slice starts, or null for the beginning.</param>

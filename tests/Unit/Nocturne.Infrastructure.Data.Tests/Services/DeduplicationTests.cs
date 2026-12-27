@@ -791,7 +791,7 @@ public class DeduplicationTests : IDisposable
         // Both records carry the same source, so the wide window can never rescue the just-past
         // case: only the tight window's inclusive bound decides the outcome. That pair is Tidepool
         // carbs because it is the one source and record type whose same-source pairs may
-        // tight-merge at different times (DuplicateMatching.EmitsDuplicateEvents). Separate batches so the
+        // tight-merge at different times (DuplicateMatching.RepeatReachMillis). Separate batches so the
         // second record matches through the persisted link rather than intra-batch state.
         // laterFirst flips which end of the window the second record has to reach across.
         await using var context = NewContext();
@@ -971,6 +971,61 @@ public class DeduplicationTests : IDisposable
             ids.Select(id => links[id].Group).Distinct().Should().ContainSingle($"order {order}");
             ids.Count(id => links[id].Primary).Should().Be(1);
         }
+    }
+
+    /// <summary>
+    /// Carbs keep the wider rule: copies seconds apart are one entry too. The other source's clock is up to minutes away,
+    /// and only the first copy reaches its record.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0, 2)]
+    [InlineData(-10_000, 0, 3)]
+    [InlineData(-300_000, 0, 2)]
+    [InlineData(-300_000, 0, 3)]
+    [InlineData(-300_000, 20_000, 3)]
+    [InlineData(300_000, 0, 3)]
+    public async Task CopiesOfATidepoolCarbEntry_ShareTheGroupOfAnotherSourcesCopy_WhicheverComesFirst(
+        long offsetMillis, long apartMillis, int count)
+    {
+        foreach (var order in new[] { 0, 1, 2 })
+        {
+            await using var context = NewContext();
+            var at = WideBase + order * 86_400_000L;
+            var other = CreateCarbIntake(at + offsetMillis, 45, "mylife-connector");
+            var copies = Enumerable.Range(0, count).Select(i => CreateCarbIntake(at + (i == 0 ? 0 : apartMillis), 45, Tidepool)).ToArray();
+            CarbIntakeEntity[][] batches = order switch
+            {
+                0 => [[other], copies],
+                1 => [copies, [other]],
+                _ => [[other], [copies[0]], copies[1..]],
+            };
+            foreach (var batch in batches)
+            {
+                context.CarbIntakes.AddRange(batch);
+                await context.SaveChangesAsync();
+                await CreateService(context).DeduplicateBatchAsync(RecordType.CarbIntake, [.. batch.Select(c => ToInput(c))]);
+            }
+
+            Guid[] ids = [other.Id, .. copies.Select(c => c.Id)];
+            var links = await context.LinkedRecords.AsNoTracking().Where(l => ids.Contains(l.RecordId)).ToListAsync();
+            links.Select(l => l.CanonicalId).Distinct().Should().ContainSingle($"order {order}");
+            links.Count(l => l.IsPrimary).Should().Be(1);
+        }
+    }
+
+    [Theory]
+    [InlineData(40_000, 45)]
+    [InlineData(0, 47)]
+    public async Task TidepoolCarbsFurtherApartOrOfAnotherAmount_StayTwoEntries(long apartMillis, double carbs)
+    {
+        await using var context = NewContext();
+        CarbIntakeEntity[] entries = [CreateCarbIntake(WideBase, 45, Tidepool), CreateCarbIntake(WideBase + apartMillis, carbs, Tidepool)];
+        context.CarbIntakes.AddRange(entries);
+        await context.SaveChangesAsync();
+
+        await CreateService(context).DeduplicateBatchAsync(RecordType.CarbIntake, [.. entries.Select(c => ToInput(c))]);
+
+        (await context.LinkedRecords.CountAsync(l => l.IsPrimary)).Should().Be(2);
     }
 
     [Fact]
