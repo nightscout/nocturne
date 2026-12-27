@@ -42,6 +42,17 @@ internal static class GlookoSyncHarness
         UseV3Api = useV3Api,
     };
 
+    /// <summary>A metadata publisher whose store has no food linked to a carb intake.</summary>
+    public static Mock<IMetadataPublisher> MetadataWithNoFoodLinks()
+    {
+        var metadata = new Mock<IMetadataPublisher>();
+        metadata
+            .Setup(m => m.GetLinkedCarbIntakesAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string?>());
+        return metadata;
+    }
+
     public static RecordingGlookoConnectorService Service(
         GlookoEndpointHandler handler,
         PublishKind? rejected = null,
@@ -157,6 +168,8 @@ internal sealed class InterceptingPublisher(
     public ICopiedRecords Copied => Wrap(inner?.Copied);
 
     public IConnectorStateStore State { get; } = state ?? inner?.State ?? new InMemoryConnectorStateStore();
+
+    public IUnreadRecordKeeper Unread { get; } = inner?.Unread ?? new InMemoryUnreadRecordKeeper();
 
     public int SkippedDeleted => inner?.SkippedDeleted ?? 0;
 
@@ -322,8 +335,12 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 /// <param name="withEveryBolusSeries">
 ///     Whether the V3 graph also carries the other two bolus series, empty, as an answer that holds every bolus does.
 /// </param>
+/// <param name="tempBasalRate">
+///     The rate of each temporary basal, as JSON. Null gives the V2 ones a rate and sends no V3 ones.
+/// </param>
 /// <param name="hoursIntoWindow">How many hours later in its window each record lies.</param>
 /// <param name="foodCarbs">The carbs of each food, as JSON: the V2 foods, and the food of the V3 history meal.</param>
+/// <param name="mealCarbs">The total of the V3 history meal, as JSON.</param>
 internal sealed class GlookoEndpointHandler(
     Func<int, int>? recordsPerWindow = null,
     IReadOnlyCollection<string>? failingPaths = null,
@@ -337,10 +354,12 @@ internal sealed class GlookoEndpointHandler(
     bool withGuidlessFoods = false,
     bool withoutLgsPlgs = false,
     string foodCarbs = "30.0",
+    string mealCarbs = "30.0",
     string v2BolusInsulin = "2.5",
     string v3BolusAmounts = "\"deliveredUnits\":2.5",
     string? v3PenAmounts = null,
     bool withEveryBolusSeries = false,
+    string? tempBasalRate = null,
     int hoursIntoWindow = 0) : HttpMessageHandler
 {
     private readonly Func<int, int> _recordsPerWindow = recordsPerWindow ?? (_ => 1);
@@ -439,13 +458,13 @@ internal sealed class GlookoEndpointHandler(
 
         if (Matches(path, GlookoConstants.V3HistoriesPath))
             return Json(withHistoryMeals
-                ? withGuidlessFoods ? GuidlessHistoryMealsPayload : HistoryMealsPayload(foodCarbs)
+                ? withGuidlessFoods ? GuidlessHistoryMealsPayload : HistoryMealsPayload(foodCarbs, mealCarbs)
                 : "{\"histories\":[]}");
 
         var window = ResolveWindow(request.RequestUri?.Query ?? string.Empty);
 
         if (Matches(path, GlookoConstants.V3GraphDataPath))
-            return Json(GraphPayload(window, withBolusAndGlucose, withoutLgsPlgs, v3BolusAmounts, v3PenAmounts, withEveryBolusSeries));
+            return Json(GraphPayload(window, withBolusAndGlucose, withoutLgsPlgs, v3BolusAmounts, v3PenAmounts, withEveryBolusSeries, tempBasalRate));
 
         if (Matches(path, GlookoConstants.SuspendBasalsPath))
             return Json(Records("suspendBasals", window,
@@ -453,7 +472,7 @@ internal sealed class GlookoEndpointHandler(
 
         if (Matches(path, GlookoConstants.TemporaryBasalsPath))
             return Json(Records("temporaryBasals", window,
-                at => $"{{\"timestamp\":\"{Iso(at)}\",\"duration\":1800,\"rate\":0.5}}"));
+                at => $"{{\"timestamp\":\"{Iso(at)}\",\"duration\":1800,\"rate\":{tempBasalRate ?? "0.5"}}}"));
 
         if (Matches(path, GlookoConstants.ScheduledBasalsPath))
             return Json("{\"scheduledBasals\":[]}");
@@ -513,13 +532,17 @@ internal sealed class GlookoEndpointHandler(
     /// Glooko sends a series without points.
     /// </summary>
     private static string GraphPayload(
-        Window window, bool withBolusAndGlucose, bool withoutLgsPlgs, string v3BolusAmounts, string? v3PenAmounts, bool withEveryBolusSeries)
+        Window window, bool withBolusAndGlucose, bool withoutLgsPlgs, string v3BolusAmounts, string? v3PenAmounts, bool withEveryBolusSeries,
+        string? tempBasalRate)
     {
         var series = string.Join(",",
             Property("suspendBasal", window, at => $"{{\"x\":{Unix(at)},\"duration\":1800,\"label\":\"Suspended\"}}"),
             Property("reservoirChange", window, at => $"{{\"x\":{Unix(at)},\"label\":\"Reservoir change\"}}"),
             Property("pumpAlarm", window, at => $"{{\"x\":{Unix(at)},\"alarmType\":\"OCCLUSION\",\"label\":\"Occlusion\"}}"),
-            "\"scheduledBasal\":[]", "\"temporaryBasal\":[]");
+            "\"scheduledBasal\":[]",
+            tempBasalRate is null
+                ? "\"temporaryBasal\":[]"
+                : Property("temporaryBasal", window, at => $"{{\"x\":{Unix(at)},\"duration\":1800,\"y\":{tempBasalRate}}}"));
         if (!withoutLgsPlgs)
             series += ",\"lgsPlgs\":[]";
         if (withEveryBolusSeries)
@@ -552,10 +575,10 @@ internal sealed class GlookoEndpointHandler(
     /// <summary>
     /// One meal of one food, which the V3 path maps to a single carb intake and a single food entry.
     /// </summary>
-    private static string HistoryMealsPayload(string foodCarbs) =>
+    private static string HistoryMealsPayload(string foodCarbs, string mealCarbs) =>
         $$$"""
         {"histories":[{"type":"meals","guid":"meal-1","item":{
-          "guid":"meal-1","timestamp":"2026-01-10T08:00:00Z","type":"breakfast","carbs":30.0,
+          "guid":"meal-1","timestamp":"2026-01-10T08:00:00Z","type":"breakfast","carbs":{{{mealCarbs}}},
           "foods":[{"guid":"food-1","name":"Toast","carbs":{{{foodCarbs}}}}]}}]}
         """;
 

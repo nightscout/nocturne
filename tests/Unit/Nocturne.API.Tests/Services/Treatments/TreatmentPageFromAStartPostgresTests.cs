@@ -1,5 +1,7 @@
 using System.Data.Common;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -43,6 +45,21 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             if (command.CommandText.Contains("FROM notes AS", StringComparison.Ordinal)
                 && command.CommandText.Contains("LIMIT", StringComparison.Ordinal))
                 Bounded.Add(command.CommandText.Contains(".timestamp >= ", StringComparison.Ordinal));
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>The reads of boluses that are hidden as copies.</summary>
+    private sealed class HiddenBolusReads : DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Regex.IsMatch(command.CommandText, @"FROM boluses AS (\w+)\s+WHERE [^\n]*(?<!NOT \()\b\1\.is_duplicate"))
+                Count++;
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
@@ -115,20 +132,33 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
                 var meal = i % 9 == 0 ? Guid.CreateVersion7() : (Guid?)null;
                 db.Boluses.Add(new BolusEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, Timestamp = at, Insulin = 1 + i % 4, CorrelationId = meal,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    LegacyId = key,
+                    Timestamp = at,
+                    Insulin = 1 + i % 4,
+                    CorrelationId = meal,
                 });
                 if (meal is not null)
                 {
                     db.CarbIntakes.Add(new CarbIntakeEntity
                     {
-                        Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, CorrelationId = meal, Carbs = 20 + i % 7,
+                        Id = Guid.CreateVersion7(),
+                        TenantId = tenant,
+                        LegacyId = key,
+                        CorrelationId = meal,
+                        Carbs = 20 + i % 7,
                         Timestamp = at.AddHours(i % 72 - 48),
                     });
                     if (i % 27 == 0)
                     {
                         db.Boluses.Add(new BolusEntity
                         {
-                            Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"larger-{i}", CorrelationId = meal, Insulin = 9,
+                            Id = Guid.CreateVersion7(),
+                            TenantId = tenant,
+                            LegacyId = $"larger-{i}",
+                            CorrelationId = meal,
+                            Insulin = 9,
                             Timestamp = at.AddHours(-30),
                         });
                     }
@@ -138,8 +168,13 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             {
                 db.TempBasals.Add(new TempBasalEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, Timestamp = at, EndTimestamp = at.AddMinutes(5),
-                    Rate = i % 5 * 0.1, Origin = "Algorithm",
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    LegacyId = key,
+                    Timestamp = at,
+                    EndTimestamp = at.AddMinutes(5),
+                    Rate = i % 5 * 0.1,
+                    Origin = "Algorithm",
                 });
             }
 
@@ -147,7 +182,11 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             {
                 db.Boluses.Add(new BolusEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"same-time-{i}", Timestamp = at, Insulin = 0.1,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    LegacyId = $"same-time-{i}",
+                    Timestamp = at,
+                    Insulin = 0.1,
                 });
             }
 
@@ -161,7 +200,11 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             db.Notes.Add(Note(tenant, $"note-{i}", at));
             db.CarbIntakes.Add(new CarbIntakeEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"carbs-{i}", Timestamp = at.AddMinutes(1), Carbs = 5,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                LegacyId = $"carbs-{i}",
+                Timestamp = at.AddMinutes(1),
+                Carbs = 5,
             });
         }
 
@@ -179,13 +222,57 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             pair[1].SysCreatedAt = pair[0].SysCreatedAt.AddDays(-1);
             db.LinkedRecords.AddRange(pair.Select((t, i) => new LinkedRecordEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, CanonicalId = group, RecordType = RecordTypeKeys.Key(RecordType.TempBasal),
-                RecordId = t.Id, SourceTimestamp = t.Timestamp.ToMills(), DataSource = $"source-{i}", IsPrimary = i == 0,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                CanonicalId = group,
+                RecordType = RecordTypeKeys.Key(RecordType.TempBasal),
+                RecordId = t.Id,
+                SourceTimestamp = t.Timestamp.ToMills(),
+                DataSource = $"source-{i}",
+                IsPrimary = i == 0,
             }));
         }
 
         await db.SaveChangesAsync();
     }
+
+    /// <summary>
+    /// Makes two records one group, served as <paramref name="primary"/> under the id of <paramref name="first"/>, with
+    /// the flag of each as given.
+    /// </summary>
+    private async Task GroupAsync<TEntity>(
+        Guid tenant, RecordType type, (TEntity Row, bool Flagged) first, (TEntity Row, bool Flagged) primary)
+        where TEntity : class, IObservationTimestamped, IDuplicateFlagged, ISystemTimestamped
+    {
+        await using var db = Context(tenant);
+        db.AddRange(first.Row, primary.Row);
+        var group = Guid.CreateVersion7();
+        db.LinkedRecords.AddRange(new[] { first.Row, primary.Row }.Select((row, i) => new LinkedRecordEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            CanonicalId = group,
+            RecordType = RecordTypeKeys.Key(type),
+            RecordId = row.Id,
+            SourceTimestamp = row.Timestamp.ToMills(),
+            DataSource = $"source-{i}",
+            IsPrimary = i == 1,
+        }));
+        await db.SaveChangesAsync();
+        foreach (var (row, flagged) in new[] { first, primary })
+        {
+            var arrived = Newest.AddDays(row.Id == first.Row.Id ? -1 : 0);
+            await db.Set<TEntity>().Where(e => e.Id == row.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.IsDuplicate, flagged)
+                .SetProperty(e => e.SysCreatedAt, arrived));
+        }
+    }
+
+    private static BolusEntity BolusRow(Guid tenant, string key, DateTime at, Guid? meal = null) =>
+        new() { Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, Timestamp = at, Insulin = 7, CorrelationId = meal };
+
+    private static CarbIntakeEntity CarbRow(Guid tenant, string key, DateTime at, Guid? meal = null) =>
+        new() { Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, Timestamp = at, Carbs = 77, CorrelationId = meal };
 
     private static NoteEntity Note(Guid tenant, string key, DateTime at) =>
         new() { Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, Timestamp = at, Text = $"note of {key}" };
@@ -238,11 +325,21 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
         {
             db.Boluses.Add(new BolusEntity
             {
-                Id = bolus, TenantId = tenant, Timestamp = Newest.AddMinutes(-10), Insulin = 2, CorrelationId = meal, DeletedAt = Newest,
+                Id = bolus,
+                TenantId = tenant,
+                Timestamp = Newest.AddMinutes(-10),
+                Insulin = 2,
+                CorrelationId = meal,
+                DeletedAt = Newest,
             });
             db.CarbIntakes.Add(new CarbIntakeEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = Newest.AddDays(-10), Carbs = 30, CorrelationId = meal, DeletedAt = Newest,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                Timestamp = Newest.AddDays(-10),
+                Carbs = 30,
+                CorrelationId = meal,
+                DeletedAt = Newest,
             });
             await db.SaveChangesAsync();
         }
@@ -279,6 +376,156 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
 
         page.Should().HaveCount(500).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 500));
         notes.Bounded.Should().Equal(true, false);
+    }
+
+    /// <summary>The kinds of group <see cref="HidePrimaryAsync"/> seeds.</summary>
+    public static readonly TheoryData<string> HiddenPrimaries =
+    [
+        "a dose whose other record is before the start",
+        "a temp basal whose other record is before the start",
+        "carbs whose bolus is before the start",
+        "a bolus whose carbs are before the start",
+        "a bolus whose carbs and their other record are before the start",
+        "carbs that move past the window, with a bolus before the start",
+        "carbs whose bolus is before the start and hidden too",
+        "a dose whose other record is before the window",
+        "a dose whose other record is after the window",
+    ];
+
+    /// <summary>
+    /// Seeds a group whose primary is flagged, so reads reach it only through the other record, which is not. A page
+    /// of 300 starts about a day before the newest dose.
+    /// </summary>
+    /// <returns>The window to read.</returns>
+    private async Task<(DateTime? From, DateTime? To)> HidePrimaryAsync(Guid tenant, string flagged)
+    {
+        var (inside, before) = (Newest.AddHours(-2).AddSeconds(30), Newest.AddDays(-3).AddSeconds(30));
+        var (apart, meal) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        DateTime? from = null, to = null;
+        object? partner = null;
+        switch (flagged)
+        {
+            case "a dose whose other record is before the start":
+                await GroupAsync(tenant, RecordType.Bolus,
+                    (BolusRow(tenant, "first", before), false), (BolusRow(tenant, "primary", inside), true));
+                break;
+            case "a temp basal whose other record is before the start":
+                TempBasalEntity Temp(string key, DateTime at) => new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    LegacyId = key,
+                    Timestamp = at,
+                    EndTimestamp = at.AddMinutes(5),
+                    Rate = 7,
+                    Origin = "Algorithm",
+                };
+                await GroupAsync(tenant, RecordType.TempBasal, (Temp("first", before), false), (Temp("primary", inside), true));
+                break;
+            case "carbs whose bolus is before the start":
+                partner = BolusRow(tenant, "partner", before, meal);
+                await GroupAsync(tenant, RecordType.CarbIntake,
+                    (CarbRow(tenant, "first", inside, apart), false), (CarbRow(tenant, "primary", inside, meal), true));
+                break;
+            case "a bolus whose carbs are before the start":
+                partner = CarbRow(tenant, "partner", before, meal);
+                await GroupAsync(tenant, RecordType.Bolus,
+                    (BolusRow(tenant, "first", inside, apart), false), (BolusRow(tenant, "primary", inside, meal), true));
+                break;
+            case "a bolus whose carbs and their other record are before the start":
+                partner = BolusRow(tenant, "partner", inside, meal);
+                await GroupAsync(tenant, RecordType.CarbIntake,
+                    (CarbRow(tenant, "first", before, apart), false), (CarbRow(tenant, "primary", before, meal), true));
+                break;
+            case "carbs whose bolus is before the start and hidden too":
+                await GroupAsync(tenant, RecordType.CarbIntake,
+                    (CarbRow(tenant, "first", inside, apart), false), (CarbRow(tenant, "primary", inside, meal), true));
+                await GroupAsync(tenant, RecordType.Bolus,
+                    (BolusRow(tenant, "partner-first", before), false), (BolusRow(tenant, "partner", before, meal), true));
+                break;
+            case "a dose whose other record is before the window":
+                from = before.AddMinutes(1);
+                await GroupAsync(tenant, RecordType.Bolus,
+                    (BolusRow(tenant, "first", before), false), (BolusRow(tenant, "primary", inside), true));
+                break;
+            case "a dose whose other record is after the window":
+                to = inside.AddMinutes(1);
+                await GroupAsync(tenant, RecordType.Bolus,
+                    (BolusRow(tenant, "first", inside.AddMinutes(2)), false), (BolusRow(tenant, "primary", inside), true));
+                break;
+            default:
+                to = inside.AddMinutes(1);
+                partner = BolusRow(tenant, "partner", before, meal);
+                await GroupAsync(tenant, RecordType.CarbIntake,
+                    (CarbRow(tenant, "first", inside, apart), false), (CarbRow(tenant, "primary", inside.AddMinutes(2), meal), true));
+                break;
+        }
+
+        if (partner is not null)
+        {
+            await using var db = Context(tenant);
+            db.Add(partner);
+            await db.SaveChangesAsync();
+        }
+
+        return (from, to);
+    }
+
+    [Theory]
+    [MemberData(nameof(HiddenPrimaries))]
+    public async Task APageNearAWronglyFlaggedPrimaryIsWhatTheUnlimitedReadBeginsWith(string flagged)
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant, doses: 1500);
+        var (from, to) = await HidePrimaryAsync(tenant, flagged);
+        var (notes, hidden) = (new NotePages(), new HiddenBolusReads());
+
+        var page = await ReadAsync(Projection(tenant, notes, hidden), 300, 300, from, to);
+
+        page.Should().HaveCount(300).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 300, from, to));
+        notes.Bounded.Should().Equal(true);
+        hidden.Count.Should().BeGreaterThan(1);
+    }
+
+    [Theory]
+    [MemberData(nameof(HiddenPrimaries))]
+    public async Task ACountInPagesNearAWronglyFlaggedPrimaryIsTheLengthOfTheUnlimitedRead(string flagged)
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant, doses: 300);
+        var (from, to) = await HidePrimaryAsync(tenant, flagged);
+        var projection = Projection(tenant);
+        projection.CountPageSize = 40;
+        var counted = new List<string>();
+
+        var count = await projection.CountMatchingTreatmentsAsync(from, to, includeDeleted: false, treatment =>
+        {
+            counted.Add(JsonSerializer.Serialize(treatment));
+            return true;
+        });
+
+        counted.Should().BeEquivalentTo(await ReadAsync(Projection(tenant), int.MaxValue, int.MaxValue, from, to));
+        count.Should().Be(counted.Count);
+    }
+
+    [Fact]
+    public async Task APageWithRightlyFlaggedCopiesIsReadFromItsStart()
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant, doses: 1500);
+        var (inside, before) = (Newest.AddHours(-2).AddSeconds(30), Newest.AddDays(-3).AddSeconds(30));
+        var meal = Guid.CreateVersion7();
+        await GroupAsync(tenant, RecordType.Bolus,
+            (BolusRow(tenant, "first", before, meal), true), (BolusRow(tenant, "primary", inside, meal), false));
+        await GroupAsync(tenant, RecordType.CarbIntake,
+            (CarbRow(tenant, "first", inside, meal), true), (CarbRow(tenant, "primary", before, meal), false));
+        var (notes, hidden) = (new NotePages(), new HiddenBolusReads());
+
+        var page = await ReadAsync(Projection(tenant, notes, hidden), 300, 300);
+
+        page.Should().HaveCount(300).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 300));
+        notes.Bounded.Should().Equal(true);
+        hidden.Count.Should().Be(1, "only the check for a wrong flag reads the copies");
     }
 
     [Theory]

@@ -7,7 +7,7 @@
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import PermissionCategorySelector from "#lib/components/rbac/PermissionCategorySelector.svelte";
   import PermissionSummary from "#lib/components/rbac/PermissionSummary.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -320,7 +320,11 @@
       </div>
     {/each}
 
-    {#if roles.length === 0}
+    {#if rolesQuery.current === undefined && rolesQuery.error}
+      <ReadFailed compact message="Could not load the roles. Reload the page to try again." />
+    {:else if rolesQuery.current === undefined}
+      <ReadPending />
+    {:else if roles.length === 0}
       <EmptyState
         art="shield"
         variant="dashed"

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
+let detect: () => unknown = () => ({});
 const answers = vi.hoisted(() => ({
   suggestions: [] as { status: string }[],
   rejected: undefined as { pagination: { total: number } } | undefined,
@@ -11,7 +12,7 @@ const answers = vi.hoisted(() => ({
 
 vi.mock("#lib/api/generated/compressionLows.generated.remote.js", () => ({
   getSuggestions: () => remoteQuery(() => answers.suggestions),
-  triggerDetection: remoteCommand(() => ({})),
+  triggerDetection: remoteCommand(() => detect()),
 }));
 vi.mock("#lib/api/generated/rejectedUploads.generated.remote.js", () => ({
   getRejectedUploads: () => remoteQuery(() => answers.rejected),
@@ -87,5 +88,39 @@ describe("data quality page", () => {
     await render(DataQualityPage, {});
 
     expect(await listed()).toEqual(["compression-lows", "sensor-integrity", "cgm-comparison"]);
+  });
+
+  describe("run detection", () => {
+    const run = () => page.getByRole("button", { name: "Run detection" });
+
+    it.each([[["glucose.read", "reports.read"]], [undefined]])(
+      "is not offered to a viewer with the scopes %s",
+      async (effectivePermissions) => {
+        pageState.data = { effectivePermissions };
+
+        await render(DataQualityPage, {});
+
+        await expect.element(page.getByText("Pending review")).toBeVisible();
+        await expect.element(run()).not.toBeInTheDocument();
+        await expect.element(page.getByText(/Manually scan/)).not.toBeInTheDocument();
+      }
+    );
+
+    it("says why it failed, until it runs again", async () => {
+      pageState.data = { effectivePermissions: ["glucose.readwrite"] };
+      detect = () => Promise.reject({ status: 403, body: { message: "Forbidden" } });
+
+      await render(DataQualityPage, {});
+      await page.getByLabelText("Start date").fill("2026-03-01");
+      await run().click();
+      await expect
+        .element(page.getByRole("alert"))
+        .toMatchTextContent("To run detection, you must have the glucose.readwrite permission.");
+
+      detect = () => ({ totalSuggestionsCreated: 2, nightsProcessed: 1 });
+      await run().click();
+      await expect.element(page.getByText(/Found 2 compression/)).toBeVisible();
+      await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    });
   });
 });

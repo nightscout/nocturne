@@ -389,6 +389,8 @@ public class RecentActivityPublishTests : IDisposable
         Mock.Of<IProfileActivationRepository>(),
         new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
         Mock.Of<IBasalScheduleRepository>(),
+        Mock.Of<ITherapySettingsRepository>(),
+        TestAuditHorizon.NeverPurged(),
         new AuditContext(),
         new PublishSkipTally(),
         Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);

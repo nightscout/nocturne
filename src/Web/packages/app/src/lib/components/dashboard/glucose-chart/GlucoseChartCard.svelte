@@ -43,11 +43,12 @@
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { chartTimeHref } from "./day-in-review";
-  import { glucoseChartLabels } from "./chart-labels.svelte";
+  import { basalMayBeHidden, glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { chartFormat } from "#lib/utils/formatting.js";
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { writePlotSize } from "./plot-size";
 
   interface Props {
@@ -105,6 +106,7 @@
   }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
+  const zone = getRecordZone();
 
   // svelte-ignore state_referenced_locally
   let plotDrawn = $state(!deferDrawing);
@@ -206,7 +208,7 @@
     },
     () => glucoseUnits,
     canLogEvents,
-    () => !!page.data.isShareHost
+    () => basalMayBeHidden(page.data)
   );
 
   // ===== BRUSH / ZOOM =====
@@ -384,8 +386,8 @@
       {legend}
       glucoseUnits={glucoseUnits ?? glucoseUnitsPreference.current}
       rangePalette={glucoseRangePalette.current}
-      labels={glucoseChartLabels(!!page.data.isShareHost)}
-      format={chartFormat()}
+      labels={glucoseChartLabels(basalMayBeHidden(page.data))}
+      format={{ ...chartFormat(), timeZone: zone.current }}
       printing={print.active}
       padding={chartPadding}
       {brushDomain}
@@ -484,6 +486,7 @@
       basalRate={inspection.context.basalRate}
       scheduledBasalRate={inspection.context.scheduledBasalRate}
       basalOrigin={inspection.context.basalOrigin}
+      basalCountedByBolus={inspection.context.basalCountedByBolus}
       pumpMode={inspection.context.pumpMode}
       overrideState={inspection.context.overrideState}
       profileName={inspection.context.profileName}
@@ -506,6 +509,7 @@
       basalRate={inspection.context.basalRate}
       scheduledBasalRate={inspection.context.scheduledBasalRate}
       basalOrigin={inspection.context.basalOrigin}
+      basalCountedByBolus={inspection.context.basalCountedByBolus}
       pumpMode={inspection.context.pumpMode}
       overrideState={inspection.context.overrideState}
       profileName={inspection.context.profileName}
@@ -535,6 +539,7 @@
       bolusInsulin={inspection.context.nearbyBolus?.insulin}
       bolusType={inspection.context.nearbyBolus?.bolusType}
       bolusDataSource={inspection.context.nearbyBolus?.dataSource}
+      extendedPartInBasal={legend.basal && inspection.context.nearbyBolus?.extendedPartInBasal}
       carbGrams={inspection.context.nearbyCarbs?.carbs}
       carbLabel={inspection.context.nearbyCarbs?.label}
       carbMealPeriod={inspection.context.nearbyCarbs?.mealPeriod}

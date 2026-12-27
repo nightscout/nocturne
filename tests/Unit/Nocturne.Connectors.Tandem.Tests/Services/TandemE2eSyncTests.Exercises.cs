@@ -106,17 +106,17 @@ public partial class TandemE2eSyncTests
         [
             Logs.Basal(1000, "2026-05-15T08:00:00"),
             StartExercise(1100, "2026-05-15T10:00:00"),
-            Logs.Basal(1150, "2026-05-15T22:30:00"),
+            Logs.Basal(1150, "2026-05-16T00:30:00"),
         ];
         string[] after = [StopExercise(1300, "2026-05-16T09:30:00"), Logs.Basal(1350, "2026-05-16T09:40:00")];
 
-        (await new Fixture(PumperUpTo("2026-05-15T22:30:00"), PumpLogsOf(before), clock: At(5, 16, 3), publisher: store)
+        (await new Fixture(PumperUpTo("2026-05-16T00:30:00"), PumpLogsOf(before), clock: At(5, 16, 5), publisher: store)
             .RunAsync()).Success.Should().BeTrue();
 
         VendorOf(store)[PositionKey].Deserialize<TandemPosition>().Should().Be(new TandemPosition(
-            0, 1150, Utc(2026, 5, 16, 2, 30, 0), [new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 15, 14, 0, 0))]));
+            0, 1150, Utc(2026, 5, 16, 4, 30, 0), [new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 15, 14, 0, 0))]));
 
-        store.Watermark = Utc(2026, 5, 16, 2, 30, 0);
+        store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         var during = new Fixture(PumperUpTo("2026-05-16T09:40:00"), PumpLogsOf([.. before, .. after]), clock: At(5, 16, 13, 45), publisher: store);
         (await during.RunAsync()).Success.Should().BeTrue();
 
@@ -134,11 +134,11 @@ public partial class TandemE2eSyncTests
     public async Task A_day_after_a_running_exercise_started_the_sync_no_longer_reads_its_start()
     {
         var store = new StoringConnectorPublisher();
-        string[] before = [StartExercise(1100, "2026-05-15T10:00:00"), Logs.Basal(1150, "2026-05-15T22:30:00")];
+        string[] before = [StartExercise(1100, "2026-05-15T10:00:00"), Logs.Basal(1150, "2026-05-16T00:30:00")];
         string[] after = [StopExercise(1300, "2026-05-16T09:30:00"), Logs.Basal(1350, "2026-05-16T10:20:00")];
 
-        await new Fixture(PumperUpTo("2026-05-15T22:30:00"), PumpLogsOf(before), clock: At(5, 16, 3), publisher: store).RunAsync();
-        store.Watermark = Utc(2026, 5, 16, 2, 30, 0);
+        await new Fixture(PumperUpTo("2026-05-16T00:30:00"), PumpLogsOf(before), clock: At(5, 16, 5), publisher: store).RunAsync();
+        store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         var late = new Fixture(PumperUpTo("2026-05-16T10:20:00"), PumpLogsOf([.. before, .. after]), clock: At(5, 16, 14, 30), publisher: store);
         (await late.RunAsync()).Success.Should().BeTrue();
 

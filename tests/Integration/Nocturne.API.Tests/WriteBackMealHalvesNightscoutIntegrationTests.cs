@@ -422,6 +422,12 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await TreatmentsUpstreamAsync()).Select(DoseOf).Should().Equal(sentTheBolus ? [] : new[] { (0d, 40d) });
         DoseOf(await OneServedAsync()).Should().Be((0, 40));
 
+        await PublishAsync(async treatments =>
+            await treatments.DeleteUnchangedCarbIntakesAsync(
+                await treatments.GetStoredCarbIntakesAsync(Pump, _at.UtcDateTime, _at.UtcDateTime), Pump) == 1);
+        await SyncAsync();
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+
         async Task AssertHeldAsync()
         {
             DoseOf(await TreatmentUpstreamAsync()).Should().Be(sentTheBolus ? (5, 0) : (0, 40));

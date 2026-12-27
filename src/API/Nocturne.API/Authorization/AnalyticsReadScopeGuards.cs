@@ -56,11 +56,11 @@ internal static class ChartDataReadScopeGuard
     ];
 
     /// <summary>
-    /// A series with no known rate is served because something shows a pump, which may be a status alone, so it needs
+    /// A series with no known or scheduled rate is served because something shows a pump, which may be a status alone, so it needs
     /// the devices scope too.
     /// </summary>
     public static List<BasalPoint> NarrowBasalSeries(List<BasalPoint> series, IReadOnlySet<string> grantedScopes) =>
-        AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead) || series.Any(p => p.Rate is not null) ? series : [];
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead) || series.Any(p => p.Rate is not null || p.ScheduledRate is not null) ? series : [];
 
     public static DashboardChartData Redact(
         DashboardChartData data,

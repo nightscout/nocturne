@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.SetupHub;
 using Nocturne.Core.Models.V4;
 
@@ -70,4 +71,10 @@ public record ChatDisplay
 
     /// <summary>The site's time zone as an IANA id. Null when none is set or it could not be read; times are then in UTC.</summary>
     public string? TimeZone { get; init; }
+
+    /// <summary>
+    /// The reader's own clock, or the site owner's for a reader who chose none, a group or a person who is not known.
+    /// Null when neither chose one or it could not be read; times are then in the format of the bot's locale.
+    /// </summary>
+    public TimeFormatPreference? TimeFormat { get; init; }
 }

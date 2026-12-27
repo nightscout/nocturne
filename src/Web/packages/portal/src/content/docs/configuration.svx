@@ -103,10 +103,32 @@ roles yourself and point Nocturne at them with connection strings.
 | **Telegram** | `TELEGRAM_*` | The Telegram bot. See [Telegram](/docs/bots/telegram). |
 | **WhatsApp** | `WHATSAPP_*` | The WhatsApp bot. See [WhatsApp](/docs/bots/whatsapp). |
 | **Podman** | `DOCKER_SOCKET_PATH` | The socket on the host that Watchtower uses to install updates. Leave it at the default `/var/run/docker.sock` on Docker. See [Podman](/docs/installation/podman). |
-| **PostgreSQL storage** | `POSTGRES_DATA_PATH` | Optional Docker Compose bind-data override only. See [Docker Compose installation](/docs/installation/docker-compose). Portainer's stack editor does not apply Compose override files. |
+| **PostgreSQL storage** | `POSTGRES_DATA_PATH`, `POSTGRES_DISK_PROBE_PATH` | Optional Docker Compose bind-data override only. See [Docker Compose installation](/docs/installation/docker-compose). Portainer's stack editor does not apply Compose override files. |
 
 Leave any of these blank or commented out if you do not use them.
 Nothing here is required for a working install.
+
+### Free disk space
+
+When the disk that holds the database is full, PostgreSQL stops, and Nocturne stores
+no readings and sends no alerts. Platform administrators see the used and the free
+space of this disk when they create a tenant. They also get one notification when
+less than 2 GB is free.
+
+The Docker Compose files and the Home Assistant app set this up. The API gets an empty
+volume, `nocturne-disk-probe`, on the same disk as the database volume. It reads only
+the size and the free space of that disk, and it has no access to the database files.
+
+- Everything on the disk shares the free space, not only Nocturne. On Home Assistant,
+  this includes your backups and your other apps.
+- LVM thin, ZFS and btrfs can give storage its space only when data is written. The
+  file system can then report free space when its pool is full. Monitor the pool also.
+- If the database is on a different server, set `DbSize__DataPath` to an empty value
+  (`""`) in your Compose override. Do this also when you update an installation that has
+  such a database. If you do not, Nocturne reads the disk of the wrong server.
+- Nocturne does not know the free space if `DbSize__DataPath` is empty, or if you set
+  `POSTGRES_DATA_PATH` without `POSTGRES_DISK_PROBE_PATH`. The administrator then sees
+  the database size as a part of `DbSize__MaxMiB` (2048 by default).
 
 ### Alert webhooks on a private network
 

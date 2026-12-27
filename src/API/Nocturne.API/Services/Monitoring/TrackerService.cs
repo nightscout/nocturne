@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Abstractions;
 
 namespace Nocturne.API.Services.Monitoring;
 
@@ -52,9 +53,8 @@ public interface ITrackerService
     Task<TrackerDefinitionResult?> UpdateDefinitionAsync(Guid id, TrackerDefinitionEdit edit, CancellationToken ct);
 
     /// <summary>
-    /// Deletes the definition, then its managed rules, then broadcasts it. If the delete fails the
-    /// tracker keeps its rules; rules left by an interrupted cleanup fail closed, since a deleted
-    /// definition has no running instance.
+    /// Deletes the definition and its managed rules in one transaction, then broadcasts it. If the delete
+    /// fails, the tracker and its rules stay, and an open alert of a rule is closed and can open again.
     /// </summary>
     /// <returns>False when there is no such definition.</returns>
     Task<bool> DeleteDefinitionAsync(Guid id, CancellationToken ct);
@@ -193,6 +193,7 @@ public sealed record TrackerCorrection(
 /// <inheritdoc />
 public sealed class TrackerService(
     ITrackerRepository repository,
+    ITrackerConsumableLock consumableLock,
     ISignalRBroadcastService broadcast,
     ITrackerAlertRuleSyncService ruleSync,
     IAlertRepository alerts,
@@ -278,12 +279,23 @@ public sealed class TrackerService(
     /// <inheritdoc />
     public async Task<bool> DeleteDefinitionAsync(Guid id, CancellationToken ct)
     {
-        if (await repository.GetDefinitionByIdAsync(id, ct) is null)
+        var rules = await consumableLock.ExecuteAsync(
+            async (tx, unit, token) =>
+            {
+                if (await tx.GetDefinitionByIdAsync(id, token) is null)
+                    return null;
+
+                var deleted = await ruleSync.DeleteRulesAsync(unit, id, token);
+                await tx.DeleteDefinitionAsync(id, token);
+                return deleted;
+            },
+            standsWithoutCheck: attempt => attempt is null,
+            ct);
+        if (rules is null)
             return false;
 
-        await repository.DeleteDefinitionAsync(id, ct);
-        await ruleSync.DeleteRulesForDefinitionAsync(id, CancellationToken.None);
         await broadcast.BroadcastTrackerDefinitionUpdateAsync(id);
+        await ruleSync.FinishDeleteAsync(rules, CancellationToken.None);
 
         logger.LogInformation("Deleted tracker definition {Id}", id);
         return true;
@@ -414,8 +426,9 @@ public sealed class TrackerService(
 
     /// <summary>
     /// Takes back the runs <paramref name="succession"/> completed that a copy of the same change had started: a
-    /// change advances a tracker once, and the start's own event <paramref name="startEventId"/> outranks the copy
-    /// (<see cref="TrackerTriggerService"/>). The run the copy had replaced then ends at the start instead.
+    /// change advances a tracker once, and the run a person started by hand is the one that stays, also when the copy
+    /// outranks the start's own event <paramref name="startEventId"/> (<see cref="TrackerTriggerService"/>). The run the
+    /// copy had replaced then ends at the start instead.
     /// </summary>
     /// <remarks>
     /// It comes after the start, since which events describe the same change is known only once the start's event is
@@ -430,7 +443,7 @@ public sealed class TrackerService(
 
         try
         {
-            var copies = (await repository.GetDeviceEventCopiesAsync(startEventId, CancellationToken.None) ?? [])
+            var copies = (await repository.GetDeviceEventGroupAsync(startEventId, CancellationToken.None))
                 .Select(id => id.ToString()).ToHashSet();
             var completed = new List<TrackerInstance>();
             string? copysNotes = null;
@@ -553,7 +566,7 @@ public sealed class TrackerService(
 
         await repository.AckInstanceAsync(id, snoozeMins, ct);
 
-        var excursions = await alerts.GetUnacknowledgedExcursionIdsAsync(
+        var excursions = await alerts.GetOpenExcursionIdsAsync(
             TrackerAlertRuleSyncService.ManagedByTag(existing.DefinitionId), ct);
         foreach (var excursionId in excursions)
             await acknowledgements.AcknowledgeExcursionAsync(

@@ -7,7 +7,7 @@
 
   import { RangeCalendar } from "#lib/components/ui/range-calendar/index.js";
   import { formatLocale, formatMediumDateRange } from "#lib/utils/formatting.js";
-  import { reportTimeZone } from "#lib/reports/report-day.js";
+  import { reportTimeZone, reportToday } from "#lib/reports/report-day.js";
   import { exceedsDaySpan, outsideDaySpan } from "#lib/utils/date-range.js";
   import { getV4ApiLimits } from "#lib/api/generated/metadatas.generated.remote.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
@@ -182,6 +182,7 @@
         bind:value
         captionLayout="dropdown"
         locale={formatLocale()}
+        today={parseDate(reportToday())}
         onValueChange={handleCalendarChange}
         {isDateDisabled}
         {maxDays}

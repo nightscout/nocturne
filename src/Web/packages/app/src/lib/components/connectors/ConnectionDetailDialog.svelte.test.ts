@@ -6,6 +6,7 @@ import {
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
+  ConnectorRead,
   ConnectorSourceEnd,
   ConnectorSyncReason,
   ConnectorTimeZoneSource,
@@ -227,6 +228,20 @@ describe("ConnectionDetailDialog", () => {
     expect(page.getByRole("button", { name: "Sync now" }).elements()).toHaveLength(0);
   });
 
+  it("names the read that failed after the error", async () => {
+    await renderDialog(
+      {
+        ...dexcom,
+        status: ConnectionStatus.Error,
+        errorReason: ConnectorSyncReason.SourceUnavailable,
+        errorRead: { read: ConnectorRead.Treatments, status: 503 },
+      },
+      SETTINGS
+    );
+
+    await expect.element(page.getByText("(Treatments, 503)")).toBeVisible();
+  });
+
   it("says that the source ended beside why the sync failed", async () => {
     await renderDialog(
       {
@@ -285,6 +300,12 @@ describe("ConnectionDetailDialog", () => {
     );
 
     await expect.element(page.getByText("(no time zone is set)")).toBeVisible();
+  });
+
+  it("names a type the token of the connector has no right to read", async () => {
+    await renderDialog({ ...dexcom, typesNotPermitted: ["PatientDevices"] }, SETTINGS);
+
+    await expect.element(page.getByText(/The token has no right to read devices/)).toBeVisible();
   });
 
   it("shows no time zone for a connector that records none", async () => {

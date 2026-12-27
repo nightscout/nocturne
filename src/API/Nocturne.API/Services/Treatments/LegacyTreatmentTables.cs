@@ -88,6 +88,12 @@ internal sealed record ShownCopies(FetchedRecord Shown, IReadOnlyList<FetchedRec
 internal readonly record struct RowBeforeDelete(
     FetchedRecord Shown, FetchedRecord? Left, IReadOnlyList<FetchedRecord> Hidden, bool Unfilled = false);
 
+/// <summary>
+/// A duplicate group whose primary reads hide: the correlation it is served with, and its records they show, with the
+/// time of each, through which the group is served.
+/// </summary>
+internal sealed record HiddenPrimary(Guid? CorrelationId, IReadOnlyList<(DateTime At, FetchedRecord Row)> Shown);
+
 /// <summary>Food breakdown rows for the carb intakes of one projected page, keyed by carb intake.</summary>
 internal sealed class CarbFoodIndex
 {
@@ -263,6 +269,10 @@ internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
     Task<IReadOnlyDictionary<Guid, ServedGroup>> ServedGroupsAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct);
 
+    /// <summary><see cref="ILegacyTreatmentTable.ServeAsync"/> of any part of <paramref name="rows"/>, with no read for each part.</summary>
+    Task<Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>> ServingOfAsync(
+        NocturneDbContext context, IReadOnlyList<FetchedRecord> rows, CancellationToken ct);
+
     /// <summary>
     /// The records <see cref="ILegacyTreatmentTable.InRangeAsync"/> reads over a window, bounds inclusive, that carry
     /// one of <paramref name="correlationIds"/>.
@@ -275,6 +285,23 @@ internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
         bool includeDeleted,
         CancellationToken ct
     );
+
+    /// <summary>The type this table's records are linked as in duplicate groups, or null when they never are.</summary>
+    RecordType? LinkedAs { get; }
+
+    /// <summary>
+    /// The live records reads hide as copies that start in a window, bounds inclusive, and those that carry one of
+    /// <paramref name="correlationIds"/>. One can be in both.
+    /// </summary>
+    IQueryable<Guid> HiddenIds(
+        NocturneDbContext context, IReadOnlyCollection<Guid> correlationIds, DateTime? from, DateTime? to);
+
+    /// <summary>
+    /// The duplicate groups of <paramref name="records"/> whose live primary reads hide, though its link says they show
+    /// it. There are none while the flags agree with the links.
+    /// </summary>
+    Task<IReadOnlyList<HiddenPrimary>> HiddenPrimariesAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> records, CancellationToken ct);
 }
 
 /// <summary>What to do with the repository of one keyed table, whose record type the caller does not name.</summary>
@@ -307,9 +334,9 @@ internal abstract class LegacyKeyedRecords
 
     /// <summary>
     /// This table's records correlated by any of <paramref name="correlationIds"/>, in one read; a table outside
-    /// <see cref="LegacyTreatmentTables.CorrelatedTables"/> holds none.
+    /// <see cref="LegacyTreatmentTables.CorrelatedTables"/> holds none. Hidden copies are among them.
     /// </summary>
-    internal abstract Task<IReadOnlyList<IV4Record>> CorrelatedAsync(
+    internal abstract Task<IReadOnlyList<CorrelatedRecord<IV4Record>>> CorrelatedAsync(
         LegacyTreatmentRepositories repositories, IReadOnlyCollection<Guid> correlationIds, CancellationToken ct);
 
     /// <summary>
@@ -329,7 +356,7 @@ internal abstract class LegacyKeyedRecords
 /// </summary>
 internal sealed class LegacyKeyedRecords<TRecord>(
     Func<LegacyTreatmentRepositories, ILegacyKeyedRepository<TRecord>> repository,
-    Func<LegacyTreatmentRepositories, IReadOnlyCollection<Guid>, CancellationToken, Task<IEnumerable<TRecord>>>? correlated = null,
+    Func<LegacyTreatmentRepositories, IReadOnlyCollection<Guid>, CancellationToken, Task<IEnumerable<CorrelatedRecord<TRecord>>>>? correlated = null,
     Func<TRecord, bool>? served = null
 ) : LegacyKeyedRecords
     where TRecord : class, IV4Record
@@ -358,9 +385,11 @@ internal sealed class LegacyKeyedRecords<TRecord>(
     internal override Task UpdateAsync(LegacyTreatmentRepositories repositories, IV4Record record, CancellationToken ct) =>
         repository(repositories).UpdateAsync(record.Id, (TRecord)record, WriteOrigin.Live, ct);
 
-    internal override async Task<IReadOnlyList<IV4Record>> CorrelatedAsync(
+    internal override async Task<IReadOnlyList<CorrelatedRecord<IV4Record>>> CorrelatedAsync(
         LegacyTreatmentRepositories repositories, IReadOnlyCollection<Guid> correlationIds, CancellationToken ct) =>
-        correlated is null || correlationIds.Count == 0 ? [] : [.. await correlated(repositories, correlationIds, ct)];
+        correlated is null || correlationIds.Count == 0
+            ? []
+            : [.. (await correlated(repositories, correlationIds, ct)).Select(c => new CorrelatedRecord<IV4Record>(c.Record, c.IsCopy))];
 
     internal override async Task<IReadOnlyList<IV4Record>> FindServedAsync(
         LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> objectIds, CancellationToken ct) =>
@@ -377,7 +406,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     Func<TEntity, TRecord> toRecord,
     Func<TRecord, CarbFoodIndex, Treatment> project,
     Func<NocturneDbContext, DateTime?, DateTime?, CancellationToken, Task<long>>? count = null,
-    Func<LegacyTreatmentRepositories, IReadOnlyCollection<Guid>, CancellationToken, Task<IEnumerable<TRecord>>>? correlated = null,
+    Func<LegacyTreatmentRepositories, IReadOnlyCollection<Guid>, CancellationToken, Task<IEnumerable<CorrelatedRecord<TRecord>>>>? correlated = null,
     Expression<Func<TEntity, bool>>? served = null,
     Func<LegacyTreatmentRepositories, LegacyTreatmentRange, CancellationToken, Task<IReadOnlyList<HistoryRecord<TRecord>>>>? inRange = null
 ) : ILegacyKeyedTreatmentTable
@@ -562,6 +591,34 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     }
 
     /// <inheritdoc />
+    public RecordType? LinkedAs => DuplicateGroupServing.LinkedAs<TEntity>();
+
+    /// <inheritdoc />
+    public IQueryable<Guid> HiddenIds(
+        NocturneDbContext context, IReadOnlyCollection<Guid> correlationIds, DateTime? from, DateTime? to)
+    {
+        var hidden = Table(context).AsNoTracking().Where(e => e.IsDuplicate);
+        var inWindow = hidden.InWindow(from, to).Select(e => e.Id);
+        if (correlationIds.Count == 0)
+            return inWindow;
+
+        var ids = correlationIds.Select(id => (Guid?)id).ToList();
+        return inWindow.Concat(
+            hidden.Where(e => ids.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId)))).Select(e => e.Id));
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<HiddenPrimary>> HiddenPrimariesAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> records, CancellationToken ct) =>
+    [
+        .. (await DuplicateGroupServing.GroupsOfAsync<TEntity>(context, records, ct))
+            .Where(group => group.Primary.IsDuplicate)
+            .Select(group => new HiddenPrimary(
+                toRecord(group.Primary).CorrelationId,
+                [.. group.Members.Where(m => !m.IsDuplicate).Select(m => (m.Timestamp, Fetch(m)))])),
+    ];
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> WithCopiesAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
     {
@@ -587,14 +644,21 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord?>> ServeAsync(
+        NocturneDbContext context, IReadOnlyList<FetchedRecord> rows, CancellationToken ct) =>
+        (await ServingOfAsync(context, rows, ct))(rows);
+
+    /// <inheritdoc />
+    public async Task<Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>> ServingOfAsync(
         NocturneDbContext context, IReadOnlyList<FetchedRecord> rows, CancellationToken ct)
     {
-        var served = await DuplicateGroupServing.ServeAsync(context, [.. rows.Select(r => (TRecord)r.Record)], toRecord, ct);
-        return
+        var groups = await DuplicateGroupServing.LiveGroupsAsync<TEntity>(context, [.. rows.Select(r => r.Id).Distinct()], ct);
+        return part =>
         [
-            .. rows.Zip(served, (row, record) => record is null
-                ? (FetchedRecord?)null
-                : row with { Record = record.Record, ServedAs = record.ServedAsAnother ? ServedId(record) : null }),
+            .. part.Zip(
+                DuplicateGroupServing.Serve([.. part.Select(r => (TRecord)r.Record)], groups, toRecord),
+                (row, record) => record is null
+                    ? (FetchedRecord?)null
+                    : row with { Record = record.Record, ServedAs = record.ServedAsAnother ? ServedId(record) : null }),
         ];
     }
 
@@ -1146,6 +1210,19 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     ) => Task.FromResult<IReadOnlyList<FetchedRecord>>([]);
 
     /// <inheritdoc />
+    public RecordType? LinkedAs => null;
+
+    /// <inheritdoc />
+    public IQueryable<Guid> HiddenIds(
+        NocturneDbContext context, IReadOnlyCollection<Guid> correlationIds, DateTime? from, DateTime? to) =>
+        context.ProfileActivations.Where(_ => false).Select(a => a.Id);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<HiddenPrimary>> HiddenPrimariesAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> records, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<HiddenPrimary>>([]);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> LiveByTreatmentKeyAsync(
         NocturneDbContext context,
         IReadOnlyCollection<string> treatmentKeys,
@@ -1166,6 +1243,11 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     public Task<IReadOnlyList<FetchedRecord?>> ServeAsync(
         NocturneDbContext context, IReadOnlyList<FetchedRecord> rows, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<FetchedRecord?>>([.. rows.Select(r => (FetchedRecord?)r)]);
+
+    /// <inheritdoc />
+    public Task<Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>> ServingOfAsync(
+        NocturneDbContext context, IReadOnlyList<FetchedRecord> rows, CancellationToken ct) =>
+        Task.FromResult<Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>>(part => [.. part.Select(row => (FetchedRecord?)row)]);
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<Guid, ServedGroup>> ServedGroupsAsync(
@@ -1432,14 +1514,14 @@ internal static class LegacyTreatmentTables
             repositories => repositories.Boluses,
             c => c.Boluses, BolusMapper.ToDomainModel,
             (r, _) => ProjectCorrectionBolus(r),
-            correlated: (repositories, ids, ct) => repositories.Boluses.GetByCorrelationIdsAsync(ids, ct)),
+            correlated: (repositories, ids, ct) => repositories.Boluses.GetCorrelatedAsync(ids, ct)),
         new LegacyTreatmentTable<CarbIntake, CarbIntakeEntity>(
             repositories => repositories.CarbIntakes,
             c => c.CarbIntakes, CarbIntakeMapper.ToDomainModel,
             (r, foods) => ProjectCarbCorrection(r, foods.For(r.Id)),
             CountCarbIntakesServedApartAsync,
-            async (repositories, ids, ct) => (await repositories.CarbIntakes.GetByCorrelationIdsAsync(ids, ct))
-                .Where(c => FoodLogCarbs.ServedToLoops(c.SyncIdentifier)),
+            async (repositories, ids, ct) => (await repositories.CarbIntakes.GetCorrelatedAsync(ids, ct))
+                .Where(c => FoodLogCarbs.ServedToLoops(c.Record.SyncIdentifier)),
             CarbIntakeRepository.ServedToLoops,
             (repositories, range, ct) => repositories.CarbIntakes.GetServedToLoopsAsync(
                 range.From, range.To, range.Limit, range.Descending, range.IncludeDeleted, ct)),
@@ -1462,7 +1544,7 @@ internal static class LegacyTreatmentTables
             c => c.BolusCalculations, BolusCalculationMapper.ToDomainModel,
             (r, _) => ProjectBolusCalculation(r),
             CountCalculationsServedApartAsync,
-            (repositories, ids, ct) => repositories.BolusCalculations.GetByCorrelationIdsAsync(ids, ct)),
+            (repositories, ids, ct) => repositories.BolusCalculations.GetCorrelatedAsync(ids, ct)),
         .. StateSpanTables,
         ProfileActivationTable,
     ];
@@ -1604,7 +1686,7 @@ internal static class LegacyTreatmentTables
         else
         {
             var duration = UploadedDuration(metadata)
-                ?? (activation.RequestedDurationMs is > 0 and var requestedMs ? requestedMs / 60_000.0
+                ?? (activation.RequestedDurationMs is not null and not 0 and var requestedMs ? requestedMs / 60_000.0
                     : activation.EndTimestamp is not null ? 0 : null);
             treatment = new Treatment
             {

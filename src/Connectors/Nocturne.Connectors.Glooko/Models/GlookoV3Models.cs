@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Utilities;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Serializers;
 
@@ -289,8 +290,12 @@ public class GlookoV3BasalDataPoint : GlookoV3DataPointBase
     ///     Basal rate (U/hr)
     /// </summary>
     [JsonPropertyName("y")]
-    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
-    public double? Y { get; set; }
+    [JsonConverter(typeof(UnreadableAsNaNConverter))]
+    public double? Y { get; set => (field, RateIsUnread) = (ReportedBasalRate.Known(value), value is not null && ReportedBasalRate.Known(value) is null); }
+
+    /// <summary>Whether Glooko sent a rate that cannot be read, and not none.</summary>
+    [JsonIgnore]
+    public bool RateIsUnread { get; private set; }
 
     /// <summary>
     ///     Duration in seconds

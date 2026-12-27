@@ -23,6 +23,9 @@ public interface IUpstreamDeletion<T>
     /// <param name="ct">Cancels the operation up to the delete, and nothing after it.</param>
     Task<TResult> DeletingAsync<TResult>(
         IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default);
+
+    /// <summary>Removes the upstream copies of records that are deleted already, by the ids upstream accepted them under.</summary>
+    Task RemoveAsync(IReadOnlyCollection<string> sentIds, CancellationToken ct = default);
 }
 
 public static class UpstreamDeletionExtensions

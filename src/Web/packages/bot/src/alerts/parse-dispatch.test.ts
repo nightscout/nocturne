@@ -63,11 +63,11 @@ describe("parseChatAlertDispatch", () => {
     expect(parseChatAlertDispatch({ ...event, recipient })?.recipient).toEqual(recipient);
   });
 
-  it("reads the units and time zone of the recipient", () => {
-    const display = { glucoseUnits: "Mmol", timeZone: "America/New_York" };
+  it("reads the units, time zone and clock of the recipient", () => {
+    const display = { glucoseUnits: "Mmol", timeZone: "America/New_York", timeFormat: "24" };
 
     expect(parseChatAlertDispatch({ ...event, recipient: { display } })?.recipient.display).toEqual(
-      { unit: "mmol/L", timeZone: "America/New_York" }
+      { unit: "mmol/L", timeZone: "America/New_York", hourCycle: "h23" }
     );
   });
 

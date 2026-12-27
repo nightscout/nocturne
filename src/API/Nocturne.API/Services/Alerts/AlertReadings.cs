@@ -10,7 +10,7 @@ namespace Nocturne.API.Services.Alerts;
 /// canonical reading dated no later than now plus the engine's clock tolerance
 /// (<see cref="RustAlertEngine.ClockTolerance"/>). A reading dated further ahead is skipped until
 /// its time comes within the tolerance, so the readings that arrive meanwhile keep driving the
-/// rules. While the CGM named the primary sends (<see cref="ICanonicalGlucoseService.GetPrimaryAsync"/>),
+/// rules. While the CGM named the primary sends (<see cref="ICanonicalGlucoseService.GetPrimaryAsync(DateTime, CancellationToken)"/>),
 /// it is that CGM's newest reading with a value instead. Stored data and the canonical stream charts
 /// and statistics read are untouched.
 /// </summary>

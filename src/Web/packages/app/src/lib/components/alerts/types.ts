@@ -1216,6 +1216,7 @@ export function toChannelRequest(c: ChannelDef): CreateAlertRuleChannelRequest {
     // Omitted keeps the stored secret, empty clears it — the editor only ever
     // knows whether one exists, never what it is.
     secret: c.secret ? c.secret : c.hasSecret ? undefined : "",
+    sendsFollowUps: c.channelType === ChannelType.Webhook ? (c.sendsFollowUps ?? false) : undefined,
   };
 }
 
@@ -1245,6 +1246,7 @@ export function toChannelDef(c: AlertRuleChannelResponse): ChannelDef {
     hasSecret: c.hasSecret ?? false,
     recipient: c.recipient ?? null,
     fromLevel: c.fromLevel ?? 0,
+    sendsFollowUps: c.sendsFollowUps ?? false,
   };
 }
 
@@ -1272,11 +1274,19 @@ export function currentChannelState(channel: ChannelDef): ChannelState {
 /**
  * Applies a destination edit to a channel row. A stored secret is held against the channel's type
  * and destination, so retyping the destination leaves it behind — the row must stop reporting a
- * saved secret unless the editor is carrying a replacement the user typed.
+ * saved secret unless the editor is carrying a replacement the user typed. Another address is also
+ * another receiver, so end and acknowledge messages chosen for the stored one turn off.
  */
 export function applyChannelDestination(channel: ChannelDef, destination: string): void {
   if (channel.hasSecret && !channel.secret && destination !== channel.destination) {
     channel.hasSecret = false;
+  }
+  if (
+    channel.storedDestination &&
+    isStoredChannel(channel) &&
+    destination !== channel.destination
+  ) {
+    channel.sendsFollowUps = false;
   }
   channel.destination = destination;
 }
@@ -1303,13 +1313,6 @@ export function validateChannels(channels: ChannelDef[]): string | null {
 // Existing client-config / schedule shapes (unchanged)
 // ---------------------------------------------------------------------------
 
-export interface VisualConfig {
-  flashEnabled: boolean;
-  flashColor: string;
-  persistentBanner: boolean;
-  wakeScreen: boolean;
-}
-
 export interface SnoozeConfig {
   defaultMinutes: number;
   options: number[];
@@ -1324,7 +1327,6 @@ export interface SnoozeConfig {
 }
 
 export interface ClientConfiguration {
-  visual: VisualConfig;
   snooze: SnoozeConfig;
 }
 
@@ -1383,6 +1385,8 @@ export interface ChannelDef extends ChannelState {
   hasSecret?: boolean;
   /** The lowest escalation level a send goes to this channel at; 0 or unset for every send. */
   fromLevel?: number;
+  /** Whether a webhook also gets a message when an alert it got ends or is acknowledged. */
+  sendsFollowUps?: boolean;
 }
 
 /** Metadata shape for a <c>device_action</c> channel. */
@@ -1428,12 +1432,6 @@ export interface RuleEditorState {
 
 export function defaultClientConfig(): ClientConfiguration {
   return {
-    visual: {
-      flashEnabled: false,
-      flashColor: "#ff0000",
-      persistentBanner: true,
-      wakeScreen: false,
-    },
     snooze: {
       defaultMinutes: 15,
       options: [5, 15, 30, 60],
@@ -1544,12 +1542,6 @@ export function parseRule(r: AlertRuleResponse | null): RuleEditorState {
   const cc = r.clientConfiguration;
   const clientConfig: ClientConfiguration = cc
     ? {
-        visual: {
-          flashEnabled: cc.visual?.flashEnabled ?? false,
-          flashColor: cc.visual?.flashColor ?? "#ff0000",
-          persistentBanner: cc.visual?.persistentBanner ?? true,
-          wakeScreen: cc.visual?.wakeScreen ?? false,
-        },
         snooze: {
           defaultMinutes: cc.snooze?.defaultMinutes ?? 15,
           options: cc.snooze?.options ?? [5, 15, 30, 60],

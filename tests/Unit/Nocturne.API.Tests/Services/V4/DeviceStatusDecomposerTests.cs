@@ -3233,6 +3233,21 @@ public class DeviceStatusDecomposerTests : IDisposable
         extrasEntities[0].ExtrasJson.Should().Contain("radioAdapter");
     }
 
+    [Theory]
+    [InlineData("""{"device":"rig","mills":1700000000000,"pump":{"reservoir":50},"isCharging":true}""", "{\"isCharging\":true}", 0)]
+    [InlineData("""{"device":"rig","mills":1700000000000,"pump":{"reservoir":50},"isCharging":false}""", "{\"isCharging\":false}", 0)]
+    [InlineData("""{"device":"rig","mills":1700000000000,"isCharging":true}""", "{\"isCharging\":true}", 0)]
+    [InlineData("""{"device":"rig","mills":1700000000000,"uploaderBattery":50,"isCharging":true}""", null, 1)]
+    [InlineData("""{"device":"rig","mills":1700000000000,"uploader":{"name":"x"},"isCharging":true}""", null, 1)]
+    public async Task DecomposeAsync_TopLevelCharging_IsStoredOnce_AndMakesNoUploader(string json, string? extras, int uploaders)
+    {
+        await _decomposer.DecomposeBatchAsync([JsonSerializer.Deserialize<DeviceStatus>(json)!], null, WriteOrigin.Live);
+
+        _context.DeviceStatusExtras.SingleOrDefault()?.ExtrasJson.Should().Be(extras);
+        _context.DeviceStatusExtras.Count().Should().Be(extras is null ? 0 : 1);
+        _context.UploaderSnapshots.Count().Should().Be(uploaders);
+    }
+
     [Fact]
     public async Task DecomposeAsync_WithXDripJs_StoresExtras()
     {

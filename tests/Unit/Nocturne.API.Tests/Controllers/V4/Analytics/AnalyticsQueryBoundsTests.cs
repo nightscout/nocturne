@@ -13,6 +13,8 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -123,7 +125,9 @@ public class AnalyticsQueryBoundsTests
                 .AddSingleton(StateSpans(repositories))
                 .BuildServiceProvider()),
             new StatisticsService(TimeProvider.System),
-            InsulinDeliveryReaders.Over());
+            InsulinDeliveryReaders.Over(),
+            new Mock<IDeletedTreatmentsReader>(repositories).Object,
+            Mock.Of<ITenantAccessor>(), Mock.Of<ITenantMembershipRepository>(), Mock.Of<ISubjectRepository>());
 
     [Theory]
     [InlineData(TreatmentLogController.MinDayCount - 1)]

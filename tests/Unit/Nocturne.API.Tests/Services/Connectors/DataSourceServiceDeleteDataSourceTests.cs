@@ -74,6 +74,7 @@ public class DataSourceServiceDeleteDataSourceTests : IDisposable
         _sensorGlucose.Object,
         _meterGlucose.Object,
         _calibrations.Object,
+        Mock.Of<ITherapySettingsRepository>(),
         Mock.Of<IRemoteControlRegistrationPurge>(),
         _auditContext,
         _connectorConfig.Object,

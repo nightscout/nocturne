@@ -1141,6 +1141,35 @@ public class DeduplicationTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task DeduplicateBatchAsync_ADeletedDoseOutsideTheWindow_HoldsItsSourceAgainstAnotherDoseOnly(bool writtenAgain)
+    {
+        await using var context = NewContext();
+        var service = CreateService(context);
+        var deleted = CreateBolus(WideBase + 660_000, 2.0, "glooko-connector");
+        deleted.DeletedAt = DateTime.UtcNow;
+        deleted.SyncIdentifier = "dose";
+        var copy = CreateBolus(WideBase + 60_000, 2.0, "mylife-connector");
+        var incoming = CreateBolus(WideBase, 2.0, "glooko-connector");
+        incoming.SyncIdentifier = writtenAgain ? "dose" : "another dose";
+        context.Boluses.AddRange(deleted, copy, incoming);
+        AddPrimaryLink(context, RecordType.Bolus, copy.Id, WideBase + 60_000, "mylife-connector");
+        await context.SaveChangesAsync();
+        var group = (await context.LinkedRecords.SingleAsync()).CanonicalId;
+        AddPrimaryLink(context, RecordType.Bolus, deleted.Id, WideBase + 660_000, "glooko-connector");
+        await context.SaveChangesAsync();
+        var outside = await context.LinkedRecords.SingleAsync(l => l.RecordId == deleted.Id);
+        (outside.CanonicalId, outside.IsPrimary) = (group, false);
+        await context.SaveChangesAsync();
+
+        await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(incoming)]);
+
+        var link = await context.LinkedRecords.AsNoTracking().SingleAsync(l => l.RecordId == incoming.Id);
+        (link.CanonicalId == group).Should().Be(writtenAgain);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task DeduplicateBatchAsync_WideCandidateCount_IsIndependentOfBatching(bool singleBatch)
     {
         await using var context = NewContext();

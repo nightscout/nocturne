@@ -135,6 +135,30 @@ public class AidSystemMetricsReaderTests
         new StatisticsService(TimeProvider.System).CalculateSiteChangeImpact([], events).SiteChangeCount.Should().Be(3);
     }
 
+    [Theory]
+    [InlineData(2, 7, "Named")]
+    [InlineData(8, 12, null)]
+    public async Task Calculate_CountsOnlyTheDevicesOfTheLocalDays(int fromHour, int toHour, string? named)
+    {
+        var utcDay = new DateTime(2025, 12, 11, 0, 0, 0, DateTimeKind.Utc);
+        var clock = await DeviceDateClockDoubles.Timeline("America/Los_Angeles").ResolveAsync(CancellationToken.None);
+        PatientDevice Ended(DeviceCategory category) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            DeviceCategory = category,
+            Model = "Named",
+            EndDate = new DateOnly(2025, 12, 10),
+        };
+        var records = new AidSystemMetricsRecords(
+            [Ended(DeviceCategory.InsulinPump), Ended(DeviceCategory.CGM)], [], [], null, null, null, null);
+
+        var metrics = Reader(Mock.Of<ITargetRangeResolver>())
+            .Calculate(records, utcDay.AddHours(fromHour), utcDay.AddHours(toHour), clock);
+
+        metrics.PumpDeviceNames.Should().Be(named);
+        metrics.CgmDeviceNames.Should().Be(named);
+    }
+
     private static AidSystemMetricsReader Reader(ITargetRangeResolver targets)
     {
         var patientDevices = new Mock<IPatientDeviceRepository>();

@@ -58,6 +58,7 @@ public class FoodServiceWriteBackEchoTests : IDisposable
             loader.Object,
             new NightscoutCircuitBreaker(new FakeTimeProvider()),
             Mock.Of<ITenantAccessor>(),
+            Mock.Of<IWriteBackSentIds<Food>>(),
             NullLogger<NightscoutFoodWriteBackSink>.Instance);
 
         _service = new FoodService(

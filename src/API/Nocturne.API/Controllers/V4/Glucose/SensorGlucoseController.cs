@@ -55,6 +55,9 @@ public class SensorGlucoseController(
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Sensor glucose", "readings");
 
+    /// <inheritdoc/>
+    protected override TimeProvider? FutureDatedClock => time;
+
     /// <summary>
     /// Lists sensor glucose readings. Adds an optional <c>patientDeviceId</c> query filter on top of the base
     /// list surface: when set, results are that registered device's raw readings (canonical stream selection is
@@ -132,9 +135,6 @@ public class SensorGlucoseController(
     protected override async Task<ObjectResult?> OnBeforeCreateAsync(
         SensorGlucose model, UpsertSensorGlucoseRequest request, CancellationToken ct)
     {
-        if (FutureDatedProblem([model]) is { } refused)
-            return refused;
-
         await ResolveGlucoseAsync(model, request, ct);
         return await ApplyAttributionAsync(model, request, existing: null, ct);
     }
@@ -143,9 +143,6 @@ public class SensorGlucoseController(
     protected override async Task<ObjectResult?> OnBeforeUpdateAsync(
         SensorGlucose model, UpsertSensorGlucoseRequest request, SensorGlucose existing, CancellationToken ct)
     {
-        if (FutureDatedProblem([model]) is { } refused)
-            return refused;
-
         await ResolveGlucoseAsync(model, request, ct);
         return await ApplyAttributionAsync(model, request, existing.PatientDeviceId, ct);
     }
@@ -153,7 +150,7 @@ public class SensorGlucoseController(
     protected override SensorGlucose MapCreateToModel(UpsertSensorGlucoseRequest request) => new SensorGlucose
     {
         SyncIdentifier = request.SyncIdentifier,
-        Mgdl = request.Mgdl,
+        Mgdl = request.Mgdl ?? 0,
         Direction = request.Direction,
         TrendRate = request.TrendRate,
         Noise = request.Noise,
@@ -169,7 +166,7 @@ public class SensorGlucoseController(
     protected override SensorGlucose MapUpdateToModel(Guid id, UpsertSensorGlucoseRequest request, SensorGlucose existing) => new SensorGlucose
     {
         Id = id,
-        Mgdl = request.Mgdl,
+        Mgdl = request.Mgdl ?? 0,
         Direction = request.Direction,
         TrendRate = request.TrendRate,
         Noise = request.Noise,
@@ -191,9 +188,6 @@ public class SensorGlucoseController(
     protected override async Task<ObjectResult?> OnBeforeBulkCreateAsync(
         IReadOnlyList<SensorGlucose> models, IReadOnlyList<UpsertSensorGlucoseRequest> requests, CancellationToken ct)
     {
-        if (FutureDatedProblem(models, bulk: true) is { } refused)
-            return refused;
-
         for (var i = 0; i < models.Count; i++)
             await ResolveGlucoseAsync(models[i], requests[i], ct);
 
@@ -204,24 +198,10 @@ public class SensorGlucoseController(
         return error is null ? null : this.BadRequestProblem(error);
     }
 
-    /// <summary>
-    /// A 400 when a reading is dated past <see cref="FutureDatedReadings.Margin"/>, naming the first
-    /// such item of a bulk payload. A V4 write is refused whole, as for any item that fails validation.
-    /// </summary>
-    private ObjectResult? FutureDatedProblem(IReadOnlyList<SensorGlucose> models, bool bulk = false)
-    {
-        var now = time.GetUtcNow().UtcDateTime;
-        for (var i = 0; i < models.Count; i++)
-        {
-            if (FutureDatedReadings.IsRefused(models[i].Timestamp, now))
-                return this.BadRequestProblem(bulk
-                    ? $"{BulkNaming.Subject} at index {i} is invalid: Timestamp: {FutureDatedReadings.Message}"
-                    : FutureDatedReadings.Message);
-        }
-
-        return null;
-    }
-
+    /// <remarks>
+    /// A request without <c>Mgdl</c> maps to 0, which the resolver replaces with the smoothed or unsmoothed value the
+    /// validator then asks for.
+    /// </remarks>
     private Task ResolveGlucoseAsync(SensorGlucose model, UpsertSensorGlucoseRequest request, CancellationToken ct) =>
         glucoseResolver.ResolveAsync(model, request.GlucoseProcessing, request.SmoothedMgdl, request.UnsmoothedMgdl, ct);
 

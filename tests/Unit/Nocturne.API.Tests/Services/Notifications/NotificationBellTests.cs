@@ -26,6 +26,7 @@ public class NotificationBellTests
         [InAppNotificationType.TeamStaffWaiting] = (AlwaysInBellReason.Safety, false, true),
         [InAppNotificationType.SystemRelayEnding] = (AlwaysInBellReason.Safety, false, true),
         [InAppNotificationType.SystemRelayOutage] = (AlwaysInBellReason.Safety, false, true),
+        [InAppNotificationType.SystemDatabaseDiskLow] = (AlwaysInBellReason.Safety, false, true),
         [InAppNotificationType.SystemRelayDiscordNotLinked] = (AlwaysInBellReason.Safety, false, true),
 
         [InAppNotificationType.TeamStaffJoined] = (null, false, true),
@@ -49,6 +50,7 @@ public class NotificationBellTests
         [InAppNotificationType.ConnectorDeviceClockDeviation] = (null, false, true),
         [InAppNotificationType.ConnectorDeclaredZoneChanged] = (null, false, true),
         [InAppNotificationType.ConnectorSourceEnding] = (null, false, true),
+        [InAppNotificationType.ConnectorInsulinUnread] = (null, false, true),
     };
 
     private static readonly NotificationTemplateRegistry Templates = new NotificationTemplateRegistry().AddBuiltInTemplates();

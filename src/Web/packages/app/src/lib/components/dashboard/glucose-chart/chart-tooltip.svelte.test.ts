@@ -126,6 +126,77 @@ describe("the chart tooltip's labels", () => {
   });
 });
 
+describe("the chart tooltip's amounts", () => {
+  const over = async (data: Data) => {
+    await render(GlucoseChart, {
+      ...shared(),
+      legend: createLegendState(),
+      xDomain: range,
+      data: chartData({ maxBasalRate: 3, maxIob: 5, minIob: -2, maxCob: 60, ...data }),
+    });
+    return (await tooltipAtMiddle()).textContent!;
+  };
+  const onBoard = (iob: number | null, cob: number) => ({
+    iobSeries: [{ timestamp: middle, value: iob }],
+    cobSeries: [{ timestamp: middle, value: cob }],
+  });
+
+  it("gives the insulin and the carbs on board, and a meal, each its own amount and unit", async () => {
+    const text = await over({ ...onBoard(2.5, 30), carbMarkers: [{ time: middle, carbs: 40 }] });
+
+    expect(text).toMatch(/IOB:?\s*2\.50/);
+    expect(text).toMatch(/COB:?\s*30g/);
+    expect(text).toMatch(/Carbs:?\s*40g/);
+  });
+
+  it.each([
+    [0, /IOB:?\s*0\.00/],
+    [-0.8, /IOB:?\s*[-\u2212]0\.80/],
+  ])("shows an IOB of %s", async (iob, row) => {
+    expect(await over(onBoard(iob, 30))).toMatch(row);
+  });
+
+  it("shows no IOB while it is not known", async () => {
+    const text = await over(onBoard(null, 30));
+
+    expect(text).toContain("COB");
+    expect(text).not.toContain("IOB");
+  });
+
+  it("gives a temp basal's own rate, and the schedule's beside it", async () => {
+    const text = await over({
+      basalSeries: [
+        { timestamp: start, rate: 2, scheduledRate: 0.8, origin: BasalDeliveryOrigin.Algorithm },
+      ],
+    });
+
+    expect(text).toMatch(/Auto basal:?\s*2\.00/);
+    expect(text).toMatch(/Scheduled:?\s*0\.80/);
+  });
+
+  it("names a suspended pump's basal suspended", async () => {
+    const text = await over({
+      basalSeries: [
+        { timestamp: start, rate: 0, scheduledRate: 0.8, origin: BasalDeliveryOrigin.Suspended },
+      ],
+    });
+
+    expect(text).toMatch(/Suspended:?\s*0\.00/);
+    expect(text).not.toMatch(/basal/i);
+  });
+
+  it.each([
+    ["both ends of a range", 80, 120, /Temporary target:?\s*80\D120 mg\/dL/],
+    ["a single value once", 100, 100, /Temporary target:?\s*100 mg\/dL/],
+  ])("gives %s as the temporary target", async (_, low, high, row) => {
+    const text = await over({
+      temporaryTargetSpans: [{ id: "t", startMills: start, endMills: start + HOUR, low, high }],
+    });
+
+    expect(text).toMatch(row);
+  });
+});
+
 describe("the chart tooltip over an insulin on board that counts an extended bolus whole", () => {
   const over = async (countedWhole: boolean) => {
     await render(GlucoseChart, {
@@ -239,6 +310,75 @@ describe("the chart over an extended bolus delivered as a temp basal", () => {
     await expect.poll(() => filled(container, "insulin-extended-bolus")).toBe(1);
     expect(filled(container, "insulin-basal")).toBe(1);
   });
+
+  const linked = {
+    timestamp: start,
+    rate: 1,
+    scheduledRate: 1,
+    origin: BasalDeliveryOrigin.Scheduled,
+    fillColor: "insulin-basal",
+    strokeColor: "insulin-basal",
+    drawn: {
+      rate: 2.5,
+      extendedBolusRate: 1.5,
+      origin: BasalDeliveryOrigin.ExtendedBolus,
+      fillColor: "insulin-extended-bolus",
+      strokeColor: "insulin-extended-bolus",
+      countedByBolus: { treatmentId: "b", time: start + 5 * MINUTE, insulin: 5 },
+    },
+  } as const;
+  const includes = /The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/;
+
+  it("draws one that a bolus counts as it draws any other", async () => {
+    const paths = (container: Element) =>
+      [...container.querySelectorAll('path[fill^="var(--insulin-"]')].map((p) => [
+        p.getAttribute("fill"),
+        p.getAttribute("d"),
+        p.getAttribute("style"),
+      ]);
+    const { container, unmount } = await draw([point]);
+    await expect.poll(() => filled(container, "insulin-extended-bolus")).toBe(1);
+    const alone = paths(container);
+    await unmount();
+
+    const second = await draw([linked]);
+    await expect.poll(() => paths(second.container)).toEqual(alone);
+  });
+
+  it("says in the details which bolus counts it, and only then", async () => {
+    const { unmount } = await draw([linked]);
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toMatch(/Extended bolus:?\s*1\.5/);
+    expect(text).toMatch(includes);
+    await unmount();
+
+    await draw([point]);
+    expect((await tooltipAtMiddle()).textContent).not.toMatch(includes);
+  });
+
+  it.each([
+    [true, true, true],
+    [false, true, false],
+    [true, false, false],
+  ])(
+    "says at the marker that the basal area shows it (linked %s, basal shown %s)",
+    async (extendedPartInBasal, basalShown, said) => {
+      const legend = createLegendState();
+      if (!basalShown) legend.toggle("basal");
+      await render(GlucoseChart, {
+        ...shared(),
+        legend,
+        xDomain: range,
+        data: chartData({
+          bolusMarkers: [{ time: middle, insulin: 5, treatmentId: "b", extendedPartInBasal }],
+        }),
+      });
+
+      const text = (await tooltipAtMiddle()).textContent!;
+      expect(text).toContain("5.00U");
+      expect(text.includes("It is the same insulin.")).toBe(said);
+    }
+  );
 
   it("has no legend entry for a temp basal, nor for one no schedule splits", async () => {
     const { extendedBolusRate: _, scheduledRate: __, ...unsplit } = point;

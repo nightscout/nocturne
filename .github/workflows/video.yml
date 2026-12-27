@@ -40,6 +40,11 @@ concurrency:
   group: video-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# tests.yml explains these.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1500000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+
 jobs:
   # A merge group builds the films when its own files touch them. A push to main builds them unless
   # the merge queue built them on the same commit.

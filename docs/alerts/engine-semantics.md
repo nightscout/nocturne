@@ -637,8 +637,8 @@ about theirs. How old a forecast
 the host sends is the host's choice: the backend's device-status source sends none older than
 its recency limit, and its own forecast (`PredictionService`) starts at the current time from the
 newest reading that measured glucose, so an error code or a reading marked invalid after it does not
-stop it. It gives none when that reading arrived more than 12 minutes ago or was measured more than
-30 minutes ago, whatever `glucose_freshness_minutes` the rule has.
+stop it. With a primary CGM, that is the newest one of the CGM the context reads (§4). It gives none
+when that reading arrived more than 12 minutes ago or was measured more than 30 minutes ago, whatever `glucose_freshness_minutes` the rule has.
 
 Under `hold` (§6.4) a rule with a stale fact opens nothing, an excursion open when the reading
 went stale stays open and does not enter hysteresis, a `sustained` timer over a stale leaf is
@@ -781,8 +781,14 @@ by an `or` whose every child does, and by a `sustained` whose child does. A leaf
 
 **What a rule alerts on.** An `undirected` rule can still alert on a low: "below 70, or down more than
 30 in 15 minutes". Beside the class the engine lists what the rule has conditions on (`alerts_on`),
-from each leaf not under a `not`: `low` and `high` from a leaf that says where glucose is, `fall` and
-`rise` from one that says how it moves, a `trend` among them. The backend reads this, not the class:
+from each leaf: `low` and `high` from a leaf that says where glucose is, `fall` and `rise` from one that
+says how it moves, a `trend` among them. Under an odd number of `not`s a leaf counts as what it says the
+other way round: "not above 70" is "70 or below" and alerts on a `low`, and "not in range" alerts on both. That side
+does not count where a condition that must hold beside it, on the same quantity (current glucose, the
+same forecast curve, the rate, or the change over the same window), rules it out: "above 180 and not above 250" alerts on
+a `high` only, and "not above 180 and not below 70" on nothing. A lower bound rules a low out from 70 mg/dL
+or a target up, and an upper bound a high from 180 mg/dL or a target down. A window that says every reading in
+it is past a limit bounds the current one too. A forecast condition rules out a side only up to its own horizon. The backend reads this, not the class:
 
 - a rule that alerts on a `low` counts as a low alert, where it warns that no alert is on for lows and
   where it asks an urgent low for a channel off Nocturne Relay;
@@ -931,7 +937,12 @@ in §3 plus:
   selected reading can therefore move back in time, to a reading the primary sent before the other CGM's.
   Nothing is written at the instant the primary falls silent, so the sweep evaluates the reading the
   selection falls back to, as a reading with no recorded evaluation (§5.2).
-  The forecast Nocturne computes itself is not the primary's: it starts from the newest reading of any CGM.
+  The forecast Nocturne computes itself follows the choice of the context: when that is the primary's reading, the
+  forecast is made from that CGM's readings alone, of every uploader, so a `predicted` leaf and `latest_glucose` read
+  one CGM. When the primary sends again after a gap, there is no forecast until it has a reading at least 2.5 minutes
+  older than its newest to give a change. An error code of 1 to 38 counts as a value here but not as a
+  measurement, so while the primary sends only those there is no forecast once its last measurement is too old
+  (§3). A forecast a loop uploads starts from the glucose the loop used.
 - **A newest reading with no glucose value.** It is still the newest reading: `LatestTimestamp`
   and `LatestReceivedAt` are its own, so the context is that reading's. `LatestValue`,
   `TrendRate`, `TrendBucket` and `GlucoseBucket` are absent, and `SensorState` is `no_value`, with
@@ -2586,6 +2597,26 @@ drops `alert_state` chains whose parents are disabled/deleted — host-side):
 6. `next_change_at` (§5.3) is read from the trees, the context, and the timers and
    tracker as steps 2 to 5 left them.
 
+### 7.1 Held back by another alert
+
+A rule can wait on another alert: "below 70, unless Low is `delivered`". While that alert holds, the body is
+false, as it is while the glucose is fine. So that a host can tell the two apart, an evaluation whose root is
+false names the alerts the rule waits for (`held_back_by`, their ids in order):
+
+- a candidate is the alert of an `alert_state` leaf that is true under an odd number of `not`s, in the body
+  only. A leaf over an alert that could not be read is unknown, and holds nothing back;
+- the body is evaluated once more, at the same instant and with the timers this evaluation left, with every such leaf
+  over a candidate read as false. Where the root is then not true, nothing is reported: the rule waits for
+  more than an alert. That covers a `sustained` around the leaf, whose run has not started;
+- of several candidates, those are named without which the root stays not true. Where releasing those is not
+  enough, each that would complete it is named too: "not A, or not B" names both, and "not A, and (not B or not
+  C)" all three.
+
+It changes nothing: no timer, no transition and no `next_change_at`. The backend records each period in which
+one alert holds a rule back (`alert_hold_backs`), from the evaluation that first names it to the first that does
+not. The alert sweep ends the periods of a rule that is no longer evaluated: one that is off, or that reads a
+rule that is off or deleted.
+
 Evaluation errors in one rule are caught and logged; remaining rules still evaluate. A
 rule whose tree cannot be evaluated (§1.4) is skipped before step 2, so it writes no
 timers and reports no next change.
@@ -2854,8 +2885,9 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - **Output**: the evaluation order; events by instant then evaluation order; the leaf log per
   rule in evaluation order; and, on request, every evaluation instant with each rule evaluated
   there: its `met` (with `unknown` beside it when unknown) and `firing`, whether an excursion is
-  open after it, or `skipped` on a tick. The backend's API keeps `fired`, `suppressed_by_dnd`,
-  `superseded` and `auto_resolved`, so it reports one fire per excursion.
+  open after it, or `skipped` on a tick. The backend's API keeps each opening, `closed` and
+  `auto_resolved`, so it reports one opening and at most one close per excursion, and gives each
+  opening the instant of its close.
 
 **Host side** (`AlertReplayService`; out of the driver's scope):
 
@@ -2945,7 +2977,8 @@ these, each by at most its 30 s sweep where the point does not say otherwise:
   opening that the backend, which reads the span again, never makes (§3).
 - **The server's own forecast.** At a tick it reads the readings dated by the tick, among them any
   stored after it, and ages one stored after the tick from its own time. So where a source delivers
-  late, replay can forecast from a reading live did not have yet, or have no forecast for some
+  late, replay can forecast from a reading live did not have yet (with two CGMs, one of the primary
+  that hides the reading the context holds), or have no forecast for some
   minutes where live had one, and through an outage that a catch-up filled later it shows
   forecasts live did not make.
 - **A reading's trend.** Replay derives it from the readings before the reading by timestamp,

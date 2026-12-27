@@ -76,7 +76,7 @@ public sealed record WrappedReadRequest(
 /// <remarks>
 /// <list type="bullet">
 /// <item><description><paramref name="Glucose"/>: canonical readings from the window's start to <see cref="WrappedMeals.AfterMealMs"/> past its end.</description></item>
-/// <item><description><paramref name="Insulin"/>: boluses from <see cref="EventAnchors.BolusBeforeMealMs"/> before the window, temp basals, injections and carbs.</description></item>
+/// <item><description><paramref name="Insulin"/>: boluses from <see cref="Bolus.MaxExtendedDuration"/> before the window, temp basals, injections and carbs.</description></item>
 /// <item><description><paramref name="ScheduledFill"/>: the basal schedule over the time a pump reported nothing, empty when
 /// long-acting injections were the basal; null when the basal delivered is not fully known
 /// (<see cref="DeliveredBasal.IsEstimated"/>), which leaves out the facts that total it.</description></item>
@@ -156,7 +156,7 @@ public sealed class WrappedDataReader(
         var (from, to) = (request.FromUtc, request.ToUtc);
 
         var records = access.Treatments
-            ? await insulin.ReadDeliveryRecordsAsync(from.AddMilliseconds(-EventAnchors.BolusBeforeMealMs), to, ct)
+            ? await insulin.ReadDeliveryRecordsAsync(from - Bolus.MaxExtendedDuration, to, ct)
             : null;
         var fill = records is null ? null : await ScheduledFillAsync(records.Insulin, access, from, to, ct);
 

@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Clinical.Treatments;
@@ -32,6 +33,7 @@ public partial class RetrospectiveControllerTests
     private readonly Mock<IStateSpanRepository> _stateSpans = MockStateSpans.Empty();
     private readonly Mock<ITherapyTimelineResolver> _therapyTimelineResolverMock = new();
     private readonly Mock<IBasalSegmentService> _basalSegments = MockBasalSegments.Flat(0.8);
+    private readonly CategoryReadContext _reads = new();
     private readonly Mock<ILogger<RetrospectiveController>> _loggerMock = new();
 
     public RetrospectiveControllerTests()
@@ -76,7 +78,7 @@ public partial class RetrospectiveControllerTests
         var reader = new IobCobReader(_iobCalculatorMock.Object, _cobCalculatorMock.Object, _bolusRepoMock.Object,
             _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _basalSegments.Object,
             _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-            TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance);
+            TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
         return CreateController(reader, timeProvider);
     }
 
@@ -87,13 +89,15 @@ public partial class RetrospectiveControllerTests
             _entryServiceMock.Object,
             _tempBasalRepoMock.Object,
             _bolusRepoMock.Object,
+            Mock.Of<IPumpSnapshotRepository>(),
             _basalSegments.Object,
             _stateSpans.Object,
             pointReader ?? new IobCobReader(_iobCalculatorMock.Object, _cobCalculatorMock.Object, _bolusRepoMock.Object,
                 _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _basalSegments.Object,
                 _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance),
+                TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
             seriesReader,
+            _reads,
             timeProvider ?? TimeProvider.System,
             _loggerMock.Object);
 
@@ -399,13 +403,70 @@ public partial class RetrospectiveControllerTests
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long time, bool live, CancellationToken _) => new IobCobReading(
                 new IobResult { Iob = live ? 9 : 1.5 }, new CobResult { Cob = live ? 90 : 20 },
-                new IobCobInputs([], [], [], PumpSuspensions.None)) { At = time });
+                new IobCobInputs([], [], [], PumpSuspensions.None))
+            { At = time });
 
         var result = await CreateController(Mock.Of<IIobCobSeriesReader>(), pointReader: reader.Object).GetRetrospectiveData(at);
 
         var data = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
         data.Iob!.Total.Should().Be(1.5);
         data.Cob!.Total.Should().Be(20);
+    }
+
+    /// <summary>The scheduled basal is 0.8 U/h, and a temp basal runs from 10:00 to 11:00. The edge is at 06:00.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForAClampedReader_TheScheduleIsNoBasalUntilTwelveHoursAfterTheEdge(bool clamped)
+    {
+        SetupTimelineDependencies();
+        _iobCalculatorMock
+            .Setup(s => s.FromTempBasals(
+                It.IsAny<List<TempBasal>>(), It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(),
+                It.IsAny<long>(), It.IsAny<long>()))
+            .Returns(new IobResult { Iob = 0 });
+        if (clamped)
+            _reads.ClampMemberHistory();
+        var dayStart = new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
+        var temp = new TempBasal
+        {
+            StartTimestamp = dayStart.UtcDateTime.AddHours(10),
+            EndTimestamp = dayStart.UtcDateTime.AddHours(11),
+            Rate = 0.1,
+            Origin = TempBasalOrigin.Algorithm,
+        };
+        _tempBasalRepoMock
+            .Setup(s => s.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => [temp]);
+        var points = new Mock<IIobCobReader>();
+        points
+            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long at, bool _, CancellationToken _) => new IobCobReading(
+                new IobResult { Iob = 0 }, null, new IobCobInputs([], [temp], [], PumpSuspensions.None))
+            { At = at });
+        var time = new FakeTimeProvider(dayStart.AddHours(30));
+        var controller = CreateController(time);
+
+        var byDay = ((BasalTimelineResponse)((OkObjectResult)(await controller.GetBasalTimeline("2024-01-15", 60)).Result!).Value!)
+            .Data!.Select(p => (p.Rate, p.IsTemp)).ToList();
+        var timeline = ((RetrospectiveTimelineResponse)((OkObjectResult)(await controller.GetRetrospectiveTimeline("2024-01-15", 60)).Result!).Value!)
+            .Data!.Select(p => (p.BasalRate, p.IsTemp)).ToList();
+        var atPoints = new List<(double? Rate, bool IsTemp)>();
+        var pointController = CreateController(Mock.Of<IIobCobSeriesReader>(), time, points.Object);
+        for (var hour = 0; hour < 24; hour++)
+        {
+            var at = await pointController.GetRetrospectiveData(dayStart.AddHours(hour).ToUnixTimeMilliseconds());
+            var basal = ((RetrospectiveDataResponse)((OkObjectResult)at.Result!).Value!).Basal;
+            atPoints.Add((basal?.Rate, basal?.IsTemp ?? false));
+        }
+
+        var expected = Enumerable.Range(0, 24)
+            .Select(hour => hour == 10 ? ((double?)0.1, true) : (clamped && hour < 18 ? null : 0.8, false));
+        byDay.Should().Equal(expected);
+        timeline.Should().Equal(expected);
+        atPoints.Should().Equal(expected);
     }
 
     [Fact]

@@ -38,6 +38,11 @@ vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
   getV4ApiLimits: () => remoteQuery(() => undefined),
 }));
 
+const setupsAsked = vi.hoisted(() => vi.fn());
+vi.mock("#lib/api/generated/aidConfigurations.generated.remote.js", () => ({
+  getAidConfigurations: setupsAsked,
+}));
+
 vi.mock("$app/state", async (original) => {
   const { reactiveFields } = await import("#lib/test-stubs/reactive-fields.svelte.js");
   const stub = await original<typeof import("$app/state")>();
@@ -81,6 +86,27 @@ describe("time spans page", () => {
     await open("?days=1&from=2026-03-15&to=2026-03-15", "Pacific/Kiritimati");
 
     expect(asked.overview.at(-1)?.from).toBe(Date.parse("2026-03-15T10:00:00Z"));
+  });
+
+  it("shows the AAPS setups of its range", async () => {
+    setupsAsked.mockImplementation(() =>
+      remoteQuery(() => ({
+        from: 0,
+        to: 1,
+        recorded: true,
+        configurations: [],
+        unknown: [{ from: 0, to: 1 }],
+      }))
+    );
+    pageState.url = new URL("http://localhost/time-spans?days=1");
+    pageState.data = { reportTimeZone: "UTC", effectivePermissions: ["therapy.read"] };
+    await render(TimeSpansPage, {});
+
+    await expect.element(page.getByText("Setup not known")).toBeVisible();
+    expect(setupsAsked).toHaveBeenLastCalledWith({
+      from: "2026-03-15T00:00:00.000Z",
+      to: "2026-03-15T10:30:00.000Z",
+    });
   });
 
   it("keeps its range past the patient's midnight until another range is selected", async () => {

@@ -122,6 +122,10 @@ public sealed record ChartDataContext
     public List<TimeSeriesPoint> IobSeries { get; init; } = [];
     public List<TimeSeriesPoint> CobSeries { get; init; } = [];
     public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; init; }
+
+    /// <inheritdoc cref="DashboardChartData.NoInsulinActionTime"/>
+    public bool NoInsulinActionTime { get; init; }
+
     public double MinIob { get; init; }
     public double MaxIob { get; init; }
     public double MaxCob { get; init; }

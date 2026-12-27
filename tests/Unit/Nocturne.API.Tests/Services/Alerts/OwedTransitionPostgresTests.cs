@@ -96,7 +96,8 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         public IAlertAcknowledgementService RealAcknowledgements() => new AlertAcknowledgementService(
             new SuppliedContextFactory(Context), Mock.Of<ISignalRBroadcastService>(), Mock.Of<ITenantMemberService>(),
-            Mock.Of<IEngineAlarmRelay>(), Lifecycles.Engine(Time), NullLogger<AlertAcknowledgementService>.Instance, Time);
+            Mock.Of<IEngineAlarmRelay>(), AlertReceipts.Over(new SuppliedContextFactory(Context), Time), Lifecycles.Engine(Time),
+            NullLogger<AlertAcknowledgementService>.Instance, Time);
 
         /// <summary>Gives <paramref name="instance"/> a snooze that lapsed at <paramref name="until"/>, or now.</summary>
         public async Task LapseSnoozeAsync(Guid instance, DateTime? until = null)

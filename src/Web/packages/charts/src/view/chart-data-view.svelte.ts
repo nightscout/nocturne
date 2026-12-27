@@ -54,6 +54,8 @@ export interface BolusMarkerData {
   isOverride?: boolean;
   treatmentId?: string;
   dataSource?: string;
+  /** The basal area shows when the extended part of this bolus was given. */
+  extendedPartInBasal?: boolean;
   [key: string]: unknown;
 }
 

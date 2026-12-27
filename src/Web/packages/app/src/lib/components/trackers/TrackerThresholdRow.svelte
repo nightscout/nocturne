@@ -140,7 +140,7 @@
           type="number"
           inputmode="decimal"
           min="0"
-          step={unit === ThresholdUnits.Days ? 0.5 : 1}
+          step={unit === ThresholdUnits.Days ? "any" : 1}
           class="w-20 tabular-nums"
           aria-invalid={issue !== null}
           value={text}

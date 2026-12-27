@@ -14,8 +14,15 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
 }));
 
 import { transformChartData } from "@nocturne/charts/core";
-import type { AlertReplayResult } from "@nocturne/api-client";
+import {
+  AlertConditionType,
+  AlertReplayEventKind,
+  AlertRuleSeverity,
+  type AlertReplayResult,
+  type AlertRuleResponse,
+} from "@nocturne/api-client";
 import Harness from "./ReplayViewHarness.test.svelte";
+import { nodeFromApi } from "./types";
 
 function transformed() {
   return transformChartData({
@@ -43,6 +50,64 @@ let consoleError: ReturnType<typeof vi.spyOn> | undefined;
 afterEach(() => {
   consoleError?.mockRestore();
   consoleError = undefined;
+});
+
+describe("ReplayView events", () => {
+  it.each([
+    [AlertReplayEventKind.Fired, "Warning", "lucide-bell"],
+    [AlertReplayEventKind.SuppressedByDnd, "DND", "lucide-bell-off"],
+    [AlertReplayEventKind.Superseded, "Silent", "lucide-bell-off"],
+  ])("lists an alert at the start of the window: %s as %s", async (kind, label, icon) => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+
+    await render(Harness, {
+      props: {
+        result: {
+          ...window(0),
+          events: [
+            {
+              at: new Date(start).toISOString(),
+              ruleId: "R1",
+              ruleName: "Night low",
+              severity: AlertRuleSeverity.Warning,
+              kind,
+            },
+          ],
+        },
+      },
+    });
+
+    const list = page.getByTestId("replay-events");
+    await expect.element(list).toMatchTextContent("Night low");
+    await expect.element(list.getByText(label, { exact: true })).toBeVisible();
+    expect(list.element().querySelector("svg")?.classList.contains(icon)).toBe(true);
+  });
+});
+
+describe("ReplayView rules", () => {
+  it("shows the edited conditions on the edited rule only", async () => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+    const saved = (id: string, name: string): AlertRuleResponse => ({
+      id,
+      name,
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+    });
+
+    await render(Harness, {
+      props: {
+        result: window(0),
+        rules: [saved("R1", "Night low"), saved("R2", "Day low")],
+        editingRuleId: "R1",
+        editingTree: nodeFromApi("threshold", { operator: "<", value: 60 })!,
+        fixedRules: true,
+      },
+    });
+
+    const conditions = page.getByTestId("rule-leaf");
+    await expect.element(conditions.first()).toMatchTextContent("Glucose below 60 mg/dL");
+    await expect.element(conditions.nth(1)).toMatchTextContent("Glucose below 70 mg/dL");
+  });
 });
 
 describe("ReplayView chart", () => {
@@ -117,5 +182,49 @@ describe("ReplayView chart", () => {
     await expect
       .element(page.getByRole("button", { name: "Pause", exact: true }))
       .not.toBeInTheDocument();
+  });
+});
+
+describe("ReplayView ends", () => {
+  const event = (kind: AlertReplayEventKind, hour: number, endedHour?: number) => ({
+    at: new Date(start + hour * HOUR).toISOString(),
+    endedAt: endedHour === undefined ? undefined : new Date(start + endedHour * HOUR).toISOString(),
+    ruleId: "R1",
+    ruleName: "Night low",
+    severity: AlertRuleSeverity.Warning,
+    kind,
+  });
+  const bars = (testId: string) =>
+    Array.from(document.querySelectorAll(`[data-testid="${testId}"]`)).map((bar) =>
+      bar.getAttribute("data-open")
+    );
+
+  it("lists the end of an alert, and draws the alert up to it", async () => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+
+    await render(Harness, {
+      props: {
+        result: {
+          ...window(0),
+          events: [event(AlertReplayEventKind.Fired, 0, 0), event(AlertReplayEventKind.Closed, 0)],
+        },
+      },
+    });
+
+    const list = page.getByTestId("replay-events");
+    await expect.element(list.getByText("Ended", { exact: true })).toBeVisible();
+    await expect.poll(() => bars("alert-span")).toEqual(["false"]);
+    expect(bars("event-span")).toEqual(["false"]);
+  });
+
+  it("draws an alert with no end as still active at the end of the window", async () => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+
+    await render(Harness, {
+      props: { result: { ...window(0), events: [event(AlertReplayEventKind.Fired, 0)] } },
+    });
+
+    await expect.poll(() => bars("alert-span")).toEqual(["true"]);
+    expect(bars("event-span")).toEqual(["true"]);
   });
 });

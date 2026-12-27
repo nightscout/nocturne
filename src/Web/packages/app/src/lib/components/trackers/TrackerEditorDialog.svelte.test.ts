@@ -1,6 +1,10 @@
 import { page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TrackerCategory, type TrackerDefinitionDto } from "@nocturne/api-client";
+import {
+  NotificationUrgency,
+  TrackerCategory,
+  type TrackerDefinitionDto,
+} from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { renderDialog } from "#lib/test-utils/overlay-focus.js";
 
@@ -127,6 +131,21 @@ describe("TrackerEditorDialog save", () => {
       request: { name: "G7 Sensor left", category: TrackerCategory.Sensor, lifespanHours: 240 },
     });
     await expect.element(page.getByTestId("tracker-editor")).not.toBeInTheDocument();
+  });
+
+  it("saves a low reservoir level and a number of days between the round ones", async () => {
+    await open(TrackerCategory.Pod, {
+      lifespanHours: 72,
+      lowReservoirUnits: 20.3,
+      notificationThresholds: [{ urgency: NotificationUrgency.Warn, hours: 48 }],
+    });
+    await page.getByLabelText("Time").fill("1.25");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await vi.waitFor(() => expect(updateDefinition).toHaveBeenCalledOnce());
+    expect(updateDefinition.mock.calls[0][0]).toMatchObject({
+      request: { lowReservoirUnits: 20.3, notificationThresholds: [{ hours: 30 }] },
+    });
   });
 
   it.each(["", "   "])(

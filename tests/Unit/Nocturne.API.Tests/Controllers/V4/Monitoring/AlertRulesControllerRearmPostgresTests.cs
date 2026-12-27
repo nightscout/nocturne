@@ -299,10 +299,10 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
 
     [NativeTheory]
     [InlineData("""{"audio":{"enabled":true,"customSoundId":"custom-1"},"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}""")]
-    [InlineData("""{"audio":null,"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}""")]
+    [InlineData("""{"audio":null,"snooze":{"maxCount":5}}""")]
     [InlineData("""{"visual":{},"audio":{},"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}""")]
     [InlineData("""{"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}""")]
-    public async Task A_save_stores_the_client_configuration_without_its_sound_settings(string sent)
+    public async Task A_save_stores_the_client_configuration_without_its_sound_and_visual_settings(string sent)
     {
         var (controller, tenant, rule, _) = await CreateAsync();
         var request = EditedConditions();
@@ -314,7 +314,7 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
         var stored = JsonDocument.Parse(await db.AlertRules.AsNoTracking().Select(r => r.ClientConfiguration).SingleAsync());
         JsonElement.DeepEquals(
                 stored.RootElement,
-                JsonDocument.Parse("""{"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}""").RootElement)
+                JsonDocument.Parse("""{"snooze":{"maxCount":5}}""").RootElement)
             .Should().BeTrue();
     }
 

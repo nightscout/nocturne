@@ -1,5 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { permissionGatedMutationError } from "#lib/forms/submit-error.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import {
@@ -70,7 +72,11 @@
       .length
   );
 
-  // Detection trigger state
+  // Detection writes suggestions, so the server gates it on glucose write.
+  const canDetect = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "glucose.readwrite")
+  );
+  let detectionError = $state<string | null>(null);
   let testStartDate = $state("");
   let testEndDate = $state("");
   let isDetecting = $state(false);
@@ -83,6 +89,7 @@
     if (!testStartDate) return;
     isDetecting = true;
     detectionResult = null;
+    detectionError = null;
     try {
       const result = await triggerCompressionLowDetection({
         startDate: testStartDate,
@@ -90,6 +97,11 @@
       });
       detectionResult = result;
       suggestionsResource.refresh();
+    } catch (err) {
+      detectionError = permissionGatedMutationError(
+        err,
+        "To run detection, you must have the glucose.readwrite permission."
+      );
     } finally {
       isDetecting = false;
     }
@@ -187,40 +199,47 @@
       </Card>
     {/if}
 
-    <Card class="print:hidden">
-      <CardHeader>
-        <CardTitle class="text-base">Run detection</CardTitle>
-        <CardDescription>Manually scan a date range for compression lows</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div class="flex flex-wrap items-end gap-4">
-          <div class="flex flex-col gap-1">
-            <label for="start-date" class="text-sm text-muted-foreground">Start date</label>
-            <Input id="start-date" type="date" bind:value={testStartDate} class="w-auto" />
+    {#if canDetect}
+      <Card class="print:hidden">
+        <CardHeader>
+          <CardTitle class="text-base">Run detection</CardTitle>
+          <CardDescription>Manually scan a date range for compression lows</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div class="flex flex-wrap items-end gap-4">
+            <div class="flex flex-col gap-1">
+              <label for="start-date" class="text-sm text-muted-foreground">Start date</label>
+              <Input id="start-date" type="date" bind:value={testStartDate} class="w-auto" />
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="end-date" class="text-sm text-muted-foreground">
+                End date (optional)
+              </label>
+              <Input
+                id="end-date"
+                type="date"
+                bind:value={testEndDate}
+                min={testStartDate}
+                class="w-auto"
+              />
+            </div>
+            <Button onclick={handleTriggerDetection} disabled={isDetecting || !testStartDate}>
+              <RefreshCw class="mr-2 h-4 w-4 {isDetecting ? 'animate-spin' : ''}" />
+              Run detection
+            </Button>
           </div>
-          <div class="flex flex-col gap-1">
-            <label for="end-date" class="text-sm text-muted-foreground">End date (optional)</label>
-            <Input
-              id="end-date"
-              type="date"
-              bind:value={testEndDate}
-              min={testStartDate}
-              class="w-auto"
-            />
-          </div>
-          <Button onclick={handleTriggerDetection} disabled={isDetecting || !testStartDate}>
-            <RefreshCw class="mr-2 h-4 w-4 {isDetecting ? 'animate-spin' : ''}" />
-            Run detection
-          </Button>
-        </div>
-        {#if detectionResult}
-          <p class="mt-4 text-sm text-muted-foreground">
-            Found {detectionResult.totalSuggestionsCreated} compression low(s) across
-            {detectionResult.nightsProcessed}
-            night(s)
-          </p>
-        {/if}
-      </CardContent>
-    </Card>
+          {#if detectionError}
+            <p role="alert" class="mt-4 text-sm text-destructive">{detectionError}</p>
+          {/if}
+          {#if detectionResult}
+            <p class="mt-4 text-sm text-muted-foreground">
+              Found {detectionResult.totalSuggestionsCreated} compression low(s) across
+              {detectionResult.nightsProcessed}
+              night(s)
+            </p>
+          {/if}
+        </CardContent>
+      </Card>
+    {/if}
   </div>
 {/if}

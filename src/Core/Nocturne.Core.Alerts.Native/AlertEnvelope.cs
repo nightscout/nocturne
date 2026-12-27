@@ -428,6 +428,13 @@ public sealed record RustRuleResult
     /// </summary>
     [JsonPropertyName("met_by")]
     public List<RustMetPoint>? MetBy { get; init; }
+
+    /// <summary>
+    /// The alerts the rule waits for: its body is false, and would be true now if it did not wait for
+    /// them (docs/alerts/engine-semantics.md §7.1); omitted when there is none.
+    /// </summary>
+    [JsonPropertyName("held_back_by")]
+    public List<Guid>? HeldBackBy { get; init; }
 }
 
 /// <summary>

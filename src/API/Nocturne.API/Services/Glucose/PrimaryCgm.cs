@@ -9,8 +9,8 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Services.Glucose;
 
 /// <summary>
-/// The CGM a person named the primary, as long as it is in use: alerts and the current glucose on Nocturne's own
-/// screens stay on it while it sends (<see cref="ICanonicalGlucoseService.GetPrimaryAsync"/>). It is ranked before
+/// The CGM a person named the primary, as long as it is in use: alerts, the forecast Nocturne computes and the
+/// current glucose on its own screens stay on it while it sends (<see cref="ICanonicalGlucoseService.GetPrimaryAsync(DateTime, CancellationToken)"/>). It is ranked before
 /// every other CGM, so charts and statistics read it too wherever it sent.
 /// </summary>
 public interface IPrimaryCgm
@@ -55,18 +55,19 @@ internal sealed class PrimaryCgm(
 {
     private const string ShareActor = "share:primary-cgm";
 
-    public async Task<Guid?> InUseAsync(CancellationToken ct)
-    {
-        if (reader.IsShare)
+    public Task<Guid?> InUseAsync(CancellationToken ct) =>
+        HistoryReadWindow.HeldAsync(this, nameof(InUseAsync), async () =>
         {
-            await using var scope = TenantJobScope.Open(services, tenants.Context, ShareActor);
-            return await scope.ServiceProvider.GetRequiredService<IPrimaryCgm>().InUseAsync(ct);
-        }
+            if (reader.IsShare)
+            {
+                await using var scope = TenantJobScope.Open(services, tenants.Context, ShareActor);
+                return await scope.ServiceProvider.GetRequiredService<IPrimaryCgm>().InUseAsync(ct);
+            }
 
-        return await devices.GetNamedPrimaryAsync(ct) is { IsDeleted: false, Device: var device } && await IsInUseAsync(device, ct)
-            ? device.Id
-            : null;
-    }
+            return await devices.GetNamedPrimaryAsync(ct) is { IsDeleted: false, Device: var device } && await IsInUseAsync(device, ct)
+                ? device.Id
+                : (Guid?)null;
+        });
 
     public async Task<PrimaryCgmStatus> GetStatusAsync(CancellationToken ct)
     {
