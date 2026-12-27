@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Audit;
@@ -600,6 +601,42 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
                 _ => result.UnchangedRecords,
             };
             records.Add(outcome.Record);
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="sent"/> would store what <paramref name="newest"/>, the newest stored document, holds, and
+    /// start no earlier: both state the same but for their dates.
+    /// </summary>
+    internal static bool Restates(Profile sent, Profile newest)
+    {
+        if (VersionStart(sent) < VersionStart(newest) || sent.DefaultProfile != newest.DefaultProfile)
+            return false;
+
+        var stores = WritableStores(sent);
+        return stores.Count > 0 && stores.SetEquals(WritableStores(newest))
+            && stores.All(store => JsonElement.DeepEquals(Stated(sent, store), Stated(newest, store)));
+
+        static HashSet<string> WritableStores(Profile profile) =>
+            profile.Store.Keys.Where(store => !IsProfileSwitchStoreName(store)).ToHashSet(StringComparer.Ordinal);
+
+        static JsonElement Stated(Profile profile, string store)
+        {
+            var data = profile.Store[store];
+            var settings = MapToTherapySettings(profile, data, store, string.Empty, isDefault: false, correlationId: null);
+            settings.StartDate = null;
+            settings.AdditionalProperties = ProfileUploaderFields.WithoutDates(settings.AdditionalProperties);
+            V4Models.V4RecordBase[] rows =
+            [
+                settings,
+                MapToBasalSchedule(profile, data, store, string.Empty, null),
+                MapToCarbRatioSchedule(profile, data, store, string.Empty, null),
+                MapToSensitivitySchedule(profile, data, store, string.Empty, null),
+                MapToTargetRangeSchedule(profile, data, store, string.Empty, null),
+            ];
+            foreach (var row in rows)
+                (row.Id, row.Timestamp) = (Guid.Empty, default);
+            return JsonSerializer.SerializeToElement(rows.Cast<object>());
         }
     }
 

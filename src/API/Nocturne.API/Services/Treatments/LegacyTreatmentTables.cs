@@ -1732,6 +1732,8 @@ internal static class LegacyTreatmentTables
         treatment.Mills = activation.Mills;
         treatment.DataSource = activation.DataSource;
         RestoreServedFields(treatment, metadata);
+        if (UploadedAppFields.IsAaps(activation.App, activation.EnteredBy))
+            AapsInsulin.Serve(treatment, activation.Snapshot?.Insulin);
         return treatment;
     }
 
@@ -2207,7 +2209,7 @@ internal static class LegacyTreatmentTables
             Automatic = bolus.Automatic,
             CarbsSentApart = string.IsNullOrEmpty(bolus.LegacyId) || carb.LegacyId != bolus.LegacyId ? carb : null,
         };
-        BolusUploadedFields.Restore(treatment, bolus);
+        RestoreBolus(treatment, bolus);
         UploadedRest.RestoreCarbs(treatment, carb);
         treatment.JoinsRecords = bolus.LegacyId is null || bolus.LegacyId != carb.LegacyId
             || V4TreatmentChanges.IsOfAConnector(bolus.DataSource) || V4TreatmentChanges.IsOfAConnector(carb.DataSource);
@@ -2239,8 +2241,15 @@ internal static class LegacyTreatmentTables
             // user-initiated bolus.
             Automatic = bolus.Automatic,
         };
-        BolusUploadedFields.Restore(treatment, bolus);
+        RestoreBolus(treatment, bolus);
         return treatment;
+    }
+
+    private static void RestoreBolus(Treatment treatment, Bolus bolus)
+    {
+        BolusUploadedFields.Restore(treatment, bolus);
+        if (UploadedAppFields.IsAaps(bolus.App, bolus.Device))
+            AapsInsulin.Serve(treatment, bolus.InsulinContext);
     }
 
     private static Treatment ProjectCarbCorrection(CarbIntake carb, List<TreatmentFood> foods)

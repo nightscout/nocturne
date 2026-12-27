@@ -72203,3 +72203,10 @@ msgstr ""
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "These channels do not send alerts now. When they can send again, send another test."
 msgstr ""
+
+#. 0: breakdown.excessCarbs
+#. 0: meal.excessCarbs
+#: src/lib/components/entries/FoodBreakdown.svelte
+#: src/lib/components/meals/MealsTable.svelte
+msgid "The foods are {0}g more than the entry."
+msgstr ""

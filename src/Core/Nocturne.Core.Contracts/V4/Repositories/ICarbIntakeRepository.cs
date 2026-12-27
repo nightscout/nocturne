@@ -1,3 +1,4 @@
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Queries;
@@ -189,6 +190,13 @@ public interface ICarbIntakeRepository
     Task<CarbIntake?> HoldFoodLogAsync(Guid servedId, CarbIntake held, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
+    /// For each of <paramref name="ids"/>, as clients send them, that names the served intake of a food log
+    /// <see cref="HoldFoodLogAsync"/> replaced: the intake that is held in its place now.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, ReplacedFoodLog>> GetReplacedFoodLogsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
     /// The key, time and grams of every live intake <paramref name="dataSource"/> stored under a legacy id, also of one
     /// that a duplicate group hides.
     /// </summary>
@@ -199,6 +207,16 @@ public interface ICarbIntakeRepository
     /// <paramref name="toId"/>, which holds the same carbs, before <paramref name="fromId"/> is deleted.
     /// </summary>
     Task HandOverFoodsAsync(Guid fromId, Guid toId, CancellationToken ct = default);
+}
+
+/// <summary>A served food log intake that a held one replaced.</summary>
+/// <param name="Held">The held intake, or null when a person deleted it or the caller's history clamp hides it.</param>
+public sealed record ReplacedFoodLog(CarbIntake? Held)
+{
+    /// <summary>Whether <paramref name="id"/> has a form a served food log is named by: its row's id, the prefix of it v1 serves, or its key.</summary>
+    public static bool MayBeNamedBy(string id) =>
+        Guid.TryParse(id, out _) || MongoObjectId.IsGuidPrefixShaped(id)
+        || id.StartsWith(FoodLogCarbs.SyncIdentifierPrefix, StringComparison.Ordinal);
 }
 
 /// <summary>What <see cref="ICarbIntakeRepository.GetKeyedCarbsAsync"/> reads of an intake.</summary>
