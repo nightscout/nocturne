@@ -13,7 +13,7 @@ namespace Nocturne.API.Tests.Integration;
 /// What Nightscout holds once a connector no longer reports a temp basal or a reading, or corrects a dose while
 /// Nightscout does not answer.
 /// </summary>
-public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
 {
     private TempBasal PumpBasal(string id, int seconds, double rate) => new()
     {

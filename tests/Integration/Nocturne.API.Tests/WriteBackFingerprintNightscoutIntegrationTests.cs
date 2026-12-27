@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Integration;
@@ -122,10 +123,10 @@ public abstract class WriteBackFingerprintNightscout(string image) : IAsyncLifet
     public async Task DisposeAsync() => await Container.DisposeAsync();
 }
 
-public sealed class PinnedWriteBackFingerprintNightscout() : WriteBackFingerprintNightscout(NightscoutContainer.PinnedImage);
+public sealed class PinnedWriteBackFingerprintNightscout() : WriteBackFingerprintNightscout(TestImages.Nightscout);
 
 public sealed class LatestDevWriteBackFingerprintNightscout()
-    : WriteBackFingerprintNightscout("nightscout/cgm-remote-monitor:latest_dev");
+    : WriteBackFingerprintNightscout(TestImages.LatestDevNightscout);
 
 public sealed class WriteBackFingerprintPinnedNightscoutIntegrationTests(PinnedWriteBackFingerprintNightscout fixture)
     : WriteBackFingerprintNightscoutIntegrationTests<PinnedWriteBackFingerprintNightscout>(fixture);
