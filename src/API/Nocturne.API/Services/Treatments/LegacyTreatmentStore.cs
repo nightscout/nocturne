@@ -340,6 +340,7 @@ internal sealed class LegacyTreatmentStore(
         Func<int, bool> storedUnderKey,
         CancellationToken ct)
     {
+        await NameCarbsAsServedAsync(treatments, ct);
         var ids = treatments.Select(t => t.Id).Where(MongoObjectId.IsGuidPrefixShaped).OfType<string>()
             .Distinct(StringComparer.Ordinal).ToList();
         if (ids.Count == 0)
@@ -402,6 +403,22 @@ internal sealed class LegacyTreatmentStore(
                 applied.UnionWith(rowKeys.Where(row => storedUnderKey(row.Key)).Select(row => row.Value));
             }
         }, spanKeys.Values.ToHashSet(StringComparer.Ordinal), ct);
+    }
+
+    /// <summary>
+    /// Gives each treatment that names carbs by the whole uuid of their record, as v4 answers it, the id they are served under, by which <see cref="KeyToServedAsync{T}"/> tells them from the bolus whose legacy id they hold.
+    /// </summary>
+    private async Task NameCarbsAsServedAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct)
+    {
+        var named = treatments.Where(t => !MongoObjectId.IsObjectId(t.Id) && MongoObjectId.IsStoredRowId(t.Id)).ToLookup(t => t.Id!);
+        if (named.Count == 0)
+            return;
+
+        foreach (var carbs in await _repositories.CarbIntakes.ResolveKeyedOwnIdsAsync([.. named.Select(n => n.Key)], ct))
+        {
+            foreach (var treatment in named[carbs.WireId])
+                treatment.Id = MongoObjectId.Coerce(carbs.WireId);
+        }
     }
 
     /// <summary>

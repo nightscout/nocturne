@@ -1,0 +1,216 @@
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Tests.Shared.Infrastructure;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// The carbs of a meal hold the legacy id of its bolus. An upload that names them by the id of their record never
+/// reaches the bolus, whether they are stored or deleted.
+/// </summary>
+[Collection(ApiIntegrationShards.Two)]
+[Trait("Category", "Integration")]
+public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private const string Meal = "65a1b2c3d4e5f60718293a4b";
+
+    private static readonly string[] Ways = ["v1 post", "v3 post", "v3 bulk", "socket"];
+
+    private readonly string _at = DateTime.UtcNow.AddHours(-1).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+    public static TheoryData<string, bool, string> Taken()
+    {
+        var cases = new TheoryData<string, bool, string>();
+        foreach (var way in Ways)
+        {
+            foreach (var wholeUuid in new[] { false, true })
+            {
+                foreach (var by in new[] { "edit", "resend" })
+                    cases.Add(way, wholeUuid, by);
+            }
+        }
+        return cases;
+    }
+
+    public static TheoryData<string, bool> WaysAndIds()
+    {
+        var cases = new TheoryData<string, bool>();
+        foreach (var way in Ways)
+        {
+            cases.Add(way, false);
+            cases.Add(way, true);
+        }
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(Taken))]
+    public async Task Carbs_sent_again_by_their_old_id_are_stored_beside_the_bolus_they_were_taken_from(
+        string way, bool wholeUuid, string takenBy)
+    {
+        var id = NameOf(await StoreMealAsync(), wholeUuid);
+        await TakeCarbsAsync(takenBy);
+        (await ServedAsync()).Should().Equal((1, null));
+
+        await SendAsync(way, Carbs(id, 10));
+        (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (1, null), (null, 10) });
+
+        await SendAsync(way, Again(way, Carbs(id, 12)));
+        (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (1, null), (null, 12) }, "the id names the carbs stored under it");
+    }
+
+    [Theory]
+    [MemberData(nameof(WaysAndIds))]
+    public async Task Carbs_a_person_deleted_stay_deleted_and_leave_the_bolus(string way, bool wholeUuid)
+    {
+        var carbs = await StoreMealAsync();
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{carbs}")).IsSuccessStatusCode.Should().BeTrue();
+
+        await SendAsync(way, Carbs(NameOf(carbs, wholeUuid), 10), mayRefuse: true);
+
+        (await ServedAsync()).Should().Equal((1, null));
+    }
+
+    [Fact]
+    public async Task Insulin_sent_with_carbs_a_person_deleted_is_a_dose_beside_the_one_stored()
+    {
+        var carbs = await StoreMealAsync();
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{carbs}")).IsSuccessStatusCode.Should().BeTrue();
+        var sent = Carbs(NameOf(carbs, wholeUuid: false), 10);
+        sent["insulin"] = 2;
+
+        await SendAsync("v1 post", sent);
+
+        (await ServedAsync()).Select(t => t.Insulin).Should().BeEquivalentTo(new double?[] { 1, 2 });
+    }
+
+    [Theory]
+    [MemberData(nameof(WaysAndIds))]
+    public async Task Stored_carbs_served_apart_from_the_bolus_are_replaced_alone(string way, bool wholeUuid)
+    {
+        var carbs = await StoreMealAsync();
+        await using (var conn = await OpenPostgresAsync())
+        {
+            await conn.PinTenantAsync(Fixture.TenantId);
+            await conn.ExecuteAsync("UPDATE carb_intakes SET correlation_id = @group WHERE id = @id", ("group", Guid.CreateVersion7()), ("id", carbs));
+        }
+        (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (1, null), (null, 10) });
+
+        var sent = Again(way, Carbs(NameOf(carbs, wholeUuid), 20));
+        // A v3 write may not change the type, and the carbs keep that of the meal they were sent with.
+        sent["eventType"] = "Meal Bolus";
+        await SendAsync(way, sent);
+
+        (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (1, null), (null, 20) });
+        (await CarbRowAsync()).Should().Be(carbs, "the stored record is written, not a second one beside it");
+    }
+
+    [Theory]
+    [MemberData(nameof(WaysAndIds))]
+    public async Task A_bolus_sent_again_by_its_own_id_is_replaced(string way, bool wholeUuid)
+    {
+        await StoreMealAsync();
+        await TakeCarbsAsync("edit");
+        var bolus = Guid.Parse((await V4Async("insulin/boluses")).Single()!["id"]!.GetValue<string>());
+
+        await SendAsync(way, Again(way, Bolus(NameOf(bolus, wholeUuid), 3)));
+
+        (await ServedAsync()).Should().Equal((3, null));
+    }
+
+    private static string NameOf(Guid row, bool wholeUuid) => wholeUuid ? row.ToString() : row.ToString("N")[..24];
+
+    private JsonObject Bolus(string id, double insulin, double? carbs = null)
+    {
+        var treatment = new JsonObject
+        {
+            ["_id"] = id, ["eventType"] = "Meal Bolus", ["insulin"] = insulin, ["created_at"] = _at, ["enteredBy"] = "a test app",
+        };
+        if (carbs is not null)
+            treatment["carbs"] = carbs;
+        return treatment;
+    }
+
+    private JsonObject Carbs(string id, double carbs) => new()
+    {
+        ["_id"] = id, ["eventType"] = "Carb Correction", ["carbs"] = carbs, ["created_at"] = _at, ["enteredBy"] = "a test app",
+    };
+
+    /// <summary>
+    /// <paramref name="treatment"/> as <paramref name="way"/> replaces a stored one: the classic socket keeps what is
+    /// stored at the same time with the same type, so there it is sent for another time.
+    /// </summary>
+    private static JsonObject Again(string way, JsonObject treatment)
+    {
+        if (way == "socket")
+            treatment["created_at"] = DateTime.UtcNow.AddMinutes(-40).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+        return treatment;
+    }
+
+    /// <summary>Stores 1 U and 10 g as one document.</summary>
+    /// <returns>The id of the record of its carbs.</returns>
+    private async Task<Guid> StoreMealAsync()
+    {
+        await SendAsync("v1 post", Bolus(Meal, 1, 10));
+        return await CarbRowAsync();
+    }
+
+    private async Task<Guid> CarbRowAsync() =>
+        Guid.Parse((await V4Async("nutrition/carbs")).Should().ContainSingle().Subject!["id"]!.GetValue<string>());
+
+    private async Task TakeCarbsAsync(string by)
+    {
+        if (by == "resend")
+        {
+            await SendAsync("v1 post", Bolus(Meal, 1));
+            return;
+        }
+
+        var edited = Bolus(Meal, 1);
+        edited["carbs"] = null;
+        (await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", edited)).IsSuccessStatusCode.Should().BeTrue();
+    }
+
+    private async Task SendAsync(string way, JsonObject treatment, bool mayRefuse = false)
+    {
+        var response = await (way switch
+        {
+            "v1 post" => AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(treatment.DeepClone())),
+            "v3 post" => AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", V3(treatment)),
+            "v3 bulk" => AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments/bulk", new JsonArray(treatment.DeepClone())),
+            _ => AuthenticatedClient.PostAsJsonAsync("/api/v4/legacy-socket", new JsonObject
+            {
+                ["event"] = "dbAdd",
+                ["message"] = new JsonObject { ["collection"] = "treatments", ["data"] = treatment.DeepClone() },
+                ["authorized"] = true,
+            }),
+        });
+        if (!mayRefuse)
+            response.IsSuccessStatusCode.Should().BeTrue("{0} answered {1}", way, await response.Content.ReadAsStringAsync());
+        else
+            ((int)response.StatusCode).Should().BeLessThan(500);
+    }
+
+    private static JsonObject V3(JsonObject treatment)
+    {
+        var document = treatment.DeepClone().AsObject();
+        document["identifier"] = document["_id"]!.DeepClone();
+        document.Remove("_id");
+        document["app"] = "a test app";
+        return document;
+    }
+
+    private async Task<List<(double? Insulin, double? Carbs)>> ServedAsync() =>
+        [.. JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=50"))!.AsArray()
+            .Select(t => (AmountOf(t!["insulin"]), AmountOf(t["carbs"])))];
+
+    private static double? AmountOf(JsonNode? amount) => amount?.GetValue<double>() is > 0 and var given ? given : null;
+
+    private async Task<JsonArray> V4Async(string route) =>
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{route}"))!["data"]!.AsArray();
+}
