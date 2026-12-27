@@ -265,7 +265,10 @@ public class DtoMappingStageTests
         var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
         StateSpan Span(string id, StateSpanCategory category, string spanState, int spanFrom, int? spanTo) => new()
         {
-            Id = id, Category = category, State = spanState, StartTimestamp = start.AddMinutes(spanFrom),
+            Id = id,
+            Category = category,
+            State = spanState,
+            StartTimestamp = start.AddMinutes(spanFrom),
             EndTimestamp = spanTo is { } end ? start.AddMinutes(end) : null,
         };
 

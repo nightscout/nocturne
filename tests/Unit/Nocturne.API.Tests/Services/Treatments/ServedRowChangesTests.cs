@@ -838,11 +838,12 @@ public sealed class ServedRowChangesTests : IDisposable
     [Fact]
     public async Task What_a_history_clamped_writer_changes_is_read_as_no_one()
     {
-        var old = new Treatment { Id = "t1", EventType = "Correction Bolus" };
+        var row = new StoredTreatmentRow(typeof(Bolus), Guid.CreateVersion7());
+        var old = new Treatment { Id = "t1", RecordId = row.Id, EventType = "Correction Bolus" };
         var asNoOne = new Mock<IV4ToLegacyProjectionService>();
         asNoOne.Setup(p => p.GetServedAroundAsync(It.IsAny<IReadOnlyCollection<StoredTreatmentRow>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ServedRows([], [], [old]));
-        asNoOne.Setup(p => p.GetServedNowAsync(It.IsAny<ServedRows>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ServedRows([], [], []));
+            .ReturnsAsync(new ServedRows([row], [row], [old]));
+        asNoOne.Setup(p => p.GetServedNowAsync(It.IsAny<ServedRows>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ServedRows([row], [row], []));
         var readers = new List<(bool Clamped, Guid Tenant)>();
         await using var provider = new ServiceCollection()
             .AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor())
@@ -864,7 +865,7 @@ public sealed class ServedRowChangesTests : IDisposable
             asWriter.Object, told.Object, writer.ServiceProvider, NullLogger<ServedRowChanges>.Instance);
 
         await changes.AnnounceAsync(
-            () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([new StoredTreatmentRow(typeof(Bolus), Guid.NewGuid())]),
+            () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([row]),
             () => Task.FromResult(true),
             CancellationToken.None);
 

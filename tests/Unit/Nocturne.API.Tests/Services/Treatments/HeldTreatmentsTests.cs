@@ -12,14 +12,23 @@ public sealed class HeldTreatmentsTests
 
     private readonly HeldTreatments _clients = new();
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void A_treatment_clients_hold_is_updated_and_one_they_do_not_hold_is_created(bool created)
+    [Fact]
+    public void A_treatment_that_was_only_read_is_created_by_the_write_that_stored_it_and_once()
     {
         Write();
 
-        Send(created, Dose).Should().BeFalse("they hold it");
+        Send(created: false, Dose).Should().BeFalse("they hold it, unless it is on its way");
+        Send(created: true, Dose).Should().BeTrue("it was on its way, and a v1 client dropped the update");
+        Send(created: true, Dose).Should().BeFalse("they hold it by now");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_treatment_clients_do_not_hold_is_created_once(bool created)
+    {
+        Write();
+
         Send(created, Deleted).Should().BeTrue("they do not");
         Send(created, Deleted).Should().BeFalse("they do by now");
     }
@@ -61,14 +70,15 @@ public sealed class HeldTreatmentsTests
         Write();
         _clients.Enter();
         _clients.Leave();
-        Send(created: true, Dose).Should().BeFalse("a write is under way");
+        Send(created: true, Deleted).Should().BeTrue();
+        Send(created: true, Deleted).Should().BeFalse("a write is under way");
 
         _clients.Leave();
 
-        Send(created, Dose).Should().Be(created);
+        Send(created, Deleted).Should().Be(created);
         _clients.Enter();
-        _clients.Of([new ServedRows([Dose], [Dose], [])]).Should().BeEmpty();
-        Send(created, Dose).Should().Be(created);
+        _clients.Of([new ServedRows([Dose], [Dose, Deleted], [])]).Should().BeEmpty();
+        Send(created, Deleted).Should().Be(created);
     }
 
     /// <summary>Starts a write that reads a dose and a deleted one.</summary>

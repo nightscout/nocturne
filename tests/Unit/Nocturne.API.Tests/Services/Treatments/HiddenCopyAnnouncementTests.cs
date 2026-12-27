@@ -3690,6 +3690,56 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(insulin: 0, carbs: 34);
     }
 
+    /// <summary>
+    /// A v4 client is told of a row before v1 clients are told of its treatment, so a person can delete the carbs of a meal
+    /// that v1 clients do not hold yet. The delete reads the meal, and ends after the upload.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(WriteStep.AfterTheReadBack), true)]
+    [InlineData(nameof(WriteStep.AfterTheReadBack), false)]
+    [InlineData(nameof(WriteStep.BeforeTheSend), true)]
+    [InlineData(nameof(WriteStep.BeforeTheSend), false)]
+    public async Task A_meal_whose_carbs_are_deleted_before_it_is_told_reaches_clients(string step, bool committed)
+    {
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? delete = null;
+
+        await Writer(new Between(Enum.Parse<WriteStep>(step), () =>
+        {
+            delete = DeleteCarbsAsync();
+            return Task.WhenAny(paused.Task, delete);
+        })).CreateTreatmentsAsync([Meal(Pump)]);
+        release.SetResult();
+        await delete!;
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(insulin: 2.35, carbs: 0);
+
+        async Task DeleteCarbsAsync()
+        {
+            Guid carbs;
+            await using (var db = _db.CreateContext(TenantId))
+                carbs = await db.CarbIntakes.Select(c => c.Id).SingleAsync();
+            var scope = Scope();
+            var repository = new CarbIntakeRepository(
+                _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<CarbIntakeRepository>.Instance, V4Publisher(scope));
+            await Writer(scope: scope).AnnouncingRowsAsync(
+                typeof(CarbIntake),
+                () => Task.FromResult<IReadOnlyCollection<Guid>>([carbs]),
+                async () =>
+                {
+                    if (committed)
+                        await repository.DeleteAsync(carbs, WriteOrigin.Live);
+                    paused.SetResult();
+                    await release.Task;
+                    if (!committed)
+                        await repository.DeleteAsync(carbs, WriteOrigin.Live);
+                    return true;
+                });
+        }
+    }
+
     private async Task OverlapAsync(
         Overlap overlap, Guid bolus, Func<ITreatmentService, Task> write, WriteStep step = WriteStep.BeforeTheSend)
     {

@@ -86,17 +86,27 @@ public class BatchResendMatchesSingleTests : IDisposable
 
         Treatment Carbs(double carbs) => new()
         {
-            Id = "6500000000000000000000c1", EventType = "Carb Correction", Mills = At,
-            Carbs = carbs, FoodType = "apple",
+            Id = "6500000000000000000000c1",
+            EventType = "Carb Correction",
+            Mills = At,
+            Carbs = carbs,
+            FoodType = "apple",
         };
         Treatment Note(string text) => new()
         {
-            Id = "6500000000000000000000n1", EventType = "Note", Mills = At, Notes = text,
+            Id = "6500000000000000000000n1",
+            EventType = "Note",
+            Mills = At,
+            Notes = text,
         };
         Treatment TempBasal(double rate) => new()
         {
-            Id = "6500000000000000000000t1", EventType = "Temp Basal", Mills = At,
-            Rate = rate, Absolute = rate, Duration = 30,
+            Id = "6500000000000000000000t1",
+            EventType = "Temp Basal",
+            Mills = At,
+            Rate = rate,
+            Absolute = rate,
+            Duration = 30,
         };
 
         await decomposer.DecomposeOneAsync(Carbs(20), WriteOrigin.Live);
@@ -124,7 +134,10 @@ public class BatchResendMatchesSingleTests : IDisposable
 
         DeviceStatus Status(int battery) => new()
         {
-            Id = "6500000000000000000000d1", Mills = At, Device = "phone", UploaderBattery = battery,
+            Id = "6500000000000000000000d1",
+            Mills = At,
+            Device = "phone",
+            UploaderBattery = battery,
         };
 
         await decomposer.DecomposeBatchAsync([Status(80)], source: null, WriteOrigin.Live);
@@ -144,7 +157,10 @@ public class BatchResendMatchesSingleTests : IDisposable
         const string legacyId = "6500000000000000000000d2";
         DeviceStatus Status(int battery) => new()
         {
-            Id = legacyId, Mills = At, Device = "phone", UploaderBattery = battery,
+            Id = legacyId,
+            Mills = At,
+            Device = "phone",
+            UploaderBattery = battery,
             ExtensionData = new Dictionary<string, JsonElement>
             {
                 ["configuration"] = JsonDocument.Parse("""{"version":1}""").RootElement,
@@ -176,7 +192,10 @@ public class BatchResendMatchesSingleTests : IDisposable
         const string legacyId = "6500000000000000000000d3";
         DeviceStatus Status() => new()
         {
-            Id = legacyId, Mills = At, Device = "phone", UploaderBattery = 80,
+            Id = legacyId,
+            Mills = At,
+            Device = "phone",
+            UploaderBattery = 80,
             ExtensionData = new Dictionary<string, JsonElement>
             {
                 ["configuration"] = JsonDocument.Parse("""{"version":1}""").RootElement,
@@ -204,7 +223,9 @@ public class BatchResendMatchesSingleTests : IDisposable
 
         DeviceStatus Status() => new()
         {
-            Id = "6500000000000000000000d4", Mills = At, Device = "xdrip",
+            Id = "6500000000000000000000d4",
+            Mills = At,
+            Device = "xdrip",
             XDripJs = new XDripJsStatus { State = 6, StateString = "OK" },
             ExtensionData = new Dictionary<string, JsonElement>
             {
@@ -251,7 +272,9 @@ public class BatchResendMatchesSingleTests : IDisposable
 
     private static DeviceStatus CareLinkStatus(string sensorState) => new()
     {
-        Id = CareLinkStatusId, Mills = At, Device = "CareLink MiniMed 780G",
+        Id = CareLinkStatusId,
+        Mills = At,
+        Device = "CareLink MiniMed 780G",
         Cgm = new CgmStatus { Manufacturer = "Medtronic", SensorState = sensorState },
         Uploader = new UploaderStatus { Battery = 80 },
     };
@@ -268,7 +291,9 @@ public class BatchResendMatchesSingleTests : IDisposable
 
         Activity HeartRate(int bpm) => new()
         {
-            Id = "6500000000000000000000a1", Mills = At, EnteredBy = "watch",
+            Id = "6500000000000000000000a1",
+            Mills = At,
+            EnteredBy = "watch",
             AdditionalProperties = new Dictionary<string, object> { ["bpm"] = bpm },
         };
 
