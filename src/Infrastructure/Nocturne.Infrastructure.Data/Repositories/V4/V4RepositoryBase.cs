@@ -719,10 +719,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             return null;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entity = await WhereLegacyIdHashesTo(ctx, objectId, deleted: false)
-            .OrderBy(e => e.Id)
-            .FirstOrDefaultAsync(ct);
-        return entity is null ? null : ToDomain(entity);
+        // Ordered here: with an ORDER BY id LIMIT 1 the planner may walk the primary key, which is every tenant's rows,
+        // until one matches, and an id that names nothing matches none.
+        var found = await (await WhereLegacyIdHashesToAsync(ctx, objectId, deleted: false, ct)).ToListAsync(ct);
+        return found.MinBy(e => e.Id.ToString("N"), StringComparer.Ordinal) is { } entity ? ToDomain(entity) : null;
     }
 
     /// <summary>
@@ -731,12 +731,17 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <paramref name="deleted"/>, else the live ones.
     /// </summary>
     /// <remarks>
-    /// No index holds the hash, so the statement names the predicate of the partial
+    /// A table of <see cref="IWireHashedKey"/> rows is read by the stored hash once each row of the tenant has it. Until
+    /// then, and on any other table, no index holds the hash, so the statement names the predicate of the partial
     /// <c>(tenant_id, legacy_id)</c> index that holds the rows it asks for. The planner then walks the
     /// tenant's entries of that index rather than every row of the table.
     /// </remarks>
-    private static IQueryable<TEntity> WhereLegacyIdHashesTo(NocturneDbContext ctx, string objectId, bool deleted)
+    private static async Task<IQueryable<TEntity>> WhereLegacyIdHashesToAsync(
+        NocturneDbContext ctx, string objectId, bool deleted, CancellationToken ct)
     {
+        if (typeof(IWireHashedKey).IsAssignableFrom(typeof(TEntity)) && await WireHashBackfill.HasWalkedAsync(ctx, ct))
+            return ctx.Set<TEntity>().Where(e => EF.Property<string?>(e, nameof(IWireHashedKey.LegacyIdHash)) == objectId);
+
         var entityType = ctx.Model.FindEntityType(typeof(TEntity))!;
         var tableName = SqlIdentifier.Require(entityType.GetTableName()!, nameof(TEntity));
         var schema = entityType.GetSchema();
@@ -781,7 +786,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         var found = await Read(all.Where(OrSyncIdentifier(
             LegacyWireIdLookups.AnyOf([e => e.LegacyId == id || (e.Id >= low && e.Id <= high), .. UuidPrefixRanges(id)]), id)));
-        return [.. found.Concat(await Read(WhereLegacyIdHashesTo(ctx, id, deleted: true))).DistinctBy(t => t.Id)];
+        return [.. found.Concat(await Read(await WhereLegacyIdHashesToAsync(ctx, id, deleted: true, ct))).DistinctBy(t => t.Id)];
     }
 
     private static readonly bool IsSyncKeyed = typeof(ISyncDedupable).IsAssignableFrom(typeof(TEntity));
