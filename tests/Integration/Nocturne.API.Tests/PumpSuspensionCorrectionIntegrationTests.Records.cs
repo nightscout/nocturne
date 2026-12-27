@@ -163,6 +163,7 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     [InlineData("0s 1500s 1505s 1510d")]
     [InlineData("-5d 0S 2s 7s 12d")]
     [InlineData("-5d 0S 60s 90s 110d")]
+    [InlineData("-20s -5d 0S 60s 90s 110d")]
     [InlineData("-5d 0S 60s 90s 100R 110d")]
     [InlineData("-5d 0s 60S 90s 100R 110d")]
     [InlineData("-5d 0s 60d 90s 120d 180n 240s 300d")]
@@ -237,6 +238,21 @@ public partial class PumpSuspensionCorrectionIntegrationTests
         await PutStatusAsync(changed.Id, BodyOf(changed));
 
         (await SuspendedAsync()).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// The status after the one sent again is inside a suspension that a pump event opened, and is folded again with it.
+    /// </summary>
+    [Fact]
+    public async Task A_status_sent_again_before_the_suspension_of_an_event_opens_none_inside_it()
+    {
+        var records = History("-5d 0S 60s 90s 110d");
+        await SendAllAsync(records);
+        var before = await SuspensionsAsync();
+
+        await SendAsync(records[0]);
+
+        (await SuspensionsAsync()).Should().Equal(before);
     }
 
     private static DeviceEvent Synced(DeviceEventType type, DateTime at, string id) => new()
@@ -363,7 +379,9 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     public async Task Deleting_a_suspend_gives_a_suspend_it_covered_its_own_start()
     {
         var records = History("0S 50R 40S 80R");
-        await SendAllAsync(records);
+        await PostAsync("/api/v1/treatments", records[..2].Select(BodyOf).ToArray());
+        await PostAsync("/api/v1/treatments", records[2..].Select(BodyOf).ToArray());
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(50)), (At(50), (DateTime?)At(80))]);
 
         await DeleteAsync(BodyOf(records[0]), Delete.V1);
 
