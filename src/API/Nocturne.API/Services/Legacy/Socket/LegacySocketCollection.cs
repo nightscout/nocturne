@@ -126,8 +126,10 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     /// <summary>A document read as the collection's v1 endpoints read it, prepared as they prepare it.</summary>
     protected T Read(JsonObject document)
     {
-        var record = NightscoutUploadBody.ReadObject<T>(JsonSerializer.SerializeToElement(document))
+        var sent = JsonSerializer.SerializeToElement(document);
+        var record = NightscoutJsonBody.ReadObject<T>(sent)
             ?? throw new JsonException($"A {Name} document read as null.");
+        KeepSent(record, sent);
         return Prepare(record);
     }
 

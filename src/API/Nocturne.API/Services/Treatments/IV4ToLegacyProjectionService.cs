@@ -1,4 +1,3 @@
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Treatments;
@@ -111,10 +110,10 @@ internal interface IV4ToLegacyProjectionService
     Task<ServedRows> GetServedAroundAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
 
     /// <summary>
-    /// The treatments reads serve now from the rows of <paramref name="before"/>, and from the copies linked with the
-    /// written rows since.
+    /// The treatments reads serve now from the rows of <paramref name="before"/>, and from those another write put around
+    /// the written rows since: a linked copy, or the other half of a meal.
     /// </summary>
-    Task<IReadOnlyList<Treatment>> GetServedNowAsync(ServedRows before, CancellationToken ct = default);
+    Task<ServedRows> GetServedNowAsync(ServedRows before, CancellationToken ct = default);
 
     /// <summary>What <paramref name="write"/> changed of the treatments reads serve, for the records it hid as copies.</summary>
     Task<ServedCopies> GetServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
@@ -172,13 +171,6 @@ internal interface IV4ToLegacyProjectionService
     /// </summary>
     Task<IReadOnlyDictionary<string, Treatment>> GetProjectedStateSpanTreatmentsAsync(
         IReadOnlyCollection<string> ids, CancellationToken ct = default);
-
-    /// <summary>
-    /// The treatment id that each of <paramref name="ids"/> stands for now, for one a treatment was served under before
-    /// an edit stored it as another type (<see cref="ILegacyTreatmentTable.SystemDeleted"/>). A treatment is
-    /// served under the id of its row, and such an edit writes another row.
-    /// </summary>
-    Task<IEnumerable<WireLegacyId>> GetKeysOfFormerIdsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
     /// The deleted state spans decomposed from a treatment that has that id, by any id a client may
