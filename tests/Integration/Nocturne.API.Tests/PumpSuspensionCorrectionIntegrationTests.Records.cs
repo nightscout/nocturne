@@ -460,19 +460,23 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     }
 
     /// <summary>The suspend at 97 opened nothing, since the suspension it is after held its time while the resume was deleted.</summary>
-    [Fact]
-    public async Task A_restored_resume_gives_the_time_after_it_to_a_suspend_that_came_meanwhile()
+    [Theory]
+    [InlineData("100d 97S")]
+    [InlineData("100d 97S 200R")]
+    [InlineData("100d 97S 150S 200R")]
+    public async Task A_restored_resume_gives_the_time_after_it_to_a_suspend_that_came_meanwhile(string meanwhile)
     {
         var records = History("-5d 0S 60s 90s 95R");
         await SendAllAsync(records);
         var id = await RowIdAsync(records[4].Id);
         (await AuthenticatedClient.DeleteAsync($"/api/v4/observations/device-events/{id}")).EnsureSuccessStatusCode();
-        await SendAllAsync(History("100d 97S"));
-        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(100))]);
+        await SendAllAsync(History(meanwhile));
+        (await SuspensionsAsync())[0].Should().Be((At(0), (DateTime?)At(100)));
 
         (await AuthenticatedClient.PostAsync($"/api/v4/observations/device-events/{id}/restore", null)).EnsureSuccessStatusCode();
 
-        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(95)), (At(97), (DateTime?)At(100))]);
+        (await SuspensionsAsync()).Take(2).Should().Equal([(At(0), (DateTime?)At(95)), (At(97), (DateTime?)At(100))]);
+        (await SuspensionsAsync()).Skip(2).Should().Equal(meanwhile.Contains("150S") ? [(At(150), (DateTime?)At(200))] : []);
     }
 
     [Fact]

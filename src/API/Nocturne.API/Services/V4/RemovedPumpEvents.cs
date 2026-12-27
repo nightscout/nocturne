@@ -578,11 +578,11 @@ internal sealed class RemovedPumpEvents(
             if (covered.Count > 0)
             {
                 await foldAgain([.. covered.Select(e => e.Id)]);
-                // The fold of events reads no statuses, so one that a status ends is still open.
+                // The fold of events reads no statuses, so one that a status ends is open or ends too late.
                 var keys = covered.SelectMany(e => e.Keys).ToHashSet(StringComparer.Ordinal);
                 await EndAtTheNextRecordAsync(
                     start, end ?? DateTime.MaxValue,
-                    s => s.EndTimestamp is null && PumpModeLines.IsSuspension(s.State) && s.OriginalId is { } key && keys.Contains(key),
+                    s => s.EndTimestamp != s.StartTimestamp && PumpModeLines.IsSuspension(s.State) && s.OriginalId is { } key && keys.Contains(key),
                     origin, ct);
             }
         }
