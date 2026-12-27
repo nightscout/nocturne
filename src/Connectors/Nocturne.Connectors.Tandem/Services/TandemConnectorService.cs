@@ -426,8 +426,9 @@ public partial class TandemConnectorService
         if (!Recorrecting && activeTypes.Contains(SyncDataType.TempBasals))
         {
             var ended = await EndStoredBasalsAsync(records.Basals, result, cancellationToken);
-            var dayBeforeUnanswered = window is null && fetched.Gaps.Any(gap => gap.From < start.Date);
-            if (!readsOwed && (!ended || dayBeforeUnanswered))
+            // The window left out can hold the basal, or the one that ends it.
+            var leftOut = window is null && !fetched.Answered;
+            if (!readsOwed && (!ended || leftOut))
                 await RememberUnendedBasalAsync(device, unended, RunningBasal(start, request, unended), cancellationToken);
             else if (window is null)
                 await RememberUnendedBasalAsync(device, unended, null, cancellationToken);
@@ -940,8 +941,8 @@ public partial class TandemConnectorService
             .Min();
 
     /// <summary>
-    /// A stored basal that still has the end of an earlier read, although a run went on to store the next one: the day it
-    /// started on was not answered, or the store did not take its end.
+    /// A stored basal that still has the end of an earlier read, although a run went on to store the next one: a window of
+    /// the read was not answered, or the store did not take its end.
     /// </summary>
     private sealed record UnendedBasal(DateTime From);
 

@@ -125,6 +125,27 @@ public partial class TandemE2eSyncTests
             .Should().ContainSingle("the ended basal needs its day no more");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_basal_a_run_could_not_end_is_kept_in_mind_by_one_that_reads_its_start_alone(bool unanswered)
+    {
+        var store = new StoringConnectorPublisher();
+        string[] basals = [LateBasal, EarlyBasal];
+        await SyncBasalsAtAsync(store, "2026-05-15T23:50:00", 0, basals);
+        await SyncBasalsAtAsync(store, "2026-05-16T03:00:00", 0, basals);
+        store.FailCorrections = !unanswered;
+        await SyncBasalsAtAsync(
+            store, "2026-05-16T06:10:00", 0, request: null, basals,
+            leavesUnanswered: unanswered ? "startDate=2026-05-15" : null, succeeds: unanswered);
+        store.FailCorrections = false;
+
+        await SyncBasalsAtAsync(store, "2026-05-16T06:15:00", 0, request: null, basals, leavesUnanswered: "startDate=2026-05-16");
+        await SyncBasalsAtAsync(store, "2026-05-16T06:20:00", 0, basals);
+
+        StoredAs<TempBasal>(store, "tandem_basal_1000")!.EndTimestamp.Should().Be(Utc(2026, 5, 16, 6, 0, 0));
+    }
+
     [Fact]
     public async Task A_basal_no_run_could_end_for_a_day_hides_no_later_one()
     {
