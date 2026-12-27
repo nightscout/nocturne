@@ -4,7 +4,7 @@ const MAX_LINK_LENGTH = 2000;
 function link(address: string, subject: string, body: string): string {
   // Mail apps expect CRLF line breaks in a mailto body (RFC 6068).
   const lines = body.replace(/\r?\n/g, "\r\n");
-  const to = encodeURIComponent(address).replace("%40", "@");
+  const to = encodeURIComponent(address).replaceAll("%40", "@");
   return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines)}`;
 }
 
