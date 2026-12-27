@@ -31,6 +31,15 @@ public interface IHeartRateService
         CancellationToken cancellationToken = default
     );
 
+    /// <summary><see cref="GetHeartRatesByDateRangeAsync"/> with the records of every source, as <see cref="GetStoredHeartRatesAsync"/>.</summary>
+    Task<IEnumerable<HeartRate>> GetStoredHeartRatesByDateRangeAsync(
+        DateTime from,
+        DateTime to,
+        int count,
+        int skip,
+        CancellationToken cancellationToken = default
+    );
+
     /// <returns>
     /// The heart rate records from <paramref name="from"/> (inclusive) to <paramref name="to"/>
     /// (exclusive), ordered by timestamp ascending; every one of them when <paramref name="count"/> is

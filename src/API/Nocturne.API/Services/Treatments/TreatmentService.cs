@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Services.Uploads;
 using Nocturne.API.Services.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Clinical.Treatments;
@@ -285,7 +286,7 @@ internal class TreatmentService : ITreatmentService
     private static async Task<Treatment?> FindSameEventAsync(
         Treatment treatment, Func<long, CancellationToken, Task<IReadOnlyList<Treatment>>> storedAt, CancellationToken cancellationToken)
     {
-        if (treatment.Mills <= 0)
+        if (treatment.Mills <= 0 || !RepresentableInstant.Holds(treatment.Mills))
             return null;
 
         var stored = new List<Treatment>();
@@ -338,9 +339,11 @@ internal class TreatmentService : ITreatmentService
         IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken = default)
     {
         _processing.PurifyDocuments(treatments);
+        (var dated, var refused) = TreatmentRefusal.SplitByTime(_logger, treatments);
+        await RecordRejectedAsync(refused);
 
-        var result = await _decomposer.DecomposeBatchAsync(treatments, WriteOrigin.Backfill, cancellationToken);
-        result.RefusedAlone += result.Rejected.Count;
+        var result = await _decomposer.DecomposeBatchAsync(dated, WriteOrigin.Backfill, cancellationToken);
+        result.RefusedAlone += refused.Count + result.Rejected.Count;
         return result;
     }
 
@@ -471,13 +474,19 @@ internal class TreatmentService : ITreatmentService
             treatmentList = await SplitPreBolusAsync(treatmentList, cancellationToken);
         }
 
+        // After the split, whose halves the write counts; a meal with such a time is not split.
+        (treatmentList, var refused) = TreatmentRefusal.SplitByTime(_logger, treatmentList);
+        await RecordRejectedAsync(refused);
+
         var stored = new List<StoredTreatment>();
         var began = BeginAnnouncedWrite();
         try
         {
-            var created = await _store.CreateAsync(treatmentList, origin, cancellationToken, stored, mode);
+            var created = treatmentList.Count == 0 && refused.Count > 0
+                ? new BulkWrite<Treatment>([], 0)
+                : await _store.CreateAsync(treatmentList, origin, cancellationToken, stored, mode);
             await RecordRejectedAsync(created);
-            return created;
+            return refused.Count == 0 ? created : WithRefused(created, refused);
         }
         catch (TreatmentBatchFailedException failed)
         {
@@ -497,6 +506,19 @@ internal class TreatmentService : ITreatmentService
                 TreatmentClientId.DropKept(treatment, sent);
         }
     }
+
+    /// <summary><paramref name="written"/>, whose positions count the treatments left, with those <paramref name="refused"/> before the write.</summary>
+    private static BulkWrite<Treatment> WithRefused(
+        BulkWrite<Treatment> written, IReadOnlyList<BulkWriteRejection<Treatment>> refused) =>
+        new(written, written.SkippedDeleted)
+        {
+            Updated = written.Updated,
+            Unchanged = written.Unchanged,
+            HeldByAnother = written.HeldByAnother,
+            Invalidated = written.Invalidated,
+            Rejected = refused.WithLater(written.Rejected),
+            StoredInPart = [.. refused.WithLater(written.StoredInPart).Except(refused)],
+        };
 
     /// <summary>
     /// Announces stored treatments as reads serve them, for the reason <see cref="PatchTreatmentAsync"/>
@@ -1030,6 +1052,12 @@ internal class TreatmentService : ITreatmentService
     {
         if (treatment.HasDoseBeside && (treatment.Carbs is not null || treatment.Fat is not null || treatment.Protein is not null))
             treatment.UnreadDoses &= ~UnreadDoses.Carbs;
+
+        if (TreatmentRefusal.SplitByTime(_logger, [treatment]).Refused is [{ } undated])
+        {
+            await RecordRejectedAsync([undated]);
+            throw new TreatmentRefusedException(undated.Reason);
+        }
 
         var began = BeginAnnouncedWrite();
         var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, mode, cancellationToken));

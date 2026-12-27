@@ -463,6 +463,10 @@ public class NocturneRemotePatientRecordTests
         {
             var path = request.RequestUri!.AbsolutePath;
             Paths.Add(path);
+            // A remote from before the lists of every source answers for the list of one source a day.
+            if (path.EndsWith("/all-sources", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+
             OnRequest?.Invoke(path);
             var (status, body) = Answers.TryGetValue(path, out var answer) ? answer : (HttpStatusCode.OK, path switch
             {

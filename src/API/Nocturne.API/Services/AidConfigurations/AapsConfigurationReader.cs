@@ -99,7 +99,7 @@ internal static class AapsConfigurationReader
     private static DateTime? SignedAt(JsonElement signed) => Member(signed, "signedAt") switch
     {
         { ValueKind: JsonValueKind.Number } at when at.TryGetInt64(out var mills)
-            && mills > 0 && mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() => mills.ToUtcDateTime(),
+            && mills > 0 && RepresentableInstant.Holds(mills) => mills.ToUtcDateTime(),
         { ValueKind: JsonValueKind.String } at => RecordTime.ParseUploaded(Text(at)),
         _ => null,
     };

@@ -14,7 +14,7 @@ namespace Nocturne.API.Services.Telemetry;
 /// </remarks>
 public sealed record UsageReportReceiver(Uri? Address)
 {
-    internal static readonly Uri Project = new("https://reports.nocturne.run/v1/reports");
+    internal static readonly Uri Project = new("https://reports.nocturne.run/usage");
 
     public static UsageReportReceiver For(
         IHostEnvironment environment, RunningRelease running, IDemoModeService demoMode) =>

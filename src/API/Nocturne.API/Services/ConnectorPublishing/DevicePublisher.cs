@@ -329,7 +329,19 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                 {
                     [(source, id)] = IDecomposedDeviceStatusKeys.WriteUnderWay,
                 }))
-                    await _deviceStatuses.RewriteFromUpstreamAsync([status], origin, cancellationToken);
+                {
+                    try
+                    {
+                        await _deviceStatuses.RewriteFromUpstreamAsync([status], origin, cancellationToken);
+                    }
+                    catch (InputRefusedException)
+                    {
+                        // Refused before a row was marked as being written, so there is no mark to replace.
+                        RecordRefused(1);
+                        continue;
+                    }
+                }
+
                 await _statusKeys.FinishWriteAsync(
                     source, new Dictionary<string, string> { [id] = fingerprint }, cancellationToken);
             }

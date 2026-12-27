@@ -17,12 +17,16 @@ public sealed class UnreadRecordLog(IReadOnlyDictionary<string, UnreadRecordKind
 
     private readonly Dictionary<string, UnreadRecord> _leftOut = new(StringComparer.Ordinal);
     private readonly HashSet<string> _read = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _redated = new(StringComparer.Ordinal);
 
     /// <summary>The records the run left out.</summary>
     public IReadOnlyCollection<UnreadRecord> LeftOut => _leftOut.Values;
 
     /// <summary>The keys of the records an earlier run left out and this one read.</summary>
     public IReadOnlyCollection<string> Read => _read;
+
+    /// <summary>The records of <see cref="LeftOut"/> that <see cref="AddRedated"/> named.</summary>
+    public IEnumerable<UnreadRecord> Redated => LeftOut.Where(record => _redated.Contains(record.Key));
 
     /// <summary>
     ///     How many records the run left out that no note may stand for, since what it read does not tell whether an
@@ -43,6 +47,12 @@ public sealed class UnreadRecordLog(IReadOnlyDictionary<string, UnreadRecordKind
         if (_standing.ContainsKey(key))
             _read.Add(key);
     }
+
+    /// <summary>
+    ///     Records that a re-correction left the record under <paramref name="key"/> at no wrong time
+    ///     (<see cref="SyncResult.DosesRedated"/>). It stays left out.
+    /// </summary>
+    public void AddRedated(string key) => _redated.Add(key);
 
     /// <summary>
     ///     Records that the run saw all there is of <paramref name="kind"/>, so a standing record of it that the run
