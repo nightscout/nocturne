@@ -24,7 +24,7 @@ permissions: {}
 
 # tests.yml explains these.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: "150000"
+  GIT_HTTP_LOW_SPEED_LIMIT: "100000"
   GIT_HTTP_LOW_SPEED_TIME: "60"
 
 jobs:
@@ -36,7 +36,7 @@ jobs:
   # base database that pull requests' incremental analysis starts from.
   changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       actions: write
       contents: read

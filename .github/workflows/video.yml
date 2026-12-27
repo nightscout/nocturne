@@ -42,7 +42,7 @@ concurrency:
 
 # tests.yml explains these.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: "150000"
+  GIT_HTTP_LOW_SPEED_LIMIT: "100000"
   GIT_HTTP_LOW_SPEED_TIME: "60"
 
 jobs:
@@ -50,7 +50,7 @@ jobs:
   # the merge queue built them on the same commit.
   changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       actions: write
       contents: read
@@ -108,7 +108,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.video == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet

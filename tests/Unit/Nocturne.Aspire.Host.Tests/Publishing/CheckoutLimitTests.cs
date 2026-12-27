@@ -6,8 +6,9 @@ using YamlDotNet.RepresentationModel;
 namespace Nocturne.Aspire.Host.Tests.Publishing;
 
 /// <summary>
-/// A checkout that is slow but moves does not fail a job of the merge queue. <c>GIT_HTTP_LOW_SPEED_LIMIT</c>
-/// in <c>tests.yml</c> says why.
+/// The jobs of the merge queue leave time for a checkout that is slow but moves, as <c>GIT_HTTP_LOW_SPEED_LIMIT</c>
+/// in <c>tests.yml</c> explains. How long a job works after its checkout is not known here: a job that
+/// works for more than <see cref="MinutesForTheJobItself"/> needs a longer limit than this asks for.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -45,6 +46,16 @@ public class CheckoutLimitTests
             .Should().BeEmpty("a job limit is a plain number of minutes, and leaves time for the slowest checkout that git lets run");
     }
 
+    /// <summary>The full history is more than five times the shallow fetch, so its checkout does not fit in a job.</summary>
+    [Fact]
+    public void NoCheckoutFetchesTheHistoryWithItsContents() =>
+        QueueWorkflows
+            .SelectMany(file => ((YamlMappingNode)file.Root["jobs"]).Children
+                .Where(job => Checkouts((YamlMappingNode)job.Value).Any(step =>
+                    step.Children.TryGetValue("with", out var with) && ((YamlMappingNode)with).Children.ContainsKey("fetch-depth")))
+                .Select(job => $"{file.Name}: {job.Key}"))
+            .Should().BeEmpty("the History step of the coverage job fetches the commits without the old file contents");
+
     private static double ShortestLimit(YamlMappingNode workflow) =>
         ShallowFetchBytes / int.Parse(Env(workflow, "GIT_HTTP_LOW_SPEED_LIMIT")!) / 60 + MinutesForTheJobItself;
 
@@ -53,8 +64,12 @@ public class CheckoutLimitTests
             ? ComposeYaml.Text(value)
             : null;
 
-    private static bool ChecksOut(YamlMappingNode job) =>
-        job.Children.TryGetValue("steps", out var steps) && ((YamlSequenceNode)steps).Children.OfType<YamlMappingNode>()
-            .Any(step => step.Children.TryGetValue("uses", out var uses)
-                && ComposeYaml.Text(uses)!.StartsWith("actions/checkout@", StringComparison.Ordinal));
+    private static bool ChecksOut(YamlMappingNode job) => Checkouts(job).Any();
+
+    private static IEnumerable<YamlMappingNode> Checkouts(YamlMappingNode job) =>
+        job.Children.TryGetValue("steps", out var steps)
+            ? ((YamlSequenceNode)steps).Children.OfType<YamlMappingNode>()
+                .Where(step => step.Children.TryGetValue("uses", out var uses)
+                    && ComposeYaml.Text(uses)!.StartsWith("actions/checkout@", StringComparison.Ordinal))
+            : [];
 }
