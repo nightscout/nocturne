@@ -59,9 +59,6 @@ public interface ITrackerRepository
     /// </summary>
     Task LinkThresholdRuleAsync(Guid thresholdId, Guid alertRuleId, CancellationToken cancellationToken = default);
 
-    /// <summary>The definitions with a threshold that no managed rule delivers.</summary>
-    Task<IReadOnlyList<Guid>> GetDefinitionsWithUnlinkedThresholdsAsync(CancellationToken cancellationToken = default);
-
     /// <summary>The running instances, newest first.</summary>
     Task<IReadOnlyList<TrackerInstance>> GetActiveInstancesAsync(CancellationToken cancellationToken = default);
 
