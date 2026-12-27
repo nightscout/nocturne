@@ -795,12 +795,12 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     }
 
     /// <summary>
-    /// A sweep of the records their source no longer holds, which no person asked for. A treatment leaves Nightscout, where a
-    /// loop app would count its dose.
+    /// A sweep of the records their source no longer holds, which no person asked for. A treatment and a
+    /// reading leave Nightscout, where a loop app would count the dose or act on the glucose.
     /// </summary>
     [Theory]
     [MemberData(nameof(Fingerprinted))]
-    public async Task ASystemDeleteOfARecordNocturneSent_StaysHere_ButForATreatment(string name)
+    public async Task ASystemDeleteOfARecordNocturneSent_LeavesNightscout_ButForAnActivity(string name)
     {
         const string source = "sweeping-connector";
         var kind = Kinds[name];
@@ -839,7 +839,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         }
 
         (await StoredAsync(kind)).Should().BeEmpty();
-        if (kind.Collection == "treatments")
+        if (kind.Collection is "treatments" or "entries")
         {
             (await UpstreamAsync(kind)).Should().BeEmpty();
             return;

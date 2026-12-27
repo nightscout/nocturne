@@ -591,8 +591,8 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     /// <remarks>
-    /// Reads under the caller's history clamp: the rows it is asked about are ones the caller has just
-    /// read.
+    /// Reads past the caller's history clamp, which can hide the copy a document stayed of. The caller names the rows and
+    /// learns no other.
     /// </remarks>
     public async Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
     {
@@ -601,9 +601,11 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
         await using var db = await contexts.CreateAsync(ct);
         Guid[] ids = [.. rowIds];
-        return (await KeptSendsAsync(db, ids, deleted: false, byPerson: null, ct)).Select(send => send.Id)
-            .Concat((await StayedKeysAsync(db, ids, ct)).Keys)
-            .ToHashSet();
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token => (await KeptSendsAsync(db, ids, deleted: false, byPerson: null, token)).Select(send => send.Id)
+                .Concat((await StayedKeysAsync(db, ids, token)).Keys)
+                .ToHashSet(),
+            ct);
     }
 
     /// <inheritdoc />
@@ -713,20 +715,23 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
         await using var db = await contexts.CreateAsync(ct);
         Guid[] ids = [.. rowIds.Distinct()];
-        return (await db.WriteWithHistoryClampLiftedAsync(token => StayedForAsync(db, ids, forThemAlone: true, token), ct))
+        return (await db.WriteWithHistoryClampLiftedAsync(token => StayedForAsync(db, ids, forThemAlone: true, leftBehind: true, token), ct))
             .ToDictionary(row => row.Key, IReadOnlyList<SentDocument> (row) => [.. row.Value.Select(send => send.Document)]);
     }
 
     /// <summary>
     /// The sends of the documents that stayed for each of <paramref name="ids"/> that is live, the one of the copy stored
     /// last first, under a key no live row holds now. <paramref name="forThemAlone"/> leaves out those another live row
-    /// reports too.
+    /// reports too, but for those of copies a row left behind (<see cref="StayedCopies"/>): no row is to be written onto
+    /// such a document, and any that is written takes its place. Without <paramref name="leftBehind"/> they are not read.
     /// </summary>
     private static async Task<Dictionary<Guid, List<KeptSend>>> StayedForAsync(
-        NocturneDbContext db, Guid[] ids, bool forThemAlone, CancellationToken ct)
+        NocturneDbContext db, Guid[] ids, bool forThemAlone, bool leftBehind, CancellationToken ct)
     {
         var stayedFor = new Dictionary<Guid, List<KeptSend>>();
-        var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);
+        var linked = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);
+        var left = leftBehind ? await StayedCopies.LinksAsync(db, ids, linked, ct) : [];
+        List<GroupLink> links = [.. linked, .. left];
         var stayed = await StayedBesideAsync(db, [], links, ct);
         if (stayed.Count == 0)
             return stayedFor;
@@ -736,8 +741,14 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         foreach (var group in links.GroupBy(l => l.CanonicalId))
         {
             var members = group.Select(l => l.RecordId).ToHashSet();
-            List<KeptSend> sends = [.. stayed.Where(send => members.Contains(send.Id) && !held.Contains(send.Key)).OrderByDescending(send => send.Id)];
-            if (sends.Count == 0 || (forThemAlone && members.Except(ids).Any(live.Contains)))
+            var reportedElsewhere = forThemAlone && members.Except(ids).Any(live.Contains);
+            List<KeptSend> sends =
+            [
+                .. stayed.Where(send => members.Contains(send.Id) && !held.Contains(send.Key))
+                    .Where(send => !reportedElsewhere || left.Any(l => l.CanonicalId == group.Key && l.RecordId == send.Id))
+                    .OrderByDescending(send => send.Id),
+            ];
+            if (sends.Count == 0)
                 continue;
             foreach (var id in ids.Where(id => members.Contains(id) && live.Contains(id)))
                 stayedFor[id] = sends;
@@ -750,9 +761,10 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// The key of the document that is upstream's of each of <paramref name="ids"/> whose own accepted no send: the one of
     /// the copy stored last of those that stayed for it (<see cref="StayedForAsync"/>).
     /// </summary>
-    private static async Task<Dictionary<Guid, string>> StayedKeysAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
+    private static async Task<Dictionary<Guid, string>> StayedKeysAsync(
+        NocturneDbContext db, Guid[] ids, CancellationToken ct, bool leftBehind = true)
     {
-        var stayed = await StayedForAsync(db, ids, forThemAlone: false, ct);
+        var stayed = await StayedForAsync(db, ids, forThemAlone: false, leftBehind, ct);
         if (stayed.Count == 0)
             return [];
 
@@ -793,7 +805,9 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         if (asOneDocument && await AnyLiveAsync(db, ids, ct))
             return [];
 
-        var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);
+        var linked = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);
+        var left = await StayedCopies.LinksAsync(db, ids, linked, ct);
+        List<GroupLink> links = [.. linked, .. left];
         var groups = links.ToLookup(l => l.RecordId, l => l.CanonicalId);
         var live = await LiveAmongAsync(db, links, ct);
         var reported = links.Where(l => live.Contains(l.RecordId)).Select(l => l.CanonicalId).ToHashSet();
@@ -820,6 +834,18 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             .Where(send => !DataSources.IsNightscoutConnector(send.Source) && IsToGo(send))
             .Select(send => (send.Id, new SentDocument(send.Key, IsNocturnes: true))));
         documents.AddRange((await StayedBesideAsync(db, ids, gone, ct)).Select(send => (AskedRowOf(send), send.Document)));
+        if (left.Any(l => reported.Contains(l.CanonicalId)))
+        {
+            var ofTheirOwn = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, ct))
+                .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).SelectMany(send => groups[send.Id]).ToHashSet();
+            var askedDeleted = ids.Where(id => !live.Contains(id)).SelectMany(id => groups[id].Select(group => (Group: group, Id: id)))
+                .ToLookup(row => row.Group, row => row.Id);
+            List<GroupLink> beside =
+                [.. left.Where(l => reported.Contains(l.CanonicalId) && ofTheirOwn.Contains(l.CanonicalId) && askedDeleted.Contains(l.CanonicalId))];
+            documents.AddRange((await StayedBesideAsync(db, ids, beside, ct))
+                .Select(send => (askedDeleted[beside.First(l => l.RecordId == send.Id).CanonicalId].First(), send.Document)));
+        }
+
         if (documents.Count == 0)
             return [];
 
@@ -862,7 +888,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         await using var db = await contexts.CreateAsync(ct);
         return await db.WriteWithHistoryClampLiftedAsync(
             async token => await DuplicateGroupServing.CopyLegacyIdAsync(db, recordId, DataSources.NightscoutConnector, token)
-                ?? (await StayedKeysAsync(db, [recordId], token)).GetValueOrDefault(recordId),
+                ?? (await StayedKeysAsync(db, [recordId], token, leftBehind: false)).GetValueOrDefault(recordId),
             ct);
     }
 
