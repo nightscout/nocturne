@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
-using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4;
@@ -23,14 +22,16 @@ namespace Nocturne.API.Services.V4;
 /// transaction (<see cref="DeleteSuspensionsAsync"/>). After the commit (<see cref="SettleAsync"/>) a suspension a
 /// deleted resume ended ends at the next stored record that ends it, or is open, and what a deleted suspension covered
 /// is folded again: the stored suspends and suspended statuses that opened nothing because it held their time.
-/// An event whose source corrected its time is taken back at the old time in the same way (<see cref="MoveAsync"/>).
+/// An event whose time was corrected is taken back at the old time in the same way (<see cref="MoveAsync"/>), one that was
+/// given another type as if it was deleted (<see cref="TakeBackAsync"/>), and so is a device status that is gone or
+/// says something else (<see cref="SettleStatusAsync"/>).
 /// </summary>
 /// <remarks>
 /// An end a person set at exactly a deleted resume's time reads as that resume's, as
 /// <see cref="PumpSuspensionEnds.EndedByARecord"/> reads it.
 /// </remarks>
 internal sealed class RemovedPumpEvents(
-    IStateSpanService spans, IDeviceEventRepository events, IPumpSnapshotRepository snapshots, IDeviceStatusService statuses)
+    IStateSpanService spans, IDeviceEventRepository events, IPumpSnapshotRepository snapshots, PumpModeFolder statuses)
 {
     /// <summary>What a delete removed that the suspensions still have to follow.</summary>
     /// <param name="Resumes">The deleted resumes.</param>
@@ -60,13 +61,8 @@ internal sealed class RemovedPumpEvents(
     public static Task<Removed> DeleteSuspensionsAsync(
         NocturneDbContext db, IReadOnlyCollection<Guid> deleted, string scope, DuplicateDelete copies,
         CancellationToken ct) =>
-        DeleteOpenedAsync(db, deleted, async (opened, reopened) =>
-        {
-            var suspensions = await opened.AsNoTracking().ToListAsync(ct);
-            if (suspensions.Count > 0)
-                await db.AuditedSoftDeleteAsync(opened, new SystemAuditContext(), scope, copies, reopened, ct);
-            return suspensions;
-        }, ct);
+        DeleteOpenedAsync(
+            db, deleted, (opened, reopened) => DeleteAsSystemAsync(db, opened, scope, copies, reopened, ct), ct);
 
     /// <summary>
     /// As <see cref="DeleteSuspensionsAsync"/>, for events their source deleted: a suspension a person edited stays, and so does another source's copy.
@@ -111,12 +107,17 @@ internal sealed class RemovedPumpEvents(
             .ToListAsync(ct);
         var resumes = removed.Where(e => e.EventType == nameof(DeviceEventType.PumpResume))
             .Select(e => new PumpModeSpanClock.Transition(e.Timestamp, e.SysCreatedAt)).ToList();
-        string[] keys =
-        [
-            .. removed.Where(e => e.EventType == nameof(DeviceEventType.PumpSuspend))
-                .SelectMany(e => PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(e.LegacyId)))
-                .Distinct(StringComparer.Ordinal),
-        ];
+        return await DeleteKeyedAsync(
+            db, resumes,
+            removed.Where(e => e.EventType == nameof(DeviceEventType.PumpSuspend)).Select(e => PumpSuspensionSpanKeys.OfDeviceEvent(e.LegacyId)),
+            delete);
+    }
+
+    private static async Task<Removed> DeleteKeyedAsync(
+        NocturneDbContext db, IReadOnlyList<PumpModeSpanClock.Transition> resumes, IEnumerable<string> openedUnder,
+        Func<IQueryable<StateSpanEntity>, ISet<Guid>, Task<IReadOnlyList<StateSpanEntity>>> delete)
+    {
+        string[] keys = [.. openedUnder.SelectMany(PumpSuspensionSpanKeys.LookupForms).Distinct(StringComparer.Ordinal)];
         if (keys.Length == 0)
             return new(resumes, [], []);
 
@@ -124,6 +125,33 @@ internal sealed class RemovedPumpEvents(
         var reopened = new HashSet<Guid>();
         var suspensions = await delete(opened, reopened);
         return new(resumes, [.. suspensions.Select(StateSpanMapper.ToDomainModel)], reopened);
+    }
+
+    /// <summary>
+    /// As <see cref="DeleteSuspensionsAsync"/>, for stored events that no longer are the suspends and resumes
+    /// <paramref name="events"/> says they were.
+    /// </summary>
+    public static Task<Removed> TakeBackAsync(
+        NocturneDbContext db, IReadOnlyCollection<DeviceEvent> events, string scope, CancellationToken ct) =>
+        DeleteKeyedAsync(
+            db, [.. events.Where(e => e.EventType == DeviceEventType.PumpResume).Select(ClockOf)],
+            events.Where(e => e.EventType == DeviceEventType.PumpSuspend).Select(e => PumpSuspensionSpanKeys.OfDeviceEvent(e.LegacyId!)),
+            (opened, reopened) => DeleteAsSystemAsync(db, opened, scope, DuplicateDelete.EveryCopy, reopened, ct));
+
+    /// <summary>As <see cref="DeleteSuspensionsAsync"/>, for the pump snapshots <paramref name="statuses"/>.</summary>
+    public static Task<Removed> DeleteStatusSuspensionsAsync(
+        NocturneDbContext db, IEnumerable<PumpSnapshot> statuses, string scope, CancellationToken ct) =>
+        DeleteKeyedAsync(
+            db, [], statuses.Where(p => p.SaysSuspended() == true).Select(p => PumpSuspensionSpanKeys.OfStatus(p.Id)),
+            (opened, reopened) => DeleteAsSystemAsync(db, opened, scope, DuplicateDelete.PromoteSurvivor, reopened, ct));
+
+    private static async Task<IReadOnlyList<StateSpanEntity>> DeleteAsSystemAsync(
+        NocturneDbContext db, IQueryable<StateSpanEntity> opened, string scope, DuplicateDelete copies, ISet<Guid> reopened, CancellationToken ct)
+    {
+        var suspensions = await opened.AsNoTracking().ToListAsync(ct);
+        if (suspensions.Count > 0)
+            await db.AuditedSoftDeleteAsync(opened, new SystemAuditContext(), scope, copies, reopened, ct);
+        return suspensions;
     }
 
     /// <summary>Settles the suspensions after the commit of the delete that removed <paramref name="removed"/>.</summary>
@@ -147,6 +175,47 @@ internal sealed class RemovedPumpEvents(
 
         foreach (var suspension in removed.Suspensions)
             await FoldCoveredAsync(suspension.StartTimestamp, suspension.EndTimestamp, foldAgain, origin, ct);
+    }
+
+    /// <summary>
+    /// Settles the suspensions after the pump snapshot <paramref name="gone"/> was deleted, or says something else since,
+    /// as if it had never come: the suspension it opened is <paramref name="removed"/>, one whose end it or the silence it
+    /// was in gave ends at the next stored record that ends it, and the next snapshot that says is folded again, since
+    /// <paramref name="gone"/> was its prior.
+    /// </summary>
+    /// <param name="gone">The snapshot, as it was.</param>
+    /// <param name="removed">What the delete of its suspension removed.</param>
+    /// <param name="foldAgain">As for <see cref="SettleAsync"/>.</param>
+    /// <param name="origin">Whether the delete is live or a backfill import.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    public async Task SettleStatusAsync(
+        PumpSnapshot gone, Removed removed, Func<IReadOnlyCollection<Guid>, Task> foldAgain, WriteOrigin origin, CancellationToken ct)
+    {
+        var around = await snapshots.GetNearestReportingAsync(gone.Timestamp, gone.Timestamp, storedBy: null, ct);
+        PumpSnapshot? FirstOf(IEnumerable<PumpSnapshot> dated) => dated.OrderBy(p => p.Id).FirstOrDefault();
+        var before = FirstOf(around.Where(p => p.Timestamp < gone.Timestamp));
+        var after = FirstOf(around.Where(p => p.Timestamp > gone.Timestamp));
+
+        // What the snapshot, or the next one that says, gave as a resume. The end of an expiry is known by its mark and
+        // that it lies in the silence.
+        PumpModeSpanClock.Transition[] resumes =
+            [.. new[] { gone, after }.OfType<PumpSnapshot>().Where(p => p.SaysSuspended() != true).Select(PumpModeFolder.TransitionOf)];
+        var silentFrom = (before ?? gone).Timestamp;
+        bool InTheSilence(StateSpan s) =>
+            s.EndedByExpiry() && s.EndTimestamp >= silentFrom && !(s.EndTimestamp > after?.Timestamp);
+        bool OpenPastIt(StateSpan s) =>
+            s.EndTimestamp is null && gone.SaysSuspended() == true && s.StartTimestamp <= PumpModeFolder.TransitionOf(gone).At;
+        await EndAtTheNextRecordAsync(
+            resumes.SelectMany(r => r.ReadAt).Append(silentFrom).Min(),
+            resumes.SelectMany(r => r.ReadAt).Append(gone.Timestamp).Max(),
+            s => PumpModeLines.IsSuspension(s.State) && s.SupersededById is null
+                && (OpenPastIt(s) || (s.EndTimestamp > s.StartTimestamp && (InTheSilence(s) || resumes.Any(r => r.Ended(s))))),
+            origin, ct);
+
+        foreach (var suspension in removed.Suspensions)
+            await FoldCoveredAsync(suspension.StartTimestamp, suspension.EndTimestamp, foldAgain, origin, ct);
+        if (after is not null)
+            await FoldStatusAsync(after, origin, ct);
     }
 
     /// <summary>A stored suspend or resume that is about to be written at the time <paramref name="To"/>.</summary>
@@ -251,6 +320,14 @@ internal sealed class RemovedPumpEvents(
     private static PumpModeSpanClock.Transition ClockOf(DeviceEvent stored) => new(stored.Timestamp, stored.CreatedAt);
 
     private static PumpModeSpanClock.Transition ClockOf(Moved moved) => new(moved.To, moved.Stored.CreatedAt);
+
+    /// <summary>Ends <paramref name="suspensions"/>, stored ones, at the first stored record after each start that ends it.</summary>
+    public async Task EndAgainAsync(IReadOnlyList<StateSpan> suspensions, WriteOrigin origin, CancellationToken ct)
+    {
+        var ids = suspensions.Select(s => s.RecordId).ToHashSet();
+        await EndAtTheNextRecordAsync(
+            suspensions.Min(s => s.StartTimestamp), suspensions.Max(s => s.StartTimestamp), s => ids.Contains(s.RecordId), origin, ct);
+    }
 
     /// <summary>
     /// Ends each suspension around <paramref name="from"/> through <paramref name="through"/> that
@@ -390,10 +467,19 @@ internal sealed class RemovedPumpEvents(
         if (await snapshots.GetFirstSuspendedAsync(start, end, ct) is not { } first)
             return;
 
-        // Folded without the records after it, so it opens a suspension that is still to end.
-        var opened = await statuses.ReplayPumpModesAsync([first.Id], origin, cancellationToken: ct);
-        if (opened.Contains(PumpSuspensionSpanKeys.OfStatus(first.Id)))
+        await FoldStatusAsync(first, origin, ct);
+    }
+
+    /// <summary>
+    /// Folds the stored snapshot <paramref name="status"/> as if it arrived now. It is folded without the records after it,
+    /// so what it opens is still to end.
+    /// </summary>
+    private async Task FoldStatusAsync(PumpSnapshot status, WriteOrigin origin, CancellationToken ct)
+    {
+        var key = PumpSuspensionSpanKeys.OfStatus(status.Id);
+        var folded = await statuses.FoldAndWriteAsync([status], origin, ct);
+        if (folded.Opened.FirstOrDefault(s => s.OriginalId == key) is { } opened)
             await EndAtTheNextRecordAsync(
-                start, end ?? DateTime.MaxValue, s => s.OriginalId == PumpSuspensionSpanKeys.OfStatus(first.Id), origin, ct);
+                opened.StartTimestamp, opened.StartTimestamp, s => s.OriginalId == key, origin, ct);
     }
 }

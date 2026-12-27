@@ -197,21 +197,22 @@ internal sealed class DeviceStatusService(
     }
 
     public Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default) =>
-        DeleteAsync(id, upstreamDeletion, cancellationToken);
+        DeleteAsync(id, upstreamDeletion, settlesSuspensions: true, cancellationToken);
 
     public Task<bool> DeleteDeviceStatusHereAsync(string id, CancellationToken cancellationToken = default) =>
-        DeleteAsync(id, upstream: null, cancellationToken);
+        DeleteAsync(id, upstream: null, settlesSuspensions: false, cancellationToken);
 
     /// <remarks>
     /// The id may be only the wire form of the stored one; the status read under it is also what the
     /// delete announces.
     /// </remarks>
-    private async Task<bool> DeleteAsync(string id, IUpstreamDeletion<DeviceStatus>? upstream, CancellationToken cancellationToken)
+    private async Task<bool> DeleteAsync(
+        string id, IUpstreamDeletion<DeviceStatus>? upstream, bool settlesSuspensions, CancellationToken cancellationToken)
     {
         if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId } deleted
             || await upstream.AroundAsync(
                 storedId,
-                () => decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken, deleted.AnchorId),
+                () => decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, settlesSuspensions, cancellationToken, deleted.AnchorId),
                 count => count > 0,
                 cancellationToken) == 0)
             return false;
@@ -239,7 +240,7 @@ internal sealed class DeviceStatusService(
         foreach (var status in matching.Where(s => s.IsValid != false))
         {
             if (!string.IsNullOrEmpty(status.Id)
-                && await decomposer.DeleteStoredAsync(status.Id, WriteOrigin.Live, cancellationToken, status.AnchorId) > 0)
+                && await decomposer.DeleteStoredAsync(status.Id, WriteOrigin.Live, settlesSuspensions: false, cancellationToken, status.AnchorId) > 0)
                 deleted.Add(status);
         }
 

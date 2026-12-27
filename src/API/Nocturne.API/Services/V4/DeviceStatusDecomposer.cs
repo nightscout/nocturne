@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.DeviceStatuses;
+using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -48,6 +49,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private readonly ILoopClosedLoopStamper _closedLoop;
     private readonly AidConfigurationRecorder _configurations;
     private readonly PumpModeFolder _pumpModes;
+    private readonly ITreatmentDecomposer _treatments;
     private readonly TimeProvider _time;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -67,6 +69,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         IAuditContext auditContext,
         ILoopClosedLoopStamper closedLoop,
         AidConfigurationRecorder configurations,
+        PumpModeFolder pumpModes,
+        ITreatmentDecomposer treatments,
         TimeProvider timeProvider,
         ILogger<DeviceStatusDecomposer> logger)
         : base(logger)
@@ -81,7 +85,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         _auditContext = auditContext;
         _closedLoop = closedLoop;
         _configurations = configurations;
-        _pumpModes = new PumpModeFolder(pumpRepo, stateSpanService);
+        _pumpModes = pumpModes;
+        _treatments = treatments;
         _time = timeProvider;
     }
 
@@ -1067,7 +1072,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             List<(BatchStatus Status, int Index)> invalidating = RemovesNothing ? [] : sorted.Invalidating;
             foreach (var (status, _) in invalidating.DistinctBy(s => s.Status.LegacyId, StringComparer.Ordinal))
             {
-                if (await DeleteStoredAsync(status.LegacyId!, origin, ct) > 0)
+                if (await DeleteStoredAsync(status.LegacyId!, origin, settlesSuspensions: true, ct) > 0)
                     result.AddInvalidated(status.Status);
             }
 
@@ -1175,6 +1180,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         await WriteSnapshotsAsync(models, group, source, result, origin, ct);
         await StampLoopAsync(result, ct);
+        // Before the fold, which reads what the earlier version did to the suspensions as this one's.
+        if (group?.Pump is { } was
+            && !result.StoredRecords.OfType<V4Models.PumpSnapshot>().Any(p => p.Id == was.Id && V4Models.PumpSnapshotSuspension.SaysSuspended(p) == V4Models.PumpSnapshotSuspension.SaysSuspended(was)))
+            await _treatments.SettleGonePumpStatusesAsync([was], origin);
         var spans = await PreloadSpansAsync(batch, result, ct);
 
         await FoldOverridesAsync(batch, spans, result, result.SpanOwners, ct);
@@ -2114,11 +2123,14 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// user's delete leaves tombstones that refuse a re-upload.
     /// </remarks>
     public async Task<int> DeleteStoredAsync(
-        string storedId, WriteOrigin origin, CancellationToken ct = default, Guid? anchorId = null)
+        string storedId, WriteOrigin origin, bool settlesSuspensions, CancellationToken ct = default, Guid? anchorId = null)
     {
         if (await LoadStoredGroupAsync(storedId, anchorId, ct) is not { } group)
             return 0;
 
+        List<V4Models.PumpSnapshot> pumps = settlesSuspensions
+            ? [.. (await _pumpRepo.GetByLegacyIdsAsync([group.LegacyId], ct)).Concat(group.Pump is { } pump ? [pump] : []).DistinctBy(p => p.Id)]
+            : [];
         var deleted = 0;
         if (group.Aps?.LegacyId == group.LegacyId || group.Pump?.LegacyId == group.LegacyId
             || group.Uploader?.LegacyId == group.LegacyId)
@@ -2134,6 +2146,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         deleted += await _extrasRepo.DeleteByCorrelationIdAsync(group.CorrelationId, ct);
         deleted += await _sensorStateRepo.DeleteByCorrelationIdAsync(group.CorrelationId, origin, ct);
         deleted += (await RetractOverrideAsync(group, origin, ct)).Count;
+
+        await _treatments.SettleGonePumpStatusesAsync(pumps, origin);
 
         if (deleted > 0)
             Logger.LogDebug("Deleted {Count} v4 records for device status {StoredId}", deleted, storedId);

@@ -280,6 +280,13 @@ public interface IStateSpanRepository
         IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Restores the suspension last stored under each of <paramref name="keys"/> when the system deleted it, a person had
+    /// edited it, and nothing is stored under the key since.
+    /// </summary>
+    Task<IReadOnlyList<RestoredPumpSuspension>> RestoreEditedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Whether a person corrected, at <paramref name="since"/> or later, the pump suspension that statuses from
     /// <paramref name="from"/> through <paramref name="through"/> repeat: deleted it, or edited it and it has ended. It is keyed to one of
     /// <paramref name="statusKeys"/>, or a device event opened it and it ran during them. One deleted while it was open

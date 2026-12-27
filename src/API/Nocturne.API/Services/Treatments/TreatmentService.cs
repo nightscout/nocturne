@@ -1562,6 +1562,11 @@ internal class TreatmentService : ITreatmentService
         _decomposer.SettleWithdrawnPumpEventsAsync(deviceEventIds, auditedSince);
 
     /// <inheritdoc />
+    public Task<T> EditPumpEventsAsync<T>(
+        IReadOnlyCollection<(Core.Models.V4.DeviceEvent Stored, Core.Models.V4.DeviceEvent Sent)> edits, Func<Task<T>> write) =>
+        _decomposer.EditPumpEventsAsync(edits, write);
+
+    /// <inheritdoc />
     public Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds) =>
         _decomposer.FoldRestoredPumpEventsAsync(deviceEventIds);
 

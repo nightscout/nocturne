@@ -103,11 +103,15 @@ internal interface IDeviceStatusDecomposer
     /// <param name="storedId">The id the stored status projects under: its legacy id, or its anchoring
     /// snapshot's uuid when it has none.</param>
     /// <param name="origin">Write classification, as for <see cref="DecomposeBatchAsync"/>.</param>
+    /// <param name="settlesSuspensions">
+    /// Whether the pump suspensions are worked out again from the statuses left. Not in a cleanup of many, which would
+    /// change the basal totals of the time it cleans up.
+    /// </param>
     /// <param name="ct">Cancels the operation.</param>
     /// <param name="anchorId">As for <see cref="ReplaceAsync"/>.</param>
     /// <returns>Total number of v4 records deleted; 0 when nothing is stored under the id.</returns>
     Task<int> DeleteStoredAsync(
-        string storedId, WriteOrigin origin, CancellationToken ct = default, Guid? anchorId = null);
+        string storedId, WriteOrigin origin, bool settlesSuspensions, CancellationToken ct = default, Guid? anchorId = null);
 
     /// <summary>
     /// The deleted override spans an erasure of a device status takes with it: of the spans stored under the key of

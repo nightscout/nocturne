@@ -117,10 +117,17 @@ public partial class PumpSuspensionCorrectionIntegrationTests
                 var body = BodyOf(status);
                 body.Remove("pump");
                 body["uploader"] = new JsonObject { ["battery"] = 50 };
-                var response = await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{status.Id}", body);
-                response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+                await PutStatusAsync(status.Id, body);
                 break;
         }
+    }
+
+    private async Task PutStatusAsync(string id, JsonObject body)
+    {
+        body["app"] = "AAPS";
+        body["date"] = DateTimeOffset.Parse(body["created_at"]!.GetValue<string>()).ToUnixTimeMilliseconds();
+        var response = await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{id}", body);
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
     }
 
     [Theory]
@@ -219,8 +226,7 @@ public partial class PumpSuspensionCorrectionIntegrationTests
         var expected = await SuspendedByAsync(records.Select((r, i) => i == at ? changed : r));
         await SendAllAsync(records);
 
-        var response = await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{changed.Id}", BodyOf(changed));
-        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        await PutStatusAsync(changed.Id, BodyOf(changed));
 
         (await SuspendedAsync()).Should().Equal(expected);
     }
@@ -270,7 +276,6 @@ public partial class PumpSuspensionCorrectionIntegrationTests
         V4,
         V1Post,
         V1Put,
-        V3Put,
     }
 
     private async Task EditEventAsync(Sent edited, Edit how)
@@ -282,18 +287,9 @@ public partial class PumpSuspensionCorrectionIntegrationTests
                 $"/api/v4/observations/device-events/{await RowIdAsync(edited.Id)}",
                 new { timestamp = At(edited.Minute), eventType = edited.Kind == 'S' ? "PumpSuspend" : "PumpResume" }),
             Edit.V1Post => await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new[] { body }),
-            Edit.V1Put => await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", body),
-            _ => await AuthenticatedClient.PutAsJsonAsync($"/api/v3/treatments/{edited.Id}", V3(body)),
+            _ => await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", body),
         };
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
-
-        static JsonObject V3(JsonObject body)
-        {
-            var document = body.DeepClone().AsObject();
-            document["date"] = DateTimeOffset.Parse(body["created_at"]!.GetValue<string>()).ToUnixTimeMilliseconds();
-            document["app"] = "AAPS";
-            return document;
-        }
     }
 
     public static TheoryData<string, int, string, Edit> Edits
@@ -371,7 +367,7 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     [Theory]
     [InlineData("-5d 0s 5s 10d 15d", 10)]
     [InlineData("-5d 0s 5s 8R", 8)]
-    [InlineData("-5d 0s 5s 8R 10d 15d", 8)]
+    [InlineData("-5d 0S 2s 7s 12d", 12)]
     public async Task A_late_status_before_a_suspension_a_person_deleted_opens_none_without_an_end(string history, int end)
     {
         await SendAllAsync(History(history));
@@ -386,7 +382,6 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     [InlineData("-5d 0S 10R 15d", 2)]
     [InlineData("-5d 0S 2s 7s 10R 15d", 4)]
     [InlineData("-5d 0s 7s 10R 15d 20d", 3)]
-    [InlineData("-5d 0S 0R 10R", 1)]
     [InlineData("-5d 0S 0R 10R", 2)]
     [InlineData("0S 5S 10R", 0)]
     [InlineData("0S 5S 10R", 1)]

@@ -1547,8 +1547,7 @@ public class StateSpanRepository : IStateSpanRepository
             .ToListAsync(ct);
         return
         [
-            .. edits.Where(a => a.ChangesJson is { } changes
-                    && (JsonNode.Parse(changes) as JsonObject)?.ContainsKey(nameof(StateSpanEntity.Category)) == true)
+            .. edits.Where(a => Changes(a.ChangesJson, nameof(StateSpanEntity.Category)))
                 .Select(a => a.EntityId!.Value),
         ];
     }
@@ -2225,6 +2224,42 @@ public class StateSpanRepository : IStateSpanRepository
         await using var db = await _contexts.CreateAsync(cancellationToken);
         return await UserDeletedKeysAsync(db, keys, cancellationToken);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RestoredPumpSuspension>> RestoreEditedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        const string category = nameof(StateSpanCategory.PumpMode);
+        var keyOf = KeysByForm(keys);
+        string[] forms = [.. keyOf.Keys];
+        Dictionary<Guid, bool> edited;
+        await using (var db = await _contexts.CreateAsync(cancellationToken))
+        {
+            var rows = await db.StateSpans.IncludingDeleted().AsNoTracking()
+                .Where(s => s.Category == category && forms.Contains(s.LegacyId!))
+                .Select(s => new { s.Id, s.LegacyId, s.DeletedAt, ByUser = EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty) })
+                .ToListAsync(cancellationToken);
+            Guid[] last = [.. rows.GroupBy(s => keyOf[s.LegacyId!], StringComparer.Ordinal)
+                .Where(g => !g.Any(s => s.DeletedAt is null || s.ByUser))
+                .Select(g => g.MaxBy(s => s.DeletedAt)!.Id)];
+            edited = last.Length == 0
+                ? []
+                : (await AuditRowsOf(db, last).AsNoTracking().Where(IsEditByAPerson)
+                        .Select(a => new { a.EntityId, a.ChangesJson }).ToListAsync(cancellationToken))
+                    .GroupBy(a => a.EntityId!.Value)
+                    .ToDictionary(g => g.Key, g => g.Any(a => Changes(a.ChangesJson, nameof(StateSpanEntity.EndTimestamp))));
+        }
+
+        if (edited.Count == 0)
+            return [];
+
+        var restored = await BulkRestoreAsync(edited.Keys, origin, cancellationToken);
+        return [.. restored.Restored.Where(s => s.RecordId is not null).Select(s => new RestoredPumpSuspension(s, edited[s.RecordId!.Value]))];
+    }
+
+    /// <summary>Whether the audited <paramref name="changes"/> name <paramref name="column"/>.</summary>
+    private static bool Changes(string? changes, string column) =>
+        changes is not null && (JsonNode.Parse(changes) as JsonObject)?.ContainsKey(column) == true;
 
     /// <inheritdoc />
     public async Task<bool> IsPumpSuspensionCorrectedAsync(

@@ -748,7 +748,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .. before.Where(e => corrected.TryGetValue(e.Id, out var now) && now.EventType == e.EventType && now.Timestamp != e.Timestamp)
                 .Select(e => new RemovedPumpEvents.Moved(e, corrected[e.Id].Timestamp)),
         ];
-        await FoldUncoveredAsync(await _removedPumpEvents.MoveAsync(moved, WriteOrigin.Live, ct), WriteOrigin.Live);
+        await FoldUncoveredAsync(await MovePumpEventsAsync(moved, WriteOrigin.Live, ct), WriteOrigin.Live);
     }
 
     /// <summary>What <see cref="PrepareCopiesAsync"/> took before the writes of this scope, for <see cref="JoinCopiesAsync"/>.</summary>
@@ -1961,6 +1961,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>The audit actor of a history-clamped writer's drop (<see cref="DropAbsentAsync"/>).</summary>
     private const string ReclassifiedActor = "treatment-reclassified";
 
+    /// <summary>The audit actor of the settle after a history-clamped writer's change of a pump record (<see cref="SettleAsNoOneAsync{T}"/>).</summary>
+    private const string SuspensionsSettledActor = "pump-suspensions-settled";
+
     /// <summary>
     /// What <see cref="DropAbsentAsync"/> removes: per table the legacy ids whose rows go, the legacy ids
     /// whose treatment spans go (only candidates until <c>SpansRead</c>), and the meal carbs keyed apart from
@@ -2201,7 +2204,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         if (spanDrops.Length > 0)
             removed.Written.Add(typeof(StateSpan));
-        await DeleteSuspensionsOfAsync(db, removed, AuditReason(DropCause.Reclassified), DuplicateDelete.PromoteSurvivor, ct);
+        await DeleteSuspensionsOfAsync(
+            db, removed, new([.. drop.Tables.GetValueOrDefault(typeof(V4Models.DeviceEvent)) ?? []], []),
+            AuditReason(DropCause.Reclassified), DuplicateDelete.PromoteSurvivor, ct);
         removed.Activations.UnionWith(drop.Activations);
         return removed;
 
@@ -2812,13 +2817,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 await _patientDeviceStamper.StampAsync(models.TempBasals, V4Models.DeviceAttributionCategories.TempBasal, batchSource: null, ct);
             if (models.DeviceEvents.Count > 0)
                 await _patientDeviceStamper.StampDeviceEventsAsync(models.DeviceEvents, batchSource: null, ct);
-            var uncovered = await _removedPumpEvents.MoveAsync(
-                NightscoutPull.IsUnderWay
-                    ? MovedPumpEvents(
-                        models.DeviceEvents.Where(e => TreatmentOf(e) is not { } index || !result.Rejected.ContainsKey(index)),
-                        stored.Of<V4Models.DeviceEvent>())
-                    : [],
-                origin, ct);
+            var held = await StoredPumpEventsAsync(
+                [.. models.DeviceEvents.Where(e => TreatmentOf(e) is not { } index || !result.Rejected.ContainsKey(index))],
+                stored.Of<V4Models.DeviceEvent>(), ct);
+            var uncovered = await MovePumpEventsAsync(MovedPumpEvents(held), origin, ct);
             var deviceEvents = await UpsertTableAsync(_repositories.DeviceEvents, models.DeviceEvents, result, takenOver, TreatmentOf, origin, ct);
             await UpsertTableAsync(_repositories.TempBasals, models.TempBasals, result, takenOver, TreatmentOf, origin, ct);
 
@@ -2835,10 +2837,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             List<(BatchTreatment Treatment, DeviceEventType Type)> suspensions =
                 [.. models.Suspensions.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)
                     && storedIds.Contains(LegacyIdCase.Stored(s.Treatment.Treatment.Id)))];
-            // An event keeps the time a person gave it, whatever its source sends.
-            suspensions = [.. suspensions.Select(s => storedAs.TryGetValue(s.Treatment.Index, out var held)
-                && RecordTime.AtMillisecond(held.Timestamp) != RecordTime.AtMillisecond(s.Treatment.Start)
-                    ? (Projected(held, s.Treatment.Index, s.Treatment.RewritesItsSpan) with { Edits = s.Treatment.Edits }, s.Type)
+            await TakeBackRetypedPumpEventsAsync(
+                [.. held.Where(e => e.Stored.EventType != e.Sent.EventType && deviceEvents.Any(d => d.Id == e.Stored.Id)).Select(e => e.Stored)], origin);
+            // An event keeps the time a person gave it, whatever its source sends, and the id it was first stored under.
+            suspensions = [.. suspensions.Select(s => storedAs.TryGetValue(s.Treatment.Index, out var now)
+                && (RecordTime.AtMillisecond(now.Timestamp) != RecordTime.AtMillisecond(s.Treatment.Start)
+                    || LegacyIdCase.Stored(now.LegacyId) != LegacyIdCase.Stored(s.Treatment.Treatment.Id))
+                    ? (Projected(now, s.Treatment.Index, s.Treatment.RewritesItsSpan) with { Edits = s.Treatment.Edits }, s.Type)
                     : s)];
             var spans = await FoldPumpSuspensionsAsync(suspensions, storedAs, arrivals, storedBy: null, sources, ct);
             foreach (var (treatment, span) in models.Spans.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)))
@@ -4337,12 +4342,57 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         try
         {
-            await FoldPumpEventsAsync(await _repositories.DeviceEvents.WithCopiesAsync(deviceEventIds, CancellationToken.None), WriteOrigin.Live);
+            var ids = await _repositories.DeviceEvents.WithCopiesAsync(deviceEventIds, CancellationToken.None);
+            await RestoreEditedSuspensionsAsync(ids);
+            var restored = await _repositories.DeviceEvents.GetByIdsAsync(ids, CancellationToken.None);
+            await FoldPumpSuspensionsAsync([.. restored, .. await ResumesOfOneInstantAsync(restored)], WriteOrigin.Live, CancellationToken.None);
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Pump suspensions were not folded again after a restore of device events");
         }
+    }
+
+    /// <summary>
+    /// Brings back the suspensions that the restored suspends among <paramref name="deviceEventIds"/> had opened and a person
+    /// edited, with what the person set. One whose end the person did not set ends at the next stored record that ends it.
+    /// </summary>
+    private async Task RestoreEditedSuspensionsAsync(IReadOnlyCollection<Guid> deviceEventIds)
+    {
+        List<string> keys =
+        [
+            .. (await _repositories.DeviceEvents.GetByIdsAsync(deviceEventIds, CancellationToken.None))
+                .Where(e => V4Models.PumpSuspensionEvents.Reads(e) && e.EventType == DeviceEventType.PumpSuspend)
+                .Select(e => PumpSuspensionSpanKeys.OfDeviceEvent(e.LegacyId!)),
+        ];
+        if (keys.Count == 0)
+            return;
+
+        var restored = await _stateSpanService.RestoreEditedPumpSuspensionsAsync(keys, WriteOrigin.Live, CancellationToken.None);
+        List<StateSpan> toEnd = [.. restored.Where(r => !r.EndEdited).Select(r => r.Span)];
+        if (toEnd.Count > 0)
+            await SettleAsNoOneAsync(settling => settling._removedPumpEvents.EndAgainAsync(toEnd, WriteOrigin.Live, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// The stored resumes of the instant of each suspend of <paramref name="stored"/> whose suspension, deleted with it, had
+    /// ended at its own start. The two were uploaded together, the suspend first, and only their order says that the pump
+    /// was not suspended after it. No row keeps that order, but the deleted suspension shows it.
+    /// </summary>
+    private async Task<IReadOnlyList<V4Models.DeviceEvent>> ResumesOfOneInstantAsync(IReadOnlyList<V4Models.DeviceEvent> stored)
+    {
+        var resumes = new List<V4Models.DeviceEvent>();
+        foreach (var suspend in stored.Where(e => V4Models.PumpSuspensionEvents.Reads(e) && e.EventType == DeviceEventType.PumpSuspend))
+        {
+            var was = await _stateSpanService.GetResetPumpModeSpanAsync(PumpSuspensionSpanKeys.OfDeviceEvent(suspend.LegacyId!), CancellationToken.None);
+            if (was is not { } deleted || deleted.End != deleted.Start)
+                continue;
+            resumes.AddRange((await _repositories.DeviceEvents.GetKeyedTimelineAsync(
+                    suspend.Timestamp, suspend.Timestamp, [DeviceEventType.PumpResume], storedBy: null, CancellationToken.None))
+                .Where(e => e.Timestamp == suspend.Timestamp));
+        }
+
+        return [.. resumes.DistinctBy(e => e.Id).ExceptBy(stored.Select(e => e.Id), e => e.Id)];
     }
 
     /// <summary>
@@ -4396,6 +4446,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var starts = new Dictionary<string, (DateTime From, DateTime To)>(StringComparer.Ordinal);
         var resumes = new Dictionary<DateTime, DateTime>();
         var arrivals = new HashSet<DateTime>();
+        var moving = new HashSet<Guid>();
         foreach (var stored in await _repositories.DeviceEvents.GetByLegacyIdsAsync(sent.Keys.Select(k => k.LegacyId), ct))
         {
             var key = (stored.DataSource, LegacyIdCase.Stored(stored.LegacyId)!);
@@ -4406,6 +4457,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 sent[key] = to = from;
             if (from == to)
                 continue;
+            moving.Add(stored.Id);
             if (stored.EventType == DeviceEventType.PumpResume)
             {
                 resumes[from] = to;
@@ -4447,6 +4499,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     : arrivals.Contains(ended) || (ended == span.StartTimestamp && start != ended) ? FirstAfter(start)
                     : ended < start ? ended + (start - span.StartTimestamp)
                     : ended;
+            // The pump delivered from a resume that is not moved, which the suspension now starts before.
+            if (start < span.StartTimestamp
+                && (await _repositories.DeviceEvents.GetFirstKeyedAfterAsync(DeviceEventType.PumpResume, [start], moving, storedBy: null, ct))
+                    .Select(r => RecordTime.AtMillisecond(r.Timestamp)).FirstOrDefault(at => at < span.StartTimestamp && !(at > end)) is var resumed
+                && resumed != default)
+                end = resumed;
             if ((start, end) == (span.StartTimestamp, span.EndTimestamp))
                 continue;
             (span.StartTimestamp, span.EndTimestamp) = (start, end);
@@ -4458,19 +4516,38 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// The suspends and resumes among <paramref name="sent"/>, about to be written, whose <paramref name="stored"/> event
-    /// is at another time. One a person set the time of in Nocturne keeps it, and one stored as another type gave the
-    /// suspensions something else.
+    /// The stored suspends and resumes that <paramref name="sent"/>, about to be written, are written onto: each under the
+    /// legacy id sent, of <paramref name="stored"/>, or else under the sync key sent.
+    /// </summary>
+    private async Task<IReadOnlyList<(V4Models.DeviceEvent Sent, V4Models.DeviceEvent Stored)>> StoredPumpEventsAsync(
+        IReadOnlyList<V4Models.DeviceEvent> sent, IEnumerable<V4Models.DeviceEvent> stored, CancellationToken ct)
+    {
+        var held = new List<(V4Models.DeviceEvent Sent, V4Models.DeviceEvent Stored)>();
+        var unmatched = new List<V4Models.DeviceEvent>();
+        foreach (var deviceEvent in sent)
+        {
+            if (StoredUnder(stored, deviceEvent.LegacyId) is { } under)
+                held.Add((deviceEvent, under));
+            else if (V4Models.PumpSuspensionEvents.Reads(deviceEvent) && !string.IsNullOrEmpty(deviceEvent.SyncIdentifier))
+                unmatched.Add(deviceEvent);
+        }
+
+        if (unmatched.Count > 0)
+            held.AddRange(await _repositories.DeviceEvents.FindUpsertTargetsAsync(unmatched, ct));
+        return [.. held.Where(e => V4Models.PumpSuspensionEvents.Reads(e.Stored))];
+    }
+
+    /// <summary>
+    /// Those of <paramref name="held"/> whose stored event is at another time than the one about to be written onto it. One a
+    /// person set the time of in Nocturne keeps it, and one stored as another type gave the suspensions something else.
     /// </summary>
     private static IReadOnlyList<RemovedPumpEvents.Moved> MovedPumpEvents(
-        IEnumerable<V4Models.DeviceEvent> sent, IEnumerable<V4Models.DeviceEvent> stored) =>
+        IEnumerable<(V4Models.DeviceEvent Sent, V4Models.DeviceEvent Stored)> held) =>
     [
-        .. sent.Where(V4Models.PumpSuspensionEvents.Reads)
-            .Select(e => (Sent: e, Stored: StoredUnder(stored, e.LegacyId)))
-            .Where(e => e.Stored is { } held && V4Models.PumpSuspensionEvents.Reads(held)
-                && held.EventType == e.Sent.EventType && !((V4Models.IPersonEditable)held).HoldsEdit(nameof(held.Timestamp))
-                && RecordTime.AtMillisecond(held.Timestamp) != RecordTime.AtMillisecond(e.Sent.Timestamp))
-            .Select(e => new RemovedPumpEvents.Moved(e.Stored!, e.Sent.Timestamp)),
+        .. held.Where(e => e.Stored.EventType == e.Sent.EventType
+                && !((V4Models.IPersonEditable)e.Stored).HoldsEdit(nameof(e.Stored.Timestamp))
+                && RecordTime.AtMillisecond(e.Stored.Timestamp) != RecordTime.AtMillisecond(e.Sent.Timestamp))
+            .Select(e => new RemovedPumpEvents.Moved(e.Stored, e.Sent.Timestamp)),
     ];
 
     /// <remarks>A failure is logged rather than thrown, as in <see cref="SettlePumpEventsAsync"/>: the events are written.</remarks>
@@ -4478,12 +4555,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         try
         {
-            await _removedPumpEvents.FoldUncoveredAsync(
-                uncovered, ids => FoldPumpEventsAsync(ids, origin), origin, CancellationToken.None);
+            if (uncovered.Count > 0)
+                await SettleAsNoOneAsync(settling => settling._removedPumpEvents.FoldUncoveredAsync(
+                    uncovered, ids => settling.FoldPumpEventsAsync(ids, origin), origin, CancellationToken.None));
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Pump suspensions were not folded again after a source moved pump events");
+            Logger.LogError(ex, "Pump suspensions were not folded again after pump events were moved");
         }
     }
 
@@ -5451,6 +5529,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return rows.Count;
         }
 
+        /// <summary>How many rows of <paramref name="model"/> went, those no delete named among them.</summary>
+        public int CountOf(Type model) => _deletes.Where(d => d.Model == model).Sum(d => d.Rows.Count);
+
         public IReadOnlyList<Guid> DeletedOf(Type model) => Of(model, rows => rows.Entities);
 
         public IReadOnlyList<Guid> CopiesOf(Type model) => Of(model, rows => rows.Copies);
@@ -5521,7 +5602,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     .SoftDeleteRowsAsync(db, ids, _auditContext, delete.Scope, delete.Duplicates, ct));
         }
 
-        await DeleteSuspensionsOfAsync(db, removed, delete.Scope, delete.Duplicates, ct);
+        await DeleteSuspensionsOfAsync(
+            db, removed,
+            new(delete.LegacyIds, [.. delete.Rows.Where(row => row.Model == typeof(V4Models.DeviceEvent)).Select(row => row.Id)]),
+            delete.Scope, delete.Duplicates, ct);
         return (removed.Count - servedNotes, removed);
     }
 
@@ -5529,11 +5613,31 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// Deletes the pump suspensions the suspends among <paramref name="removed"/> opened. They are not counted: a
     /// suspension is part of the suspend that opened it.
     /// </summary>
-    private static async Task DeleteSuspensionsOfAsync(
-        NocturneDbContext db, Removals removed, string scope, DuplicateDelete duplicates, CancellationToken ct)
+    private async Task DeleteSuspensionsOfAsync(
+        NocturneDbContext db, Removals removed, (string[] LegacyIds, Guid[] RowIds) asked, string scope, DuplicateDelete duplicates,
+        CancellationToken ct)
     {
         removed.PumpEvents = await RemovedPumpEvents.DeleteSuspensionsAsync(
-            db, removed.DeletedOf(typeof(V4Models.DeviceEvent)), scope, duplicates, ct);
+            db, await DeletedDeviceEventsAsync(db, removed, asked, ct), scope, duplicates, ct);
+    }
+
+    /// <summary>
+    /// The device events a delete of the legacy ids and rows <paramref name="asked"/> took. Over
+    /// <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/> it names none, so the deleted ones it asked
+    /// for and their copies are read.
+    /// </summary>
+    private async Task<IReadOnlyList<Guid>> DeletedDeviceEventsAsync(
+        NocturneDbContext db, Removals removed, (string[] LegacyIds, Guid[] RowIds) asked, CancellationToken ct)
+    {
+        var named = removed.DeletedOf(typeof(V4Models.DeviceEvent));
+        if (named.Count == removed.CountOf(typeof(V4Models.DeviceEvent)))
+            return named;
+
+        var forms = LegacyIdCase.LookupForms(asked.LegacyIds);
+        await db.PlanForEachArrayAsync(Math.Max(forms.Length, asked.RowIds.Length), ct);
+        Guid[] ids = [.. await db.DeviceEvents.IncludingDeleted().AsNoTracking()
+            .Where(e => e.DeletedAt != null && ((e.LegacyId != null && forms.Contains(e.LegacyId)) || asked.RowIds.Contains(e.Id))).Select(e => e.Id).ToListAsync(ct)];
+        return await _repositories.DeviceEvents.WithCopiesAsync(ids, ct);
     }
 
     /// <summary>Settles the suspensions around those a delete took, then announces the ones it took and those it opened again.</summary>
@@ -5545,14 +5649,48 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         try
         {
-            await _removedPumpEvents.SettleAsync(
-                removed, ids => FoldPumpEventsAsync(ids, origin), origin, CancellationToken.None);
+            if (removed.Resumes.Count > 0 || removed.Suspensions.Count > 0)
+                await SettleAsNoOneAsync(settling => settling._removedPumpEvents.SettleAsync(
+                    removed, ids => settling.FoldPumpEventsAsync(ids, origin), origin, CancellationToken.None));
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Pump suspensions were not settled after a delete of pump events");
         }
 
+        await AnnounceSuspensionsAsync(removed, origin);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="settle"/> with this decomposer or, of a history-clamped writer, with one in a scope that reads as
+    /// no one, as <see cref="DropAbsentAsync"/> settles: which suspensions a record gave their start or end does not depend
+    /// on who took the record away. A span it brings into the window is marked (<see cref="ClampedWriteScope"/>).
+    /// </summary>
+    private async Task<T> SettleAsNoOneAsync<T>(Func<TreatmentDecomposer, Task<T>> settle)
+    {
+        await using (var db = await _contexts.CreateAsync(CancellationToken.None))
+        {
+            if (!db.HistoryClamped)
+                return await settle(this);
+        }
+
+        await using var job = TenantJobScope.Open(
+            _services, _services.GetRequiredService<ITenantAccessor>().Context, SuspensionsSettledActor);
+        using var clampedWrite = ClampedWriteScope.Open();
+        return await settle(ActivatorUtilities.CreateInstance<TreatmentDecomposer>(job.ServiceProvider));
+    }
+
+    /// <inheritdoc cref="SettleAsNoOneAsync{T}"/>
+    private Task SettleAsNoOneAsync(Func<TreatmentDecomposer, Task> settle) =>
+        SettleAsNoOneAsync(async settling =>
+        {
+            await settle(settling);
+            return true;
+        });
+
+    /// <summary>Announces the suspensions <paramref name="removed"/> names, and those their delete opened again.</summary>
+    private async Task AnnounceSuspensionsAsync(RemovedPumpEvents.Removed removed, WriteOrigin origin)
+    {
         if (removed.Suspensions.Count > 0 && _changes is not null)
             await _changes.PublishAsync(
                 new RecordsChanged([new RecordTypeChange(typeof(StateSpan), origin, Created: [], [], removed.Suspensions)]),
@@ -5566,6 +5704,93 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         SettleDeletedPumpEventsAsync(async (db, token) => await RemovedPumpEvents.DeleteSuspensionsAsync(
             db, await _repositories.DeviceEvents.WithCopiesAsync(deviceEventIds, token), "pump_events_deleted",
             DuplicateDelete.EveryCopy, token));
+
+    /// <inheritdoc />
+    public async Task SettleGonePumpStatusesAsync(IReadOnlyCollection<V4Models.PumpSnapshot> statuses, WriteOrigin origin)
+    {
+        if (statuses.Count == 0)
+            return;
+
+        try
+        {
+            await using var db = await _contexts.CreateAsync(CancellationToken.None);
+            var removed = await db.ExecuteInTransactionAsync(
+                token => RemovedPumpEvents.DeleteStatusSuspensionsAsync(db, statuses, "pump_statuses_gone", token), ct: CancellationToken.None);
+            try
+            {
+                await SettleAsNoOneAsync(async settling =>
+                {
+                    foreach (var status in statuses)
+                    {
+                        var key = PumpSuspensionSpanKeys.OfStatus(status.Id);
+                        await settling._removedPumpEvents.SettleStatusAsync(
+                            status, removed with { Suspensions = [.. removed.Suspensions.Where(s => s.OriginalId == key)] },
+                            ids => settling.FoldPumpEventsAsync(ids, origin), origin, CancellationToken.None);
+                    }
+                });
+            }
+            finally
+            {
+                await AnnounceSuspensionsAsync(removed, origin);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Pump suspensions were not settled after a delete of a device status");
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<T> EditPumpEventsAsync<T>(
+        IReadOnlyCollection<(V4Models.DeviceEvent Stored, V4Models.DeviceEvent Sent)> edits, Func<Task<T>> write)
+    {
+        var read = edits.Where(e => V4Models.PumpSuspensionEvents.Reads(e.Stored) || V4Models.PumpSuspensionEvents.Types.Contains(e.Sent.EventType))
+            .Where(e => e.Stored.EventType != e.Sent.EventType
+                || RecordTime.AtMillisecond(e.Stored.Timestamp) != RecordTime.AtMillisecond(e.Sent.Timestamp))
+            .ToList();
+        if (read.Count == 0)
+            return await write();
+
+        var uncovered = await MovePumpEventsAsync(
+            [
+                .. read.Where(e => V4Models.PumpSuspensionEvents.Reads(e.Stored) && e.Stored.EventType == e.Sent.EventType)
+                    .Select(e => new RemovedPumpEvents.Moved(e.Stored, e.Sent.Timestamp)),
+            ],
+            WriteOrigin.Live, CancellationToken.None);
+        var written = await write();
+        await TakeBackRetypedPumpEventsAsync([.. read.Where(e => e.Stored.EventType != e.Sent.EventType).Select(e => e.Stored)], WriteOrigin.Live);
+        await FoldUncoveredAsync(uncovered, WriteOrigin.Live);
+        await FoldRestoredPumpEventsAsync([.. read.Select(e => e.Stored.Id)]);
+        return written;
+    }
+
+    /// <summary>What <see cref="RemovedPumpEvents.MoveAsync"/> does, for a writer of any history.</summary>
+    private Task<IReadOnlyList<RemovedPumpEvents.Uncovered>> MovePumpEventsAsync(
+        IReadOnlyList<RemovedPumpEvents.Moved> moved, WriteOrigin origin, CancellationToken ct) =>
+        moved.Count == 0
+            ? Task.FromResult<IReadOnlyList<RemovedPumpEvents.Uncovered>>([])
+            : SettleAsNoOneAsync(settling => settling._removedPumpEvents.MoveAsync(moved, origin, ct));
+
+    /// <summary>Takes back what <paramref name="events"/>, stored suspends and resumes that are of another type now, did.</summary>
+    /// <remarks>A failure is logged rather than thrown, as in <see cref="SettlePumpEventsAsync"/>: the events are written.</remarks>
+    private async Task TakeBackRetypedPumpEventsAsync(IReadOnlyCollection<V4Models.DeviceEvent> events, WriteOrigin origin)
+    {
+        List<V4Models.DeviceEvent> read = [.. events.Where(V4Models.PumpSuspensionEvents.Reads)];
+        if (read.Count == 0)
+            return;
+
+        try
+        {
+            await using var db = await _contexts.CreateAsync(CancellationToken.None);
+            var removed = await db.ExecuteInTransactionAsync(
+                token => RemovedPumpEvents.TakeBackAsync(db, read, "pump_events_retyped", token), ct: CancellationToken.None);
+            await SettlePumpEventsAsync(removed, origin);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Pump suspensions were not settled after an edit of the type of pump events");
+        }
+    }
 
     /// <inheritdoc />
     public Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince) =>

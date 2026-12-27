@@ -427,6 +427,15 @@ public interface ITreatmentService
     Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince);
 
     /// <summary>
+    /// Runs <paramref name="write"/>, which writes a person's or an app's <paramref name="edits"/> of stored device events,
+    /// and moves what a suspend or resume among them gave the pump suspensions to its new time, or takes it back when it
+    /// has another type.
+    /// </summary>
+    /// <remarks>As <see cref="SettleDeletedPumpEventsAsync"/> once the write is done.</remarks>
+    /// <returns>What <paramref name="write"/> returns.</returns>
+    Task<T> EditPumpEventsAsync<T>(IReadOnlyCollection<(DeviceEvent Stored, DeviceEvent Sent)> edits, Func<Task<T>> write);
+
+    /// <summary>
     /// Folds the pump suspends and resumes among <paramref name="deviceEventIds"/>, device events already restored, and
     /// their copies into the pump suspensions.
     /// </summary>

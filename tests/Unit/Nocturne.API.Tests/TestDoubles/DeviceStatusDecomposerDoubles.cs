@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -31,20 +32,24 @@ internal static class DeviceStatusDecomposerDoubles
         ILoopClosedLoopStamper? closedLoop = null,
         TimeProvider? time = null,
         ILogger<DeviceStatusDecomposer>? logger = null,
-        IAidConfigurationRepository? configurations = null) =>
+        IAidConfigurationRepository? configurations = null,
+        IDeviceEventRepository? deviceEvents = null,
+        ITreatmentDecomposer? treatments = null) =>
         new(
             aps ?? Mock.Of<IApsSnapshotRepository>(),
-            pump ?? Mock.Of<IPumpSnapshotRepository>(),
+            pump ??= Mock.Of<IPumpSnapshotRepository>(),
             uploader ?? Mock.Of<IUploaderSnapshotRepository>(),
             extras ?? Mock.Of<IDeviceStatusExtrasRepository>(),
             sensorState ?? Mock.Of<ISensorStateReportRepository>(),
-            stateSpans ?? NoStateSpans(),
+            stateSpans ??= NoStateSpans(),
             devices ?? new UnresolvedDevices(),
             audit ?? new AuditContext(),
             closedLoop ?? Mock.Of<ILoopClosedLoopStamper>(),
             new AidConfigurationRecorder(
                 configurations ?? Mock.Of<IAidConfigurationRepository>(), time ?? TimeProvider.System,
                 NullLogger<AidConfigurationRecorder>.Instance),
+            new PumpModeFolder(pump, stateSpans, deviceEvents ?? Mock.Of<IDeviceEventRepository>()),
+            treatments ?? Mock.Of<ITreatmentDecomposer>(),
             time ?? TimeProvider.System,
             logger ?? NullLogger<DeviceStatusDecomposer>.Instance);
 
