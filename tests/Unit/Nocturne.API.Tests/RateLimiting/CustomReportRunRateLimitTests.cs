@@ -110,7 +110,7 @@ public class CustomReportRunRateLimitTests
             var request = new HttpRequestMessage(HttpMethod.Post, "/run?id=" + id);
             request.Headers.Host = host;
             var answer = client.SendAsync(request);
-            await Of(id).Decided.Task.WaitAsync(Eventually.DefaultPatience);
+            await await Task.WhenAny(Of(id).Decided.Task, answer).WaitAsync(Eventually.DefaultPatience);
             return answer;
         }
 

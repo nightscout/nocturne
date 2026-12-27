@@ -96,8 +96,7 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
         _rig.Relay.DiscordHello = """{"application_id":"1100000000000000001","connect_code":"K7Q2.M9XD","links":["111111111111111111"],"guilds":[]}""";
         await _rig.Worker.TickAsync(CancellationToken.None);
         await _rig.Worker.TickAsync(CancellationToken.None);
-        for (var i = 0; i < 200 && _rig.Chat.Discord is null; i++)
-            await Task.Delay(10);
+        await RelayRig.Until(() => _rig.Chat.Discord is not null);
 
         var status = (await Controller().GetRelayDiscordStatus(CancellationToken.None)).Result as OkObjectResult;
 

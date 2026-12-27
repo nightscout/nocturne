@@ -847,7 +847,8 @@ public sealed class ServedRowChangesTests : IDisposable
 
         var next = () => DeleteAsync(typeof(Bolus), bolus, () => _boluses.DeleteAsync(bolus, WriteOrigin.Live));
 
-        await next.Should().CompleteWithinAsync(Eventually.DefaultPatience);
+        // A turn that is never given back is passed over after 10 seconds, so a longer time would hide it.
+        await next.Should().CompleteWithinAsync(TimeSpan.FromSeconds(8));
     }
 
     /// <summary>The events go to every client of the tenant, so what the writer may not see is told too.</summary>

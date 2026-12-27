@@ -1,8 +1,8 @@
 using System.Net;
 using FluentAssertions;
 using Nocturne.API.Services.Relay;
-using Nocturne.Tests.Shared.Logging;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Relay;

@@ -7,8 +7,9 @@ namespace Nocturne.Aspire.Host.Tests.Publishing;
 
 /// <summary>
 /// The jobs leave time for a checkout that is slow but moves, as <c>GIT_HTTP_LOW_SPEED_LIMIT</c> in <c>tests.yml</c>
-/// explains. A sparse checkout downloads only the files it names, so it needs none. How long a job works after its checkout is not known here: a job that
-/// works for more than <see cref="MinutesForTheJobItself"/> needs a longer limit than this asks for.
+/// explains. A sparse checkout is left out: it downloads only the files it names. How long a job works after its
+/// checkout is not known here: a job that works for more than <see cref="MinutesForTheJobItself"/> needs a longer limit
+/// than this asks for.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -48,7 +49,7 @@ public class CheckoutLimitTests
         jobs.Where(job => job.Job.Children.TryGetValue("timeout-minutes", out var limit)
                 && !(int.TryParse(ComposeYaml.Text(limit), out var minutes) && minutes >= ShortestLimit))
             .Select(job => job.Name)
-            .Should().BeEmpty("a job limit is a plain number of minutes, and leaves time for the slowest checkout that git lets run");
+            .Should().BeEmpty("a job limit is a plain number of minutes, and leaves time for a checkout at the lowest speed the merge queue lets run");
     }
 
     /// <summary>The full history is more than five times the shallow fetch, so its checkout does not fit in a job.</summary>

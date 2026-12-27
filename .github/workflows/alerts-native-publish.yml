@@ -24,6 +24,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # As in tests.yml: a fetch over a dead connection ends, and is tried again.
+  GIT_HTTP_LOW_SPEED_LIMIT: "100000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
   RELEASE_TAG: alerts-native
   # Assets are kept for the crates/ trees of this many most recent crates/ commits on main.
   KEEP_TREES: 30

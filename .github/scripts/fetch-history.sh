@@ -13,7 +13,7 @@ for try in 1 2 3; do
     exit 0
   fi
   echo "Try $try failed."
-  sleep 10
+  [ "$try" = 3 ] || sleep 10
 done
 echo "::error::The history could not be fetched."
 exit 1
