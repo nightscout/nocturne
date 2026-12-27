@@ -1703,9 +1703,10 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     {
         foreach (var eventType in new[] { "Correction Bolus", "Carb Correction", "Temp Basal" })
         {
-            var at = At + eventType.Length * 3_600_000L;
             foreach (var taken in new[] { first, second })
             {
+                // Each round has a dose of its own: one Tidepool gives again at the same time stays deleted.
+                var at = At + (eventType.Length * 2 + (taken == first ? 0 : 1)) * 3_600_000L;
                 var doses = new[] { Dose(eventType, first, at), Detailed(Dose(eventType, second, at)) };
                 var key = doses.Single(d => d.DataSource == taken).Id!;
                 foreach (var dose in doses)
@@ -2863,14 +2864,16 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     {
         foreach (var taken in new[] { first, second })
         {
-            var doses = new[] { Dose("Correction Bolus", first), Dose("Correction Bolus", second) };
+            // As in A_copy_that_a_deleted_dose_hid_is_announced.
+            var at = At + (taken == first ? 0 : 3_600_000L);
+            var doses = new[] { Dose("Correction Bolus", first, at), Dose("Correction Bolus", second, at) };
             var key = doses.Single(d => d.DataSource == taken).Id!;
             foreach (var dose in doses)
                 await UploadAsync(dose);
             var writer = Writer(new Between(
                 WriteStep.BeforeTheSend, () => Service.DeleteFromSourceAsync(taken, new HashSet<string> { key })));
 
-            await writer.CreateTreatmentsAsync([Detailed(Resent(Dose("Correction Bolus", taken), key))]);
+            await writer.CreateTreatmentsAsync([Detailed(Resent(Dose("Correction Bolus", taken, at), key))]);
 
             _v1.Should().ContainSingle();
             await HoldsWhatReadsServeAsync();

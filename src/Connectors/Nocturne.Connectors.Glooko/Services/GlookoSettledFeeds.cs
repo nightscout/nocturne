@@ -36,6 +36,7 @@ internal sealed class GlookoSettledFeeds
         result.ItemsSynced.Clear();
         foreach (var (type, count) in _settled.Synced)
             result.ItemsSynced[type] = count;
+        result.CarbsLeftOut = 0;
         result.FoodsNotToldApart = _settled.FoodsNotToldApart;
         _seen = _settled;
     }
