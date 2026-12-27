@@ -1072,7 +1072,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             List<(BatchStatus Status, int Index)> invalidating = RemovesNothing ? [] : sorted.Invalidating;
             foreach (var (status, _) in invalidating.DistinctBy(s => s.Status.LegacyId, StringComparer.Ordinal))
             {
-                if (await DeleteStoredAsync(status.LegacyId!, origin, settlesSuspensions: true, ct) > 0)
+                if (await DeleteStoredAsync(status.LegacyId!, origin, ct) > 0)
                     result.AddInvalidated(status.Status);
             }
 
@@ -2123,14 +2123,14 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// user's delete leaves tombstones that refuse a re-upload.
     /// </remarks>
     public async Task<int> DeleteStoredAsync(
-        string storedId, WriteOrigin origin, bool settlesSuspensions, CancellationToken ct = default, Guid? anchorId = null)
+        string storedId, WriteOrigin origin, CancellationToken ct = default, Guid? anchorId = null, bool keepsSuspensions = false)
     {
         if (await LoadStoredGroupAsync(storedId, anchorId, ct) is not { } group)
             return 0;
 
-        List<V4Models.PumpSnapshot> pumps = settlesSuspensions
-            ? [.. (await _pumpRepo.GetByLegacyIdsAsync([group.LegacyId], ct)).Concat(group.Pump is { } pump ? [pump] : []).DistinctBy(p => p.Id)]
-            : [];
+        List<V4Models.PumpSnapshot> pumps = keepsSuspensions
+            ? []
+            : [.. (await _pumpRepo.GetByLegacyIdsAsync([group.LegacyId], ct)).Concat(group.Pump is { } pump ? [pump] : []).DistinctBy(p => p.Id)];
         var deleted = 0;
         if (group.Aps?.LegacyId == group.LegacyId || group.Pump?.LegacyId == group.LegacyId
             || group.Uploader?.LegacyId == group.LegacyId)

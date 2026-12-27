@@ -199,7 +199,8 @@ public interface IDeviceStatusService
 
     /// <summary>
     /// As <see cref="DeleteDeviceStatusAsync"/>, for a delete that no person asked for, such as a cleanup or a sweep of
-    /// what a source no longer has: it stays here, and upstream keeps its copy.
+    /// what a source no longer has: it stays here, and upstream keeps its copy. The pump suspensions stay as they are, or a
+    /// cleanup of old statuses would change the basal totals of their time.
     /// </summary>
     Task<bool> DeleteDeviceStatusHereAsync(string id, CancellationToken cancellationToken = default);
 

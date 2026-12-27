@@ -38,7 +38,7 @@ public class DeviceStatusServiceWriteTests
             .ReturnsAsync(new ApsSnapshot { Id = uuid, Timestamp = DateTime.UtcNow });
         var decomposer = new Mock<IDeviceStatusDecomposer>();
         decomposer
-            .Setup(d => d.DeleteStoredAsync(uuid.ToString(), WriteOrigin.Live, It.IsAny<CancellationToken>(), uuid))
+            .Setup(d => d.DeleteStoredAsync(uuid.ToString(), WriteOrigin.Live, It.IsAny<CancellationToken>(), uuid, false))
             .ReturnsAsync(2);
 
         var deleted = await Service(decomposer.Object).DeleteDeviceStatusAsync(MongoObjectId.FromGuid(uuid));
@@ -59,13 +59,29 @@ public class DeviceStatusServiceWriteTests
         _events.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Delete_WorksTheSuspensionsOutAgain_UnlessNoPersonAskedForIt(bool cleanup)
+    {
+        _aps.Setup(r => r.GetByLegacyIdAsync(StoredId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ApsSnapshot { Id = Guid.CreateVersion7(), LegacyId = StoredId, Timestamp = DateTime.UtcNow });
+        var decomposer = new Mock<IDeviceStatusDecomposer>();
+        decomposer.Setup(d => d.DeleteStoredAsync(StoredId, WriteOrigin.Live, It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), cleanup))
+            .ReturnsAsync(1);
+
+        var service = Service(decomposer.Object);
+
+        (await (cleanup ? service.DeleteDeviceStatusHereAsync(StoredId) : service.DeleteDeviceStatusAsync(StoredId))).Should().BeTrue();
+    }
+
     [Fact]
     public async Task BulkDelete_AnIdFind_DeletesThatStatusOnce()
     {
         _aps.Setup(r => r.GetByLegacyIdAsync(StoredId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ApsSnapshot { Id = Guid.CreateVersion7(), LegacyId = StoredId, Timestamp = DateTime.UtcNow });
         var decomposer = new Mock<IDeviceStatusDecomposer>();
-        decomposer.Setup(d => d.DeleteStoredAsync(StoredId, WriteOrigin.Live, It.IsAny<CancellationToken>(), It.IsAny<Guid?>()))
+        decomposer.Setup(d => d.DeleteStoredAsync(StoredId, WriteOrigin.Live, It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), false))
             .ReturnsAsync(3);
 
         var deleted = await Service(decomposer.Object)
@@ -73,7 +89,7 @@ public class DeviceStatusServiceWriteTests
 
         deleted.Should().Be(1);
         decomposer.Verify(
-            d => d.DeleteStoredAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()),
+            d => d.DeleteStoredAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<bool>()),
             Times.Once);
         _changes.Deleted.Should().ContainSingle().Which.Id.Should().Be(StoredId);
         _events.Verify(e => e.OnBulkDeletedAsync(1, It.IsAny<CancellationToken>()));
@@ -110,15 +126,15 @@ public class DeviceStatusServiceWriteTests
                 new HistoryRecord<DeviceStatusGroup>(new(null, null, deleted, null, deleted.Timestamp), true),
             ]);
         var decomposer = new Mock<IDeviceStatusDecomposer>();
-        decomposer.Setup(d => d.DeleteStoredAsync(It.IsAny<string>(), WriteOrigin.Live, It.IsAny<CancellationToken>(), It.IsAny<Guid?>()))
+        decomposer.Setup(d => d.DeleteStoredAsync(It.IsAny<string>(), WriteOrigin.Live, It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), true))
             .ReturnsAsync(1);
 
         var count = await Service(decomposer.Object)
             .DeleteDeviceStatusesAsync(FindQuery.ParseDeviceStatus("find[isValid][$ne]=true"));
 
         count.Should().Be(1);
-        decomposer.Verify(d => d.DeleteStoredAsync("live-status", WriteOrigin.Live, It.IsAny<CancellationToken>(), live.Id), Times.Once);
-        decomposer.Verify(d => d.DeleteStoredAsync("deleted-status", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()), Times.Never);
+        decomposer.Verify(d => d.DeleteStoredAsync("live-status", WriteOrigin.Live, It.IsAny<CancellationToken>(), live.Id, true), Times.Once);
+        decomposer.Verify(d => d.DeleteStoredAsync("deleted-status", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]
