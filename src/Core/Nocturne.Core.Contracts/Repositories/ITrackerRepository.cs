@@ -108,6 +108,12 @@ public interface ITrackerRepository
 
     Task<TrackerInstance?> GetInstanceByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// As <see cref="GetInstanceByIdAsync"/>, for a decision and never for an answer: it finds a run the caller's
+    /// history clamp hides.
+    /// </summary>
+    Task<TrackerInstance?> FindRunAsync(Guid id, CancellationToken cancellationToken = default);
+
     /// <summary>Starts a run of <paramref name="definitionId"/>, recorded now and started now unless <paramref name="startedAt"/> says otherwise.</summary>
     Task<TrackerInstance> StartInstanceAsync(
         Guid definitionId,
@@ -172,6 +178,12 @@ public interface ITrackerRepository
     Task<IReadOnlyList<Guid>?> GetDeviceEventCopiesAsync(Guid eventId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The other records of the change the device event <paramref name="eventId"/> describes, whichever of them stands
+    /// for it.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> GetDeviceEventGroupAsync(Guid eventId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Whether one of the device events <paramref name="ids"/> is the one <paramref name="dataSource"/> stored under
     /// <paramref name="syncIdentifier"/>. Reads in the caller's unit.
     /// </summary>
@@ -230,6 +242,30 @@ public interface ITrackerRepository
     /// </summary>
     Task<IReadOnlyList<Guid>> GetDefinitionsCompletedByAsync(
         IReadOnlyCollection<string> completeTreatmentIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Of <paramref name="completeTreatmentIds"/>, those that are the <see cref="TrackerInstance.CompleteTreatmentId"/>
+    /// of a run.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetCompletersAsync(
+        IReadOnlyCollection<string> completeTreatmentIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gives the ended run <paramref name="ended"/> the end <paramref name="completedAt"/> by
+    /// <paramref name="completeTreatmentId"/>, keeping its notes. Call it under the definition's lock
+    /// (<see cref="ExecuteUnderDefinitionLockAsync{T}"/>).
+    /// </summary>
+    /// <returns>
+    /// The run as stored, or null, changing nothing, when it is no longer ended as it was read, or when the end would be
+    /// no later than its start or later than the start of the run after it.
+    /// </returns>
+    Task<TrackerInstance?> MoveEndAsync(
+        TrackerInstance ended,
+        DateTime completedAt,
+        CompletionReason reason,
+        string completeTreatmentId,
         CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -76,7 +76,7 @@ public class EHbA1cDailySumsPostgresTests(EHbA1cDailySumsPostgresTests.Database 
         factory.Setup(f => f.CreateAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new NocturneDbContext(TestContexts.Options(database.AppConnectionString, [statements])) { TenantId = database.Tenant });
         return new DataOverviewService(
-            factory.Object,
+            DataOverviewReaders.Over(factory.Object),
             ReportSignalAvailabilityPostgresTests.Clock(zone),
             Mock.Of<IStatisticsService>(),
             Mock.Of<IPatientRecordRepository>(),

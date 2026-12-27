@@ -70,8 +70,7 @@ public class SettingsController : BaseV3Controller<Settings>
     {
         var parameters = ParseV3QueryParameters();
 
-        var find = FindQuery.Parse(
-            ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria) ?? ConvertV3FilterToV1Find(parameters.Filter));
+        var find = FindQuery.Parse(FindOf(parameters));
         var matching = (await _settings.GetSettingsAsync(cancellationToken))
             .Where(document => find.Matches(JsonSerializer.SerializeToElement(ToServedDocument(document))));
         var settingsList = (parameters.Sort.Descending ? matching.Reverse() : matching)
@@ -112,9 +111,33 @@ public class SettingsController : BaseV3Controller<Settings>
     [ErrorEnvelope]
     public Task<ActionResult> GetSettingsHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    ) =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get settings written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of settings to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    /// <response code="403">The caller lacks settings admin.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/settings/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 403)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.SettingsAdmin)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetSettingsHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3HistoryResponseAsync(
             "settings",
             lastModified,

@@ -5,9 +5,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -18,30 +20,46 @@ using Xunit;
 
 namespace Nocturne.API.Tests.Services.Chat;
 
-/// <summary>A chat message is written in its reader's units and the site's time zone, and neither can stop it.</summary>
+/// <summary>A chat message is written in its reader's units and clock and the site's time zone, and none can stop it.</summary>
 [Trait("Category", "Unit")]
 public class ChatDisplaysTests
 {
     private static readonly Guid Reader = Guid.Parse("0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b");
 
+    private static readonly Guid SiteId = Guid.Parse("0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c");
+
     private readonly Mock<ISubjectRepository> _subjects = new();
 
-    internal static SubjectRecord Member(Guid id, string? units) => new(
+    internal static SubjectRecord Member(Guid id, string? units, string? timeFormat = null) => new(
         id, "test", "test", null, null, null, true, false, false, SubjectKind.Local, false, "approved", null, null,
-        new UserDisplayPreferences { GlucoseUnits = units }.Serialize(), null, DateTime.UnixEpoch, DateTime.UnixEpoch, null, []);
+        new UserDisplayPreferences { GlucoseUnits = units, TimeFormat = timeFormat }.Serialize(), null, DateTime.UnixEpoch, DateTime.UnixEpoch, null, []);
 
-    internal static ChatDisplays Over(Mock<ISubjectRepository> subjects, string site, string? zone)
+    internal static ChatDisplays Over(
+        Mock<ISubjectRepository> subjects, string site, string? zone, string? ownerTimeFormat = null)
     {
         var siteUnits = new Mock<ITenantGlucoseUnits>();
         siteUnits.Setup(s => s.ResolveAsync(It.IsAny<CancellationToken>())).ReturnsAsync(site);
         siteUnits.Setup(s => s.UsesMmolAsync(It.IsAny<CancellationToken>())).ReturnsAsync(site == GlucoseUnitDefaults.Mmol);
         var therapy = new Mock<ITherapySettingsResolver>();
         therapy.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(zone);
-        return Over(subjects.Object, siteUnits.Object, therapy.Object);
+        return Over(subjects.Object, siteUnits.Object, therapy.Object, OwnerReads(ownerTimeFormat));
     }
 
-    private static ChatDisplays Over(ISubjectRepository subjects, ITenantGlucoseUnits site, ITherapySettingsResolver therapy, TimeProvider? time = null) =>
-        new(new SubjectGlucoseUnits(subjects, site), site, therapy, time ?? TimeProvider.System, NullLogger<ChatDisplays>.Instance);
+    private static ITenantAppearanceReader OwnerReads(string? timeFormat)
+    {
+        var appearance = new Mock<ITenantAppearanceReader>();
+        appearance.Setup(a => a.GetTenantAppearanceAsync(SiteId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserDisplayPreferences { TimeFormat = timeFormat });
+        return appearance.Object;
+    }
+
+    private static ChatDisplays Over(
+        ISubjectRepository subjects, ITenantGlucoseUnits site, ITherapySettingsResolver therapy,
+        ITenantAppearanceReader appearance, TimeProvider? time = null) =>
+        new(
+            new SubjectGlucoseUnits(subjects, site), site, therapy,
+            new SubjectTimeFormat(subjects, appearance, Mock.Of<ITenantAccessor>(t => t.TenantId == SiteId)),
+            time ?? TimeProvider.System, NullLogger<ChatDisplays>.Instance);
 
     [Theory]
     [InlineData(GlucoseUnitDefaults.Mmol, GlucoseUnitDefaults.MgDl, GlucoseUnit.MgDl)]
@@ -73,6 +91,29 @@ public class ChatDisplaysTests
         (await Over(_subjects, GlucoseUnitDefaults.MgDl, stored).ResolveAsync(null, CancellationToken.None))
             .TimeZone.Should().Be(expected);
 
+    [Theory]
+    [InlineData("12", "24", TimeFormatPreference.TwentyFourHour)]
+    [InlineData("24", "12", TimeFormatPreference.TwelveHour)]
+    [InlineData("24", null, TimeFormatPreference.TwentyFourHour)]
+    [InlineData(null, null, null)]
+    public async Task A_member_reads_their_own_clock_and_without_a_choice_the_owners(
+        string? owner, string? own, TimeFormatPreference? expected)
+    {
+        _subjects.Setup(s => s.GetAsync(Reader, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Member(Reader, null, own));
+
+        (await Over(_subjects, GlucoseUnitDefaults.MgDl, null, owner).ResolveAsync(Reader, CancellationToken.None))
+            .TimeFormat.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("24", TimeFormatPreference.TwentyFourHour)]
+    [InlineData("12", TimeFormatPreference.TwelveHour)]
+    [InlineData(null, null)]
+    public async Task A_reader_who_is_not_known_gets_the_owners_clock(string? owner, TimeFormatPreference? expected) =>
+        (await Over(_subjects, GlucoseUnitDefaults.MgDl, null, owner).ResolveAsync(null, CancellationToken.None))
+            .TimeFormat.Should().Be(expected);
+
     [Fact]
     public async Task A_failed_read_falls_back_and_does_not_stop_the_message()
     {
@@ -80,15 +121,19 @@ public class ChatDisplaysTests
         site.Setup(s => s.UsesMmolAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new NpgsqlException("down"));
         var therapy = new Mock<ITherapySettingsResolver>();
         therapy.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+        var appearance = new Mock<ITenantAppearanceReader>();
+        appearance.Setup(a => a.GetTenantAppearanceAsync(SiteId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NpgsqlException("down"));
 
-        (await Over(_subjects.Object, site.Object, therapy.Object).ResolveAsync(null, CancellationToken.None))
-            .Should().Be(new ChatDisplay { GlucoseUnits = GlucoseUnit.MgDl, TimeZone = null });
+        (await Over(_subjects.Object, site.Object, therapy.Object, appearance.Object).ResolveAsync(null, CancellationToken.None))
+            .Should().Be(new ChatDisplay { GlucoseUnits = GlucoseUnit.MgDl, TimeZone = null, TimeFormat = null });
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_read_that_does_not_answer_holds_the_message_no_longer_than_the_limit(bool unitsHang)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task A_read_that_does_not_answer_holds_the_message_no_longer_than_the_limit(bool unitsHang, bool zoneHangs)
     {
         static async Task<T> Never<T>(CancellationToken ct)
         {
@@ -102,14 +147,22 @@ public class ChatDisplaysTests
             .Returns((CancellationToken ct) => unitsHang ? Never<bool>(ct) : Task.FromResult(true));
         var therapy = new Mock<ITherapySettingsResolver>();
         therapy.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
-            .Returns((string? _, CancellationToken ct) => Never<string?>(ct));
+            .Returns((string? _, CancellationToken ct) =>
+                zoneHangs ? Never<string?>(ct) : Task.FromResult<string?>("Europe/London"));
+        var appearance = new Mock<ITenantAppearanceReader>();
+        appearance.Setup(a => a.GetTenantAppearanceAsync(SiteId, It.IsAny<CancellationToken>()))
+            .Returns((Guid _, CancellationToken ct) => Never<UserDisplayPreferences>(ct));
 
-        var display = Over(_subjects.Object, site.Object, therapy.Object, clock).ResolveAsync(null, CancellationToken.None);
+        var display = Over(_subjects.Object, site.Object, therapy.Object, appearance.Object, clock).ResolveAsync(null, CancellationToken.None);
         display.IsCompleted.Should().BeFalse();
         clock.Advance(ChatDisplays.ReadLimit);
 
         (await display.WaitAsync(TimeSpan.FromSeconds(30)))
-            .Should().Be(new ChatDisplay { GlucoseUnits = unitsHang ? GlucoseUnit.MgDl : GlucoseUnit.Mmol, TimeZone = null });
+            .Should().Be(new ChatDisplay
+            {
+                GlucoseUnits = unitsHang ? GlucoseUnit.MgDl : GlucoseUnit.Mmol,
+                TimeZone = zoneHangs ? null : "Europe/London",
+            });
     }
 
     [Fact]
@@ -120,12 +173,12 @@ public class ChatDisplaysTests
         var site = new Mock<ITenantGlucoseUnits>();
         site.Setup(s => s.UsesMmolAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException(cts.Token));
 
-        var resolve = () => Over(_subjects.Object, site.Object, Mock.Of<ITherapySettingsResolver>()).ResolveAsync(null, cts.Token);
+        var resolve = () => Over(_subjects.Object, site.Object, Mock.Of<ITherapySettingsResolver>(), OwnerReads(null)).ResolveAsync(null, cts.Token);
 
         await resolve.Should().ThrowAsync<OperationCanceledException>();
     }
 
-    /// <summary>Without it every card shows mg/dL and UTC, and nothing else says so.</summary>
+    /// <summary>Without it every card shows mg/dL, UTC and the bot's clock, and nothing else says so.</summary>
     [Fact]
     public void The_API_registers_the_displays_a_delivery_reads()
     {

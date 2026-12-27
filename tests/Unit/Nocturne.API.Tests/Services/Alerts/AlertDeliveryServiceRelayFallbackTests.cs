@@ -92,7 +92,10 @@ public class AlertDeliveryServiceRelayFallbackTests
         db.Subjects.Add(new SubjectEntity { Id = Owner, Name = "Owner" });
         db.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.NewGuid(), TenantId = Tenant, SubjectId = Owner, DirectPermissions = ["*"],
+            Id = Guid.NewGuid(),
+            TenantId = Tenant,
+            SubjectId = Owner,
+            DirectPermissions = ["*"],
         });
         db.TenantAlertSettings.Add(new TenantAlertSettingsEntity { TenantId = Tenant, FallbackChannels = fallbackChannels });
         await db.SaveChangesAsync();
@@ -331,8 +334,8 @@ public class AlertDeliveryServiceRelayFallbackTests
         await service.DispatchAsync(instance, [first, second], Payload(instance, excursion), CancellationToken.None);
         var sent = await DeliveriesAsync();
 
-        await service.MarkRelayFailedAsync(sent[0].Id, "The relay could not reach Discord", CancellationToken.None);
-        await service.MarkRelayFailedAsync(sent[1].Id, "The relay could not reach Slack", CancellationToken.None);
+        await service.MarkRelayFailedAsync(sent[0].Id, "The relay could not reach Discord", ChatSendFailure.Refused, CancellationToken.None);
+        await service.MarkRelayFailedAsync(sent[1].Id, "The relay could not reach Slack", ChatSendFailure.Refused, CancellationToken.None);
 
         var rows = await DeliveriesAsync();
         rows.Where(d => d.FallbackForDeliveryId != null).Should().ContainSingle()
@@ -352,7 +355,7 @@ public class AlertDeliveryServiceRelayFallbackTests
         async Task FailPendingAsync()
         {
             foreach (var sent in (await DeliveriesAsync()).Where(d => d.Status == "pending"))
-                await service.MarkRelayFailedAsync(sent.Id, "The relay could not send", CancellationToken.None);
+                await service.MarkRelayFailedAsync(sent.Id, "The relay could not send", ChatSendFailure.Refused, CancellationToken.None);
         }
 
         await service.DispatchAsync(instance, channels, Payload(instance, excursion), CancellationToken.None);
@@ -376,7 +379,7 @@ public class AlertDeliveryServiceRelayFallbackTests
         var service = Service();
         await service.DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
 
-        await service.MarkFailedAsync((await DeliveriesAsync())[0].Id, "Cannot send messages to this user", CancellationToken.None);
+        await service.MarkFailedAsync((await DeliveriesAsync())[0].Id, "Cannot send messages to this user", ChatSendFailure.Refused, CancellationToken.None);
 
         _relay.Sends.Should().BeEmpty();
         VerifyOwnerTold(Times.Once());
@@ -395,7 +398,7 @@ public class AlertDeliveryServiceRelayFallbackTests
             await db.SaveChangesAsync();
         }
 
-        await service.MarkFailedAsync(sent.Id, "refused", CancellationToken.None);
+        await service.MarkFailedAsync(sent.Id, "refused", ChatSendFailure.Refused, CancellationToken.None);
 
         var row = (await DeliveriesAsync()).Single(d => d.Id == sent.Id);
         row.Status.Should().Be("failed");
@@ -431,7 +434,7 @@ public class AlertDeliveryServiceRelayFallbackTests
             await db.SaveChangesAsync();
         }
 
-        await service.MarkFailedAsync((await DeliveriesAsync())[0].Id, "refused", CancellationToken.None);
+        await service.MarkFailedAsync((await DeliveriesAsync())[0].Id, "refused", ChatSendFailure.Refused, CancellationToken.None);
 
         (await DeliveriesAsync()).Should().NotContain(d => d.FallbackForDeliveryId != null);
     }
@@ -448,6 +451,7 @@ public class AlertDeliveryServiceRelayFallbackTests
         await service.FallBackAsync(sent.Id, RelayDeliveryWatch.NoStatus, onlyWhilePending: true, CancellationToken.None);
 
         (await DeliveriesAsync()).Should().ContainSingle();
+        _relay.Sends.Should().Equal(true);
     }
 
     [Fact]
@@ -459,12 +463,13 @@ public class AlertDeliveryServiceRelayFallbackTests
         var sent = (await DeliveriesAsync())[0];
 
         (await service.FallBackAsync(sent.Id, RelayDeliveryWatch.NoStatus, onlyWhilePending: true, CancellationToken.None))
-            .Should().BeTrue("the watch counts the silent send against the relay only when it fell back");
+            .Should().BeTrue();
 
         var rows = await DeliveriesAsync();
         rows.Single(d => d.Id == sent.Id).Status.Should().Be("pending");
         rows.Single(d => d.FallbackForDeliveryId == sent.Id).FallbackReason
             .Should().Be("no_status");
+        _relay.Sends.Should().Equal([false], "a send the relay never answers is one it failed");
     }
 
     [Fact]
@@ -558,7 +563,7 @@ public class AlertDeliveryServiceRelayFallbackTests
             await db.SaveChangesAsync();
         }
 
-        await service.MarkFailedAsync((await DeliveriesAsync())[0].Id, "refused", CancellationToken.None);
+        await service.MarkFailedAsync((await DeliveriesAsync())[0].Id, "refused", ChatSendFailure.Refused, CancellationToken.None);
 
         (await DeliveriesAsync()).Should().NotContain(d => d.FallbackForDeliveryId != null);
     }
@@ -605,15 +610,16 @@ public class AlertDeliveryServiceRelayFallbackTests
     [Theory]
     [InlineData("test")]
     [InlineData("fallback")]
-    [InlineData("not relayed")]
-    public async Task Only_an_alerts_own_send_through_the_relay_falls_back(string kind)
+    [InlineData("not a chat")]
+    public async Task Only_an_alerts_own_chat_send_falls_back(string kind)
     {
         var (instance, _) = await SeedAsync();
         var row = await AddDeliveryAsync(instance, d =>
         {
             d.IsTest = kind == "test";
             d.FallbackForDeliveryId = kind == "fallback" ? Guid.CreateVersion7() : null;
-            d.ViaRelay = kind != "not relayed";
+            d.ChannelType = kind == "not a chat" ? ChannelType.Webhook : d.ChannelType;
+            d.ViaRelay = kind != "not a chat";
         });
 
         (await Service().FallBackAsync(row.Id, RelayDeliveryWatch.NoStatus, onlyWhilePending: true, CancellationToken.None))
@@ -692,9 +698,9 @@ public class AlertDeliveryServiceRelayFallbackTests
             });
         var service = Service();
 
-        var one = service.MarkRelayFailedAsync(first.Id, "failed", CancellationToken.None);
+        var one = service.MarkRelayFailedAsync(first.Id, "failed", ChatSendFailure.Unknown, CancellationToken.None);
         await firstReads.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var two = service.MarkRelayFailedAsync(second.Id, "failed", CancellationToken.None);
+        var two = service.MarkRelayFailedAsync(second.Id, "failed", ChatSendFailure.Unknown, CancellationToken.None);
         await Task.WhenAny(two, Task.Delay(200));
         release.SetResult();
         await Task.WhenAll(one, two).WaitAsync(TimeSpan.FromSeconds(10));
@@ -774,7 +780,6 @@ public class AlertDeliveryServiceRelayFallbackTests
         var scopes = new ServiceCollection()
             .AddScoped<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(_ => new SettableTenantAccessor())
             .AddScoped(_ => watchedDeliveries.Object)
-            .AddSingleton<Nocturne.API.Services.Relay.IRelayChannelGate>(_relay)
             .BuildServiceProvider();
         var watch = new RelayDeliveryWatch(
             scopes.GetRequiredService<IServiceScopeFactory>(), clock, Mock.Of<IRuleScopeClassifier>(), NullLogger<RelayDeliveryWatch>.Instance);
@@ -855,7 +860,7 @@ public class AlertDeliveryServiceRelayFallbackTests
             instance, [Discord()], Payload(instance, excursion) with { RuleName = "Night low" }, CancellationToken.None);
         var sent = (await DeliveriesAsync()).Single(d => d.AlertInstanceId == instance);
 
-        await service.MarkRelayFailedAsync(sent.Id, "The relay could not reach Discord", CancellationToken.None);
+        await service.MarkRelayFailedAsync(sent.Id, "The relay could not reach Discord", ChatSendFailure.Refused, CancellationToken.None);
 
         var fallback = (await DeliveriesAsync()).Where(d => d.AlertInstanceId == instance && d.FallbackForDeliveryId != null)
             .Should().ContainSingle().Subject;
@@ -873,7 +878,10 @@ public class AlertDeliveryServiceRelayFallbackTests
             db.Subjects.Add(new SubjectEntity { Id = otherOwner, Name = "Other owner" });
             db.TenantMembers.Add(new TenantMemberEntity
             {
-                Id = Guid.NewGuid(), TenantId = Tenant, SubjectId = otherOwner, DirectPermissions = ["*"],
+                Id = Guid.NewGuid(),
+                TenantId = Tenant,
+                SubjectId = otherOwner,
+                DirectPermissions = ["*"],
             });
             await db.SaveChangesAsync();
         }
@@ -904,7 +912,7 @@ public class AlertDeliveryServiceRelayFallbackTests
         var sent = (await DeliveriesAsync()).Single();
         await service.MarkDeliveredAsync(sent.Id, "m1", null, CancellationToken.None);
 
-        await service.MarkSentMessageFailedAsync(sent.Id, "m1", "The number does not use this platform", CancellationToken.None);
+        await service.MarkSentMessageFailedAsync(sent.Id, "m1", "The number does not use this platform", ChatSendFailure.Refused, CancellationToken.None);
 
         (await DeliveriesAsync()).Should().ContainSingle(d => d.FallbackForDeliveryId == sent.Id);
         VerifyOwnerTold(Times.Once());
@@ -919,7 +927,7 @@ public class AlertDeliveryServiceRelayFallbackTests
         await service.TestFireAsync(Guid.NewGuid(), [Discord()], Payload(Guid.Empty, Guid.Empty), CancellationToken.None);
         var sent = (await DeliveriesAsync()).Single();
 
-        await service.MarkRelayFailedAsync(sent.Id, "The relay could not reach Discord", CancellationToken.None);
+        await service.MarkRelayFailedAsync(sent.Id, "The relay could not reach Discord", ChatSendFailure.Refused, CancellationToken.None);
 
         (await DeliveriesAsync()).Should().ContainSingle().Which.Status.Should().Be("failed");
         VerifyOwnerTold(Times.Never());

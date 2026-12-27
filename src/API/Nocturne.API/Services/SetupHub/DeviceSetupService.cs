@@ -289,8 +289,8 @@ public partial class DeviceSetupService(
     }
 
     /// <summary>
-    /// Deletes a tracker this item created, with its record, in one transaction under the consumable
-    /// lock. A tracker the owner had before is never touched.
+    /// Deletes a tracker this item created, with its managed rules and its record, in one transaction under the
+    /// consumable lock. A tracker the owner had before is never touched.
     /// </summary>
     /// <exception cref="InputRefusedException">No tracker of that kind is offered for the recorded devices.</exception>
     /// <exception cref="ConflictRefusedException">The tracker was not created here.</exception>
@@ -301,24 +301,24 @@ public partial class DeviceSetupService(
             {
                 var (offer, _) = await OfferAsync(kind, token, tx, unit.Context);
                 if (offer.State == TrackerOfferState.Off)
-                    return (Guid?)null;
+                    return null;
                 if (offer.State != TrackerOfferState.AddedHere)
                     throw new ConflictRefusedException("This tracker was there before; change it in tracker settings.");
 
                 var id = offer.DefinitionId!.Value;
+                var rules = await trackerRuleSync.DeleteRulesAsync(unit, id, token);
                 await tx.DeleteDefinitionAsync(id, token);
                 unit.Context.SetupHubAdditions.RemoveRange(await unit.Context.SetupHubAdditions
                     .Where(a => a.ItemKey == SetupHubItemKey.Devices && a.RecordId == id)
                     .ToListAsync(token));
                 await unit.Context.SaveChangesAsync(token);
-                return id;
+                return rules;
             },
             standsWithoutCheck: attempt => attempt is null,
             ct);
 
-        // TrackersController.DeleteDefinition gives the order: the definition, then its rules.
-        if (removed is { } definitionId)
-            await trackerRuleSync.DeleteRulesForDefinitionAsync(definitionId, CancellationToken.None);
+        if (removed is not null)
+            await trackerRuleSync.FinishDeleteAsync(removed, CancellationToken.None);
     }
 
     /// <summary>The offer of <paramref name="kind"/> and the tracker it stands for.</summary>

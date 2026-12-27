@@ -1,11 +1,8 @@
-using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Entities.V4;
-using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -17,18 +14,21 @@ namespace Nocturne.API.Services.Treatments;
 /// <seealso cref="ITreatmentFoodService"/>
 public class TreatmentFoodService : ITreatmentFoodService
 {
-    private readonly INocturneDbContextFactory _contexts;
+    private readonly ICarbIntakeRepository _carbIntakeRepository;
     private readonly ITreatmentFoodRepository _treatmentFoodRepository;
+    private readonly IFoodRepository _foodRepository;
     private readonly ILogger<TreatmentFoodService> _logger;
 
     public TreatmentFoodService(
-        INocturneDbContextFactory contexts,
+        ICarbIntakeRepository carbIntakeRepository,
         ITreatmentFoodRepository treatmentFoodRepository,
+        IFoodRepository foodRepository,
         ILogger<TreatmentFoodService> logger
     )
     {
-        _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
+        _carbIntakeRepository = carbIntakeRepository;
         _treatmentFoodRepository = treatmentFoodRepository;
+        _foodRepository = foodRepository;
         _logger = logger;
     }
 
@@ -38,16 +38,8 @@ public class TreatmentFoodService : ITreatmentFoodService
         CancellationToken cancellationToken = default
     )
     {
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        var carbIntakeEntity = await db
-            .Set<CarbIntakeEntity>()
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == carbIntakeId, cancellationToken);
-
-        if (carbIntakeEntity == null)
-        {
+        if (await _carbIntakeRepository.GetByIdAsync(carbIntakeId, cancellationToken) is not { } carbIntake)
             return null;
-        }
 
         var entries = await _treatmentFoodRepository.GetByCarbIntakeIdAsync(
             carbIntakeId,
@@ -55,11 +47,11 @@ public class TreatmentFoodService : ITreatmentFoodService
         );
 
         var attributedCarbs = entries.Sum(entry => entry.Carbs);
-        var totalCarbs = carbIntakeEntity.Carbs.ToDecimal();
+        var totalCarbs = carbIntake.Carbs.ToDecimal();
 
         return new TreatmentFoodBreakdown
         {
-            CarbIntakeId = carbIntakeEntity.Id,
+            CarbIntakeId = carbIntake.Id,
             Foods = entries.ToList(),
             IsAttributed = entries.Count > 0,
             AttributedCarbs = attributedCarbs,
@@ -77,6 +69,117 @@ public class TreatmentFoodService : ITreatmentFoodService
             carbIntakeIds,
             cancellationToken
         );
+    }
+
+    /// <inheritdoc />
+    public async Task<TreatmentFood?> BuildEntryAsync(
+        Guid carbIntakeId,
+        CarbIntakeFoodValues values,
+        TreatmentFood? existing,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var timeOffset = values.TimeOffsetMinutes ?? existing?.TimeOffsetMinutes ?? 0;
+        var note = values.Note is null ? existing?.Note : values.Note.Trim() is { Length: > 0 } text ? text : null;
+
+        if (existing != null
+            && values.FoodId == null
+            && !values.Carbs.HasValue
+            && !values.Portions.HasValue
+            && !values.InputMode.HasValue)
+        {
+            return new TreatmentFood
+            {
+                Id = existing.Id,
+                CarbIntakeId = carbIntakeId,
+                FoodId = existing.FoodId,
+                Portions = existing.Portions,
+                Carbs = existing.Carbs,
+                CarbsUnknown = existing.CarbsUnknown,
+                TimeOffsetMinutes = timeOffset,
+                Note = note,
+            };
+        }
+
+        Guid? foodId = existing?.FoodId;
+        CatalogFoodPortion? catalogFood = null;
+
+        if (!string.IsNullOrWhiteSpace(values.FoodId))
+        {
+            catalogFood = await _foodRepository.GetCatalogFoodAsync(values.FoodId, cancellationToken);
+
+            if (catalogFood == null)
+                return null;
+            foodId = catalogFood.Id;
+        }
+        else if (foodId.HasValue)
+        {
+            catalogFood = await _foodRepository.GetCatalogFoodAsync(foodId.Value, cancellationToken);
+        }
+
+        // A line needs carbs above 0 to be worth adding, but unknown carbs can turn out to be 0.
+        if (existing is { CarbsUnknown: true } && values.Carbs == 0m && foodId == existing.FoodId)
+        {
+            return new TreatmentFood
+            {
+                CarbIntakeId = carbIntakeId,
+                FoodId = foodId,
+                Portions = existing.Portions,
+                Carbs = 0m,
+                TimeOffsetMinutes = timeOffset,
+                Note = note,
+            };
+        }
+
+        var portions = values.Portions ?? existing?.Portions ?? 0m;
+        var carbs = values.Carbs ?? existing?.Carbs ?? 0m;
+
+        var inputMode = values.InputMode ?? (
+            values.Carbs.HasValue && !values.Portions.HasValue
+                ? CarbIntakeFoodInputMode.Carbs
+                : CarbIntakeFoodInputMode.Portions);
+
+        if (!foodId.HasValue)
+        {
+            return carbs <= 0m
+                ? null
+                : new TreatmentFood
+                {
+                    CarbIntakeId = carbIntakeId,
+                    FoodId = null,
+                    Portions = 0m,
+                    Carbs = carbs,
+                    TimeOffsetMinutes = timeOffset,
+                    Note = note,
+                };
+        }
+
+        if (catalogFood == null)
+            return null;
+
+        var carbsPerPortion = catalogFood.CarbsPerPortion.ToDecimal();
+
+        if (inputMode == CarbIntakeFoodInputMode.Portions)
+        {
+            if (portions <= 0m) return null;
+            carbs = Math.Round(carbsPerPortion * portions, 1, MidpointRounding.AwayFromZero);
+        }
+        else
+        {
+            if (carbs < 0m || carbsPerPortion <= 0m) return null;
+            portions = Math.Round(carbs / carbsPerPortion, 2, MidpointRounding.AwayFromZero);
+            if (portions <= 0m) return null;
+        }
+
+        return new TreatmentFood
+        {
+            CarbIntakeId = carbIntakeId,
+            FoodId = foodId,
+            Portions = portions,
+            Carbs = carbs,
+            TimeOffsetMinutes = timeOffset,
+            Note = note,
+        };
     }
 
     /// <inheritdoc />

@@ -74,6 +74,12 @@ public sealed class ResumePoints
     /// </summary>
     public ResumePoints StartingAt(DateTime? start) => new(Scheduled, _points, hasRunStart: true, start, _estimates);
 
+    /// <summary>These points, with <paramref name="family"/> resuming from <paramref name="at"/>.</summary>
+    internal ResumePoints WithPoint(ResumeFamily family, DateTime at) =>
+        new(Scheduled,
+            new Dictionary<ResumeKey, Task<DateTime?>>(_points) { [family] = Task.FromResult<DateTime?>(at) },
+            HasRunStart, RunStart, _estimates);
+
     /// <summary>Whether the base read <paramref name="family"/>'s point for the run.</summary>
     internal bool Holds(ResumeFamily family) => _points.ContainsKey(family);
 

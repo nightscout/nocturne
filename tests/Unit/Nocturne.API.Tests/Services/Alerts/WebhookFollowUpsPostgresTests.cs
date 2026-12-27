@@ -517,7 +517,7 @@ public sealed class WebhookFollowUpsPostgresTests(WebhookFollowUpsPostgresTests.
 
     private AlertAcknowledgementService Acknowledgements() => new(
         new SuppliedContextFactory(Context), _broadcast.Object, Mock.Of<ITenantMemberService>(), Mock.Of<IEngineAlarmRelay>(),
-        Lifecycles.Engine(), NullLogger<AlertAcknowledgementService>.Instance, TimeProvider.System, followUps: FollowUps());
+        AlertReceipts.Over(new SuppliedContextFactory(Context)), Lifecycles.Engine(), NullLogger<AlertAcknowledgementService>.Instance, TimeProvider.System, followUps: FollowUps());
 
     private WebhookFollowUps FollowUps()
     {

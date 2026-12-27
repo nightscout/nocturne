@@ -26,6 +26,12 @@ public interface ITherapySettingsResolver
     Task<double?> GetCarbAbsorptionRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default);
 
     /// <summary>
+    /// Whether the person takes no insulin (<see cref="Core.Models.V4.TherapyType.NoInsulin"/>), so a
+    /// calculation that only doses insulin does not apply to them.
+    /// </summary>
+    Task<bool> TakesNoInsulinAsync(CancellationToken ct = default);
+
+    /// <summary>
     /// Returns the IANA timezone for the profile now, or null if not set.
     /// </summary>
     Task<string?> GetTimezoneAsync(string? specProfile = null, CancellationToken ct = default);

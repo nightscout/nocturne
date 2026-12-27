@@ -192,6 +192,14 @@ public class Treatment : ProcessableDocumentBase
     public UnreadDoses UnreadDoses { get; set; }
 
     /// <summary>
+    /// The dose fields a write sent as no number, by the name and with the value it sent
+    /// (<see cref="UnreadDoseFields.KeepSent"/>), or null when there are none. For the rejected uploads alone, which show
+    /// the owner what to enter by hand: never stored with the treatment, never on the wire, never in a log.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, JsonElement>? UnreadDosesAsSent { get; set; }
+
+    /// <summary>
     /// Protein content in grams
     /// </summary>
     [JsonPropertyName("protein")]
@@ -1057,6 +1065,20 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonIgnore]
     public bool CarbsAreTakenAway { get; set; }
+
+    /// <summary>
+    /// Whether the treatment was read, to be edited, without carbs stored with its bolus that reads show another source's
+    /// copy of. A write of it leaves those: whoever changed it was not shown them. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public bool LeavesHiddenCarbs { get; set; }
+
+    /// <summary>
+    /// Whether it was put together from a dose and the exercise, fingerstick or other event stored beside it, to be
+    /// changed in part. What it holds of the dose is then written even alone, which an upload of that event type is not.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasDoseBeside { get; set; }
 
     /// <summary>
     /// Whether it is served from a bolus and carbs that are not one record of one writer: they have ids of their own,

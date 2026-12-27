@@ -413,10 +413,12 @@ public partial class TandemE2eSyncTests
         System.Text.RegularExpressions.Regex.Replace(logEvent, "\"pumpDateTime\": \"[^\"]*\"", "\"pumpDateTime\": null");
 
     /// <summary>One run over 14 to 18 May whose log is <paramref name="log"/> as it stands, with times that cannot be read.</summary>
-    private static async Task<(Fixture Fixture, SyncResult Result)> RunOverAsync(params string[] log)
+    private static Task<(Fixture Fixture, SyncResult Result)> RunOverAsync(params string[] log) => RunOverAsync(null, log);
+
+    private static async Task<(Fixture Fixture, SyncResult Result)> RunOverAsync(StoringConnectorPublisher? store, string[] log)
     {
         var fixture = new Fixture(
-            PumperUpTo("2026-05-18T10:00:00", first: "2026-05-10T00:00:00"), clock: At(5, 18, 15), timezoneOffset: 0, timeZoneId: "UTC")
+            PumperUpTo("2026-05-18T10:00:00", first: "2026-05-10T00:00:00"), publisher: store, clock: At(5, 18, 15), timezoneOffset: 0, timeZoneId: "UTC")
         {
             Answers = request => request.Contains("pump-logs")
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(PumpLogsOf(log), Encoding.UTF8, "application/json") }
@@ -437,6 +439,60 @@ public partial class TandemE2eSyncTests
         result.ItemsUnreadable.Should().Be(0);
         fixture.Publisher.Boluses.Should().BeEmpty();
         PositionOf(fixture).Should().Be(new TandemPosition(0, 1000, Utc(2026, 5, 15, 9, 0, 0)));
+    }
+
+    /// <summary>The extended part, its bolus and a clock that ran ahead all name one dose, and a reading has its own key.</summary>
+    [Fact]
+    public async Task What_the_log_left_out_stands_under_one_key_until_a_sync_reads_it()
+    {
+        var store = new StoringConnectorPublisher();
+        async Task SyncAsync(params string[] log) => (await RunOverAsync(store, log)).Result.Success.Should().BeTrue();
+        var bolus = Completed(20, 1110, "2026-05-15T22:01:00", 1);
+        var end = Completed(21, 1300, "2026-05-16T01:01:00", 3);
+        var reading = Logs.Cgm(1000, "2026-05-15T09:00:00", "2026-05-15T09:00:00", 120);
+
+        await SyncAsync(end, WithoutTime(reading));
+        var dose = store.Unread.Standing.Values.Should().ContainSingle(r => r.Kind == UnreadRecordKind.Insulin).Subject;
+        dose.At.Should().Be(Utc(2026, 5, 16, 1, 1, 0));
+        store.Unread.Standing.Values.Should().ContainSingle(r => r.Kind == UnreadRecordKind.Record);
+
+        foreach (var log in new string[][] { [WithoutTime(bolus), end], [Completed(20, 1110, "2026-05-19T10:00:00", 1)] })
+        {
+            await SyncAsync([.. log, WithoutTime(reading)]);
+            store.Unread.Standing.Should().HaveCount(2).And.ContainKey(dose.Key);
+            store.Unread.Standing[dose.Key].At.Should().BeNull();
+        }
+
+        await SyncAsync(bolus, end, reading);
+        store.Unread.Standing.Should().BeEmpty();
+    }
+
+    /// <summary>The bolus is stored with its extended part as programmed, with its end, with its immediate part alone, or not.</summary>
+    [Theory]
+    [InlineData("running", 0)]
+    [InlineData("ended", 0)]
+    [InlineData("immediate", 1)]
+    [InlineData("none", 1)]
+    public async Task The_end_of_an_extended_bolus_read_alone_is_a_missing_dose_unless_the_stored_bolus_has_that_part(string stored, int missing)
+    {
+        var store = new StoringConnectorPublisher();
+        async Task<SyncResult> SyncAsync(params string[] log) => (await RunOverAsync(store, log)).Result;
+        string[] given =
+            [.. Request(1100, "2026-05-15T22:00:00", 0, 0, options: 1, percentNow: 25, minutes: 180), Completed(20, 1110, "2026-05-15T22:01:00", 1)];
+        string[]? before = stored switch
+        {
+            "running" => [.. given, ExtendedPart],
+            "ended" => [.. given, ExtendedPart, ExtendedEnd],
+            "immediate" => given,
+            _ => null,
+        };
+        if (before is not null)
+            await SyncAsync(before);
+
+        var result = await SyncAsync(ExtendedEnd);
+
+        result.DosesUnreadable.Should().Be(missing);
+        store.Unread.Standing.Should().HaveCount(missing);
     }
 
     [Fact]

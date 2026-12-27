@@ -213,6 +213,34 @@ public class EntryReadServiceFindFilterTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>
+    /// A reading hidden behind another source's copy of it is in no window read; its own id still names it, under
+    /// either field name.
+    /// </summary>
+    [Theory]
+    [InlineData("_id")]
+    [InlineData("identifier")]
+    public async Task Find_ByTheIdAHiddenDuplicateWasSentWith_ServesTheGroupUnderBothFieldNames(string field)
+    {
+        const string sent = "xdrip-0b6f7e4a";
+        var shown = MakeSg(Now, 121);
+        var hidden = MakeSg(Now, 118);
+        SetupSg(shown);
+        _sgRepo.Setup(r => r.GetByLegacyIdAsync(sent, It.IsAny<CancellationToken>())).ReturnsAsync(hidden);
+        _sgRepo.Setup(r => r.GetServedPrimaryIdAsync(hidden.Id, It.IsAny<CancellationToken>())).ReturnsAsync(shown.Id);
+        _sgRepo.Setup(r => r.GetByIdAsync(shown.Id, It.IsAny<CancellationToken>())).ReturnsAsync(shown);
+        _sgRepo.Setup(r => r.GetServedForEntriesAsync(shown, It.IsAny<CancellationToken>())).ReturnsAsync(shown);
+
+        foreach (var find in new[]
+                 {
+                     $$"""{"{{field}}":"{{sent}}"}""", $$"""{"{{field}}":{"$in":["{{sent}}","unknown"]} }""",
+                 })
+        {
+            (await _sut.QueryAsync(new EntryQuery { Find = find, Count = 10 })).Select(e => e.Sgv).Should().Equal(121);
+            (await _sut.CountAsync(find)).Should().Be(1);
+        }
+    }
+
     private static MeterGlucose MakeMbg(DateTime ts) => new()
     {
         Id = Guid.NewGuid(),

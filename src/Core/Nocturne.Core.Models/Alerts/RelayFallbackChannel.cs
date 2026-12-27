@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.Alerts;
 
-/// <summary>A channel of this server that gets an alert a channel on Nocturne Relay could not deliver.</summary>
+/// <summary>A channel of this server that gets an alert a chat channel could not deliver, and the messages of a relay outage.</summary>
 /// <param name="ChannelType">The kind of channel.</param>
 /// <param name="Destination">Where it sends: see <see cref="ChannelDestinations"/>.</param>
 /// <param name="Secret">A webhook's signing secret as ciphertext, or null to send unsigned.</param>

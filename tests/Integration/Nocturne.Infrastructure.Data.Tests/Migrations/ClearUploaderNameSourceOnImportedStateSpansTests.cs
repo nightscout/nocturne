@@ -14,6 +14,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 public class ClearUploaderNameSourceOnImportedStateSpansFixture : IAsyncLifetime
 {
     internal const string Previous = "20261223163533_AddMuteOrigin";
+    private const string Migration = "20261223191059_ClearUploaderNameSourceOnImportedStateSpans";
 
     internal static readonly Guid TenantA = Guid.Parse("a1111111-1111-7111-8111-111111116294");
     internal static readonly Guid TenantB = Guid.Parse("b2222222-2222-7222-8222-222222226294");
@@ -86,16 +87,16 @@ public class ClearUploaderNameSourceOnImportedStateSpansFixture : IAsyncLifetime
 
         await SeedAsync();
         await ReadAsync(Before);
-        await MigrateToAsync(null);
+        await MigrateToAsync(Migration);
         await ReadAsync(AfterUp);
         await MigrateToAsync(Previous);
-        await MigrateToAsync(null);
+        await MigrateToAsync(Migration);
         await ReadAsync(AfterSecondUp);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private async Task MigrateToAsync(string? target)
+    private async Task MigrateToAsync(string target)
     {
         await using var context = new NocturneDbContext(TestContexts.MigrationsOptions(Migrator));
         await context.GetService<IMigrator>().MigrateAsync(target);
