@@ -1094,13 +1094,13 @@ internal sealed class LegacyTreatmentStore(
         return notes.OrderBy(note => note.Id).ToLookup(note => note.LegacyId);
     }
 
-    /// <summary>The treatment <paramref name="tempBasal"/> is served as by its own row, with its text of <paramref name="notes"/>.</summary>
+    /// <summary>The treatment <paramref name="tempBasal"/> is served as by its own row, with its Note of <paramref name="notes"/>.</summary>
     private static Treatment Served(TempBasal tempBasal, ILookup<string?, Note> notes)
     {
         var treatment = TempBasalToTreatmentMapper.ToTreatment(tempBasal);
         if (tempBasal.LegacyId is { Length: > 0 } key && notes[key].FirstOrDefault() is { } note)
         {
-            treatment.Notes = note.Text;
+            NoteBeside.Of(note).ServeOn(treatment);
             treatment.SrvModified = Math.Max(treatment.SrvModified ?? 0, note.ModifiedAt.ToMills());
         }
 

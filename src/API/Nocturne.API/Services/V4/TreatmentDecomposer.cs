@@ -566,6 +566,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Write<V4Models.Note>();
         }
 
+        // Nightscout announces a flagged treatment of any type, also of one no record is made of.
+        if (treatment.IsAnnouncement == true && writes.Count == 0 && !delegateToStateSpan && !isEmptyDose)
+            Write<V4Models.Note>();
+
         // Unread insulin keeps a temp basal too, and an unread rate a bolus: the document may have changed the kind of
         // the stored dose, and dropping that one would leave nothing in its place.
         HashSet<Type> keeps = [];
@@ -1397,7 +1401,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.Note
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedRest.Keep(UploadedPumpFields.KeepWithPumpId(fields, treatment), treatment, []),
+            AdditionalProperties = UploadedRest.Keep(UploadedPumpFields.KeepWithPumpId(fields, treatment), treatment, [UploadedRest.IsAnnouncement]),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Text = treatment.Notes ?? string.Empty,
             EventType = treatment.EventType,
@@ -2576,6 +2580,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var stored = await LoadStoredAsync(treatments.Select(t => t.Id), ct);
         var classifications = treatments.Select(ClassifyTreatment).ToList();
         stored = stored with { OfAnother = HeldForAnotherRecord(treatments, classifications) };
+        using var storedBefore = StoredTreatmentsScope.Open(stored.LegacyIds());
         var storedCorrelations = stored.CorrelationIds();
         foreach (var id in treatments.Select(t => t.Id).OfType<string>())
         {
@@ -3748,6 +3753,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         public Dictionary<string, HashSet<Type>> Kinds() =>
             Group.GroupBy(r => r.LegacyId, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Select(r => r.Model).ToHashSet(), StringComparer.Ordinal);
+
+        /// <summary>The legacy ids a live row or span is stored under, those the caller's history clamp hides included.</summary>
+        public IEnumerable<string> LegacyIds() => Group.Select(r => r.LegacyId).Concat(SpanRows.Keys);
 
         /// <summary>The legacy ids a live row the caller's history clamp shows is stored under.</summary>
         public HashSet<string> Shown() =>
@@ -4997,6 +5005,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ? Added(Attributed(Mapped(() => BuildProfileActivation(treatment, correlationId)), stored.Of<V4Models.ProfileActivation>(), (m, d) => m.DeviceId = d))
             : null;
         var span = BuildSpan(treatment, c);
+        LeaveAnnouncementToOne();
         if (span is not null)
         {
             var category = span.Category.ToString();
@@ -5047,6 +5056,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 models.AbsentUnkeyedMealCarbs[id!] = absent;
         }
         models.Classified.Add(batched);
+
+        // The Note has the text, and a span or the record of the event type itself has that type, where a dose beside
+        // it would be announced as a dose.
+        void LeaveAnnouncementToOne()
+        {
+            if (treatment.IsAnnouncement != true)
+                return;
+
+            V4Models.IV4Record?[] records = [note, activation, deviceEvent, tempBasal, bgCheck, calculation, bolus, carbs];
+            foreach (var other in records.OfType<V4Models.IV4Record>().Skip(span is null ? 1 : 0))
+                UploadedRest.LeaveAnnouncementToAnother(other.AdditionalProperties);
+        }
     }
 
     /// <summary>

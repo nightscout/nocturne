@@ -20,6 +20,10 @@ namespace Nocturne.Core.Models;
 /// has that dose. An <c>isSMB</c> of true is served only while the bolus is still automatic, which it makes it.
 /// <c>programmed</c> has a column and restates nothing: it is what the pump was asked for, whatever it delivered.
 /// </para>
+/// <para>
+/// <see cref="IsAnnouncement"/> is kept by one record of the treatment, since a client is told of the treatment when
+/// the record that holds it is stored (<see cref="LeaveAnnouncementToAnother"/>).
+/// </para>
 /// </remarks>
 public static class UploadedRest
 {
@@ -45,6 +49,7 @@ public static class UploadedRest
     private const string Glucose = "glucose";
     private const string GlucoseType = "glucoseType";
     public const string Units = "units";
+    public const string IsAnnouncement = "isAnnouncement";
 
     /// <summary>The fields a BG check holds itself.</summary>
     public static readonly IReadOnlyCollection<string> FingerstickFields = [Glucose, GlucoseType, Units];
@@ -101,6 +106,7 @@ public static class UploadedRest
         if (edit.KeepsUploadedRest)
             return;
 
+        edit.IsAnnouncement ??= replaced.IsAnnouncement;
         edit.EnteredInsulin ??= replaced.EnteredInsulin;
         edit.SplitNow ??= replaced.SplitNow;
         edit.SplitExt ??= replaced.SplitExt;
@@ -144,6 +150,7 @@ public static class UploadedRest
         Read(Type, treatment.BolusType);
         Read(IsBasalInsulin, treatment.IsBasalInsulin);
         Read(BolusCalculatorResult, treatment.BolusCalculatorResult);
+        Read(IsAnnouncement, treatment.IsAnnouncement);
         // The BG check of the treatment serves them, and a second record with them would be a second fingerstick.
         if (!string.Equals(treatment.EventType, TreatmentTypes.BgCheck, StringComparison.OrdinalIgnoreCase))
         {
@@ -172,6 +179,20 @@ public static class UploadedRest
     public static Dictionary<string, object?> KeepNoMore(Dictionary<string, object?>? record) =>
         KeptField.Value(record, Key) is not null ? record! : KeptField.Add(record, Key, KeptField.Add(null, FieldsKey, new Dictionary<string, object?>()))!;
 
+    /// <summary>Takes the flag of an announcement from <paramref name="record"/>, whose treatment has it on another record.</summary>
+    public static void LeaveAnnouncementToAnother(IReadOnlyDictionary<string, object?>? record)
+    {
+        if (KeptField.Value(record, Key) is Dictionary<string, object?> kept && KeptField.Value(kept, FieldsKey) is Dictionary<string, object?> fields)
+            fields.Remove(IsAnnouncement);
+    }
+
+    /// <summary>Serves the flag of an announcement that <paramref name="record"/>, one of the records of the treatment, holds.</summary>
+    public static void RestoreAnnouncement(Treatment treatment, IReadOnlyDictionary<string, object?>? record)
+    {
+        if (Fields(record, dose: null) is { } rest)
+            treatment.IsAnnouncement ??= KeptField.Bool(rest, IsAnnouncement);
+    }
+
     /// <summary>
     /// Serves what <see cref="Keep"/> kept on <paramref name="treatment"/>, projected from the record. A field the
     /// projection already gave it stays as it is.
@@ -190,17 +211,19 @@ public static class UploadedRest
         treatment.Glucose ??= KeptField.Double(rest, Glucose);
         treatment.GlucoseType ??= KeptField.String(rest, GlucoseType);
         treatment.Units ??= KeptField.String(rest, Units);
+        treatment.IsAnnouncement ??= KeptField.Bool(rest, IsAnnouncement);
         RestoreUnread(treatment, rest);
     }
 
     /// <summary>
     /// Serves on a meal, projected with the rest of its bolus, the fields only its carbs were uploaded with. The
-    /// bolus speaks for every field a treatment model reads.
+    /// bolus speaks for every other field a treatment model reads.
     /// </summary>
     public static void RestoreCarbs(Treatment meal, CarbIntake carbs)
     {
         if (Fields(carbs.AdditionalProperties, dose: null) is { } rest)
             RestoreUnread(meal, rest);
+        RestoreAnnouncement(meal, carbs.AdditionalProperties);
     }
 
     /// <summary>
@@ -250,7 +273,7 @@ public static class UploadedRest
 
     private static readonly HashSet<string> ReadByTheModel = new(StringComparer.Ordinal)
     {
-        InsulinType, Automatic, Type, IsBasalInsulin, BolusCalculatorResult, Glucose, GlucoseType, Units,
+        InsulinType, Automatic, Type, IsBasalInsulin, BolusCalculatorResult, Glucose, GlucoseType, Units, IsAnnouncement,
     };
 
     private static void RestoreUnread(Treatment treatment, IReadOnlyDictionary<string, object?> rest)
