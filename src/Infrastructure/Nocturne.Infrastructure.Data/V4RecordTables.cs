@@ -275,6 +275,7 @@ internal static class V4RecordTables
         nameof(IEntityCreated.CreatedAt),
         nameof(IEntityTimestamped.UpdatedAt),
         nameof(ISoftDeletable.DeletedAt),
+        NocturneDbContext.ReleasedDeleteAtProperty,
     ];
 
     private static readonly ConcurrentDictionary<IEntityType, string[]> RecordTimes = new();
