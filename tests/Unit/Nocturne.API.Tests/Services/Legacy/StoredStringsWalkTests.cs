@@ -322,7 +322,7 @@ public class StoredStringsWalkTests
         foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             // Kept as it was sent, and never stored with the treatment nor served with it.
-            if (property.GetIndexParameters().Length > 0 || property is { Name: nameof(Treatment.UnreadDosesAsSent) })
+            if (property.GetIndexParameters().Length > 0 || property is { Name: nameof(Treatment.UnreadDosesAsSent) or nameof(Treatment.ReadDosesAsSent) })
                 continue;
 
             if (StoredStrings.IsSkipped(property.PropertyType) && HoldsStrings(property.PropertyType, new HashSet<Type>()))

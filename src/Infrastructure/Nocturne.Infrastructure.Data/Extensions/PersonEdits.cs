@@ -271,22 +271,25 @@ public static class PersonEdits
     }
 
     /// <summary>
-    /// Whether an audited update of a bolus changed a field that is a person's to change. A request of theirs can write
-    /// others: a pump they add is stamped on every bolus it explains.
+    /// Whether an audited update of a bolus or carb intake changed a field that is a person's to change. A request of
+    /// theirs can write others: a pump they add is stamped on every bolus it explains.
     /// </summary>
-    internal static bool ChangesABolus(string changesJson)
+    internal static bool ChangesAPersonsField(Type entity, string changesJson)
     {
         using var changes = JsonDocument.Parse(changesJson);
-        return BolusFields.SelectMany(field => field.Properties).Any(name => changes.RootElement.TryGetProperty(name, out _));
+        var properties = entity == typeof(BolusEntity) ? BolusFields.SelectMany(field => field.Properties)
+            : entity == typeof(CarbIntakeEntity) ? CarbIntakeFields.SelectMany(field => field.Properties)
+            : throw new ArgumentException($"The fields of {entity.Name} are not read here.", nameof(entity));
+        return properties.Any(name => changes.RootElement.TryGetProperty(name, out _));
     }
 
-    /// <summary>As <see cref="TimeReplacedBy"/>, for the insulin of a bolus.</summary>
-    internal static double? InsulinReplacedBy(string changesJson)
+    /// <summary>As <see cref="TimeReplacedBy"/>, for the number <paramref name="property"/> held.</summary>
+    internal static double? NumberReplacedBy(string changesJson, string property)
     {
         using var changes = JsonDocument.Parse(changesJson);
-        return changes.RootElement.TryGetProperty(nameof(Bolus.Insulin), out var insulin)
-               && insulin.TryGetProperty("old", out var old) && old.TryGetDouble(out var units)
-            ? units
+        return changes.RootElement.TryGetProperty(property, out var change)
+               && change.TryGetProperty("old", out var old) && old.ValueKind == JsonValueKind.Number && old.TryGetDouble(out var number)
+            ? number
             : null;
     }
 
@@ -331,6 +334,18 @@ public static class PersonEdits
             : rows.Where(row =>
                 ((row.SysCreatedAt < since && row.SysUpdatedAt > row.SysCreatedAt)
                     || edits.Any(a => a.EntityId == row.Id)) == edited);
+    }
+
+    /// <summary>
+    /// The rows a person did anything to that the audit log holds, for a table whose edits replace the row, which the log
+    /// keeps as a delete and not as an update.
+    /// </summary>
+    internal static IQueryable<T> WhereTouchedByPerson<T>(this IQueryable<T> rows, NocturneDbContext context)
+        where T : class, IIdentified
+    {
+        var type = MutationAuditInterceptor.EntityName(typeof(T));
+        return rows.Where(row => context.MutationAuditLog.Any(a =>
+            a.EntityType == type && a.EntityId == row.Id && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!)));
     }
 
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>

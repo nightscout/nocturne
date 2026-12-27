@@ -1119,7 +1119,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// </summary>
     private long? HeaderCursor() =>
         V3UploadTime.Read(Request.Headers.LastModified.ToString()) is { } time
-        && time.Mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+        && RepresentableInstant.Holds(time.Mills)
             ? time.Mills - time.Mills % 1000 : null;
 
     /// <summary>

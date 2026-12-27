@@ -368,7 +368,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Never);
 
     private void VerifyFinishedOnce(string id) => _statusKeys.Verify(k => k.FinishWriteAsync(
-        Source, It.Is<IReadOnlyDictionary<string, string>>(f => f.Count == 1 && f[id] == FingerprintOf(Status(id))),
+        Source, It.Is<IReadOnlyDictionary<string, string>>(f => f.Count == 1 && f.ContainsKey(id) && f[id] == FingerprintOf(Status(id))),
         It.IsAny<CancellationToken>()), Times.Once);
 
     [Fact]
@@ -484,6 +484,21 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         (await publisher.PublishRecentDeviceStatusAsync([Status("ds-late")], Source, WriteOrigin.Live)).Should().BeNull();
 
         _createdStatuses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_status_whose_rewrite_is_refused_does_not_hold_back_the_next_one()
+    {
+        var publisher = StatusPublisher(["ds-refused", "ds"], ("ds-refused", "old"), ("ds", "old"));
+        _deviceStatuses
+            .Setup(d => d.RewriteFromUpstreamAsync(
+                It.Is<IReadOnlyList<DeviceStatus>>(s => s[0].Id == "ds-refused"), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InputRefusedException(RepresentableInstant.Message));
+
+        (await publisher.PublishRecentDeviceStatusAsync([Status("ds-refused"), Status("ds")], Source, WriteOrigin.Live)).Should().Be(2);
+
+        _rewrittenStatuses.Should().Equal("ds");
+        VerifyFinishedOnce("ds");
     }
 
     [Theory]

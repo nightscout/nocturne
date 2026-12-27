@@ -339,6 +339,222 @@ public class V1UploadShapesIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await GetAsync("treatments")).GetRawText().Should().NotContain(sent);
     }
 
+    /// <summary>A patch keeps the stored length for one that is no number, and answers as Nightscout does.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1_800_000L)]
+    public async Task A_length_that_cannot_be_read_in_a_v3_patch_is_shown_to_the_owner(long? exactly)
+    {
+        await PostAsync("treatments", new { _id = Id, eventType = "Temp Basal", absolute = 1.5, duration = 30, durationInMilliseconds = exactly, created_at = Recent });
+
+        using var response = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{Id}", new { duration = "45 min" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).Should().Be("""{"status":200}""");
+        var rejected = (await RejectedAsync()).Should().ContainSingle().Subject;
+        rejected.Reason.Should().Contain("duration").And.Contain("the rest of the treatment is stored").And.NotContain("45");
+        Kept(rejected).GetProperty("duration").GetString().Should().Be("45 min");
+        Kept(rejected).GetProperty("absolute").GetDouble().Should().Be(1.5);
+        (await GetAsync("treatments")).EnumerateArray().Should().ContainSingle().Which.GetProperty("duration").GetDouble().Should().Be(30);
+
+        using var readable = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{Id}", new { duration = 45, notes = "abc" });
+        readable.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await RejectedAsync()).Should().ContainSingle().Which.Occurrences.Should().Be(1, "this one lost no dose");
+    }
+
+    /// <summary>v3 and the socket refuse a dose that is no number while they read it. The answer stays, and the owner is told.</summary>
+    [Theory]
+    [InlineData("v3", "insulin")]
+    [InlineData("v3", "carbs")]
+    [InlineData("v3 bulk", "insulin")]
+    [InlineData("v3 replace", "insulin")]
+    [InlineData("v3 patch", "insulin")]
+    [InlineData("v3 patch", "carbs")]
+    [InlineData("socket", "insulin")]
+    [InlineData("socket", "carbs")]
+    [InlineData("socket update", "insulin")]
+    public async Task A_dose_that_a_client_is_refused_for_is_shown_to_the_owner_as_it_was_sent(string client, string field)
+    {
+        const string sent = "7 units";
+        var stored = new JsonObject
+        {
+            ["identifier"] = Id,
+            ["_id"] = Id,
+            ["eventType"] = "Meal Bolus",
+            ["insulin"] = 2,
+            ["carbs"] = 20,
+            ["date"] = Recent.ToUnixTimeMilliseconds(),
+            ["created_at"] = RecentText,
+            ["utcOffset"] = 0,
+            ["app"] = "synthetic",
+        };
+        var body = stored.DeepClone().AsObject();
+        body[field] = sent;
+        var change = new JsonObject { ["notes"] = "changed", [field] = sent };
+        var changes = client is "v3 replace" or "v3 patch" or "socket update";
+        if (changes)
+            await PostAsync("treatments", stored);
+
+        // The second is a resend.
+        foreach (var _ in new[] { 1, 2 })
+        {
+            using var response = client switch
+            {
+                "v3" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", body),
+                "v3 bulk" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments/bulk", new JsonArray(
+                    new JsonObject { ["eventType"] = "Note", ["notes"] = "hi", ["created_at"] = RecentText }, body.DeepClone())),
+                "v3 replace" => await AuthenticatedClient.PutAsJsonAsync($"/api/v3/treatments/{Id}", WithoutIds(body)),
+                "v3 patch" => await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{Id}", change),
+                _ => null,
+            };
+            if (response is not null)
+            {
+                response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+                JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("message").GetString()
+                    .Should().Be(client == "v3 patch" ? "Invalid request data" : $"Bad or missing {field} field");
+                continue;
+            }
+
+            var refused = () => WithTenantScopeAsync(async services =>
+            {
+                var treatments = services.GetServices<ILegacySocketCollection>().Single(c => c.Name == "treatments");
+                if (client == "socket")
+                    return (await treatments.AddAsync(body.DeepClone().AsObject(), CancellationToken.None)).Count > 0;
+                var document = await treatments.FindAsync(Id, CancellationToken.None);
+                return await document!.ChangeAsync(change.DeepClone().AsObject(), [], CancellationToken.None);
+            });
+            await refused.Should().ThrowAsync<JsonException>();
+        }
+
+        var rejected = (await RejectedAsync()).Should().ContainSingle().Subject;
+        rejected.Occurrences.Should().Be(2);
+        rejected.Reason.Should().Contain(field).And.Contain("refused").And.NotContain(sent);
+        var kept = Kept(rejected);
+        kept.GetProperty(field).GetString().Should().Be(sent);
+        kept.GetProperty(field == "insulin" ? "carbs" : "insulin").GetDouble().Should().Be(field == "insulin" ? 20 : 2);
+        kept.GetProperty("eventType").GetString().Should().Be("Meal Bolus");
+        kept.TryGetProperty("notes", out var notes).Should().Be(notes.ValueKind == JsonValueKind.Null, "a refused change changes nothing");
+        kept.GetProperty("_id").GetString().Should().Be(Id);
+        var served = (await GetAsync("treatments")).EnumerateArray().ToList();
+        served.Should().HaveCount(changes ? 1 : 0);
+        served.Should().OnlyContain(t => !t.GetRawText().Contains(sent) && !t.GetRawText().Contains("changed"));
+
+        static JsonObject WithoutIds(JsonObject document)
+        {
+            var copy = document.DeepClone().AsObject();
+            copy.Remove("_id");
+            copy.Remove("identifier");
+            return copy;
+        }
+    }
+
+    /// <summary>A change does not repeat what an earlier write lost, so it does not take the place of that in the list.</summary>
+    [Fact]
+    public async Task A_refused_change_leaves_the_rejected_upload_of_the_same_treatment()
+    {
+        await PostAsync("treatments", new { _id = Id, eventType = "Meal Bolus", insulin = "2,5U", carbs = 20, created_at = Recent });
+
+        using var response = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{Id}", new { carbs = "20 g" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var kept = (await RejectedAsync()).Select(Kept).ToList();
+        kept.Should().HaveCount(2);
+        kept.Should().ContainSingle(k => k.GetRawText().Contains("2,5U"));
+        kept.Should().ContainSingle(k => k.GetProperty("carbs").ToString() == "20 g");
+    }
+
+    [Fact]
+    public async Task A_rate_that_a_socket_update_sends_as_no_number_is_shown_to_the_owner()
+    {
+        await PostAsync("treatments", new { _id = Id, eventType = "Temp Basal", absolute = "1,5U", duration = 30, durationInMilliseconds = 1_800_000, created_at = Recent });
+
+        await WithTenantScopeAsync(async services =>
+        {
+            var treatments = services.GetServices<ILegacySocketCollection>().Single(c => c.Name == "treatments");
+            var document = await treatments.FindAsync(Id, CancellationToken.None);
+            return await document!.ChangeAsync(new JsonObject { ["rate"] = "abc" }, [], CancellationToken.None);
+        });
+
+        var kept = (await RejectedAsync()).Select(r => Kept(r).GetRawText()).ToList();
+        kept.Should().HaveCount(2).And.ContainSingle(k => k.Contains("abc")).And.ContainSingle(k => k.Contains("1,5U"));
+    }
+
+    /// <summary>Half a surrogate pair is no text a store takes. It is refused as before, and told with the half replaced.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dose_with_half_a_surrogate_pair_is_refused_and_told(bool patch)
+    {
+        if (patch)
+            await PostAsync("treatments", new { _id = Id, eventType = "Correction Bolus", insulin = 2, created_at = Recent });
+        using var content = new StringContent(
+            patch
+                ? """{"insulin":"\ud800"}"""
+                : $$"""{"eventType":"Correction Bolus","insulin":"\ud800","date":{{Recent.ToUnixTimeMilliseconds()}},"app":"synthetic"}""",
+            Encoding.UTF8, "application/json");
+
+        using var response = patch
+            ? await AuthenticatedClient.PatchAsync($"/api/v3/treatments/{Id}", content)
+            : await AuthenticatedClient.PostAsync("/api/v3/treatments", content);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Kept((await RejectedAsync()).Should().ContainSingle().Subject).GetProperty("insulin").GetString().Should().Be("\ufffd");
+    }
+
+    /// <summary>An app whose token may read treatments and not write them.</summary>
+    private async Task<HttpClient> ReaderAsync()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
+        var (subjectId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenantId, "Reader");
+        using var member = AuthTestHelpers.CreateAuthenticatedSubjectClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subjectId));
+        using var response = await member.PostAsJsonAsync("/api/auth/direct-grants", new { label = "reader", scopes = new[] { "treatments.read" } });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return AuthTestHelpers.CreateBearerClient(Fixture, (await ReadAsync(response)).GetProperty("token").GetString()!);
+    }
+
+    /// <summary>A text that is no UTF-8 is answered as before, and tells nothing.</summary>
+    [Fact]
+    public async Task A_v3_body_that_is_no_utf8_is_refused()
+    {
+        using var content = new ByteArrayContent(Encoding.Latin1.GetBytes(
+            $$"""{"eventType":"Correction Bolus","insulin":"7 units","notes":"caf\u00e9","date":{{Recent.ToUnixTimeMilliseconds()}},"app":"synthetic"}"""
+                .Replace("\\u00e9", "\u00e9")));
+        content.Headers.ContentType = new("application/json");
+
+        using var response = await AuthenticatedClient.PostAsync("/api/v3/treatments", content);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await RejectedAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>A body refused for another field, one that is no JSON and one that deletes lose no dose. A caller who may not write tells the owner nothing.</summary>
+    [Fact]
+    public async Task A_refused_v3_body_that_loses_no_dose_is_no_rejected_upload()
+    {
+        var dose = new { identifier = Id, eventType = "Correction Bolus", insulin = "7 units", date = Recent.ToUnixTimeMilliseconds(), app = "synthetic" };
+        foreach (var body in new[]
+                 {
+                     $$"""{"eventType":"Correction Bolus","insulin":2,"utcOffset":"abc","date":{{Recent.ToUnixTimeMilliseconds()}},"app":"synthetic"}""",
+                     """{"eventType":"Correction Bolus","insulin":""",
+                     $$"""{"identifier":"{{Id}}","isValid":false,"insulin":"7 units","date":{{Recent.ToUnixTimeMilliseconds()}},"app":"synthetic"}""",
+                 })
+        {
+            using var content = new StringContent(body, Encoding.UTF8, "application/json");
+            using var response = await AuthenticatedClient.PostAsync("/api/v3/treatments", content);
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        using var stranger = await ApiClient.PostAsJsonAsync("/api/v3/treatments", dose);
+        stranger.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        using var reader = await ReaderAsync();
+        using var refused = await reader.PostAsJsonAsync("/api/v3/treatments", dose);
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        (await RejectedAsync()).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_dose_in_a_form_the_store_refuses_is_kept_and_does_not_fail_the_batch()
     {

@@ -58,7 +58,10 @@ public class RelayNoticeDeliveryEntity : ITenantScoped, IEntityCreated
     [Column("next_try_at")]
     public DateTime? NextTryAt { get; set; }
 
-    /// <summary>When it was last handed to its channel.</summary>
+    /// <summary>
+    /// When it was last handed to its channel; null again once that certainly failed. So a chat message with no
+    /// known outcome keeps it, whatever its status: the people in the chat may have read it.
+    /// </summary>
     [Column("handed_over_at")]
     public DateTime? HandedOverAt { get; set; }
 

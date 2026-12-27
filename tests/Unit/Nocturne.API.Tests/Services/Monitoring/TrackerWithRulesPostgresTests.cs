@@ -146,7 +146,7 @@ public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Databas
         new PatientDeviceRepository(Contexts(), NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System),
         new PatientInsulinRepository(Contexts(), NullLogger<PatientInsulinRepository>.Instance, time: TimeProvider.System),
         new PatientRecordRepository(Contexts(), NullLogger<PatientRecordRepository>.Instance),
-        Mock.Of<IDeviceReattributionService>(),
+        Mock.Of<IPatientDeviceHistory>(), DeviceDateClockDoubles.Utc(),
         Trackers(), Trackers(), Sync(), Mock.Of<ITherapySettingsResolver>(),
         new ConsumableTrackerWriter(
             Mock.Of<IDeviceEventRepository>(), Sync(), Rearms.Unannounced(), Mock.Of<IDeviceEventReactor>(),

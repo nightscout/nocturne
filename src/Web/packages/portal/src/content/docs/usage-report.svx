@@ -27,7 +27,7 @@ one report a day. There is no notice in the app.
 ## What is in the report
 
 The report is one JSON document. The server sends it with `POST` to
-`https://reports.nocturne.run/v1/reports`.
+`https://reports.nocturne.run/usage`.
 
 | Field | Sent | What it is |
 |-------|------|------------|

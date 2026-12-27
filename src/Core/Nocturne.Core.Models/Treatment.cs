@@ -199,6 +199,14 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public IReadOnlyDictionary<string, JsonElement>? UnreadDosesAsSent { get; set; }
 
+    /// <summary>The names of the dose fields that write sent and that were read, beside <see cref="UnreadDosesAsSent"/>.</summary>
+    [JsonIgnore]
+    public IReadOnlyCollection<string> ReadDosesAsSent { get; set; } = [];
+
+    /// <summary>Whether that write named fields of a stored treatment to change, which this holds with the change in it.</summary>
+    [JsonIgnore]
+    public bool IsSentAsChange { get; set; }
+
     /// <summary>
     /// Protein content in grams
     /// </summary>
@@ -256,8 +264,8 @@ public class Treatment : ProcessableDocumentBase
         if (TryParseIsoMills(Timestamp, out mills))
             return mills;
 
-        if (_date is > 0)
-            return _date.Value;
+        if (_date is { } date && (date > 0 || !RepresentableInstant.Holds(date)))
+            return date;
 
         return 0;
     }
@@ -289,9 +297,9 @@ public class Treatment : ProcessableDocumentBase
             if (string.IsNullOrEmpty(_created_at))
             {
                 var mills = ResolveMills();
-                if (mills > 0)
+                if (mills > 0 && RepresentableInstant.Of(mills) is { } at)
                 {
-                    return IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(mills));
+                    return IsoTimestamp.Format(at);
                 }
             }
             return _created_at;

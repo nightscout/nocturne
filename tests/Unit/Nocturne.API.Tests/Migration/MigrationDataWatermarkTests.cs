@@ -70,6 +70,20 @@ public class MigrationDataWatermarkTests
     }
 
     [Fact]
+    public async Task An_entry_with_a_time_no_date_can_hold_does_not_stop_the_pull_or_move_the_watermark()
+    {
+        var at = DateTimeOffset.Parse("2026-02-03T09:30:00Z");
+        var mills = at.ToUnixTimeMilliseconds();
+        var handler = new NightscoutSource(
+            "/api/v1/entries.json", new Queue<string>([$$"""[{"date":{{mills * 1000}}},{"date":{{mills}}}]"""]));
+
+        await using var provider = MigrationJobHarness.BuildProvider(handler);
+        await MigrationJobHarness.RunAsync(provider, "entries");
+
+        (await SourceAsync(provider)).LastMigratedDataTimestamp.Should().Be(at.UtcDateTime);
+    }
+
+    [Fact]
     public async Task A_completed_created_at_pull_records_the_newest_timestamp()
     {
         var oldest = DateTimeOffset.Parse("2026-02-01T00:00:00Z");

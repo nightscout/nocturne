@@ -550,7 +550,8 @@ public class ProfileController : BaseV3Controller<Profile>
             profile.Id = GenerateIdentifier(profile);
         }
 
-        if (string.IsNullOrEmpty(profile.CreatedAt))
+        // A date the write refuses (RepresentableInstant) must not be hidden by the time of the request.
+        if (string.IsNullOrEmpty(profile.CreatedAt) && RepresentableInstant.Holds(profile.Date ?? 0))
         {
             profile.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
         }
@@ -574,9 +575,7 @@ public class ProfileController : BaseV3Controller<Profile>
     private static DateTime? MomentOf(Profile profile) =>
         UploaderTimestamp.TryParse(profile.CreatedAt, out var createdAt)
             ? createdAt.UtcDateTime
-            : profile.Date is > 0 and var mills && mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
-                ? DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime
-                : null;
+            : profile.Date is > 0 and var mills ? RepresentableInstant.Of(mills) : null;
 
     /// <summary>
     /// A profile as its client sent it, keyed on its <c>identifier</c> when it has one and else on its <c>_id</c>,

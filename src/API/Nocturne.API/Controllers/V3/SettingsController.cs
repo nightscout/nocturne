@@ -316,7 +316,7 @@ public class SettingsController : BaseV3Controller<Settings>
 
     /// <summary>The <c>created_at</c> Nightscout gives a v3 upload: its <c>date</c> as text, or null when no text can hold it.</summary>
     private static string? CreatedAtOf(JsonElement document) =>
-        document.GetProperty("date").GetInt64() is var mills && mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+        document.GetProperty("date").GetInt64() is var mills && RepresentableInstant.Holds(mills)
             ? IsoTimestamp.FromUnixMilliseconds(mills)
             : null;
 

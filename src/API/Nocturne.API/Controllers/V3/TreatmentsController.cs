@@ -156,6 +156,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(500)]
     [ErrorEnvelope]
     [BufferRequestBody]
+    [KeepsUnreadDoses]
     public async Task<ActionResult> CreateTreatment(
         [FromBody] Treatment treatment,
         CancellationToken cancellationToken = default
@@ -255,6 +256,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(500)]
     [ErrorEnvelope]
     [BufferRequestBody]
+    [KeepsUnreadDoses]
     public async Task<ActionResult<Treatment[]>> CreateTreatments(
         [FromBody] Treatment[] treatments,
         CancellationToken cancellationToken = default
@@ -323,6 +325,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [V3UploadDate]
     [Authorize]
     [BufferRequestBody]
+    [KeepsUnreadDoses]
     [RequireScope(Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v3/treatments/:id")]
     [ProducesResponseType(200)]
@@ -582,7 +585,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             return await FindUploadAsync(treatment.Id, treatment.EventType, ct);
 
         // A time and an event type name no treatment to delete (V1 TreatmentsController.ReplaceSameEventAsync).
-        if (treatment.IsValid == false || treatment.Mills <= 0)
+        if (treatment.IsValid == false || treatment.Mills <= 0 || !RepresentableInstant.Holds(treatment.Mills))
             return null;
 
         var typed = treatment.ShallowCopy();

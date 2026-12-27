@@ -82,7 +82,7 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
         builder.Logging.ClearProviders();
         _receiver = builder.Build();
         _receiver.Urls.Add("http://127.0.0.1:0");
-        _receiver.MapPost("/v1/reports", async http =>
+        _receiver.MapPost("/usage", async http =>
         {
             http.Request.ContentType.Should().StartWith("application/json");
             http.Request.Headers.Should().NotContainKeys("traceparent", "Cookie", "Authorization");
@@ -601,7 +601,7 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
         services.AddSingleton<PageViewCounter>();
         services.AddSingleton(new RunningRelease("0.5.0", true));
         services.AddUsageReports();
-        services.AddSingleton(new UsageReportReceiver(receives ? new Uri($"{_receiver.Urls.Single()}/v1/reports") : null));
+        services.AddSingleton(new UsageReportReceiver(receives ? new Uri($"{_receiver.Urls.Single()}/usage") : null));
         overrides?.Invoke(services);
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);

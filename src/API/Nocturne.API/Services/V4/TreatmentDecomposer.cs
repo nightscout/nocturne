@@ -234,7 +234,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return settled;
 
         var stored = await _keys.GetStoredAtAsync(
-            [.. unnamed.SelectMany(PreBolusSplit.TimesOf).Distinct().Select(at => at.ToUtcDateTime())], ct);
+            [.. unnamed.SelectMany(PreBolusSplit.TimesOf).Distinct().Select(RepresentableInstant.Of).OfType<DateTime>()], ct);
         var bySyncIdentifier = LegacyTreatmentTables.ProjectStored(new StoredTreatmentRecords(
                 [.. stored.Records.Where(r => !V4TreatmentChanges.IsOfAConnector(r.DataSource))],
                 [.. stored.Spans.Where(s => !V4TreatmentChanges.IsOfAConnector(s.Source))]))

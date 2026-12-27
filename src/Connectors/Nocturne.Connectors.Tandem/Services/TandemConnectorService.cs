@@ -983,8 +983,10 @@ public partial class TandemConnectorService
                     "[{Source}] Left out {Count} doses with no delivered amount, no readable time or no bolus in the pump log",
                     ConnectorSource, leftOut);
 
-            await RedateAsync(result, activeTypes, SyncDataType.Boluses, Recorrecting ? decomposed.Boluses : [],
-                (treatments, moved) => treatments.RedateBolusesAsync(moved, ConnectorSource, cancellationToken));
+            List<Bolus> named = Recorrecting ? [.. decomposed.Boluses, .. decomposed.WithoutAmount] : [];
+            if (await RedateAsync(result, activeTypes, SyncDataType.Boluses, named,
+                    (treatments, moved) => treatments.RedateBolusesAsync(moved, ConnectorSource, cancellationToken)))
+                named.ForEach(bolus => Unread.AddRedated(bolus.LegacyId!));
             await PublishRecordTypeAsync(result, activeTypes,
                 await SettledWithStoredAsync(
                     Inside(decomposed.Boluses, record => record.Timestamp), decomposed.InPart, activeTypes, cancellationToken),
@@ -1076,7 +1078,8 @@ public partial class TandemConnectorService
     /// Moves the stored rows of <paramref name="moved"/> through <paramref name="redate"/> when their type
     /// is published. A failure fails the run as a failed publish of the type does.
     /// </summary>
-    private async Task RedateAsync<T>(
+    /// <returns>Whether there were rows to move and the store took the moves.</returns>
+    private async Task<bool> RedateAsync<T>(
         SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType type, IEnumerable<T> moved,
         Func<ITreatmentPublisher, List<T>, Task<bool>> redate)
     {
@@ -1084,9 +1087,12 @@ public partial class TandemConnectorService
             MarkRedated<T>();
         var records = moved.ToList();
         if (records.Count == 0 || !activeTypes.Contains(type) || Publisher is not { IsAvailable: true } publisher)
-            return;
-        if (!await redate(publisher.Treatments, records))
-            RecordPublishOutcome(result, type, 0, success: false);
+            return false;
+        if (await redate(publisher.Treatments, records))
+            return true;
+
+        RecordPublishOutcome(result, type, 0, success: false);
+        return false;
     }
 
     /// <summary>How many windows in a row may meet a fault of the source before a round of a read asks for no more.</summary>
