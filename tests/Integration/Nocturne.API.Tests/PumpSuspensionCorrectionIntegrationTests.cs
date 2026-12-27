@@ -26,7 +26,7 @@ namespace Nocturne.API.Tests.Integration;
 /// </summary>
 [Collection(ApiIntegrationShards.Three)]
 [Trait("Category", "Integration")]
-public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
+public partial class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
 {
     private readonly DateTime _t0 = AtMillisecond(DateTime.UtcNow.AddDays(-3));
 

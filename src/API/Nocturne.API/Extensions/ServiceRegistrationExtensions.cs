@@ -1188,6 +1188,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
         services.AddScheduledJob<BackfillAapsPumpModesJob>();
+        services.AddScheduledJob<RemoveUnsupportedPumpSuspensionsJob>();
         services.AddScheduledJob<RestoreCutTreatmentOverridesJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
         services.AddScoped<IProfileDecomposer, ProfileDecomposer>();
