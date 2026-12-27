@@ -293,6 +293,7 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         JsonObject Data() => new()
         {
             ["store"] = Store(),
+            ["uploaderBattery"] = 50,
             ["type"] = collection == "entries" ? "sgv" : "food",
             ["sgv"] = 120,
             ["date"] = _at.ToUnixTimeMilliseconds(),
