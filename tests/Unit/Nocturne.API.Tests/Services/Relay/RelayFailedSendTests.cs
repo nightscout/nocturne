@@ -404,7 +404,7 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         _time.Advance(RelaySocketSession.AnswerWithin);
 
         (await _opened[0].Running.WaitAsync(Wait)).Should().BeNull();
-        (await request.WaitAsync(Wait)).Error.Should().Be(RelayProtocol.ChatErrors.NotConnected);
+        (await request.WaitAsync(Wait)).Error.Should().Be(RelayProtocol.ChatErrors.Timeout);
     }
 
     [Fact]

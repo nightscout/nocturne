@@ -159,7 +159,7 @@
     {:else if item === RailItemId.Basal}
       <BasalPill data={pills.basal} />
     {:else if item === RailItemId.Iob}
-      <IOBPill data={pills.iob} noInsulinActionTime={pills.noInsulinActionTime} />
+      <IOBPill data={pills.iob} iobMissingSettings={pills.iobMissingSettings} />
     {:else if item === RailItemId.Loop}
       <LoopPill data={pills.loop} />
     {:else if item === RailItemId.Reservoir && realtimeStore.currentReservoir !== null}

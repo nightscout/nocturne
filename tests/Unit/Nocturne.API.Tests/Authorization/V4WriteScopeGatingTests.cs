@@ -183,6 +183,7 @@ public class V4WriteScopeGatingTests
             ["PlatformPolicyController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PeerAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["RelayAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["UsageReportAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantNotificationsController"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
@@ -240,7 +241,6 @@ public class V4WriteScopeGatingTests
             ["CoachMarkController"] = NotDataCategory.PresentationState,
             ["UserPreferencesController"] = NotDataCategory.PresentationState,
 
-            ["AnalyticsController"] = NotDataCategory.TenantOperationalConfig,
             ["AuditController"] = NotDataCategory.TenantOperationalConfig,
             ["TenantSettingsController"] = NotDataCategory.TenantOperationalConfig,
 
@@ -489,6 +489,7 @@ public class V4WriteScopeGatingTests
             // connectors: a connector's configuration and secrets. ConnectorConfigurationScopeTests
             // pins who keeps it.
             ["ConfigurationController"] = Scope.ConnectorsReadWrite,
+            ["ConnectorStatusController"] = Scope.ConnectorsReadWrite,
             ["OuraController"] = Scope.TenantSettings,
 
             // treatments: state_spans is the decomposed form of the legacy treatment events

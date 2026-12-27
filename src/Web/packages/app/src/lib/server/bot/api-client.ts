@@ -9,21 +9,9 @@ import { createServerApiClient, getApiBaseUrl } from "#lib/server/api-client-fac
 import { getHashedInstanceKey } from "#lib/server/instance-key.js";
 import {
   AlertAcknowledgementOutcome,
-  ChannelType,
   type DirectoryCandidate as ApiDirectoryCandidate,
 } from "@nocturne/api-client";
 import { errorStatus } from "#lib/forms/submit-error.js";
-
-const CHANNEL_TYPES: readonly ChannelType[] = Object.values(ChannelType);
-
-/**
- * The bot names channels by their wire strings; one this API does not know cannot match a delivery,
- * so it is dropped rather than sent.
- */
-function toChannelType(value: string): ChannelType[] {
-  const known = CHANNEL_TYPES.find((type) => type === value);
-  return known ? [known] : [];
-}
 
 /** A response with no outcome cannot be reported as any of them, so it fails the acknowledge. */
 function toOutcome(outcome: AlertAcknowledgementOutcome | undefined): AcknowledgementOutcome {
@@ -52,10 +40,9 @@ function toOutcome(outcome: AlertAcknowledgementOutcome | undefined): Acknowledg
  */
 export function buildBotApiClient(api: ApiClient): BotApiClient {
   return {
-    sensorGlucose: {
-      async getTrusted(from, to, limit, offset, sort, signal) {
-        return await api.sensorGlucose.getTrusted(from, to, limit, offset, sort, undefined, signal);
-      },
+    summary: {
+      getSummary: (hours, includePredictions, signal) =>
+        api.summary.getSummary(hours, includePredictions, signal),
     },
     alerts: {
       getActiveAlerts: (signal) => api.alerts.getActiveAlerts(signal),
@@ -78,8 +65,6 @@ export function buildBotApiClient(api: ApiClient): BotApiClient {
         api.alerts.markDelivered(deliveryId, request, signal),
       markFailed: (deliveryId, request, signal) =>
         api.alerts.markFailed(deliveryId, request, signal),
-      getPendingDeliveries: (channelType, signal) =>
-        api.alerts.getPendingDeliveries(channelType?.flatMap(toChannelType), signal),
       getDeliveryPayload: (deliveryId, signal) => api.alerts.getDeliveryPayload(deliveryId, signal),
     },
     system: {
@@ -107,8 +92,14 @@ export function buildBotApiClient(api: ApiClient): BotApiClient {
           signal
         );
       },
-      getLinkDisplay: (linkId, platform, platformUserId, signal) =>
-        api.chatIdentityDirectory.getLinkDisplay(linkId, platform, platformUserId, signal),
+      getLinkDisplay: (linkId, platform, platformUserId, forGroup, signal) =>
+        api.chatIdentityDirectory.getLinkDisplay(
+          linkId,
+          platform,
+          platformUserId,
+          forGroup,
+          signal
+        ),
     },
     pendingLinks: {
       create: async (platform, platformUserId, platformUserName, tenantSlug, source, signal) => {

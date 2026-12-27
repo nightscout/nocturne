@@ -445,6 +445,7 @@ public class StatisticsController : ControllerBase
         return Ok(new WeekdayAveragesResponse
         {
             Slots = _statisticsService.CalculateWeekdayAverages(entries, tz).ToList(),
+            OutsideSensorRange = _statisticsService.CalculateTimeInRange(entries).OutsideSensorRange,
         });
     }
 

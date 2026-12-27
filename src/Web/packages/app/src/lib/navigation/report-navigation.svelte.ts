@@ -612,6 +612,13 @@ function reportSubRoutes(): Record<string, ReportSubRoute> {
       scopes: [READ.glucose],
       memberOnly: true,
     },
+    "/reports/data-quality/gaps": {
+      title: "Gaps and late data",
+      description:
+        "How much of your glucose data was there at the time, and which gaps were filled",
+      scopes: [READ.glucose],
+      memberOnly: true,
+    },
     "/reports/data-quality/sensor-integrity": {
       title: "Signal integrity",
       description: "Days and windows where the sensor signal was unreliable",

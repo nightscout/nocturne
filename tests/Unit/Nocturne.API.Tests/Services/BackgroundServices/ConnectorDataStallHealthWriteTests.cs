@@ -135,9 +135,9 @@ public class ConnectorDataStallHealthWriteTests
         configurations
             .Setup(c => c.UpdateHealthStateAsync(
                 connectorName, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
-                It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
             .Callback((string _, DateTime? _, DateTime? success, string? message, ConnectorSyncReason? reason,
-                DateTime? errorAt, bool? healthy, CancellationToken _) =>
+                ConnectorFailedRead? _, DateTime? errorAt, bool? healthy, CancellationToken _) =>
             {
                 if (healthy is not null)
                     recorded = new Recorded(success, message, reason, errorAt, healthy);

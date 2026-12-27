@@ -27,6 +27,7 @@
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import SettingsPageSkeleton from "#lib/components/settings/SettingsPageSkeleton.svelte";
   import DataMaintenanceCard from "#lib/components/settings/DataMaintenanceCard.svelte";
+  import HealthSourcesCard from "#lib/components/settings/HealthSourcesCard.svelte";
   import { toast } from "svelte-sonner";
 
   // Read via .current rather than an {#await} block: consuming a remote query
@@ -237,7 +238,8 @@
     </Card>
   {/if}
 
-  <!-- Outside the branches above: these tools read no UI settings, so a
+  <!-- Outside the branches above: these read no UI settings, so a
 	     settings load failure must not take them away. -->
+  <HealthSourcesCard />
   <DataMaintenanceCard />
 </div>

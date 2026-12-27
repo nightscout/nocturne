@@ -26,7 +26,7 @@ namespace Nocturne.API.Tests.Integration;
 /// </summary>
 [Collection(ApiIntegrationShards.Three)]
 [Trait("Category", "Integration")]
-public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
+public partial class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
 {
     private readonly DateTime _t0 = AtMillisecond(DateTime.UtcNow.AddDays(-3));
 
@@ -356,6 +356,28 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(end))]);
         var metadata = (await SpansAsync("coalesce(metadata::text, '')", read => read.GetString(0))).Should().ContainSingle().Subject;
         metadata.Contains(StateSpanMetadataExtensions.ExpiredEndKey, StringComparison.Ordinal).Should().Be(marked);
+    }
+
+    /// <summary>
+    /// The suspended status at 12 arrived after the suspension from 0 expired, and is of the same run, so what it opened ends
+    /// a day after 0 once no resume ends it, as it does with no resume at all.
+    /// </summary>
+    [Fact]
+    public async Task Deleting_a_resume_ends_a_late_suspension_a_day_after_the_first_status_of_its_run()
+    {
+        const int hour = 60;
+        await SendAsync(Status(At(0), suspended: true));
+        await SendAsync(Status(At(10 * hour), suspended: null));
+        await SendAsync(Status(At(25 * hour), suspended: null));
+        await SendAsync(Status(At(12 * hour), suspended: true));
+        var resume = PumpEvent("Pump Resume", At(13 * hour));
+        await SendAsync(resume);
+        await SendAsync(Status(At((34 * hour) + 30), suspended: false));
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal(
+            [(At(0), (DateTime?)At(10 * hour)), (At(12 * hour), (DateTime?)At(24 * hour))]);
     }
 
     /// <summary>No status says that the pump delivers after the silence: the next opens a suspension, or does not say.</summary>

@@ -1,5 +1,7 @@
 <script lang="ts">
   /** What one profile change changed, and the glucose of seven days either side of it. */
+  import { estimated } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { type GlucoseAroundChange, type ProfileChange } from "#lib/api/index.js";
   import {
@@ -147,7 +149,9 @@
               </dt>
               {#if side.window?.readings}
                 <dd class="m-0 mt-1 text-sm tabular-nums">
-                  <span class="font-semibold">{bgText(side.window.average ?? 0)}</span>
+                  <span class="font-semibold">
+                    {estimated(bgText(side.window.average ?? 0), !!side.window.outsideSensorRange)}
+                  </span>
                   <span class="text-xs text-muted-foreground">{bgLabel()} average</span>
                 </dd>
                 <dd class="m-0 text-sm tabular-nums">
@@ -157,6 +161,9 @@
                 <dd class="m-0 text-2xs text-muted-foreground tabular-nums">
                   {side.window.readings} readings
                 </dd>
+                {#if side.window.outsideSensorRange}
+                  <dd class="m-0"><SensorRangeNote share={side.window.outsideSensorRange} /></dd>
+                {/if}
               {:else}
                 <dd class="m-0 mt-1 text-sm text-muted-foreground">No readings</dd>
               {/if}

@@ -20,6 +20,9 @@ public class ConnectorHealthStateDto
     /// <summary>Why the most recent sync failed, if it did.</summary>
     public ConnectorSyncReason? LastErrorReason { get; set; }
 
+    /// <summary>The read that <see cref="LastErrorReason"/> is about, when it is about one.</summary>
+    public ConnectorFailedRead? LastErrorRead { get; set; }
+
     /// <summary>When the most recent error occurred.</summary>
     public DateTime? LastErrorAt { get; set; }
 

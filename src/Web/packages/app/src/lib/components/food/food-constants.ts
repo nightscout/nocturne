@@ -20,23 +20,36 @@ export function foodCategoryMap(foods: Food[]): FoodCategoryMap {
   return map;
 }
 
+/** What a food is and what it contains. */
+const COPIED_FIELDS = [
+  "type",
+  "name",
+  "category",
+  "subcategory",
+  "portion",
+  "unit",
+  "carbs",
+  "fat",
+  "protein",
+  "energy",
+  "gi",
+] as const satisfies readonly (keyof Food)[];
+
 /**
- * A food to create from another: what it is and what it contains, without the source's identity,
- * visibility or quickpick list.
+ * A food to create from another, without the source's identity, visibility or quickpick list, and
+ * without the fields of the app that uploaded it. The API reads a 0 in the carbs or the portion of
+ * a new food as typed, so one that `source`, the food before the edit, already showed is left out:
+ * it can stand for an amount nobody knows.
  */
-export function newFoodFrom(food: Food): Food {
-  const {
-    _id: _,
-    hidden: _hidden,
-    hideafteruse: _hideafteruse,
-    position: _position,
-    foods: _foods,
-    created_at: _createdAt,
-    srvCreated: _srvCreated,
-    srvModified: _srvModified,
-    ...copy
-  } = food;
-  return copy;
+export function newFoodFrom(food: Food, source?: Food | null): Food {
+  const untyped = (field: (typeof COPIED_FIELDS)[number]) =>
+    (field === "carbs" || field === "portion") && food[field] === 0 && source?.[field] === 0;
+  return Object.fromEntries(
+    COPIED_FIELDS.filter((field) => field in food && !untyped(field)).map((field) => [
+      field,
+      food[field],
+    ])
+  );
 }
 
 /** Default portion size for new foods */

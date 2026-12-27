@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Treatments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -96,10 +97,12 @@ public class SyncProgressConnectorIdTests
             Mock.Of<ISourceOwnedDataReader>(),
             Mock.Of<ISourceOwnedDataPurge>(),
             Mock.Of<IDemoDataPurge>(),
+            Mock.Of<ITreatmentService>(),
             configurations.Object,
             Mock.Of<ISensorGlucoseRepository>(),
             Mock.Of<IMeterGlucoseRepository>(),
             Mock.Of<ICalibrationRepository>(),
+            Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<IRemoteControlRegistrationPurge>(),
             new TestAuditActor(),
             Mock.Of<IConnectorConfigurationService>(),

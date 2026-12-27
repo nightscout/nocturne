@@ -46,7 +46,8 @@ const mealsResource = remoteQuery(() => shown.meals, {
 let mealsAfterAccept: MealEvent[];
 
 type Range = { from?: string; to?: string };
-const { toastSuccess, asked } = vi.hoisted(() => ({
+const { toastSaid, toastSuccess, asked } = vi.hoisted(() => ({
+  toastSaid: vi.fn(),
   toastSuccess: vi.fn(),
   asked: { meals: [] as Range[], suggestions: [] as Range[] },
 }));
@@ -108,7 +109,7 @@ vi.mock("sveltekit-search-params", () => ({ queryParameters: () => ({}) }));
 
 vi.mock("svelte-sonner", async (original) => ({
   ...(await original<typeof import("svelte-sonner")>()),
-  toast: { success: toastSuccess, error: vi.fn() },
+  toast: Object.assign(toastSaid, { success: toastSuccess, error: vi.fn() }),
 }));
 vi.mock("@nocturne/coach", () => ({ coachmark: () => () => {} }));
 
@@ -121,6 +122,7 @@ import {
 import MealsPage from "./+page.svelte";
 
 beforeEach(() => {
+  toastSaid.mockReset();
   toastSuccess.mockReset();
   server.meals = fixture();
   shown.meals = server.meals;
@@ -181,6 +183,9 @@ describe("meals page", () => {
       expect(page.getByRole("button", { name: "Delete bolus" }).query()).toBeNull()
     );
     await expect.element(page.getByText("No insulin records for this meal")).toBeVisible();
+
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect.poll(() => toastSaid.mock.calls[0]?.[0]).toBe("Deleted 4 U");
   });
 });
 

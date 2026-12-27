@@ -26,7 +26,7 @@ public static class SentDuration
         treatment.LengthInMilliseconds == 0 && (treatment.DurationInMilliseconds < 0 || treatment.Duration < 0);
 
     private static DateTime? EndAfter(long startMills, long length) =>
-        length > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() - startMills
+        length > RepresentableInstant.LatestMills - startMills
             ? null
             : (startMills + length).ToUtcDateTime();
 }

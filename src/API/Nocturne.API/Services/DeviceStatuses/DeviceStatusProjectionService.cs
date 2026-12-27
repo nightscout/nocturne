@@ -338,10 +338,10 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
     {
         var anchor = (IV4Record?)aps ?? (IV4Record?)pump ?? uploader;
         var ds = anchor is not null
-            ? NewStatus(anchor.LegacyId ?? anchor.Id.ToString(), anchor.Timestamp, anchor.CreatedAt,
+            ? NewStatus(anchor.Id, anchor.LegacyId ?? anchor.Id.ToString(), anchor.Timestamp, anchor.CreatedAt,
                 anchor.UtcOffset, anchor.Device)
             : extras is not null
-                ? NewStatus(extras.Id.ToString(), extras.Timestamp, extras.CreatedAt,
+                ? NewStatus(extras.Id, extras.Id.ToString(), extras.Timestamp, extras.CreatedAt,
                     extras.UtcOffset, extras.Device)
                 : throw new ArgumentException("At least one snapshot must be non-null");
 
@@ -391,12 +391,13 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
     }
 
     private static DeviceStatus NewStatus(
-        string id, DateTime timestamp, DateTime createdAt, int? utcOffset, string? device)
+        Guid anchorId, string id, DateTime timestamp, DateTime createdAt, int? utcOffset, string? device)
     {
         var mills = timestamp.ToMills();
         return new DeviceStatus
         {
             Id = id,
+            AnchorId = anchorId,
             Mills = mills,
             Date = mills,
             SrvCreated = createdAt.ToMills(),
@@ -567,6 +568,15 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                     break;
                 case "mmtune":
                     ds.MmTune = DeserializeValue<OpenApsMmTune>(value, logger);
+                    break;
+                // A re-send can store an uploader beside the extras of the first upload, and then its snapshot answers.
+                case "isCharging" when ds is { Uploader: null, UploaderBattery: null, IsCharging: null }:
+                    ds.IsCharging = JsonSerializer.SerializeToElement(value).ValueKind switch
+                    {
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        _ => null,
+                    };
                     break;
                 // An NS v3 uploader sends its own identifier and it is stored verbatim.
                 // DeviceStatus has no member to absorb it, so re-emitting it would put a

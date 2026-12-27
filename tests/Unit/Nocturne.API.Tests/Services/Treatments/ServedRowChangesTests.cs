@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -50,6 +51,9 @@ public sealed class ServedRowChangesTests : IDisposable
     private readonly IV4ToLegacyProjectionService _projection;
     private readonly ServedRowChanges _changes;
     private readonly ITreatmentService _service;
+    private readonly IDataEventSink<Treatment> _sink;
+    private readonly RecentWrites _recent = new(TimeProvider.System);
+    private Func<Task>? _beforeSend;
     private int _uploads;
 
     public ServedRowChangesTests()
@@ -88,15 +92,19 @@ public sealed class ServedRowChangesTests : IDisposable
         var decomposer = TreatmentDecomposerDoubles.Build(
             _contexts, bolus: _boluses, tempBasal: tempBasals, carbIntake: _carbs, bgCheck: checks, note: _notes,
             deviceEvent: events, bolusCalculation: _calculations, foods: foods.Object, audit: audit, changes: changes);
-        var sink = new CompositeDataEventSink<Treatment>([new SignalRTreatmentEventSink(broadcast.Object), writeBack.Object]);
+        var sink = new CompositeDataEventSink<Treatment>(
+            [new HeldBack(() => _beforeSend?.Invoke()), new SignalRTreatmentEventSink(broadcast.Object), writeBack.Object]);
+        _sink = sink;
         _projection = new V4ToLegacyProjectionService(
             TestLegacyRepositories.Of(
                 boluses: _boluses, carbIntakes: _carbs, bgChecks: checks, notes: _notes, deviceEvents: events,
                 tempBasals: tempBasals, bolusCalculations: _calculations),
             foods.Object, _contexts, NullLogger<V4ToLegacyProjectionService>.Instance);
-        _changes = new ServedRowChanges(_projection, sink, Mock.Of<IServiceProvider>(), NullLogger<ServedRowChanges>.Instance);
+        var services = WritingTreatmentService.TurnOfItsOwn();
+        _changes = new ServedRowChanges(_projection, sink, services, NullLogger<ServedRowChanges>.Instance, Scope());
         _service = WritingTreatmentService.Over(
-            decomposer, tempBasals, _boluses, _carbs, checks, _notes, events, _calculations, _contexts, foods.Object, sink, hiddenCopies);
+            decomposer, tempBasals, _boluses, _carbs, checks, _notes, events, _calculations, _contexts, foods.Object, sink, hiddenCopies,
+            services: services);
     }
 
     public void Dispose() => _db.Dispose();
@@ -317,6 +325,266 @@ public sealed class ServedRowChangesTests : IDisposable
         await Task.WhenAll(one, other);
     }
 
+    /// <summary>
+    /// Two writes that both go on without their turn, of any two rows of a treatment or of one row, in every order of
+    /// their steps.
+    /// </summary>
+    [Theory]
+    [InlineData(Setup.Meal)]
+    [InlineData(Setup.MealWithACopyOfItsBolus)]
+    [InlineData(Setup.MealWithACopyOfItsCarbs)]
+    [InlineData(Setup.MealWithTwoCarbs)]
+    [InlineData(Setup.MealOfTwoSources)]
+    [InlineData(Setup.DoseWithNotes)]
+    [InlineData(Setup.DoseWithACopyThatIsWithdrawn)]
+    [InlineData(Setup.DoseWithItsCalculation)]
+    public async Task Two_writes_out_of_turn_are_told_as_reads_serve_them(Setup setup)
+    {
+        var rows = await StoreAsync(setup);
+        for (var first = 0; first < rows.Count; first++)
+        {
+            for (var second = first; second < rows.Count; second++)
+            {
+                foreach (var order in Orders("ab"))
+                {
+                    // The second time from the other state, live or deleted.
+                    await OutOfTurnAsync(order, rows[first], rows[second]);
+                    await OutOfTurnAsync(order, rows[first], rows[second]);
+                }
+
+                await DeleteAsync(rows[second].Model, rows[second].Id, rows[second].WriteAsync);
+            }
+        }
+    }
+
+    /// <summary>The entry dialog sends a request for each part of a meal.</summary>
+    [Fact]
+    public async Task Three_writes_out_of_turn_are_told_as_reads_serve_them()
+    {
+        var rows = await StoreAsync(Setup.MealWithTwoCarbs);
+
+        foreach (var order in Orders("abc").Where((_, i) => i % 17 == 0))
+        {
+            await OutOfTurnAsync(order, [.. rows]);
+            await OutOfTurnAsync(order, [.. rows]);
+        }
+    }
+
+    /// <summary>A write reads what it is to tell once the sends of the one before it have ended.</summary>
+    [Fact]
+    public async Task A_write_out_of_turn_waits_for_the_sends_of_another()
+    {
+        var rows = await StoreAsync(Setup.Meal);
+        var sending = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        _beforeSend = () =>
+        {
+            _beforeSend = null;
+            sending.SetResult();
+            return release.Task;
+        };
+        var first = WriteOutOfTurnAsync(rows[0]);
+        await sending.Task;
+
+        var second = WriteOutOfTurnAsync(rows[1]);
+        await Task.WhenAny(second, Task.Delay(TimeSpan.FromMilliseconds(200)));
+
+        second.IsCompleted.Should().BeFalse();
+        _sent.Should().BeEmpty();
+        release.SetResult();
+        await Task.WhenAll(first, second);
+        await HoldsWhatReadsServeAsync(0);
+    }
+
+    public enum Setup
+    {
+        Meal,
+        MealWithACopyOfItsBolus,
+        MealWithACopyOfItsCarbs,
+        MealWithTwoCarbs,
+        MealOfTwoSources,
+        DoseWithNotes,
+
+        /// <summary>The notes came with the older copy. The leading one is taken back alone, by its source.</summary>
+        DoseWithACopyThatIsWithdrawn,
+        DoseWithItsCalculation,
+    }
+
+    /// <summary>The rows of the treatment stored.</summary>
+    private async Task<List<IRow>> StoreAsync(Setup setup)
+    {
+        if (setup == Setup.DoseWithACopyThatIsWithdrawn)
+        {
+            var older = Dose("Correction Bolus", Second);
+            older.Notes = "before lunch";
+            await UploadAsync(older);
+        }
+
+        var treatment = setup switch
+        {
+            Setup.DoseWithACopyThatIsWithdrawn => Dose("Correction Bolus", First),
+            Setup.DoseWithNotes => Dose("Correction Bolus", First),
+            Setup.DoseWithItsCalculation => Wizard(),
+            _ => Dose("Meal Bolus", First),
+        };
+        treatment.Notes = setup == Setup.DoseWithNotes ? "before lunch" : null;
+        await UploadAsync(treatment);
+        if (setup == Setup.MealWithACopyOfItsBolus)
+            await UploadAsync(Dose("Correction Bolus", Second));
+        if (setup == Setup.MealWithACopyOfItsCarbs)
+            await UploadAsync(Dose("Carb Correction", Second));
+        if (setup == Setup.MealOfTwoSources)
+            await UploadAsync(Dose("Meal Bolus", Second));
+        if (setup == Setup.MealWithTwoCarbs)
+        {
+            var bolus = await _boluses.GetByIdAsync(await SingleIdAsync(db => db.Boluses.Select(b => b.Id)));
+            await _carbs.CreateAsync(
+                new CarbIntake { Timestamp = bolus!.Timestamp, CorrelationId = bolus.CorrelationId, Carbs = 40, DataSource = First, LegacyId = "beside" },
+                WriteOrigin.Live);
+        }
+
+        await using var db = await _contexts.CreateAsync();
+        List<IRow> rows =
+        [
+            .. (await db.Boluses.Select(b => new { b.Id, b.IsDuplicate }).ToListAsync()).Select(b => new Row<Bolus>(
+                _boluses, b.Id,
+                setup == Setup.DoseWithACopyThatIsWithdrawn && !b.IsDuplicate
+                    ? () => _boluses.InvalidateAsync([], [b.Id], WriteOrigin.Live)
+                    : null)),
+            .. (await db.CarbIntakes.Select(c => c.Id).ToListAsync()).Select(id => new Row<CarbIntake>(_carbs, id)),
+            .. (await db.Notes.Select(n => n.Id).ToListAsync()).Select(id => new Row<Note>(_notes, id)),
+            .. (await db.BolusCalculations.Select(c => c.Id).ToListAsync()).Select(id => new Row<BolusCalculation>(_calculations, id)),
+        ];
+        rows.Should().HaveCount(setup switch
+        {
+            Setup.MealOfTwoSources => 4,
+            Setup.MealWithACopyOfItsBolus or Setup.MealWithACopyOfItsCarbs or Setup.MealWithTwoCarbs or Setup.DoseWithACopyThatIsWithdrawn => 3,
+            _ => 2,
+        });
+        await ReloadAsync();
+        return rows;
+    }
+
+    /// <summary>Every order of the steps of <paramref name="writes"/>, each its first read, its commit and its telling.</summary>
+    private static List<string> Orders(string writes)
+    {
+        const int steps = 3;
+        List<string> orders = [""];
+        for (var step = 0; step < writes.Length * steps; step++)
+            orders = [.. orders.SelectMany(o => writes.Where(write => o.Count(c => c == write) < steps).Select(write => o + write))];
+        return orders;
+    }
+
+    private async Task OutOfTurnAsync(string order, params IRow[] rows)
+    {
+        _sent.Clear();
+        var before = _v1.Select(d => d.Json).ToList();
+        var writes = rows.Select(row => new Steps(steps => WriteOutOfTurnAsync(row, steps))).ToList();
+        foreach (var write in order)
+            await writes[write - 'a'].NextAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.WhenAll(writes.Select(write => write.Write));
+
+        var count = (await _service.GetTreatmentsAsync(find: null, count: 5_000)).Count();
+        await HoldsWhatReadsServeAsync(
+            count, $"in order {order} of {string.Join(", ", rows.Select(row => row.Id))}, from {string.Join(" and ", before)}, told {string.Join(", ", _sent)}"
+                .Replace("{", "{{").Replace("}", "}}"));
+    }
+
+    /// <summary>A request's write, which has a turn of its own and so waits for no other.</summary>
+    private async Task WriteOutOfTurnAsync(IRow row, Steps? steps = null) =>
+        await new ServedRowChanges(
+                _projection, _sink, WritingTreatmentService.TurnOfItsOwn(), NullLogger<ServedRowChanges>.Instance, Scope())
+            .AnnounceAsync(
+                () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([new StoredTreatmentRow(row.Model, row.Id)]),
+                async () =>
+                {
+                    if (steps is not null)
+                        await steps.PauseAsync();
+                    await row.WriteAsync();
+                    if (steps is not null)
+                        await steps.PauseAsync();
+                    return true;
+                },
+                CancellationToken.None);
+
+    private OverlappingWrites Scope() =>
+        new(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance);
+
+    /// <summary>The clients read again.</summary>
+    private async Task ReloadAsync()
+    {
+        _v1.Clear();
+        _v3.Clear();
+        foreach (var treatment in await _service.GetTreatmentsAsync(find: null, count: 5_000))
+            ReceiveCreate(treatment);
+        _sent.Clear();
+    }
+
+    private interface IRow
+    {
+        Type Model { get; }
+
+        Guid Id { get; }
+
+        /// <summary>Deletes the row, or restores it when it is deleted by then.</summary>
+        Task WriteAsync();
+    }
+
+    private sealed class Row<T>(IV4Repository<T> repository, Guid id, Func<Task>? withdraw = null) : IRow
+        where T : class, IV4Record
+    {
+        public Type Model => typeof(T);
+
+        public Guid Id => id;
+
+        public async Task WriteAsync()
+        {
+            if (await repository.GetByIdAsync(id) is null)
+                await repository.RestoreAsync(id, WriteOrigin.Live);
+            else
+                await (withdraw?.Invoke() ?? repository.DeleteAsync(id, WriteOrigin.Live));
+        }
+    }
+
+    /// <summary>Runs a write from one pause to the next.</summary>
+    private sealed class Steps
+    {
+        private TaskCompletionSource _go = NewSignal();
+        private TaskCompletionSource _paused = NewSignal();
+
+        public Steps(Func<Steps, Task> write) => Write = StartAsync(write);
+
+        public Task Write { get; }
+
+        public async Task PauseAsync()
+        {
+            var go = _go;
+            _paused.SetResult();
+            await go.Task;
+        }
+
+        /// <summary>Ends at the next pause, or with the write.</summary>
+        public async Task NextAsync()
+        {
+            if (Write.IsCompleted)
+                return;
+
+            await _paused.Task;
+            var go = _go;
+            (_go, _paused) = (NewSignal(), NewSignal());
+            go.SetResult();
+            await Task.WhenAny(_paused.Task, Write);
+        }
+
+        private async Task StartAsync(Func<Steps, Task> write)
+        {
+            await PauseAsync();
+            await write(this);
+        }
+
+        private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
     [Fact]
     public async Task A_v4_delete_of_a_doses_note_updates_the_dose()
     {
@@ -344,6 +612,22 @@ public sealed class ServedRowChangesTests : IDisposable
 
         _sent.Select(s => s.Action).Should().Equal("delete", "create");
         await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_v4_delete_of_a_dose_tells_nothing_of_the_note_a_member_entered_with_it()
+    {
+        await UploadAsync(Dose("Correction Bolus", First));
+        Guid? group;
+        await using (var db = await _contexts.CreateAsync())
+            group = await db.Boluses.Select(b => b.CorrelationId).SingleAsync();
+        var note = await _notes.CreateAsync(new Note { Timestamp = At.UtcDateTime, Text = "pizza", CorrelationId = group }, WriteOrigin.Live);
+        var bolus = await SingleIdAsync(db => db.Boluses.Select(b => b.Id));
+
+        await DeleteAsync(typeof(Bolus), bolus, () => _boluses.DeleteAsync(bolus, WriteOrigin.Live));
+
+        _sent.Select(s => s.Action).Should().Equal("delete");
+        (await _projection.GetServedRowsAsync([bolus, note.Id])).InPlaceOf.Should().BeEmpty();
     }
 
     [Fact]
@@ -570,11 +854,12 @@ public sealed class ServedRowChangesTests : IDisposable
     [Fact]
     public async Task What_a_history_clamped_writer_changes_is_read_as_no_one()
     {
-        var old = new Treatment { Id = "t1", EventType = "Correction Bolus" };
+        var row = new StoredTreatmentRow(typeof(Bolus), Guid.CreateVersion7());
+        var old = new Treatment { Id = "t1", RecordId = row.Id, EventType = "Correction Bolus" };
         var asNoOne = new Mock<IV4ToLegacyProjectionService>();
-        asNoOne.Setup(p => p.GetServedAroundAsync(It.IsAny<IReadOnlyCollection<StoredTreatmentRow>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ServedRows([], [], [old]));
-        asNoOne.Setup(p => p.GetServedNowAsync(It.IsAny<ServedRows>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        asNoOne.Setup(p => p.GetServedAroundAsync(It.IsAny<IReadOnlyCollection<StoredTreatmentRow>>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ServedRows([row], [row], [old]));
+        asNoOne.Setup(p => p.GetServedNowAsync(It.IsAny<ServedRows>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ServedRows([row], [row], []));
         var readers = new List<(bool Clamped, Guid Tenant)>();
         await using var provider = new ServiceCollection()
             .AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor())
@@ -596,7 +881,7 @@ public sealed class ServedRowChangesTests : IDisposable
             asWriter.Object, told.Object, writer.ServiceProvider, NullLogger<ServedRowChanges>.Instance);
 
         await changes.AnnounceAsync(
-            () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([new StoredTreatmentRow(typeof(Bolus), Guid.NewGuid())]),
+            () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([row]),
             () => Task.FromResult(true),
             CancellationToken.None);
 
@@ -709,12 +994,12 @@ public sealed class ServedRowChangesTests : IDisposable
 
     private List<Treatment> Held() => [.. _v3.Values.Select(json => JsonSerializer.Deserialize<Treatment>(json)!)];
 
-    private async Task HoldsWhatReadsServeAsync(int count)
+    private async Task HoldsWhatReadsServeAsync(int count, string because = "")
     {
         var served = (await _service.GetTreatmentsAsync(find: null, count: 5_000)).Select(Wire).ToList();
-        served.Should().HaveCount(count);
-        _v1.Select(d => d.Json).Should().BeEquivalentTo(served, "a v1 client applied each event");
-        _v3.Values.Should().BeEquivalentTo(served, "a v3 client applied each event");
+        served.Should().HaveCount(count, because);
+        _v1.Select(d => d.Json).Should().BeEquivalentTo(served, $"a v1 client applied each event {because}");
+        _v3.Values.Should().BeEquivalentTo(served, $"a v3 client applied each event {because}");
     }
 
     private static string Wire(Treatment document) => JsonSerializer.Serialize(document);
@@ -741,6 +1026,14 @@ public sealed class ServedRowChangesTests : IDisposable
         _sent.Add(("delete", id));
         _v1.RemoveAll(d => d.Id == id);
         _v3.Remove(id);
+    }
+
+    /// <summary>Runs before the clients receive a send.</summary>
+    private sealed class HeldBack(Func<Task?> before) : IDataEventSink<Treatment>
+    {
+        public Task OnServedChangedAsync(
+            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, IReadOnlyList<Treatment> removed, CancellationToken ct) =>
+            before() ?? Task.CompletedTask;
     }
 
     /// <summary>Fails the food read of one carb projection, counted from when it was asked for.</summary>

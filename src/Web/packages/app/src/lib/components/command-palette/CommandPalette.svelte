@@ -7,6 +7,7 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
+  import { navViewer, readOnlyMenu } from "#lib/navigation/app-navigation.svelte.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import {
     glucoseChartLookback,
@@ -20,6 +21,7 @@
     paletteKeywordWords,
     paletteStatValues,
     groupMeta,
+    offeredReadOnly,
     type CommandPaletteItem,
     type CommandPaletteGroup,
   } from "./command-palette-items.svelte.js";
@@ -68,6 +70,19 @@
 
   const realtimeStore = getRealtimeStore();
 
+  const inReadOnlyMenu = $derived(
+    readOnlyMenu(
+      navViewer(
+        {
+          user: page.data.user ?? null,
+          isGuestSession: !!page.data.isGuestSession,
+          isPlatformAdmin: !!page.data.isPlatformAdmin,
+        },
+        page.data
+      )
+    )
+  );
+
   const visibleItems = $derived(
     paletteItemsFor(
       tenantless,
@@ -78,7 +93,8 @@
       (item) =>
         (!item.scope || satisfiesScope(page.data.effectivePermissions ?? [], item.scope)) &&
         (!item.platformAdmin || page.data.isPlatformAdmin) &&
-        !(item.needsTeamReads && !demoSubjectAccess(page.data).canReadTeams)
+        !(item.needsTeamReads && !demoSubjectAccess(page.data).canReadTeams) &&
+        (!inReadOnlyMenu || offeredReadOnly(item, inReadOnlyMenu))
     )
   );
 

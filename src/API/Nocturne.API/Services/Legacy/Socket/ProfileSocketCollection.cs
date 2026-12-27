@@ -30,7 +30,7 @@ public sealed class ProfileSocketCollection(
     protected override Profile Prepare(Profile record)
     {
         processing.PurifyDocument(record);
-        if (string.IsNullOrEmpty(record.CreatedAt))
+        if (string.IsNullOrEmpty(record.CreatedAt) && RepresentableInstant.Holds(record.Date ?? 0))
             record.FillCreatedAt(timeProvider.GetUtcNow().UtcDateTime);
         return record;
     }

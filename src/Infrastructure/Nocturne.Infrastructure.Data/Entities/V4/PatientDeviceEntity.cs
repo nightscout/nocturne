@@ -11,7 +11,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.PatientDevice
 /// </summary>
 [Table("patient_devices")]
-public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped
+public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified
 {
     /// <summary>
     /// The unique identifier of the tenant this record belongs to.
@@ -37,6 +37,7 @@ public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, IS
     /// </summary>
     [Column("manufacturer")]
     [MaxLength(ColumnLengths.PatientDevice.Manufacturer)]
+    [FitToColumn]
     public string Manufacturer { get; set; } = string.Empty;
 
     /// <summary>
@@ -44,6 +45,7 @@ public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, IS
     /// </summary>
     [Column("model")]
     [MaxLength(ColumnLengths.PatientDevice.Model)]
+    [FitToColumn]
     public string Model { get; set; } = string.Empty;
 
     /// <summary>
@@ -110,6 +112,7 @@ public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, IS
     /// </summary>
     [Column("notes")]
     [MaxLength(ColumnLengths.PatientDevice.Notes)]
+    [FitToColumn]
     public string? Notes { get; set; }
 
     /// <summary>
