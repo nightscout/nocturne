@@ -55,6 +55,9 @@ public class TreatmentSocketCollectionTests
                 return moved;
             });
 
+        _treatments
+            .Setup(t => t.GetCurrentTreatmentIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => id);
         _collection = new TreatmentSocketCollection(
             _treatments.Object,
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),

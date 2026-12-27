@@ -297,6 +297,8 @@ interface FoldedDocument {
 interface PendingDocuments {
   asSent: Payload[];
   byId: Map<string, FoldedDocument>;
+  /** Whether an event without a document named the key, which then stays in the delta. */
+  named: boolean;
 }
 
 interface PendingDelta {
@@ -371,9 +373,10 @@ export class LegacyDeltaBuffer {
       this.pending.set(id, pending);
     }
 
-    const records = pending.records.get(entry.key) ?? { asSent: [], byId: new Map() };
+    const records = pending.records.get(entry.key) ?? { asSent: [], byId: new Map(), named: false };
     pending.records.set(entry.key, records);
     if (entry.doc) gather(records, entry.key, entry.doc);
+    else records.named = true;
   }
 
   /** Drops what is gathered without emitting it. */
@@ -390,8 +393,7 @@ export class LegacyDeltaBuffer {
     const delta: Payload = { delta: true };
     for (const [key, records] of pending.records) {
       const documents = deltaDocuments(key, records);
-      const heldBack = documents.length === 0 && records.asSent.length > 0;
-      if (!(heldBack && REPLACED_WHOLE[key])) delta[key] = documents;
+      if (documents.length > 0 || records.named || !REPLACED_WHOLE[key]) delta[key] = documents;
     }
     if (Object.keys(delta).length === 1) return;
     this.emit(pending.tenantSlug, pending.family, delta);

@@ -413,6 +413,17 @@ describe("LegacyDeltaBuffer", () => {
       expect(emit).not.toHaveBeenCalled();
     });
 
+    it("keeps the key of a live V4 status beside an old one", () => {
+      vi.useFakeTimers({ now: NOW });
+      const emit = vi.fn();
+      const buffer = new LegacyDeltaBuffer(emit);
+      buffer.add("demo", "create", { colName: "device", recordType: "pumpSnapshot" });
+      const doc = { _id: "a", mills: NOW - 5 * DAY };
+      buffer.add("demo", "create", { colName: "devicestatus", doc });
+      vi.advanceTimersByTime(LEGACY_DELTA_WINDOW_MS);
+      expect(emit.mock.calls[0][2]).toEqual({ delta: true, devicestatus: [] });
+    });
+
     it("keeps a calibration for two days and a device status for one", () => {
       expect(deltaOf("create", "entries", 2 * DAY, { type: "cal" }).cals).toHaveLength(1);
       expect(deltaOf("create", "devicestatus", DAY, {}).devicestatus).toHaveLength(1);

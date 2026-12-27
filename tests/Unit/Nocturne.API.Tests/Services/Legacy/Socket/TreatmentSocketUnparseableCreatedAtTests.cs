@@ -35,6 +35,9 @@ public class TreatmentSocketUnparseableCreatedAtTests
             .Setup(t => t.UpdateTreatmentAsync(It.IsAny<string>(), It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, Treatment moved, CancellationToken _) => _saved = moved);
 
+        _treatments
+            .Setup(t => t.GetCurrentTreatmentIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => id);
         _collection = new TreatmentSocketCollection(
             _treatments.Object,
             new DocumentProcessingService(new FakeTimeProvider(Now), NullLogger<DocumentProcessingService>.Instance),

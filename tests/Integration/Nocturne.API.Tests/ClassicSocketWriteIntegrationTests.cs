@@ -120,7 +120,7 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
 
         var now = (await StoredAsync("treatments")).Should().ContainSingle().Which!["_id"]!.GetValue<string>();
         log.DeletedTreatments.Select(MongoObjectId.Coerce).Should().Equal(id);
-        log.Sent.Should().Contain(body => body.Contains($"\"_id\":\"{now}\""));
+        log.CreatedTreatments.Select(MongoObjectId.Coerce).Should().Equal([now], "a client passes over an update of an id it does not hold");
     }
 
     /// <summary>
@@ -165,8 +165,7 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
     }
 
     /// <summary>
-    /// Carbs that another source's joined are served under their own id, and leave when their meal is sent again
-    /// without them. They hold the legacy id of the bolus.
+    /// The carbs of a meal hold the legacy id of its bolus, so their own id must not reach it once an edit took them.
     /// </summary>
     [Fact]
     public async Task TheIdOfCarbsTheirMealLost_DoesNotRemoveTheBolus()

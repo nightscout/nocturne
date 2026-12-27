@@ -98,7 +98,8 @@ internal sealed class LegacyTreatmentStore(
     /// <inheritdoc cref="ITreatmentStore.GetCurrentIdAsync"/>
     /// <remarks>
     /// Carbs of a meal hold the legacy id of its bolus, and can be served under their own id. A write by that id never
-    /// reaches the bolus, so it must not once the carbs are gone either.
+    /// reaches the bolus, so it must not once the carbs are gone either. Carbs corrected into a bolus leave the same
+    /// rows, so their old id names nothing: a dose that stays is safer than one deleted by the id of other carbs.
     /// </remarks>
     internal async Task<string> GetCurrentIdAsync(string id, CancellationToken ct)
     {
