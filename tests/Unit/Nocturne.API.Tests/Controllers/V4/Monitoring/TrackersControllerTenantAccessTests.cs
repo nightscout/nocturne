@@ -11,6 +11,8 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -40,12 +42,16 @@ public class TrackersControllerTenantAccessTests
     private readonly Mock<ITrackerRepository> _repository = new();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly Mock<IAlertRepository> _alerts = new();
+    private readonly Mock<ITrackerAlertRuleSyncService> _ruleSync = new();
     private readonly Mock<IPatientDeviceRepository> _patientDevices = new();
 
     public TrackersControllerTenantAccessTests()
     {
+        _ruleSync
+            .Setup(s => s.DeleteRulesAsync(It.IsAny<DbUnitOfWork>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeletedTrackerRules(Guid.NewGuid(), [], 0));
         _alerts
-            .Setup(a => a.GetUnacknowledgedExcursionIdsAsync(
+            .Setup(a => a.GetOpenExcursionIdsAsync(
                 It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _repository
@@ -60,8 +66,9 @@ public class TrackersControllerTenantAccessTests
     {
         var controller = new TrackersController(new TrackerService(
             _repository.Object,
+            new UnlockedTrackers(_repository.Object),
             _broadcast.Object,
-            Mock.Of<ITrackerAlertRuleSyncService>(),
+            _ruleSync.Object,
             _alerts.Object,
             new SettableTenantAccessor(),
             Mock.Of<IAlertAcknowledgementService>(),

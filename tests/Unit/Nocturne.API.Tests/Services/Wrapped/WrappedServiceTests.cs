@@ -6,6 +6,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Wrapped;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Clinical.Wrapped;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
@@ -57,7 +58,7 @@ public class WrappedServiceTests
             Units.Setup(u => u.UsesMmolAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
         }
 
-        public WrappedService Service()
+        public WrappedService Service(ITenantCache? kept = null)
         {
             var cache = new Mock<ITenantCache>();
             cache.Setup(c => c.GetOrSetAsync(
@@ -97,7 +98,7 @@ public class WrappedServiceTests
                 appearance.Object,
                 Mock.Of<ITenantAccessor>(),
                 Mock.Of<ISubjectRepository>(),
-                cache.Object,
+                kept ?? cache.Object,
                 reader);
         }
 
@@ -252,6 +253,27 @@ public class WrappedServiceTests
             Key(region: null),
         ];
         variants.Should().OnlyHaveUniqueItems().And.NotContain(Key());
+    }
+
+    [Theory]
+    [InlineData(typeof(BasalSchedule), true)]
+    [InlineData(typeof(ProfileActivation), true)]
+    [InlineData(typeof(PatientRecord), true)]
+    [InlineData(typeof(SensorGlucose), false)]
+    public async Task AStoryIsKeptUntilTheScheduleItIsMadeFromChanges(Type written, bool madeAgain)
+    {
+        var harness = new Harness();
+        var cache = TestTenantCache.Create();
+        var reader = Member(new HashSet<string> { Scope.GlucoseRead });
+        var service = harness.Service(cache);
+        (await service.GetStoryAsync(2026, reader, default)).Reason.Should().Be(WrappedUnavailableReason.NotEnoughData);
+        harness.Holds(FullDays(WrappedGlucoseYear.MinimumDaysWithData));
+        (await service.GetStoryAsync(2026, reader, default)).Reason.Should().Be(WrappedUnavailableReason.NotEnoughData);
+
+        await new LegacyReadCacheInvalidation(cache, NullLogger<LegacyReadCacheInvalidation>.Instance).WrittenAsync([written]);
+
+        (await service.GetStoryAsync(2026, reader, default)).Reason
+            .Should().Be(madeAgain ? null : WrappedUnavailableReason.NotEnoughData);
     }
 
     [Fact]

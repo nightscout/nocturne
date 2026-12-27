@@ -157,14 +157,15 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
     }
 
     /// <summary>
-    /// More groups than one batch holds, walked in slices that each stop after a batch, and in one slice.
+    /// More groups than one batch moves and one page of links holds, walked in slices that each stop after a page, and in
+    /// one slice.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task The_repick_moves_and_records_every_group_of_a_type_however_often_it_stops(bool stopsAfterEachBatch)
+    public async Task The_repick_moves_and_records_every_group_of_a_type_however_often_it_stops(bool stopsAfterEachPage)
     {
-        const int groups = RelayPrimaryRepick.BatchSize + 1;
+        const int groups = RelayPrimaryRepick.LinksPerPage / 2 + 1;
         var tenant = await SeedTenantAsync();
         await using (var seed = Context(tenant))
         {
@@ -183,7 +184,7 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
             await DuplicateGroups.FlagAsync(seed, RecordType.Bolus, copies);
         }
 
-        await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>(), stopsAfterEachBatch ? TimeSpan.Zero : null);
+        await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>(), stopsAfterEachPage ? TimeSpan.Zero : null);
 
         await using var check = Context(tenant);
         (await check.LinkedRecords.AsNoTracking().CountAsync(l => l.IsPrimary && l.DataSource == Device))

@@ -20,6 +20,9 @@ internal enum WriteStep
 
     /// <summary>What its treatment event sends is decided, and not sent.</summary>
     BeforeTheSend,
+
+    /// <summary>Clients have what its treatment event sends, and the write does not know it yet.</summary>
+    OnceClientsHaveIt,
 }
 
 /// <summary>

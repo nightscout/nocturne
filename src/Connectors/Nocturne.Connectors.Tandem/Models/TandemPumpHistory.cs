@@ -13,7 +13,22 @@ public sealed record TandemRecords(
     List<DeviceEvent> DeviceEvents,
     List<SystemEvent> SystemEvents,
     List<StateSpan>? ExerciseSpans,
-    List<DeviceStatus>? DeviceStatuses);
+    List<DeviceStatus>? DeviceStatuses)
+{
+    /// <summary>The records that start at or after <paramref name="from"/>.</summary>
+    public TandemRecords Since(DateTime from) => new(
+        SensorGlucose?.FindAll(record => record.Timestamp >= from),
+        Boluses?.Since(from),
+        Basals is { } basals
+            ? new TandemBasalSpans(
+                basals.Spans.FindAll(span => span.StartTimestamp >= from),
+                basals.UnclosedFrom >= from ? basals.UnclosedFrom : null, basals.Runs, basals.EndUnknown)
+            : null,
+        DeviceEvents.FindAll(record => record.Timestamp >= from),
+        SystemEvents.FindAll(record => record.Mills >= from.ToMills()),
+        ExerciseSpans?.FindAll(span => span.StartTimestamp >= from),
+        DeviceStatuses?.FindAll(status => status.Mills >= from.ToMills()));
+}
 
 /// <summary>A stretch of a pump's log, the clock it was read with, and the records it maps to.</summary>
 /// <param name="Pump">The pump read.</param>
@@ -25,6 +40,7 @@ public sealed record TandemRecords(
 /// <param name="DailyStatuses">
 /// A device status for each daily basal, where <paramref name="Records"/> holds the newest alone as a sync publishes it.
 /// </param>
+/// <param name="Unanswered">The windows that were not answered: the pump dates read less these are what the history holds.</param>
 public sealed record TandemPumpHistory(
     TandemBffPump Pump,
     TandemPumpClock Clock,
@@ -32,13 +48,15 @@ public sealed record TandemPumpHistory(
     IReadOnlyList<TandemPumpEvent> Events,
     TandemRecords Records,
     TandemRecords ZoneRecords,
-    IReadOnlyList<TandemDailyStatus> DailyStatuses);
+    IReadOnlyList<TandemDailyStatus> DailyStatuses,
+    IReadOnlyList<TandemUnansweredWindow> Unanswered);
 
 /// <summary>A window of pump dates read from the pump-logs API.</summary>
 /// <param name="From">The first pump date.</param>
 /// <param name="To">The last pump date.</param>
 /// <param name="Events">The events the window returned.</param>
-public sealed record TandemWindowRead(DateOnly From, DateOnly To, int Events);
+/// <param name="Answered">Whether the window was answered.</param>
+public sealed record TandemWindowRead(DateOnly From, DateOnly To, int Events, bool Answered = true);
 
 /// <summary>A daily basal's device status, and how a status stored earlier is found.</summary>
 /// <param name="Status">The status, under the id a sync stores it under.</param>

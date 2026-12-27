@@ -6,3 +6,4 @@ export { default as TreatmentFoodSelectorDialog } from "./TreatmentFoodSelectorD
 export { default as TreatmentFoodEntryEditDialog } from "./TreatmentFoodEntryEditDialog.svelte";
 export { default as CarbBreakdownBar } from "./CarbBreakdownBar.svelte";
 export { default as FoodEntryDetails } from "./FoodEntryDetails.svelte";
+export { default as DeletedRecords } from "./DeletedRecords.svelte";

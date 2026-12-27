@@ -48,6 +48,18 @@ public record MatchCriteria
     public double? Insulin { get; init; }
 
     /// <summary>
+    /// The event time of a dose whose source can hold it several times under different ids, in Unix milliseconds. Two
+    /// such doses with the same time and amount are one. Null for a dose of any other source.
+    /// </summary>
+    public long? RepeatableAt { get; init; }
+
+    /// <summary>
+    /// Whether a person changed the time or the amount of a dose with <see cref="RepeatableAt"/>, so that the source did
+    /// not give it as it is.
+    /// </summary>
+    public bool RepeatableChanged { get; init; }
+
+    /// <summary>
     /// Carbs amount for meal/carb treatment matching
     /// </summary>
     public double? Carbs { get; init; }
@@ -55,7 +67,7 @@ public record MatchCriteria
     /// <summary>
     /// Tolerance for insulin matching (default ±0.05 units)
     /// </summary>
-    public double InsulinTolerance { get; init; } = 0.05;
+    public double InsulinTolerance { get; init; } = PumpStep.Size;
 
     /// <summary>
     /// Tolerance for carbs matching (default ±1g)
@@ -94,7 +106,7 @@ public record MatchCriteria
     /// <summary>
     /// Tolerance for rate matching (default ±0.05 u/hr)
     /// </summary>
-    public double RateTolerance { get; init; } = 0.05;
+    public double RateTolerance { get; init; } = PumpStep.Size;
 
     /// <summary>
     /// Note text, whitespace-normalised, for note matching
@@ -135,6 +147,9 @@ public record DeduplicationBatchResult(int Processed, int GroupsCreated, int Rec
     /// one v1 and v3 never serve or one a backfill stored while the batch's live write was under way.
     /// </summary>
     public IReadOnlyList<Guid> Joined { get; init; } = [];
+
+    /// <summary>The glucose readings the call made their bucket's shown stream, by hiding or showing a copy.</summary>
+    public IReadOnlyList<Guid> StreamPromoted { get; init; } = [];
 }
 
 /// <summary>

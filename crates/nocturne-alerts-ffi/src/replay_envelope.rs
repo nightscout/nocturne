@@ -1,9 +1,12 @@
 //! The replay envelope, documented in the crate `README.md`: the replay driver
 //! (engine-semantics.md §8) over a whole series of ticks in one call.
 
+use std::collections::HashSet;
+
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::Value;
+use uuid::Uuid;
 
 use nocturne_alerts_core::context::check_timestamp;
 use nocturne_alerts_core::engine::{Rule, WireRule};
@@ -20,6 +23,8 @@ struct ReplayRequest {
     include_ticks: bool,
     #[serde(default)]
     until: Option<DateTime<Utc>>,
+    #[serde(default)]
+    undelivered_rule_ids: HashSet<Uuid>,
 }
 
 /// A rule body that cannot be evaluated is skipped on every tick, not an
@@ -40,6 +45,7 @@ pub(crate) fn replay(request_json: &str) -> Result<Value, String> {
     let options = ReplayOptions {
         include_ticks: req.include_ticks,
         until: req.until,
+        undelivered_rule_ids: req.undelivered_rule_ids,
     };
     let outcome = run_replay(&rules, req.ticks, options).map_err(|e| e.to_string())?;
     Ok(ok(outcome.to_json()))

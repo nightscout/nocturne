@@ -421,6 +421,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "alert_condition_timers",
         "alert_condition_not_true",
         "alert_tracker_state",
+        "alert_hold_backs",
         "alert_evaluated_readings",
         "alert_rules",
         "dnd_windows",
@@ -448,8 +449,10 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "temp_basals",
         "basal_injections",
         "site_placements",
+        "aid_configurations",
         "notes",
         "rejected_uploads",
+        "connector_unread_records",
         "report_specs",
         "goal_events",
         "goals",
@@ -476,6 +479,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "devices",
         // The insulins a test sets give a later test's insulin on board an action time it never set.
         "patient_insulins",
+        "patient_records",
         // The records the legacy activity endpoint decomposes into, besides state_spans.
         "heart_rates",
         "step_counts",

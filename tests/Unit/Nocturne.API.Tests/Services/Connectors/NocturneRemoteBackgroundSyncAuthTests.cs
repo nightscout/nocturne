@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Multitenancy;
 using System.Net;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -24,6 +25,8 @@ public class NocturneRemoteBackgroundSyncAuthTests
             new ConnectorServerResolver<NocturneRemoteConnectorConfiguration>(null, null, null),
             Mock.Of<ILogger<NocturneRemoteConnectorService>>(),
             Mock.Of<IRetryDelayStrategy>(),
+            new RecordLookups(),
+            Mock.Of<ITenantAccessor>(),
             publisher: null, timeProvider: TimeProvider.System);
     }
 
@@ -37,9 +40,10 @@ public class NocturneRemoteBackgroundSyncAuthTests
         {
             var path = request.RequestUri?.AbsolutePath ?? "";
 
-            // v1 DeviceStatus, v4 Foods, profile activations and heart rate return a flat JSON array; everything else is paginated
+            // v1 DeviceStatus, v4 Foods, the patient record, profile activations and heart rate return a flat JSON array; everything else is paginated
             var isArrayEndpoint = path.StartsWith("/api/v1/", StringComparison.OrdinalIgnoreCase)
                 || path.Equals("/api/v4/foods", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("/api/v4/patient-record/", StringComparison.OrdinalIgnoreCase)
                 || path.Equals("/api/v4/profile/activations", StringComparison.OrdinalIgnoreCase)
                 || path.Equals("/api/v4/HeartRate", StringComparison.OrdinalIgnoreCase);
 

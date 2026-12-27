@@ -298,6 +298,8 @@ public class DevAdminController : ControllerBase
                         LastSuccessfulSync = c.LastSuccessfulSync,
                         LastErrorMessage = c.LastErrorMessage,
                         LastErrorReason = c.LastErrorReason,
+                        LastErrorRead = c.LastErrorRead,
+                        LastErrorReadStatus = c.LastErrorReadStatus,
                         LastErrorAt = c.LastErrorAt,
                         IsHealthy = c.IsHealthy,
                     };
@@ -573,6 +575,8 @@ public class DevAdminController : ControllerBase
                         LastSuccessfulSync = c.LastSuccessfulSync,
                         LastErrorMessage = c.LastErrorMessage,
                         LastErrorReason = c.LastErrorReason,
+                        LastErrorRead = c.LastErrorRead,
+                        LastErrorReadStatus = c.LastErrorReadStatus,
                         LastErrorAt = c.LastErrorAt,
                         IsHealthy = c.IsHealthy,
                     });
@@ -1014,6 +1018,8 @@ public class DevAdminController : ControllerBase
                     LastSuccessfulSync = c.LastSuccessfulSync,
                     LastErrorMessage = c.LastErrorMessage,
                     LastErrorReason = c.LastErrorReason,
+                    LastErrorRead = c.LastErrorRead,
+                    LastErrorReadStatus = c.LastErrorReadStatus,
                     LastErrorAt = c.LastErrorAt,
                     IsHealthy = c.IsHealthy,
                 });

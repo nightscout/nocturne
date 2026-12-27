@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -18,22 +19,31 @@ namespace Nocturne.Connectors.NocturneRemote.Services;
 ///     Connector service that pulls data from a remote Nocturne V4 instance.
 ///     Uses direct grant bearer token authentication and the V4 paginated API.
 /// </summary>
-public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemoteConnectorConfiguration>
+public partial class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemoteConnectorConfiguration>
 {
+    private readonly RecordLookups _lookups;
+    private readonly ITenantAccessor _tenant;
     private string? _resolvedBaseUrl;
     private Dictionary<string, string>? _authHeaders;
     private bool _glucoseRefused;
+
+    /// <summary>What the records of this run refer to (<see cref="CopyInsulinsAsync"/>, <see cref="CopyDevicesAsync"/>).</summary>
+    private PatientLinks _links = PatientLinks.None;
 
     public NocturneRemoteConnectorService(
         HttpClient httpClient,
         IConnectorServerResolver<NocturneRemoteConnectorConfiguration> serverResolver,
         ILogger<NocturneRemoteConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
+        RecordLookups lookups,
+        ITenantAccessor tenant,
         TimeProvider timeProvider,
         IConnectorPublisher? publisher = null
     )
         : base(httpClient, serverResolver, logger, retryDelayStrategy, timeProvider, publisher)
     {
+        _lookups = lookups;
+        _tenant = tenant;
     }
 
     public override string ServiceName => "Nocturne Remote";
@@ -202,30 +212,34 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
     /// <summary>The types the remote serves whole on every run, so they resume from nothing.</summary>
     internal static IReadOnlySet<SyncDataType> ReadWhole { get; } = new HashSet<SyncDataType>
     {
-        SyncDataType.Profiles, SyncDataType.Food,
+        SyncDataType.Profiles, SyncDataType.Food, SyncDataType.PatientInsulins, SyncDataType.PatientDevices,
     };
 
     /// <summary>
-    ///     Each active type's point on an open-ended run, a treatment type's its own; an explicit range
-    ///     reads none. Glucose resumes from its point only on a scheduled run
-    ///     (<see cref="BaseConnectorService{TConfig}.GlucoseFromAsync"/>).
+    ///     Each active type's point, a treatment type's its own. A range reads them too: what it leaves out
+    ///     above one is recorded as owed.
     /// </summary>
     protected override IEnumerable<ResumeKey> ResumesFrom(
-        SyncRequest request, NocturneRemoteConnectorConfiguration config)
-    {
-        if (request.To is not null)
-            yield break;
+        SyncRequest request, NocturneRemoteConnectorConfiguration config) =>
+        TypesPointed(ResolveActiveTypes(request, config), config)
+            .Where(WatermarkResumed.ContainsKey).Select(type => WatermarkResumed[type]);
 
-        foreach (var type in ResolveActiveTypes(request, config))
-        {
-            if (!WatermarkResumed.TryGetValue(type, out var point))
-                continue;
-            if (type == SyncDataType.Glucose && !request.Resume.Scheduled)
-                continue;
+    /// <summary>The active types, and activity when the run leaves it out but moves its point (<see cref="LeavesActivityOut"/>).</summary>
+    private IEnumerable<SyncDataType> TypesPointed(
+        HashSet<SyncDataType> activeTypes, NocturneRemoteConnectorConfiguration config) =>
+        LeavesActivityOut(activeTypes, config) ? activeTypes.Append(SyncDataType.Activity) : activeTypes;
 
-            yield return point;
-        }
-    }
+    /// <summary>
+    ///     The other types that move the activity point, which reads the heart rates and the spans of its categories
+    ///     whichever crawl stored them.
+    /// </summary>
+    private static readonly SyncDataType[] MovesActivityPoint = [SyncDataType.HeartRate, SyncDataType.StateSpans];
+
+    /// <summary>Whether the run moves the activity point and does not crawl activity though it is switched on.</summary>
+    private bool LeavesActivityOut(HashSet<SyncDataType> activeTypes, NocturneRemoteConnectorConfiguration config) =>
+        activeTypes.Overlaps(MovesActivityPoint)
+        && !activeTypes.Contains(SyncDataType.Activity)
+        && EnabledTypes(config).Contains(SyncDataType.Activity);
 
     protected override async Task<SyncResult> PerformSyncInternalAsync(
         SyncRequest request,
@@ -238,47 +252,112 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             return refused;
 
         await SignedInAsync(config, cancellationToken);
+        _lookups.Prune(LookupSource, Clock.GetUtcNow().UtcDateTime);
 
         var result = new SyncResult { Success = true };
 
         var activeTypes = ResolveActiveTypes(request, config);
+        var crawledTypes = new List<CrawledType>();
+
+        var access = new ReadAccess();
+        IReadOnlySet<SyncDataType> held = new HashSet<SyncDataType>();
+        var (devicesCopied, insulinsCopied) = (false, false);
+        await UseKnownDevicesAsync(activeTypes, cancellationToken);
+
+        async Task CopyDevicesOnceAsync()
+        {
+            if (devicesCopied)
+                return;
+
+            _links = _links with { Devices = await CopyDevicesAsync(activeTypes, access, config, result, cancellationToken) };
+            devicesCopied = true;
+        }
+
+        async Task CopyPatientRecordOnceAsync()
+        {
+            if (!insulinsCopied)
+            {
+                (var insulins, held) = await CopyInsulinsAsync(activeTypes, access, config, result, cancellationToken);
+                _links = _links with { Insulins = insulins };
+                insulinsCopied = true;
+            }
+
+            await CopyDevicesOnceAsync();
+        }
 
         // Glucose resolves its bound through GlucoseFromAsync, and every other type through
         // ResumeFrom from the request and its own resume point, because each is fetched from its
-        // own endpoint. An explicit range (request.To set, as a cursor reset sends) bypasses the
-        // catch-up bounds entirely.
-        Task<DateTime?> BoundAsync(SyncDataType type, Func<DateTime?> resumePoint) =>
-            ResumeFromAsync(request, () => ResumePointAsync(
-                type.ToString(), resumePoint(), cancellationToken, request.Resume.IsEstimate(ResumeKey.Of(type))));
+        // own endpoint. An explicit range (request.To set, as a cursor reset sends) is read as asked.
+        Task<DateTime?> ResumeBoundAsync(SyncDataType type)
+        {
+            if (WatermarkResumed.TryGetValue(type, out var point))
+                return ResumeFromAsync(request, () => ResumePointAsync(
+                    type.ToString(),
+                    point.TreatmentType is { } treatment ? request.Resume.Point(treatment) : request.Resume.Point(point.Family),
+                    cancellationToken, request.Resume.IsEstimate(ResumeKey.Of(type))));
 
-        Task<DateTime?> ResumeBoundAsync(SyncDataType type) =>
-            BoundAsync(type, () => WatermarkResumed.TryGetValue(type, out var point)
-                ? point.TreatmentType is { } treatment
-                    ? request.Resume.Point(treatment)
-                    : request.Resume.Point(point.Family)
-                : null);
+            // A range moves no reach mark, so it leaves no gap above one and has no point to read.
+            return request.To is null
+                ? ResumeFromAsync(request, () => ResumePointAsync(type.ToString(), null, cancellationToken))
+                : Task.FromResult(request.From);
+        }
 
-        Task CrawlV4Async<T>(
+        async Task CrawlV4Async<T>(
             SyncDataType type, string endpoint, DateTime? from)
-            where T : class, IV4Record =>
-            CrawlAsync(type, from, request.To,
+            where T : class, IV4Record
+        {
+            var crawled = await CrawlAsync(type, from, request.To,
                 (pageFrom, pageTo) => FetchPagesAsync<T>(endpoint, pageFrom, pageTo, config, cancellationToken),
                 r => r.Timestamp,
-                page => PublishByRouteAsync(ImportHelper.PrepareForImport(page), config, cancellationToken),
-                config, result, cancellationToken);
+                async page =>
+                {
+                    if (page.Any(NamesANewDevice))
+                        await CopyDevicesOnceAsync();
 
-        foreach (var type in activeTypes)
+                    return await PublishByRouteAsync(
+                        ImportHelper.PrepareForImport(await WithoutReplacementsAsync(
+                            endpoint, page, page.Select(record => record.Id.ToString()).ToHashSet(StringComparer.Ordinal), config,
+                            cancellationToken), _links),
+                        config, cancellationToken);
+                },
+                config, result, cancellationToken);
+            Crawled(type, from, crawled);
+        }
+
+        void Crawled(SyncDataType type, DateTime? from, PagedCrawlOutcome outcome)
+        {
+            if (outcome.Success)
+                crawledTypes.Add(new CrawledType(type, IsFirst: from is null && request.To is null));
+        }
+
+        async Task CrawlTempBasalsAsync(DateTime? from) =>
+            Crawled(SyncDataType.TempBasals, from, await SyncTempBasalsAsync(from, request.To, config, result, cancellationToken));
+
+        var leavesActivityOut = LeavesActivityOut(activeTypes, config);
+
+        // After activity, or a run that ends between them would move the activity point past what it did not read.
+        foreach (var type in activeTypes.Except(PatientRecordTypes).OrderBy(MovesActivityPoint.Contains))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            // A new reading does not wait for the insulins and devices of the remote.
+            if (type != SyncDataType.Glucose)
+                await CopyPatientRecordOnceAsync();
+            if (held.Contains(type))
+                continue;
+
             try
             {
+                if (leavesActivityOut && MovesActivityPoint.Contains(type))
+                    await OweUnreadAsync(
+                        request, nameof(SyncDataType.Activity), request.Resume.Point(ResumeFamily.Activity), cancellationToken);
+
                 await (type switch
                 {
                     SyncDataType.Glucose => CrawlV4Async<SensorGlucose>(type, NocturneRemoteConstants.SensorGlucose, await GlucoseFromAsync(request, type.ToString(), cancellationToken)),
                     SyncDataType.ManualBG => CrawlV4Async<BGCheck>(type, NocturneRemoteConstants.BGChecks, await ResumeBoundAsync(type)),
                     SyncDataType.Boluses => CrawlV4Async<Bolus>(type, NocturneRemoteConstants.Boluses, await ResumeBoundAsync(type)),
-                    SyncDataType.TempBasals => SyncTempBasalsAsync(await ResumeBoundAsync(type), request.To, config, result, cancellationToken),
+                    SyncDataType.TempBasals => CrawlTempBasalsAsync(await ResumeBoundAsync(type)),
                     SyncDataType.BasalInjections => CrawlV4Async<BasalInjection>(type, NocturneRemoteConstants.BasalInjections, await ResumeBoundAsync(type)),
                     SyncDataType.CarbIntake => CrawlV4Async<CarbIntake>(type, NocturneRemoteConstants.CarbIntake, await ResumeBoundAsync(type)),
                     SyncDataType.BolusCalculations => CrawlV4Async<BolusCalculation>(type, NocturneRemoteConstants.BolusCalculations, await ResumeBoundAsync(type)),
@@ -293,13 +372,31 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
                     SyncDataType.Food => SyncFoodAsync(config, result, activeTypes, cancellationToken),
                     _ => throw new NotSupportedException($"{ServiceName} has no sync for {type}.")
                 });
+                access.Read.Add(type);
+            }
+            catch (TokenLacksRightException ex)
+            {
+                access.Refuse(type, ex, _logger);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, type.ToString(), ex);
+                RecordTypeSyncError(result, type, ex);
             }
         }
 
+        await CopyPatientRecordOnceAsync();
+
+        try
+        {
+            await CompareAsync(crawledTypes, activeTypes, request, config, result, cancellationToken);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        {
+            RecordStepSyncError(result, "comparison", ex);
+        }
+
+        result.TypesNotPermitted.AddRange(access.Refused);
+        await RememberTypesNotPermittedAsync(access, config, cancellationToken);
         return result;
     }
 
@@ -333,7 +430,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
     ///     are published again as a complete read once a page starts below them or the pages end, which shows that
     ///     no more of them are to come. A crawl that stops earlier leaves them to the one that resumes there.
     /// </remarks>
-    private Task SyncTempBasalsAsync(
+    private Task<PagedCrawlOutcome> SyncTempBasalsAsync(
         DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
         CancellationToken ct)
     {
@@ -343,7 +440,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             PagesAsync,
             span => span.StartTimestamp,
             page => PublishByRouteAsync(
-                ImportHelper.PrepareForImport(page), config, ct, publish: Recorrecting ? null : PublishPageAsync),
+                ImportHelper.PrepareForImport(page, _links), config, ct, publish: Recorrecting ? null : PublishPageAsync),
             config, result, ct);
 
         async IAsyncEnumerable<TempBasal[]> PagesAsync(DateTime? pageFrom, DateTime? pageTo)
@@ -760,17 +857,21 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
     ///     exhausted budget does not reach that point — the retry loop re-throws the last transient
     ///     exception, which already names the status.
     /// </remarks>
+    /// <exception cref="TokenLacksRightException">The token may not read the endpoint (<see cref="ReadScopeOf"/>).</exception>
     private async Task<T> FetchOrFailAsync<T>(
         string relativeUrl,
         string operationName,
         NocturneRemoteConnectorConfiguration config,
-        CancellationToken ct) where T : class
+        CancellationToken ct,
+        T? whenNotFound = null) where T : class
     {
         // Captured rather than logged alone, because the tenant reads the sync card and not the
         // connector logs, and a refused scope is the failure they can actually act on.
         string? refusal = null;
         string? transportFailure = null;
         string? failure = null;
+        string? missingScope = null;
+        var notFound = false;
 
         var payload = await ExecuteWithRetryAsync(
             async () =>
@@ -786,8 +887,12 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
                         return await DeserializeResponseAsync<T>(response, ct);
 
                     refusal = $"HTTP {(int)response.StatusCode} {response.StatusCode}";
-                    if (response.StatusCode == HttpStatusCode.Forbidden && ReadScopeOf(operationName) is { } scope)
-                        refusal += $", the token needs the '{scope}' scope";
+                    // A page a proxy answers with while the remote restarts is not the remote's own answer.
+                    notFound = response.StatusCode == HttpStatusCode.NotFound
+                        && (await response.Content.ReadAsStringAsync(ct)).TrimStart() is "" or ['{', ..];
+                    if (response.StatusCode == HttpStatusCode.Forbidden && ReadScopeOf(operationName) is { } scope
+                        && IsScopeRefusal(await response.Content.ReadAsStringAsync(ct), scope))
+                        missingScope = scope;
                     throw new HttpRequestException(
                         $"{refusal}: {await ReadFailureBodyAsync(response, config, ct)}",
                         null,
@@ -811,14 +916,29 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             operationName: operationName,
             cancellationToken: ct);
 
+        if (payload is null && missingScope is not null)
+            throw new TokenLacksRightException(missingScope);
+        if (payload is null && notFound && whenNotFound is not null)
+            return whenNotFound;
+
         return payload ?? throw FetchFailed(operationName, refusal ?? transportFailure ?? failure);
     }
+
+    /// <summary>
+    ///     Whether a 403 is the remote's own answer to a token without <paramref name="scope"/>: it names the scope, or
+    ///     has no body on an older remote. A page a proxy or firewall answers with is neither, and can pass.
+    /// </summary>
+    private static bool IsScopeRefusal(string body, string scope) =>
+        string.IsNullOrWhiteSpace(body) || body.Contains($"'{scope}'", StringComparison.Ordinal)
+        || body.Contains($"\\u0027{scope}\\u0027", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The scope the remote asks of a read of <paramref name="endpoint"/>, for the types whose scope a token may lack.</summary>
     private static string? ReadScopeOf(string endpoint) => endpoint switch
     {
         NocturneRemoteConstants.HeartRate => Scope.HeartRateRead,
         NocturneRemoteConstants.SleepSessions => Scope.SleepRead,
+        NocturneRemoteConstants.PatientInsulins => Scope.TherapyRead,
+        NocturneRemoteConstants.PatientDevices => Scope.DevicesRead,
         _ => null,
     };
 

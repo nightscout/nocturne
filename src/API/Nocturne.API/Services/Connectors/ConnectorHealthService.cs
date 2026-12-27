@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 
 namespace Nocturne.API.Services.Connectors;
@@ -21,6 +22,7 @@ public class ConnectorHealthService(
     IDataSourceService dataSourceService,
     IConnectorConfigurationService connectorConfigService,
     IEnumerable<IConnectorWriteBackPauses> writeBackPauses,
+    IConnectorUnreadRecords unreadRecords,
     ITenantAccessor tenantAccessor,
     ILogger<ConnectorHealthService> logger,
     TimeProvider timeProvider
@@ -65,6 +67,8 @@ public class ConnectorHealthService(
         var withRecentRecords = await dataSourceService.ConnectorsWithRecordsSinceAsync(
             timeProvider.GetUtcNow().UtcDateTime.AddHours(-24), cancellationToken);
 
+        var unreadNotes = await unreadRecords.GetNotesAsync(cancellationToken);
+
         var results = new List<ConnectorStatusDto>();
         foreach (var connector in connectors)
         {
@@ -72,8 +76,11 @@ public class ConnectorHealthService(
             var status = await GetConnectorStatusWithDbStatsAsync(
                 connector, configStatus, statsBySource[connector.DataSourceId],
                 withRecentRecords.Contains(connector.DataSourceId), cancellationToken);
-            if (status is not null)
-                results.Add(status);
+            if (status is null)
+                continue;
+
+            status.Unread = unreadNotes.GetValueOrDefault(connector.Id);
+            results.Add(status);
         }
 
         return results;
@@ -112,6 +119,7 @@ public class ConnectorHealthService(
                 LastSuccessfulSync = dbConfig.LastSuccessfulSync,
                 LastErrorMessage = dbConfig.LastErrorMessage,
                 LastErrorReason = dbConfig.LastErrorReason,
+                LastErrorRead = dbConfig.LastErrorRead,
                 LastErrorAt = dbConfig.LastErrorAt,
                 IsHealthy = dbConfig.IsHealthy
             };
@@ -171,6 +179,10 @@ public class ConnectorHealthService(
             HasDatabaseConfig = hasDatabaseConfig,
             HasSecrets = hasSecrets,
             StateReason = healthState?.LastErrorReason,
+            StateRead = healthState?.LastErrorRead,
+            SourceEnd = healthState?.LastErrorReason is not null || status == ConnectionStatus.Error
+                ? ConnectorSourceEnds.Behind(connector.Id, healthState?.LastErrorReason, timeProvider.GetUtcNow())
+                : null,
             WriteBackPause = isEnabled ? writeBackPauses.Get(connector.Id, tenantAccessor.TenantId) : null,
             LastSyncAttempt = healthState?.LastSyncAttempt,
             LastSuccessfulSync = healthState?.LastSuccessfulSync,

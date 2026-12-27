@@ -237,6 +237,7 @@
               definitions={realtimeStore.trackerDefinitions}
               fallbacks={legacyFallbacks}
               now={realtimeStore.now}
+              sensorReadings={realtimeStore.sensorReadings}
               onComplete={handleTrackerComplete}
               class="contents"
             />

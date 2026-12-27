@@ -55,6 +55,15 @@ A general repair for an install-script server is to run the installer again:
 | **SSL error** on port 8080 | Something sends TLS to the gateway. Use `http://`. |
 | A container restarts again and again | Read its log. For `nocturne-api`, see "The API does not start". |
 
+## Docker does not start in a Proxmox container
+
+The Proxmox installer stops with "The AppArmor rules of this node probably block Docker", or a
+`docker` command in the container reports `permission denied` when a container starts. The AppArmor
+rules of the node are older than Docker needs. Update Proxmox VE, stop and start the container from
+the node, then run the installer again on the node. Follow the section "Docker does not start in the
+container" of <https://getnocturne.dev/docs/installation/proxmox>. Do not loosen AppArmor for the
+container.
+
 ## Sign-in fails
 
 | Symptom | Cause and fix |

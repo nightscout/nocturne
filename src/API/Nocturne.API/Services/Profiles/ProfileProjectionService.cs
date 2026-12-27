@@ -254,6 +254,10 @@ public class ProfileProjectionService : IProfileProjectionService
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<ProfileDocumentDate>> GetProfileDatesAsync(CancellationToken ct = default) =>
+        _therapyRepo.GetDocumentDatesAsync(ct);
+
+    /// <inheritdoc />
     public async Task<IEnumerable<Profile>> GetStoredProfilesAsync(
         int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default)
     {
@@ -757,11 +761,7 @@ public class ProfileProjectionService : IProfileProjectionService
         ProfileStoreTimeline timeline,
         RemoteControlServed? remoteControl)
     {
-        var ordered = rows
-            .OrderByDescending(r => r.IsDefault)
-            .ThenByDescending(r => r.Timestamp)
-            .ThenBy(r => r.ProfileName, StringComparer.Ordinal)
-            .ToList();
+        var ordered = TherapySettings.HeadFirst(rows, r => (r.IsDefault, r.Timestamp, r.ProfileName)).ToList();
         var head = ordered[0];
 
         var store = new Dictionary<string, ProfileData>();

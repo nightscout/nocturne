@@ -26,6 +26,12 @@ public static class UploadedRest
     /// <summary>The key the fields are kept under.</summary>
     public const string Key = "uploadedRest";
 
+    /// <summary>
+    /// The member Nocturne's answer to an upload carries when it did not store all of it. Never kept: a client that sends
+    /// the answer back corrected would have it served for good.
+    /// </summary>
+    public const string RefusalMember = "nocturneError";
+
     private const string FieldsKey = "fields";
     private const string DoseKey = "dose";
     private const string IsSmb = "isSMB";
@@ -48,7 +54,7 @@ public static class UploadedRest
         TreatmentClientId.Field, TreatmentClientId.NsClientIdField, TreatmentClientId.UuidField,
         UploadedAppFields.AppKey, UploadedAppFields.DeviceKey,
         TempBasalOriginProvenance.OriginField, TempBasalOriginProvenance.EvidenceField, "scheduledRate",
-        "_id", "identifier", "sysTime", "icfg",
+        "_id", "identifier", "sysTime", "icfg", RefusalMember,
     };
 
     private static readonly HashSet<string> DoseInAnotherForm = new(StringComparer.Ordinal)
@@ -72,6 +78,35 @@ public static class UploadedRest
                 && (!RestatesDose(field.Key) || StandingOf(edit).Dose == StandingOf(replaced).Dose)
                 && !Contradicts(edit, field.Key, field.Value))
                 .Concat(edit.BolusCalc is null && replaced.BolusCalc is { } calculated ? [new(UploadedBolusCalc.Field, calculated)] : []);
+
+    /// <summary>
+    /// Gives <paramref name="edit"/> the values of <paramref name="replaced"/>, the document it takes the place of, that
+    /// a field of the model holds and its record was stored without, as <see cref="LostBy"/> does for the other fields:
+    /// a duration (<see cref="Treatment.DurationIsNotKept"/>), a fraction of one, and what the Care Portal sends on a
+    /// Combo Bolus. A document of another type or kind of dose says nothing of this one.
+    /// </summary>
+    public static void TakeLost(Treatment edit, Treatment replaced)
+    {
+        if (!string.Equals(edit.EventType, replaced.EventType, StringComparison.OrdinalIgnoreCase)
+            || edit.Insulin is > 0 != replaced.Insulin is > 0)
+            return;
+
+        if (replaced is { HasSetDuration: true, Duration: { } minutes }
+            && (edit.DurationIsNotKept ? minutes > 0 : edit.HasSetDuration && edit.Duration == minutes))
+        {
+            edit.Duration = minutes;
+            edit.DurationIsUploaded = true;
+        }
+
+        if (edit.KeepsUploadedRest)
+            return;
+
+        edit.EnteredInsulin ??= replaced.EnteredInsulin;
+        edit.SplitNow ??= replaced.SplitNow;
+        edit.SplitExt ??= replaced.SplitExt;
+        if (edit.RelativeOnWire is null)
+            edit.Relative = replaced.SetRelative;
+    }
 
     /// <summary>Whether the field calls a bolus an SMB that <paramref name="treatment"/> says a person gave.</summary>
     private static bool Contradicts(Treatment treatment, string name, object? value) =>
@@ -132,6 +167,10 @@ public static class UploadedRest
                 rest = KeptField.Add(rest, name, value);
         }
     }
+
+    /// <summary><paramref name="record"/> as one that keeps every field it was sent with, so one it has not was taken away (<see cref="LostBy"/>).</summary>
+    public static Dictionary<string, object?> KeepNoMore(Dictionary<string, object?>? record) =>
+        KeptField.Value(record, Key) is not null ? record! : KeptField.Add(record, Key, KeptField.Add(null, FieldsKey, new Dictionary<string, object?>()))!;
 
     /// <summary>
     /// Serves what <see cref="Keep"/> kept on <paramref name="treatment"/>, projected from the record. A field the

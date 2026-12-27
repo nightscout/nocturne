@@ -1125,6 +1125,30 @@ public class V4ToLegacyProjectionServiceTests
     }
 
     [Fact]
+    public async Task GetProjectedTreatmentsModifiedSince_NoteNewerThanThePage_DoesNotMoveTheCursorPastTheDosesLeft()
+    {
+        const string key = "65f000000000000000000c01";
+        BolusEntity[] doses = [Bolus(Cursor, null), Bolus(Cursor, null), Bolus(Cursor, null)];
+        doses[0].LegacyId = key;
+        var note = new NoteEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Cursor, Text = "edited since", LegacyId = key,
+        };
+        await AddModifiedAsync(
+            (doses[0], Cursor.AddMinutes(1)),
+            (doses[1], Cursor.AddMinutes(2)),
+            (doses[2], Cursor.AddMinutes(3)),
+            (note, Cursor.AddMinutes(5)));
+
+        var first = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 2)).ToList();
+        var resumed = first.Max(t => t.SrvModified!.Value);
+        var next = (await _service.GetProjectedTreatmentsModifiedSinceAsync(resumed, 2)).ToList();
+
+        first.Select(t => t.Id).Should().BeEquivalentTo(doses[..2].Select(d => d.Id.ToString()));
+        next.Should().Contain(t => t.Id == doses[2].Id.ToString());
+    }
+
+    [Fact]
     public async Task GetProjectedTreatmentsModifiedSince_PairInsideThePage_MergesAndAdvancesPastBoth()
     {
         var correlationId = Guid.CreateVersion7();
@@ -1533,13 +1557,17 @@ public class V4ToLegacyProjectionServiceTests
 
     /// <summary>Only the id a group is served under reaches its primary; the primary's own id is itself.</summary>
     [Fact]
-    public async Task GetServedPrimaryIds_ReachesThePrimaryFromTheGroupsIdentityOnly()
+    public async Task GetServedGroups_ReachesThePrimaryFromTheGroupsIdentityOnly()
     {
         var (relay, device) = await SeedRelayLedGroupAsync();
 
-        (await _service.GetServedPrimaryIdsAsync([new Bolus { Id = relay.Id }, new Bolus { Id = device.Id }]))
-            .Should().Equal(new Dictionary<Guid, Guid> { [relay.Id] = device.Id });
-        (await _service.GetServedPrimaryIdsAsync([new SensorGlucose { Id = relay.Id }]))
+        var groups = await _service.GetServedGroupsAsync([new Bolus { Id = relay.Id }, new Bolus { Id = device.Id }]);
+
+        groups.Keys.Should().BeEquivalentTo([relay.Id, device.Id]);
+        groups[relay.Id].ReachedFrom(relay.Id).Should().Be(device.Id);
+        groups[device.Id].ReachedFrom(device.Id).Should().BeNull();
+        groups[device.Id].Copies.ServedId.Should().Be(relay.Id.ToString());
+        (await _service.GetServedGroupsAsync([new SensorGlucose { Id = relay.Id }]))
             .Should().BeEmpty("a reading is not a treatment");
     }
 

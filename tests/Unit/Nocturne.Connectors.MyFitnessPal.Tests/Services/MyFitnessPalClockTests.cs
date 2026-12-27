@@ -47,7 +47,7 @@ public class MyFitnessPalClockTests
             ("before-window", "2026-07-12"),
             ("lookback-day", "2026-07-14"),
             ("later-today", "2026-07-20"),
-            ("beyond-headroom", "2026-07-22"),
+            ("more-than-a-day-ahead", "2026-07-21"),
         ]);
 
         await fixture.Service.SyncDataAsync(
@@ -158,6 +158,9 @@ public class MyFitnessPalClockTests
             Secrets.ReadInto(Config);
 
             var metadata = new Mock<IMetadataPublisher>();
+            metadata.Setup(p => p.GetFoodEntriesByIdAsync(
+                    It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
             metadata
                 .Setup(p => p.PublishConnectorFoodEntriesAsync(
                     It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(),

@@ -67,7 +67,7 @@ export interface ReplayResult {
   events: { at: string; rule_id: string; kind: ReplayEventKind }[];
   leaf_transitions: {
     rule_id: string;
-    leaves: { leaf_id: number; points: { at_ms: number; value: boolean }[] }[];
+    leaves: { leaf_id: number; points: { at_ms: number; value: boolean; unknown?: boolean }[] }[];
   }[];
   ticks: {
     at: string;

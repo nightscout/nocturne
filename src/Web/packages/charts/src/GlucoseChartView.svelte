@@ -22,6 +22,7 @@
   import TrackerMarkers from "./markers/TrackerMarkers.svelte";
   import BasalInjectionMarkers from "./markers/BasalInjectionMarkers.svelte";
   import BgCheckMarkers from "./markers/BgCheckMarkers.svelte";
+  import NoteMarkers from "./markers/NoteMarkers.svelte";
   import FluidMarkers from "./markers/FluidMarkers.svelte";
   import { createLegendState } from "./legend-state.svelte.js";
   import { BasalDeliveryOrigin, LineColorMode, PredictionDisplayMode } from "./enums.js";
@@ -208,6 +209,7 @@
             <IobCobTrack variant="nightscout" {onMarkerClick} />
             <DeviceEventMarkers {onMarkerClick} />
             <BgCheckMarkers />
+            <NoteMarkers {onMarkerClick} />
             <ChartHighlight />
           {:else}
             <!-- The tracks keep their order whatever the step: a later one draws over an earlier. -->
@@ -236,6 +238,7 @@
               <BasalInjectionMarkers />
               <BgCheckMarkers />
               <FluidMarkers />
+              <NoteMarkers {onMarkerClick} />
               <ChartHighlight />
             {/if}
           {/if}

@@ -422,6 +422,12 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await TreatmentsUpstreamAsync()).Select(DoseOf).Should().Equal(sentTheBolus ? [] : new[] { (0d, 40d) });
         DoseOf(await OneServedAsync()).Should().Be((0, 40));
 
+        await PublishAsync(async treatments =>
+            await treatments.DeleteUnchangedCarbIntakesAsync(
+                await treatments.GetStoredCarbIntakesAsync(Pump, _at.UtcDateTime, _at.UtcDateTime), Pump) == 1);
+        await SyncAsync();
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+
         async Task AssertHeldAsync()
         {
             DoseOf(await TreatmentUpstreamAsync()).Should().Be(sentTheBolus ? (5, 0) : (0, 40));
@@ -521,5 +527,63 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         Number(served, pumpGaveTheBolus ? "insulin" : "carbs").Should().Be(pumpGaveTheBolus ? 6 : 40);
         if (added == "v4" && !invalidated)
             Number(served, field).Should().Be(30);
+    }
+
+    /// <summary>
+    /// A bolus of a pump connector or an app in the group of carbs another app's document holds, neither of which Nocturne ever sent:
+    /// carbs a person adds to them, and then takes out, change no other document.
+    /// </summary>
+    [Theory]
+    [InlineData("deleted", true, Pump)]
+    [InlineData("moved", true, Pump)]
+    [InlineData("deleted", false, Pump)]
+    [InlineData("moved", false, Pump)]
+    [InlineData("deleted", true, OtherApp)]
+    [InlineData("moved", true, OtherApp)]
+    [InlineData("deleted", false, OtherApp)]
+    [InlineData("moved", false, OtherApp)]
+    public async Task ExtraCarbsOfABolusNeverSent_BesideCarbsOfAnotherAppsDocument_TakeOnlyTheirOwnDocumentWithThem(
+        string then, bool pulled, string bolusSource)
+    {
+        var id = MongoObjectId.NewObjectId();
+        var document = And(Dated(_at), d =>
+        {
+            d["_id"] = id;
+            d["eventType"] = "Carb Correction";
+            d["carbs"] = 25;
+        });
+        await WriteUpstreamAsync(Treatments, document);
+        if (pulled)
+        {
+            await SyncAsync();
+        }
+        else
+        {
+            _upstream.Refuses = _ => true;
+            await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(document.DeepClone()));
+            _upstream.Refuses = null;
+        }
+
+        var group = Guid.Parse((string)(await OneV4Async(Carbs))["correlationId"]!);
+        await using (var scope = OpenScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IBolusRepository>().CreateAsync(
+                new Bolus { Timestamp = _at.UtcDateTime, Insulin = 4, DataSource = bolusSource, LegacyId = "bolus-1", CorrelationId = group },
+                WriteOrigin.Backfill);
+        }
+
+        JsonObject Extra(Guid of) => And(CarbsOf(5, of), d => d["timestamp"] = Iso(_at.AddMinutes(5)));
+        var extra = await CreateV4Async(Carbs, Extra(group));
+        (await TreatmentsUpstreamAsync()).Select(DoseOf).Should().BeEquivalentTo([(0d, 25d), (0d, 5d)]);
+        var sent = Sent.Count();
+
+        if (then == "deleted")
+            await DeleteAsync($"/api/v4/{Carbs}/{extra}");
+        else
+            await V4Async(HttpMethod.Put, $"{Carbs}/{extra}", Extra(Guid.CreateVersion7()));
+
+        (await TreatmentsUpstreamAsync()).Select(DoseOf).Should().BeEquivalentTo(
+            then == "deleted" ? new[] { (0d, 25d) } : [(0d, 25d), (0d, 5d)]);
+        Sent.Count().Should().Be(then == "deleted" ? sent : sent + 1);
     }
 }

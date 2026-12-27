@@ -29,6 +29,13 @@ public class TreatmentFood
     [JsonPropertyName("carbs")]
     public decimal Carbs { get; set; }
 
+    /// <summary>
+    /// Whether the carbs of the food are not known. <see cref="Carbs"/> is then 0, so the food takes no part of
+    /// the carb intake it is linked to.
+    /// </summary>
+    [JsonPropertyName("carbsUnknown")]
+    public bool CarbsUnknown { get; set; }
+
     /// <summary>Time offset in minutes from the carb intake timestamp (for staggered eating).</summary>
     [JsonPropertyName("timeOffsetMinutes")]
     public int TimeOffsetMinutes { get; set; }
@@ -142,3 +149,23 @@ public class TreatmentFoodBreakdown
 
 /// <summary>The catalog food a food attribution line points at: its id and the carbs in one portion.</summary>
 public sealed record CatalogFoodPortion(Guid Id, double CarbsPerPortion);
+
+/// <summary>
+/// What a person gives for a food entry of a carb intake. <paramref name="FoodId"/> is the id or the legacy id of a
+/// catalog food. No <paramref name="InputMode"/> means <see cref="CarbIntakeFoodInputMode.Carbs"/> when carbs are given
+/// and portions are not, else <see cref="CarbIntakeFoodInputMode.Portions"/>. No <paramref name="Note"/> keeps the note
+/// of the entry, and an empty one removes it.
+/// </summary>
+public sealed record CarbIntakeFoodValues(
+    string? FoodId = null,
+    decimal? Portions = null,
+    decimal? Carbs = null,
+    int? TimeOffsetMinutes = null,
+    string? Note = null,
+    CarbIntakeFoodInputMode? InputMode = null);
+
+public enum CarbIntakeFoodInputMode
+{
+    Portions,
+    Carbs,
+}

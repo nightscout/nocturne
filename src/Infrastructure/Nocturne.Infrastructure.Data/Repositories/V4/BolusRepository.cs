@@ -12,6 +12,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -49,21 +50,84 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     /// <inheritdoc />
     protected override void ApplyUpdate(BolusEntity target, Bolus source) => BolusMapper.UpdateEntity(target, source);
 
+    /// <summary>
+    /// The boluses of a source that repeats doses that were written after they were last judged: their time and amount
+    /// say whether two of them are one dose. The link's stamp says when that was, so one whose judging failed is judged
+    /// when the source sends it next. A link that is gone, as one is after a day alone in its group, says nothing, so a row
+    /// written again since it was stored is judged and linked.
+    /// </summary>
+    protected override async Task<IReadOnlyList<BolusEntity>> JudgedAgainAsync(
+        NocturneDbContext ctx, IReadOnlyList<BolusEntity> read, IReadOnlyList<BolusEntity> changed, CancellationToken ct)
+    {
+        var repeatable = read
+            .Where(e => MatchCriteriaMapper.From(e) is { RepeatableAt: not null, RepeatableChanged: false })
+            .ToList();
+        if (repeatable.Count == 0)
+            return [];
+
+        var judged = await LinkedRecordTypes.LinkedAtAsync(ctx, RecordType.Bolus, [.. repeatable.Select(e => e.Id)], ct);
+        return
+        [
+            .. repeatable.Where(e => judged.TryGetValue(e.Id, out var at)
+                ? at < e.SysUpdatedAt
+                : changed.Contains(e) || e.SysUpdatedAt - e.SysCreatedAt > TimeSpan.FromMinutes(1)),
+        ];
+    }
+
+    /// <remarks>
+    /// A new record that repeats a dose a person deleted is left out as that dose is, unless another copy of it is live:
+    /// then they deleted a copy, and the new one joins what is left.
+    /// </remarks>
+    protected override async Task<UpsertSplit> SplitUpsertsAsync(
+        NocturneDbContext ctx, List<BolusEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
+    {
+        var split = await base.SplitUpsertsAsync(ctx, entities, matchedByLegacyId, ct);
+        var repeatable = split.ToInsert.Where(e => MatchCriteriaMapper.RepeatsDoses(e.DataSource)).ToList();
+        if (repeatable.Count == 0)
+            return split;
+
+        var sources = repeatable.Select(e => e.DataSource).Distinct().ToArray();
+        var times = repeatable.Select(e => RecordTime.AtMillisecond(e.Timestamp)).Distinct().ToArray();
+        var deleted = await ctx.UserTombstones<BolusEntity>()
+            .Where(e => sources.Contains(e.DataSource) && times.Contains(e.Timestamp))
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+        if (deleted.Count == 0)
+            return split;
+
+        var live = await ctx.Boluses.AsNoTracking()
+            .Where(e => sources.Contains(e.DataSource) && times.Contains(e.Timestamp))
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+        var info = await LinkedRecordTypes.LoadRecordInfoAsync(ctx, RecordType.Bolus, [.. deleted, .. live], ct);
+        await LinkedRecordTypes.MarkPersonActsAsync(ctx, RecordType.Bolus, info, ct);
+        var refused = repeatable
+            .Where(e => MatchCriteriaMapper.From(e) is var given
+                && deleted.Exists(id => DuplicateMatching.IsRepeat(info[id].Given, given))
+                && !live.Exists(id => DuplicateMatching.IsRepeat(info[id].Given, given)))
+            .ToHashSet();
+        return split with
+        {
+            ToInsert = [.. split.ToInsert.Where(e => !refused.Contains(e))],
+            SkippedDeleted = split.SkippedDeleted + refused.Count,
+        };
+    }
+
     /// <inheritdoc />
     protected override bool HoldsAmount(BolusEntity row, double amount) => row.Insulin == amount;
 
     /// <inheritdoc />
     protected override async Task<int> SaveWriteAsync(
-        NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct)
+        NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct)
     {
         await JoinCalculationsAsync(ctx, [written], ct);
-        return await base.SaveWriteAsync(ctx, written, vacatedAt, promoted, ct);
+        return await base.SaveWriteAsync(ctx, written, vacatedAt, flips, ct);
     }
 
     /// <inheritdoc />
     protected override async Task OnBulkSavedAsync(
         NocturneDbContext ctx, IReadOnlyList<BolusEntity> written, IReadOnlyList<DateTime> vacatedAt,
-        List<Guid> promoted, CancellationToken ct)
+        StreamFlips flips, CancellationToken ct)
     {
         if (await JoinCalculationsAsync(ctx, written, ct))
             await ctx.SaveChangesAsync(ct);
@@ -95,9 +159,9 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
         string dataSource, Bolus row, WriteOrigin origin, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var (id, insulin) = (row.Id, row.Insulin);
+        var (id, insulin, wasEdited) = (row.Id, row.Insulin, row.EditedFields is { Length: > 0 });
         return await AuditedSoftDeleteAndBroadcastAsync(
-            ctx, ctx.Boluses.Where(e => e.Id == id && e.DataSource == dataSource && e.Insulin == insulin),
+            ctx, ctx.Boluses.Where(e => e.Id == id && e.DataSource == dataSource && e.Insulin == insulin && (wasEdited || e.EditedFields == null)),
             $"data_source={dataSource};id={id}", DuplicateDelete.PromoteSurvivor, origin, ct) > 0;
     }
 
@@ -131,18 +195,34 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
         CancellationToken ct = default
     )
     {
+        if (afterTimestamp is null || afterId is null)
+        {
+            var page = await PageAsync(
+                kind is null ? "all" : $"kind {kind}", from, to, device, source, limit, offset, descending, ct, OfKind);
+            return page.Select(BolusMapper.ToDomainModel);
+        }
+
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await PagedRead(
             ctx.Boluses.AsNoTracking(), from, to, device, source, limit, offset, descending,
-            query => kind.HasValue ? query.Where(e => e.BolusKind == kind.Value.ToString()) : query,
-            afterTimestamp, afterId).ToListAsync(ct);
+            OfKind, afterTimestamp, afterId).ToListAsync(ct);
         return entities.Select(BolusMapper.ToDomainModel);
+
+        IQueryable<BolusEntity> OfKind(IQueryable<BolusEntity> query) =>
+            kind.HasValue ? query.Where(e => e.BolusKind == kind.Value.ToString()) : query;
     }
 
     /// <inheritdoc />
     public async Task<IEnumerable<DateTime>> GetAlgorithmTimesAsync(
         DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default)
     {
+        if (dataSources is null && HistoryReadWindow.Current is not null)
+        {
+            return (await GetAsync(
+                from, to, device: null, source: null, int.MaxValue, offset: 0, descending: false, BolusKind.Algorithm, ct: ct))
+                .Select(b => b.Timestamp);
+        }
+
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var algorithm = BolusKind.Algorithm.ToString();
         return await PagedRead(
@@ -153,17 +233,18 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     }
 
     /// <inheritdoc />
-    public async Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default)
+    public async Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default) =>
+        (await GetExtendedStartedWithinAsync(at - Bolus.MaxExtendedDuration, at, ct))
+        .Where(b => b.Timestamp < at && (at - b.Timestamp).TotalMinutes < b.Duration);
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<Bolus>> GetExtendedStartedWithinAsync(DateTime from, DateTime to, CancellationToken ct = default)
     {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
         string?[] extended = [nameof(Core.Models.V4.BolusType.Square), nameof(Core.Models.V4.BolusType.Dual)];
-        var entities = await PagedRead(
-            ctx.Boluses.AsNoTracking(), at - Bolus.MaxExtendedDuration, at, device: null, source: null,
-            int.MaxValue, offset: 0, descending: false,
-            query => query.Where(e => e.Duration > 0 && extended.Contains(e.BolusType))).ToListAsync(ct);
-        return entities
-            .Where(e => e.Timestamp < at && (at - e.Timestamp).TotalMinutes < e.Duration)
-            .Select(BolusMapper.ToDomainModel);
+        var entities = await PageAsync(
+            "extended", from, to, device: null, source: null, int.MaxValue, offset: 0, descending: false, ct,
+            query => query.Where(e => extended.Contains(e.BolusType)));
+        return entities.Select(BolusMapper.ToDomainModel);
     }
 
     /// <inheritdoc />

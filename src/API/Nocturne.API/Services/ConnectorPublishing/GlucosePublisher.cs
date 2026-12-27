@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -12,6 +13,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.API.Services.Uploads;
 using Nocturne.API.Services.V4;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
@@ -43,8 +45,9 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
         TimeProvider time,
+        IRejectedUploadRecorder rejected,
         ILogger<GlucosePublisher> logger)
-        : base(auditContext, skips, tenantAccessor, processing, logger)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected ?? throw new ArgumentNullException(nameof(rejected)))
     {
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _entryService = entryService ?? throw new ArgumentNullException(nameof(entryService));
@@ -172,6 +175,11 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
         => _entryKeys.GetStoredFromSourceAsync(source, from, to, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<DateTime>> GetHeldSensorGlucoseTimesAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        => _sensorGlucoseRepository.GetHeldTimesAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<int> DeleteEntriesAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
     {
@@ -184,30 +192,30 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
     }
 
     /// <remarks>
-    /// A reading <see cref="FutureDatedReadings"/> refuses is not written, and is counted as refused;
-    /// the rest of the batch is.
+    /// A reading <see cref="FutureDatedReadings"/> refuses is not written, is counted as refused and its cause is kept
+    /// in the rejected uploads; the rest of the batch is written.
     /// </remarks>
-    public Task<bool> PublishSensorGlucoseAsync(
+    public async Task<bool> PublishSensorGlucoseAsync(
         IEnumerable<SensorGlucose> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-        => PublishAsync(
-            WithoutFutureDated(records.ToList(), source), _sensorGlucoseRepository, source, origin, cancellationToken,
+        => await PublishAsync(
+            await WithoutFutureDatedAsync(records.ToList(), source), _sensorGlucoseRepository, source, origin, cancellationToken,
             beforeWrite: recordList => _patientDeviceStamper.StampAsync(
                 recordList, DeviceAttributionCategories.SensorGlucose, source, cancellationToken));
 
-    private List<SensorGlucose> WithoutFutureDated(List<SensorGlucose> records, string source)
+    private async Task<List<SensorGlucose>> WithoutFutureDatedAsync(List<SensorGlucose> records, string source)
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        var kept = records.Where(r => !FutureDatedReadings.IsRefused(r.Timestamp, now)).ToList();
-        var refused = records.Count - kept.Count;
-        if (refused == 0)
+        var kept = await WithoutRefusedAsync(
+            records, r => FutureDatedReadings.IsRefused(r.Timestamp, now) ? FutureDatedReadings.Message : null,
+            r => UnstorableText.Of(r, source));
+        if (kept.Count == records.Count)
             return records;
 
-        RecordRefused(refused);
         Logger.LogWarning(
             "Refused {Refused} of {Submitted} sensor glucose readings from {Source} dated more than {Margin} after the server time, the latest at {Latest:o}",
-            refused, records.Count, source, FutureDatedReadings.Margin, records.Max(r => r.Timestamp));
+            records.Count - kept.Count, records.Count, source, FutureDatedReadings.Margin, records.Max(r => r.Timestamp));
         return kept;
     }
 

@@ -38,18 +38,13 @@ public class GlookoActivityMapper(string connectorSource, GlookoTimeMapper timeM
             {
                 if (ex.SoftDeleted) continue;
 
-                var rawTimestamp = _timeMapper.GetRawGlookoDate(ex.Timestamp ?? string.Empty, null);
-                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
+                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(RawTime(ex));
 
                 // Source duration is seconds; Activity.Duration is minutes.
                 var durationMinutes = ex.Duration > 0 ? ex.Duration / 60.0 : (double?)null;
                 var intensity = ex.Intensity?.ToString(CultureInfo.InvariantCulture);
 
-                var legacyId = !string.IsNullOrEmpty(ex.Guid)
-                    ? LegacyIds.Of("exercise", ex.Guid)
-                    : LegacyIds.Hashed("ssv2_exercise", rawTimestamp.Ticks, $"name:{ex.Name}_dur:{ex.Duration}");
-
-                results.Add(BuildActivity(correctedTimestamp, legacyId, ex.Name, durationMinutes, intensity));
+                results.Add(BuildActivity(correctedTimestamp, IdOf(ex), ex.Name, durationMinutes, intensity));
             }
             catch (Exception e) when (ConnectorFaults.IsMalformedRecord(e))
             {
@@ -78,18 +73,12 @@ public class GlookoActivityMapper(string connectorSource, GlookoTimeMapper timeM
             {
                 if (ev.SoftDeleted) continue;
 
-                // display_time wins over event_time: GetRawGlookoDate prefers its second arg when present.
-                var rawTimestamp = _timeMapper.GetRawGlookoDate(ev.EventTime ?? string.Empty, ev.DisplayTime);
-                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
+                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(RawTime(ev));
 
                 // Source duration is already minutes — no conversion.
                 var durationMinutes = ev.Duration > 0 ? ev.Duration : (double?)null;
 
-                var legacyId = !string.IsNullOrEmpty(ev.Guid)
-                    ? LegacyIds.Of("exercise_event", ev.Guid)
-                    : LegacyIds.Hashed("ssv2_exercise_event", rawTimestamp.Ticks, $"dur:{ev.Duration}_int:{ev.Intensity}");
-
-                results.Add(BuildActivity(correctedTimestamp, legacyId, name: null, durationMinutes, ev.Intensity));
+                results.Add(BuildActivity(correctedTimestamp, IdOf(ev), name: null, durationMinutes, ev.Intensity));
             }
             catch (Exception e) when (ConnectorFaults.IsMalformedRecord(e))
             {
@@ -102,6 +91,36 @@ public class GlookoActivityMapper(string connectorSource, GlookoTimeMapper timeM
 
         return results;
     }
+
+    /// <summary>The ids of the activities whose exercises Glooko deleted.</summary>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoSsv2Exercise> exercises) => GlookoDeletions.RowIds(exercises, IdOf);
+
+    /// <inheritdoc cref="DeletedIds(IReadOnlyList{GlookoSsv2Exercise})"/>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoSsv2ExerciseEvent> exerciseEvents) =>
+        GlookoDeletions.RowIds(exerciseEvents, IdOf);
+
+    /// <inheritdoc cref="GlookoDeletions.UnsettledFrom{T}"/>
+    public DateTime? UnsettledFrom(IEnumerable<GlookoSsv2Exercise?> exercises) => GlookoDeletions.UnsettledFrom(exercises, RawTime);
+
+    /// <inheritdoc cref="GlookoDeletions.UnsettledFrom{T}"/>
+    public DateTime? UnsettledFrom(IEnumerable<GlookoSsv2ExerciseEvent?> exerciseEvents) =>
+        GlookoDeletions.UnsettledFrom(exerciseEvents, RawTime);
+
+    private DateTime RawTime(GlookoSsv2Exercise exercise) => _timeMapper.GetRawGlookoDate(exercise.Timestamp ?? string.Empty, null);
+
+    // display_time wins over event_time: GetRawGlookoDate prefers its second arg when present.
+    private DateTime RawTime(GlookoSsv2ExerciseEvent exercise) =>
+        _timeMapper.GetRawGlookoDate(exercise.EventTime ?? string.Empty, exercise.DisplayTime);
+
+    private string IdOf(GlookoSsv2Exercise exercise) =>
+        !string.IsNullOrEmpty(exercise.Guid)
+            ? LegacyIds.Of("exercise", exercise.Guid)
+            : LegacyIds.Hashed("ssv2_exercise", RawTime(exercise).Ticks, $"name:{exercise.Name}_dur:{exercise.Duration}");
+
+    private string IdOf(GlookoSsv2ExerciseEvent exercise) =>
+        !string.IsNullOrEmpty(exercise.Guid)
+            ? LegacyIds.Of("exercise_event", exercise.Guid)
+            : LegacyIds.Hashed("ssv2_exercise_event", RawTime(exercise).Ticks, $"dur:{exercise.Duration}_int:{exercise.Intensity}");
 
     private Activity BuildActivity(
         DateTime timestamp, string legacyId, string? name, double? durationMinutes, string? intensity) =>
@@ -117,5 +136,4 @@ public class GlookoActivityMapper(string connectorSource, GlookoTimeMapper timeM
             Intensity = intensity,
             EnteredBy = _connectorSource,
         };
-
 }

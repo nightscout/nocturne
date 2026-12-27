@@ -96,17 +96,12 @@ public class GlookoSystemEventMapper
             {
                 if (alarm.SoftDeleted || string.IsNullOrWhiteSpace(alarm.PumpTimestamp)) continue;
 
-                var raw = _timeMapper.GetRawGlookoDate(alarm.PumpTimestamp, null);
-                var timestamp = _timeMapper.GetCorrectedGlookoTime(raw);
-                var code = alarm.Value ?? alarm.AlarmType;
-
-                var key = !string.IsNullOrEmpty(alarm.Guid)
-                    ? LegacyIds.Of("ssv2_alarm", alarm.Guid)
-                    : LegacyIds.Of("ssv2_alarm_raw", alarm.PumpTimestamp, code);
+                var timestamp = _timeMapper.GetCorrectedGlookoTime(RawTime(alarm));
+                var code = CodeOf(alarm);
 
                 events.Add(new SystemEvent
                 {
-                    OriginalId = key,
+                    OriginalId = IdOf(alarm),
                     EventType = MapAlarmSeverity(alarm.AlarmSeverity),
                     Category = SystemEventCategory.Pump,
                     Code = code,
@@ -130,6 +125,21 @@ public class GlookoSystemEventMapper
 
         return events;
     }
+
+    /// <summary>The ids of the system events whose alarms Glooko deleted.</summary>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoSsv2Alarm> alarms) => GlookoDeletions.RowIds(alarms, IdOf);
+
+    /// <inheritdoc cref="GlookoDeletions.UnsettledFrom{T}"/>
+    public DateTime? UnsettledFrom(IEnumerable<GlookoSsv2Alarm?> alarms) => GlookoDeletions.UnsettledFrom(alarms, RawTime);
+
+    private DateTime RawTime(GlookoSsv2Alarm alarm) => _timeMapper.GetRawGlookoDate(alarm.PumpTimestamp ?? string.Empty, null);
+
+    private static string? CodeOf(GlookoSsv2Alarm alarm) => alarm.Value ?? alarm.AlarmType;
+
+    private static string IdOf(GlookoSsv2Alarm alarm) =>
+        !string.IsNullOrEmpty(alarm.Guid)
+            ? LegacyIds.Of("ssv2_alarm", alarm.Guid)
+            : LegacyIds.Of("ssv2_alarm_raw", alarm.PumpTimestamp, CodeOf(alarm));
 
     private static SystemEventType MapAlarmSeverity(string? severity) =>
         (severity ?? string.Empty).ToLowerInvariant() switch

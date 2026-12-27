@@ -1556,13 +1556,13 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     {
         await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false));
         await FoldAsync(T, Suspension("suspend", T, suspended: true));
-        await FoldAsync(T.AddMinutes(30), Suspension("resume", T.AddMinutes(30), suspended: false));
+        await FoldAsync(T.AddMinutes(10), Suspension("resume", T.AddMinutes(10), suspended: false));
 
-        WritesNoSpan(await FoldAsync(T.AddMinutes(40), Suspension("still-late", T.AddMinutes(15), suspended: true)));
+        WritesNoSpan(await FoldAsync(T.AddMinutes(40), Suspension("still-late", T.AddMinutes(5), suspended: true)));
         WritesNoSpan(
             await FoldAsync(T.AddMinutes(45), Suspension("delivering-late", T.AddMinutes(-30), suspended: false)));
 
-        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T, (DateTime?)T.AddMinutes(30))]);
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T, (DateTime?)T.AddMinutes(10))]);
     }
 
     /// <summary>
@@ -1806,8 +1806,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             Suspension("suspend", T.AddMinutes(41), suspended: true, clock: T.AddMinutes(40)),
             Suspension("suspend-before", T.AddMinutes(31), suspended: true, clock: T.AddMinutes(30)),
             Suspension("resume", T.AddMinutes(100), suspended: false));
-        await FoldAsync(T.AddMinutes(121), Suspension("resume-ahead", T.AddMinutes(80), suspended: false, clock: T.AddMinutes(110)));
-        await FoldAsync(T.AddMinutes(122), Suspension("covered", T.AddMinutes(60), suspended: true));
+        await FoldAsync(T.AddMinutes(121), Suspension("resume-ahead", T.AddMinutes(56), suspended: false, clock: T.AddMinutes(110)));
+        await FoldAsync(T.AddMinutes(122), Suspension("covered", T.AddMinutes(54), suspended: true));
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
             [(T.AddMinutes(30), (DateTime?)T.AddMinutes(100)), (T.AddMinutes(100), (DateTime?)T.AddMinutes(110))]);
 
@@ -1816,7 +1816,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
         [
             (T.AddMinutes(30), (DateTime?)T.AddMinutes(50)),
-            (T.AddMinutes(60), (DateTime?)T.AddMinutes(100)),
+            (T.AddMinutes(54), (DateTime?)T.AddMinutes(100)),
             (T.AddMinutes(100), (DateTime?)T.AddMinutes(110)),
         ]);
     }
@@ -2859,7 +2859,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(end)));
         var row = await _context.StateSpans.AsNoTracking().SingleAsync(s => s.State == nameof(PumpModeState.Suspended));
-        StateSpanMapper.ToDomainModel(row).EndedByExpiry().Should().Be(expired && moved, "only the end kept from the row expired");
+        StateSpanMapper.ToDomainModel(row).EndedByExpiry().Should().Be(
+            expired || !moved, "the delivering statuses came an hour after the suspended one, so they do not say when the pump resumed");
     }
 
     public enum NotDeliveringTwice

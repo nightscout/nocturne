@@ -376,24 +376,24 @@
 
     <Tabs.Root bind:value={activeTab} class="space-y-6">
       <Tabs.List variant="wrap">
-        <Tabs.Trigger value="active" class="min-h-11 @xl:min-h-0">
+        <Tabs.Trigger value="active" class="pointer-coarse:min-h-11">
           <Activity class="h-4 w-4" />
           Active
           {#if activeCount > 0}
             <Badge variant="secondary" class="ml-1">{activeCount}</Badge>
           {/if}
         </Tabs.Trigger>
-        <Tabs.Trigger value="history" class="min-h-11 @xl:min-h-0">
+        <Tabs.Trigger value="history" class="pointer-coarse:min-h-11">
           <History class="h-4 w-4" />
           History
         </Tabs.Trigger>
         <div class="flex" {@attach coachmark({ ...coachFor("tracker-intro.settings") })}>
-          <Tabs.Trigger value="definitions" class="min-h-11 @xl:min-h-0">
+          <Tabs.Trigger value="definitions" class="pointer-coarse:min-h-11">
             <Settings2 class="h-4 w-4" />
             Definitions
           </Tabs.Trigger>
         </div>
-        <Tabs.Trigger value="presets" class="min-h-11 @xl:min-h-0">
+        <Tabs.Trigger value="presets" class="pointer-coarse:min-h-11">
           <Bookmark class="h-4 w-4" />
           Presets
         </Tabs.Trigger>

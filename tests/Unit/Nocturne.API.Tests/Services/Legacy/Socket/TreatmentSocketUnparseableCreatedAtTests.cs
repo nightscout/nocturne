@@ -21,7 +21,7 @@ public class TreatmentSocketUnparseableCreatedAtTests
     public TreatmentSocketUnparseableCreatedAtTests()
     {
         _treatments
-            .Setup(t => t.GetTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetWholeTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new Treatment
             {
                 Id = StoredId,

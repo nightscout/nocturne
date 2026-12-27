@@ -428,6 +428,13 @@ public sealed record RustRuleResult
     /// </summary>
     [JsonPropertyName("met_by")]
     public List<RustMetPoint>? MetBy { get; init; }
+
+    /// <summary>
+    /// The alerts the rule waits for: its body is false, and would be true now if it did not wait for
+    /// them (docs/alerts/engine-semantics.md §7.1); omitted when there is none.
+    /// </summary>
+    [JsonPropertyName("held_back_by")]
+    public List<Guid>? HeldBackBy { get; init; }
 }
 
 /// <summary>
@@ -649,6 +656,10 @@ public sealed record RustClassifyResponse : IRustResponseEnvelope
     /// </summary>
     [JsonPropertyName("scope_class")]
     public string? ScopeClass { get; init; }
+
+    /// <summary>What the rule has conditions on, whatever its scope class: <c>low | high | fall | rise</c>.</summary>
+    [JsonPropertyName("alerts_on")]
+    public IReadOnlyList<string>? AlertsOn { get; init; }
 }
 
 /// <summary>Request envelope for <c>nocturne_alerts_replay</c>.</summary>
@@ -669,6 +680,10 @@ public sealed record RustReplayRequest
 
     /// <summary>The end of the window: the rules are stepped on past the last tick up to, not including, it.</summary>
     public DateTime? Until { get; init; }
+
+    /// <summary>The rules whose alerts reach nobody outside the app, so are never <c>delivered</c> to <c>alert_state</c>.</summary>
+    [JsonPropertyName("undelivered_rule_ids")]
+    public List<Guid>? UndeliveredRuleIds { get; init; }
 }
 
 public sealed record RustReplayTick

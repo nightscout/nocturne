@@ -198,6 +198,9 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
     {
         var factory = new SuppliedContextFactory(() => Context(tenant, interceptors));
         var trackers = new TrackerRepository(factory, timeProvider: TimeProvider.System);
+        var ruleSync = new Mock<ITrackerAlertRuleSyncService>();
+        ruleSync.Setup(s => s.DeleteRulesAsync(It.IsAny<DbUnitOfWork>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeletedTrackerRules(tenant, [], 0));
         return new DeviceSetupService(
             factory,
             new ConnectorConfigurationRepository(factory, time: TimeProvider.System),
@@ -207,7 +210,7 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
             Mock.Of<IDeviceReattributionService>(),
             trackers,
             trackers,
-            Mock.Of<ITrackerAlertRuleSyncService>(),
+            ruleSync.Object,
             Mock.Of<ITherapySettingsResolver>(),
             new ConsumableTrackerWriter(
                 Mock.Of<IDeviceEventRepository>(), Mock.Of<ITrackerAlertRuleSyncService>(), Rearms.Unannounced(),

@@ -119,7 +119,7 @@
         variant="overlay"
         tabindex={-1}
         aria-hidden="true"
-        class="absolute inset-0 size-auto cursor-zoom-in"
+        class="absolute inset-0 size-auto pointer-coarse:size-auto cursor-zoom-in"
         onclick={() => (inspecting = true)}
       />
     </div>

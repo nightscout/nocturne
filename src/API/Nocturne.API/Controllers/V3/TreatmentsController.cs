@@ -44,7 +44,6 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
     /// <summary>
     /// Get treatments with V3 API features including pagination, field selection, and advanced filtering.
-    /// Honors the <c>if-none-match</c> and <c>if-modified-since</c> query parameters, returning 304 when nothing changed.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
@@ -53,17 +52,14 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// </returns>
     /// <remarks>
     /// Supports the full V3 query parameter set including <see cref="V3FilterCriteria"/>-based filtering.
-    /// The if-none-match and if-modified-since query parameters return 304 when data has not changed; the headers are not read.
     /// </remarks>
     /// <response code="200">V3 collection of treatments.</response>
-    /// <response code="304">Not modified.</response>
     /// <response code="400">Invalid request parameters.</response>
     /// <response code="500">Internal server error.</response>
     [HttpGet]
     [NightscoutEndpoint("/api/v3/treatments")]
     [ProducesResponseType(typeof(V3CollectionResponse<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
-    [ProducesResponseType(304)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.TreatmentsRead)]
     [ErrorEnvelope]
@@ -72,9 +68,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         var parameters = ParseV3QueryParameters();
 
         // Convert V3 filter criteria (field$op=value) to MongoDB-style JSON query
-        var findQuery =
-            ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-            ?? ConvertV3FilterToV1Find(parameters.Filter);
+        var findQuery = FindOf(parameters);
 
         var treatments = await _treatmentService.QueryTreatmentsAsync(
             new TreatmentQuery
@@ -90,14 +84,6 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         );
 
         var treatmentsList = treatments.ToList();
-
-        // Check for conditional requests (304 Not Modified)
-        var lastModified = GetLastModified(treatmentsList);
-
-        if (ShouldReturn304(lastModified, parameters))
-        {
-            return this.NotModified();
-        }
 
         _logger.LogDebug(
             "Successfully returned {Count} treatments with V3 format",
@@ -183,6 +169,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         }
 
         var sent = await SentBodyAsync(cancellationToken);
+        UnreadDoseFields.KeepSent(treatment, sent);
         treatment.Id = NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id;
         var existingTreatment = await FindStoredAsync(treatment, cancellationToken);
         if (existingTreatment is null && treatment.Id is { Length: > 0 } named
@@ -207,8 +194,9 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         if (existingTreatment is { Id: { } existingId } && treatment.IsValid != false)
         {
-            // By the id the client named, which may be one of a meal's carbs alone
-            var target = string.IsNullOrEmpty(treatment.Id) ? existingId : treatment.Id;
+            // By the id the client named, which may be one of a meal's carbs alone. A treatment found by its time is named
+            // by its own row, as reads can serve it under the id of another source's copy.
+            var target = string.IsNullOrEmpty(treatment.Id) ? existingTreatment.RecordId?.ToString() ?? existingId : treatment.Id;
             Treatment? replaced;
             try
             {
@@ -223,8 +211,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (replaced is not null)
             {
                 // Of a meal's carbs, their own: the replace answers the meal, and a delete by its id takes the insulin too
-                var written = await _treatmentService.GetTreatmentToEditAsync(target, cancellationToken);
-                return V3Deduplicated(written?.Id ?? replaced.Id ?? existingId, replaced.SrvModified);
+                var written = await FindUploadAsync(target, treatment.EventType, cancellationToken);
+                return V3Deduplicated(written?.Id ?? replaced.Id ?? existingId, written?.SrvModified ?? replaced.SrvModified);
             }
 
             treatment.Id = target;
@@ -266,6 +254,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
+    [BufferRequestBody]
     public async Task<ActionResult<Treatment[]>> CreateTreatments(
         [FromBody] Treatment[] treatments,
         CancellationToken cancellationToken = default
@@ -294,6 +283,9 @@ public class TreatmentsController : BaseV3Controller<Treatment>
                 "Bulk operations are limited to 1000 treatments per request"
             );
         }
+
+        foreach (var (treatment, sent) in treatments.Zip((await SentBodyAsync(cancellationToken)).EnumerateArray()))
+            UnreadDoseFields.KeepSent(treatment, sent);
 
         // Process all treatments
         var processedTreatments = treatments
@@ -359,9 +351,12 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (EmptyBodyRefusal(sent) is { } empty)
                 return empty;
 
+            UnreadDoseFields.KeepSent(treatment, sent);
             id = await ReplacedTreatmentId.OfAsync(
                 _treatmentService, id, NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id, cancellationToken);
             var stored = await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken);
+            if (stored is not null)
+                stored = await UploadBesideDoseAsync(stored, treatment.EventType, cancellationToken) ?? stored;
             if (stored is null && treatment.IsValid == false)
                 return ImmutableFieldRefusal("isValid");
 
@@ -448,10 +443,31 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ErrorEnvelope]
     public Task<ActionResult> GetTreatmentHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    )
-        =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get treatments written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of treatments to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/treatments/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.TreatmentsRead)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetTreatmentHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3ClockHistoryResponseAsync(
             "treatment",
             lastModified,
@@ -504,6 +520,9 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         if (await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken) is not { } stored)
             return await TreatmentMissingAsync(id, cancellationToken);
 
+        if (patchData.ValueKind == JsonValueKind.Object && patchData.TryGetProperty("eventType", out var sentType) && sentType.ValueKind == JsonValueKind.String)
+            stored = await UploadBesideDoseAsync(stored, sentType.GetString(), cancellationToken) ?? stored;
+
         if (UnwrittenUpdateAnswer(
                 V3Collection.Treatments, patchData, ToV3Document(stored, stored.Id), id, replace: false) is { } answer)
             return answer;
@@ -528,11 +547,39 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
     #region Helper Methods
 
+    /// <summary><see cref="ITreatmentService.GetUploadBesideDoseAsync"/>, for a stored treatment and an event type sent.</summary>
+    private async Task<Treatment?> UploadBesideDoseAsync(Treatment stored, string? eventType, CancellationToken ct) =>
+        eventType is not null && stored.EventType != eventType && (stored.Insulin is > 0 || TreatmentFallbackKey.HoldsFood(stored))
+            ? await _treatmentService.GetUploadBesideDoseAsync(stored, eventType, ct)
+            : null;
+
+    /// <summary>The upload <paramref name="id"/> names, as one of <paramref name="eventType"/> where it is.</summary>
+    private async Task<Treatment?> FindUploadAsync(string id, string? eventType, CancellationToken ct) =>
+        await _treatmentService.GetUploadedTreatmentAsync(id, ct) is { } upload
+            ? await UploadBesideDoseAsync(upload, eventType, ct) ?? upload
+            : null;
+
+    /// <summary>The first upload of <paramref name="stored"/> that <paramref name="treatment"/> repeats with its dose, or null.</summary>
+    private async Task<Treatment?> FindUploadBesideDoseAsync(
+        Treatment treatment, IEnumerable<Treatment> stored, CancellationToken ct)
+    {
+        var asServed = treatment.ShallowCopy();
+        foreach (var dose in stored)
+        {
+            asServed.EventType = dose.EventType;
+            if (TreatmentFallbackKey.IsSameV3Document(asServed, dose)
+                && await UploadBesideDoseAsync(dose, treatment.EventType, ct) is { } upload)
+                return upload;
+        }
+
+        return null;
+    }
+
     /// <summary>The stored treatment a create is of: the one its id names, else the one it is a repeat of.</summary>
     private async Task<Treatment?> FindStoredAsync(Treatment treatment, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(treatment.Id))
-            return await _treatmentService.GetTreatmentToEditAsync(treatment.Id, ct);
+            return await FindUploadAsync(treatment.Id, treatment.EventType, ct);
 
         // A time and an event type name no treatment to delete (V1 TreatmentsController.ReplaceSameEventAsync).
         if (treatment.IsValid == false || treatment.Mills <= 0)
@@ -540,7 +587,15 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         var typed = treatment.ShallowCopy();
         typed.EventType = UntypedTreatment.TypeOf(treatment);
-        return (await _treatmentService.GetTreatmentsByRangeAsync(treatment.Mills, treatment.Mills, ct))
+        var uploads = await _treatmentService.GetUploadsAtAsync(treatment.Mills, ct);
+        if (uploads.Count == 0)
+            return null;
+
+        var ofTheApp = TreatmentFallbackKey.OfTheApp(typed, uploads);
+        var own = await FindUploadBesideDoseAsync(typed, ofTheApp, ct)
+            ?? ofTheApp.FirstOrDefault(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
+            ?? await FindUploadBesideDoseAsync(typed, uploads.OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored)), ct);
+        return own ?? (await _treatmentService.GetTreatmentsByRangeAsync(treatment.Mills, treatment.Mills, ct))
             .Where(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
             .OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored))
             .FirstOrDefault();
@@ -571,21 +626,6 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
     private ActionResult TreatmentRefused(string reason) =>
         CreateV3ErrorResponse(400, reason);
-
-    private DateTimeOffset GetLastModified(List<Treatment> treatments)
-    {
-        if (treatments.Count == 0)
-            return DateTimeOffset.UtcNow;
-
-        // Use the most recent treatment's created_at as last modified
-        var latestCreatedAt = treatments
-            .Select(t => UploaderTimestamp.ParseUtcDateTime(t.CreatedAt))
-            .OfType<DateTime>()
-            .DefaultIfEmpty(DateTime.UtcNow)
-            .Max();
-
-        return new DateTimeOffset(latestCreatedAt, TimeSpan.Zero);
-    }
 
     #endregion
 }

@@ -22,6 +22,12 @@ internal static class ProfileActivationLegacyFields
     /// </summary>
     internal const string PercentageOmittedKey = "percentageOmitted";
 
+    /// <summary>
+    /// The length of a switch uploaded with minutes below zero (<see cref="ProfileActivation.IsNeverInForce"/>), which
+    /// in milliseconds could round to zero or overflow. The residue keeps the uploaded minutes.
+    /// </summary>
+    internal const long NeverInForceMs = -1;
+
     private const double MillisPerHour = 3_600_000;
 
     private const string InsulinNameKey = "insulinName";
@@ -192,7 +198,8 @@ internal static class ProfileActivationLegacyFields
 
     /// <remarks>
     /// The uploaded <c>durationInMilliseconds</c>, else <c>duration</c> in minutes
-    /// (<see cref="Treatment.LengthInMilliseconds"/>). A span written
+    /// (<see cref="Treatment.LengthInMilliseconds"/>). Milliseconds below zero count only without minutes, which
+    /// Nightscout reads. A span written
     /// before either was kept carries its length only as its end, unless a later switch set that end.
     /// </remarks>
     private static long? RequestedDurationOf(
@@ -201,9 +208,9 @@ internal static class ProfileActivationLegacyFields
         if (span.DurationInMilliseconds is > 0 and var durationMs)
             return durationMs;
         if (metadata.TryReadDecimal(StateSpanMetadataExtensions.UploadedDurationKey) is { } minutes)
-            return minutes > 0 ? (long)Math.Round(minutes * 60_000) : null;
-        if (span.DurationInMilliseconds is not null)
-            return null;
+            return minutes < 0 ? NeverInForceMs : minutes > 0 ? (long)Math.Round(minutes * 60_000) : null;
+        if (span.DurationInMilliseconds is { } uploaded)
+            return uploaded < 0 ? uploaded : null;
         if (end is { } stored && !superseded && stored > start)
             return (long)Math.Round((stored - start).TotalMilliseconds);
         return null;

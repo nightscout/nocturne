@@ -20,7 +20,7 @@
   import { setReportPrintPreparation } from "#lib/components/reports/print/report-print.svelte.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { plural } from "#lib/utils/plural.js";
-  import { visibleReportCategories } from "#lib/navigation/report-navigation.svelte.js";
+  import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import EyeOff from "@lucide/svelte/icons/eye-off";
 
@@ -30,10 +30,7 @@
   // The spans are glucose data, so a caller without glucose read sees no note rather than an error.
   const canRead = $derived(satisfiesScope(page.data.effectivePermissions ?? [], "glucose.read"));
   const canOpenDataQuality = $derived(
-    visibleReportCategories({
-      grantedScopes: page.data.effectivePermissions ?? [],
-      anonymous: !page.data.user,
-    }).some((c) => c.reports.some((r) => r.href === "/reports/data-quality"))
+    canOpenReport("/reports/data-quality", reportViewer(page.data))
   );
   const reads = $derived(
     canRead
