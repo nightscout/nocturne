@@ -46,7 +46,7 @@ see when each of its conditions was true.
 
 ### What Replay can and cannot tell you
 
-Replay checks your rules every 5 minutes through the day, using the readings
+Replay checks your rules at each reading of the day, using the readings
 and other data Nocturne had at each moment. That makes it good at answering
 "would this rule have fired?", with some limits:
 
@@ -56,9 +56,10 @@ and other data Nocturne had at each moment. That makes it good at answering
 - **Do not disturb:** times you switched Do not disturb on by hand are replayed,
   and fires during them are marked as silenced. Your recurring quiet-hours
   schedule is not, because Nocturne does not keep a history of changes to it.
-- **Gaps in readings** are filled with the last reading, checked every 5
-  minutes. Around a gap, a rule with a "for at least" setting can fire sooner in
-  a replay than it did at the time. See
+- **In a gap in readings**, a rule about glucose is not checked until the next
+  reading, as at the time. A rule that uses other data, such as insulin on
+  board, is checked every 5 minutes with the last reading. A rule about time,
+  such as **Signal loss**, is checked when its time is over. See
   [When readings stop](/docs/alerts/sustained#when-readings-stop).
 - A single replay covers at most two days.
 
