@@ -60,8 +60,8 @@ public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture f
         await SendAsync(way, Carbs(id, 10));
         (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (1, null), (null, 10) });
 
-        await SendAsync(way, Again(way, Carbs(id, 12)));
-        (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (1, null), (null, 12) }, "the id names the carbs stored under it");
+        await SendAsync(way, Carbs(id, 12));
+        (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (1, null), (null, Replaces(way) ? 12 : 10) }, "the id names the carbs stored under it");
     }
 
     [Theory]
@@ -101,12 +101,12 @@ public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture f
         }
         (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (1, null), (null, 10) });
 
-        var sent = Again(way, Carbs(NameOf(carbs, wholeUuid), 20));
+        var sent = Carbs(NameOf(carbs, wholeUuid), 20);
         // A v3 write may not change the type, and the carbs keep that of the meal they were sent with.
         sent["eventType"] = "Meal Bolus";
         await SendAsync(way, sent);
 
-        (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (1, null), (null, 20) });
+        (await ServedAsync()).Should().BeEquivalentTo(new (double?, double?)[] { (1, null), (null, Replaces(way) ? 20 : 10) });
         (await CarbRowAsync()).Should().Be(carbs, "the stored record is written, not a second one beside it");
     }
 
@@ -118,7 +118,10 @@ public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture f
         await TakeCarbsAsync("edit");
         var bolus = Guid.Parse((await V4Async("insulin/boluses")).Single()!["id"]!.GetValue<string>());
 
-        await SendAsync(way, Again(way, Bolus(NameOf(bolus, wholeUuid), 3)));
+        if (way == "socket")
+            await SocketAsync("dbUpdate", new JsonObject { ["_id"] = NameOf(bolus, wholeUuid), ["data"] = new JsonObject { ["insulin"] = 3 } });
+        else
+            await SendAsync(way, Bolus(NameOf(bolus, wholeUuid), 3));
 
         (await ServedAsync()).Should().Equal((3, null));
     }
@@ -129,7 +132,11 @@ public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture f
     {
         var treatment = new JsonObject
         {
-            ["_id"] = id, ["eventType"] = "Meal Bolus", ["insulin"] = insulin, ["created_at"] = _at, ["enteredBy"] = "a test app",
+            ["_id"] = id,
+            ["eventType"] = "Meal Bolus",
+            ["insulin"] = insulin,
+            ["created_at"] = _at,
+            ["enteredBy"] = "a test app",
         };
         if (carbs is not null)
             treatment["carbs"] = carbs;
@@ -138,19 +145,15 @@ public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture f
 
     private JsonObject Carbs(string id, double carbs) => new()
     {
-        ["_id"] = id, ["eventType"] = "Carb Correction", ["carbs"] = carbs, ["created_at"] = _at, ["enteredBy"] = "a test app",
+        ["_id"] = id,
+        ["eventType"] = "Carb Correction",
+        ["carbs"] = carbs,
+        ["created_at"] = _at,
+        ["enteredBy"] = "a test app",
     };
 
-    /// <summary>
-    /// <paramref name="treatment"/> as <paramref name="way"/> replaces a stored one: the classic socket keeps what is
-    /// stored at the same time with the same type, so there it is sent for another time.
-    /// </summary>
-    private static JsonObject Again(string way, JsonObject treatment)
-    {
-        if (way == "socket")
-            treatment["created_at"] = DateTime.UtcNow.AddMinutes(-40).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-        return treatment;
-    }
+    /// <summary>A classic <c>dbAdd</c> stores nothing under an id that is stored already; the others replace that treatment.</summary>
+    private static bool Replaces(string way) => way != "socket";
 
     /// <summary>Stores 1 U and 10 g as one document.</summary>
     /// <returns>The id of the record of its carbs.</returns>
@@ -183,17 +186,19 @@ public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture f
             "v1 post" => AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(treatment.DeepClone())),
             "v3 post" => AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", V3(treatment)),
             "v3 bulk" => AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments/bulk", new JsonArray(treatment.DeepClone())),
-            _ => AuthenticatedClient.PostAsJsonAsync("/api/v4/legacy-socket", new JsonObject
-            {
-                ["event"] = "dbAdd",
-                ["message"] = new JsonObject { ["collection"] = "treatments", ["data"] = treatment.DeepClone() },
-                ["authorized"] = true,
-            }),
+            _ => SocketAsync("dbAdd", new JsonObject { ["data"] = treatment.DeepClone() }),
         });
         if (!mayRefuse)
             response.IsSuccessStatusCode.Should().BeTrue("{0} answered {1}", way, await response.Content.ReadAsStringAsync());
         else
             ((int)response.StatusCode).Should().BeLessThan(500);
+    }
+
+    private Task<HttpResponseMessage> SocketAsync(string socketEvent, JsonObject message)
+    {
+        message["collection"] = "treatments";
+        return AuthenticatedClient.PostAsJsonAsync(
+            "/api/v4/legacy-socket", new JsonObject { ["event"] = socketEvent, ["message"] = message, ["authorized"] = true });
     }
 
     private static JsonObject V3(JsonObject treatment)
