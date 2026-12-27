@@ -142,7 +142,6 @@ public class NocturneRemoteConnectorBackgroundService
         catch (Exception ex)
         {
             _ = DisposeOnceStartEndsAsync(connection, starting, tenant.Slug);
-            cancellationToken.ThrowIfCancellationRequested();
             if (!IsFailedConnect(ex, cancellationToken))
                 throw;
 

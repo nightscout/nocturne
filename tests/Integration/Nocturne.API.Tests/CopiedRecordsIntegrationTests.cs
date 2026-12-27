@@ -295,7 +295,7 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
     }
 
     [Fact]
-    public async Task A_span_a_person_moved_is_given_with_the_time_it_was_copied_with()
+    public async Task A_span_a_person_changed_is_given_with_the_time_and_category_it_was_copied_with()
     {
         var tenant = await NewTenantAsync();
         await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Metadata.PublishStateSpansAsync(
@@ -307,6 +307,7 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
                 var spans = services.GetRequiredService<IStateSpanService>();
                 var span = (await spans.GetStateSpansKeyedAsync(["moved"])).Should().ContainSingle().Subject;
                 (span.StartTimestamp, span.EndTimestamp) = (_t0.AddHours(hours), _t0.AddHours(hours + 1));
+                span.Category = hours == 5 ? StateSpanCategory.Illness : StateSpanCategory.Travel;
                 await spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live);
             });
 

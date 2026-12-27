@@ -63,6 +63,12 @@ public partial class NocturneRemoteConnectorService
         /// </summary>
         public Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlySet<string>>>? TakenAsync { get; init; }
 
+        /// <summary>
+        ///     Whether the remote still has the row of a key, and the key of the listed row it shows for it. Null for a kind
+        ///     whose list shows every row.
+        /// </summary>
+        public Func<string, IEnumerable<ListedRow>, CancellationToken, Task<(bool Exists, string? Shown)>>? ShownForAsync { get; init; }
+
         /// <summary>How many records are stored at a time.</summary>
         public int StorePageSize { get; init; } = 500;
 
@@ -132,6 +138,7 @@ public partial class NocturneRemoteConnectorService
                 StoreAsync = (records, ct) => PublishByRouteAsync(
                     ImportHelper.PrepareStateSpansForImport(records.Cast<StateSpan>()), config, ct),
                 TakenAsync = publisher.Metadata.GetTakenStateSpanKeysAsync,
+                ShownForAsync = SpanShownForAsync,
             };
 
         if (activity || types.Contains(SyncDataType.Sleep))
@@ -159,6 +166,20 @@ public partial class NocturneRemoteConnectorService
                 SyncDataType.Food, CopiedRowKind.Food,
                 (_, _, _, _) => new[] { _remoteFoods.Select(id => new ListedRow(id, default, default(DateTime))).ToArray() }.ToAsyncEnumerable(),
                 async (id, ct) => await FindOnRemoteAsync<Food>(NocturneRemoteConstants.Foods, id, ct) is not null);
+    }
+
+    /// <summary>The listed span that another source sent of the same event, as the deduplication of an instance joins spans.</summary>
+    private async Task<(bool Exists, string? Shown)> SpanShownForAsync(string key, IEnumerable<ListedRow> listed, CancellationToken ct)
+    {
+        if (ImportHelper.RemoteIdOf(key) is not { } id
+            || await FindOnRemoteAsync<StateSpan>(NocturneRemoteConstants.StateSpans, id, ct) is not { } found)
+            return (false, null);
+
+        TimeSpan Apart(ListedRow row) => (row.At - found.StartTimestamp).Duration();
+        return (true, listed
+            .Where(row => row.Record is StateSpan span && span.Category == found.Category && span.State == found.State
+                && Apart(row) <= DuplicateMatchingWindow.Width)
+            .MinBy(Apart)?.Key);
     }
 
     /// <remarks>
@@ -355,7 +376,10 @@ public partial class NocturneRemoteConnectorService
                     _uncopied.Remove(key);
         }
 
-        /// <summary>As <see cref="WithoutReplacementsAsync"/>, for what is no <see cref="IV4Record"/>.</summary>
+        /// <summary>
+        ///     As <see cref="WithoutReplacementsAsync"/>, for what is no <see cref="IV4Record"/>. When the remote does not say
+        ///     what it shows, what can stand for the changed row waits for a comparison where it does.
+        /// </summary>
         private async Task LeaveOutReplacementsAsync(
             Dictionary<string, ListedRow> lacking, Dictionary<string, ListedRow> listed, CancellationToken ct)
         {
@@ -363,36 +387,51 @@ public partial class NocturneRemoteConnectorService
                 return;
 
             var changed = await copied.GetRowsChangedByPersonAsync(
-                source.Kind, connector.ConnectorSource, lacking.Values.Min(row => row.At) - CopyWindow,
-                lacking.Values.Max(row => row.At) + CopyWindow, ct);
+                source.Kind, connector.ConnectorSource, lacking.Values.Min(row => row.At) - DuplicateMatchingWindow.Width,
+                lacking.Values.Max(row => row.At) + DuplicateMatchingWindow.Width, ct);
+            var failed = 0;
             foreach (var row in changed.Where(row => !listed.ContainsKey(row.Key)))
             {
                 var near = lacking
-                    .Where(other => (other.Value.At - row.At).Duration() <= CopyWindow && IsOfOneKind(row, other.Value.Record!))
-                    .OrderBy(other => (other.Value.At - row.At).Duration())
+                    .Where(other => (other.Value.At - row.At).Duration() <= DuplicateMatchingWindow.Width
+                        && IsOfOneKind(row, other.Value.Record!))
+                    .Select(other => other.Key)
                     .ToList();
                 if (near.Count == 0)
                     continue;
 
-                var hasIt = false;
-                try
+                var standsFor = near.Find(key => RecordTime.AtMillisecond(lacking[key].At) == RecordTime.AtMillisecond(row.At));
+                if (source.ShownForAsync is { } shownForAsync)
                 {
-                    hasIt = await source.ExistsAsync(row.Key, ct);
+                    var answered = false;
+                    try
+                    {
+                        if (failed <= MaxFailedLookups)
+                        {
+                            if (await shownForAsync(row.Key, listed.Values, ct) is { Exists: true } found)
+                                standsFor = found.Shown;
+                            answered = true;
+                        }
+                    }
+                    catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
+                    {
+                        connector._logger.LogWarning(ex,
+                            "[{ConnectorSource}] The remote did not say whether it still has a {Kind} a person changed here",
+                            connector.ConnectorSource, source.Kind);
+                        failed++;
+                    }
+
+                    if (!answered)
+                    {
+                        near.ForEach(key => lacking.Remove(key));
+                        continue;
+                    }
                 }
-                catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
-                {
-                    connector._logger.LogWarning(ex,
-                        "[{ConnectorSource}] The remote did not say whether it still has a {Kind} a person changed here",
+
+                if (standsFor is not null && lacking.Remove(standsFor))
+                    connector._logger.LogInformation(
+                        "[{ConnectorSource}] Left out a {Kind} the remote has in place of one a person changed here",
                         connector.ConnectorSource, source.Kind);
-                }
-
-                if (!hasIt && RecordTime.AtMillisecond(near[0].Value.At) != RecordTime.AtMillisecond(row.At))
-                    continue;
-
-                connector._logger.LogInformation(
-                    "[{ConnectorSource}] Left out a {Kind} the remote has in place of one a person changed here",
-                    connector.ConnectorSource, source.Kind);
-                lacking.Remove(near[0].Key);
             }
         }
 

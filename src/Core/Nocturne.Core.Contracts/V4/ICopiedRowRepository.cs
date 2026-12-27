@@ -43,7 +43,7 @@ public interface ICopiedRowRepository
 
     /// <summary>
     /// The state spans or nights of <paramref name="source"/> from <paramref name="from"/> to <paramref name="to"/> that a
-    /// person edited or deleted. A span they moved is given with the time it was copied with.
+    /// person edited or deleted. A span is given with the time and category it was copied with.
     /// </summary>
     /// <inheritdoc cref="GetAsync" path="/param"/>
     Task<IReadOnlyList<CopiedRow>> GetChangedByPersonAsync(

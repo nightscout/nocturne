@@ -283,16 +283,15 @@ public class NocturneRemoteFollowsRowDeletesTests
     }
 
     /// <summary>
-    /// The remote shows another source's copy of a row that a person deleted or edited here, minutes from it. While the
-    /// remote finds the row by its id, the copy stands for it. Another row of the same time of day does not.
+    /// The remote shows another source's copy of a span that a person deleted or edited here, seconds from it. While the
+    /// remote finds the span by its id, the copy stands for it. One of another state, or minutes away, is another span.
     /// </summary>
     [Theory]
-    [InlineData(CopiedRowKind.StateSpan, true)]
-    [InlineData(CopiedRowKind.StateSpan, false)]
-    [InlineData(CopiedRowKind.SleepSession, true)]
-    public async Task ACopyOfARowAPersonChangedHere_IsNotStored(CopiedRowKind kind, bool deletedHere)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACopyOfASpanAPersonChangedHere_IsNotStored(bool deletedHere)
     {
-        var mirror = new Mirror(kind);
+        var mirror = new Mirror(CopiedRowKind.StateSpan);
         mirror.Both(Now.AddDays(-2));
         mirror.Both(Now.AddHours(-1));
         var changed = deletedHere ? mirror.OnlyThere(Now.AddHours(-9)) : mirror.Both(Now.AddHours(-9));
@@ -301,12 +300,70 @@ public class NocturneRemoteFollowsRowDeletesTests
             mirror.DeleteAsPerson(changed, Now.AddHours(-9));
         else
             mirror.Move(changed, Now.AddHours(-7));
-        mirror.OnlyThere(Now.AddHours(-9).AddMinutes(4));
-        var another = mirror.OnlyThere(Now.AddHours(-9).AddMinutes(-9));
+        mirror.OnlyThere(Now.AddHours(-9).AddSeconds(5));
+        var minutesAway = mirror.OnlyThere(Now.AddHours(-9).AddMinutes(4));
+        var ofAnotherState = mirror.OnlyThere(Now.AddHours(-9).AddSeconds(2));
+        mirror.Remote.States[ofAnotherState] = "Paused";
 
-        await mirror.SyncAsync(kind == CopiedRowKind.StateSpan ? SyncDataType.StateSpans : SyncDataType.Sleep);
+        await mirror.SyncAsync(SyncDataType.StateSpans);
 
-        mirror.CopiedIds(kind).Should().Equal(another);
+        mirror.CopiedIds(CopiedRowKind.StateSpan).Should().BeEquivalentTo([minutesAway, ofAnotherState]);
+    }
+
+    /// <summary>The mirror has the copy that stands for the changed span, so a further span near them is one of its own.</summary>
+    [Fact]
+    public async Task ASpanNearAHeldCopyOfAChangedOne_IsStored()
+    {
+        var mirror = new Mirror(CopiedRowKind.StateSpan);
+        mirror.Both(Now.AddDays(-2));
+        mirror.Both(Now.AddHours(-1));
+        var changed = mirror.OnlyThere(Now.AddHours(-9));
+        mirror.Remote.Hidden.Add(changed);
+        mirror.DeleteAsPerson(changed, Now.AddHours(-9));
+        mirror.Both(Now.AddHours(-9).AddSeconds(5));
+        var next = mirror.OnlyThere(Now.AddHours(-9).AddSeconds(25));
+
+        await mirror.SyncAsync(SyncDataType.StateSpans);
+
+        mirror.CopiedIds(CopiedRowKind.StateSpan).Should().Equal(next);
+    }
+
+    [Fact]
+    public async Task ACopyOfAChangedSpanTheRemoteDoesNotAnswerFor_WaitsForTheNextComparison()
+    {
+        var mirror = new Mirror(CopiedRowKind.StateSpan);
+        mirror.Both(Now.AddDays(-2));
+        mirror.Both(Now.AddHours(-1));
+        var changed = Guid.CreateVersion7().ToString();
+        mirror.DeleteAsPerson(changed, Now.AddHours(-9));
+        mirror.Remote.Failing.Add(changed);
+        var near = mirror.OnlyThere(Now.AddHours(-9).AddSeconds(5));
+        var elsewhere = mirror.OnlyThere(Now.AddHours(-5));
+
+        await mirror.SyncAsync(SyncDataType.StateSpans);
+        mirror.CopiedIds(CopiedRowKind.StateSpan).Should().Equal(elsewhere);
+
+        mirror.Published.Clear();
+        mirror.Remote.Failing.Clear();
+        mirror.Time.Advance(TimeSpan.FromHours(1));
+        await mirror.SyncAsync(SyncDataType.StateSpans);
+        mirror.CopiedIds(CopiedRowKind.StateSpan).Should().Equal(near);
+    }
+
+    /// <summary>A list of nights shows every one, so only a night of the same start is the deleted one under a new id.</summary>
+    [Fact]
+    public async Task ANightStoredAgainUnderANewId_IsNotStored_AndOneSecondsAwayIs()
+    {
+        var mirror = new Mirror(CopiedRowKind.SleepSession);
+        mirror.Both(Now.AddDays(-9));
+        mirror.Both(Now.AddHours(-1));
+        mirror.DeleteAsPerson(Guid.CreateVersion7().ToString(), Now.AddHours(-30));
+        mirror.OnlyThere(Now.AddHours(-30));
+        var other = mirror.OnlyThere(Now.AddHours(-30).AddSeconds(5));
+
+        await mirror.SyncAsync(SyncDataType.Sleep);
+
+        mirror.CopiedIds(CopiedRowKind.SleepSession).Should().Equal(other);
     }
 
     /// <summary>A row the remote stored again under a new id has the time of the old one. One near it is another row.</summary>
@@ -318,8 +375,9 @@ public class NocturneRemoteFollowsRowDeletesTests
         mirror.Both(Now.AddHours(-1));
         mirror.DeleteAsPerson(Guid.CreateVersion7().ToString(), Now.AddHours(-9));
         mirror.DeleteAsPerson(Guid.CreateVersion7().ToString(), Now.AddHours(-5));
+        mirror.DeleteAsPerson("", Now.AddHours(-5), key: "status-override-1");
         mirror.OnlyThere(Now.AddHours(-9));
-        var near = mirror.OnlyThere(Now.AddHours(-5).AddMinutes(3));
+        var near = mirror.OnlyThere(Now.AddHours(-5).AddSeconds(3));
         var otherCategory = mirror.OnlyThere(Now.AddHours(-9), StateSpanCategory.PumpMode);
 
         await mirror.SyncAsync(SyncDataType.StateSpans);
@@ -694,10 +752,11 @@ public class NocturneRemoteFollowsRowDeletesTests
         /// <summary>The rows a person edited or deleted here, with the time they were copied with.</summary>
         private readonly List<CopiedRow> _changedByPerson = [];
 
-        public void DeleteAsPerson(string id, DateTime at)
+        public void DeleteAsPerson(string id, DateTime at, string? key = null)
         {
             DeletedByPerson.Add(id);
-            _changedByPerson.Add(Row(held, id, at, StateSpanCategory.Exercise));
+            var row = Row(held, id, at, StateSpanCategory.Exercise);
+            _changedByPerson.Add(key is null ? row : row with { Key = key });
         }
 
         /// <summary>A person gives the stored row of <paramref name="id"/> another time.</summary>
@@ -869,6 +928,9 @@ public class NocturneRemoteFollowsRowDeletesTests
 
         public Dictionary<string, string> Sync { get; } = [];
 
+        /// <summary>The states of spans that are not "Active".</summary>
+        public Dictionary<string, string> States { get; } = [];
+
         public Dictionary<string, string> Origins { get; } = [];
 
         public bool ListsEverySource { get; set; } = true;
@@ -963,7 +1025,7 @@ public class NocturneRemoteFollowsRowDeletesTests
         {
             CopiedRowKind.StateSpan => new
             {
-                id = row.Id, category = row.Category.ToString(), state = "Active", startTimestamp = row.At,
+                id = row.Id, category = row.Category.ToString(), state = States.GetValueOrDefault(row.Id, "Active"), startTimestamp = row.At,
                 endTimestamp = OpenSpans ? null : Lasting.TryGetValue(row.Id, out var hours) ? (hours is { } h ? row.At.AddHours(h) : null) : (DateTime?)row.At.AddMinutes(30),
             },
             CopiedRowKind.SleepSession => new { id = row.Id, startTime = row.At, endTime = row.At.AddHours(8) },

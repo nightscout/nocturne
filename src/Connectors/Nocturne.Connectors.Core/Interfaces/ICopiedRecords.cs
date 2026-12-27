@@ -67,7 +67,7 @@ public interface ICopiedRecords
 
     /// <summary>
     ///     The state spans or nights of <paramref name="source"/> from <paramref name="from"/> to <paramref name="to"/> that a
-    ///     person edited or deleted. A span they moved is given with the time it was copied with.
+    ///     person edited or deleted. A span is given with the time and category it was copied with.
     /// </summary>
     Task<IReadOnlyList<CopiedRow>> GetRowsChangedByPersonAsync(
         CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);

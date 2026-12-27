@@ -6,7 +6,6 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -52,11 +51,14 @@ public sealed class CopiedRowRepository(
 
         // A span is copied after it started, so one that a person moved out of the range was stored after the range began.
         var spans = Spans(db, source).IncludingDeleted().WhereBlocksRecreation();
-        var moved = await MovedSpansAsync(db, spans.Where(s => s.SysCreatedAt >= from).WhereEdited(db, edited: true, auditedSince), ct);
-        Guid[] movedIds = [.. moved.Keys];
-        var candidates = spans.Where(s => (s.StartTimestamp >= from && s.StartTimestamp <= to) || movedIds.Contains(s.Id));
+        var copiedAs = await CopiedAsAsync(
+            db, await spans.Where(s => s.SysCreatedAt >= from).WhereEdited(db, edited: true, auditedSince).Select(s => s.Id).ToArrayAsync(ct), ct);
+        Guid[] edited = [.. copiedAs.Keys];
+        var candidates = spans.Where(s => (s.StartTimestamp >= from && s.StartTimestamp <= to) || edited.Contains(s.Id));
         return [.. (await ChangedAsync(candidates, await SpansAsync(db, candidates, auditedSince, ct)))
-            .Select(row => moved.TryGetValue(row.Id, out var copiedAt) ? row with { At = copiedAt } : row)
+            .Select(row => copiedAs.TryGetValue(row.Id, out var copied)
+                ? row with { At = copied.At ?? row.At, Category = copied.Category ?? row.Category }
+                : row)
             .Where(row => row.At >= from && row.At <= to)];
 
         async Task<List<CopiedRow>> ChangedAsync<T>(IQueryable<T> rows, List<CopiedRow> read) where T : class, IIdentified, ISoftDeletable
@@ -66,27 +68,16 @@ public sealed class CopiedRowRepository(
         }
     }
 
-    /// <summary>The start each of <paramref name="edited"/> had before a person first moved it.</summary>
-    private static async Task<Dictionary<Guid, DateTime>> MovedSpansAsync(
-        NocturneDbContext db, IQueryable<StateSpanEntity> edited, CancellationToken ct)
-    {
-        Guid[] ids = [.. await edited.Select(s => s.Id).ToListAsync(ct)];
-        if (ids.Length == 0)
-            return [];
-
-        var type = MutationAuditInterceptor.EntityName(typeof(StateSpanEntity));
-        var edits = await db.MutationAuditLog.AsNoTracking()
-            .Where(a => a.EntityType == type && a.Action == "update" && a.EntityId != null && ids.Contains(a.EntityId.Value)
-                && a.ActorSubjectId != null && a.ChangesJson != null)
-            .OrderBy(a => a.CreatedAt)
-            .Select(a => new { Id = a.EntityId!.Value, a.ChangesJson })
-            .ToListAsync(ct);
-        return edits
-            .Select(a => (a.Id, At: PersonEdits.TimeReplacedBy(a.ChangesJson!, nameof(StateSpanEntity.StartTimestamp))))
-            .Where(a => a.At is not null)
-            .DistinctBy(a => a.Id)
-            .ToDictionary(a => a.Id, a => a.At!.Value);
-    }
+    /// <summary>The start and the category each of <paramref name="ids"/> had before a person first changed them, where one did.</summary>
+    private static async Task<Dictionary<Guid, (DateTime? At, StateSpanCategory? Category)>> CopiedAsAsync(
+        NocturneDbContext db, Guid[] ids, CancellationToken ct) =>
+        (await PersonEdits.ChangesOfAsync<StateSpanEntity>(db, ids, ct))
+            .GroupBy(change => change.Id, change => change.ChangesJson)
+            .ToDictionary(changes => changes.Key, changes => (
+                changes.Select(json => PersonEdits.TimeReplacedBy(json, nameof(StateSpanEntity.StartTimestamp))).FirstOrDefault(at => at is not null),
+                changes.Select(json => PersonEdits.TextReplacedBy(json, nameof(StateSpanEntity.Category))).FirstOrDefault(name => name is not null) is { } category
+                    ? Enum.Parse<StateSpanCategory>(category)
+                    : (StateSpanCategory?)null));
 
     public async Task<IReadOnlyList<CopiedRow>> GetByKeysAsync(
         CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, DateTime? auditedSince, CancellationToken ct = default)
