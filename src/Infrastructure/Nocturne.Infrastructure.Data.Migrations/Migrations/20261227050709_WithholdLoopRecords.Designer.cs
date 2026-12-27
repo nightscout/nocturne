@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261227044849_WithholdLoopRecords")]
+    [Migration("20261227050709_WithholdLoopRecords")]
     partial class WithholdLoopRecords
     {
         /// <inheritdoc />
@@ -1974,6 +1974,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int>("Interruptions")
                         .HasColumnType("integer")
                         .HasColumnName("interruptions");
+
+                    b.Property<string>("RecorrectionJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("recorrection_json");
 
                     b.Property<string>("RequestJson")
                         .HasColumnType("jsonb")

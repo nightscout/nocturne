@@ -16,6 +16,12 @@ public sealed class TandemBolusResult
     public List<BolusCalculation> BolusCalculations { get; } = [];
 
     /// <summary>
+    /// The completed boluses left out because no delivered amount is known. Each holds only its time and the id a row
+    /// stored of it has, for a move of that row, so it must never be published.
+    /// </summary>
+    public List<Bolus> WithoutAmount { get; } = [];
+
+    /// <summary>
     /// Every dose the pump logged, each bolus once. One is unread when it is in no bolus of <see cref="Boluses"/>, whole
     /// or in part: a bolus or a part of one with no amount, one that names no bolus or no readable time, and an extended
     /// part with no completion of its bolus. One with no readable time has none here.
@@ -42,6 +48,7 @@ public sealed class TandemBolusResult
         since.Boluses.AddRange(Boluses.Where(record => record.Timestamp >= from));
         since.CarbIntakes.AddRange(CarbIntakes.Where(record => record.Timestamp >= from));
         since.BolusCalculations.AddRange(BolusCalculations.Where(record => record.Timestamp >= from));
+        since.WithoutAmount.AddRange(WithoutAmount.Where(record => record.Timestamp >= from));
         since.Doses.AddRange(Doses.Where(dose => dose.At is null || dose.At >= from));
         foreach (var (key, sequence) in EndsAlone)
             since.EndsAlone[key] = sequence;
@@ -217,6 +224,13 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                     AdditionalProperties = BuildNotes(options, msg2),
                 });
             }
+            else
+                result.WithoutAmount.Add(new Bolus
+                {
+                    Timestamp = timestamp,
+                    UtcOffset = utcOffset,
+                    LegacyId = LegacyIds.Of("bolus", bolusKey),
+                });
 
             var carbAmount = msg1?.Num("CarbAmount") ?? 0;
             if (carbAmount > 0)

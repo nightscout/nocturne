@@ -19,10 +19,14 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     private const string CarbsEventKind = "carbs_event";
     private const string ExtendedCarbsKind = "extended_carbs";
     private const string ExtendedBolusKind = "extended_bolus";
-    private const string InjectionBasalKind = "injection_basal";
-    private const string InjectionBolusKind = "injection_bolus";
+    internal const string InjectionBasalKind = "injection_basal";
+    internal const string InjectionBolusKind = "injection_bolus";
     private const string InsulinEventBasalKind = "insulin_event_basal";
     private const string InsulinEventBolusKind = "insulin_event_bolus";
+    private const string InsulinEventFeed = "insulin_event";
+    private const string InjectionBolusSeries = "injectionBolus";
+    private const string AutomaticBolusSeries = "automaticBolus";
+    private const string DeliveredBolusSeries = "deliveredBolus";
 
     private readonly string _connectorSource = connectorSource ?? throw new ArgumentNullException(nameof(connectorSource));
     private readonly GlookoTimeMapper _timeMapper = timeMapper ?? throw new ArgumentNullException(nameof(timeMapper));
@@ -279,9 +283,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     {
         return
         [
-            .. Read("deliveredBolus", graphData.Series?.DeliveredBolus),
-            .. Read("automaticBolus", graphData.Series?.AutomaticBolus),
-            .. Read("injectionBolus", graphData.Series?.InjectionBolus),
+            .. Read(DeliveredBolusSeries, graphData.Series?.DeliveredBolus),
+            .. Read(AutomaticBolusSeries, graphData.Series?.AutomaticBolus),
+            .. Read(InjectionBolusSeries, graphData.Series?.InjectionBolus),
         ];
 
         IEnumerable<FeedRecord> Read(string series, GlookoV3BolusDataPoint?[]? points) =>
@@ -309,7 +313,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         var byType = events.OfType<GlookoSsv2InsulinEvent>().ToLookup(
             e => IsLongActingInsulinType(e.InsulinType),
             e => Served(
-                "insulin_event", e.Guid, e.DisplayTime, e.EventTime, !e.SoftDeleted && KnownUnits(e.Insulin) is not 0.0, KnownUnits(e.Insulin) is null));
+                InsulinEventFeed, e.Guid, e.DisplayTime, e.EventTime, !e.SoftDeleted && KnownUnits(e.Insulin) is not 0.0, KnownUnits(e.Insulin) is null));
         return ([.. byType[true]], [.. byType[false]]);
     }
 
@@ -320,7 +324,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     public IReadOnlyList<FeedRecord> DoseRecords(IReadOnlyList<GlookoExtendedBolus?> boluses) =>
     [
         .. boluses.OfType<GlookoExtendedBolus>().Select(b => Served(
-            "extended_bolus", b.Guid, b.PumpTimestamp, b.Timestamp, !b.SoftDeleted && ExtendedUnits(b) is not 0.0, ExtendedUnits(b) is null)),
+            ExtendedBolusKind, b.Guid, b.PumpTimestamp, b.Timestamp, !b.SoftDeleted && ExtendedUnits(b) is not 0.0, ExtendedUnits(b) is null)),
     ];
 
     private FeedRecord Served(string feed, long unixSeconds, bool isUnread) =>
@@ -399,9 +403,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         [
             .. new[]
                 {
-                    Read("deliveredBolus", graphData.Series?.DeliveredBolus),
-                    Read("automaticBolus", graphData.Series?.AutomaticBolus),
-                    Read("injectionBolus", graphData.Series?.InjectionBolus),
+                    Read(DeliveredBolusSeries, graphData.Series?.DeliveredBolus),
+                    Read(AutomaticBolusSeries, graphData.Series?.AutomaticBolus),
+                    Read(InjectionBolusSeries, graphData.Series?.InjectionBolus),
                 }
                 .Where(doses => doses.Boluses > 0),
         ];
@@ -632,16 +636,79 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// another delivered amount has that amount in its id and cannot be named, and neither can one that Glooko
     /// deleted, because the graph no longer has it.
     /// </remarks>
-    public List<Bolus> LeftOutRows(GlookoV3GraphResponse graphData)
+    public List<LeftOutDose<Bolus>> LeftOutRows(GlookoV3GraphResponse graphData)
     {
-        GlookoV3BolusDataPoint?[]?[] series =
-            [graphData.Series?.DeliveredBolus, graphData.Series?.AutomaticBolus, graphData.Series?.InjectionBolus];
-        return StoredRows<GlookoV3BolusDataPoint, Bolus>(
-            series.SelectMany(points => points ?? []).OfType<GlookoV3BolusDataPoint>()
-                .Where(b => V3DeliveredUnits(b) is null && V3IdUnits(b) > 0),
-            b => DateTimeOffset.FromUnixTimeSeconds(b.X).UtcDateTime,
-            (b, raw) => V3BolusId("v3_bolus", raw, b));
+        return
+        [
+            .. Rows(DeliveredBolusSeries, graphData.Series?.DeliveredBolus),
+            .. Rows(AutomaticBolusSeries, graphData.Series?.AutomaticBolus),
+            .. Rows(InjectionBolusSeries, graphData.Series?.InjectionBolus),
+        ];
+
+        List<LeftOutDose<Bolus>> Rows(string series, GlookoV3BolusDataPoint?[]? points) =>
+            LeftOutDoses<GlookoV3BolusDataPoint, Bolus>(
+                (points ?? []).OfType<GlookoV3BolusDataPoint>().Where(b => V3DeliveredUnits(b) is null && V3IdUnits(b) > 0),
+                b => DateTimeOffset.FromUnixTimeSeconds(b.X).UtcDateTime,
+                (b, raw) => V3BolusId("v3_bolus", raw, b),
+                b => UnreadRecord.KeyOf(series, b.X));
     }
+
+    /// <summary>
+    /// As <see cref="LeftOutRows(GlookoBatchData)"/>, for the live pen doses with no known amount that have a guid, by
+    /// which their rows are named. Without one the id holds the amount, so the row cannot be named.
+    /// </summary>
+    public (List<LeftOutDose<BasalInjection>> Basals, List<LeftOutDose<Bolus>> Boluses) LeftOutRows(
+        IReadOnlyList<GlookoInjectionInsulin?> injectionBasals, IReadOnlyList<GlookoInjectionInsulin?> injectionBoluses)
+    {
+        return (Rows<BasalInjection>(injectionBasals, InjectionBasalKind), Rows<Bolus>(injectionBoluses, InjectionBolusKind));
+
+        List<LeftOutDose<TRow>> Rows<TRow>(IReadOnlyList<GlookoInjectionInsulin?> doses, string kind) where TRow : IV4Record, new() =>
+            LeftOutDoses<GlookoInjectionInsulin, TRow>(
+                doses.OfType<GlookoInjectionInsulin>().Where(d => WithoutAmount(d) && !string.IsNullOrEmpty(d.Guid)),
+                RawTime, (d, _) => InjectionId(kind, d), d => UnreadRecord.KeyOf(kind, d.Guid));
+    }
+
+    /// <summary>
+    /// As <see cref="LeftOutRows(IReadOnlyList{GlookoInjectionInsulin}, IReadOnlyList{GlookoInjectionInsulin})"/>, for
+    /// the doses logged in the app.
+    /// </summary>
+    public (List<LeftOutDose<BasalInjection>> Basals, List<LeftOutDose<Bolus>> Boluses) LeftOutRows(
+        IReadOnlyList<GlookoSsv2InsulinEvent?> events)
+    {
+        var named = events.OfType<GlookoSsv2InsulinEvent>()
+            .Where(e => WithoutAmount(e) && !string.IsNullOrEmpty(e.Guid))
+            .ToLookup(e => IsLongActingInsulinType(e.InsulinType));
+        return (Rows<BasalInjection>(true, InsulinEventBasalKind), Rows<Bolus>(false, InsulinEventBolusKind));
+
+        List<LeftOutDose<TRow>> Rows<TRow>(bool basal, string kind) where TRow : IV4Record, new() =>
+            LeftOutDoses<GlookoSsv2InsulinEvent, TRow>(
+                named[basal], RawTime, (e, _) => InsulinEventId(kind, e), e => UnreadRecord.KeyOf(InsulinEventFeed, e.Guid));
+    }
+
+    /// <summary>
+    /// As <see cref="LeftOutRows(IReadOnlyList{GlookoInjectionInsulin}, IReadOnlyList{GlookoInjectionInsulin})"/>, for
+    /// the extended boluses. Their carbs are published, which moves them.
+    /// </summary>
+    public List<LeftOutDose<Bolus>> LeftOutRows(IReadOnlyList<GlookoExtendedBolus?> boluses) =>
+        LeftOutDoses<GlookoExtendedBolus, Bolus>(
+            boluses.OfType<GlookoExtendedBolus>().Where(b => WithoutAmount(b) && !string.IsNullOrEmpty(b.Guid)),
+            RawTime, (b, _) => ExtendedBolusId(b), b => UnreadRecord.KeyOf(ExtendedBolusKind, b.Guid));
+
+    private static bool WithoutAmount(GlookoInjectionInsulin dose) => !dose.SoftDeleted && KnownUnits(dose.InsulinDelivered) is null;
+
+    private static bool WithoutAmount(GlookoSsv2InsulinEvent dose) => !dose.SoftDeleted && KnownUnits(dose.Insulin) is null;
+
+    private static bool WithoutAmount(GlookoExtendedBolus dose) => !dose.SoftDeleted && ExtendedUnits(dose) is null;
+
+    /// <summary>As <see cref="StoredRows{TRecord,TRow}"/>, each with the key its record is left out under.</summary>
+    private List<LeftOutDose<TRow>> LeftOutDoses<TRecord, TRow>(
+        IEnumerable<TRecord> records, Func<TRecord, DateTime> rawTime, Func<TRecord, DateTime, string> idOf,
+        Func<TRecord, string> keyOf)
+        where TRow : IV4Record, new() =>
+        [
+            .. records.SelectMany(record =>
+                StoredRows<TRecord, TRow>([record], rawTime, idOf).Select(row => new LeftOutDose<TRow>(keyOf(record), row))),
+        ];
 
     private List<TRow> StoredRows<TRecord, TRow>(
         IEnumerable<TRecord> records, Func<TRecord, DateTime> rawTime, Func<TRecord, DateTime, string> idOf)
@@ -1928,3 +1995,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             : new TreatmentInsulinContext { PatientInsulinId = Guid.Empty, InsulinName = glookoName, Dia = 0, Peak = 0 };
     }
 }
+
+/// <summary>The stored row of a dose that a run leaves out.</summary>
+/// <param name="Key">The <see cref="UnreadRecord.Key"/> of the dose.</param>
+/// <param name="Row">The time the run reads and the id the row is stored under. It must never be published.</param>
+public sealed record LeftOutDose<TRow>(string Key, TRow Row);
