@@ -96,15 +96,6 @@ function factTimelines(ticks: ReplayTick[]): Record<string, FactSnapshotPoint[]>
   return timelines;
 }
 
-function evaluationsByRule(replayed: ReplayResult): Record<string, number[]> {
-  const evaluations: Record<string, number[]> = {};
-  for (const { at, rules } of replayed.ticks) {
-    for (const rule of rules)
-      if (!("skipped" in rule)) (evaluations[rule.rule_id] ??= []).push(Date.parse(at));
-  }
-  return evaluations;
-}
-
 /**
  * When the alert the event at `index` opened ended, as the app's API states it; undefined on a
  * close.
@@ -146,12 +137,12 @@ export function replayResult(
           ]
         : [];
     }),
-    leafTransitionsByRule: Object.fromEntries(
-      replayed.leaf_transitions.map((log) => [
+    truthsByRule: Object.fromEntries(
+      replayed.node_transitions.map((log) => [
         log.rule_id,
-        log.leaves.map((leaf) => ({
-          leafId: leaf.leaf_id,
-          points: leaf.points.map((p) => ({
+        log.nodes.map((node) => ({
+          nodeId: node.node_id,
+          points: node.points.map((p) => ({
             atMs: p.at_ms,
             value: p.value,
             unknown: p.unknown,
@@ -159,7 +150,6 @@ export function replayResult(
         })),
       ])
     ),
-    evaluationsByRule: evaluationsByRule(replayed),
     factTimelines: factTimelines(ticks),
   };
 }

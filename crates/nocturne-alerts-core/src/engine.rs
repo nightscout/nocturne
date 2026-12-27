@@ -220,6 +220,9 @@ pub struct Evaluation {
     pub unknown: UnknownFacts,
     /// Each leaf evaluated alone, indexed by leaf id, when requested.
     pub leaves: Option<Vec<Truth>>,
+    /// The truth of every node of the body as the root read it, containers
+    /// included, indexed by node id (engine-semantics.md §2.2).
+    pub nodes: Vec<Truth>,
     /// What each true `predicted`, `eventual_glucose` and `carbs_required`
     /// leaf of the body under an even number of `not`s met its comparison
     /// with, by leaf id, whether or not leaves are logged
@@ -508,6 +511,7 @@ pub fn evaluate_parsed_rule(
             root: outcome.root,
             unknown: outcome.unknown,
             leaves: outcome.leaves,
+            nodes: outcome.nodes,
             met_by: outcome.met_by,
             held_back_by: outcome.held_back_by,
             transition,
@@ -529,6 +533,7 @@ pub(crate) struct BodyOutcome {
     /// The facts that leave the root unknown.
     pub(crate) unknown: UnknownFacts,
     pub(crate) leaves: Option<Vec<Truth>>,
+    pub(crate) nodes: Vec<Truth>,
     pub(crate) met_by: Vec<(usize, ConditionKind, MetPoint)>,
     pub(crate) held_back_by: Vec<Uuid>,
     pub(crate) clock_anomaly: ClockAnomalies,
@@ -556,7 +561,9 @@ pub(crate) fn evaluate_body(
     let mut env = rule_env(rule, ctx, now, timers)
         .with_first_evaluation_bound(first_evaluation_bound)
         .with_excursion_open(excursion_open);
+    env.nodes = Some(Vec::new());
     let (root, unknown) = eval_payload_unknown(body.payload(), wire, &mut env);
+    let nodes = env.nodes.take().unwrap_or_default();
 
     // Leaves evaluate alone, at the rule's root path, each with its polarity
     // in the tree so a margined leaf logs the limit the root read;
@@ -600,6 +607,7 @@ pub(crate) fn evaluate_body(
         root,
         unknown,
         leaves,
+        nodes,
         met_by,
         held_back_by: held_back_by(blocking, |released| {
             let mut scratch = timers.scratch(rule.id);
