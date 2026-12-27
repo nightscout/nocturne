@@ -32,7 +32,14 @@ public class RemoveUnsupportedPumpSuspensionsJobIntegrationTests(ApiIntegrationT
     private async Task StatusesAsync(params (int Minute, bool Suspended)[] statuses)
     {
         foreach (var (minute, suspended) in statuses)
-            await StoreStatusesAsync(Tenant, Status($"{minute}", At(minute), suspended));
+            (await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new[]
+            {
+                new
+                {
+                    _id = Guid.NewGuid().ToString("N")[..24], created_at = Iso(At(minute)), device = "openaps://AndroidAPS",
+                    pump = new { clock = Iso(At(minute)), status = new { suspended } },
+                },
+            })).EnsureSuccessStatusCode();
     }
 
     private async Task EventAsync(string id, string eventType, int minute) =>
