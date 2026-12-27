@@ -18,7 +18,7 @@ using Xunit;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>What Nightscout holds of a record Nocturne sent once an app or a connector takes it back, alone or while a send runs.</summary>
-public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
 {
     private static readonly IReadOnlyDictionary<string, Action<JsonObject>> Records = new Dictionary<string, Action<JsonObject>>
     {

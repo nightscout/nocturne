@@ -226,8 +226,9 @@ shard on a runner; a class in no shard runs on runner 1.
 pays the containers, the template migration and the hosts once, so balance the runners' totals as
 well as the shards; a runner's job time is the measure, as a runner of many collections slows more
 than its shards' totals say. A runner also takes at least as long as its longest class, which no
-placement shortens: `WriteBackPulledRecordsOldestNightscoutIntegrationTests` fills shard `Nine` alone,
-so put no other class there. With up to five shards on four cores, `xunit.runner.json` allows six
+placement shortens, so split a class by subject before it is the longest of its shard: the write-back
+tests against a real Nightscout are two classes on one base (`WriteBackNightscoutTestBase`), each run
+against two releases. With up to five shards on four cores, `xunit.runner.json` allows six
 threads, so no shard waits for another to end before it starts. To run one runner's share locally,
 use the same filter:
 

@@ -16,57 +16,12 @@ using Xunit;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>What a person or an app writes through the v4 API reaches Nightscout as the treatment v1 serves it as.</summary>
-public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>(
+    ApiIntegrationTestFixture fixture, TNightscout nightscout, ITestOutputHelper output)
+    : WriteBackNightscoutTestBase<TNightscout>(fixture, nightscout, output)
+    where TNightscout : WriteBackFingerprintNightscout
 {
-    private const string Boluses = "insulin/boluses";
-    private const string Carbs = "nutrition/carbs";
     private const string DeviceEvents = "observations/device-events";
-
-    private static Kind Treatments => Kinds["treatment"];
-
-    private Task<List<JsonObject>> TreatmentsUpstreamAsync() => UpstreamAsync(Treatments);
-
-    private async Task<JsonObject> TreatmentUpstreamAsync() => (await TreatmentsUpstreamAsync()).Should().ContainSingle().Subject;
-
-    private async Task<JsonObject> V4Async(HttpMethod method, string route, JsonNode body)
-    {
-        using var request = new HttpRequestMessage(method, $"/api/v4/{route}") { Content = JsonContent.Create(body) };
-        using var response = await AuthenticatedClient.SendAsync(request);
-        var text = await response.Content.ReadAsStringAsync();
-        response.IsSuccessStatusCode.Should().BeTrue("{0} {1} answered {2}", method, route, text);
-        return text.Length == 0 ? [] : JsonNode.Parse(text) as JsonObject ?? [];
-    }
-
-    private async Task<string> CreateV4Async(string route, JsonObject body) => (string)(await V4Async(HttpMethod.Post, route, body))["id"]!;
-
-    private JsonObject V4(Action<JsonObject> fill, int minutes = 0) => And(new JsonObject { ["timestamp"] = Iso(_at.AddMinutes(minutes)) }, fill);
-
-    private JsonObject BolusOf(double units, Guid? group = null) => V4(d =>
-    {
-        d["insulin"] = units;
-        d["correlationId"] = group?.ToString();
-    });
-
-    private JsonObject CarbsOf(double grams, Guid? group = null) => V4(d =>
-    {
-        d["carbs"] = grams;
-        d["correlationId"] = group?.ToString();
-    });
-
-    private static double? Number(JsonObject document, string name) =>
-        document[name] is { } value ? double.Parse(value.ToString(), System.Globalization.CultureInfo.InvariantCulture) : null;
-
-    /// <summary>A pull of what was sent changes nothing and sends nothing.</summary>
-    private async Task AssertPullsBackAsEchoAsync()
-    {
-        var stored = await StoredAsync(Treatments);
-        var writes = _upstream.Writes.Count;
-
-        await SyncAsync();
-
-        (await StoredAsync(Treatments)).Select(d => d.ToJsonString()).Should().Equal(stored.Select(d => d.ToJsonString()));
-        _upstream.Writes.Should().HaveCount(writes);
-    }
 
     public static TheoryData<string, string, string, double, double> V4Records => new()
     {
@@ -220,9 +175,6 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         Number(meal, "carbs").Should().Be(25);
         await AssertPullsBackAsEchoAsync();
     }
-
-    private async Task<JsonObject> OneV4Async(string route) =>
-        JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{route}"))!["data"]!.AsArray().Should().ContainSingle().Subject!.AsObject();
 
     [Fact]
     public async Task AnEditOfAWizardsBolus_LeavesItsInsulinUpstream()
@@ -826,3 +778,13 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         _upstream.Writes.Should().BeEmpty();
     }
 }
+
+[Collection(ApiIntegrationShards.Nine)]
+public sealed class WriteBackTreatmentsPinnedNightscoutIntegrationTests(
+    ApiIntegrationTestFixture fixture, PinnedWriteBackFingerprintNightscout nightscout, ITestOutputHelper output)
+    : WriteBackTreatmentsNightscoutIntegrationTests<PinnedWriteBackFingerprintNightscout>(fixture, nightscout, output);
+
+[Collection(ApiIntegrationShards.Ten)]
+public sealed class WriteBackTreatmentsOldestNightscoutIntegrationTests(
+    ApiIntegrationTestFixture fixture, OldestWriteBackNightscout nightscout, ITestOutputHelper output)
+    : WriteBackTreatmentsNightscoutIntegrationTests<OldestWriteBackNightscout>(fixture, nightscout, output);
