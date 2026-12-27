@@ -206,6 +206,14 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public IReadOnlyDictionary<string, JsonElement>? UnreadDosesAsSent { get; set; }
 
+    /// <summary>The names of the dose fields that write sent and that were read, beside <see cref="UnreadDosesAsSent"/>.</summary>
+    [JsonIgnore]
+    public IReadOnlyCollection<string> ReadDosesAsSent { get; set; } = [];
+
+    /// <summary>Whether that write named fields of a stored treatment to change, which this holds with the change in it.</summary>
+    [JsonIgnore]
+    public bool IsSentAsChange { get; set; }
+
     /// <summary>
     /// Protein content in grams
     /// </summary>
