@@ -144,6 +144,8 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         var sent = Treatment(to);
         sent["_id"] = id;
         sent["notes"] = "again";
+        // At another time, so that only the id says which treatment it is.
+        sent["created_at"] = _at.AddMinutes(-3).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
 
         using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(sent));
 
