@@ -190,4 +190,29 @@ public class AlarmHubIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
             return upload;
         }
     }
+
+    [Fact]
+    public async Task A_flagged_meal_whose_carbs_v1_stores_apart_is_sent_once_with_its_text()
+    {
+        await ListenAsync();
+        var now = DateTimeOffset.UtcNow;
+        var meal = new
+        {
+            eventType = "Meal Bolus",
+            insulin = 1.2,
+            carbs = 12,
+            preBolus = 15,
+            notes = "large lunch",
+            isAnnouncement = true,
+            enteredBy = "Caregiver",
+            created_at = now.AddMinutes(-1).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
+        };
+
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", meal)).EnsureSuccessStatusCode();
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", meal)).EnsureSuccessStatusCode();
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", Announcement("last"))).EnsureSuccessStatusCode();
+
+        await HearsAsync("the announcement sent last", () => _heard.Any(h => h.Notify.Message == "last"));
+        _heard.Select(h => (h.Notify.Title, h.Notify.Message)).Should().Equal(("Meal Bolus", "large lunch"), ("Announcement", "last"));
+    }
 }

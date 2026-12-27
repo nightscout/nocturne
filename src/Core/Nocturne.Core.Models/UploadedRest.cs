@@ -21,8 +21,8 @@ namespace Nocturne.Core.Models;
 /// <c>programmed</c> has a column and restates nothing: it is what the pump was asked for, whatever it delivered.
 /// </para>
 /// <para>
-/// <see cref="IsAnnouncement"/> is kept by one record of the treatment, since a client is told of the treatment when
-/// the record that holds it is stored (<see cref="LeaveAnnouncementToAnother"/>).
+/// <see cref="IsAnnouncement"/> is kept by one record of the treatment, since a copy of that record in another
+/// Nocturne is announced there (<see cref="LeaveAnnouncementToAnother"/>).
 /// </para>
 /// </remarks>
 public static class UploadedRest

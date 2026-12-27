@@ -115,9 +115,7 @@ public class LegacyTreatmentTablesTests
         var uploaded = new Treatment { Insulin = 2, EnteredInsulin = 4, SplitNow = 50, SplitExt = 50, PreBolus = 15 };
         var bolus = new Bolus
         {
-            Id = Guid.CreateVersion7(),
-            CorrelationId = correlation,
-            Insulin = 2,
+            Id = Guid.CreateVersion7(), CorrelationId = correlation, Insulin = 2,
             AdditionalProperties = TreatmentUploadedPreBolus.AddTo(BolusUploadedFields.Keep(null, uploaded), uploaded),
         };
         var calculation = new BolusCalculation { Id = Guid.CreateVersion7(), CorrelationId = correlation, PreBolus = 10 };
@@ -188,10 +186,7 @@ public class LegacyTreatmentTablesTests
     {
         var activation = new ProfileActivation
         {
-            Id = Guid.CreateVersion7(),
-            Timestamp = DateTime.UtcNow,
-            LegacyId = "switch-1",
-            DataSource = "nightscout-connector",
+            Id = Guid.CreateVersion7(), Timestamp = DateTime.UtcNow, LegacyId = "switch-1", DataSource = "nightscout-connector",
         };
 
         LegacyTreatmentTables.ProjectProfileActivation(activation).DataSource.Should().Be("nightscout-connector");

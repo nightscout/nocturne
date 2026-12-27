@@ -91,6 +91,13 @@ public class Treatment : ProcessableDocumentBase
     public string? PreBolusMealId { get; set; }
 
     /// <summary>
+    /// The time and notes a meal was sent with, when <see cref="PreBolusSplit"/> moved either to its carbs: an
+    /// announcement is made as it was sent. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public (long Mills, string? Notes)? SentAs { get; set; }
+
+    /// <summary>
     /// V3 API identifier - alias for Id for Nightscout V3 compatibility.
     /// Nightscout V3 API returns both _id and identifier fields with the same value.
     /// </summary>

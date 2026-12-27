@@ -11,8 +11,8 @@ namespace Nocturne.API.Services.Realtime;
 /// <summary>
 /// Sends a treatment of any type flagged as an announcement to alarm clients as Nightscout's <c>announcement</c>, once,
 /// when a <see cref="WriteOrigin.Live"/> write first stores it and it is recent. An edit, a restore, or a copy of a
-/// record already stored sends nothing. One record of a treatment holds the flag
-/// (<see cref="UploadedRest.LeaveAnnouncementToAnother"/>), so the treatment is sent when that one is stored.
+/// record already stored sends nothing. An upload is sent as it came (<see cref="UploadedAnnouncements"/>), and a record
+/// written on its own by the flag it holds.
 /// </summary>
 /// <remarks>
 /// NIGHTSCOUT-COMPAT: Nightscout's <c>treatmentnotify</c> plugin sends the announcements of the last ten
@@ -42,45 +42,64 @@ internal sealed class AnnouncementRecordChangeSubscriber(ISignalRBroadcastServic
 
             var now = time.GetUtcNow().UtcDateTime;
             var announcements = change.Created
-                .Where(record => IsNew(record, change) && IsRecent(record, now))
-                .Select(record => (Record: record, Treatment: LegacyTreatmentTables.ProjectAlone(record)))
-                .Where(created => created.Treatment is { IsAnnouncement: true } treatment && !EnteredByLoop(treatment))
-                .OrderBy(created => created.Treatment!.Mills);
-            foreach (var (record, treatment) in announcements)
-                await broadcast.BroadcastTreatmentAnnouncementAsync(ToNotify(record, treatment!));
+                .Where(record => IsNew(record, change))
+                .Select(record => AnnouncementOf(record, now))
+                .OfType<Announcement>()
+                .Where(announcement => IsRecent(announcement.Mills, now) && !EnteredByLoop(announcement))
+                .OrderBy(announcement => announcement.Mills);
+            foreach (var announcement in announcements)
+                await broadcast.BroadcastTreatmentAnnouncementAsync(ToNotify(announcement));
+
+            // Another write stored this part first, and announced the treatment with it.
+            foreach (var record in change.Updated)
+                UploadedAnnouncements.Current?.Take(KeysOf(record).LegacyId, KeysOf(record).CorrelationId);
         }
     }
 
-    private static bool IsNew(object record, RecordTypeChange change)
+    private sealed record Announcement(string? EventType, string? Text, string? EnteredBy, long Mills);
+
+    private static Announcement? AnnouncementOf(object record, DateTime now)
     {
-        var (row, legacyId) = record switch
+        if (UploadedAnnouncements.Current is { } uploads)
         {
-            StateSpan span => (span.RecordId, span.OriginalId),
-            IV4Record v4 => ((Guid?)v4.Id, v4.LegacyId),
-            _ => (null, null),
-        };
-        return row is { } stored && !change.Joined.Contains(stored) && !change.Hidden.Contains(stored)
-            && !StoredTreatmentsScope.Holds(legacyId);
+            var keys = KeysOf(record);
+            return uploads.Take(keys.LegacyId, keys.CorrelationId) is { } sent
+                ? new(sent.EventType, sent.SentAs is { } before ? before.Notes : sent.Notes, sent.EnteredBy, sent.SentAs?.Mills ?? sent.Mills)
+                : null;
+        }
+
+        // Read first: a write can hold a record for each reading of years.
+        if (!IsRecent(record is StateSpan span ? span.StartMills : ((IV4Record)record).Mills, now)
+            || LegacyTreatmentTables.ProjectAlone(record) is not { IsAnnouncement: true } treatment)
+            return null;
+        return new(record is Note note ? note.EventType : treatment.EventType, treatment.Notes, treatment.EnteredBy, treatment.Mills);
     }
 
-    private static bool IsRecent(object record, DateTime now) =>
-        (record is StateSpan span ? span.StartTimestamp : ((IV4Record)record).Timestamp) is var at
-        && at > now - Recent && at <= DeviceClockSkew.LatestCredible(now);
+    private static (Guid? Row, string? LegacyId, Guid? CorrelationId) KeysOf(object record) => record switch
+    {
+        StateSpan span => (span.RecordId, span.OriginalId, null),
+        IV4Record v4 => (v4.Id, v4.LegacyId, v4.CorrelationId),
+        _ => default,
+    };
 
-    private static bool EnteredByLoop(Treatment treatment) =>
-        treatment.EnteredBy is { } enteredBy
+    private static bool IsNew(object record, RecordTypeChange change) =>
+        KeysOf(record).Row is { } row && !change.Joined.Contains(row) && !change.Hidden.Contains(row);
+
+    private static bool IsRecent(long mills, DateTime now) =>
+        mills.ToUtcDateTime() is var at && at > now - Recent && at <= DeviceClockSkew.LatestCredible(now);
+
+    private static bool EnteredByLoop(Announcement announcement) =>
+        announcement.EnteredBy is { } enteredBy
         && LoopEnteredBy.Any(scheme => enteredBy.StartsWith(scheme, StringComparison.Ordinal));
 
-    private static NotificationBase ToNotify(object record, Treatment treatment) => new()
+    private static NotificationBase ToNotify(Announcement announcement) => new()
     {
         Level = 0,
-        Title = record is Note { EventType: null or "" } || string.IsNullOrEmpty(treatment.EventType)
-            ? TreatmentTypes.Announcement
-            : treatment.EventType,
-        Message = string.IsNullOrEmpty(treatment.Notes) ? "." : treatment.Notes,
+        Title = string.IsNullOrEmpty(announcement.EventType) ? TreatmentTypes.Announcement : announcement.EventType,
+        Message = string.IsNullOrEmpty(announcement.Text) ? "." : announcement.Text,
         Group = Group,
         Plugin = "treatmentnotify",
         IsAnnouncement = true,
-        Timestamp = treatment.Mills,
+        Timestamp = announcement.Mills,
     };
 }

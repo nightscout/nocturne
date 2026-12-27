@@ -2580,7 +2580,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var stored = await LoadStoredAsync(treatments.Select(t => t.Id), ct);
         var classifications = treatments.Select(ClassifyTreatment).ToList();
         stored = stored with { OfAnother = HeldForAnotherRecord(treatments, classifications) };
-        using var storedBefore = StoredTreatmentsScope.Open(stored.LegacyIds());
         var storedCorrelations = stored.CorrelationIds();
         foreach (var id in treatments.Select(t => t.Id).OfType<string>())
         {
@@ -2597,6 +2596,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 RewritesItsSpan = !NightscoutPull.IsUnderWay,
             })
             .ToList();
+        using var announcements = UploadedAnnouncements.Open(
+            batch.Where(b => b.Treatment.IsAnnouncement == true || b.Classification.IsAnnouncement).Select(b => (b.Treatment, b.CorrelationId)),
+            stored.LegacyIds());
         result.Begin([.. batch.Select(b => b.CorrelationId)]);
         result.CorrelationId = (batch.FirstOrDefault(b => !b.Classification.ProducesNothing) ?? batch[0]).CorrelationId;
 
@@ -3754,7 +3756,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Group.GroupBy(r => r.LegacyId, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Select(r => r.Model).ToHashSet(), StringComparer.Ordinal);
 
-        /// <summary>The legacy ids a live row or span is stored under, those the caller's history clamp hides included.</summary>
+        /// <summary>The legacy ids a live row, or a span the caller's history clamp shows, is stored under.</summary>
         public IEnumerable<string> LegacyIds() => Group.Select(r => r.LegacyId).Concat(SpanRows.Keys);
 
         /// <summary>The legacy ids a live row the caller's history clamp shows is stored under.</summary>
@@ -5058,7 +5060,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         models.Classified.Add(batched);
 
         // The Note has the text, and a span or the record of the event type itself has that type, where a dose beside
-        // it would be announced as a dose.
+        // it says another. A follower that copies the records announces the one that holds the flag.
         void LeaveAnnouncementToOne()
         {
             if (treatment.IsAnnouncement != true)

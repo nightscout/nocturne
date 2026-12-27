@@ -10,9 +10,11 @@ using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -29,7 +31,10 @@ public sealed class FlaggedTreatmentAnnouncementTests : IDisposable
 
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
     private readonly List<NotificationBase> _sent = [];
+    private readonly List<object> _created = [];
+    private readonly AnnouncementRecordChangeSubscriber _announcer;
     private readonly TreatmentDecomposer _decomposer;
+    private Func<Task>? _afterBoluses;
     private readonly V4ToLegacyProjectionService _reads;
 
     public FlaggedTreatmentAnnouncementTests()
@@ -44,20 +49,29 @@ public sealed class FlaggedTreatmentAnnouncementTests : IDisposable
         var contexts = _db.CreateContext(TenantId).AsFactory();
         var linker = DeduplicationModules.Linker(contexts);
         var audit = new AuditContext();
-        var changes = new SubscribersPublisher(new AnnouncementRecordChangeSubscriber(broadcast.Object, time));
-        var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes);
-        var carbs = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, changes);
-        var checks = new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, changes);
-        var notes = new NoteRepository(contexts, linker, audit, NullLogger<NoteRepository>.Instance, changes);
-        var events = new DeviceEventRepository(contexts, linker, audit, NullLogger<DeviceEventRepository>.Instance, changes);
-        var tempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, changes);
-        var calculations = new BolusCalculationRepository(contexts, linker, audit, NullLogger<BolusCalculationRepository>.Instance, changes);
-        var activations = new ProfileActivationRepository(contexts, audit, NullLogger<ProfileActivationRepository>.Instance, changes);
-        var spans = new StateSpanRepository(contexts, linker, audit, NullLogger<StateSpanRepository>.Instance, changes);
+        _announcer = new AnnouncementRecordChangeSubscriber(broadcast.Object, time);
+        var changes = new Mock<IRecordChangePublisher>();
+        changes.Setup(c => c.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+            .Returns(async (RecordsChanged batch, CancellationToken ct) =>
+            {
+                _created.AddRange(batch.Changes.SelectMany(change => change.Created));
+                await _announcer.OnChangedAsync(batch, ct);
+                if (_afterBoluses is { } act && batch.Changes.Any(change => change.RecordType == typeof(Bolus) && change.HasRecords))
+                    await act();
+            });
+        var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes.Object);
+        var carbs = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, changes.Object);
+        var checks = new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, changes.Object);
+        var notes = new NoteRepository(contexts, linker, audit, NullLogger<NoteRepository>.Instance, changes.Object);
+        var events = new DeviceEventRepository(contexts, linker, audit, NullLogger<DeviceEventRepository>.Instance, changes.Object);
+        var tempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, changes.Object);
+        var calculations = new BolusCalculationRepository(contexts, linker, audit, NullLogger<BolusCalculationRepository>.Instance, changes.Object);
+        var activations = new ProfileActivationRepository(contexts, audit, NullLogger<ProfileActivationRepository>.Instance, changes.Object);
+        var spans = new StateSpanRepository(contexts, linker, audit, NullLogger<StateSpanRepository>.Instance, changes.Object);
         _decomposer = TreatmentDecomposerDoubles.Build(
             contexts, bolus: boluses, tempBasal: tempBasals, carbIntake: carbs, bgCheck: checks, note: notes, deviceEvent: events,
             bolusCalculation: calculations, stateSpans: new StateSpanService(spans, NullLogger<StateSpanService>.Instance),
-            profileActivations: activations, foods: foods.Object, audit: audit, time: time, changes: changes);
+            profileActivations: activations, foods: foods.Object, audit: audit, time: time, changes: changes.Object);
         _reads = new V4ToLegacyProjectionService(
             TestLegacyRepositories.Of(
                 boluses: boluses, carbIntakes: carbs, bgChecks: checks, notes: notes, deviceEvents: events, tempBasals: tempBasals,
@@ -233,6 +247,9 @@ public sealed class FlaggedTreatmentAnnouncementTests : IDisposable
     [Theory]
     [InlineData("Site Change", "")]
     [InlineData("Correction Bolus", """ "insulin": 1.2 """)]
+    [InlineData("Bolus Wizard", """ "insulin": 1.2, "bg": 120 """)]
+    [InlineData("Meal Bolus", """ "insulin": 1.2, "carbs": 12, "notes": "Pod expired" """)]
+    [InlineData("Temporary Target", """ "targetTop": 120, "targetBottom": 100, "duration": 30 """)]
     public async Task Another_sources_copy_sends_nothing(string eventType, string fields)
     {
         var first = Upload(eventType, fields);
@@ -244,6 +261,61 @@ public sealed class FlaggedTreatmentAnnouncementTests : IDisposable
         await SendAsync(copy);
 
         _sent.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task An_upload_that_stops_part_way_and_comes_again_is_sent_once_with_its_text()
+    {
+        _afterBoluses = () => throw new OperationCanceledException();
+        var upload = () => SendAsync(Upload("Correction Bolus", """ "insulin": 1.2 """, "Pod expired"));
+
+        await upload.Should().ThrowAsync<OperationCanceledException>();
+        _afterBoluses = null;
+        await upload();
+
+        _sent.Should().ContainSingle().Which.Message.Should().Be("Pod expired");
+        (await ServedAsync()).Should().ContainSingle().Which.Notes.Should().Be("Pod expired");
+    }
+
+    /// <summary>Each of two writes under way finds nothing stored, and one stores the bolus and the other the Note.</summary>
+    [Fact]
+    public async Task An_upload_that_comes_twice_at_once_is_sent_once()
+    {
+        _afterBoluses = () =>
+        {
+            _afterBoluses = null;
+            return SendAsync(Upload("Correction Bolus", """ "insulin": 1.2 """, "Pod expired"));
+        };
+        await SendAsync(Upload("Correction Bolus", """ "insulin": 1.2 """, "Pod expired"));
+
+        _sent.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(""" "insulin": 1.2, "carbs": 12, "preBolus": 15 """)]
+    [InlineData(""" "carbs": 12, "preBolus": 15 """)]
+    public async Task A_meal_whose_carbs_are_eaten_later_is_sent_as_it_came(string fields)
+    {
+        await SendAsync([.. PreBolusSplit.Split(Upload("Meal Bolus", fields, "Pod expired"), TreatmentDecomposer.NormalizeIdentity)]);
+
+        var sent = _sent.Should().ContainSingle().Subject;
+        (sent.Message, sent.Timestamp).Should().Be(("Pod expired", Now.AddMinutes(-1).ToUnixTimeMilliseconds()));
+    }
+
+    /// <summary>A follower copies the records of a treatment one by one, outside an upload.</summary>
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public async Task One_record_of_a_treatment_holds_the_flag(string eventType, string fields)
+    {
+        await SendAsync(Upload(eventType, fields, eventType == "Site Change" ? null : "Pod expired"));
+        var records = _created.ToList();
+        _sent.Clear();
+
+        await _announcer.OnChangedAsync(
+            new RecordsChanged([.. records.Select(r => new RecordTypeChange(r.GetType(), WriteOrigin.Live, [r], [], []))]), default);
+
+        var sent = _sent.Should().ContainSingle().Subject;
+        (sent.Title, sent.Message).Should().Be((eventType, eventType == "Site Change" ? "." : "Pod expired"));
     }
 
     [Fact]
