@@ -979,6 +979,17 @@ describe("ChannelsSection", () => {
         expect(statusRefreshed).toHaveBeenCalledOnce();
       });
 
+      it("reads the statuses again each minute while the page is open", async () => {
+        const interval = vi.spyOn(globalThis, "setInterval");
+        await showChannel(ChannelType.SlackChannel);
+        const everyMinute = interval.mock.calls.filter(([, ms]) => ms === 60_000);
+        interval.mockRestore();
+
+        expect(everyMinute).toHaveLength(1);
+        (everyMinute[0][0] as () => void)();
+        expect(statusRefreshed).toHaveBeenCalledOnce();
+      });
+
       it("marks a platform that is not set up in the menu, and does not ask to link it", async () => {
         reports(ChannelType.TelegramDm, NOT_SET_UP);
         const channels = $state<ChannelDef[]>([]);
