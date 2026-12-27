@@ -113,7 +113,7 @@ public partial class TidepoolConnectorService
         foreach (var type in TreatmentTypes.Where(sync.ActiveTypes.Contains))
         {
             var lastRead = await LookBackStampAsync(TidepoolConstants.LookBackReadStamp(type), cancellationToken);
-            starts[type] = ResumePointOf(request, sync.Config, type, lastRead) is { } point
+            starts[type] = TreatmentResumePoint(request, sync.Config, type, lastRead) is { } point
                 ? TimeBounds.Earlier(point, now - TidepoolConstants.CorrectionWindow)
                 : null;
             if (!await LookBackIsDueAsync(type, lastRead, now, cancellationToken))
@@ -163,10 +163,10 @@ public partial class TidepoolConnectorService
     ///     be read from the first-sync start on every run. All of that was read by the time of its last
     ///     look-back, so it goes on from there.
     /// </summary>
-    private DateTime? ResumePointOf(
+    private DateTime? TreatmentResumePoint(
         SyncRequest request, TidepoolConnectorConfiguration config, SyncDataType type, DateTime? lastRead)
     {
-        var point = type == SyncDataType.Glucose ? request.Resume.Point(ResumeFamily.Glucose) : request.Resume.Point(type);
+        var point = request.Resume.Point(type);
         return lastRead is { } read && point <= FirstSyncStart(config) ? read - CatchUpOverlap : point;
     }
 
@@ -177,7 +177,7 @@ public partial class TidepoolConnectorService
         var from = request.From;
         if (from is not null)
             foreach (var type in TreatmentTypes.Where(sync.ActiveTypes.Contains))
-                from = ResumeFrom(from, ResumePointOf(
+                from = ResumeFrom(from, TreatmentResumePoint(
                     request, sync.Config, type,
                     await LookBackStampAsync(TidepoolConstants.LookBackReadStamp(type), cancellationToken)));
 
@@ -201,7 +201,7 @@ public partial class TidepoolConnectorService
         await RecordLookBackAsync([TidepoolConstants.SensorLookBackAttemptStamp], now, cancellationToken);
 
         DateTime? from = now - TidepoolConstants.LookBack;
-        var to = ResumePointOf(request, sync.Config, SyncDataType.Glucose, lastRead);
+        var to = WindowStart(request, ResumeFamily.Glucose);
         if (from < to && !await SyncGlucoseAsync(sync, from, to, cancellationToken, onlyWhereMissing: true))
             return;
 
@@ -481,13 +481,7 @@ public partial class TidepoolConnectorService
             try
             {
                 glucoseLanded = await SyncGlucoseAsync(
-                    sync,
-                    request.Resume.Scheduled
-                        ? ResumePointOf(
-                            request, config, SyncDataType.Glucose,
-                            await LookBackStampAsync(TidepoolConstants.SensorLookBackReadStamp, cancellationToken))
-                        : GaplessWindowStart(request, ResumeFamily.Glucose),
-                    request.To, cancellationToken);
+                    sync, GaplessWindowStart(request, ResumeFamily.Glucose), request.To, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {

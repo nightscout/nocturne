@@ -9,7 +9,8 @@
   <Alert.Description>
     <p>
       Nocturne stores finger sticks from Tidepool as BG checks, not as sensor readings. Glucose
-      alerts and time in range use only sensor readings, so they do not work without a sensor. The "Sync manual BG" setting controls the finger sticks.
+      alerts and time in range use only sensor readings, so they do not work without a sensor. The
+      "Sync manual BG" setting controls the finger sticks.
     </p>
   </Alert.Description>
 </Alert.Root>

@@ -23,13 +23,8 @@ public partial class TidepoolConnectorService
     private async Task SyncFingerSticksAsync(TypeSync sync, SyncRequest request, CancellationToken cancellationToken)
     {
         var from = GaplessWindowStart(request, ResumeOf(SyncDataType.ManualBG));
-        if (request.Resume.Scheduled)
-        {
-            var lastRead = await LookBackStampAsync(TidepoolConstants.LookBackReadStamp(SyncDataType.ManualBG), cancellationToken);
-            from = await FingerStickHistoryReadAsync(cancellationToken) is null
-                ? Clock.GetUtcNow().UtcDateTime - LiveSpan
-                : ResumePointOf(request, sync.Config, SyncDataType.ManualBG, lastRead);
-        }
+        if (request.Resume.Scheduled && await FingerStickHistoryReadAsync(cancellationToken) is null)
+            from = Clock.GetUtcNow().UtcDateTime - LiveSpan;
 
         await ReadFingerSticksAsync(sync, from, request.To, cancellationToken);
     }

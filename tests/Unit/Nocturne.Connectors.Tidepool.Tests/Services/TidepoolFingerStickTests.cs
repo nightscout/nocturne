@@ -360,18 +360,20 @@ public class TidepoolFingerStickTests
         _store.CheckOrigins.Should().Contain("tidepool_new", WriteOrigin.Live).And.Contain("tidepool_old", WriteOrigin.Backfill);
     }
 
-    /// <summary>With no sensor reading stored, the sensor glucose is read from the first-sync start once, not on every run.</summary>
+    /// <summary>An account that is empty when it is connected, and gets months of data by hand days later.</summary>
     [Fact]
-    public async Task WithoutASensor_TheSensorGlucoseGoesOnFromItsLastLookBack()
+    public async Task AFirstUploadAfterConnecting_IsReadWhole()
     {
         await SyncAsync();
-        _account.Queries.Clear();
-        _clock.Advance(TimeSpan.FromMinutes(5));
+        _clock.Advance(TimeSpan.FromDays(3));
+        var sensor = Stick("sensor", Noon.AddMonths(-5));
+        sensor["type"] = "cbg";
+        _account.Sticks.AddRange([sensor, Stick("stick", Noon.AddMonths(-5))]);
 
         await SyncAsync();
 
-        _account.Queries.Should().ContainSingle(query => query.Contains("type=cbg", StringComparison.Ordinal))
-            .Which.Should().Contain("startDate=2026-03-01T11:55:00");
+        ReadingIds.Should().Equal("sensor");
+        CheckIds.Should().Equal("stick");
     }
 
     [Fact]
