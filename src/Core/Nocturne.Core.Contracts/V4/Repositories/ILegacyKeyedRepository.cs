@@ -425,6 +425,14 @@ public interface ILegacyKeyedRepository<TRecord>
         string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default);
 
     /// <summary>
+    /// Those of <paramref name="legacyIds"/> whose live record of <paramref name="source"/> may hold an edit of a person
+    /// that no mark names, so that a write by the marks could undo it.
+    /// </summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    Task<IReadOnlySet<string>> GetUnmarkedEditsAsync(
+        string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>
     /// The records of <paramref name="source"/>, stored from <paramref name="storedSince"/> on, whose time a person
     /// changed, by legacy id, each with the time it was stored with, as long as the audit log holds it. Those a person
     /// deleted later too.
