@@ -298,22 +298,25 @@ public static class PersonEdits
     }
 
     /// <summary>
-    /// Whether an audited update of a bolus changed a field that is a person's to change. A request of theirs can write
-    /// others: a pump they add is stamped on every bolus it explains.
+    /// Whether an audited update of a bolus or carb intake changed a field that is a person's to change. A request of
+    /// theirs can write others: a pump they add is stamped on every bolus it explains.
     /// </summary>
-    internal static bool ChangesABolus(string changesJson)
+    internal static bool ChangesAPersonsField(Type entity, string changesJson)
     {
         using var changes = JsonDocument.Parse(changesJson);
-        return BolusFields.SelectMany(field => field.Properties).Any(name => changes.RootElement.TryGetProperty(name, out _));
+        var properties = entity == typeof(BolusEntity) ? BolusFields.SelectMany(field => field.Properties)
+            : entity == typeof(CarbIntakeEntity) ? CarbIntakeFields.SelectMany(field => field.Properties)
+            : throw new ArgumentException($"The fields of {entity.Name} are not read here.", nameof(entity));
+        return properties.Any(name => changes.RootElement.TryGetProperty(name, out _));
     }
 
-    /// <summary>As <see cref="TimeReplacedBy(string)"/>, for the insulin of a bolus.</summary>
-    internal static double? InsulinReplacedBy(string changesJson)
+    /// <summary>As <see cref="TimeReplacedBy(string)"/>, for the number <paramref name="property"/> held.</summary>
+    internal static double? NumberReplacedBy(string changesJson, string property)
     {
         using var changes = JsonDocument.Parse(changesJson);
-        return changes.RootElement.TryGetProperty(nameof(Bolus.Insulin), out var insulin)
-               && insulin.TryGetProperty("old", out var old) && old.TryGetDouble(out var units)
-            ? units
+        return changes.RootElement.TryGetProperty(property, out var change)
+               && change.TryGetProperty("old", out var old) && old.ValueKind == JsonValueKind.Number && old.TryGetDouble(out var number)
+            ? number
             : null;
     }
 

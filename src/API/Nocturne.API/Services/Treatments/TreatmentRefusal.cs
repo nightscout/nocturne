@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Configuration;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
@@ -26,6 +27,17 @@ internal static class TreatmentRefusal
         var reason = refusal is DbUpdateException db && StoreRefusal.ReasonFor(db) is { } stored ? stored : refusal.Message;
         logger.LogRefused(nameof(Treatment), reason, treatment.DataSource ?? "api", refusal);
         return new BulkWriteRejection<Treatment>(index, treatment, $"{reason}; parts of the treatment may be stored");
+    }
+
+    /// <summary>Parts <paramref name="treatments"/> into those with a time a date can hold and the others, which are refused.</summary>
+    internal static (List<Treatment> Dated, IReadOnlyList<BulkWriteRejection<Treatment>> Refused) SplitByTime(
+        ILogger logger, IReadOnlyList<Treatment> treatments)
+    {
+        var (dated, refused) = UnstorableText.Split(treatments, UnstorableText.TimeReasonFor);
+        foreach (var source in refused.GroupBy(r => r.Record.DataSource))
+            logger.LogWarning(
+                "Refused {Count} treatments from {Origin}: {Reason}", source.Count(), LogText.Sanitize(source.Key ?? "api"), RepresentableInstant.Message);
+        return (dated, refused);
     }
 
     /// <summary>

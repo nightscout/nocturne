@@ -129,7 +129,7 @@ public static class FoodMapper
     private static string? WithUploadedFields(string? json, Food food, Food? stored)
     {
         // A time no date can hold could not be served as created_at
-        var date = food.Date is { } mills && mills >= 0 && mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() ? food.Date : null;
+        var date = food.Date is { } mills && mills >= 0 && RepresentableInstant.Holds(mills) ? food.Date : null;
         var zeros = StatedZeros(food, stored);
         var properties = MapperHelpers.DeserializeJson<JsonObject>(json);
         if (date is null && food.ExtensionData is null && zeros.Count == 0 && properties?.ContainsKey(StatedZerosKey) != true)

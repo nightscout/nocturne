@@ -49,10 +49,16 @@ public sealed record GlookoTempBasals(List<TempBasal> Spans, int SkippedRecords)
     public IReadOnlyList<FeedRecord> Records =>
     [
         .. Spans.Select(span => new FeedRecord(
-            KeyOf(span.LegacyId!), span.StartTimestamp, IsUnread: span.Rate is null && UnreadRateIds.Contains(span.LegacyId!))),
+            KeyOf(span.LegacyId!), span.StartTimestamp, IsUnread(span))),
         .. LeftOutIds.Concat(DeletedIds).Select(id => new FeedRecord(KeyOf(id), At: null, IsUnread: false)),
         .. Times,
     ];
+
+    /// <summary>The keys of the unread ones of <see cref="Records"/> that are stored nevertheless.</summary>
+    public IEnumerable<string> UnreadSpanKeys =>
+        Spans.Where(IsUnread).Select(span => KeyOf(span.LegacyId!));
+
+    private bool IsUnread(TempBasal span) => span.Rate is null && UnreadRateIds.Contains(span.LegacyId!);
 
     private static string KeyOf(string legacyId) => UnreadRecord.KeyOf("basal", legacyId);
 }

@@ -32,7 +32,7 @@ public class UsageReportTests
         var demoMode = Mock.Of<IDemoModeService>(d => d.IsEnabled == demo);
 
         UsageReportReceiver.For(host, new RunningRelease("0.5.0", release), demoMode).Address
-            .Should().Be(sends ? new Uri("https://reports.nocturne.run/v1/reports") : null);
+            .Should().Be(sends ? new Uri("https://reports.nocturne.run/usage") : null);
     }
 
     [Theory]

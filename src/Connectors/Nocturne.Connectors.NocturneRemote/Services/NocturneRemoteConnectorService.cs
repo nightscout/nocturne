@@ -947,7 +947,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             endpoint, config, ct)];
 
     private static DateTime? ActivityTime(Activity activity) =>
-        activity.Mills > 0 ? activity.Mills.ToUtcDateTime() : null;
+        activity.Mills > 0 ? RepresentableInstant.Of(activity.Mills) : null;
 
     private async Task SyncFoodAsync(
         NocturneRemoteConnectorConfiguration config, SyncResult result,
@@ -1274,12 +1274,12 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
     private static DateTime? DeviceStatusTime(DeviceStatus status) =>
         status.Mills > 0
-            ? status.Mills.ToUtcDateTime()
+            ? RepresentableInstant.Of(status.Mills)
             : UploaderTimestamp.ParseUtcDateTime(status.CreatedAt);
 
     private static DateTime? OldestDeviceStatusTime(DeviceStatus[] statuses)
     {
-        var mills = statuses.Where(d => d.Mills > 0).Select(d => (long?)d.Mills).Min();
+        var mills = statuses.Where(d => d.Mills > 0 && RepresentableInstant.Holds(d.Mills)).Select(d => (long?)d.Mills).Min();
         if (mills.HasValue)
             return mills.Value.ToUtcDateTime();
 

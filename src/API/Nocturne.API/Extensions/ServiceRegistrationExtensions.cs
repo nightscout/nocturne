@@ -1464,6 +1464,9 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<IConnectorCursorResetJobService, ConnectorCursorResetJobService>();
         // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
         services.AddScheduledJob<ConnectorCursorResetJob>();
+        services.AddScoped<ITimezoneRecorrectionService, TimezoneRecorrectionService>();
+        // Stryker disable once Statement : as above
+        services.AddScheduledJob<TimezoneRecorrectionJob>();
 
         // Connector runtime
         services.AddBaseConnectorServices();
