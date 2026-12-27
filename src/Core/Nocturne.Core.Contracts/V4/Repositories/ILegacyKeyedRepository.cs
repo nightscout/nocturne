@@ -225,7 +225,10 @@ public interface ILegacyKeyedRepository<TRecord>
     /// hashes into <paramref name="objectId"/>, the other shape of echoed id
     /// <see cref="GetByLegacyIdUuidPrefixAsync"/> describes.
     /// </summary>
-    /// <remarks>A scan that hashes every row, so it belongs behind every other lookup.</remarks>
+    /// <remarks>
+    /// On a table that stores no hash, and on any until <see cref="IWireHashBackfill"/> has walked the tenant, a scan that
+    /// hashes every row, so it belongs behind every other lookup.
+    /// </remarks>
     Task<TRecord?> GetByLegacyIdHashAsync(string objectId, CancellationToken ct = default);
 
     /// <summary>

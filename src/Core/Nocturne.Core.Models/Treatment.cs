@@ -66,6 +66,10 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public Guid? CalculationRecordId { get; set; }
 
+    /// <summary>The uuid of the stored extended part a bolus or carbs are served with. Never on the wire.</summary>
+    [JsonIgnore]
+    public Guid? ExtendedRecordId { get; set; }
+
     /// <summary>
     /// Whether v3 clients are not told of the treatment: a loop app that recorded the dose keeps its own record. Never on
     /// the wire.
@@ -1090,6 +1094,13 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonIgnore]
     public bool DurationIsNotKept { get; set; }
+
+    /// <summary>
+    /// Whether the write this is sent for took its extended part away (<see cref="ExtendedBolusPart"/>), so the length and
+    /// the split the document upstream still has are not lost ones.
+    /// </summary>
+    [JsonIgnore]
+    public bool ExtendedPartIsTakenAway { get; set; }
 
     /// <summary>
     /// True when <see cref="Carbs"/> is left out because a person deleted the carbs, while the calculation this is read

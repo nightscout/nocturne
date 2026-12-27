@@ -417,6 +417,73 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
         PagesOf(_received.Last()).Should().Equal(("2026-12-29", 3));
     }
 
+    [Fact]
+    public async Task A_server_that_starts_to_send_sends_no_page_views_of_the_days_before()
+    {
+        var silent = Instance(receives: false);
+        await LiveDayAsync(silent, views: 2);
+        await LiveDayAsync(silent, views: 3);
+
+        var sending = Instance();
+        await LiveDayAsync(sending, views: 5);
+        _received.Should().BeEmpty("the first run only draws the id and the times");
+        await LiveDayAsync(sending, views: 7);
+        PagesOf(_received.Last()).Should().BeEmpty("no whole day passed since the server can send");
+        await LiveDayAsync(sending, views: 11);
+        PagesOf(_received.Last()).Should().Equal(("2026-12-29", 7));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Page_views_of_a_time_without_reports_are_never_sent(bool optsOutAndIn, bool reportsBeforeFlush)
+    {
+        var before = Instance();
+        await LiveDayAsync(before, views: 1);
+        await LiveDayAsync(before, views: 2);
+        await LiveDayAsync(before, views: 3);
+        PagesOf(_received.Last()).Should().Equal(("2026-12-27", 2));
+
+        var silent = Instance(receives: false);
+        await LiveDayAsync(silent, views: 100);
+        await LiveDayAsync(silent, views: 100);
+        if (optsOutAndIn)
+        {
+            await Store(silent).SetTrackingAsync(false, default);
+            await Store(silent).SetTrackingAsync(true, default);
+        }
+
+        var after = Instance();
+        await LiveDayAsync(after, views: 5, reportsBeforeFlush);
+        PagesOf(_received.Last()).Should().BeEmpty();
+        await LiveDayAsync(after, views: 7);
+        PagesOf(_received.Last()).Should().BeEmpty("the server sent no report for a part of the day it started again");
+        await LiveDayAsync(after, views: 11);
+        PagesOf(_received.Last()).Should().Equal(("2027-01-01", 7));
+        _received.Should().HaveCount(5);
+    }
+
+    [Fact]
+    public async Task Days_missed_while_the_receiver_was_down_or_the_server_was_off_are_sent_later()
+    {
+        var before = Instance();
+        await LiveDayAsync(before, views: 1);
+        _answer = http =>
+        {
+            http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return Task.CompletedTask;
+        };
+        await LiveDayAsync(before, views: 2);
+        await LiveDayAsync(before, views: 3);
+        _answer = NoContent;
+        _clock.Advance(TimeSpan.FromDays(2));
+
+        await LiveDayAsync(Instance(), views: 5);
+
+        PagesOf(_received.Last()).Should().Equal(("2026-12-27", 2), ("2026-12-28", 3));
+    }
+
     [Theory]
     [InlineData(null, 0)]
     [InlineData("", 0)]
@@ -545,6 +612,19 @@ public sealed partial class UsageReportPostgresTests(UsageReportPostgresTests.Da
             _clock.Advance(TimeSpan.FromDays(1));
             await RunDueAsync(api);
         }
+    }
+
+    /// <summary>A day of a running server from noon: people open a page, the counts are stored, the job runs.</summary>
+    private async Task LiveDayAsync(Api api, int views, bool reportsBeforeFlush = false)
+    {
+        if (reportsBeforeFlush)
+            await RunDueAsync(api, dueNow: true);
+        for (var i = 0; i < views; i++)
+            api.Services.GetRequiredService<PageViewCounter>().Record(Agp);
+        await ActivatorUtilities.CreateInstance<PageViewCountFlusher>(api.Services).RunOnceAsync(default);
+        if (!reportsBeforeFlush)
+            await RunDueAsync(api, dueNow: true);
+        _clock.Advance(TimeSpan.FromDays(1));
     }
 
     private async Task<int> RunDueAsync(Api api, bool dueNow = false)

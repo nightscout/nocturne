@@ -771,7 +771,7 @@ internal class TreatmentService : ITreatmentService
     /// <summary>The halves an edit or a delete took out of the meal it left as <paramref name="written"/>, where they had, or may have had, a document of their own.</summary>
     private static List<V4TreatmentChanges.Row> TakenOutOf(Treatment written, LinkedCopies? copies) =>
     [
-        .. (copies?.DeletedRows ?? []).Where(half => half.Record is Bolus or CarbIntake && !copies!.DeletedCopies.Contains(half.Id)
+        .. (copies?.DeletedRows ?? []).Where(half => HiddenTreatmentCopies.IsDose(half.Record) && !copies!.DeletedCopies.Contains(half.Id)
             && (half.Key != (written.LegacyId ?? written.RecordId?.ToString())
                 || V4TreatmentChanges.IsOfAConnector(half.DataSource) || V4TreatmentChanges.IsOfAConnector(written.DataSource))),
     ];

@@ -147,6 +147,15 @@ public abstract class WriteBackNightscoutTestBase<TNightscout>(
             d["eventType"] = "Correction Bolus";
             d["insulin"] = v;
         })),
+        ["extended bolus"] = new("treatments", AnyCreatedAt, ["relative"], (at, v) => And(Dated(at), d =>
+        {
+            d["eventType"] = "Combo Bolus";
+            d["splitNow"] = 0;
+            d["splitExt"] = 100;
+            d["enteredinsulin"] = 1.5;
+            d["relative"] = v;
+            d["duration"] = 90;
+        })),
         ["target"] = new("treatments", AnyCreatedAt, ["duration"], (at, v) => And(Dated(at), d =>
         {
             d["eventType"] = "Temporary Target";

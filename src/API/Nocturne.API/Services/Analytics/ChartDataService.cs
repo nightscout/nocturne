@@ -362,7 +362,8 @@ public class ChartDataService : IChartDataService
     /// The later of the newest pump status's contact (<see cref="PumpContactMills"/>) and
     /// the end of the newest temp basal, or the start of an open one. When that status has the contact time of AAPS a
     /// temp basal counts with its start: AAPS stores a running one with its planned end, which the pump may not have
-    /// been in contact for. A pump running its scheduled basal has no temp basal to show for it, which AAPS leaves for
+    /// been in contact for. An extended bolus given beside the basal counts with its start always. A pump running its
+    /// scheduled basal has no temp basal to show for it, which AAPS leaves for
     /// long stretches while its devicestatus keeps reporting the pump every loop, so the temp basals alone date the
     /// pump's last contact to whenever the last one ended.
     /// </summary>
@@ -372,7 +373,7 @@ public class ChartDataService : IChartDataService
         long? latest = null;
         foreach (var tb in tempBasals)
         {
-            var shown = endIsPlanned ? tb.StartMills : tb.EndMills ?? tb.StartMills;
+            var shown = endIsPlanned || tb.ExtendedBolusRate is not null ? tb.StartMills : tb.EndMills ?? tb.StartMills;
             if (latest is null || shown > latest)
                 latest = shown;
         }

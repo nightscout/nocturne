@@ -262,7 +262,7 @@ internal sealed class ServedRowChanges(
             || written.Contains(lead)
             || (t.CarbsRecordId is { } carbs && written.Contains(carbs))
             || (LegacyIdCase.Stored(t.LegacyId) is { } key && noted.Contains(key))
-            || now.Calculations[lead].Any(written.Contains);
+            || now.DoseParts[lead].Any(written.Contains);
     }
 
     private Task<IReadOnlySet<Guid>> WithheldAsync(IReadOnlyCollection<Guid> rows) =>

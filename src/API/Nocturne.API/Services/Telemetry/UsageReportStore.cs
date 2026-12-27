@@ -14,6 +14,12 @@ namespace Nocturne.API.Services.Telemetry;
 /// </remarks>
 public sealed class UsageReportStore(INocturneDbContextFactory contexts, TimeProvider time)
 {
+    /// <summary>
+    /// The settled day while this server sends no report, so that nothing counted then is ever sent. Not
+    /// <see cref="DateOnly.MaxValue"/>, which has no day after it.
+    /// </summary>
+    internal static readonly DateOnly NotSending = new(9999, 1, 1);
+
     /// <summary>The switch's <c>category</c>.</summary>
     public const string Category = "usage-tracking";
 
@@ -35,7 +41,8 @@ public sealed class UsageReportStore(INocturneDbContextFactory contexts, TimePro
         await using var db = await contexts.CreatePlatformAsync(ct);
         var row = await db.PlatformSettings.SingleOrDefaultAsync(s => s.Category == Category, ct);
         if (on && row is { Enabled: false }
-            && await db.UsageReportStates.SingleOrDefaultAsync(s => s.Id == UsageReportStateEntity.SingletonId, ct) is { } state)
+            && await db.UsageReportStates.SingleOrDefaultAsync(s => s.Id == UsageReportStateEntity.SingletonId, ct) is { } state
+            && state.PageViewsSettledThrough != NotSending)
             state.PageViewsSettledThrough = Today();
 
         if (row is null)
@@ -67,6 +74,23 @@ public sealed class UsageReportStore(INocturneDbContextFactory contexts, TimePro
             ct);
         var state = await db.UsageReportStates.AsNoTracking().SingleAsync(s => s.Id == UsageReportStateEntity.SingletonId, ct);
         return (state, created == 1);
+    }
+
+    /// <summary>
+    /// Settles page views for good while this server sends no report (<see cref="UsageReportReceiver"/>),
+    /// and through today once it sends again: only whole days after that are sent.
+    /// </summary>
+    /// <remarks>
+    /// One date cannot leave a gap, so days that still waited for a report when the server stopped
+    /// sending are not sent either. A server with no state yet has nothing to settle.
+    /// </remarks>
+    public async Task FollowSendingAsync(bool sends, CancellationToken ct)
+    {
+        var through = sends ? Today() : NotSending;
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        await db.UsageReportStates
+            .Where(s => s.Id == UsageReportStateEntity.SingletonId && (s.PageViewsSettledThrough == NotSending) == sends)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.PageViewsSettledThrough, through), ct);
     }
 
     /// <summary>The state, or null before the first run of <see cref="UsageReportJob"/>.</summary>

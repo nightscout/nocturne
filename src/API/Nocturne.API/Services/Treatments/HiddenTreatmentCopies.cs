@@ -23,7 +23,7 @@ internal sealed record LinkedCopies(
     /// <summary>Those of <see cref="Hidden"/> it took the place of (<see cref="RecordTypeChange.Outranked"/>), and any it inserted as a copy.</summary>
     public IReadOnlySet<Guid> Outranked { get; init; } = new HashSet<Guid>();
 
-    /// <summary>The boluses and carbs it inserted, or whose dose or time it changed.</summary>
+    /// <summary>The boluses, extended parts and carbs it inserted, or whose dose or time it changed.</summary>
     public IReadOnlySet<Guid> Dosed { get; init; } = new HashSet<Guid>();
 
     /// <summary>The records it deleted that v1 and v3 serve as treatments, or in one.</summary>
@@ -73,6 +73,9 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         return Task.CompletedTask;
     }
 
+    /// <summary>Whether <paramref name="record"/> is insulin or carbs a treatment is served from, the extended part of a bolus included.</summary>
+    public static bool IsDose(object record) => record is Bolus or CarbIntake or TempBasal { ExtendedBolusRate: not null };
+
     /// <summary>What <paramref name="change"/> alone did.</summary>
     public static LinkedCopies Of(RecordTypeChange change)
     {
@@ -111,12 +114,13 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
 
     private static IEnumerable<Guid> DosedBy(RecordTypeChange change)
     {
-        if (change.RecordType != typeof(Bolus) && change.RecordType != typeof(CarbIntake))
+        if (change.RecordType != typeof(Bolus) && change.RecordType != typeof(CarbIntake) && change.RecordType != typeof(TempBasal))
             return [];
 
         var before = change.Vacated.Cast<IV4Record>().DistinctBy(record => record.Id).ToDictionary(record => record.Id);
         return change.Created.Cast<IV4Record>()
             .Concat(change.Updated.Cast<IV4Record>().Where(record => !before.TryGetValue(record.Id, out var was) || GivesAnother(was, record)))
+            .Where(IsDose)
             .Select(record => record.Id);
     }
 
@@ -131,6 +135,8 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
             (before.Carbs, before.CarbTime, before.AbsorptionTime) != (after.Carbs, after.CarbTime, after.AbsorptionTime)
             || (!V4TreatmentChanges.IsOfAConnector(after.DataSource)
                 && (before.FatGrams, before.ProteinGrams) != (after.FatGrams, after.ProteinGrams)),
+        (TempBasal before, TempBasal after) =>
+            (before.ExtendedBolusRate, before.EndMills) != (after.ExtendedBolusRate, after.EndMills),
         _ => true,
     };
 
