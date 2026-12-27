@@ -230,6 +230,114 @@ public class NocturneRemoteFollowsRowDeletesTests
         published.Contains(again).Should().Be(held != CopiedRowKind.HeartRate, "it can be a row that stays, under a new id");
     }
 
+    /// <summary>
+    /// A crawl resumes from the newest row the mirror has, so one the remote got later with an older time is stored by the
+    /// comparison, under the key the crawl gives it.
+    /// </summary>
+    [Theory]
+    [InlineData(SyncDataType.StateSpans, CopiedRowKind.StateSpan)]
+    [InlineData(SyncDataType.Activity, CopiedRowKind.StateSpan)]
+    [InlineData(SyncDataType.Sleep, CopiedRowKind.SleepSession)]
+    [InlineData(SyncDataType.Activity, CopiedRowKind.SleepSession)]
+    public async Task ARowThatArrivesLate_IsCopiedByTheComparison_Once(SyncDataType type, CopiedRowKind kind)
+    {
+        var mirror = new Mirror(kind);
+        mirror.Both(Now.AddHours(-1));
+        var today = mirror.OnlyThere(Now.AddHours(-9));
+        var weeksAgo = mirror.OnlyThere(Now.AddDays(-20));
+        mirror.OnlyThere(Now.AddDays(-40));
+
+        await mirror.SyncAsync(type);
+
+        mirror.CopiedIds(kind).Should().BeEquivalentTo([today, weeksAgo]);
+        if (kind == CopiedRowKind.SleepSession)
+            mirror.Published.OfType<SleepSession>().Should().OnlyContain(night => night.Stages != null && night.Stages.Count == 1);
+
+        mirror.Published.Clear();
+        mirror.Time.Advance(TimeSpan.FromHours(1));
+        await mirror.SyncAsync(type);
+        mirror.CopiedIds(kind).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A person deleted one row here and moved another out of the time compared. Neither is stored again.
+    /// </summary>
+    [Theory]
+    [InlineData(SyncDataType.StateSpans, CopiedRowKind.StateSpan)]
+    [InlineData(SyncDataType.Sleep, CopiedRowKind.SleepSession)]
+    public async Task ARowAPersonDeletedOrMovedHere_StaysAsTheyLeftIt(SyncDataType type, CopiedRowKind kind)
+    {
+        var mirror = new Mirror(kind);
+        mirror.Both(Now.AddHours(-1));
+        var deleted = mirror.OnlyThere(Now.AddHours(-9));
+        mirror.DeletedByPerson.Add(deleted);
+        mirror.Move(mirror.Both(Now.AddHours(-8)), Now.AddDays(-60));
+
+        await mirror.SyncAsync(type);
+
+        // The store refuses the night that a person deleted, so the connector may send it there.
+        mirror.CopiedIds(kind).Except(kind == CopiedRowKind.SleepSession ? [deleted] : []).Should().BeEmpty();
+        mirror.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WithOnlyActivityOn_ALateOverrideIsNotCopied_AndNoProfileIsWithSpansOn()
+    {
+        var mirror = new Mirror(CopiedRowKind.StateSpan);
+        mirror.Both(Now.AddHours(-1));
+        mirror.OnlyThere(Now.AddHours(-9), StateSpanCategory.Override);
+        await mirror.SyncAsync(SyncDataType.Activity);
+        mirror.CopiedIds(CopiedRowKind.StateSpan).Should().BeEmpty();
+
+        var spans = new Mirror(CopiedRowKind.StateSpan);
+        spans.Both(Now.AddHours(-1));
+        spans.OnlyThere(Now.AddHours(-9), StateSpanCategory.Profile);
+        await spans.SyncAsync(SyncDataType.StateSpans);
+        spans.CopiedIds(CopiedRowKind.StateSpan).Should().BeEmpty();
+    }
+
+    /// <summary>What may be a stored span under a new id waits until the remote says what became of the stored one.</summary>
+    [Fact]
+    public async Task ASpanAtTheTimeOfOneTheRemoteDidNotAnswerFor_Waits_AndOneOfAnotherCategoryDoesNot()
+    {
+        var mirror = new Mirror(CopiedRowKind.StateSpan);
+        mirror.Both(Now.AddDays(-2));
+        mirror.Both(Now.AddHours(-1));
+        var stored = mirror.OnlyHere(Now.AddHours(-9));
+        mirror.Remote.Failing.Add(stored);
+        var renamed = mirror.OnlyThere(Now.AddHours(-9));
+        var other = mirror.OnlyThere(Now.AddHours(-9), StateSpanCategory.PumpMode);
+
+        await mirror.SyncAsync(SyncDataType.StateSpans);
+        mirror.CopiedIds(CopiedRowKind.StateSpan).Should().Equal(other);
+
+        mirror.Published.Clear();
+        mirror.Remote.Failing.Clear();
+        mirror.Time.Advance(TimeSpan.FromHours(1));
+        await mirror.SyncAsync(SyncDataType.StateSpans);
+        mirror.Deleted.Should().Equal(stored);
+        mirror.CopiedIds(CopiedRowKind.StateSpan).Should().Equal(renamed);
+    }
+
+    [Fact]
+    public async Task ANightTheRemoteFailsToGive_HoldsNoOther_AndIsAskedForAgain()
+    {
+        var mirror = new Mirror(CopiedRowKind.SleepSession);
+        mirror.Both(Now.AddHours(-1));
+        var failing = mirror.OnlyThere(Now.AddHours(-30));
+        var next = mirror.OnlyThere(Now.AddHours(-54));
+        mirror.Remote.Failing.Add(failing);
+
+        await mirror.SyncAsync(SyncDataType.Sleep);
+        mirror.CopiedIds(CopiedRowKind.SleepSession).Should().Equal(next);
+
+        mirror.Published.Clear();
+        mirror.Remote.Failing.Clear();
+        mirror.Time.Advance(TimeSpan.FromHours(1));
+        await mirror.SyncAsync(SyncDataType.Sleep);
+        mirror.CopiedIds(CopiedRowKind.SleepSession).Should().Equal(failing);
+    }
+
     [Fact]
     public async Task WithHeartRateOff_TheActivityCopiesEverySourceOfIt_WithItsOrigin()
     {
@@ -498,7 +606,30 @@ public class NocturneRemoteFollowsRowDeletesTests
 
         public List<object> Published { get; } = [];
 
+        /// <summary>The ids of the rows a person deleted here.</summary>
+        public HashSet<string> DeletedByPerson { get; } = [];
+
         public int Rows => _stored.Count;
+
+        /// <summary>The remote's ids of the published rows of <paramref name="kind"/> that were not stored before.</summary>
+        public IEnumerable<string> CopiedIds(CopiedRowKind kind) =>
+            Published.Select(record => record switch
+                {
+                    StateSpan span when kind == CopiedRowKind.StateSpan => span.OriginalId![Prefix.Length..],
+                    Activity activity when kind == CopiedRowKind.StateSpan => activity.Id![Prefix.Length..],
+                    SleepSession night when kind == CopiedRowKind.SleepSession => night.OriginalId!,
+                    _ => null,
+                })
+                .OfType<string>().Where(id => !_heldBefore.Contains(id));
+
+        private readonly HashSet<string> _heldBefore = [];
+
+        /// <summary>A person gives the stored row of <paramref name="id"/> another time.</summary>
+        public void Move(string id, DateTime at)
+        {
+            var index = _stored.FindIndex(row => row.Row.Key.EndsWith(id, StringComparison.Ordinal));
+            _stored[index] = (_stored[index].Kind, _stored[index].Row with { At = at, EditedByPerson = true });
+        }
 
         public int PublishedFoods { get; private set; }
 
@@ -506,6 +637,7 @@ public class NocturneRemoteFollowsRowDeletesTests
         {
             var id = OnlyThere(at, category);
             _stored.Add((held, Row(held, id, at, category)));
+            _heldBefore.Add(id);
             return id;
         }
 
@@ -541,10 +673,17 @@ public class NocturneRemoteFollowsRowDeletesTests
                 {
                     HeartRate h => (CopiedRowKind.HeartRate, h.Id!, h.Timestamp, h.SyncIdentifier),
                     StepCount c => (CopiedRowKind.StepCount, c.Id!, c.Timestamp, c.SyncIdentifier),
+                    StateSpan s => (CopiedRowKind.StateSpan, s.OriginalId!, s.StartTimestamp, null),
+                    SleepSession s => (CopiedRowKind.SleepSession, s.OriginalId!, s.StartTime, null),
                     _ => throw new NotSupportedException(),
                 };
+                if (DeletedByPerson.Contains(id))
+                    continue;
                 if (!_stored.Exists(row => row.Row.Key == id || (sync is not null && row.Row.SyncIdentifier == sync)))
-                    _stored.Add((kind, Row(kind, id, at, default) with { SyncIdentifier = sync }));
+                    _stored.Add((kind, Row(kind, id, at, default) with
+                    {
+                        Key = id, SyncIdentifier = sync, Category = (record as StateSpan)?.Category,
+                    }));
             }
 
             return Task.FromResult(true);
@@ -572,6 +711,13 @@ public class NocturneRemoteFollowsRowDeletesTests
             metadata.Setup(p => p.GetLatestActivityTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(newest);
             metadata.Setup(p => p.GetLatestStateSpanTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(newest);
             metadata.Setup(p => p.GetStateSpansKeyedAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+            metadata.Setup(p => p.GetTakenStateSpanKeysAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<string> keys, CancellationToken _) => keys
+                    .Where(key => DeletedByPerson.Contains(key[Prefix.Length..]) || _stored.Exists(row => row.Row.Key == key)).ToHashSet());
+            metadata.Setup(p => p.PublishStateSpansAsync(It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .Returns((IEnumerable<StateSpan> records, string _, WriteOrigin _, CancellationToken _) => StoreAsync(records));
+            metadata.Setup(p => p.PublishSleepSessionsAsync(It.IsAny<IEnumerable<SleepSession>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Returns((IEnumerable<SleepSession> records, string _, CancellationToken _) => StoreAsync(records));
             metadata.Setup(p => p.PublishHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Returns((IEnumerable<HeartRate> records, string _, WriteOrigin _, CancellationToken _) => StoreAsync(records));
             metadata.Setup(p => p.PublishStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
@@ -707,7 +853,7 @@ public class NocturneRemoteFollowsRowDeletesTests
 
         private HttpResponseMessage Lookup(string id) =>
             Failing.Contains(id) ? new HttpResponseMessage(HttpStatusCode.BadGateway)
-            : Find(id) is { } found ? Ok(Wire(found))
+            : Find(id) is { } found ? Ok(found.Kind == CopiedRowKind.SleepSession ? Whole(found) : Wire(found))
             : new HttpResponseMessage(HttpStatusCode.NotFound);
 
         private Row? Find(string id)
@@ -725,6 +871,13 @@ public class NocturneRemoteFollowsRowDeletesTests
         private HttpResponseMessage Series(CopiedRowKind kind, System.Collections.Specialized.NameValueCollection query) =>
             Ok(Listed(kind).Where(row => row.At >= Time(query["from"]) && row.At < Time(query["to"])).OrderBy(row => row.At)
                 .Take(int.Parse(query["count"]!, CultureInfo.InvariantCulture)).Select(Wire));
+
+        /// <summary>A night as the read by id gives it, with the stages its list leaves out.</summary>
+        private static object Whole(Row row) => new
+        {
+            id = row.Id, startTime = row.At, endTime = row.At.AddHours(8),
+            stages = new[] { new { stage = "Deep", startTime = row.At, endTime = row.At.AddHours(1) } },
+        };
 
         private object Wire(Row row) => row.Kind switch
         {
