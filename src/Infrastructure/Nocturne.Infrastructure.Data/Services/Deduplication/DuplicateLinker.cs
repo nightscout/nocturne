@@ -148,9 +148,9 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
     /// that named an old group has joined such a one, clients still hold the old document, which stands for what it left.
     /// </remarks>
     private static async Task<IReadOnlyList<Guid>> SeparatedAsync(
-        NocturneDbContext db, RecordType recordType, IReadOnlyList<ServedGroup> before, CancellationToken ct)
+        NocturneDbContext db, RecordType recordType, IReadOnlyList<GroupRows> before, CancellationToken ct)
     {
-        List<ServedGroup> shared = [.. before.Where(group => group.Members.Count > 1)];
+        List<GroupRows> shared = [.. before.Where(group => group.Members.Count > 1)];
         if (shared.Count == 0)
             return [];
 

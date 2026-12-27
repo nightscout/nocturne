@@ -350,7 +350,10 @@ internal sealed class ServedTreatmentEvents(
                 overlapping.Tell(CopiesOf(calculation), document, sent, creates: true, began);
             changes.Add(new ServedChange(
                 carbsElsewhere ? LegacyTreatmentTables.WithoutCarbs(change.Served) : change.Served,
-                telling == Telling.Moved || (creates && telling == Telling.Unknown) || (removed.Contains(document) && telling != Telling.Coming)) { MayBeHeld = change.MayBeHeld });
+                telling == Telling.Moved || (creates && telling == Telling.Unknown) || (removed.Contains(document) && telling != Telling.Coming))
+            {
+                MayBeHeld = change.MayBeHeld,
+            });
         }
 
         return changes;

@@ -35,7 +35,7 @@ public sealed record ServedBeforeDelete<TEntity>(
     TEntity Shown, TEntity Identity, IReadOnlyList<TEntity> Members, IReadOnlyList<TEntity> Left);
 
 /// <summary>A duplicate group by row: its live primary, the live member it is served under the id of, and its live members.</summary>
-internal sealed record ServedGroup(Guid Primary, Guid Identity, IReadOnlyList<Guid> Members);
+internal sealed record GroupRows(Guid Primary, Guid Identity, IReadOnlyList<Guid> Members);
 
 /// <summary>When a member of a duplicate group was stored, and whether it is live and may be served.</summary>
 internal readonly record struct GroupArrival(DateTime Arrived, bool Live);

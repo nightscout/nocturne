@@ -36,6 +36,9 @@ public class HistoryClampLiftAllowlistTests
         // When a group's members arrived and which are live only decide whether its primary is stamped and sent
         // again; no row read reaches the caller, which reads the primaries back through its own clamp.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.ReidentifiedAsync",
+        // Which rows a relink took out of the group clients hold is decided over all of it. Only row ids leave it, and the
+        // records are read under the writer's own clamp.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.ServedGroupsAsync",
         // The stamp of a promoted copy reaches the copy whether or not the clamp shows it, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.TouchAsync",
         // The hidden mark of the inferred sensor starts is the tenant's, set by its settings write: a clamped writer
