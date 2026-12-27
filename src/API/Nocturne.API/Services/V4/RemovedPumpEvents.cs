@@ -535,10 +535,17 @@ internal sealed class RemovedPumpEvents(
 
     /// <summary>
     /// Folds the stored snapshot <paramref name="status"/> as if it arrived now. It is folded without the records after it,
-    /// so what it opens is still to end.
+    /// so what it opens is still to end. One that says suspended inside a stored suspension says nothing new, and the fold,
+    /// which reads no pump events, could open a second one beside it.
     /// </summary>
     private async Task FoldStatusAsync(PumpSnapshot status, WriteOrigin origin, CancellationToken ct)
     {
+        var at = PumpModeFolder.TransitionOf(status).At;
+        if (status.SaysSuspended() == true
+            && (await spans.GetStateSpansAroundAsync(StateSpanCategory.PumpMode, at, at, [], 0, ct))
+                .Any(s => PumpModeLines.IsSuspension(s.State) && s.StartTimestamp <= at && !(s.EndTimestamp <= at)))
+            return;
+
         var key = PumpSuspensionSpanKeys.OfStatus(status.Id);
         var folded = await statuses.FoldAndWriteAsync([status], origin, ct);
         if (folded.Opened.FirstOrDefault(s => s.OriginalId == key) is { } opened)

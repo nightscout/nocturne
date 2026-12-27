@@ -161,6 +161,10 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     [InlineData("0s 1200s 2300s 2305d")]
     [InlineData("0s 1500s 1505s 1510d")]
     [InlineData("-5d 0S 2s 7s 12d")]
+    [InlineData("-5d 0S 60s 90s 110d")]
+    [InlineData("-5d 0S 60s 90s 100R 110d")]
+    [InlineData("-5d 0s 60S 90s 100R 110d")]
+    [InlineData("-5d 0s 60d 90s 120d 180n 240s 300d")]
     [InlineData("-5d 0s 8R 10d 20s 25d")]
     [InlineData("-5d 0s 5S 10d 15d")]
     [InlineData("-5d 0s 5d 10d 15s 20d")]
@@ -394,26 +398,27 @@ public partial class PumpSuspensionCorrectionIntegrationTests
         (await SuspensionsAsync()).Should().Equal([(At(-2), (DateTime?)At(end))]);
     }
 
+    /// <summary>The records of <paramref name="meanwhile"/> arrive while the event is deleted.</summary>
     [Theory]
-    [InlineData("-5d 0S 10R 15d", 2)]
-    [InlineData("-5d 0S 2s 7s 10R 15d", 4)]
-    [InlineData("-5d 0s 7s 10R 15d 20d", 3)]
-    [InlineData("-5d 0S 0R 10R", 2)]
-    [InlineData("0S 5S 10R", 0)]
-    [InlineData("0S 5S 10R", 1)]
-    public async Task A_deleted_event_restored_gives_the_time_suspended_that_it_gave(string history, int at)
+    [InlineData("-5d 0S 10R", 2, "15d")]
+    [InlineData("-5d 0S 60s 90s 100R", 4, "110d")]
+    [InlineData("-5d 0s 90s 100R", 3, "110d 120d")]
+    [InlineData("-5d 0S 0R 10R", 2, "")]
+    [InlineData("0S 5S 10R", 0, "")]
+    [InlineData("0S 5S 10R", 1, "")]
+    [InlineData("0S 50R 40S 80R", 0, "")]
+    public async Task A_deleted_event_restored_gives_the_time_suspended_that_it_would_have(string history, int at, string meanwhile)
     {
-        var records = History(history);
+        var (records, later) = (History(history), History(meanwhile));
+        var expected = await SuspendedByAsync(records.Concat(later));
         await SendAllAsync(records);
-        var before = await SuspendedAsync();
         var id = await RowIdAsync(records[at].Id);
         (await AuthenticatedClient.DeleteAsync($"/api/v4/observations/device-events/{id}")).EnsureSuccessStatusCode();
-        foreach (var status in records.Where(r => r.IsStatus))
-            await SendAsync(status);
+        await SendAllAsync(later);
 
         (await AuthenticatedClient.PostAsync($"/api/v4/observations/device-events/{id}/restore", null)).EnsureSuccessStatusCode();
 
-        (await SuspendedAsync()).Should().Equal(before);
+        (await SuspendedAsync()).Should().Equal(expected);
     }
 
     [Fact]
