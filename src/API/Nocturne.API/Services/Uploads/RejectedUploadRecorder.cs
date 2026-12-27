@@ -95,7 +95,10 @@ public sealed class RejectedUploadRecorder(
         return new RejectedUpload
         {
             RecordType = "treatment",
-            Identity = Hash(rejection.Record.Id is { Length: > 0 } id ? "id:" + id : "payload:" + payload),
+            Identity = Hash(
+                rejection.Record.Id is not { Length: > 0 } id ? "payload:" + payload
+                : rejection.Change is { } change ? $"id:{id};change:{change}"
+                : "id:" + id),
             Payload = payload,
             PayloadBytes = bytes,
             Reason = rejection.Reason,

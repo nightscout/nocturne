@@ -311,9 +311,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         var deleted = new List<Guid>();
         await RemoveOrDisableAsync(rules, orphaned, disabled, deleted, ct);
 
-        // AlertRuleRetirement's remarks: a delete closes before the save that removes the rule.
-        if (deleted.Count > 0)
-            await _retirement.CloseAsync(deleted, tenantId, ct);
+        await _retirement.CloseForDeleteAsync(unit, deleted, ct);
 
         await _rearm.SaveAndClearAsync(unit, [.. changed, .. disabled], ct);
 
@@ -338,9 +336,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         await RemoveOrDisableAsync(rules, managed, disabled, deleted, ct);
         foreach (var kept in managed.Select(r => r.Rule.Id).Except(deleted))
             await rules.ReleaseAsync(kept, ct);
-        // AlertRuleRetirement's remarks: a delete closes before the save that removes the rule.
-        if (deleted.Count > 0)
-            await _retirement.CloseAsync(deleted, unit.Context.TenantId, ct);
+        await _retirement.CloseForDeleteAsync(unit, deleted, ct);
         await _rearm.SaveAndClearAsync(unit, disabled, ct);
 
         _logger.LogInformation(
