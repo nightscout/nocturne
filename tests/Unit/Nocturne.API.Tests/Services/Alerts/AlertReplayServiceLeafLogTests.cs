@@ -219,6 +219,35 @@ public class AlertReplayServiceLeafLogTests
         leaf0.Points[0].Value.Should().BeFalse();
     }
 
+    /// <summary>The condition "below 70 for 15 minutes" would be full at 0:15, where no reading evaluates it.</summary>
+    [NativeFact]
+    public async Task EvaluationsByRule_SaysThatARuleOverGlucoseWasNotEvaluatedInAGap_AndLeavesOutARuleThatCannotBe()
+    {
+        var sustained = ThresholdRule(Guid.NewGuid(), "<", 70m) with
+        {
+            ConditionType = AlertConditionType.Sustained,
+            ConditionParams =
+                """{"schema_version":2,"minutes":15,"child":{"type":"threshold","threshold":{"operator":"<","value":70}}}""",
+        };
+        var broken = ThresholdRule(Guid.NewGuid(), "<", 70m) with { ConditionParams = "{}" };
+        var start = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([sustained, broken]);
+        _glucoseRepository.Setup(g => g.GetAsync(
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, null,
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync([Reading(start, 65), Reading(start.AddMinutes(5), 65), Reading(start.AddMinutes(40), 80)]);
+
+        var result = await _sut.ReplayAsync(null, null, start, start.AddHours(1), CancellationToken.None);
+
+        result.Events.Should().BeEmpty();
+        result.EvaluationsByRule.Should().ContainSingle().Which.Key.Should().Be(sustained.Id);
+        result.EvaluationsByRule[sustained.Id]
+            .Select(ms => (DateTimeOffset.FromUnixTimeMilliseconds(ms) - start).TotalMinutes)
+            .Should().Equal(0, 5, 40);
+    }
+
     [NativeFact]
     public async Task MultipleLeavesInComposite_TrackedIndependently()
     {

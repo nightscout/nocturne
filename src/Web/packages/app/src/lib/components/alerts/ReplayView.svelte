@@ -91,7 +91,9 @@
       (t) => assignLeafIds(t.tree)
     )
   );
-  const leafLog = $derived(new LeafTransitionLog(result.leafTransitionsByRule ?? {}));
+  const leafLog = $derived(
+    new LeafTransitionLog(result.leafTransitionsByRule ?? {}, result.evaluationsByRule ?? {})
+  );
   const factLog = $derived(new FactSnapshotLog(result.factTimelines ?? {}));
   const legend = $derived(
     seriesFromRules ? legendForRules(parsedTrees.map((t) => t.tree)) : undefined

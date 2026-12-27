@@ -522,8 +522,9 @@ public class TreatmentSocketCollectionTests
 
         (await Change(stored, """{"notes":"after"}""")).Should().BeTrue();
 
-        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes));
+        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes).Excluding(t => t.IsSentAsChange));
         _saved!.Notes.Should().Be("after");
+        _saved.IsSentAsChange.Should().BeTrue();
     }
 
     [Theory]
@@ -535,7 +536,7 @@ public class TreatmentSocketCollectionTests
 
         (await Change(stored, "{}", "notes")).Should().BeTrue();
 
-        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes));
+        _saved.Should().BeEquivalentTo(before, options => options.Excluding(t => t.Notes).Excluding(t => t.IsSentAsChange));
         _saved!.Notes.Should().BeNull();
     }
 

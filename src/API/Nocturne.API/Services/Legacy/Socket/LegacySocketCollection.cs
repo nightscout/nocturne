@@ -138,6 +138,12 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     {
     }
 
+    /// <summary>
+    /// Tells of <paramref name="sent"/>, which could not be read: a new document, or, with an <paramref name="id"/>, the
+    /// fields a change sets on the stored one it names. Nothing by default.
+    /// </summary>
+    protected virtual Task OnUnreadAsync(string? id, JsonElement sent) => Task.CompletedTask;
+
     /// <summary>The preparation the collection's v1 endpoints give a record they write.</summary>
     protected virtual T Prepare(T record) => record;
 
@@ -192,7 +198,17 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
 
     public async Task<IReadOnlyList<LegacySocketStored>> AddAsync(JsonObject document, CancellationToken cancellationToken)
     {
-        var record = Read(document);
+        T record;
+        try
+        {
+            record = Read(document);
+        }
+        catch (JsonException)
+        {
+            await OnUnreadAsync(id: null, JsonSerializer.SerializeToElement(document));
+            throw;
+        }
+
         if (await DeduplicateAsync(record, document, cancellationToken) is { } duplicate)
             return duplicate;
 
@@ -213,8 +229,17 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     private async Task<bool> ChangeAsync(
         string id, T record, JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken)
     {
-        Merge(record, [.. set.Select(field => field.Key)], unset, () => JsonMergePatch.ApplyInPlace(
-            record, PatchOf(set), KeepSent, unset, options: NightscoutJsonBody.Options));
+        try
+        {
+            Merge(record, [.. set.Select(field => field.Key)], unset, () => JsonMergePatch.ApplyInPlace(
+                record, PatchOf(set), KeepSent, unset, options: NightscoutJsonBody.Options));
+        }
+        catch (JsonException)
+        {
+            await OnUnreadAsync(id, JsonSerializer.SerializeToElement(set));
+            throw;
+        }
+
         SetId(record, id);
         return await UpdateAsync(id, record, cancellationToken);
     }
