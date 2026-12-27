@@ -338,7 +338,7 @@ public class SupportController(
 
     /// <summary>
     /// One error policy for both ingresses. The 502 is what sends the form to its fallback
-    /// (a pre-filled GitHub link), so every upstream failure has to surface as one.
+    /// (the support address, or a pre-filled GitHub link), so every upstream failure has to surface as one.
     /// </summary>
     private async Task<ActionResult<CreateIssueResponse>> SubmitAsync(
         Func<Task<CreateIssueResponse>> submit, string logContext)
@@ -350,7 +350,10 @@ public class SupportController(
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to create {LogContext}", logContext);
-            return Problem(detail: "Failed to create issue. Try again or report directly on GitHub.",
+            return Problem(
+                detail: githubService.SupportContactEmail is { } address
+                    ? $"Failed to create issue. Try again or write to {address}."
+                    : "Failed to create issue. Try again or report directly on GitHub.",
                 statusCode: 502, title: "Bad Gateway");
         }
     }
@@ -376,13 +379,20 @@ public class SupportController(
     }
 
     /// <summary>
-    /// Returns a pre-filled GitHub new-issue URL for fallback when the API is unavailable.
+    /// Returns a pre-filled GitHub new-issue URL for fallback when a report cannot be sent.
+    /// 404 when this server gives a support email address instead.
     /// </summary>
     [HttpGet("issues/fallback-url")]
     [RemoteQuery]
+    [ProducesResponseType(typeof(FallbackUrlResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public ActionResult<FallbackUrlResponse> GetFallbackUrl(
         [FromQuery] string template, [FromQuery] string title, [FromQuery] string body)
     {
+        if (githubService.SupportContactEmail is { } address)
+            return Problem(detail: $"This server files no public issues. Write to {address}.",
+                statusCode: 404, title: "Not Found");
+
         var opts = options.Value;
         var label = template switch
         {
@@ -435,6 +445,7 @@ public class SupportController(
                 }
                 : null,
             ReporterShared = githubService.SharesReporter,
+            SupportContactEmail = githubService.SupportContactEmail,
         });
     }
 }

@@ -24,6 +24,12 @@ public class GitHubIssueOptions
     /// another operator's server. Turn it on only for a relay that keeps these out of public issues.
     /// </summary>
     public bool RelayReporter { get; set; }
+
+    /// <summary>
+    /// The address the form shows when a report cannot be sent, in place of a pre-filled public
+    /// GitHub issue. Used only while reporters are shared (<see cref="RelayReporter"/>).
+    /// </summary>
+    public string? SupportContactEmail { get; set; }
     public string Owner { get; set; } = GitHubApi.DefaultOwner;
     public string Repo { get; set; } = GitHubApi.DefaultRepo;
 
@@ -73,6 +79,12 @@ public class SupportConfigResponse
     /// says so, and sends every report through this server.
     /// </summary>
     public bool ReporterShared { get; set; }
+
+    /// <summary>
+    /// The address to write to when a report cannot be sent. When it is set, this server gives no
+    /// pre-filled public GitHub issue.
+    /// </summary>
+    public string? SupportContactEmail { get; set; }
 }
 
 /// <summary>What a report sent by the caller now would tell the support team about them.</summary>
@@ -121,6 +133,15 @@ public class GitHubIssueService(
     /// GitHub issue from here, and nothing about the sender may be in one.
     /// </summary>
     public bool SharesReporter => options.Value.RelayReporter && !HasLocalPat;
+
+    /// <summary>
+    /// Where a report that could not be sent goes by email, or null when the form offers a
+    /// pre-filled public GitHub issue instead.
+    /// </summary>
+    public string? SupportContactEmail =>
+        SharesReporter && !string.IsNullOrWhiteSpace(options.Value.SupportContactEmail)
+            ? options.Value.SupportContactEmail.Trim()
+            : null;
 
     public async Task<CreateIssueResponse> CreateIssueAsync(
         CreateIssueRequest request,

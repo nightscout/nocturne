@@ -141,6 +141,25 @@ public class SupportConfigTests
             .ReporterShared.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(true, null, " help@example.test ", "help@example.test")]
+    [InlineData(true, null, "", null)]
+    [InlineData(true, null, null, null)]
+    [InlineData(true, "ghp_test123", "help@example.test", null)]
+    [InlineData(false, null, "help@example.test", null)]
+    public void GivesASupportAddress_OnlyWhereReportersAreShared(
+        bool relayReporter, string? pat, string? address, string? expected)
+    {
+        var issues = new GitHubIssueOptions
+        {
+            RelayReporter = relayReporter,
+            IssuesPat = pat,
+            SupportContactEmail = address,
+        };
+
+        Read(new OperatorConfiguration(), issues).SupportContactEmail.Should().Be(expected);
+    }
+
     [Fact]
     public void SharesNoReporterByDefault()
     {

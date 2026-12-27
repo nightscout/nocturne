@@ -271,6 +271,7 @@ issue on GitHub. It works by default, with nothing to configure:
 | `GitHub__AssetsBranch` | The branch screenshots are committed to (default `support-assets`). It must already exist. Set it empty to skip screenshot uploads. |
 | `GitHub__RelayUrl` | The address reports are forwarded to when no token is set. The default is `nocturne.run`. |
 | `GitHub__RelayReporter` | Set it to `true` to send the name, email, and site of the person with each forwarded report, and to say so on the form. The default is `false`. Use it only with your own `GitHub__RelayUrl`, and only if that server keeps these details private. |
+| `GitHub__SupportContactEmail` | An email address that the form shows when a report cannot be sent, in place of the pre-filled GitHub link. It works only when `GitHub__RelayReporter` is `true` and no token is set. The default is empty. |
 
 Everything you leave switched on under **Diagnostic info** in the form is
 published with the report, so check the preview before you send it.

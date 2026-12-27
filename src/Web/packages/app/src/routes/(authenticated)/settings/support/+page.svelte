@@ -428,4 +428,5 @@
   template={selectedTemplate}
   {useOperatorSupport}
   reporterShared={supportConfig?.reporterShared ?? false}
+  supportContactEmail={supportConfig?.supportContactEmail}
 />

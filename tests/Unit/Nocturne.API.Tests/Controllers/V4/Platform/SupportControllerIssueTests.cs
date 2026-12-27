@@ -48,13 +48,15 @@ public class SupportControllerIssueTests : IDisposable
     }
 
     private SupportController CreateController(
-        string? pat = Pat, bool acceptRelay = true, bool relayReporter = false, SubjectRecord? subject = null)
+        string? pat = Pat, bool acceptRelay = true, bool relayReporter = false, SubjectRecord? subject = null,
+        string? supportContactEmail = null)
     {
         var options = Options.Create(new GitHubIssueOptions
         {
             IssuesPat = pat,
             AcceptRelayedIssues = acceptRelay,
             RelayReporter = relayReporter,
+            SupportContactEmail = supportContactEmail,
             RelayUrl = RelayUrl,
             Owner = "o",
             Repo = "r",
@@ -629,6 +631,48 @@ public class SupportControllerIssueTests : IDisposable
     private static async Task<SupportReporterResponse> ReadReporterAsync(SupportController controller) =>
         (await controller.GetSupportReporter(CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>()
             .Subject.Value.Should().BeOfType<SupportReporterResponse>().Subject;
+
+    // --- when a report cannot be sent --------------------------------------------
+
+    private const string SupportAddress = "help@example.test";
+
+    [Fact]
+    public void FallbackUrl_IsRefused_WhereTheServerGivesASupportAddress()
+    {
+        var controller = CreateController(pat: null, relayReporter: true, supportContactEmail: SupportAddress);
+
+        var result = controller.GetFallbackUrl("bug", "Chart is blank", "No readings.").Result
+            .Should().BeAssignableTo<ObjectResult>().Subject;
+
+        result.StatusCode.Should().Be(404);
+        result.Value.Should().BeOfType<ProblemDetails>().Subject.Detail
+            .Should().Contain(SupportAddress).And.NotContain("github.com");
+    }
+
+    [Theory]
+    [InlineData(false, SupportAddress)]
+    [InlineData(true, null)]
+    public void FallbackUrl_IsAPublicIssue_Otherwise(bool relayReporter, string? address)
+    {
+        var controller = CreateController(pat: null, relayReporter: relayReporter, supportContactEmail: address);
+
+        controller.GetFallbackUrl("bug", "Chart is blank", "No readings.").Result
+            .Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeOfType<FallbackUrlResponse>().Subject.Url
+            .Should().StartWith("https://github.com/o/r/issues/new?title=Chart%20is%20blank");
+    }
+
+    [Fact]
+    public async Task Issues_RelayRefusal_NamesTheSupportAddress_WhereTheServerGivesOne()
+    {
+        _respond = _ => Json(HttpStatusCode.InternalServerError, "{}");
+
+        var result = await Direct(
+            CreateController(pat: null, relayReporter: true, supportContactEmail: SupportAddress), new Form());
+
+        StatusOf(result).Should().Be(502);
+        DetailOf(result).Should().Be($"Failed to create issue. Try again or write to {SupportAddress}.");
+    }
 
     // --- attributes -------------------------------------------------------------
 

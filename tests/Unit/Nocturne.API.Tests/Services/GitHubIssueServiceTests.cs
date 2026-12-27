@@ -200,6 +200,7 @@ public class GitHubIssueServiceTests
         options.RelayUrl.Should().Be("https://nocturne.run/api/v4/support/relay");
         options.AcceptRelayedIssues.Should().BeFalse();
         options.RelayReporter.Should().BeFalse();
+        options.SupportContactEmail.Should().BeNullOrEmpty();
     }
 
     [Fact]

@@ -20,14 +20,18 @@
   import Eye from "@lucide/svelte/icons/eye";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Copy from "@lucide/svelte/icons/copy";
+  import Mail from "@lucide/svelte/icons/mail";
   import {
     submitIssue,
     getFallbackUrl,
+    getSupportConfig,
     getSupportDiagnostics,
     getSupportReporter,
   } from "#lib/api/support.remote.js";
   import { readApiFailures, type ApiFailure } from "#lib/support/api-failure-log.js";
   import { buildDiagnosticInfo } from "#lib/support/diagnostic-info.js";
+  import { reportMailto } from "#lib/support/report-mailto.svelte.js";
+  import { errorStatus } from "#lib/forms/submit-error.js";
   import { page } from "$app/state";
   import type {
     CreateIssueResponse,
@@ -43,6 +47,8 @@
     useOperatorSupport?: boolean;
     /** Whether this server tells the support team who sent a report. */
     reporterShared?: boolean;
+    /** Where to send a report that Nocturne could not. No public GitHub issue is offered then. */
+    supportContactEmail?: string | null;
   }
 
   let {
@@ -50,6 +56,7 @@
     template = "bug",
     useOperatorSupport = false,
     reporterShared = false,
+    supportContactEmail,
   }: Props = $props();
 
   const templateConfigs: Record<string, { label: string; icon: typeof Bug; description: string }> =
@@ -283,7 +290,7 @@
     }
   }
 
-  // Also the body of the public GitHub form that opens when a report cannot be sent, so it never
+  // Also the body of the public GitHub form that can open when a report cannot be sent, so it never
   // holds the reporter or the contact address.
   function generateBodyMarkdown(): string {
     const lines: string[] = [];
@@ -351,6 +358,8 @@
   }
 
   async function openFallback() {
+    if (supportContactEmail) return;
+
     try {
       const fallback = await fresh(
         getFallbackUrl({
@@ -362,7 +371,14 @@
       if (fallback?.url) {
         window.open(fallback.url, "_blank");
       }
-    } catch {
+    } catch (err) {
+      if (errorStatus(err) === 404) {
+        // This server gives a support address, and the page had not read it.
+        await getSupportConfig()
+          .refresh()
+          .catch(() => {});
+        return;
+      }
       // Last resort: open generic issue page
       window.open("https://github.com/nightscout/nocturne/issues/new", "_blank");
     }
@@ -452,11 +468,43 @@
       <div class="flex flex-col items-center gap-4 py-8">
         <AlertTriangle class="h-12 w-12 text-warning" />
         <h3 class="text-lg font-semibold">Could not create issue</h3>
-        <p class="text-sm text-muted-foreground text-center">
-          A pre-filled GitHub issue form is open in a new tab as a fallback. You can paste your
-          screenshots there manually. Your entries stay here if you want to try again.
-        </p>
-        <div class="flex items-center gap-2">
+        {#if supportContactEmail}
+          <p class="text-sm text-muted-foreground text-center">
+            Nocturne could not send your report. Send it by email to
+            <span class="font-medium break-all text-foreground select-all">
+              {supportContactEmail}
+            </span>
+          </p>
+          <p class="text-sm text-muted-foreground text-center">
+            "Open email" also copies the report. If the email does not have the full report, paste
+            it there. Attach your screenshots to the email. Your entries stay here if you want to
+            try again.
+          </p>
+        {:else}
+          <p class="text-sm text-muted-foreground text-center">
+            A pre-filled GitHub issue form is open in a new tab as a fallback. You can paste your
+            screenshots there manually. Your entries stay here if you want to try again.
+          </p>
+        {/if}
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          {#if supportContactEmail}
+            <Button
+              href={reportMailto(supportContactEmail, title, generatePreviewMarkdown())}
+              onclick={copyPreview}
+            >
+              <Mail class="h-4 w-4 mr-2" />
+              Open email
+            </Button>
+            <Button variant="outline" onclick={copyPreview}>
+              {#if copy.isCopied()}
+                <CheckCircle class="h-4 w-4 mr-2" />
+                Copied
+              {:else}
+                <Copy class="h-4 w-4 mr-2" />
+                Copy report
+              {/if}
+            </Button>
+          {/if}
           <Button
             variant="outline"
             onclick={() => {
@@ -696,9 +744,13 @@
               </p>
               <p class="text-xs text-muted-foreground">
                 {#if reporterShared}
-                  Your report goes to the support team with everything you enable here. If Nocturne
-                  cannot send it, a public GitHub form opens with the report in it. Your name and email
-                  address are not in that form.
+                  Your report goes to the support team with everything you enable here.
+                  {#if supportContactEmail}
+                    If Nocturne cannot send it, you can copy it or send it by email.
+                  {:else}
+                    If Nocturne cannot send it, a public GitHub form opens with the report in it.
+                    Your name and email address are not in that form.
+                  {/if}
                 {:else}
                   Your report is filed as a public issue on GitHub. Anything you enable here is
                   published with it, and anyone can read it. Check the preview before you send.
