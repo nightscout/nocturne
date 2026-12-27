@@ -215,20 +215,6 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
             await db.SaveChangesAsync(cancellationToken);
     }
 
-    /// <inheritdoc />
-    public virtual async Task<IReadOnlyList<Guid>> GetDefinitionsWithUnlinkedThresholdsAsync(
-        CancellationToken cancellationToken = default
-    )
-    {
-        await using var lease = await OpenAsync(cancellationToken);
-        return await lease.Context.TrackerNotificationThresholds
-            .AsNoTracking()
-            .Where(t => t.AlertRuleId == null)
-            .Select(t => t.TrackerDefinitionId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-    }
-
     #endregion
 
     #region Instances

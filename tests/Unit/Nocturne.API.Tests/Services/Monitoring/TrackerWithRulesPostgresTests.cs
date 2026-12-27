@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -37,14 +38,14 @@ using Xunit;
 namespace Nocturne.API.Tests.Services.Monitoring;
 
 /// <summary>
-/// On PostgreSQL under the runtime role and Row Level Security: a tracker and its managed alert rules are deleted
-/// together or not at all, and <see cref="TrackerAlertRuleBackfillJob"/> deletes the rules of a tracker that is gone.
+/// On PostgreSQL under the runtime role and Row Level Security: a tracker and its managed alert rules are saved
+/// and deleted together or not at all, and <see cref="TrackerAlertRuleBackfillJob"/> repairs what does not match.
 /// </summary>
 [Trait("Category", "Integration")]
-public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database database)
-    : IClassFixture<TrackerDeletePostgresTests.Database>, IAsyncLifetime
+public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Database database)
+    : IClassFixture<TrackerWithRulesPostgresTests.Database>, IAsyncLifetime
 {
-    public sealed class Database() : MigratedDatabase("tracker_delete");
+    public sealed class Database() : MigratedDatabase("tracker_rules");
 
     public enum DeletedFrom
     {
@@ -52,10 +53,10 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
         TheSetupHub,
     }
 
-    /// <summary>Fails each statement that deletes from <see cref="Table"/>, after it has run.</summary>
+    /// <summary>Fails each command that holds <see cref="Statement"/>, after it has run.</summary>
     private sealed class Failure : DbCommandInterceptor
     {
-        public string? Table { get; set; }
+        public string? Statement { get; set; }
 
         public override ValueTask<DbDataReader> ReaderExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result,
@@ -75,8 +76,8 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
 
         private void Check(DbCommand command)
         {
-            if (Table is not null && command.CommandText.Contains($"DELETE FROM {Table}"))
-                throw new InvalidOperationException($"injected failure deleting from {Table}");
+            if (Statement is not null && command.CommandText.Contains(Statement))
+                throw new InvalidOperationException($"injected failure of {Statement}");
         }
     }
 
@@ -276,11 +277,11 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
         var (definition, delete) = await GivenAsync(from);
         var before = await RulesAsync(definition);
         var records = await HubRecordsAsync();
-        _failure.Table = failing;
+        _failure.Statement = $"DELETE FROM {failing}";
 
         await delete.Should().ThrowAsync<Exception>();
 
-        _failure.Table = null;
+        _failure.Statement = null;
         (await ExistsAsync(definition)).Should().BeTrue();
         (await RulesAsync(definition)).Should().Equal(before);
         (await HubRecordsAsync()).Should().Be(records);
@@ -435,5 +436,251 @@ public class TrackerDeletePostgresTests(TrackerDeletePostgresTests.Database data
         await RunJobAsync();
 
         (await StoredAsync(named)).Should().Be((true, (string?)null));
+    }
+
+    private static TrackerNotificationThreshold At(int hours) => new(Guid.Empty, NotificationUrgency.Warn, hours, null, 0);
+
+    private async Task<TrackerDefinition> StoredTrackerAsync(Guid definition) =>
+        (await Trackers().GetDefinitionByIdAsync(definition))!;
+
+    /// <summary>The managed rules, as each one's condition type and the number it compares with.</summary>
+    private async Task<List<(AlertConditionType Type, double Value)>> ConditionsAsync(Guid definition)
+    {
+        await using var db = Context(_tenant);
+        var tag = TrackerAlertRuleSyncService.ManagedByTag(definition);
+        return [.. (await db.AlertRules.AsNoTracking().Where(r => r.ManagedBy == tag).ToListAsync())
+            .Select(r =>
+            {
+                using var condition = JsonDocument.Parse(r.ConditionParams);
+                var number = r.ConditionType == AlertConditionType.Reservoir ? "value" : "minutes";
+                return (r.ConditionType, condition.RootElement.GetProperty(number).GetDouble());
+            })
+            .Order()];
+    }
+
+    private static (AlertConditionType, double) Age(int hours) => (AlertConditionType.TrackerAge, hours * 60);
+
+    private static (AlertConditionType, double) Below(double units) => (AlertConditionType.Reservoir, units);
+
+    private static TrackerDefinitionDraft ReservoirDraft(double? units, params int[] hours) => new()
+    {
+        Name = "Reservoir",
+        Category = TrackerCategory.Reservoir,
+        LifespanHours = 72,
+        LowReservoirUnits = units,
+        NotificationThresholds = [.. hours.Select(At)],
+    };
+
+    private async Task<Guid> CreateAsync(TrackerDefinitionDraft draft) =>
+        (await Service().CreateDefinitionAsync(draft, "owner", default)).Definition!.Id;
+
+    /// <summary>Writes the definition without its rules, as a save that stopped halfway did.</summary>
+    private async Task SaveDefinitionAloneAsync(Guid definition, TrackerDefinitionEdit edit)
+    {
+        var revised = (await StoredTrackerAsync(definition)).Revise(edit).Definition!;
+        if (edit.NotificationThresholds is not null)
+            await Trackers().UpdateNotificationThresholdsAsync(definition, revised.NotificationThresholds);
+        await Trackers().UpdateDefinitionAsync(revised);
+    }
+
+    [Theory]
+    [InlineData("INSERT INTO tracker_notification_thresholds")]
+    [InlineData("UPDATE tracker_definitions")]
+    [InlineData("DELETE FROM alert_rules")]
+    [InlineData("UPDATE alert_rules")]
+    public async Task An_edit_that_fails_at_any_step_leaves_the_tracker_and_its_rules_and_a_second_one_stores_all(string failing)
+    {
+        var definition = await SeedTrackerAsync();
+        var before = await StoredTrackerAsync(definition);
+        var rules = await RulesAsync(definition);
+        var edit = new TrackerDefinitionEdit { Name = "Renamed", NotificationThresholds = [At(100)] };
+        _failure.Statement = failing;
+
+        await FluentActions.Awaiting(() => Service().UpdateDefinitionAsync(definition, edit, default)).Should().ThrowAsync<Exception>();
+
+        _failure.Statement = null;
+        (await StoredTrackerAsync(definition)).Should().BeEquivalentTo(before);
+        (await RulesAsync(definition)).Should().Equal(rules);
+        (await ConditionsAsync(definition)).Should().Equal(Age(200), Age(230));
+        _broadcast.Verify(b => b.BroadcastTrackerDefinitionUpdateAsync(definition), Times.Never);
+
+        await Service().UpdateDefinitionAsync(definition, edit, default);
+
+        (await StoredTrackerAsync(definition)).Name.Should().Be("Renamed");
+        (await ConditionsAsync(definition)).Should().Equal(Age(100));
+        _broadcast.Verify(b => b.BroadcastTrackerDefinitionUpdateAsync(definition), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_create_whose_rules_fail_stores_no_tracker()
+    {
+        _failure.Statement = "INSERT INTO alert_rules";
+
+        await FluentActions.Awaiting(() => CreateAsync(ReservoirDraft(20, 48))).Should().ThrowAsync<Exception>();
+
+        _failure.Statement = null;
+        (await Trackers().GetAllDefinitionsAsync()).Should().BeEmpty();
+
+        (await ConditionsAsync(await CreateAsync(ReservoirDraft(20, 48)))).Should().Equal(Below(20), Age(48));
+    }
+
+    [Fact]
+    public async Task An_edit_that_takes_every_alert_away_and_one_that_asks_for_the_low_level_alone_change_the_rules()
+    {
+        var definition = await CreateAsync(ReservoirDraft(20, 48));
+
+        await Service().UpdateDefinitionAsync(definition, new TrackerDefinitionEdit { NotificationThresholds = [] }, default);
+        (await ConditionsAsync(definition)).Should().BeEmpty();
+
+        await Service().UpdateDefinitionAsync(definition, new TrackerDefinitionEdit { LowReservoirUnits = 15 }, default);
+        (await ConditionsAsync(definition)).Should().Equal(Below(15));
+    }
+
+    [Theory]
+    [InlineData(TransactionFault.BeforeCommit)]
+    [InlineData(TransactionFault.AfterCommit)]
+    public async Task A_save_whose_commit_reports_a_failure_is_carried_through_once(TransactionFault fault)
+    {
+        _fault = new FirstTransactionFault(fault);
+        var definition = await CreateAsync(ReservoirDraft(20, 48));
+        _fault.Fired.Should().BeTrue();
+        (await Trackers().GetAllDefinitionsAsync()).Should().ContainSingle().Which.Id.Should().Be(definition);
+        (await ConditionsAsync(definition)).Should().Equal(Below(20), Age(48));
+
+        _fault = new FirstTransactionFault(fault);
+        var updated = await Service().UpdateDefinitionAsync(
+            definition, new TrackerDefinitionEdit { NotificationThresholds = [At(24), At(36)] }, default);
+
+        _fault.Fired.Should().BeTrue();
+        updated!.Definition!.NotificationThresholds.Should().HaveCount(2);
+        (await StoredTrackerAsync(definition)).NotificationThresholds.Should().HaveCount(2)
+            .And.OnlyContain(t => t.AlertRuleId != null);
+        (await ConditionsAsync(definition)).Should().Equal(Age(24), Age(36));
+    }
+
+    [Fact]
+    public async Task An_edit_beside_another_save_waits_for_it_does_not_deadlock_and_keeps_what_it_stored()
+    {
+        var definition = await SeedTrackerAsync();
+        await using var saving = await DbUnitOfWork.OpenAsync(
+            new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, _tenant)));
+        await using var transaction = await saving.Context.Database.BeginTransactionAsync();
+        await new AlertRuleRepository(saving, TimeProvider.System).LockRelationsAsync(default);
+
+        var editing = Task.Run(() => Service().UpdateDefinitionAsync(
+            definition, new TrackerDefinitionEdit { Name = "Renamed", NotificationThresholds = [At(100)] }, default));
+        editing.Wait(TimeSpan.FromSeconds(1)).Should().BeFalse("the other save holds the relation lock");
+        await saving.Context.TrackerDefinitions.Where(d => d.Id == definition)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.Description, "Left arm"));
+        await transaction.CommitAsync();
+        await editing;
+
+        var stored = await StoredTrackerAsync(definition);
+        (stored.Name, stored.Description).Should().Be(("Renamed", "Left arm"));
+        (await ConditionsAsync(definition)).Should().Equal(Age(100));
+    }
+
+    [Fact]
+    public async Task An_edit_turns_off_a_rule_that_another_rule_names_and_closes_its_alert_after_the_commit()
+    {
+        var definition = await SeedTrackerAsync();
+        var rules = await RulesAsync(definition);
+        _references.Setup(r => r.FindReferencingRulesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([Guid.NewGuid()]);
+        var namesAtClose = new List<string>();
+        _excursions.Setup(e => e.CloseDisabledAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Callback(() => namesAtClose.Add(StoredTrackerAsync(definition).GetAwaiter().GetResult().Name));
+
+        await Service().UpdateDefinitionAsync(
+            definition, new TrackerDefinitionEdit { Name = "Renamed", NotificationThresholds = [] }, default);
+
+        (await RulesAsync(definition)).Should().Equal(rules.Select(r => (r.Id, false)));
+        namesAtClose.Should().Equal(["Renamed", "Renamed"], "the close follows the commit");
+    }
+
+    [Fact]
+    public async Task The_daily_job_repairs_each_tracker_whose_save_stopped_before_its_rules()
+    {
+        var thresholdsRemoved = await CreateAsync(ReservoirDraft(null, 24, 48));
+        await SaveDefinitionAloneAsync(thresholdsRemoved, new TrackerDefinitionEdit { NotificationThresholds = [] });
+        var thresholdsRemovedLevelKept = await CreateAsync(ReservoirDraft(20, 24, 48));
+        await SaveDefinitionAloneAsync(
+            thresholdsRemovedLevelKept, new TrackerDefinitionEdit { LowReservoirUnits = 20, NotificationThresholds = [] });
+        var levelCleared = await CreateAsync(ReservoirDraft(20, 48));
+        await SaveDefinitionAloneAsync(levelCleared, new TrackerDefinitionEdit());
+        var levelSet = await CreateAsync(ReservoirDraft(null));
+        await SaveDefinitionAloneAsync(levelSet, new TrackerDefinitionEdit { LowReservoirUnits = 15 });
+        var thresholdAdded = await CreateAsync(ReservoirDraft(null));
+        await SaveDefinitionAloneAsync(thresholdAdded, new TrackerDefinitionEdit { NotificationThresholds = [At(60)] });
+        (await ConditionsAsync(thresholdsRemoved)).Should().HaveCount(2);
+        (await ConditionsAsync(levelCleared)).Should().HaveCount(2);
+        (await ConditionsAsync(levelSet)).Should().BeEmpty();
+
+        await RunJobAsync();
+
+        (await ConditionsAsync(thresholdsRemoved)).Should().BeEmpty();
+        (await ConditionsAsync(thresholdsRemovedLevelKept)).Should().Equal(Below(20));
+        (await ConditionsAsync(levelCleared)).Should().Equal(Age(48));
+        (await ConditionsAsync(levelSet)).Should().Equal(Below(15));
+        (await ConditionsAsync(thresholdAdded)).Should().Equal(Age(60));
+        (await Sync().GetDefinitionsOutOfStepAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_threshold_whose_rule_a_person_made_a_low_level_rule_keeps_its_own_rule_beside_the_low_level_one()
+    {
+        var definition = await CreateAsync(ReservoirDraft(null, 48));
+        await using (var db = Context(_tenant))
+        {
+            var rule = await db.AlertRules.SingleAsync();
+            rule.ConditionType = AlertConditionType.Reservoir;
+            rule.ConditionParams = """{"schema_version":2,"operator":"<","value":30}""";
+            await db.SaveChangesAsync();
+        }
+
+        await Service().UpdateDefinitionAsync(definition, new TrackerDefinitionEdit { LowReservoirUnits = 20 }, default);
+
+        (await ConditionsAsync(definition)).Should().Equal(Below(20), Age(48));
+        (await Sync().GetDefinitionsOutOfStepAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_daily_job_leaves_a_tracker_in_step_and_what_a_person_changed_on_its_rules()
+    {
+        var definition = await CreateAsync(ReservoirDraft(20, 48));
+        await using (var db = Context(_tenant))
+        {
+            foreach (var rule in await db.AlertRules.ToListAsync())
+            {
+                rule.IsEnabled = false;
+                if (rule.ConditionType == AlertConditionType.Reservoir)
+                {
+                    rule.ConditionType = AlertConditionType.Composite;
+                    rule.ConditionParams = """{"schema_version":2,"operator":"and","conditions":[]}""";
+                }
+                else
+                    rule.ConditionParams = rule.ConditionParams.Replace("2880", "2000");
+            }
+            await db.SaveChangesAsync();
+        }
+        (await Sync().GetDefinitionsOutOfStepAsync()).Should().BeEmpty();
+
+        await RunJobAsync();
+
+        (await RulesAsync(definition)).Should().HaveCount(2).And.OnlyContain(r => !r.Enabled);
+        await using var read = Context(_tenant);
+        (await read.AlertRules.Select(r => r.ConditionType).ToListAsync())
+            .Should().BeEquivalentTo([AlertConditionType.Composite, AlertConditionType.TrackerAge]);
+    }
+
+    [Fact]
+    public async Task The_daily_job_leaves_on_a_rule_that_another_rule_names_and_no_threshold_asks_for()
+    {
+        var definition = await CreateAsync(ReservoirDraft(null, 48));
+        await SaveDefinitionAloneAsync(definition, new TrackerDefinitionEdit { NotificationThresholds = [] });
+        _references.Setup(r => r.FindReferencingRulesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([Guid.NewGuid()]);
+
+        await RunJobAsync();
+
+        (await RulesAsync(definition)).Should().ContainSingle().Which.Enabled.Should().BeTrue();
     }
 }
