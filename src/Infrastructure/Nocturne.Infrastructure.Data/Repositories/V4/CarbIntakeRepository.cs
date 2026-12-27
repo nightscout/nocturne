@@ -360,6 +360,31 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         return written[0];
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<KeyedCarbs>> GetKeyedCarbsAsync(string dataSource, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.CarbIntakes.AsNoTracking()
+            .Where(e => e.DataSource == dataSource && e.LegacyId != null)
+            .Select(e => new KeyedCarbs(e.LegacyId!, e.Timestamp, e.Carbs))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task HandOverFoodsAsync(Guid fromId, Guid toId, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        await ctx.ExecuteInTransactionJudgedByCommitAsync(
+            token => ctx.WriteWithHistoryClampLiftedAsync(
+                inner => ctx.MoveFoodsAsync(
+                    ctx.TreatmentFoods.Where(line => line.CarbIntakeId == fromId),
+                    ctx.ConnectorFoodEntries.Where(entry => entry.MatchedCarbIntakeId == fromId), toId, inner),
+                token),
+            standsWithoutCheck: _ => false,
+            ct: ct);
+        await ReportWrittenAsync([typeof(TreatmentFood)]);
+    }
+
     /// <summary>The retirement of a served food log's row, with what hangs on it handed to the held row.</summary>
     private sealed class FoodLogRetirement(RecordRetirement row, Guid servedId, CarbIntake held) : RecordRetirement
     {

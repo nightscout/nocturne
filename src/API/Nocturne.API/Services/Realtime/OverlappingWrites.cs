@@ -22,6 +22,9 @@ internal sealed class OverlappingWrites(
     /// <summary>When the scope began, for a first look of a write that has no <see cref="Begin"/>.</summary>
     public long Start => _start;
 
+    /// <inheritdoc cref="RecentWrites.HeldBy"/>
+    public HeldDocuments Held => recent.HeldBy(tenant.TenantId);
+
     /// <summary>Tells overlapping writes that this one changed <paramref name="rows"/>.</summary>
     public void Note(IReadOnlyCollection<Guid> rows) => recent.Note(tenant.TenantId, _start, rows);
 

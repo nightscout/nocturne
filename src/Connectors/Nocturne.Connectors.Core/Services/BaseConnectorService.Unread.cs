@@ -55,10 +55,13 @@ public abstract partial class BaseConnectorService<TConfig>
         }
     }
 
+    private static bool IsDose(UnreadRecord record) => record.Kind is UnreadRecordKind.Carbs or UnreadRecordKind.Insulin;
+
     private void CountUnread(SyncResult result)
     {
         result.ItemsUnreadable = Unread.LeftOut.Count(record => record.Kind is UnreadRecordKind.Record) + Unread.CountedOnly;
-        result.DosesUnreadable = Unread.LeftOut.Count(record => record.Kind is UnreadRecordKind.Carbs or UnreadRecordKind.Insulin);
+        result.DosesUnreadable = Unread.LeftOut.Count(IsDose);
+        result.DosesRedated = Unread.Redated.Count(IsDose);
         result.UnreadableBasalPrograms.Clear();
         result.UnreadableBasalPrograms.AddRange(Unread.LeftOut
             .Where(record => record.Kind is UnreadRecordKind.BasalProgram)
