@@ -530,7 +530,7 @@ public partial class AnalyticsReadScopeGuardTests
             Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
             TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
         var controller = new RetrospectiveController(
-            entries.Object, tempBasals.Object, boluses.Object, Mock.Of<IPumpSnapshotRepository>(), MockBasalSegments.None().Object, stateSpans, reader, reader, TimeProvider.System,
+            entries.Object, tempBasals.Object, boluses.Object, Mock.Of<IPumpSnapshotRepository>(), MockBasalSegments.None().Object, stateSpans, reader, reader, new CategoryReadContext(), TimeProvider.System,
             NullLogger<RetrospectiveController>.Instance)
         {
             ControllerContext = ContextWith(Granted(Scope.GlucoseRead)),

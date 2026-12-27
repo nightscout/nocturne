@@ -166,8 +166,9 @@ internal sealed class ServedRowChanges(
         var copies = HiddenTreatmentCopies.Of(change);
         var inserted = copies.Inserted[change.RecordType].ToHashSet();
         var updated = change.Updated.Select(HiddenTreatmentCopies.RowOf).OfType<Guid>().ToHashSet();
-        Guid[] written = [.. inserted.Union(updated).Except(copies.Deleted[change.RecordType])];
-        var told = await ReadAsync(projection => WrittenAsync(projection, change, written, copies, inserted, updated));
+        var separated = change.Separated.Select(HiddenTreatmentCopies.RowOf).OfType<Guid>().ToHashSet();
+        Guid[] written = [.. inserted.Union(updated).Union(separated).Except(copies.Deleted[change.RecordType])];
+        var told = await ReadAsync(projection => WrittenAsync(projection, change, written, copies, inserted, updated, separated));
         await new ServedTreatmentEvents(
                 events, overlapping,
                 rows => ReadAsync(projection => projection.GetServedRowsAsync(rows, CancellationToken.None)),
@@ -188,7 +189,7 @@ internal sealed class ServedRowChanges(
 
     private static async Task<ToldChanges> WrittenAsync(
         IV4ToLegacyProjectionService projection, RecordTypeChange change, IReadOnlyCollection<Guid> written, LinkedCopies copies,
-        IReadOnlySet<Guid> inserted, IReadOnlySet<Guid> updated)
+        IReadOnlySet<Guid> inserted, IReadOnlySet<Guid> updated, IReadOnlySet<Guid> separated)
     {
         if (written.Count == 0)
             return ToldChanges.None;
@@ -209,7 +210,9 @@ internal sealed class ServedRowChanges(
         return new ToldChanges(
         [
             .. changes.GroupBy(served => served.Served.Id)
-                .Select(same => new ServedChange(same.First().Served, same.Any(served => served.Created))),
+                .Select(same => new ServedChange(
+                    same.First().Served,
+                    same.Any(change => change.Created || (change.Served.RecordId is { } lead && separated.Contains(lead))))),
         ])
         {
             Groups = now.Groups,

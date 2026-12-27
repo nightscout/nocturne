@@ -57,7 +57,7 @@ internal sealed class TreatmentRecordAnnouncer(
                 var written = OfServedRecords(change);
                 if (telling.IsOfASync)
                     written = await OfCurrentTreatmentsAsync(written);
-                if (written.HasRecords || written.Regrouped.Count > 0 || written.Vacated.OfType<StateSpan>().Any())
+                if (written.HasRecords || written.Separated.Count + written.Regrouped.Count > 0 || written.Vacated.OfType<StateSpan>().Any())
                     await TellAsync(written);
             }
             catch (Exception ex) when (StoreFailure.Is(ex))
@@ -111,6 +111,7 @@ internal sealed class TreatmentRecordAnnouncer(
             Created = created,
             Updated = updated,
             Deleted = deleted,
+            Separated = [.. change.Separated.Where(holds)],
             Hidden = any ? [.. change.Hidden.Where(row => !left.Contains(row))] : [],
             Outranked = any ? [.. change.Outranked.Where(row => !left.Contains(row))] : [],
             Joined = [.. change.Joined.Where(row => !left.Contains(row))],

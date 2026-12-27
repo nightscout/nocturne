@@ -113,7 +113,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         CancellationToken ct,
         bool reannounced = false,
         IReadOnlyCollection<RegroupedRecord>? regrouped = null,
-        IReadOnlyCollection<Guid>? outranked = null) =>
+        IReadOnlyCollection<Guid>? outranked = null,
+        IReadOnlyList<TModel>? separated = null) =>
         _changes?.PublishAsync(
             new RecordsChanged(
             [
@@ -121,6 +122,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 {
                     Hidden = hidden, Joined = joined, DeletedCopies = deletedCopies, Vacated = vacated,
                     Reannounced = reannounced, Regrouped = regrouped ?? [], Outranked = outranked ?? [],
+                    Separated = separated ?? [],
                 },
                 .. (regrouped ?? []).Select(record => record.RecordType).Distinct().Where(type => type != typeof(TModel))
                     .Select(type => new RecordTypeChange(type, origin, [], [], [])),
@@ -163,7 +165,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <see cref="NightscoutPull"/> took one from still holds it, so its entry is announced as that pull.
     /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>, <c>joined</c> <see cref="RecordTypeChange.Joined"/>,
     /// <c>deletedCopies</c> <see cref="RecordTypeChange.DeletedCopies"/>, <c>regrouped</c> <see cref="RecordTypeChange.Regrouped"/>,
-    /// <c>outranked</c> <see cref="RecordTypeChange.Outranked"/>.
+    /// <c>outranked</c> <see cref="RecordTypeChange.Outranked"/>, <c>separated</c> <see cref="RecordTypeChange.Separated"/>.
     /// </summary>
     protected async Task RaiseBroadcastAsync(
         IReadOnlyList<TModel> created,
@@ -178,10 +180,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyCollection<Guid>? joined = null,
         IReadOnlyCollection<Guid>? deletedCopies = null,
         IReadOnlyCollection<RegroupedRecord>? regrouped = null,
-        IReadOnlyCollection<Guid>? outranked = null)
+        IReadOnlyCollection<Guid>? outranked = null,
+        IReadOnlyList<TModel>? separated = null)
     {
         await PublishAsync(
-            created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], vacated ?? [], origin, ct, reannounced, regrouped, outranked);
+            created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], vacated ?? [], origin, ct, reannounced, regrouped, outranked,
+            separated);
         await RaiseEntriesWrittenAsync(created, updated, deleted, vacated ?? [], ct);
         await RaiseEntriesProjectionAsync(created, updated, deleted, origin, reannounced, ct);
         await RaiseLiveCreatedAsync(created, origin, ct);
@@ -1117,7 +1121,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         ctx.Set<TEntity>().Add(entity);
         var flips = new StreamFlips();
         await SaveWriteAsync(ctx, entity, null, flips, ct);
-        var moves = await DedupCommittedAsync([entity], [], ct);
+        var moves = await DedupCommittedAsync([entity], [], [], ct);
         var created = ToDomain(entity);
         await RaiseBroadcastAsync([created], [], [], origin, ct, hidden: moves.Hidden, joined: moves.Joined, outranked: moves.Hidden);
         if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
@@ -1139,7 +1143,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var row = await ctx.Set<TEntity>().AsNoTracking().FirstOrDefaultAsync(e => e.Id == id, ct)
             ?? throw new RecreationBlockedException(typeof(TModel).Name, RecreationBlockedException.RecordIdIdentity(id));
-        var moves = await DedupCommittedAsync([row], [], ct);
+        var moves = await DedupCommittedAsync([row], [], [], ct);
         var stored = ToDomain(row);
         await RaiseBroadcastAsync([], [stored], [], origin, ct, hidden: [.. moves.Hidden, .. HiddenCopies([row])], joined: moves.Joined,
             outranked: moves.Hidden);
@@ -1425,7 +1429,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         if (inserted.Count > 0 || split.UpdatedInPlace.Count > 0)
         {
-            var moves = await DedupCommittedAsync(inserted.Select(i => i.Entity).ToList(), split.MateriallyChanged, ct);
+            var moves = await DedupCommittedAsync(inserted.Select(i => i.Entity).ToList(), split.MateriallyChanged, [], ct);
             await RaiseBroadcastAsync(
                 inserted.Select(i => outcomes[i.LegacyId].Record).ToList(),
                 split.MateriallyChanged.Select(ToDomain).ToList(),
@@ -1937,23 +1941,62 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// and announces only those it made canonical (<see cref="AnnounceShownAsync"/>).
     /// </returns>
     private Task<CopyMoves> DedupCommittedAsync(
-        IReadOnlyList<TEntity> inserted, IReadOnlyList<TEntity> updated, CancellationToken ct) =>
+        IReadOnlyList<TEntity> inserted, IReadOnlyList<TEntity> updated, IReadOnlyList<TEntity> judgedAgain, CancellationToken ct) =>
         LinkCommittedAsync(
-            inserted, updated, (linker, recordType, inputs) => linker.DeduplicateBatchAsync(recordType, inputs, ct));
+            inserted, updated, (linker, recordType, inputs) => linker.DeduplicateBatchAsync(recordType, inputs, ct), judgedAgain, ct);
+
+    /// <summary>
+    /// The rows of <paramref name="read"/>, stored rows a source sent again of which <paramref name="changed"/> hold
+    /// another value now, that are to be judged against their duplicate group again. None by default: a row stays in its
+    /// group, as the sources correct the one event at different times.
+    /// </summary>
+    protected virtual Task<IReadOnlyList<TEntity>> JudgedAgainAsync(
+        NocturneDbContext ctx, IReadOnlyList<TEntity> read, IReadOnlyList<TEntity> changed, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<TEntity>>([]);
+
+    /// <summary>
+    /// <see cref="JudgedAgainAsync"/>, which neither fails nor is cancelled: the write has committed, and its inserts
+    /// are still to be linked and reported.
+    /// </summary>
+    private async Task<IReadOnlyList<TEntity>> ToJudgeAgainAsync(NocturneDbContext ctx, UpsertSplit upserts)
+    {
+        try
+        {
+            return await JudgedAgainAsync(
+                ctx, [.. upserts.UpdatedInPlace, .. upserts.Unchanged], upserts.MateriallyChanged, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to read which {Type} rows to judge again", typeof(TModel).Name);
+            return [];
+        }
+    }
 
     /// <summary>
     /// As <see cref="DedupCommittedAsync"/>, for rows whose stored values a committed write changed so that the
     /// group they are in may hold another event (<see cref="IDuplicateLinker.RelinkAsync"/>).
     /// </summary>
     private protected Task<CopyMoves> RelinkCommittedAsync(IReadOnlyList<TEntity> changed, CancellationToken ct) =>
-        LinkCommittedAsync(
-            changed, [], (linker, recordType, inputs) => linker.RelinkAsync(recordType, inputs, ct));
+        LinkCommittedAsync([], [], (_, _, _) => throw new InvalidOperationException("Nothing was inserted."), changed, ct);
 
     private async Task<CopyMoves> LinkCommittedAsync(
         IReadOnlyList<TEntity> rows, IReadOnlyList<TEntity> updated,
-        Func<IDuplicateLinker, RecordType, IReadOnlyList<DeduplicationInput>, Task<DeduplicationBatchResult>> link)
+        Func<IDuplicateLinker, RecordType, IReadOnlyList<DeduplicationInput>, Task<DeduplicationBatchResult>> link,
+        IReadOnlyList<TEntity> judgedAgain, CancellationToken ct)
     {
         try
+        {
+            return (await LinkAsync(rows, updated, link))
+                .Then(await LinkAsync(judgedAgain, [], (linker, recordType, inputs) => linker.RelinkAsync(recordType, inputs, ct)));
+        }
+        finally
+        {
+            await ReportWrittenAsync();
+        }
+
+        async Task<CopyMoves> LinkAsync(
+            IReadOnlyList<TEntity> rows, IReadOnlyList<TEntity> updated,
+            Func<IDuplicateLinker, RecordType, IReadOnlyList<DeduplicationInput>, Task<DeduplicationBatchResult>> link)
         {
             if (rows.Count == 0 || _linker is null || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
                 return CopyMoves.None;
@@ -1968,7 +2011,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     {
                         StreamPromoted = [.. linked.StreamPromoted.Except(rows.Select(e => e.Id))],
                     }
-                    : new CopyMoves(linked.Hidden, linked.Promoted, linked.Joined);
+                    : new CopyMoves(linked.Hidden, linked.Promoted, linked.Joined) { Separated = linked.Separated };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1976,10 +2019,16 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 return CopyMoves.None;
             }
         }
-        finally
-        {
-            await ReportWrittenAsync();
-        }
+    }
+
+    /// <summary>The records of <see cref="CopyMoves.Separated"/>, in a context of their own, which has not tracked them.</summary>
+    private protected async Task<IReadOnlyList<TModel>> LoadSeparatedAsync(CopyMoves moves, CancellationToken ct)
+    {
+        if (moves.Separated.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await LoadAsync(ctx, [.. moves.Separated], ct);
     }
 
     /// <summary>The rows of <paramref name="written"/> that reads hide as copies.</summary>
@@ -2298,9 +2347,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         try
         {
             Replaced? gone;
-            if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0)
+            var judgedAgain = await ToJudgeAgainAsync(ctx, upserts);
+            if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0 || judgedAgain.Count > 0)
             {
-                var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, ct);
+                var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, judgedAgain, ct);
                 gone = await ReactToReplacedAsync(ctx, dropped, origin);
                 await RaiseBroadcastAsync(
                     inserted.Select(ToDomain).ToList(),
@@ -2311,7 +2361,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     hidden: moves.HiddenWith(HiddenCopies(upserts.MateriallyChanged)),
                     joined: moves.Joined,
                     regrouped: regrouped,
-                    outranked: moves.Hidden);
+                    outranked: moves.Hidden,
+                    separated: await LoadSeparatedAsync(moves, ct));
                 await AnnounceShownAsync(moves, upserts.MateriallyChanged, flips.Demoted, origin, ct);
                 if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
                     await OnOutrankedAsync(moves.Hidden, ct);

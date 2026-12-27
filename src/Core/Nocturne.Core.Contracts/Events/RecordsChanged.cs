@@ -101,6 +101,12 @@ public sealed record RecordTypeChange(
     public IReadOnlyCollection<RegroupedRecord> Regrouped { get; init; } = [];
 
     /// <summary>
+    /// The stored records that reads show under an id of their own since the write took their duplicate group apart. A
+    /// client that holds a group under one id holds none of these, also where one is in <see cref="Updated"/> too.
+    /// </summary>
+    public IReadOnlyList<object> Separated { get; init; } = [];
+
+    /// <summary>
     /// Whether the created and updated records are stored rows that reads show again, such as a restored one,
     /// rather than rows someone wrote or changed.
     /// </summary>

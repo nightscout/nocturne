@@ -65,8 +65,12 @@ public class ExtendedBolusCopiesTests
     {
         var temp = Temp(3);
 
-        var counted = CountOnce([temp], Square(3)).Single();
+        var bolus = Square(3);
+        var counted = CountOnce([temp], bolus).Single();
 
+        counted.CountedByBolus!.Value.Bolus.Should().BeSameAs(bolus);
+        counted.CountedByBolus.Value.Rate.Should().BeApproximately(1.5, 1e-9);
+        temp.CountedByBolus.Should().BeNull();
         (counted.Id, counted.StartMills, counted.EndMills).Should().Be((temp.Id, temp.StartMills, temp.EndMills));
         (counted.Rate, counted.ScheduledRate, counted.Origin).Should().Be((Schedule, Schedule, TempBasalOrigin.Scheduled));
         temp.Rate.Should().BeApproximately(2.3, 1e-9, "the record that was read is not changed");
@@ -112,6 +116,7 @@ public class ExtendedBolusCopiesTests
             (Start.AddHours(2), Start.AddHours(4), TempBasalOrigin.ExtendedBolus));
         counted[0].Rate.Should().Be(Schedule);
         counted[1].Rate.Should().BeApproximately(Schedule + 1.5, 1e-9);
+        counted.Select(t => t.CountedByBolus is not null).Should().Equal(true, false);
         counted.Should().OnlyContain(t => t.ScheduledRate == Schedule && t.RecordStartMills == StartMills);
     }
 

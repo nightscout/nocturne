@@ -597,4 +597,26 @@ public class StoredLegacySocketCollectionsTests
         added.Should().BeEmpty();
         entries.Verify(e => e.GetEntryByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    /// <summary>An amount the food does not state is not in the document a change is merged into, and a removed one is not stated.</summary>
+    [Fact]
+    public async Task A_change_of_a_food_states_the_zeros_it_sets_and_none_it_removes()
+    {
+        var foods = new Mock<IFoodService>();
+        Food? saved = null;
+        foods.Setup(f => f.GetFoodByIdAsync("f1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new Food { Id = "f1", Name = "Toast", Carbs = 15, Fat = 2 });
+        foods
+            .Setup(f => f.UpdateFoodAsync("f1", It.IsAny<Food>(), FoodWriteMode.Legacy, It.IsAny<CancellationToken>()))
+            .Callback((string _, Food record, FoodWriteMode _, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Food record, FoodWriteMode _, CancellationToken _) => record);
+        var collection = new FoodSocketCollection(foods.Object, FoodProcessing);
+
+        var found = (await collection.FindAsync("f1", CancellationToken.None))!;
+        found.Body.ContainsKey("protein").Should().BeFalse();
+        await found.ChangeAsync(JsonNode.Parse("""{"energy":0}""")!.AsObject(), ["fat"], CancellationToken.None);
+
+        Food.Amounts.Where(a => a.Get(saved!) is not null).Select(a => a.Name).Should().Equal("carbs", "energy");
+        saved!.Fat.Should().Be(0);
+    }
 }

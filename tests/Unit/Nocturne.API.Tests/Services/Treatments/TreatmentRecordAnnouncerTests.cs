@@ -530,6 +530,72 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         await HoldsWhatReadsServeAsync(1);
     }
 
+    /// <param name="first">Which of the two copies the source corrects.</param>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task A_copy_that_is_corrected_into_a_dose_of_its_own_reaches_clients(bool first, bool sync)
+    {
+        await RepeatableAsync(sync, ("a", 2), ("b", 2));
+        await HoldsWhatReadsServeAsync(1);
+
+        await RepeatableAsync(sync, (first ? "a" : "b", 3));
+
+        await HoldsTheDosesReadsServeAsync(2, 3);
+    }
+
+    /// <summary>The group was served under the id of the copy that came first, which another source's copy then led.</summary>
+    [Theory]
+    [InlineData("a")]
+    [InlineData("b")]
+    public async Task A_copy_corrected_out_of_a_group_another_source_leads_reaches_clients(string corrected)
+    {
+        await RepeatableAsync(sync: false, ("a", 2));
+        await RepeatableAsync(sync: false, ("b", 2));
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, source: DataSources.MyLifeConnector), WriteOrigin.Live);
+        await HoldsWhatReadsServeAsync(1);
+
+        await RepeatableAsync(sync: false, (corrected, 3));
+
+        await HoldsTheDosesReadsServeAsync(2, 3);
+    }
+
+    [Fact]
+    public async Task Copies_that_leave_a_corrected_dose_together_reach_clients_once()
+    {
+        await RepeatableAsync(sync: false, ("a", 2), ("b", 2), ("c", 2));
+
+        await RepeatableAsync(sync: false, ("a", 3));
+
+        await HoldsWhatReadsServeAsync(2);
+    }
+
+    /// <summary>
+    /// <see cref="HoldsWhatReadsServeAsync"/> by id and insulin alone: a dose that stays when its copy leaves is stamped
+    /// again, and no client is told of that.
+    /// </summary>
+    private async Task HoldsTheDosesReadsServeAsync(params double[] insulin)
+    {
+        var served = (await new Scope(this).Service.GetTreatmentsAsync(find: null, count: 100)).Select(t => DoseOf(Wire(t))).ToList();
+        served.Select(t => t.Insulin).Should().BeEquivalentTo(insulin);
+        _v1.Select(d => DoseOf(d.Json)).Should().BeEquivalentTo(served);
+        _v3.Values.Select(DoseOf).Should().BeEquivalentTo(served);
+
+        static (string? Id, double? Insulin) DoseOf(string json) => JsonSerializer.Deserialize<Treatment>(json) is { } t ? (t.Id, t.Insulin) : default;
+    }
+
+    /// <summary>Boluses of one time from a source that can hold one dose several times, each under a key of its own.</summary>
+    private Task RepeatableAsync(bool sync, params (string Key, double Insulin)[] doses)
+    {
+        _clock.Advance(TimeSpan.FromMinutes(2));
+        List<Bolus> boluses = [.. doses.Select(dose => Bolus(Now, source: DataSources.TidepoolConnector, key: dose.Key, insulin: dose.Insulin))];
+        return sync
+            ? SyncAsync(scope => scope.Boluses.BulkCreateAsync(boluses, WriteOrigin.Live))
+            : new Scope(this).Boluses.BulkCreateAsync(boluses, WriteOrigin.Live);
+    }
+
     [Fact]
     public async Task A_dose_an_app_takes_back_by_its_id_is_deleted_once()
     {

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Legacy;
@@ -38,6 +39,8 @@ public sealed class TreatmentSocketCollection(
     public override string Name => LegacySocketConditions.Treatments;
 
     protected override Treatment Prepare(Treatment record) => processing.ProcessTreatment(record);
+
+    protected override void KeepSent(Treatment record, JsonElement sent) => UnreadDoseFields.KeepSent(record, sent);
 
     /// <summary>
     /// Moves the treatment as <see cref="LegacyRetime"/> does on every path. A change that leaves no time

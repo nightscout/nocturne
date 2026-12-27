@@ -1027,6 +1027,7 @@ internal abstract class DeduplicatedTable(RecordType recordType)
 {
     public RecordType RecordType { get; } = recordType;
 
+    /// <summary>The entity type of the table's rows.</summary>
     public abstract Type Entity { get; }
 
     /// <summary>Stamps promoted copies with the given instant.</summary>
@@ -1100,7 +1101,11 @@ internal sealed class DeduplicatedTable<T>(
             e => new RecordInfo(
                 criteria(e), e.DeletedAt != null, spanEnd?.Invoke(e) ?? default, e.LegacyId,
                 (e as ISyncDedupable)?.SyncIdentifier, (e as IUpstreamFingerprinted)?.UpstreamFingerprint,
-                NeverServed?.Invoke(e) == true),
+                NeverServed?.Invoke(e) == true)
+            {
+                HeldByPerson = e is IPersonEditedEntity { EditedFields.Length: > 0 },
+                StoredAt = Arrived(e),
+            },
             ids, ct);
 
     public override Task<int> DeriveFlagsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>

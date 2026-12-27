@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -67,5 +68,25 @@ public class NightscoutFoodFieldsTests
         var foods = published.ToDictionary(food => food.Name);
         foods["Oats"].ExtensionData.Should().ContainKey("app");
         foods["Rice"].ExtensionData.Should().NotBeNull().And.BeEmpty();
+        foods.Values.Should().OnlyContain(food => food.IsWholeDocument);
+    }
+
+    /// <summary>A pull and an import read an amount that is no number as one the food does not state, never as 0.</summary>
+    [Theory]
+    [InlineData("0", true)]
+    [InlineData("\"0\"", true)]
+    [InlineData("null", false)]
+    [InlineData("\"\"", false)]
+    [InlineData("\"45g\"", false)]
+    public void AnAmountThatCannotBeReadIsNotStated(string sent, bool stated)
+    {
+        var document = JsonSerializer.Deserialize<JsonElement>(
+            $$"""{"_id":"5f8d0c1e8a7b4c3d9e5f0001","name":"Oats","carbs":{{sent}},"foods":[{"name":"A","portion":{{sent}} }]}""");
+
+        var food = new NightscoutDocumentReader<Food>().Read([document]).Documents.Single();
+
+        food.Carbs.Should().Be(0);
+        Food.Amounts.Any(a => a.Get(food) is not null).Should().Be(stated);
+        QuickPickFood.Amounts.Any(a => a.Get(food.Foods!.Single()) is not null).Should().Be(stated);
     }
 }

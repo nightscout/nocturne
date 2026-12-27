@@ -5562,15 +5562,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <inheritdoc />
-    public async Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds)
+    public Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds) =>
+        SettleDeletedPumpEventsAsync(async (db, token) => await RemovedPumpEvents.DeleteSuspensionsAsync(
+            db, await _repositories.DeviceEvents.WithCopiesAsync(deviceEventIds, token), "pump_events_deleted",
+            DuplicateDelete.EveryCopy, token));
+
+    /// <inheritdoc />
+    public Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince) =>
+        SettleDeletedPumpEventsAsync((db, token) => RemovedPumpEvents.WithdrawSuspensionsAsync(
+            db, deviceEventIds, "pump_events_withdrawn", auditedSince, token));
+
+    private async Task SettleDeletedPumpEventsAsync(Func<NocturneDbContext, CancellationToken, Task<RemovedPumpEvents.Removed>> delete)
     {
         try
         {
-            var ids = await _repositories.DeviceEvents.WithCopiesAsync(deviceEventIds, CancellationToken.None);
             await using var db = await _contexts.CreateAsync(CancellationToken.None);
-            var removed = await db.ExecuteInTransactionAsync(
-                token => RemovedPumpEvents.DeleteSuspensionsAsync(
-                    db, ids, "pump_events_deleted", DuplicateDelete.EveryCopy, token), ct: CancellationToken.None);
+            var removed = await db.ExecuteInTransactionAsync(token => delete(db, token), ct: CancellationToken.None);
             await SettlePumpEventsAsync(removed, WriteOrigin.Live);
         }
         catch (Exception ex)
