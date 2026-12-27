@@ -39,10 +39,6 @@ public class NightscoutEntryWriteBackSink(
 
     protected override string Endpoint => "/api/v1/entries";
 
-    /// <remarks>By the <c>identifier</c> alone, so an original upstream held without one stays.</remarks>
-    protected override Task<IReadOnlyCollection<SentDocument>> OwnDocumentsOfAsync(Entry sent, CancellationToken ct) =>
-        Task.FromResult(OwnDocuments(sent.Id is { Length: > 0 } id ? [id] : []));
-
     protected override string AnyTimeQuery => "find[date][$gte]=0";
 
     public override async Task OnCreatedAsync(IReadOnlyList<Entry> items, CancellationToken ct = default)

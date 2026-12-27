@@ -1230,7 +1230,11 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<RecentWrites>();
         services.AddScoped<OverlappingWrites>();
         services.AddScoped<StoredRecordCorrections>();
-        services.AddScoped<ServedDocuments>();
+        // Notes of their own: a large upload of entries would push the notes of treatments out.
+        services.AddKeyedSingleton<RecentWrites>(typeof(ServedDocuments));
+        services.AddScoped(sp => ActivatorUtilities.CreateInstance<ServedDocuments>(
+            sp,
+            ActivatorUtilities.CreateInstance<OverlappingWrites>(sp, sp.GetRequiredKeyedService<RecentWrites>(typeof(ServedDocuments)))));
         services.AddScoped<IRecordChangeSubscriber, SignalRRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, StateSpanRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, SettledSpanTreatments>();

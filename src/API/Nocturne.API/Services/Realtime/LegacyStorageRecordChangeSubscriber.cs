@@ -37,7 +37,7 @@ internal sealed class LegacyStorageRecordChangeSubscriber(
             if (change.Origin != WriteOrigin.Live || !Collections.TryGetValue(change.RecordType, out var collection))
                 continue;
 
-            if (served is null || !change.HasRecords)
+            if (served is null || !change.HasRecords || !ServedDocuments.Corrects(change.RecordType))
             {
                 await SendAsync();
                 continue;

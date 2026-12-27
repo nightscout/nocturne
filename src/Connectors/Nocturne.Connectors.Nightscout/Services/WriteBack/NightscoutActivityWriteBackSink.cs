@@ -32,9 +32,7 @@ public class NightscoutActivityWriteBackSink(
 
     protected override string Endpoint => "/api/v1/activity";
 
-    /// <remarks>By the <c>identifier</c> alone, so an original upstream held without one stays.</remarks>
-    protected override Task<IReadOnlyCollection<SentDocument>> OwnDocumentsOfAsync(Activity sent, CancellationToken ct) =>
-        Task.FromResult(OwnDocuments(UpstreamIdentityJson.ActivityKey(sent) is { Length: > 0 } id ? [id] : []));
+    protected override string? KeyOf(Activity item) => UpstreamIdentityJson.ActivityKey(item);
 
     protected override bool CanRemove(UpstreamCopy copy) => !copy.IsStringId;
 

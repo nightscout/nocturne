@@ -11,7 +11,9 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Services.Realtime;
 
@@ -40,7 +42,7 @@ public sealed class OverlappingDocumentBroadcastTests
             .Returns<string, object>((_, _) => ReceiveAsync("delete", null));
     }
 
-    public static TheoryData<string> Kinds => ["entries", "devicestatus", "activity", "profiles", "food", "settings"];
+    public static TheoryData<string> Kinds => ["entries", "devicestatus", "activity", "profiles", "food"];
 
     [Theory]
     [MemberData(nameof(Kinds))]
@@ -177,14 +179,51 @@ public sealed class OverlappingDocumentBroadcastTests
         _sent.Should().Equal(("update", second), ("update", first), ("update", second));
     }
 
+    /// <summary>AAPS runs a command in a setting when its event arrives.</summary>
+    [Fact]
+    public async Task A_setting_is_never_sent_again()
+    {
+        _beforeTheFirstEvent = () => EditAsync(new Settings { Id = Id, Key = "command" });
+
+        await EditAsync(new Settings { Id = Id, Key = "command" });
+
+        _sent.Should().HaveCount(2);
+    }
+
+    /// <summary>One that only opened an override is stored as its span.</summary>
+    [Fact]
+    public async Task A_status_that_no_read_finds_and_nobody_deleted_is_not_deleted()
+    {
+        _beforeTheFirstEvent = async () =>
+        {
+            await EditAsync(Document("devicestatus"));
+            _served.Served.Clear();
+            _served.StoredUnserved.Add(Id);
+        };
+
+        await EditAsync(Document("devicestatus"));
+
+        _sent.Select(s => s.Action).Should().Equal("update", "update");
+    }
+
+    [Fact]
+    public async Task An_activity_whose_id_two_kinds_share_is_not_sent_as_the_other()
+    {
+        _served.SharedByTwoKinds = true;
+        _beforeTheFirstEvent = () => EditAsync(Document("activity"));
+
+        await EditAsync(Document("activity"));
+
+        _sent.Select(s => s.Action).Should().Equal("update", "update");
+    }
+
     private static object Document(string kind) => kind switch
     {
         "entries" => new Entry { Id = Id, Type = "sgv" },
         "devicestatus" => new DeviceStatus { Id = Id },
         "activity" => new Activity { Id = Id },
         "profiles" => new Profile { Id = Id },
-        "food" => new Food { Id = Id },
-        _ => new Settings { Id = Id, Key = "units" },
+        _ => new Food { Id = Id },
     };
 
     private Task CreateAsync(object document) => WriteAsync(document, created: true);

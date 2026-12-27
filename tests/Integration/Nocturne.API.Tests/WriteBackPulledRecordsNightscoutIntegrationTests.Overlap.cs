@@ -45,6 +45,29 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await UpstreamAsync(kind)).Should().BeEmpty();
     }
 
+    /// <summary>The document the edit wrote may be all that is left there of a record another app stored.</summary>
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("activity")]
+    [InlineData("heart rate")]
+    [InlineData("sleep")]
+    [InlineData("device status")]
+    [InlineData("food")]
+    [InlineData("profile")]
+    public async Task AnEditOfAPulledRecordThatADeleteOvertakes_LeavesADocumentInNightscout(string name)
+    {
+        var kind = Kinds[name];
+        await WriteUpstreamAsync(kind, kind.Document(_at, 40));
+        await SyncAsync();
+        var id = (string)(await StoredAsync(kind)).Single()["_id"]!;
+        WhileFirstWriting(() => DeleteAsync($"/api/v1/{kind.Collection}/{id}"));
+
+        await EditAsync(kind, 45);
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().ContainSingle();
+    }
+
     private async Task CreateHereAsync(Kind kind)
     {
         await SendAsync(

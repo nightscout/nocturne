@@ -52,8 +52,7 @@ internal sealed class OverlappedWriteBack<T>(IDataEventSink<T> sends, IUpstreamD
 
         // The removal may have taken the document of a write that stored the record again meanwhile.
         if (deleted(result))
-            await served.CorrectAsync(
-                typeof(T), ids, (_, now) => now is null ? Task.CompletedTask : sends.OnUpdatedAsync((T)now, CancellationToken.None), began);
+            await CorrectAsync(ids, [], began);
         return result;
     }
 
@@ -95,20 +94,26 @@ internal sealed class OverlappedWriteBack<T>(IDataEventSink<T> sends, IUpstreamD
         }
         finally
         {
-            await served.CorrectAsync(typeof(T), ids, async (id, now) =>
-            {
-                if (now is not null)
-                {
-                    sent[id] = (T)now;
-                    await sends.OnUpdatedAsync((T)now, CancellationToken.None);
-                }
-                else if (sent.Remove(id, out var left))
-                {
-                    await deletion.RemoveAcceptedAsync(left, CancellationToken.None);
-                }
-            }, asServed ? looked : null);
+            await CorrectAsync(ids, sent, asServed ? looked : null);
         }
     }
+
+    /// <param name="ids">The documents of the write.</param>
+    /// <param name="sent">Those it sent upstream, by id.</param>
+    /// <param name="began">As <see cref="OverlappingWrites.CorrectAsync"/> has it.</param>
+    private Task CorrectAsync(IReadOnlyCollection<string> ids, Dictionary<string, T> sent, long? began) =>
+        served.CorrectAsync(typeof(T), ids, async (id, now) =>
+        {
+            if (now is not null)
+            {
+                sent[id] = (T)now;
+                await sends.OnUpdatedAsync((T)now, CancellationToken.None);
+            }
+            else if (sent.Remove(id, out var left))
+            {
+                await deletion.RemoveAcceptedAsync(left, CancellationToken.None);
+            }
+        }, began);
 }
 
 internal static class OverlappedWriteBackExtensions

@@ -174,6 +174,18 @@ public sealed class OverlappedWriteBackTests
         _sent.Should().Equal("delete", "edit second");
     }
 
+    /// <summary>The second delete removed the copy before the document that the first one sends again arrives.</summary>
+    [Fact]
+    public async Task A_record_sent_again_after_a_delete_and_deleted_meanwhile_is_removed()
+    {
+        _duringTheRemoval = () => Overwrite("second");
+        _duringTheSend = Delete;
+
+        await DeleteAsync(OfARequest());
+
+        _sent.Should().Equal("delete", "edit second", "remove second");
+    }
+
     [Fact]
     public async Task A_delete_that_deletes_nothing_is_no_change()
     {

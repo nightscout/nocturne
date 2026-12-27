@@ -20,12 +20,20 @@ internal sealed record DocumentSends(
     Func<object, Task> Create, Func<object, Task> Update, Func<string, object?, Task> Delete);
 
 /// <summary>
-/// Sends the documents of the legacy collections other than treatments so that the last message says what reads serve,
+/// Sends entries, device statuses, activities, profiles and foods so that the last message says what reads serve,
 /// whatever other write changed them meanwhile (<see cref="OverlappingWrites"/>).
 /// </summary>
 /// <remarks>
 /// A document is noted by the id the wire carries, since its rows can be of several tables. It is read in a scope that
 /// reads as no one: one that the writer's history clamp hides would otherwise read as deleted, and clients would drop it.
+/// <para>
+/// Settings are left out: AAPS acts on a command in one when its event arrives, so an event sent again could run a
+/// command twice.
+/// </para>
+/// <para>
+/// A write counts as overlapped from the start of its scope, so in a sync a document that someone else changed earlier in
+/// the same sync is read and sent once more, as reads serve it.
+/// </para>
 /// </remarks>
 internal sealed class ServedDocuments(
     OverlappingWrites writes, IServiceScopeFactory scopes, ITenantAccessor tenant, ILogger<ServedDocuments> logger)
@@ -41,22 +49,27 @@ internal sealed class ServedDocuments(
     private static readonly IReadOnlyDictionary<Type, Read> Reads = new Dictionary<Type, Read>
     {
         [typeof(Entry)] = ReadEntryAsync,
-        [typeof(DeviceStatus)] = async (services, id) =>
-            (true, await services.GetRequiredService<IDeviceStatusStore>().GetByIdAsync(id, CancellationToken.None)),
+        [typeof(DeviceStatus)] = ReadStatusAsync,
         [typeof(Activity)] = async (services, id) =>
-            (true, (await services.GetRequiredService<IActivityService>().GetStoredActivitiesAsync(id, CancellationToken.None)).FirstOrDefault()),
+            await services.GetRequiredService<IActivityService>().GetStoredActivitiesAsync(id, CancellationToken.None) switch
+            {
+                [] => (true, null),
+                [var one] => (true, one),
+                // Records of two kinds share the id, and which of them the write sent is not known.
+                _ => (false, null),
+            },
         [typeof(Profile)] = async (services, id) =>
             (true, await services.GetRequiredService<IProfileProjectionService>().GetProfileByIdAsync(id, CancellationToken.None)),
         [typeof(Food)] = async (services, id) =>
             (true, await services.GetRequiredService<IFoodRepository>().GetFoodByIdAsync(id, CancellationToken.None)),
-        [typeof(Settings)] = async (services, id) =>
-            (true, await services.GetRequiredService<ISettingsRepository>().GetSettingsByIdAsync(id, CancellationToken.None)),
     };
+
+    /// <summary>Whether documents of <paramref name="document"/> are corrected.</summary>
+    public static bool Corrects(Type document) => Reads.ContainsKey(document);
 
     /// <summary>The id a document is read by, or <c>null</c> for one without any.</summary>
     public static string? IdOf(object document) => document switch
     {
-        Settings settings => settings.Id is { Length: > 0 } id ? id : settings.Key,
         IProcessableDocument processable => processable.Id,
         Food food => food.Id,
         Profile profile => profile.Id,
@@ -192,6 +205,14 @@ internal sealed class ServedDocuments(
         // A reading that is not glucose is stored and not served, and a copy is served under the id of its group.
         var now = await store.GetByIdAsync(id, CancellationToken.None);
         return (now is not null && KeyOf(now.Id!) == KeyOf(id), now);
+    }
+
+    /// <remarks>A status that only opened an override is stored as its span, which no id of a status finds.</remarks>
+    private static async Task<(bool Known, object? Document)> ReadStatusAsync(IServiceProvider services, string id)
+    {
+        var store = services.GetRequiredService<IDeviceStatusStore>();
+        var now = await store.GetByIdAsync(id, CancellationToken.None);
+        return (now is not null || (await store.GetTombstonesAsync(id, CancellationToken.None)).Count > 0, now);
     }
 
     private static Dictionary<Guid, string> NamedBy(IEnumerable<string> ids) =>
