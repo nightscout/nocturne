@@ -151,7 +151,12 @@ internal sealed class ServedTreatmentEvents(
         if (changes.Count + removed.Count == 0)
             return [];
 
-        changes = overlapping?.Held.Send(changes, removed) ?? changes;
+        if (overlapping is not null)
+        {
+            var creates = overlapping.Held.Send([.. changes.Select(change => (change.Served, change.Created))], removed);
+            changes = [.. changes.Zip(creates, (change, created) => change with { Created = created })];
+        }
+
         var began = overlapping?.Begin() ?? 0;
         var crossed = new List<CrossedRow>();
         try

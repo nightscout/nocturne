@@ -16,7 +16,7 @@ namespace Nocturne.API.Services.Treatments;
 /// treatments reads serve: a time range, a v4 delete or restore. A row need not be a treatment of its own. It
 /// can be a copy another source's record is served in place of, half of a meal, or a treatment's Note, so what clients
 /// hold is read before the write and again after it, and the difference is sent. What writes that overlap sent meanwhile
-/// is kept in <see cref="HeldTreatments"/>.
+/// is kept in <see cref="HeldDocuments"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -53,7 +53,7 @@ internal sealed class ServedRowChanges(
 
     /// <summary>
     /// How long a write waits for the one before it, which can be waiting for an upstream. It then goes on, and compares
-    /// with what that one sends (<see cref="HeldTreatments"/>).
+    /// with what that one sends (<see cref="HeldDocuments"/>).
     /// </summary>
     private static readonly TimeSpan TurnWithin = TimeSpan.FromSeconds(10);
 
@@ -89,7 +89,7 @@ internal sealed class ServedRowChanges(
     private async Task<T> AnnounceInTurnAsync<T>(
         Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct)
     {
-        var held = overlapping?.Held ?? new HeldTreatments();
+        var held = overlapping?.Held ?? new HeldDocuments();
         held.Enter();
         try
         {
@@ -101,7 +101,7 @@ internal sealed class ServedRowChanges(
                     foreach (var chunk in (await rows()).Distinct().Chunk(RowsPerRead))
                     {
                         served.Add(await projection.GetServedAroundAsync(chunk, ct));
-                        held.Read(served[^1]);
+                        held.Read(served[^1].Treatments, served[^1].Around.Select(row => row.Id));
                     }
 
                     return served;
@@ -123,7 +123,7 @@ internal sealed class ServedRowChanges(
         }
     }
 
-    private async Task SendChangesAsync(HeldTreatments held, IReadOnlyList<ServedRows> before, long? began)
+    private async Task SendChangesAsync(HeldDocuments held, IReadOnlyList<ServedRows> before, long? began)
     {
         var entered = await held.Telling.WaitAsync(TurnWithin);
         try
@@ -137,7 +137,7 @@ internal sealed class ServedRowChanges(
         }
     }
 
-    private async Task SendChangesInTurnAsync(HeldTreatments clients, IReadOnlyList<ServedRows> before, long? began)
+    private async Task SendChangesInTurnAsync(HeldDocuments clients, IReadOnlyList<ServedRows> before, long? began)
     {
         var now = await TryReadAsync<List<ServedRows>?>(
             async projection =>
@@ -151,7 +151,8 @@ internal sealed class ServedRowChanges(
         if (now is null)
             return;
 
-        var held = clients.Of([.. before, .. now]);
+        var held = clients.Of(
+            before.Concat(now).SelectMany(read => read.Treatments), before.Concat(now).SelectMany(read => read.Around).Select(row => row.Id));
         var after = ById(now.SelectMany(n => n.Treatments));
         List<Treatment> created = [.. after.Values.Where(t => !held.ContainsKey(t.Id!))];
         List<Treatment> updated = [.. after.Values.Where(t => held.TryGetValue(t.Id!, out var was) && Json(was) != Json(t))];

@@ -1,4 +1,3 @@
-using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 
@@ -21,7 +20,7 @@ internal sealed class OverlappingWrites(
     private readonly long _start = recent.Next();
 
     /// <inheritdoc cref="RecentWrites.HeldBy"/>
-    public HeldTreatments Held => recent.HeldBy(tenant.TenantId);
+    public HeldDocuments Held => recent.HeldBy(tenant.TenantId);
 
     /// <summary>Tells overlapping writes that this one changed <paramref name="rows"/>.</summary>
     public void Note(IReadOnlyCollection<Guid> rows) => recent.Note(tenant.TenantId, _start, rows);

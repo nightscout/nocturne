@@ -1,9 +1,9 @@
 using Nocturne.Core.Models;
 
-namespace Nocturne.API.Services.Treatments;
+namespace Nocturne.API.Services.Realtime;
 
 /// <summary>
-/// The treatments v1 and v3 clients of one tenant hold around the rows that <see cref="ServedRowChanges"/> is writing.
+/// The treatments v1 and v3 clients of one tenant hold around the rows that deletes and restores are changing.
 /// A read cannot say it while writes overlap: one can have committed and not told clients yet.
 /// </summary>
 /// <remarks>
@@ -12,7 +12,7 @@ namespace Nocturne.API.Services.Treatments;
 /// so only a treatment sent as new is certain to be held. All is forgotten when the last overlapping write ends. It is the
 /// memory of one process, as SignalR's groups are.
 /// </remarks>
-internal sealed class HeldTreatments
+internal sealed class HeldDocuments
 {
     private readonly Lock _gate = new();
     private readonly HashSet<Guid> _known = [];
@@ -44,52 +44,54 @@ internal sealed class HeldTreatments
     }
 
     /// <summary>Adds what a write read before it commits, except of rows another write read first.</summary>
-    public void Read(ServedRows before)
+    /// <param name="served">The treatments reads served.</param>
+    /// <param name="rows">The rows that were read.</param>
+    public void Read(IReadOnlyCollection<Treatment> served, IEnumerable<Guid> rows)
     {
         lock (_gate)
         {
-            foreach (var treatment in before.Treatments)
+            foreach (var treatment in served)
             {
                 if (treatment.Id is { } id && !(treatment.RecordId is { } record && _known.Contains(record)))
                     _held.TryAdd(id, new Holding(treatment, Certain: false));
             }
 
-            _known.UnionWith(before.Around.Select(row => row.Id));
+            _known.UnionWith(rows);
         }
     }
 
     /// <summary>
-    /// The treatments clients hold that have a part among the rows of <paramref name="read"/>, by id, and those of its own:
-    /// a duplicate group keeps its id when another copy leads it.
+    /// The treatments clients hold that have a part among <paramref name="rows"/>, by id, and those of
+    /// <paramref name="served"/>: a duplicate group keeps its id when another copy leads it.
     /// </summary>
-    public Dictionary<string, Treatment> Of(IReadOnlyCollection<ServedRows> read)
+    public Dictionary<string, Treatment> Of(IEnumerable<Treatment> served, IEnumerable<Guid> rows)
     {
-        var ids = read.SelectMany(r => r.Treatments).Select(t => t.Id).OfType<string>().ToHashSet();
-        var rows = read.SelectMany(r => r.Around).Select(row => row.Id).ToHashSet();
+        var ids = served.Select(t => t.Id).OfType<string>().ToHashSet();
+        var read = rows.ToHashSet();
         lock (_gate)
-            return _held.Where(held => ids.Contains(held.Key) || PartsOf(held.Value.Treatment).Any(rows.Contains))
+            return _held.Where(held => ids.Contains(held.Key) || PartsOf(held.Value.Treatment).Any(read.Contains))
                 .ToDictionary(held => held.Key, held => held.Value.Treatment, StringComparer.Ordinal);
     }
 
     /// <summary>
-    /// Takes note of what any write is about to send, and gives <paramref name="changes"/> back as clients need them: a v1
+    /// Takes note of what any write is about to send, and says which of <paramref name="changes"/> clients need as a create: a v1
     /// client appends a create of a treatment it holds, and drops an update of one it does not hold.
     /// </summary>
-    public IReadOnlyList<ServedChange> Send(IReadOnlyList<ServedChange> changes, IReadOnlyList<Treatment> removed)
+    public IReadOnlyList<bool> Send(IReadOnlyList<(Treatment Served, bool Created)> changes, IReadOnlyList<Treatment> removed)
     {
         lock (_gate)
         {
             if (_writes == 0)
-                return changes;
+                return [.. changes.Select(change => change.Created)];
 
             foreach (var id in removed.Select(t => t.Id).OfType<string>())
                 _held.Remove(id);
-            var sent = new List<ServedChange>();
+            var creates = new List<bool>();
             foreach (var change in changes)
             {
                 if (change.Served is not { Id: { } id } served)
                 {
-                    sent.Add(change);
+                    creates.Add(change.Created);
                     continue;
                 }
 
@@ -98,10 +100,10 @@ internal sealed class HeldTreatments
                 var created = held is null ? known || change.Created : change.Created && !held.Certain;
                 if (created || held is not null)
                     _held[id] = new Holding(served, Certain: created || held!.Certain);
-                sent.Add(change with { Created = created });
+                creates.Add(created);
             }
 
-            return sent;
+            return creates;
         }
     }
 

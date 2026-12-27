@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Nocturne.API.Services.Treatments;
 
 namespace Nocturne.API.Services.Realtime;
 
@@ -43,7 +42,7 @@ internal sealed class RecentWrites(TimeProvider clock)
 
     internal const int NotesPerTenant = 10_000;
 
-    private readonly ConcurrentDictionary<Guid, HeldTreatments> _held = [];
+    private readonly ConcurrentDictionary<Guid, HeldDocuments> _held = [];
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, TenantRows> _tenants = [];
     private DateTimeOffset _nextSweep;
@@ -60,7 +59,7 @@ internal sealed class RecentWrites(TimeProvider clock)
     }
 
     /// <summary>What clients of <paramref name="tenant"/> hold around the rows being written.</summary>
-    public HeldTreatments HeldBy(Guid tenant) => _held.GetOrAdd(tenant, _ => new HeldTreatments());
+    public HeldDocuments HeldBy(Guid tenant) => _held.GetOrAdd(tenant, _ => new HeldDocuments());
 
     /// <summary>A number later than every note so far. It also names the writer that takes it as its start.</summary>
     public long Next()
