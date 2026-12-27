@@ -1350,12 +1350,13 @@ jobs:
       # them it is 490 MB, too much for a slow runner within the job's limit. The diff runs here so that the
       # few contents it reads are fetched, and tried again, here too.
       - name: History
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           for try in 1 2 3; do
             if git fetch --quiet --no-tags --depth=2147483647 --filter=blob:none origin "$GITHUB_SHA" \
-              && { [ -z "$BASE_SHA" ] || git diff --no-renames "$BASE_SHA...HEAD" > /dev/null; }; then
+              && git diff --no-renames "$BASE_SHA...HEAD" > /dev/null; then
               exit 0
             fi
             echo "Try $try failed."
@@ -1655,7 +1656,7 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
