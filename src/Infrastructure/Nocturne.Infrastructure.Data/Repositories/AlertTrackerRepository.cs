@@ -12,6 +12,13 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.Infrastructure.Data.Repositories;
 
 /// <summary>
+/// An excursion that is open, or whose opening or close owes work: <see cref="CloseOwedAt"/> is the
+/// stamp of a close that does. One that is open and not <see cref="IsTracked"/> is not the active
+/// excursion of its rule's tracker state, so no close of the rule ends it.
+/// </summary>
+public sealed record UnfinishedExcursion(Guid Id, bool IsOpen, bool IsTracked, bool OpeningOwed, DateTime? CloseOwedAt);
+
+/// <summary>
 /// Repository for alert tracker state and excursion persistence. Each call runs on its own context,
 /// or on the caller's <see cref="DbUnitOfWork"/> when constructed over one.
 /// Methods are virtual to allow mocking with CallBase in tests.
@@ -404,6 +411,26 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         await db.AlertExcursions.OfCondition().Where(e => e.Id == excursionId && e.OpenedOwedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), ct);
         return await instances.OrderBy(i => i.TriggeredAt).Select(i => (Guid?)i.Id).FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>
+    /// The rules' excursions that are open, or whose opening or close still owes work
+    /// (<see cref="IAlertRepository.SettleTransitionAsync"/>), test fires and notices left out.
+    /// </summary>
+    public async Task<IReadOnlyList<UnfinishedExcursion>> GetUnfinishedExcursionsAsync(
+        IReadOnlyCollection<Guid> alertRuleIds, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        return await db.AlertExcursions
+            .AsNoTracking()
+            .OfCondition()
+            .Where(e => alertRuleIds.Contains(e.AlertRuleId)
+                        && (e.EndedAt == null || e.OpenedOwedAt != null || e.ClosedOwedAt != null))
+            .Select(e => new UnfinishedExcursion(
+                e.Id, e.EndedAt == null, db.AlertTrackerState.Any(s => s.ActiveExcursionId == e.Id),
+                e.OpenedOwedAt != null, e.ClosedOwedAt))
+            .ToListAsync(ct);
     }
 
     private const int TransitionLockClass = 0x4E41_5254;

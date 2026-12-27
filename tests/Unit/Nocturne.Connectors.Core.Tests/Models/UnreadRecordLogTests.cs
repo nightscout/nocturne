@@ -116,4 +116,24 @@ public class UnreadRecordLogTests
         one.Length.Should().BeLessThanOrEqualTo(UnreadRecord.KeyMaxLength);
         one.Should().NotBe(other);
     }
+
+    [Fact]
+    public void ARecordIsRedatedOnce_AndOnlyWhileItIsLeftOut()
+    {
+        var log = new UnreadRecordLog();
+        log.AddLeftOut(new UnreadRecord(UnreadRecordKind.Insulin, "moved", null));
+        log.AddLeftOut(new UnreadRecord(UnreadRecordKind.Insulin, "stays", null));
+
+        log.AddRedated("moved");
+        log.AddRedated("read whole");
+        // The run signs in again and reads the same answer.
+        log.AddLeftOut(new UnreadRecord(UnreadRecordKind.Insulin, "moved", null));
+        log.AddRedated("moved");
+
+        log.Redated.Select(record => record.Key).Should().Equal("moved");
+        log.LeftOut.Should().HaveCount(2);
+
+        log.AddRead("moved");
+        log.Redated.Should().BeEmpty();
+    }
 }
