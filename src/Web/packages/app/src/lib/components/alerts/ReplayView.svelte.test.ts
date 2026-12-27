@@ -22,7 +22,7 @@ import {
   type AlertRuleResponse,
 } from "@nocturne/api-client";
 import Harness from "./ReplayViewHarness.test.svelte";
-import { nodeFromApi } from "./types";
+import { defaultPayload, nodeFromApi } from "./types";
 
 function transformed() {
   return transformChartData({
@@ -152,6 +152,23 @@ describe("ReplayView truths", () => {
     });
 
     await expect.poll(shown).toEqual(["true", "true"]);
+  });
+
+  it("reads an edited rule with a count of readings and leaves the editor's tree alone", async () => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+    const count = defaultPayload("glucose_count");
+
+    await render(Harness, {
+      props: {
+        result: { ...window(0), truthsByRule: { R1: truths(false, true, false) } },
+        rules: [{ id: "R1", name: "Night low", conditionType: AlertConditionType.Threshold }],
+        editingRuleId: "R1",
+        editingTree: nodeFromApi("composite", all(low, count))!,
+        fixedRules: true,
+      },
+    });
+
+    await expect.poll(shown).toEqual(["false", "true", "false"]);
   });
 
   it("reads a saved rule with one condition in a group as it is stored", async () => {

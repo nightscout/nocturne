@@ -75,7 +75,8 @@
     rules.flatMap((r) => {
       const { conditionType, conditionParams } =
         editingRuleId && r.id === editingRuleId && editingTree ? conditionBody(editingTree) : r;
-      const tree = nodeFromApi(conditionType, conditionParams);
+      // A copy: nodeFromApi writes into the tree, which can be the editor's own state.
+      const tree = nodeFromApi(conditionType, $state.snapshot(conditionParams));
       return r.id && tree ? [{ id: r.id, tree }] : [];
     })
   );

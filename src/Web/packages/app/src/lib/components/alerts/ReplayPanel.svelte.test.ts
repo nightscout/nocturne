@@ -167,15 +167,41 @@ describe("ReplayPanel", () => {
       expect(asked.requests).toHaveLength(3);
     });
 
-    it("takes the old replay away when the new one fails", async () => {
+    it("goes back on when the new replay fails, and can be switched off again", async () => {
       await render(ReplayPanel, {});
+      const first = asked.result;
       await expect.element(page.getByRole("switch", { name: "Disable Night low" })).toBeVisible();
       asked.result = null;
       await turn("Disable Night low");
 
       await expect.element(page.getByRole("alert")).toBeVisible();
-      expect(page.getByRole("switch").elements()).toHaveLength(0);
+      await expect.element(page.getByRole("switch", { name: "Disable Night low" })).toBeVisible();
       expect(asked.requests).toHaveLength(2);
+
+      asked.result = first;
+      await turn("Disable Night low");
+      await expect.poll(() => asked.requests).toHaveLength(3);
+      expect(request(2).excludedRuleIds).toEqual(["R1"]);
+      await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("is left out of the window on screen while only one hour of a new window is set", async () => {
+      await render(ReplayPanel, {});
+      await expect.element(page.getByRole("switch", { name: "Disable Night low" })).toBeVisible();
+      await page.getByLabelText("From").fill("10:00");
+      await turn("Disable Night low");
+
+      await expect.poll(() => asked.requests).toHaveLength(2);
+      expect(request(1)).toMatchObject({
+        from: "2026-03-04T05:00:00.123Z",
+        to: "2026-03-05T05:00:00.123Z",
+        excludedRuleIds: ["R1"],
+      });
+
+      await page.getByLabelText("To", { exact: true }).fill("11:00");
+      await expect.poll(() => asked.requests).toHaveLength(3);
+      expect(request(2).excludedRuleIds).toEqual(["R1"]);
+      expect(request(2).from).not.toBe(request(1).from);
     });
   });
 

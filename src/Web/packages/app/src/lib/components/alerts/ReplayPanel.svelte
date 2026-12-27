@@ -233,6 +233,11 @@
     toTime = toHHmm(to);
   }
 
+  /** The switches `result` was run with. */
+  let shownDisabledRuleIds = new Set<string>();
+
+  const excludedKeyOf = (ids: Set<string>) => [...ids].sort().join();
+
   /** `again` replays the window on screen, which stays there meanwhile, playhead included. */
   async function handleRun(again: boolean): Promise<void> {
     if (running) return;
@@ -245,7 +250,8 @@
         shown?.windowStart && shown.windowEnd
           ? { from: new Date(shown.windowStart), to: new Date(shown.windowEnd) }
           : computeRange();
-      const excludedRuleIds = disabledRuleIds.size > 0 ? [...disabledRuleIds] : undefined;
+      const disabled = disabledRuleIds;
+      const excludedRuleIds = disabled.size > 0 ? [...disabled] : undefined;
       const date = !range && selectedDate ? selectedDate.toString() : undefined;
       // Fetched alongside the replay rather than after it; falls back to the seeded
       // availableRules prop on error. A microtask later, so the effect below that calls this
@@ -276,9 +282,13 @@
 
       allRules = withUnsavedRule(await rulesList, tested);
       result = replayResult ?? null;
+      shownDisabledRuleIds = disabled;
     } catch (err) {
-      // What is on screen has other rules than the switches now say.
-      result = null;
+      // The old replay stays, so the switches have to say again what it was run with.
+      if (shown) {
+        disabledRuleIds = shownDisabledRuleIds;
+        lastExcludedKey = excludedKeyOf(shownDisabledRuleIds);
+      }
       runError = describeSubmitError(err, "Failed to run replay. Try again.");
     } finally {
       running = false;
@@ -297,18 +307,19 @@
   $effect(() => {
     const brushKey = brushDomain ? `${brushDomain[0].getTime()}-${brushDomain[1].getTime()}` : "";
     const key = `${selectedDate?.toString() ?? ""}|${fromTime}|${toTime}|${brushKey}`;
-    const excludedKey = [...disabledRuleIds].sort().join();
+    const excludedKey = excludedKeyOf(disabledRuleIds);
     if (running) return;
     const sameWindow = key === lastRunKey;
     if (sameWindow && excludedKey === lastExcludedKey) return;
     // Partial range — wait until the user has filled both endpoints rather
-    // than firing a half-baked replay every keystroke.
-    if (!brushDomain && ((fromTime && !toTime) || (!fromTime && toTime))) {
-      return;
-    }
-    lastRunKey = key;
+    // than firing a half-baked replay every keystroke. A switch still replays
+    // the window on screen.
+    const partial = !brushDomain && !fromTime !== !toTime;
+    const switched = excludedKey !== lastExcludedKey && untrack(() => result !== null);
+    if (partial && !switched) return;
+    if (!partial) lastRunKey = key;
     lastExcludedKey = excludedKey;
-    untrack(() => handleRun(sameWindow));
+    untrack(() => handleRun(sameWindow || partial));
   });
 </script>
 
