@@ -328,9 +328,15 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<int> DeleteTempBasalsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(TempBasal) && legacyIds.Contains(key.Key));
     public Task<int> DeleteBolusesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type is nameof(Bolus) or nameof(BolusCalculation) && legacyIds.Contains(key.Key));
 
+    /// <summary>Whether the store is down when stored spans are to be corrected.</summary>
+    public bool FailCorrections { get; set; }
+
     /// <summary>Gives the stored spans the length alone.</summary>
     public Task<int> CorrectTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
+        if (FailCorrections)
+            throw new ConnectorStoreUnavailableException("The store is down.", new InvalidOperationException());
+
         var corrected = 0;
         lock (_gate)
             foreach (var record in records)

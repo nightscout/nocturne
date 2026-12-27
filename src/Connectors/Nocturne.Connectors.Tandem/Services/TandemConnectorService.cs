@@ -302,8 +302,9 @@ public partial class TandemConnectorService
         var window = request.To is null
             ? (PublishWindow?)null
             : new PublishWindow(start.Date, end.Date.AddDays(1).AddTicks(-1));
+        var unended = activeTypes.Contains(SyncDataType.TempBasals) && !readsOwed ? await UnendedBasalAsync(device, cancellationToken) : null;
         var fetchFrom = window is null
-            ? activeTypes.Contains(SyncDataType.TempBasals) ? FromRunningBasal(start, request, position, first, time) : start
+            ? activeTypes.Contains(SyncDataType.TempBasals) ? FromRunningBasal(start, request, unended, position, first, time) : start
             : TimeBounds.Later(start.Date.AddDays(-1), first);
         var fetchTo = window is null ? end : TimeBounds.Earlier(end.AddDays(1), ceiling);
 
@@ -422,8 +423,15 @@ public partial class TandemConnectorService
         if (holdsStart)
             await StorePositionAsync(device, TandemPosition.HeldFrom(position, holdFrom), cancellationToken);
 
-        if (!Recorrecting && records.Basals is { } basals && activeTypes.Contains(SyncDataType.TempBasals))
-            await EndStoredBasalsAsync(basals, result, cancellationToken);
+        if (!Recorrecting && activeTypes.Contains(SyncDataType.TempBasals))
+        {
+            var ended = await EndStoredBasalsAsync(records.Basals, result, cancellationToken);
+            var dayBeforeUnanswered = window is null && fetched.Gaps.Any(gap => gap.From < start.Date);
+            if (!readsOwed && (!ended || dayBeforeUnanswered))
+                await RememberUnendedBasalAsync(device, unended, RunningBasal(start, request, unended), cancellationToken);
+            else if (window is null)
+                await RememberUnendedBasalAsync(device, unended, null, cancellationToken);
+        }
 
         var before = others.Count > 0 && start < resumePoint;
         var unclosed = await PublishAsync(records, before ? asked : activeTypes);
@@ -911,15 +919,51 @@ public partial class TandemConnectorService
         TimeBounds.Earlier(from, PumpDate(from, time).AddDays(1).AddTicks(-1));
 
     /// <summary>
-    /// <paramref name="start"/>, or where the newest stored basal started, so the run reads it together with the one that
-    /// ends it. One that ran for more than <see cref="TempBasal.MaxDuration"/> by then is left, or a pump that logs no
-    /// basal would have each run read more days.
+    /// <paramref name="start"/>, or where the <see cref="RunningBasal"/> started, so the run reads it together with the one
+    /// that ends it.
     /// </summary>
     private static DateTime FromRunningBasal(
-        DateTime start, SyncRequest request, TandemPosition? position, DateTime? first, TandemTimeResolver time) =>
-        request.Resume.Point(SyncDataType.TempBasals) is { } basal && start - basal <= TempBasal.MaxDuration
+        DateTime start, SyncRequest request, UnendedBasal? unended, TandemPosition? position, DateTime? first,
+        TandemTimeResolver time) =>
+        RunningBasal(start, request, unended) is { } basal
             ? TimeBounds.Earlier(start, TimeBounds.Later(TimeBounds.Later(OnPumpDate(basal, time), position?.NotBefore), first))
             : start;
+
+    /// <summary>
+    /// The start of the newest stored basal, or of an earlier one that a run could not give its end. One that ran for more
+    /// than <see cref="TempBasal.MaxDuration"/> by <paramref name="start"/> is left, or a pump that logs no basal would
+    /// have each run read more days.
+    /// </summary>
+    private static DateTime? RunningBasal(DateTime start, SyncRequest request, UnendedBasal? unended) =>
+        new[] { request.Resume.Point(SyncDataType.TempBasals), unended?.From }
+            .Where(basal => start - basal <= TempBasal.MaxDuration)
+            .Min();
+
+    /// <summary>
+    /// A stored basal that still has the end of an earlier read, although a run went on to store the next one: the day it
+    /// started on was not answered, or the store did not take its end.
+    /// </summary>
+    private sealed record UnendedBasal(DateTime From);
+
+    private static string UnendedBasalKey(TandemBffPump device) => $"unended-basal:{device.AssignmentId}";
+
+    private Task<UnendedBasal?> UnendedBasalAsync(TandemBffPump device, CancellationToken cancellationToken) =>
+        ReadStateBestEffortAsync(
+            "read which basal has no end yet",
+            null,
+            () => VendorStateAsync<UnendedBasal>(UnendedBasalKey(device), cancellationToken),
+            cancellationToken);
+
+    private async Task RememberUnendedBasalAsync(
+        TandemBffPump device, UnendedBasal? stored, DateTime? from, CancellationToken cancellationToken)
+    {
+        var next = from is { } at ? new UnendedBasal(at) : null;
+        if (next != stored)
+            await WriteStateBestEffortAsync(
+                "record which basal has no end yet",
+                () => SetVendorStateAsync(UnendedBasalKey(device), next, cancellationToken),
+                cancellationToken);
+    }
 
     private Task StorePositionAsync(TandemBffPump device, TandemPosition? position, CancellationToken cancellationToken) =>
         WriteStateBestEffortAsync(
@@ -1081,20 +1125,27 @@ public partial class TandemConnectorService
     }
 
     /// <summary>
-    /// Gives each stored span of <paramref name="basals"/> the length this read holds for it, unless a person set its own:
+    /// Gives each stored span of <paramref name="read"/> the length this read holds for it, unless a person set its own:
     /// a sync that read it as the pump's newest ended it at the point it had read to. It covers every span read, those the
-    /// run publishes nothing of included, since a run that stores the next basal is the last one led back to them
+    /// run publishes nothing of included, since once a run stored the next basal the newest one leads no run back to them
     /// (<see cref="FromRunningBasal"/>).
     /// </summary>
-    private async Task EndStoredBasalsAsync(TandemBasalSpans basals, SyncResult result, CancellationToken cancellationToken)
+    /// <returns>Whether the store took them.</returns>
+    private async Task<bool> EndStoredBasalsAsync(TandemBasalSpans? read, SyncResult result, CancellationToken cancellationToken)
     {
+        if (read is not { } basals)
+            return true;
+
         var ended = basals.Spans
             .Where(span => span.LegacyId is { } id && id != basals.Newest && !basals.EndUnknown.Contains(id) && !basals.OverDateSet.Contains(id))
             .Select(LengthOf)
             .ToList();
-        if (ended.Count > 0 && Publisher is { IsAvailable: true } publisher
-            && !await CorrectTempBasalsAsync(publisher, ended, await TreatmentPublishOriginAsync(), cancellationToken))
-            RecordPublishOutcome(result, SyncDataType.TempBasals, 0, success: false);
+        if (ended.Count == 0 || Publisher is not { IsAvailable: true } publisher
+            || await CorrectTempBasalsAsync(publisher, ended, await TreatmentPublishOriginAsync(), cancellationToken))
+            return true;
+
+        RecordPublishOutcome(result, SyncDataType.TempBasals, 0, success: false);
+        return false;
     }
 
     /// <summary>
