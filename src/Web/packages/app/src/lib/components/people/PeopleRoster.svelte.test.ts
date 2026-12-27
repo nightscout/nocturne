@@ -339,7 +339,8 @@ describe("a person's row", () => {
 
       await expect.element(row().getByTestId("reading-age")).toMatchTextContent(/20\s*m/);
     } finally {
-      readServerClock(Date.now(), Date.now());
+      const reset = Date.now();
+      readServerClock(reset, reset);
     }
   });
 

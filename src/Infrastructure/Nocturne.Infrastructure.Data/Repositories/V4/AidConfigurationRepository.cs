@@ -140,4 +140,11 @@ public class AidConfigurationRepository(INocturneDbContextFactory contexts) : IA
         rows.Reverse();
         return rows.ConvertAll(AidConfigurationMapper.ToDomainModel);
     }
+
+    /// <inheritdoc />
+    public async Task<bool> AnyAsync(CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.AidConfigurations.AnyAsync(ct);
+    }
 }

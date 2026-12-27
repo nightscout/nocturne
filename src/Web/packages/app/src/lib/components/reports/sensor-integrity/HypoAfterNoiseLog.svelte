@@ -3,6 +3,7 @@
    * Table of hypoglycemia events that followed a flagged window, with the insulin dosed during the
    * window. Factual log — it links a detection to a subsequent low, it does not assert causation.
    */
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import * as Table from "#lib/components/ui/table/index.js";
   import Moon from "@lucide/svelte/icons/moon";
   import type { SensorIntegrityHypoEvent } from "#lib/api/index.js";
@@ -15,6 +16,8 @@
   }
 
   let { events }: Props = $props();
+
+  const zone = getRecordZone();
 
   // DTO date fields are ISO strings at runtime despite their Date type; wrap before use.
   const startMs = (e: SensorIntegrityHypoEvent) =>
@@ -48,7 +51,9 @@
         {@const cluster = e.event?.cluster}
         {@const units = insulinTotal(e)}
         <Table.Row>
-          <Table.Cell class="font-medium">{formatDateTimeCompact(cluster?.start)}</Table.Cell>
+          <Table.Cell class="font-medium">
+            {formatDateTimeCompact(cluster?.start, zone.current)}
+          </Table.Cell>
           <Table.Cell>
             <ConfidenceBadge confidence={cluster?.confidence} />
           </Table.Cell>

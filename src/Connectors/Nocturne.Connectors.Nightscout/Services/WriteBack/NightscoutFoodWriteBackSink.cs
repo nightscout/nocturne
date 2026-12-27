@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
@@ -19,6 +21,14 @@ public class NightscoutFoodWriteBackSink(
     ILogger<NightscoutFoodWriteBackSink> logger)
     : NightscoutUpsertWriteBackSink<Food>(httpClient, configLoader, circuitBreaker, tenant, sentIds, food => food.Id, logger)
 {
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    {
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { FoodAmounts.OmitUnstated } },
+    };
+
+    /// <remarks>A 0 sent for an amount nobody stated would come back from Nightscout as a stated one.</remarks>
+    protected override JsonSerializerOptions SerializerOptions => Options;
+
     protected override string Endpoint => "/api/v1/food";
 
     /// <remarks>A food is announced as created also when it was stored before.</remarks>

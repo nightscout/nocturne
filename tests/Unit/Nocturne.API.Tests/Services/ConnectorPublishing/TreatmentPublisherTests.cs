@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
@@ -71,7 +72,7 @@ public class TreatmentPublisherTests
         _publisher = CreatePublisher(new AuditContext());
     }
 
-    private TreatmentPublisher CreatePublisher(IAuditContext auditContext)
+    private TreatmentPublisher CreatePublisher(IAuditContext auditContext, MutationAuditHorizon? auditHorizon = null)
     {
         return new TreatmentPublisher(
             _mockTreatmentService.Object,
@@ -87,6 +88,7 @@ public class TreatmentPublisherTests
             _mockPatientInsulinRepository.Object,
             _mockBasalRateResolver.Object,
             Mock.Of<IPatientDeviceStamper>(),
+            auditHorizon ?? TestAuditHorizon.NeverPurged(),
             auditContext,
             new PublishSkipTally(),
             new SettableTenantAccessor(),
@@ -1883,28 +1885,46 @@ public class TreatmentPublisherTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task WithdrawDosesAsync_DeletesAsTheSystem_AndHasWhatWasDeletedTakenOutOfNightscout(bool found)
+    public async Task WithdrawTreatmentsAsync_DeletesAsTheSystem_AndHasWhatWasDeletedTakenOutOfNightscout(bool found)
     {
         var actor = new AuditContext();
         var asSystem = false;
         var keys = new HashSet<string> { "glooko_carbs" };
         var row = new CarbIntake { Id = Guid.CreateVersion7(), Carbs = 40 };
         _mockCarbIntakeRepository
-            .Setup(r => r.WithdrawUneditedAsync("glooko-connector", keys, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Setup(r => r.WithdrawUneditedAsync("glooko-connector", keys, null, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .Callback(() => asSystem = actor.IsSystem)
             .ReturnsAsync(found ? [row] : []);
 
-        (await CreatePublisher(actor).WithdrawDosesAsync(SyncDataType.CarbIntake, "glooko-connector", keys))
+        (await CreatePublisher(actor).WithdrawTreatmentsAsync(SyncDataType.CarbIntake, "glooko-connector", keys))
             .Should().Be(found ? 1 : 0);
 
         asSystem.Should().BeTrue();
-        _mockTreatmentService.Verify(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<int>>>()), Times.Once);
+        _mockTreatmentService.Verify(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyList<CarbIntake>>>>()), Times.Once);
+    }
+
+    /// <summary>A table that marks no edited fields is read from the audit log, which is purged.</summary>
+    [Fact]
+    public async Task WithdrawTreatmentsAsync_OfNotes_SaysSinceWhenTheAuditLogIsComplete()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 4, 9, 0, 0, TimeSpan.Zero));
+        var keys = new HashSet<string> { "glooko_note" };
+        var row = new Note { Id = Guid.CreateVersion7() };
+        _mockNoteRepository
+            .Setup(r => r.WithdrawUneditedAsync(
+                "glooko-connector", keys, new DateTime(2026, 11, 4, 9, 0, 0, DateTimeKind.Utc), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([row]);
+
+        (await CreatePublisher(new AuditContext(), TestAuditHorizon.KeptFor(30, clock))
+            .WithdrawTreatmentsAsync(SyncDataType.Notes, "glooko-connector", keys)).Should().Be(1);
+
+        _mockTreatmentService.Verify(s => s.SettleWithdrawnPumpEventsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<DateTime?>()), Times.Never);
     }
 
     [Fact]
-    public async Task WithdrawDosesAsync_OfATypeThatIsNoDose_IsRefused()
+    public async Task WithdrawTreatmentsAsync_OfATypeThatIsNoTreatment_IsRefused()
     {
-        var withdraw = () => _publisher.WithdrawDosesAsync(SyncDataType.Notes, "glooko-connector", new HashSet<string> { "a" });
+        var withdraw = () => _publisher.WithdrawTreatmentsAsync(SyncDataType.Glucose, "glooko-connector", new HashSet<string> { "a" });
 
         await withdraw.Should().ThrowAsync<ArgumentOutOfRangeException>();
     }

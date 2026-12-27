@@ -203,7 +203,7 @@
   /** A record the dialog opened on keeps its offset, also when it has none. */
   function utcOffsetOf(kind: EntryCategoryId): number | undefined {
     const opened = openedRecord(kind);
-    return opened ? opened.data.utcOffset : utcOffsetAt(millsOf(kind));
+    return opened ? opened.data.utcOffset : utcOffsetAt(millsOf(kind), zone.current);
   }
 
   let carbsPendingFoods = $state<PendingFood[]>([]);
@@ -866,7 +866,12 @@
       />
     {:else}
       <input {...createBolusForm.fields.timestamp.as("hidden", timestampOf("bolus"))} />
-      <input {...createBolusForm.fields.utcOffset.as("hidden", utcOffsetAt(millsOf("bolus")))} />
+      <input
+        {...createBolusForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("bolus"), zone.current)
+        )}
+      />
       {#if correlationId}
         <input {...createBolusForm.fields.correlationId.as("hidden", correlationId)} />
       {/if}
@@ -938,7 +943,10 @@
     {:else}
       <input {...createCarbIntakeForm.fields.timestamp.as("hidden", timestampOf("carbs"))} />
       <input
-        {...createCarbIntakeForm.fields.utcOffset.as("hidden", utcOffsetAt(millsOf("carbs")))}
+        {...createCarbIntakeForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("carbs"), zone.current)
+        )}
       />
       {#if correlationId}
         <input {...createCarbIntakeForm.fields.correlationId.as("hidden", correlationId)} />
@@ -988,7 +996,10 @@
     {:else}
       <input {...createBGCheckForm.fields.timestamp.as("hidden", timestampOf("bgCheck"))} />
       <input
-        {...createBGCheckForm.fields.utcOffset.as("hidden", utcOffsetAt(millsOf("bgCheck")))}
+        {...createBGCheckForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("bgCheck"), zone.current)
+        )}
       />
       <input {...createBGCheckForm.fields.glucose.as("hidden", sections.bgCheck?.glucose ?? 0)} />
       <input
@@ -1037,7 +1048,12 @@
         <input {...createNoteForm.fields.correlationId.as("hidden", correlationId)} />
       {/if}
       <input {...createNoteForm.fields.timestamp.as("hidden", timestampOf("note"))} />
-      <input {...createNoteForm.fields.utcOffset.as("hidden", utcOffsetAt(millsOf("note")))} />
+      <input
+        {...createNoteForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("note"), zone.current)
+        )}
+      />
       <input {...createNoteForm.fields.text.as("hidden", sections.note?.text ?? "")} />
       <input
         {...createNoteForm.fields.isAnnouncement.as(
@@ -1080,7 +1096,7 @@
       <input
         {...createDeviceEventForm.fields.utcOffset.as(
           "hidden",
-          utcOffsetAt(millsOf("deviceEvent"))
+          utcOffsetAt(millsOf("deviceEvent"), zone.current)
         )}
       />
       <input
@@ -1136,7 +1152,7 @@
       <input
         {...createBasalInjectionForm.fields.utcOffset.as(
           "hidden",
-          utcOffsetAt(millsOf("basalInjection"))
+          utcOffsetAt(millsOf("basalInjection"), zone.current)
         )}
       />
       {#if correlationId}
