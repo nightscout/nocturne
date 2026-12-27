@@ -198,21 +198,22 @@ internal sealed class DeviceStatusService(
     }
 
     public Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default) =>
-        DeleteAsync(id, upstreamDeletion, cancellationToken);
+        DeleteAsync(id, upstreamDeletion, keepsSuspensions: false, cancellationToken);
 
     public Task<bool> DeleteDeviceStatusHereAsync(string id, CancellationToken cancellationToken = default) =>
-        DeleteAsync(id, upstream: null, cancellationToken);
+        DeleteAsync(id, upstream: null, keepsSuspensions: true, cancellationToken);
 
     /// <remarks>
     /// The id may be only the wire form of the stored one; the status read under it is also what the
     /// delete announces.
     /// </remarks>
-    private async Task<bool> DeleteAsync(string id, IUpstreamDeletion<DeviceStatus>? upstream, CancellationToken cancellationToken)
+    private async Task<bool> DeleteAsync(
+        string id, IUpstreamDeletion<DeviceStatus>? upstream, bool keepsSuspensions, CancellationToken cancellationToken)
     {
         if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId } deleted
             || await upstream.AroundAsync(
                 storedId,
-                () => decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken, deleted.AnchorId),
+                () => decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken, deleted.AnchorId, keepsSuspensions),
                 count => count > 0,
                 cancellationToken) == 0)
             return false;
@@ -236,11 +237,13 @@ internal sealed class DeviceStatusService(
             logger.LogWarning(
                 "Bulk delete matched the maximum of {Limit} records — results may be truncated", BulkDeleteLimit);
 
+        // A find of one id is a delete of that status, not a cleanup.
+        var keepsSuspensions = find.GetEqualityValues("_id") is not { Count: 1 };
         var deleted = new List<DeviceStatus>();
         foreach (var status in matching.Where(s => s.IsValid != false))
         {
             if (!string.IsNullOrEmpty(status.Id)
-                && await decomposer.DeleteStoredAsync(status.Id, WriteOrigin.Live, cancellationToken, status.AnchorId) > 0)
+                && await decomposer.DeleteStoredAsync(status.Id, WriteOrigin.Live, cancellationToken, status.AnchorId, keepsSuspensions) > 0)
                 deleted.Add(status);
         }
 

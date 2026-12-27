@@ -137,7 +137,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         if (repeated is not null)
             footprint?.Add(repeated.Timestamp);
         var created = once is null
-            ? await Repository.CreateAsync(model, WriteOrigin.Live, ct)
+            ? await CreateRecordAsync(model, ct)
             : await ((IRepeatableCreateRepository<TModel>)Repository).CreateOnceAsync(model, once.IsRepeat, WriteOrigin.Live, ct);
         footprint?.Add(created.Timestamp);
         if (repeated is not null && repeated.CorrelationId != created.CorrelationId)
@@ -240,7 +240,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
 
         try
         {
-            var updated = await Repository.UpdateAsync(id, model, WriteOrigin.Live, ct);
+            var updated = await UpdateRecordAsync(existing, model, ct);
             if (existing.CorrelationId != updated.CorrelationId)
                 HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.Regrouped(updated, existing.CorrelationId);
             TenantCacheWriteFootprint.Of(HttpContext)?.AddRange([existing.Timestamp, updated.Timestamp]);
@@ -279,6 +279,20 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
             return NotFound();
         }
     }
+
+    /// <summary>
+    /// Creates the record, or updates the one its sync key names. Override where the write reaches further than the repository.
+    /// </summary>
+    protected virtual Task<TModel> CreateRecordAsync(TModel model, CancellationToken ct) =>
+        Repository.CreateAsync(model, WriteOrigin.Live, ct);
+
+    /// <summary>
+    /// Writes <paramref name="model"/> onto <paramref name="existing"/>. Override where the write reaches further than the
+    /// repository.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">No live record has the id.</exception>
+    protected virtual Task<TModel> UpdateRecordAsync(TModel existing, TModel model, CancellationToken ct) =>
+        Repository.UpdateAsync(existing.Id, model, WriteOrigin.Live, ct);
 
     /// <summary>
     /// Deletes the record. Override where the delete reaches further than the repository.

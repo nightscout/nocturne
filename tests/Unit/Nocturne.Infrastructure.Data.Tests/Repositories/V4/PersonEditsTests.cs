@@ -976,7 +976,7 @@ public class PersonEditsTests : IDisposable
     [
         "Id", "TenantId", "Device", "App", "DataSource", "WriterGrantId", "CorrelationId", "LegacyId", "SyncIdentifier",
         "UtcOffset", "PatientDeviceId", "SysCreatedAt", "SysUpdatedAt", "DeletedAt", "AdditionalPropertiesJson", "EditedFields", "IsDuplicate",
-        "WrittenLive", "WriteBackSentFingerprint", "UpstreamFingerprint", "DeviceId", "PumpRecordId",
+        "WrittenLive", "WriteBackSentFingerprint", "StayedCopyIds", "UpstreamFingerprint", "DeviceId", "PumpRecordId",
         "BolusCalculationId", "ApsSnapshotId", "IsInferred", "InferenceHidden", "LatestPossibleMills",
         "LegacyIdHash", "SplitCarbsHash", "CreatedBySubjectId", "Moved", "IsSecondaryStream", "Rssi", "Source", "SupersededById",
         "ReopenedIntoWindow", "CreatedAt", "UpdatedAt",

@@ -621,7 +621,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
         ModelConventions.ConfigureDuplicateFlags(modelBuilder);
 
-        ModelConventions.ConfigureEditedFields(modelBuilder);
+        ModelConventions.ConfigureListsStoredAsText(modelBuilder);
 
         ModelConventions.ConfigureLegacyIdCase(modelBuilder);
 
