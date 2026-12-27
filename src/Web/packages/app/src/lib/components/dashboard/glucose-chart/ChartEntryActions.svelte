@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from "svelte-sonner";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
@@ -48,11 +49,11 @@
     if (inspection?.activeDialog === "picker") inspection.close();
   }
 
-  function openEditor(entry: EntryRecord) {
+  function openEditor(entry: EntryRecord, correlated = realtimeStore.findCorrelatedEntries(entry)) {
     closeActions();
     editEntry = entry;
     newEntryMills = undefined;
-    correlatedRecords = realtimeStore.findCorrelatedEntries(entry);
+    correlatedRecords = correlated;
     entryEditDialog.open = true;
   }
 
@@ -77,24 +78,32 @@
    * proximity, lists them all to choose from.
    */
   export async function editTreatment(treatmentId: string): Promise<void> {
-    let entry: EntryRecord | null = realtimeStore.findEntryByTreatmentId(treatmentId) ?? null;
+    const held = realtimeStore.findEntryByTreatmentId(treatmentId);
+    let found: { entry: EntryRecord; correlated?: EntryRecord[] } | null = held
+      ? { entry: held }
+      : null;
 
-    if (!entry) {
-      const result = await fresh(getEntryByTreatmentId({ treatmentId }));
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- generated entry shape bridged to the app EntryRecord union
-      entry = result as EntryRecord | null;
+    if (!found) {
+      try {
+        found = await fresh(getEntryByTreatmentId({ treatmentId }));
+      } catch (err) {
+        console.error("Failed to load an entry:", err);
+        toast.error("Could not load this entry. Try again.");
+        return;
+      }
     }
 
-    if (!entry) {
+    if (!found) {
       console.warn(`[ChartEntryActions] No entry found for treatmentId: ${treatmentId}`);
       return;
     }
 
+    const { entry, correlated } = found;
     const time = new Date(entry.data.mills ?? 0);
     const nearby = findNearby(time);
 
     if (nearby.length <= 1) {
-      openEditor(entry);
+      openEditor(entry, correlated);
     } else {
       markerPick = { time, entries: nearby };
     }
@@ -112,7 +121,7 @@
     markerPick = null;
     inspection?.selectDialog(type);
   }}
-  onEdit={openEditor}
+  onEdit={(entry) => openEditor(entry)}
   onLog={openNewEntry}
   onClose={closeActions}
 />

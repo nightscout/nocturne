@@ -38,13 +38,21 @@
     subtitle = "Last 24 hours",
   }: ComponentProps = $props();
 
-  const LISTS = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
+  const LISTS = [
+    "boluses",
+    "carbIntakes",
+    "bgChecks",
+    "notes",
+    "deviceEvents",
+    "basalInjections",
+  ] as const;
   const LIST_CATEGORIES = {
     boluses: "bolus",
     carbIntakes: "carbs",
     bgChecks: "bgCheck",
     notes: "note",
     deviceEvents: "deviceEvent",
+    basalInjections: "basalInjection",
   } as const;
 
   const realtimeStore = getRealtimeStore();
