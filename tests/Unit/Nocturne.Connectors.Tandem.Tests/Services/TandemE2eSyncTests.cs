@@ -1148,6 +1148,39 @@ public partial class TandemE2eSyncTests
         publisher.StateSpans.Should().HaveCountGreaterThan(1);
     }
 
+    private static Fixture WithABolusWithNoAmount() => new(
+        pumperJson: PumperJson.Replace("2026-05-14T00:01:00", "2026-05-12T00:00:00"),
+        pumpLogsJson: StraddlingBolusJson.Replace("\"insulinDelivered\": 3.53, ", ""));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_recorrection_moves_the_stored_row_of_a_bolus_that_now_has_no_amount(bool refused)
+    {
+        var fixture = WithABolusWithNoAmount();
+        fixture.Publisher.FailRedates = refused;
+
+        var result = await fixture.RunAsync(SyncRequest.Recorrection(Utc(2026, 5, 14, 0, 0, 0), Utc(2026, 5, 15, 0, 0, 0)));
+
+        result.Success.Should().Be(!refused);
+        (result.DosesUnreadable, result.DosesRedated).Should().Be((1, refused ? 0 : 1));
+        fixture.Publisher.Boluses.Should().BeEmpty("no amount is known to store");
+        if (!refused)
+            fixture.Publisher.RedatedBoluses.Should().ContainSingle().Which.Should().BeEquivalentTo(
+                new { LegacyId = "tandem_bolus_1583", Timestamp = Utc(2026, 5, 14, 4, 2, 0), UtcOffset = -240 });
+    }
+
+    [Fact]
+    public async Task An_ordinary_sync_does_not_move_the_stored_row_of_a_bolus_that_now_has_no_amount()
+    {
+        var fixture = WithABolusWithNoAmount();
+
+        var result = await fixture.RunAsync(new SyncRequest { From = Utc(2026, 5, 14, 0, 0, 0), To = Utc(2026, 5, 15, 0, 0, 0) });
+
+        (result.DosesUnreadable, result.DosesRedated).Should().Be((1, 0));
+        fixture.Publisher.RedatedBoluses.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task An_ordinary_sync_moves_no_stored_bolus_or_carb_intake()
     {

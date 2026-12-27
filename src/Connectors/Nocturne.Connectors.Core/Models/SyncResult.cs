@@ -81,6 +81,18 @@ public class SyncResult
     public int DosesUnreadable { get; set; }
 
     /// <summary>
+    /// How many of <see cref="DosesUnreadable"/> a re-correction (<see cref="SyncRequest.IsRecorrection"/>) left at no
+    /// wrong time: it moved their stored rows, or looked for them by ids that hold no amount and found none.
+    /// </summary>
+    public int DosesRedated { get; set; }
+
+    /// <summary>
+    /// Carb entries left out because the source gives them only on its graph, where they can be the carbs of a meal or
+    /// a bolus drawn again.
+    /// </summary>
+    public int CarbsLeftOut { get; set; }
+
+    /// <summary>
     /// Foods left out because the source gave them no id, and they cannot be told apart from a stored food with the
     /// same time and carbs.
     /// </summary>

@@ -4,12 +4,12 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace Nocturne.Infrastructure.Data.Entities;
 
 /// <summary>
-/// PostgreSQL entity recording a platform-admin connector cursor reset job
+/// PostgreSQL entity recording a connector cursor reset or a time zone re-import
 /// (<see cref="Nocturne.Core.Contracts.Connectors.IConnectorResetJobRepository"/>).
 /// </summary>
 /// <remarks>
 /// Operator metadata, not tenant data: rows carry a <see cref="TenantId"/> for filtering but the
-/// table is deliberately not tenant-scoped (no RLS) — it is read cross-tenant by platform-admin
+/// table is deliberately not tenant-scoped (no RLS): it is read cross-tenant by platform-admin
 /// endpoints and contains job lifecycle state only, no health data.
 /// </remarks>
 [Table("connector_reset_jobs")]
@@ -63,8 +63,8 @@ public class ConnectorResetJobEntity
     public string? ConnectorsJson { get; set; }
 
     /// <summary>
-    /// The lower bound and data types asked for, serialized, and nothing else. Null on a row an older
-    /// version stored, which only the process that stored it can run.
+    /// The lower bound and data types a reset was asked for, serialized, and nothing else. Null on a re-import, and
+    /// on a reset an older version stored, which only the process that stored it can run.
     /// </summary>
     [Column("request_json", TypeName = "jsonb")]
     public string? RequestJson { get; set; }
@@ -79,4 +79,11 @@ public class ConnectorResetJobEntity
     /// <summary>The runs in a row that were cut off part way through a connector and could not store it.</summary>
     [Column("interruptions")]
     public int Interruptions { get; set; }
+
+    /// <summary>
+    /// Where the re-import of each connector starts, serialized. Null on a reset. It has a column of its own because
+    /// an older version runs every live row with a <see cref="RequestJson"/> as a reset.
+    /// </summary>
+    [Column("recorrection_json", TypeName = "jsonb")]
+    public string? RecorrectionJson { get; set; }
 }

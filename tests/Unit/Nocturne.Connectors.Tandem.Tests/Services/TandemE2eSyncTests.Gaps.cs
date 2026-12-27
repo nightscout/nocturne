@@ -415,7 +415,8 @@ public partial class TandemE2eSyncTests
     /// <summary>One run over 14 to 18 May whose log is <paramref name="log"/> as it stands, with times that cannot be read.</summary>
     private static Task<(Fixture Fixture, SyncResult Result)> RunOverAsync(params string[] log) => RunOverAsync(null, log);
 
-    private static async Task<(Fixture Fixture, SyncResult Result)> RunOverAsync(StoringConnectorPublisher? store, string[] log)
+    private static async Task<(Fixture Fixture, SyncResult Result)> RunOverAsync(
+        StoringConnectorPublisher? store, string[] log, SyncRequest? request = null)
     {
         var fixture = new Fixture(
             PumperUpTo("2026-05-18T10:00:00", first: "2026-05-10T00:00:00"), publisher: store, clock: At(5, 18, 15), timezoneOffset: 0, timeZoneId: "UTC")
@@ -424,7 +425,7 @@ public partial class TandemE2eSyncTests
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(PumpLogsOf(log), Encoding.UTF8, "application/json") }
                 : null,
         };
-        var result = await fixture.RunAsync();
+        var result = await fixture.RunAsync(request);
         result.Success.Should().BeTrue();
         return (fixture, result);
     }
@@ -634,6 +635,24 @@ public partial class TandemE2eSyncTests
 
         fixture.Publisher.Boluses.Should().ContainSingle().Which.Insulin.Should().Be(stored);
         result.DosesUnreadable.Should().Be(1);
+    }
+
+    /// <summary>A bolus stored with one part of its amount moves with the others; a dose that names no bolus has no row to move.</summary>
+    [Fact]
+    public async Task A_recorrection_tells_the_doses_it_moved_from_those_it_could_not_name()
+    {
+        var (_, result) = await RunOverAsync(
+            null,
+            [
+                .. Request(1100, "2026-05-15T22:00:00", 0, 0, 1, 25, 180),
+                Completed(20, 1110, "2026-05-15T22:01:00", 1),
+                System.Text.RegularExpressions.Regex.Replace(
+                    Completed(21, 1300, "2026-05-16T01:01:00", 3), "\"insulinDelivered\": [0-9.]+, ", ""),
+                Completed(20, 1400, "2026-05-16T03:00:00", 5).Replace("\"bolusId\": 7, ", ""),
+            ],
+            SyncRequest.Recorrection(Utc(2026, 5, 14, 0, 0, 0), Utc(2026, 5, 18, 0, 0, 0)));
+
+        (result.DosesUnreadable, result.DosesRedated).Should().Be((2, 1));
     }
 
     [Fact]

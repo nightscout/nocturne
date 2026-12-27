@@ -32,6 +32,9 @@ public sealed class HeartRateRepository
 
     protected override void Apply(HeartRateEntity entity, HeartRate model) => HeartRateMapper.UpdateEntity(entity, model);
 
+    protected override IQueryable<HeartRateEntity> WithoutHidden(IQueryable<HeartRateEntity> query, HiddenSourceSpans hidden) =>
+        query.ExceptHidden(hidden);
+
     protected override HeartRate ForUpdate(HeartRateEntity stored, HeartRate record)
     {
         record.Type ??= stored.Type;
