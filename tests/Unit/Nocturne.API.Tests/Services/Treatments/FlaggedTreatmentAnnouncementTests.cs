@@ -21,7 +21,7 @@ using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 
-namespace Nocturne.API.Tests.Services.Realtime;
+namespace Nocturne.API.Tests.Services.Treatments;
 
 /// <summary>What alarm clients are sent, and v1 and v3 clients are served, of an uploaded treatment flagged as an announcement.</summary>
 [Trait("Category", "Unit")]

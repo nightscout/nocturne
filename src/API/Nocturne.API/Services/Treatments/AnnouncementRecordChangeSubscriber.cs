@@ -1,4 +1,4 @@
-using Nocturne.API.Services.Treatments;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
@@ -6,7 +6,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
-namespace Nocturne.API.Services.Realtime;
+namespace Nocturne.API.Services.Treatments;
 
 /// <summary>
 /// Sends a treatment of any type flagged as an announcement to alarm clients as Nightscout's <c>announcement</c>, once,
