@@ -123,7 +123,8 @@ internal sealed class DeviceStatusService(
 
     /// <summary>A status with neither a snapshot nor an override that opens a span stores nothing under its id.</summary>
     private string? ReasonFor(DeviceStatus status) =>
-        decomposer.HasLegacyKeyedSnapshot(status) || status.Override is { Active: true } ? UnstorableText.ReasonFor(status) : null;
+        UnstorableText.TimeReasonFor(status)
+        ?? (decomposer.HasLegacyKeyedSnapshot(status) || status.Override is { Active: true } ? UnstorableText.ReasonFor(status) : null);
 
     public Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
         IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default)

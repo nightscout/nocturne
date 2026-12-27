@@ -256,8 +256,8 @@ public class Treatment : ProcessableDocumentBase
         if (TryParseIsoMills(Timestamp, out mills))
             return mills;
 
-        if (_date is > 0)
-            return _date.Value;
+        if (_date is { } date && (date > 0 || !RepresentableInstant.Holds(date)))
+            return date;
 
         return 0;
     }
@@ -289,9 +289,9 @@ public class Treatment : ProcessableDocumentBase
             if (string.IsNullOrEmpty(_created_at))
             {
                 var mills = ResolveMills();
-                if (mills > 0)
+                if (mills > 0 && RepresentableInstant.Of(mills) is { } at)
                 {
-                    return IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(mills));
+                    return IsoTimestamp.Format(at);
                 }
             }
             return _created_at;

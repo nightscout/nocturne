@@ -228,13 +228,10 @@ public static class NightscoutUploadBody
     /// <summary>Reads a number of Unix milliseconds in a time field that is text as its ISO 8601 form, and zero as no time.</summary>
     private sealed class MillisecondsOrTextConverter : FlexibleStringConverter
     {
-        private static readonly double Earliest = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
-        private static readonly double Latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-
         public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType != JsonTokenType.Number || !reader.TryGetDouble(out var mills)
-                || mills < Earliest || mills > Latest)
+                || mills < RepresentableInstant.EarliestMills || mills > RepresentableInstant.LatestMills)
                 return base.Read(ref reader, typeToConvert, options);
 
             return mills == 0 ? null : IsoTimestamp.FromUnixMilliseconds((long)mills);
@@ -274,7 +271,7 @@ public static class NightscoutUploadBody
     }
 
     /// <summary>Reads the text of a time in a field that holds Unix milliseconds.</summary>
-    private sealed class MillisecondsFromTextConverter : FlexibleNullableLongConverter
+    private sealed class MillisecondsFromTextConverter : FlexibleNullableMillsConverter
     {
         public override long? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
             base.Read(ref reader, typeToConvert, options)
