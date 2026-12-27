@@ -379,14 +379,13 @@ public class MyLifeConnectorService(
                         .Where(basal => Ticks(basal.StartTimestamp) <= endTicks)
                         .ToList();
                     withoutRate.RemoveAll(ev => ev.EventDateTime > endTicks);
+                    Unread.Take(
+                        UnreadRecordKind.Insulin,
+                        MyLifeStateSpanMapper.BasalRecordsOf([.. batch.Events], sinceTicks, endTicks, withoutRate));
                     if (withoutRate.Count > 0)
-                    {
-                        // Not in Unread: a person reads that as doses left out, and these are
-                        // stored, with an unknown rate.
                         _logger.LogWarning(
                             "[{ConnectorSource}] {Count} basal events of {Month} have no rate or amount that can be read",
                             ConnectorSource, withoutRate.Count, batch.Month);
-                    }
 
                     await PublishRecordTypeAsync(result, types,
                         tempBasals, config, cancellationToken, batch.Month, dataType: SyncDataType.StateSpans);

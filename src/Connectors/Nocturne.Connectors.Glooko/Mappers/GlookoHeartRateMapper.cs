@@ -29,17 +29,14 @@ public class GlookoHeartRateMapper(string connectorSource, GlookoTimeMapper time
             {
                 if (m.SoftDeleted || m.RestingHeartrate is not > 0) continue;
 
-                var rawTimestamp = _timeMapper.GetRawGlookoDate(m.Timestamp ?? string.Empty, null);
-                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
+                var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(RawTime(m));
 
-                var bpm = (int)Math.Round(m.RestingHeartrate.Value, MidpointRounding.AwayFromZero);
+                var bpm = Whole(m);
                 if (bpm <= 0) continue;
-
-                var key = !string.IsNullOrEmpty(m.Guid) ? m.Guid! : $"ssv2_biometric:{rawTimestamp.Ticks}:{bpm}";
 
                 results.Add(new HeartRate
                 {
-                    Id = GlookoHealthIds.Derive("ssv2_biometric", key).ToString(),
+                    Id = IdOf(m),
                     Timestamp = correctedTimestamp,
                     Bpm = bpm,
                     Accuracy = 0,
@@ -59,4 +56,19 @@ public class GlookoHeartRateMapper(string connectorSource, GlookoTimeMapper time
 
         return results;
     }
+
+    /// <summary>The ids of the heart rates whose measurements Glooko deleted.</summary>
+    public IReadOnlySet<string> DeletedIds(IReadOnlyList<GlookoSsv2BiometricMeasurement> measurements) => GlookoDeletions.RowIds(measurements, IdOf);
+
+    /// <inheritdoc cref="GlookoDeletions.UnsettledFrom{T}"/>
+    public DateTime? UnsettledFrom(IEnumerable<GlookoSsv2BiometricMeasurement?> measurements) => GlookoDeletions.UnsettledFrom(measurements, RawTime);
+
+    private DateTime RawTime(GlookoSsv2BiometricMeasurement measurement) => _timeMapper.GetRawGlookoDate(measurement.Timestamp ?? string.Empty, null);
+
+    private static int Whole(GlookoSsv2BiometricMeasurement measurement) => (int)Math.Round(measurement.RestingHeartrate ?? 0, MidpointRounding.AwayFromZero);
+
+    private string IdOf(GlookoSsv2BiometricMeasurement measurement) =>
+        GlookoHealthIds.Derive(
+            "ssv2_biometric",
+            !string.IsNullOrEmpty(measurement.Guid) ? measurement.Guid : $"ssv2_biometric:{RawTime(measurement).Ticks}:{Whole(measurement)}").ToString();
 }

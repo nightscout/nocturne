@@ -156,6 +156,32 @@ public sealed class DecomposedActivityKeys(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> WithdrawUneditedSpansAsync(
+        string source, IReadOnlySet<string> ids, DateTime? auditedSince, CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+            return new HashSet<string>();
+
+        string[] keys = [.. ids];
+        await using var db = await contexts.CreateAsync(ct);
+        var reopened = new HashSet<Guid>();
+        var deleted = await db.ExecuteInTransactionAsync(async token =>
+        {
+            reopened.Clear();
+            var spans = await StateSpanWithdrawal.DeleteUneditedAsync(
+                db, Spans(db).FromSource(SourcedLegacyRows.Spans, source, keys), auditedSince, db.AuditContext,
+                $"data_source={source};legacy_id={string.Join(",", keys)}", reopened, token);
+            return spans.Select(s => s.LegacyId!).ToHashSet(StringComparer.Ordinal);
+        }, ct: ct);
+
+        if (deleted.Count > 0)
+            await changes.PublishWrittenAsync([typeof(StateSpan)]);
+        await ReopenedSpans.AnnounceAsync(db, reopened, changes, logger);
+
+        return deleted;
+    }
+
+    /// <inheritdoc />
     public async Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default)
     {

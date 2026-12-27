@@ -633,6 +633,27 @@ public class ConnectionServiceTests
     }
 
     [Theory]
+    [InlineData("""["HeartRate","Sleep"]""", "HeartRate", "Sleep")]
+    [InlineData("""{"not":"a list"}""")]
+    [InlineData(null)]
+    public async Task AConnectorNamesTheTypesItsTokenHasNoRightToRead(string? stored, params string[] shown)
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "nocturneremote", Name = "nocturneremote", Status = ConnectionStatus.Active, IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+        });
+        _connectorState
+            .Setup(c => c.VendorAsync(
+                DataSources.NocturneRemoteConnector, ConnectorTypesNotPermitted.VendorStateKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored is null ? null : JsonNode.Parse(stored));
+
+        var overview = await ListAsync();
+
+        overview.Connections.Should().ContainSingle().Which.TypesNotPermitted.Should().Equal(shown);
+    }
+
+    [Theory]
     [InlineData("""{"uploadedAt":1767258000000,"seenAt":1767258100000,"pumpTime":"x"}""", 1767258000000)]
     [InlineData("""{"uploadedAt":0}""", null)]
     [InlineData("""{"uploadedAt":-5}""", null)]

@@ -392,7 +392,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
             await db.Boluses.ExecuteUpdateAsync(u => u.SetProperty(b => b.EditedFields, (string[]?)null));
         (await HeldAsync()).Should().Equal((3, 0));
 
-        (await PublishingAsync(p => p.Treatments.WithdrawDosesAsync(SyncDataType.Boluses, Pump, new HashSet<string> { "dose" }))).Should().Be(1);
+        (await PublishingAsync(p => p.Treatments.WithdrawTreatmentsAsync(SyncDataType.Boluses, Pump, new HashSet<string> { "dose" }))).Should().Be(1);
 
         (await HeldAsync()).Should().BeEmpty();
     }
