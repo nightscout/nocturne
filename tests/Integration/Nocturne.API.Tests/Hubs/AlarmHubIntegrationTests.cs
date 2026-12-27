@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
@@ -134,5 +135,59 @@ public class AlarmHubIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         _heard.Should().OnlyContain(h =>
             h.Event == "treatment_announcement" && h.Notify.Level == 0 && h.Notify.IsAnnouncement
             && h.Notify.Title == "Announcement" && h.Notify.Group == "Announcement");
+    }
+
+    [Theory]
+    [InlineData("/api/v1/treatments")]
+    [InlineData("/api/v3/treatments")]
+    public async Task A_flagged_treatment_of_another_type_reaches_alarm_clients_once_and_is_served_with_the_flag(string path)
+    {
+        await ListenAsync();
+        var now = DateTimeOffset.UtcNow;
+        Dictionary<string, object>[] uploads =
+        [
+            Flagged("Site Change"),
+            Flagged("Temporary Target", ("targetTop", 120), ("targetBottom", 100), ("duration", 30), ("units", "mg/dl")),
+            Flagged("Profile Switch", ("profile", "Day"), ("duration", 0)),
+            Flagged("Temp Basal", ("absolute", 0.8), ("duration", 30)),
+            Flagged("BG Check", ("glucose", 320), ("glucoseType", "Finger"), ("units", "mg/dl"), ("notes", "washed hands")),
+            Flagged("Meal Bolus", ("insulin", 1.2), ("carbs", 12), ("notes", "large lunch")),
+            Flagged("Caregiver Message"),
+        ];
+
+        foreach (var upload in uploads.Concat(uploads))
+            (await AuthenticatedClient.PostAsJsonAsync(path, upload)).EnsureSuccessStatusCode();
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", Announcement("last"))).EnsureSuccessStatusCode();
+
+        await HearsAsync("the announcement sent last", () => _heard.Any(h => h.Notify.Message == "last"));
+        _heard.Select(h => (h.Event, h.Notify.Title, h.Notify.Message)).Should().Equal(
+            uploads.Select(u => ("treatment_announcement", (string)u["eventType"], (string?)u.GetValueOrDefault("notes") ?? "."))
+                .Append(("treatment_announcement", "Announcement", "last")));
+
+        var v1 = await AuthenticatedClient.GetFromJsonAsync<JsonElement>("/api/v1/treatments.json?count=50");
+        var v3 = (await AuthenticatedClient.GetFromJsonAsync<JsonElement>("/api/v3/treatments?limit=50")).GetProperty("result");
+        foreach (var served in new[] { v1, v3 })
+        {
+            served.EnumerateArray().Should().OnlyContain(t => t.GetProperty("isAnnouncement").GetBoolean());
+            served.EnumerateArray().Select(t => t.GetProperty("eventType").GetString()).Should()
+                .BeEquivalentTo(uploads.Select(u => (string)u["eventType"]).Append("Announcement"));
+        }
+
+        Dictionary<string, object> Flagged(string eventType, params (string Name, object Value)[] fields)
+        {
+            now = now.AddSeconds(-20);
+            var upload = new Dictionary<string, object>
+            {
+                ["eventType"] = eventType,
+                ["isAnnouncement"] = true,
+                ["enteredBy"] = "Caregiver",
+                ["app"] = "caregiver-app",
+                ["created_at"] = now.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
+                ["date"] = now.ToUnixTimeMilliseconds(),
+            };
+            foreach (var (name, value) in fields)
+                upload[name] = value;
+            return upload;
+        }
     }
 }

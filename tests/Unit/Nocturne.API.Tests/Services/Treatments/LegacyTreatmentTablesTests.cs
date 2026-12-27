@@ -115,7 +115,9 @@ public class LegacyTreatmentTablesTests
         var uploaded = new Treatment { Insulin = 2, EnteredInsulin = 4, SplitNow = 50, SplitExt = 50, PreBolus = 15 };
         var bolus = new Bolus
         {
-            Id = Guid.CreateVersion7(), CorrelationId = correlation, Insulin = 2,
+            Id = Guid.CreateVersion7(),
+            CorrelationId = correlation,
+            Insulin = 2,
             AdditionalProperties = TreatmentUploadedPreBolus.AddTo(BolusUploadedFields.Keep(null, uploaded), uploaded),
         };
         var calculation = new BolusCalculation { Id = Guid.CreateVersion7(), CorrelationId = correlation, PreBolus = 10 };
@@ -186,7 +188,10 @@ public class LegacyTreatmentTablesTests
     {
         var activation = new ProfileActivation
         {
-            Id = Guid.CreateVersion7(), Timestamp = DateTime.UtcNow, LegacyId = "switch-1", DataSource = "nightscout-connector",
+            Id = Guid.CreateVersion7(),
+            Timestamp = DateTime.UtcNow,
+            LegacyId = "switch-1",
+            DataSource = "nightscout-connector",
         };
 
         LegacyTreatmentTables.ProjectProfileActivation(activation).DataSource.Should().Be("nightscout-connector");
@@ -252,5 +257,20 @@ public class LegacyTreatmentTablesTests
             sql.Should().NotContain("ROW_NUMBER", table.RecordType);
             sql.Should().NotContain("LATERAL", table.RecordType);
         }
+    }
+
+    /// <summary>AAPS sends the carbs and the insulin of a meal as two treatments, and either can be the flagged one.</summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(null, true)]
+    public void A_meal_is_served_with_the_flag_that_either_half_was_uploaded_with(bool? bolusFlag, bool? carbsFlag)
+    {
+        var meal = Guid.CreateVersion7();
+        var bolus = TreatmentDecomposer.MapToBolus(
+            new Treatment { Id = "bolus", EventType = "Meal Bolus", Insulin = 2, Mills = 1_700_000_000_000, IsAnnouncement = bolusFlag }, meal);
+        var carbs = TreatmentDecomposer.MapToCarbIntake(
+            new Treatment { Id = "carbs", EventType = "Meal Bolus", Carbs = 30, Mills = 1_700_000_000_000, IsAnnouncement = carbsFlag }, meal);
+
+        LegacyTreatmentTables.AssembleWritten([bolus, carbs]).Should().ContainSingle().Which.IsAnnouncement.Should().BeTrue();
     }
 }
