@@ -192,7 +192,7 @@ internal static class TandemRedateCommand
 
         string[] header =
         [
-            "table", "mapped", "stored", "clock", "zone", "restorable", "zone-restorable", "user-deleted", "unattributed",
+            "table", "mapped", "stored", "clock", "zone", "ended", "restorable", "zone-restorable", "user-deleted", "unattributed",
             "not-stored", "held-elsewhere",
             "unmatched", "ahead-before", "ahead-after", "written", "skipped",
         ];
@@ -200,7 +200,7 @@ internal static class TandemRedateCommand
         foreach (var table in report.Tables)
             output.WriteLine(Row([
                 table.Table,
-                Count(table.Mapped), Count(table.Stored), Count(table.Clock.Count), Count(table.Zone.Count),
+                Count(table.Mapped), Count(table.Stored), Count(table.Clock.Count), Count(table.Zone.Count), Count(table.Ended),
                 Count(table.Restorable), Count(table.RestorableZone), Count(table.UserDeleted), Count(table.Unattributed), Count(table.NotStored),
                 Count(table.HeldElsewhere),
                 Optional(table.Unmatched), Optional(table.AheadBefore), Optional(table.AheadAfter),

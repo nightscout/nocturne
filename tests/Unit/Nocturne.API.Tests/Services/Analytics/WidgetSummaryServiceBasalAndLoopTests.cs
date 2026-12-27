@@ -174,6 +174,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             _alarms.Object,
             Mock.Of<IGlucoseStatusClassifier>(),
             Mock.Of<IAlertRepository>(),
+            Mock.Of<ITargetRangeResolver>(),
             Mock.Of<ICategoryReadContext>(c => c.IsShare == isShare),
             time,
             NullLogger<WidgetSummaryService>.Instance);

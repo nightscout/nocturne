@@ -83,6 +83,8 @@ public class AddDuplicateFlagToLinkedRecordTypesFixture : IAsyncLifetime
         ("carb_intakes", "write_back_sent_fingerprint", "text"),
         ("carb_intakes", "edited_fields", "text"),
         ("carb_intakes", "stayed_copy_ids", "text"),
+        ("sensor_glucose", "edited_fields", "text"),
+        ("state_spans", "edited_fields", "text"),
         ("sensor_glucose", "write_back_sent_fingerprint", "text"),
         ("state_spans", "write_back_sent_fingerprint", "text"),
         ("state_spans", "reopened_into_window", "boolean NOT NULL DEFAULT false"),

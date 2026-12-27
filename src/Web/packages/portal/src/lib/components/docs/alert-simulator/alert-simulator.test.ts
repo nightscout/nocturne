@@ -163,10 +163,9 @@ describe("replay in the shape the app reads", () => {
         { at: "2026-01-06T01:30:00.0000001Z", rule_id: rules[0].id, kind: "closed" },
         { at: "2026-01-06T02:00:00Z", rule_id: rules[0].id, kind: "fired" },
       ],
-      leaf_transitions: [
-        { rule_id: rules[0].id, leaves: [{ leaf_id: 0, points: [{ at_ms: 1, value: true }] }] },
+      node_transitions: [
+        { rule_id: rules[0].id, nodes: [{ node_id: 0, points: [{ at_ms: 1, value: true }] }] },
       ],
-      ticks: [],
     });
     expect(result.events?.map((e) => [e.ruleId, e.kind, e.at, e.endedAt])).toEqual([
       [rules[0].id, "fired", "2026-01-06T01:00:00Z", "2026-01-06T01:30:00.0000001Z"],
@@ -176,30 +175,10 @@ describe("replay in the shape the app reads", () => {
       [rules[0].id, "fired", "2026-01-06T02:00:00Z", undefined],
     ]);
     expect(result.events?.[0]).toMatchObject({ ruleName: "Low", severity: "warning" });
-    expect(result.leafTransitionsByRule?.[rules[0].id]).toEqual([
-      { leafId: 0, points: [{ atMs: 1, value: true }] },
+    expect(result.truthsByRule?.[rules[0].id]).toEqual([
+      { nodeId: 0, points: [{ atMs: 1, value: true }] },
     ]);
     expect(result.windowStart).toBe(new Date(trace.start).toISOString());
-  });
-
-  it("says when each rule was evaluated, and leaves out a rule that was skipped", () => {
-    const [low, high] = rules;
-    const result = replayResult(SCENARIOS["overnight-low"], rules, [], {
-      order: [],
-      events: [],
-      leaf_transitions: [],
-      ticks: [
-        {
-          at: "1970-01-01T00:00:01Z",
-          rules: [
-            { rule_id: low.id, met: true, firing: false },
-            { rule_id: high.id, skipped: true },
-          ],
-        },
-        { at: "1970-01-01T00:00:02Z", rules: [{ rule_id: low.id, met: true, firing: true }] },
-      ],
-    });
-    expect(result.evaluationsByRule).toEqual({ [low.id]: [1000, 2000] });
   });
 
   it("stores every leaf kind with its own payload as the params", () => {
@@ -248,8 +227,7 @@ describe("replay in the shape the app reads", () => {
     const { factTimelines } = replayResult(trace, [], ticksFor(trace), {
       order: [],
       events: [],
-      leaf_transitions: [],
-      ticks: [],
+      node_transitions: [],
     });
     expect(factTimelines?.latest_glucose.map((p) => p.value)).toEqual([100, 90, 90, 90, 90]);
     expect(factTimelines?.trend_rate).toHaveLength(5);

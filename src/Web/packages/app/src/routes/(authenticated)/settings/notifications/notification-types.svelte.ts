@@ -185,5 +185,9 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       name: "Connected service ends",
       description: "A service that a connector of this site uses ends soon.",
     },
+    [InAppNotificationType.ConnectorFingerSticksOnly]: {
+      name: "No sensor readings",
+      description: "This site gets finger sticks but no sensor readings.",
+    },
   };
 }

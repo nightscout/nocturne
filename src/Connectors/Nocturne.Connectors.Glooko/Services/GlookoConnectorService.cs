@@ -1308,7 +1308,8 @@ public class GlookoConnectorService
                 ? null
                 : async (publisher, spans, source, origin, token) =>
                 {
-                    var corrected = await CorrectAsync(spans.Where(span => IsCertain(context, span, basalRead)));
+                    var corrected = await CorrectTempBasalsAsync(
+                        publisher, spans.Where(span => IsCertain(context, span, basalRead)), origin, token);
                     var asked = spans.ToLookup(span => basalRead.Window is not { } window
                         || GlookoTempBasalId.PositionOf(span.LegacyId!) is { At: var at }
                         && at >= window.From.Ticks && at <= window.To.Ticks);
@@ -1320,21 +1321,6 @@ public class GlookoConnectorService
                         !part.Any() || await publisher.Treatments.PublishTempBasalsAsync(
                             part, source, origin, token, kept: tempBasals.LeftOutIds, reconcile: reconcile,
                             positionOf: GlookoTempBasalId.PositionOf);
-
-                    async Task<bool> CorrectAsync(IEnumerable<TempBasal> certain)
-                    {
-                        try
-                        {
-                            await publisher.Treatments.CorrectTempBasalsAsync(certain, source, origin, token);
-                            return true;
-                        }
-                        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, token))
-                        {
-                            _logger.LogError(
-                                ex, "[{ConnectorSource}] Could not give stored temp basals what Glooko now sends", ConnectorSource);
-                            return false;
-                        }
-                    }
                 }));
 
         if (published && Recorrecting)

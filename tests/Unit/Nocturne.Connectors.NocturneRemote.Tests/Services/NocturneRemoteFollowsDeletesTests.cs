@@ -259,6 +259,33 @@ public class NocturneRemoteFollowsDeletesTests
         mirror.Log.Should().NotContain($"publish {shown}").And.Contain($"publish {other}");
     }
 
+    /// <summary>
+    /// The marks of the doses and notes do not name every edit, so a crawl that reads such a record again would write over one. Its
+    /// temp basal is still at the remote, so the sweep of the page does not take it.
+    /// </summary>
+    [Theory]
+    [InlineData(SyncDataType.Glucose, NocturneRemoteConstants.SensorGlucose, false)]
+    [InlineData(SyncDataType.TempBasals, NocturneRemoteConstants.TempBasals, true)]
+    [InlineData(SyncDataType.BasalInjections, NocturneRemoteConstants.BasalInjections, true)]
+    [InlineData(SyncDataType.Notes, NocturneRemoteConstants.Notes, true)]
+    [InlineData(SyncDataType.Boluses, NocturneRemoteConstants.Boluses, false)]
+    public async Task ACrawlOfAnOldRange_LeavesWholeWhatAPersonEdited_WhereTheMarksCanLackAnEdit(
+        SyncDataType type, string endpoint, bool leftWhole)
+    {
+        var mirror = new Mirror(endpoint);
+        var untouched = mirror.Both(Now.AddDays(-100).AddHours(-1));
+        var edited = mirror.OnlyThere(Now.AddDays(-100));
+        mirror.OnlyHere(Now.AddDays(-100), edited: true, id: edited);
+        var last = mirror.Both(Now.AddDays(-100).AddHours(1));
+
+        (await mirror.SyncAsync(type, new SyncRequest { From = Now.AddDays(-101), To = Now.AddDays(-99) })).Success.Should().BeTrue();
+
+        mirror.Log.Should().Contain($"publish {untouched}").And.Contain($"publish {last}");
+        mirror.Log.Contains($"publish {edited}").Should().Be(!leftWhole);
+        if (type == SyncDataType.TempBasals)
+            mirror.KeptFromTheSweep.Should().Contain(edited);
+    }
+
     /// <summary>A record a person edited here that the remote lists elsewhere, such as on the next page, has no replacement.</summary>
     [Fact]
     public async Task ADoseAtTheTimeOfAnEditedOneTheRemoteStillLists_IsStored()
@@ -1022,6 +1049,9 @@ public class NocturneRemoteFollowsDeletesTests
             return id;
         }
 
+        /// <summary>The temp basals the publishes were told to leave though they are not in the batch.</summary>
+        public HashSet<string> KeptFromTheSweep { get; } = [];
+
         private readonly Dictionary<string, DateTime> _moved = [];
 
         /// <summary>A person gives the record copied at <paramref name="from"/> the time <paramref name="to"/>.</summary>
@@ -1066,6 +1096,12 @@ public class NocturneRemoteFollowsDeletesTests
                     .Concat(_deletedByPerson.Select(r => (Id: r.Key, At: r.Value)))
                     .Where(r => r.At >= from && r.At <= to)
                     .ToDictionary(r => r.Id, r => r.At));
+
+        public Task<IReadOnlySet<string>> GetLeftWholeAsync<T>(
+            IReadOnlyCollection<string> legacyIds, string source, CancellationToken cancellationToken = default)
+            where T : class, IV4Record =>
+            Task.FromResult<IReadOnlySet<string>>(
+                legacyIds.Where(id => _stored.TryGetValue(id, out var record) && record.EditedByPerson).ToHashSet());
 
         public Task<bool> CorrectAsync<T>(
             IReadOnlyCollection<T> records, string source, CancellationToken cancellationToken = default)
@@ -1136,8 +1172,12 @@ public class NocturneRemoteFollowsDeletesTests
             treatments.Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
                     It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(), It.IsAny<Func<string, SourcePosition?>?>(), It.IsAny<bool>()))
-                .Returns((IEnumerable<TempBasal> records, string _, WriteOrigin _, CancellationToken _, IReadOnlySet<string>? _, bool _,
-                    Func<string, SourcePosition?>? _, bool _) => StoreAsync(records));
+                .Returns((IEnumerable<TempBasal> records, string _, WriteOrigin _, CancellationToken _, IReadOnlySet<string>? kept, bool _,
+                    Func<string, SourcePosition?>? _, bool _) =>
+                {
+                    KeptFromTheSweep.UnionWith(kept ?? new HashSet<string>());
+                    return StoreAsync(records);
+                });
             treatments.Setup(p => p.PublishBolusCalculationsAsync(It.IsAny<IEnumerable<BolusCalculation>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Returns((IEnumerable<BolusCalculation> records, string _, WriteOrigin _, CancellationToken _) => StoreAsync(records));
 

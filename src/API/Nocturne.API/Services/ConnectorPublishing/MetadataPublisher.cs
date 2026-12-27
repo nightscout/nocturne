@@ -347,6 +347,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             foreach (var activity in activityList)
                 activity.DataSource = source;
 
+            using var system = PushSystemAudit();
             using var scope = UpstreamFingerprintScope.Open(
                 FingerprintsOf(activityList, source, a => a.DataSource, ActivityDecomposer.UpstreamFingerprint));
             var written = await _activityService.CreateActivitiesAsync(activityList, origin, cancellationToken);
@@ -481,6 +482,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         var withoutEnd = 0;
         try
         {
+            using var system = PushSystemAudit();
             foreach (var span in spans.Where(s => s.Category != StateSpanCategory.Profile))
             {
                 // Source is the connector writing the row here, not one carried in the payload:

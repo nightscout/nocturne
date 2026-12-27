@@ -125,6 +125,7 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
           { id: "nightscout", name: "Nightscout" },
           { id: "carelink", name: "CareLink" },
           { id: "mylife", name: "MyLife" },
+          { id: "tidepool", name: "Tidepool" },
         ],
       })),
     getConnectorCapabilities: () =>
@@ -798,6 +799,21 @@ describe("ConnectorSetup", () => {
 
     await expect.element(page.getByRole("textbox").first()).toBeVisible();
     expect(page.getByTestId("connector-no-profile").elements()).toHaveLength(0);
+  });
+
+  it("says on the Tidepool page that glucose alerts need a sensor", async () => {
+    await render(ConnectorSetup, { props: { connectorId: "tidepool" } });
+
+    await expect
+      .element(page.getByTestId("tidepool-finger-sticks"))
+      .toMatchTextContent(/Glucose alerts and time in range use only sensor readings/);
+  });
+
+  it("says nothing about finger sticks on another page", async () => {
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+
+    await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    expect(page.getByTestId("tidepool-finger-sticks").elements()).toHaveLength(0);
   });
 
   describe("the end of mylife Cloud", () => {

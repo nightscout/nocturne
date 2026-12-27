@@ -279,6 +279,7 @@
         ...engine.bolusMarkers,
         ...engine.carbMarkers,
         ...engine.deviceEventMarkers,
+        ...engine.basalInjectionMarkers.map(({ id, time: at }) => ({ treatmentId: id, time: at })),
         ...engine.notes
           .filter((note) => note.standsAlone)
           .map(({ id, time: at }) => ({ treatmentId: id, time: at })),

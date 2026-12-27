@@ -15,16 +15,17 @@ namespace Nocturne.API.Tests.Controllers.V4.Platform;
 [Trait("Category", "Unit")]
 public class SupportConfigTests
 {
-    private static SupportConfigResponse Read(OperatorConfiguration config)
+    private static SupportConfigResponse Read(OperatorConfiguration config, GitHubIssueOptions? issues = null)
     {
         var githubService = new GitHubIssueService(
             Mock.Of<IHttpClientFactory>(),
-            Options.Create(new GitHubIssueOptions()),
+            Options.Create(issues ?? new GitHubIssueOptions()),
             NullLogger<GitHubIssueService>.Instance);
 
         var controller = new SupportController(
             githubService,
             Mock.Of<ISupportDiagnosticsService>(),
+            Mock.Of<ISubjectRepository>(),
             Options.Create(new GitHubIssueOptions()),
             Options.Create(config),
             NullLogger<SupportController>.Instance);
@@ -128,6 +129,41 @@ public class SupportConfigTests
 
         response.AccountPortal.Should().BeNull();
         response.AccountBilling.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(true, "ghp_test123", false)]
+    [InlineData(false, null, false)]
+    public void SaysReportersAreShared_OnlyWhenOptedInAndRelaying(bool relayReporter, string? pat, bool expected)
+    {
+        Read(new OperatorConfiguration(), new GitHubIssueOptions { RelayReporter = relayReporter, IssuesPat = pat })
+            .ReporterShared.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(true, null, " help@example.test ", "help@example.test")]
+    [InlineData(true, null, "", null)]
+    [InlineData(true, null, null, null)]
+    [InlineData(true, "ghp_test123", "help@example.test", null)]
+    [InlineData(false, null, "help@example.test", null)]
+    public void GivesASupportAddress_OnlyWhereReportersAreShared(
+        bool relayReporter, string? pat, string? address, string? expected)
+    {
+        var issues = new GitHubIssueOptions
+        {
+            RelayReporter = relayReporter,
+            IssuesPat = pat,
+            SupportContactEmail = address,
+        };
+
+        Read(new OperatorConfiguration(), issues).SupportContactEmail.Should().Be(expected);
+    }
+
+    [Fact]
+    public void SharesNoReporterByDefault()
+    {
+        Read(new OperatorConfiguration()).ReporterShared.Should().BeFalse();
     }
 
     [Fact]

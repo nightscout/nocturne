@@ -22,12 +22,11 @@ using Nocturne.Tests.Shared.Mocks;
 namespace Nocturne.API.Tests.Services.Alerts;
 
 /// <summary>
-/// Verifies that <see cref="AlertReplayService"/> emits a per-leaf transition log alongside
-/// its existing fired-event output. The transition log is compressed: the first observed
-/// tick always emits a baseline point, then later points only when the leaf's truth changes.
+/// <see cref="AlertReplayResult.TruthsByRule"/>: the truth of every condition of a replayed rule, and a replay
+/// without some of the rules.
 /// </summary>
 [Trait("Category", "Unit")]
-public class AlertReplayServiceLeafLogTests
+public class AlertReplayServiceTruthsTests
 {
     private static readonly RuleScopeClassifier ScopeClassifier = new(NullLogger<RuleScopeClassifier>.Instance);
     private readonly Mock<IAlertRepository> _alertRepository = new();
@@ -51,7 +50,7 @@ public class AlertReplayServiceLeafLogTests
 
     private readonly Guid _tenantId = Guid.NewGuid();
 
-    public AlertReplayServiceLeafLogTests()
+    public AlertReplayServiceTruthsTests()
     {
         _ruleRepository.Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>());
@@ -170,13 +169,13 @@ public class AlertReplayServiceLeafLogTests
                 It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(readings);
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
-        result.LeafTransitionsByRule.Should().ContainKey(ruleId);
-        var logs = result.LeafTransitionsByRule[ruleId];
+        result.TruthsByRule.Should().ContainKey(ruleId);
+        var logs = result.TruthsByRule[ruleId];
         logs.Should().HaveCount(1);
         var leaf0 = logs[0];
-        leaf0.LeafId.Should().Be(0);
+        leaf0.NodeId.Should().Be(0);
         leaf0.Points.Should().HaveCount(3);
         // Baseline at t0: false (mgdl=120, not below 70).
         leaf0.Points[0].Value.Should().BeFalse();
@@ -212,47 +211,18 @@ public class AlertReplayServiceLeafLogTests
                 It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(readings);
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
-        var leaf0 = result.LeafTransitionsByRule[ruleId][0];
+        var leaf0 = result.TruthsByRule[ruleId][0];
         leaf0.Points.Should().HaveCount(1);
         leaf0.Points[0].Value.Should().BeFalse();
-    }
-
-    /// <summary>The condition "below 70 for 15 minutes" would be full at 0:15, where no reading evaluates it.</summary>
-    [NativeFact]
-    public async Task EvaluationsByRule_SaysThatARuleOverGlucoseWasNotEvaluatedInAGap_AndLeavesOutARuleThatCannotBe()
-    {
-        var sustained = ThresholdRule(Guid.NewGuid(), "<", 70m) with
-        {
-            ConditionType = AlertConditionType.Sustained,
-            ConditionParams =
-                """{"schema_version":2,"minutes":15,"child":{"type":"threshold","threshold":{"operator":"<","value":70}}}""",
-        };
-        var broken = ThresholdRule(Guid.NewGuid(), "<", 70m) with { ConditionParams = "{}" };
-        var start = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
-        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([sustained, broken]);
-        _glucoseRepository.Setup(g => g.GetAsync(
-                It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, null,
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
-                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
-            .ReturnsAsync([Reading(start, 65), Reading(start.AddMinutes(5), 65), Reading(start.AddMinutes(40), 80)]);
-
-        var result = await _sut.ReplayAsync(null, null, start, start.AddHours(1), CancellationToken.None);
-
-        result.Events.Should().BeEmpty();
-        result.EvaluationsByRule.Should().ContainSingle().Which.Key.Should().Be(sustained.Id);
-        result.EvaluationsByRule[sustained.Id]
-            .Select(ms => (DateTimeOffset.FromUnixTimeMilliseconds(ms) - start).TotalMinutes)
-            .Should().Equal(0, 5, 40);
     }
 
     [NativeFact]
     public async Task MultipleLeavesInComposite_TrackedIndependently()
     {
         var ruleId = Guid.NewGuid();
-        // AND(below 70, above 100) — leaf 0 watches lows, leaf 1 watches highs.
+        // AND(below 70, above 100).
         var rule = CompositeAndOfTwoThresholds(ruleId, "<", 70m, ">", 100m);
         var date = new DateOnly(2026, 4, 28);
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
@@ -280,17 +250,118 @@ public class AlertReplayServiceLeafLogTests
                 It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(readings);
 
-        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, [], CancellationToken.None);
 
-        var logs = result.LeafTransitionsByRule[ruleId];
-        logs.Should().HaveCount(2);
+        var logs = result.TruthsByRule[ruleId];
+        logs.Select(l => l.NodeId).Should().Equal(0, 1, 2);
+        logs[0].Points.Select(p => p.Value).Should().Equal(false);
 
-        // Leaf 0: below-70. false → true at 30 → false at 60.
-        var leaf0 = logs.Single(l => l.LeafId == 0);
+        // Below 70: false → true at 30 → false at 60.
+        var leaf0 = logs[1];
         leaf0.Points.Select(p => p.Value).Should().Equal(false, true, false);
 
-        // Leaf 1: above-100. true → false at 30. (Stays false for the rest.)
-        var leaf1 = logs.Single(l => l.LeafId == 1);
+        // Above 100: true → false at 30. (Stays false for the rest.)
+        var leaf1 = logs[2];
         leaf1.Points.Select(p => p.Value).Should().Equal(true, false);
+    }
+
+    private static readonly DateTime Start = new(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+
+    private static AlertRuleSnapshot RuleOf(AlertConditionType type, string payload) =>
+        ThresholdRule(Guid.NewGuid(), "<", 70m) with { ConditionType = type, ConditionParams = payload };
+
+    private static AlertRuleSnapshot FiringOf(Guid other) => RuleOf(
+        AlertConditionType.AlertState, $$"""{"schema_version":2,"alert_id":"{{other}}","state":"firing"}""");
+
+    private void Stored(AlertRuleSnapshot[] rules, params (int Minute, double Mgdl)[] readings)
+    {
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(rules);
+        _glucoseRepository.Setup(g => g.GetAsync(
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, null,
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync([.. readings.Select(r => Reading(Start.AddMinutes(r.Minute), r.Mgdl))]);
+    }
+
+    private Task<AlertReplayResult> ReplayHourAsync(params Guid[] excluded) =>
+        _sut.ReplayAsync(null, null, Start, Start.AddHours(1), excluded, CancellationToken.None);
+
+    private static IEnumerable<(double Minute, bool? Value)> Truth(AlertReplayResult result, Guid ruleId) =>
+        result.TruthsByRule[ruleId][0].Points.Select(p =>
+            ((DateTimeOffset.FromUnixTimeMilliseconds(p.AtMs) - Start).TotalMinutes, p.Unknown ? (bool?)null : p.Value));
+
+    [NativeFact]
+    public async Task ForAtLeast_IsNotTrueInAGapWhereNothingEvaluatesTheRule()
+    {
+        var sustained = RuleOf(AlertConditionType.Sustained,
+            """{"schema_version":2,"minutes":15,"child":{"type":"threshold","threshold":{"operator":"<","value":70}}}""");
+        Stored([sustained], (0, 65), (5, 65), (40, 80));
+
+        var result = await ReplayHourAsync();
+
+        Truth(result, sustained.Id).Should().Equal((0, false));
+        result.TruthsByRule[sustained.Id][1].Points.Select(p => p.Value).Should().Equal(true, false);
+    }
+
+    [NativeFact]
+    public async Task NotOfAnUnknownFact_IsUnknown_AndARuleThatCannotBeEvaluatedHasNoTruth()
+    {
+        var noInsulin = RuleOf(AlertConditionType.Not,
+            """{"schema_version":2,"child":{"type":"iob","iob":{"operator":">=","value":1}}}""");
+        var broken = ThresholdRule(Guid.NewGuid(), "<", 70m) with { ConditionParams = "{}" };
+        Stored([noInsulin, broken], (0, 100));
+
+        var result = await ReplayHourAsync();
+
+        Truth(result, noInsulin.Id).Should().Equal((0, null));
+        result.TruthsByRule.Should().NotContainKey(broken.Id);
+    }
+
+    [NativeFact]
+    public async Task AnExcludedRule_NeverFires_AndARuleThatReadsItNeverSeesItFire()
+    {
+        var low = ThresholdRule(Guid.NewGuid(), "<", 70m);
+        var follower = FiringOf(low.Id);
+        Stored([low, follower], (0, 100), (5, 60), (10, 60));
+
+        var all = await ReplayHourAsync();
+        var without = await ReplayHourAsync(low.Id);
+
+        all.Events.Select(e => e.RuleId).Should().Equal(low.Id, follower.Id);
+        Truth(all, follower.Id).Should().Equal((0, false), (5, true));
+        without.Events.Should().BeEmpty();
+        without.TruthsByRule.Keys.Should().Equal(follower.Id);
+        Truth(without, follower.Id).Should().Equal((0, false));
+    }
+
+    [NativeFact]
+    public async Task AnExcludedRule_SilencesNoOtherRule()
+    {
+        var low = ThresholdRule(Guid.NewGuid(), "<", 70m);
+        var urgent = ThresholdRule(Guid.NewGuid(), "<", 55m) with
+        {
+            Severity = AlertRuleSeverity.Critical, Supersedes = [low.Id],
+        };
+        Stored([low, urgent], (0, 100), (5, 50));
+
+        (await ReplayHourAsync()).Events.Single(e => e.RuleId == low.Id).Kind.Should().Be(AlertReplayEventKind.Superseded);
+        (await ReplayHourAsync(urgent.Id)).Events.Single().Kind.Should().Be(AlertReplayEventKind.Fired);
+    }
+
+    [NativeFact]
+    public async Task TheRuleUnderTest_CanBeExcludedToo()
+    {
+        var low = ThresholdRule(Guid.NewGuid(), "<", 70m);
+        var tested = new ReplayRuleOverride(
+            Guid.NewGuid(), "Tested", AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":80}""",
+            AlertRuleSeverity.Warning, AllowThroughDnd: false, AutoResolveEnabled: false, AutoResolveParams: null);
+        Stored([low], (0, 100), (5, 60));
+
+        async Task<IEnumerable<Guid>> Fired(params Guid[] excluded) =>
+            (await _sut.ReplayDryRunAsync(null, null, Start, Start.AddHours(1), tested, excluded, CancellationToken.None))
+            .Events.Select(e => e.RuleId);
+
+        (await Fired()).Should().Equal(low.Id, tested.Id!.Value);
+        (await Fired(tested.Id!.Value)).Should().Equal(low.Id);
     }
 }
