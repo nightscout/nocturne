@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
 using Xunit;
@@ -30,7 +31,7 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
     }
 
     private Task<JsonNode> AddAsync(string collection, JsonObject data) =>
-        SendAsync("dbAdd", new JsonObject { ["collection"] = collection, ["data"] = data });
+        SendAsync("dbAdd", new JsonObject { ["collection"] = collection, ["data"] = data.DeepClone() });
 
     private async Task<string?> UpdateAsync(string collection, string id, string data) =>
         (await SendAsync("dbUpdate", new JsonObject
@@ -43,6 +44,9 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
 
     private async Task<JsonArray> StoredAsync(string collection) =>
         JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v1/{collection}.json?count=50"))!.AsArray();
+
+    private static JsonObject Store() => JsonNode.Parse(
+        """{"Day":{"dia":5,"units":"mg/dl","basal":[{"time":"00:00","value":0.8}]}}""")!.AsObject();
 
     private static readonly string[] EventTypes =
     [
@@ -97,6 +101,24 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         (await StoredAsync("treatments")).Should().BeEmpty();
     }
 
+    /// <summary>A client holds a treatment by the id it is served under, which is that of its stored record.</summary>
+    [Theory]
+    [InlineData("Note", "Exercise")]
+    [InlineData("Exercise", "Site Change")]
+    [InlineData("Site Change", "Note")]
+    public async Task AChangeOfTheEventType_TellsClientsToDropTheTreatmentAndHoldTheNewOne(string from, string to)
+    {
+        var id = (await AddAsync("treatments", Treatment(from)))[0]!["_id"]!.GetValue<string>();
+        var log = Fixture.Services.GetRequiredService<BroadcastLog>();
+        log.Clear();
+
+        await UpdateAsync("treatments", id, $$"""{"eventType":"{{to}}"}""");
+
+        var now = (await StoredAsync("treatments")).Should().ContainSingle().Which!["_id"]!.GetValue<string>();
+        log.DeletedTreatments.Select(MongoObjectId.Coerce).Should().Equal(id);
+        log.Sent.Should().Contain(body => body.Contains($"\"_id\":\"{now}\""));
+    }
+
     /// <summary>
     /// An insulin or carb type under the id of a temp basal is refused, so that no bolus is stored beside the insulin
     /// the temp basal gave.
@@ -137,11 +159,30 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         await UpdateAsync("treatments", id, """{"eventType":"Exercise"}""");
         await RemoveAsync("treatments", id);
         data["_id"] = id;
+        data["eventType"] = "Exercise";
 
         using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(data));
 
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
         (await StoredAsync("treatments")).Should().BeEmpty();
+    }
+
+    /// <summary>The carbs share the upload id of the bolus, which their own id must not reach once a person deleted them.</summary>
+    [Fact]
+    public async Task TheIdOfCarbsAPersonDeleted_DoesNotRemoveTheBolusOfTheirMeal()
+    {
+        var meal = Treatment("Correction Bolus");
+        meal["eventType"] = "Meal Bolus";
+        meal["carbs"] = 10;
+        await AddAsync("treatments", meal);
+        var carbs = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v4/nutrition/carbs?limit=10"))!["data"]!
+            .AsArray().Should().ContainSingle().Which!["id"]!.GetValue<Guid>();
+        using var deleted = await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{carbs}");
+        deleted.IsSuccessStatusCode.Should().BeTrue();
+
+        await RemoveAsync("treatments", MongoObjectId.FromGuid(carbs));
+
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["insulin"]!.GetValue<double>().Should().Be(1);
     }
 
     [Theory]
@@ -191,6 +232,8 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
             ["created_at"] = At, ["date"] = _at.ToUnixTimeMilliseconds(), ["type"] = collection == "entries" ? "sgv" : "food",
             ["sgv"] = 120, ["eventType"] = "Note", ["startDate"] = At, ["carbs"] = 1,
         };
+        if (collection == "profile")
+            data["store"] = Store();
         data["custom"] = new JsonObject { ["deep"] = "<script>x</script><b>hi</b>" };
         data[field] = "<script>x</script><b>hi</b>";
 
@@ -211,6 +254,7 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
     {
         JsonObject Data() => new()
         {
+            ["store"] = Store(),
             ["type"] = collection == "entries" ? "sgv" : "food", ["sgv"] = 120, ["date"] = _at.ToUnixTimeMilliseconds(),
             ["eventType"] = "Note", ["notes"] = "n", ["device"] = "d", ["name"] = "f", ["defaultProfile"] = "Day", ["startDate"] = At,
         };

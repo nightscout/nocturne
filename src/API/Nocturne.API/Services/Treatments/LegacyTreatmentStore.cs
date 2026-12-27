@@ -372,8 +372,8 @@ internal sealed class LegacyTreatmentStore(
         }
 
         var spanKeys = await _projection.GetStateSpanTreatmentIdsAsync([.. ids.Where(id => !named.ContainsKey(id))], ct);
-        var formerKeys = (await _projection.GetKeysOfFormerIdsAsync(
-                [.. ids.Where(id => !named.ContainsKey(id) && !spanKeys.ContainsKey(id))], ct))
+        List<string> unstored = [.. ids.Where(id => !named.ContainsKey(id) && !spanKeys.ContainsKey(id))];
+        var formerKeys = (unstored.Count == 0 ? [] : await _projection.GetKeysOfFormerIdsAsync(unstored, ct))
             .ToDictionary(former => former.WireId, former => former.LegacyId, StringComparer.Ordinal);
         var rowKeys = new Dictionary<int, string>();
         for (var index = 0; index < treatments.Count; index++)

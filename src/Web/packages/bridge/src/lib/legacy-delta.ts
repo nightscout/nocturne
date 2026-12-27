@@ -265,7 +265,6 @@ function heldDocument(key: DeltaKey, doc: Payload, now: number): Payload | undef
   const heldFor = HELD_FOR_MS[key];
   const mills = millsOf(doc);
   if (heldFor === undefined || mills === undefined || mills >= now - heldFor) return doc;
-  if (key !== "treatments") return undefined;
 
   const latestHeldFor = LATEST_HELD_FOR_MS[stringField(doc, "eventType") ?? ""] ?? 0;
   if (mills >= now - latestHeldFor || stillRuns(doc, mills, now)) return doc;
