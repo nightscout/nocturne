@@ -493,8 +493,10 @@ public partial class PumpSuspensionCorrectionIntegrationTests
             $"/api/v4/observations/device-events/{await RowIdAsync(edited)}",
             new
             {
-                timestamp = At(to), eventType = edited == "sync-0" ? "PumpSuspend" : "PumpResume",
-                dataSource = "glooko-connector", syncIdentifier = edited,
+                timestamp = At(to),
+                eventType = edited == "sync-0" ? "PumpSuspend" : "PumpResume",
+                dataSource = "glooko-connector",
+                syncIdentifier = edited,
             })).EnsureSuccessStatusCode();
         List<(DateTime Start, DateTime? End)> expected = edited == "sync-0" ? [(At(4), At(10))] : [(At(0), At(14))];
         (await SuspensionsAsync()).Should().Equal(expected);

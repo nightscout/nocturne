@@ -133,7 +133,10 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         foreach (var (id, successor) in suspensionSuccessors)
             successors.TryAdd(id, successor);
 
-        await ReadSuspensionsAroundAsync([.. suspensionSuccessors.Values.Select(s => TransitionOf(s.Successor).At)], spans, ct);
+        await ReadSuspensionsAroundAsync(
+            [.. suspensionSuccessors.Values.Where(s => s.Successor.SaysSuspended() == true).Select(s => TransitionOf(s.Successor).At)
+                .Where(at => !HoldsASuspensionAt(spans, at))],
+            spans, ct);
         var since = await SuspendedSinceAsync(
             reported, [.. batch.Select(p => p.Id), .. suspensionSuccessors.Keys], storedBy, ct);
         PumpModeSpanClock.Transition EndOf(ReportedSuspensions.Expiry expiry) => Since(TransitionOf(expiry), expiry.Status, since);
@@ -253,8 +256,8 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     }
 
     /// <summary>
-    /// Adds to <paramref name="spans"/> the suspensions that hold one of <paramref name="times"/>, when snapshots after the
-    /// batch are folded again. The window read around the batch ends before them, and holds past it only the spans of the
+    /// Adds to <paramref name="spans"/> the suspensions that hold one of <paramref name="times"/>, when suspended snapshots
+    /// after the batch are folded again. The window read around the batch ends before them, and holds past it only the spans of the
     /// batch's devices, so a suspension a pump event opened would be missing and a second one would open inside it.
     /// </summary>
     private async Task ReadSuspensionsAroundAsync(IReadOnlyCollection<DateTime> times, SpanState spans, CancellationToken ct)

@@ -4379,6 +4379,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// ended at its own start. The two were uploaded together, the suspend first, and only their order says that the pump
     /// was not suspended after it. No row keeps that order, but the deleted suspension shows it.
     /// </summary>
+    /// <remarks>A resume restored at the time of a suspend leaves no such trace, so that suspension stays as it is.</remarks>
     private async Task<IReadOnlyList<V4Models.DeviceEvent>> ResumesOfOneInstantAsync(IReadOnlyList<V4Models.DeviceEvent> stored)
     {
         var resumes = new List<V4Models.DeviceEvent>();
