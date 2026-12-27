@@ -724,6 +724,7 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     {
         var records = History("0S 60R");
         await SendAllAsync(records);
+        await SetDataSourceAsync(BodyOf(records[0]), "nightscout-connector");
         using var person = await SignedInAsync();
         (await person.PutAsJsonAsync(
             $"/api/v4/observations/device-events/{await RowIdAsync(records[0].Id)}",

@@ -144,7 +144,8 @@ internal sealed class RemovedPumpEvents(
             db, [], removed.Keys, (opened, reopened) => DeleteAsSystemAsync(db, opened, scope, DuplicateDelete.PromoteSurvivor, reopened, ct));
         return removed with
         {
-            Suspensions = [.. removed.Suspensions, .. hidden.Suspensions], Reopened = [.. removed.Reopened, .. hidden.Reopened],
+            Suspensions = [.. removed.Suspensions, .. hidden.Suspensions],
+            Reopened = [.. removed.Reopened, .. hidden.Reopened],
         };
     }
 

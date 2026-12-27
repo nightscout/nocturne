@@ -1179,11 +1179,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             return result;
 
         var earlier = await EarlierPumpsAsync(batch, group, result, ct);
-        await WriteSnapshotsAsync(models, group, source, result, origin, ct);
-        // Before the fold, which reads what the earlier version did to the suspensions as this one's.
-        var written = result.StoredRecords.OfType<V4Models.PumpSnapshot>().ToLookup(p => p.Id, SaysSuspended);
-        await _treatments.SettleGonePumpStatusesAsync(
-            [.. earlier.Where(was => written[was.Id].Any() && written[was.Id].Last() != SaysSuspended(was))], origin);
+        // Settled before the fold, which reads what the earlier version did to the suspensions as this one's.
+        await SettlingPumpsAsync(
+            earlier, (was, now) => now is not null && SaysSuspended(now) != SaysSuspended(was),
+            () => WriteSnapshotsAsync(models, group, source, result, origin, ct), origin);
         await StampLoopAsync(result, ct);
         var spans = await PreloadSpansAsync(batch, result, ct);
 
@@ -1216,24 +1215,30 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     }
 
     /// <summary>
-    /// Runs <paramref name="delete"/>, which deletes <paramref name="pumps"/>, and settles the pump suspensions around those that
-    /// went, also when it throws or is cancelled: the same delete sent again no longer finds them.
+    /// Runs <paramref name="write"/>, which writes or deletes <paramref name="pumps"/>, and settles the pump suspensions around
+    /// those that are <paramref name="gone"/> by what is stored after it. Also when it throws or is cancelled: the same write
+    /// sent again finds nothing to change.
     /// </summary>
-    private async Task DeletePumpsAsync(IReadOnlyList<V4Models.PumpSnapshot> pumps, Func<Task> delete, WriteOrigin origin)
+    private async Task SettlingPumpsAsync(
+        IReadOnlyList<V4Models.PumpSnapshot> pumps, Func<V4Models.PumpSnapshot, V4Models.PumpSnapshot?, bool> gone,
+        Func<Task> write, WriteOrigin origin)
     {
         try
         {
-            await delete();
+            await write();
         }
         finally
         {
             if (pumps.Count > 0)
             {
-                var left = (await _pumpRepo.GetByIdsAsync([.. pumps.Select(p => p.Id)], CancellationToken.None)).Select(p => p.Id).ToHashSet();
-                await _treatments.SettleGonePumpStatusesAsync([.. pumps.Where(p => !left.Contains(p.Id))], origin);
+                var stored = (await _pumpRepo.GetByIdsAsync([.. pumps.Select(p => p.Id)], CancellationToken.None)).ToDictionary(p => p.Id);
+                await _treatments.SettleGonePumpStatusesAsync([.. pumps.Where(p => gone(p, stored.GetValueOrDefault(p.Id)))], origin);
             }
         }
     }
+
+    private Task DeletePumpsAsync(IReadOnlyList<V4Models.PumpSnapshot> pumps, Func<Task> delete, WriteOrigin origin) =>
+        SettlingPumpsAsync(pumps, (_, stored) => stored is null, delete, origin);
 
     /// <summary>
     /// The statuses of <paramref name="batch"/> with their models, without each status whose write would move a

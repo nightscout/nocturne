@@ -2823,52 +2823,60 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var deviceEvents = await FollowingPumpEventsAsync(
                 held, () => UpsertTableAsync(_repositories.DeviceEvents, models.DeviceEvents, result, takenOver, TreatmentOf, origin, ct), origin);
             var uncovered = await FollowPumpEventsAsync(held, deviceEvents, origin);
-            await UpsertTableAsync(_repositories.TempBasals, models.TempBasals, result, takenOver, TreatmentOf, origin, ct);
+            try
+            {
+                await UpsertTableAsync(_repositories.TempBasals, models.TempBasals, result, takenOver, TreatmentOf, origin, ct);
 
-            var sources = new Dictionary<StateSpan, BatchTreatment>(ReferenceEqualityComparer.Instance);
-            var arrivals = new Dictionary<int, DateTime>();
-            var storedAs = new Dictionary<int, V4Models.DeviceEvent>();
-            foreach (var deviceEvent in deviceEvents)
-            {
-                if (TreatmentOf(deviceEvent) is { } index)
-                    (arrivals[index], storedAs[index]) = (deviceEvent.CreatedAt, deviceEvent);
-            }
-            // An event the store refused, since a person deleted it, reports nothing.
-            var storedIds = deviceEvents.Select(e => LegacyIdCase.Stored(e.LegacyId)).ToHashSet(StringComparer.Ordinal);
-            List<(BatchTreatment Treatment, DeviceEventType Type)> suspensions =
-                [.. models.Suspensions.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)
-                    && storedIds.Contains(LegacyIdCase.Stored(s.Treatment.Treatment.Id)))];
-            // An event keeps the time and the type a person gave it, whatever its source sends, and the id it was first stored under.
-            suspensions =
-            [
-                .. suspensions.Select(s => !storedAs.TryGetValue(s.Treatment.Index, out var now)
-                        || (now.EventType == s.Type && RecordTime.AtMillisecond(now.Timestamp) == RecordTime.AtMillisecond(s.Treatment.Start)
-                            && LegacyIdCase.Stored(now.LegacyId) == LegacyIdCase.Stored(s.Treatment.Treatment.Id))
-                        ? s
-                        : (Projected(now, s.Treatment.Index, s.Treatment.RewritesItsSpan) with { Edits = s.Treatment.Edits }, now.EventType))
-                    .Where(s => V4Models.PumpSuspensionEvents.Types.Contains(s.Item2)),
-            ];
-            var spans = await FoldPumpSuspensionsAsync(suspensions, storedAs, arrivals, storedBy: null, sources, ct);
-            foreach (var (treatment, span) in models.Spans.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)))
-            {
-                spans.Open(span);
-                sources[span] = treatment;
-            }
-            foreach (var (span, source) in sources)
-                result.SpanOwners[span] = source.CorrelationId;
+                var sources = new Dictionary<StateSpan, BatchTreatment>(ReferenceEqualityComparer.Instance);
+                var arrivals = new Dictionary<int, DateTime>();
+                var storedAs = new Dictionary<int, V4Models.DeviceEvent>();
+                foreach (var deviceEvent in deviceEvents)
+                {
+                    if (TreatmentOf(deviceEvent) is { } index)
+                        (arrivals[index], storedAs[index]) = (deviceEvent.CreatedAt, deviceEvent);
+                }
+                // An event the store refused, since a person deleted it, reports nothing.
+                var storedIds = deviceEvents.Select(e => LegacyIdCase.Stored(e.LegacyId)).ToHashSet(StringComparer.Ordinal);
+                List<(BatchTreatment Treatment, DeviceEventType Type)> suspensions =
+                    [.. models.Suspensions.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)
+                        && storedIds.Contains(LegacyIdCase.Stored(s.Treatment.Treatment.Id)))];
+                // An event keeps the time and the type a person gave it, whatever its source sends, and the id it was first stored under.
+                suspensions =
+                [
+                    .. suspensions.Select(s => !storedAs.TryGetValue(s.Treatment.Index, out var now)
+                            || (now.EventType == s.Type && RecordTime.AtMillisecond(now.Timestamp) == RecordTime.AtMillisecond(s.Treatment.Start)
+                                && LegacyIdCase.Stored(now.LegacyId) == LegacyIdCase.Stored(s.Treatment.Treatment.Id))
+                            ? s
+                            : (Projected(now, s.Treatment.Index, s.Treatment.RewritesItsSpan) with { Edits = s.Treatment.Edits }, now.EventType))
+                        .Where(s => V4Models.PumpSuspensionEvents.Types.Contains(s.Item2)),
+                ];
+                var spans = await FoldPumpSuspensionsAsync(suspensions, storedAs, arrivals, storedBy: null, sources, ct);
+                foreach (var (treatment, span) in models.Spans.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)))
+                {
+                    spans.Open(span);
+                    sources[span] = treatment;
+                }
+                foreach (var (span, source) in sources)
+                    result.SpanOwners[span] = source.CorrelationId;
 
-            await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct, (span, refusal) =>
+                await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct, (span, refusal) =>
+                {
+                    // The clamp hides the suspension's stored span, which has ended: it stays so, as a re-send that
+                    // reads it leaves it.
+                    if (refusal is HistoryClampRefusalException && span.Category == StateSpanCategory.PumpMode)
+                        return;
+                    if (sources.TryGetValue(span, out var source))
+                        result.Reject(source.Index, refusal);
+                    else
+                        ExceptionDispatchInfo.Capture(refusal).Throw();
+                });
+            }
+            finally
             {
-                // The clamp hides the suspension's stored span, which has ended: it stays so, as a re-send that
-                // reads it leaves it.
-                if (refusal is HistoryClampRefusalException && span.Category == StateSpanCategory.PumpMode)
-                    return;
-                if (sources.TryGetValue(span, out var source))
-                    result.Reject(source.Index, refusal);
-                else
-                    ExceptionDispatchInfo.Capture(refusal).Throw();
-            });
-            await FoldUncoveredAsync(uncovered, origin);
+                // The events are written, so the same upload sent again would not find this time.
+                await FoldUncoveredAsync(uncovered, origin);
+            }
+
             await DropAcceptedAsync(WritesAfterFirstDrop);
             var handedOver = await HandOverTakenRowsAsync(stored, models, result, ct);
             appliedInPart = RemovesNothing ? KeepsAbsent(models, stored, handedOver) : [];

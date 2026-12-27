@@ -128,6 +128,21 @@ public class RemoveUnsupportedPumpSuspensionsJobIntegrationTests(ApiIntegrationT
         (await SuspensionsAsync()).Should().Equal((0, 10));
     }
 
+    /// <summary>A sweep that no person asked for, or one that left only the statuses of another device, was a cleanup.</summary>
+    [Theory]
+    [InlineData("deleted_by_user = false WHERE deleted_at IS NOT NULL")]
+    [InlineData("device = 'another pump' WHERE deleted_at IS NULL")]
+    public async Task The_suspension_of_a_status_that_a_source_lost_stays(string swept)
+    {
+        await StatusesAsync((-5, false), (0, true), (10, false));
+        await DeleteStatusesAsync(0, 0);
+        await ExecuteAsync($"UPDATE pump_snapshots SET {swept} AND tenant_id = @tenant");
+
+        await RunAsync();
+
+        (await SuspensionsAsync()).Should().Equal((0, 10));
+    }
+
     [Theory]
     [InlineData("deleted_at = now(), deleted_by_user = true")]
     [InlineData("event_type = 'SiteChange'")]
