@@ -69,6 +69,10 @@ public static partial class RetentionPurgeExtensions
     /// in the same statement, so its delete still stops a re-upload or a connector resync once the
     /// row is gone. A row the system deleted leaves none.
     /// </param>
+    /// <param name="userDeletesOnly">
+    /// Whether a row the system deleted (<c>deleted_by_user = false</c>) stays, however old. Only for a
+    /// soft-deletable <paramref name="table"/>, which carries that column.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Total number of rows deleted, links not counted.</returns>
     /// <exception cref="ArgumentException">An identifier is not a bare lowercase identifier.</exception>
@@ -84,6 +88,7 @@ public static partial class RetentionPurgeExtensions
         int batchSize = DefaultBatchSize,
         string? linkedRecordType = null,
         IEntityType? userDeleteBlocksOf = null,
+        bool userDeletesOnly = false,
         CancellationToken ct = default)
     {
         // Both identifiers are interpolated into SQL, so they are validated rather than trusted:
@@ -97,6 +102,7 @@ public static partial class RetentionPurgeExtensions
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
         var cutoff = DateTime.UtcNow - minAge;
+        var expired = $"tenant_id = {{1}} AND {timestampColumn} < {{0}}{(userDeletesOnly ? " AND deleted_by_user" : "")}";
 
         // Values are bound as parameters; only the validated identifiers and the batch size are
         // interpolated. The ctid sub-select keeps each statement to a bounded slice of the table.
@@ -108,7 +114,7 @@ public static partial class RetentionPurgeExtensions
             WHERE tenant_id = {1}
               AND ctid IN (
                 SELECT ctid FROM {{table}}
-                WHERE tenant_id = {1} AND {{timestampColumn}} < {0}
+                WHERE {{expired}}
                 LIMIT {{batchSize}})
             """;
 
@@ -138,7 +144,7 @@ public static partial class RetentionPurgeExtensions
             sql = $$"""
                 WITH doomed AS (
                     SELECT ctid, id{{columns}} FROM {{table}}
-                    WHERE tenant_id = {1} AND {{timestampColumn}} < {0}
+                    WHERE {{expired}}
                     LIMIT {{batchSize}}){{blocked}}{{unlinked}}
                 DELETE FROM {{table}}
                 WHERE tenant_id = {1}

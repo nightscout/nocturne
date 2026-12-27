@@ -63,8 +63,8 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
         cmd.CommandText = """
             INSERT INTO tenant_data_retention_config (id, tenant_id, soft_delete_retention_days, created_at, updated_at)
             SELECT gen_random_uuid(), @tenant, @days, now(), now() WHERE @days IS NOT NULL;
-            INSERT INTO body_weights (id, tenant_id, mills, weight_kg, sys_created_at, sys_updated_at, deleted_at)
-            VALUES (gen_random_uuid(), @tenant, 0, 70, now(), now(), now() - make_interval(days => @ago));
+            INSERT INTO body_weights (id, tenant_id, mills, weight_kg, sys_created_at, sys_updated_at, deleted_at, deleted_by_user)
+            VALUES (gen_random_uuid(), @tenant, 0, 70, now(), now(), now() - make_interval(days => @ago), true);
             """;
         cmd.Parameters.Add(new NpgsqlParameter("@tenant", tenant));
         cmd.Parameters.Add(new NpgsqlParameter("@days", NpgsqlTypes.NpgsqlDbType.Integer)
@@ -121,7 +121,7 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
 
     /// <summary>
     /// A purged row the user deleted leaves a data-free block for each of its identities, which stops a
-    /// resync of the record; a row the system deleted leaves none, so its record may come back.
+    /// resync of the record; a row the system deleted stays and leaves none, so its record may come back.
     /// </summary>
     [Fact]
     public async Task RunAsync_LeavesBlocksForTheUserDeletesItPurges()
@@ -147,7 +147,8 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
         await using (var db = Context())
         {
             db.TenantId = tenant;
-            (await db.BodyWeights.IgnoreQueryFilters().CountAsync(b => b.DataSource == "scale")).Should().Be(0);
+            (await db.BodyWeights.IgnoreQueryFilters().Where(b => b.DataSource == "scale").Select(b => b.SyncIdentifier).ToListAsync())
+                .Should().Equal("by-system");
             var blocks = await db.RecreationBlocks.ToListAsync();
             blocks.Should().ContainSingle(b => b.KeyKind == RecreationBlockKind.SyncKey)
                 .Which.Should().BeEquivalentTo(new { RecordTable = "body_weights", Key = "scale|by-user", DataSource = "scale" });
@@ -170,6 +171,93 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
         after.TenantId = tenant;
         (await after.BodyWeights.Where(b => b.DataSource == "scale").Select(b => b.SyncIdentifier).ToListAsync())
             .Should().Equal("by-system");
+    }
+
+    /// <summary>The purged tables that hold patient records.</summary>
+    public static TheoryData<string> PatientRecordTables =>
+    [
+        "basal_injections", "body_weights", "devices", "fluid_intakes", "heart_rates", "lab_hba1c_results",
+        "patient_devices", "patient_insulins", "patient_records", "sensor_state_reports", "site_placements",
+        "sleep_sessions", "step_counts",
+    ];
+
+    /// <summary>
+    /// A record a connector, a sync or a job deleted is kept past the window, still deleted; one a user
+    /// deleted is erased.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PatientRecordTables))]
+    public async Task RunAsync_ErasesOnlyTheUserDeletesOfAPatientRecordTable(string table)
+    {
+        var tenant = Guid.NewGuid();
+        await SeedTenantAsync(tenant, retentionDays: null, deletedDaysAgo: 1);
+        var bySystem = await SeedExpiredAsync(tenant, table, byUser: false);
+        await SeedExpiredAsync(tenant, table, byUser: true);
+
+        await RunForAsync(tenant);
+
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await conn.OpenAsync();
+        await conn.PinTenantAsync(tenant);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT id FROM {table} WHERE tenant_id = @tenant AND deleted_at < now() - interval '30 days'";
+        cmd.Parameters.Add(new NpgsqlParameter("@tenant", tenant));
+        var left = new List<Guid>();
+        await using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            left.Add(reader.GetGuid(0));
+        left.Should().Equal(bySystem);
+    }
+
+    /// <summary>
+    /// Adds a row of <paramref name="table"/> deleted 40 days ago, with a filler in every column the table
+    /// requires and gives no default.
+    /// </summary>
+    private async Task<Guid> SeedExpiredAsync(Guid tenant, string table, bool byUser)
+    {
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await conn.OpenAsync();
+        await conn.PinTenantAsync(tenant);
+
+        var values = new Dictionary<string, string>
+        {
+            ["id"] = "@id",
+            ["tenant_id"] = "@tenant",
+            ["deleted_at"] = "now() - interval '40 days'",
+            ["deleted_by_user"] = "@byUser",
+        };
+        await using (var columns = conn.CreateCommand())
+        {
+            columns.CommandText = """
+                SELECT column_name, data_type FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = @table
+                  AND is_nullable = 'NO' AND column_default IS NULL AND is_generated = 'NEVER' AND is_identity = 'NO'
+                """;
+            columns.Parameters.Add(new NpgsqlParameter("@table", table));
+            await using var reader = await columns.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                values.TryAdd(reader.GetString(0), reader.GetString(1) switch
+                {
+                    "uuid" => "gen_random_uuid()",
+                    "boolean" => "false",
+                    "timestamp with time zone" => "now()",
+                    "date" => "current_date",
+                    "jsonb" => "'{}'::jsonb",
+                    "text" or "character varying" => "'x'",
+                    _ => "1",
+                });
+            }
+        }
+
+        var id = Guid.CreateVersion7();
+        await using var insert = conn.CreateCommand();
+        insert.CommandText = $"INSERT INTO {table} ({string.Join(", ", values.Keys)}) VALUES ({string.Join(", ", values.Values)})";
+        insert.Parameters.Add(new NpgsqlParameter("@id", id));
+        insert.Parameters.Add(new NpgsqlParameter("@tenant", tenant));
+        insert.Parameters.Add(new NpgsqlParameter("@byUser", byUser));
+        (await insert.ExecuteNonQueryAsync()).Should().Be(1);
+        return id;
     }
 
     private static LinkedRecordEntity Link(Guid tenant, string recordType, Guid recordId) => new()
