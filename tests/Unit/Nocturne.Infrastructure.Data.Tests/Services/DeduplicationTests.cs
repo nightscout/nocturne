@@ -908,12 +908,12 @@ public class DeduplicationTests : IDisposable
     }
 
     /// <summary>What the audit log holds of an act before the copies that a test links after it were stored.</summary>
-    private static MutationAuditLogEntity PersonsAct(Guid bolus, string action, string? changes = null) => new()
+    private static MutationAuditLogEntity PersonsAct(Guid record, string action, string? changes = null, string type = "Bolus") => new()
     {
         Id = Guid.CreateVersion7(),
         TenantId = TestTenantId,
-        EntityType = "Bolus",
-        EntityId = bolus,
+        EntityType = type,
+        EntityId = record,
         Action = action,
         ChangesJson = changes,
         ActorSubjectId = Guid.CreateVersion7(),
@@ -1011,6 +1011,35 @@ public class DeduplicationTests : IDisposable
             links.Select(l => l.CanonicalId).Distinct().Should().ContainSingle($"order {order}");
             links.Count(l => l.IsPrimary).Should().Be(1);
         }
+    }
+
+    /// <summary>The later copy is seconds away, so the act is found beside it and not only at its time.</summary>
+    [Theory]
+    [InlineData("update", """{"Carbs":{"old":45,"new":20}}""", nameof(CarbIntakeEntity.Carbs))]
+    [InlineData("update", """{"Timestamp":{"old":"2023-11-14T22:13:20Z","new":"2023-11-14T21:13:20Z"}}""", nameof(CarbIntakeEntity.Timestamp))]
+    [InlineData("update", """{"AbsorptionTime":{"old":null,"new":180}}""", nameof(CarbIntakeEntity.AbsorptionTime))]
+    [InlineData("restore", null, null)]
+    public async Task ALateCopyOfCarbsAPersonChangedOrRestored_StaysHidden(string action, string? changes, string? edited)
+    {
+        await using var context = NewContext();
+        var at = new DateTimeOffset(2023, 11, 14, 22, 13, 20, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var held = CreateCarbIntake(at, 45, Tidepool);
+        context.CarbIntakes.Add(held);
+        await context.SaveChangesAsync();
+        await CreateService(context).DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(held)]);
+        if (edited == nameof(CarbIntakeEntity.Carbs))
+            held.Carbs = 20;
+        if (edited == nameof(CarbIntakeEntity.Timestamp))
+            held.Timestamp = held.Timestamp.AddHours(-1);
+        held.EditedFields = edited is null ? null : [edited];
+        context.MutationAuditLog.Add(PersonsAct(held.Id, action, changes, "CarbIntake"));
+        var late = CreateCarbIntake(at + 10_000, 45, Tidepool);
+        context.CarbIntakes.Add(late);
+        await context.SaveChangesAsync();
+
+        await CreateService(context).DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(late)]);
+
+        (await context.LinkedRecords.AsNoTracking().SingleAsync(l => l.IsPrimary)).RecordId.Should().Be(held.Id);
     }
 
     [Theory]
