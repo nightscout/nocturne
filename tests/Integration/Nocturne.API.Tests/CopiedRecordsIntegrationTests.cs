@@ -222,6 +222,16 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         });
         (await StoredAsync()).Where(row => row.EditedByPerson).Select(row => row.Key).Should().Equal(edit is null ? [] : [ids[1]]);
         (await StoredAsync("another-source")).Should().BeEmpty();
+        if (kind is CopiedRowKind.StateSpan or CopiedRowKind.SleepSession)
+            await InScopeAsync(tenant, async services =>
+            {
+                var copied = services.GetRequiredService<IConnectorPublisher>().Copied;
+                (await copied.GetRowsChangedByPersonAsync(kind, Source, _t0, _t0.AddMinutes(300)))
+                    .Select(row => (row.Key, row.At)).Should().BeEquivalentTo([(ids[1], _t0.AddMinutes(100)), (ids[2], _t0.AddMinutes(200))]);
+                (await copied.GetRowsChangedByPersonAsync(kind, Source, _t0.AddMinutes(150), _t0.AddMinutes(300)))
+                    .Select(row => row.Key).Should().Equal(ids[2]);
+                (await copied.GetRowsChangedByPersonAsync(kind, "another-source", _t0, _t0.AddMinutes(300))).Should().BeEmpty();
+            });
 
         await InScopeAsync(tenant, async services =>
         {
@@ -231,6 +241,10 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             (await copied.DeleteRowsAsync(kind, Source, ids)).Should().Be(edit is null ? 3 : 2);
         });
         (await StoredAsync()).Select(row => row.Key).Should().Equal(edit is null ? [] : [ids[1]]);
+        if (kind is CopiedRowKind.StateSpan or CopiedRowKind.SleepSession)
+            await InScopeAsync(tenant, async services => (await services.GetRequiredService<IConnectorPublisher>().Copied
+                    .GetRowsChangedByPersonAsync(kind, Source, _t0, _t0.AddMinutes(300)))
+                .Select(row => row.Key).Should().BeEquivalentTo([ids[1], ids[2]], "what the connector deleted is no change of a person"));
 
         foreach (var id in ids)
             await PublishAsync(id);
@@ -278,6 +292,32 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         await InScopeAsync(tenant, async services =>
             (await services.GetRequiredService<IStateSpanService>().GetStateSpansKeyedAsync(["copy", "own"]))
                 .Select(span => span.OriginalId).Should().Equal("own"));
+    }
+
+    [Fact]
+    public async Task A_span_a_person_moved_is_given_with_the_time_it_was_copied_with()
+    {
+        var tenant = await NewTenantAsync();
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Metadata.PublishStateSpansAsync(
+            [new StateSpan { OriginalId = "moved", Category = StateSpanCategory.Exercise, State = "Active", StartTimestamp = _t0, EndTimestamp = _t0.AddMinutes(30) }],
+            Source, WriteOrigin.Live));
+        foreach (var hours in new[] { 5, 9 })
+            await AsPersonAsync(tenant, async services =>
+            {
+                var spans = services.GetRequiredService<IStateSpanService>();
+                var span = (await spans.GetStateSpansKeyedAsync(["moved"])).Should().ContainSingle().Subject;
+                (span.StartTimestamp, span.EndTimestamp) = (_t0.AddHours(hours), _t0.AddHours(hours + 1));
+                await spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live);
+            });
+
+        await InScopeAsync(tenant, async services =>
+        {
+            var copied = services.GetRequiredService<IConnectorPublisher>().Copied;
+            var row = (await copied.GetRowsChangedByPersonAsync(CopiedRowKind.StateSpan, Source, _t0.AddMinutes(-10), _t0.AddMinutes(10)))
+                .Should().ContainSingle().Subject;
+            (row.Key, row.At, row.Category).Should().Be(("moved", _t0, StateSpanCategory.Exercise));
+            (await copied.GetRowsChangedByPersonAsync(CopiedRowKind.StateSpan, Source, _t0.AddHours(8), _t0.AddHours(10))).Should().BeEmpty();
+        });
     }
 
     /// <summary>A time a person changed is given with the time the record was stored, and another edit is not.</summary>

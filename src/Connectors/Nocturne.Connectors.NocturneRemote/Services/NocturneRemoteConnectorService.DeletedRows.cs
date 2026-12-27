@@ -58,7 +58,8 @@ public partial class NocturneRemoteConnectorService
 
         /// <summary>
         ///     Those of some keys that a row here is or was stored under, where a person can have moved a row out of the
-        ///     time compared or deleted it. What a person did stays, so none of these is stored again.
+        ///     time compared or deleted it. What a person did stays, so none of these is stored again. Null for a kind that
+        ///     no page edits.
         /// </summary>
         public Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlySet<string>>>? TakenAsync { get; init; }
 
@@ -208,6 +209,9 @@ public partial class NocturneRemoteConnectorService
         private readonly List<CopiedRow> _staying = [];
         private int _unsettled;
 
+        /// <summary>The time of the oldest row met that the remote lists and the mirror holds.</summary>
+        private DateTime? _oldestShared;
+
         public override SyncDataType Type => source.Type;
 
         public override int Missing => _missing.Count;
@@ -267,6 +271,9 @@ public partial class NocturneRemoteConnectorService
                 upper = lower - TimeSpan.FromMicroseconds(1);
             }
 
+            if (source.TakenAsync is not null)
+                await RequireOlderSharedToStoreAsync(ct);
+
             foreach (var group in missing.GroupBy(row => row.Category))
             {
                 var rows = group.OrderByDescending(row => row.At).ToList();
@@ -294,6 +301,8 @@ public partial class NocturneRemoteConnectorService
             {
                 if (listed.TryGetValue(row.Key, out var there))
                 {
+                    if (_oldestShared is null || there.At < _oldestShared)
+                        _oldestShared = there.At;
                     if (there.Until is { } until
                         && (!proofs.TryGetValue(row.Category ?? default, out var proof) || until < proof.Until))
                         proofs[row.Category ?? default] = (row.Key, until);
@@ -318,10 +327,73 @@ public partial class NocturneRemoteConnectorService
             }
 
             if (lacking.Count > 0 && source.TakenAsync is { } takenAsync)
+            {
                 foreach (var key in await takenAsync(lacking.Keys, ct))
                     lacking.Remove(key);
+                await LeaveOutReplacementsAsync(lacking, listed, ct);
+            }
+
             foreach (var (key, row) in lacking)
                 _uncopied[key] = row;
+        }
+
+        /// <summary>
+        ///     Leaves out what the remote has from before every row both hold. It is stored on the same proof as a record:
+        ///     the address can name another instance now.
+        /// </summary>
+        private async Task RequireOlderSharedToStoreAsync(CancellationToken ct)
+        {
+            if (_uncopied.Count == 0)
+                return;
+
+            var lowest = _uncopied.Values.Min(row => row.At);
+            if (_oldestShared <= lowest || await OlderSharedAsync(null, lowest, ct) is not null)
+                return;
+
+            foreach (var (key, row) in _uncopied.ToList())
+                if (_oldestShared is not { } shared || row.At < shared)
+                    _uncopied.Remove(key);
+        }
+
+        /// <summary>As <see cref="WithoutReplacementsAsync"/>, for what is no <see cref="IV4Record"/>.</summary>
+        private async Task LeaveOutReplacementsAsync(
+            Dictionary<string, ListedRow> lacking, Dictionary<string, ListedRow> listed, CancellationToken ct)
+        {
+            if (lacking.Count == 0)
+                return;
+
+            var changed = await copied.GetRowsChangedByPersonAsync(
+                source.Kind, connector.ConnectorSource, lacking.Values.Min(row => row.At) - CopyWindow,
+                lacking.Values.Max(row => row.At) + CopyWindow, ct);
+            foreach (var row in changed.Where(row => !listed.ContainsKey(row.Key)))
+            {
+                var near = lacking
+                    .Where(other => (other.Value.At - row.At).Duration() <= CopyWindow && IsOfOneKind(row, other.Value.Record!))
+                    .OrderBy(other => (other.Value.At - row.At).Duration())
+                    .ToList();
+                if (near.Count == 0)
+                    continue;
+
+                var hasIt = false;
+                try
+                {
+                    hasIt = await source.ExistsAsync(row.Key, ct);
+                }
+                catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
+                {
+                    connector._logger.LogWarning(ex,
+                        "[{ConnectorSource}] The remote did not say whether it still has a {Kind} a person changed here",
+                        connector.ConnectorSource, source.Kind);
+                }
+
+                if (!hasIt && RecordTime.AtMillisecond(near[0].Value.At) != RecordTime.AtMillisecond(row.At))
+                    continue;
+
+                connector._logger.LogInformation(
+                    "[{ConnectorSource}] Left out a {Kind} the remote has in place of one a person changed here",
+                    connector.ConnectorSource, source.Kind);
+                lacking.Remove(near[0].Key);
+            }
         }
 
         private void Confirm(IEnumerable<CopiedRow> rows, string shared)

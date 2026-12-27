@@ -497,6 +497,34 @@ public class NocturneRemoteRealtimeListenerTests
         }
     }
 
+    /// <summary>
+    /// The transport opens and the remote never answers the message sent over it, which the SignalR client waits for
+    /// also once its start is cancelled.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpTransportType.ServerSentEvents)]
+    [InlineData(HttpTransportType.LongPolling)]
+    public async Task StartRealtimeListenersAsync_RemoteThatNeverAnswersTheHandshake_EndsAtTheLimit(HttpTransportType transport)
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen, transport, silentMethod: "POST");
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var clock = new FakeTimeProvider();
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var sut = NewService(
+            BuildServiceProvider(db, urls: new Dictionary<string, string> { ["test-tenant"] = remote.Urls.Single() }),
+            logger, clock);
+
+        var pass = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        await Eventually.UntilAsync("the remote to get the handshake", () => seen.Any(r =>
+            r.Method == "POST" && !r.PathAndQuery.Contains("/negotiate", StringComparison.Ordinal)));
+        clock.Advance(sut.ConnectTimeout);
+
+        await pass.WaitAsync(Eventually.DefaultPatience);
+        logger.Entries.Should().Contain(e => e.Message.Contains("Failed to connect SignalR"));
+        HubConnections(sut).Should().BeEmpty();
+    }
+
     /// <summary>The caller's cancellation of a connect that is under way is no failed connect.</summary>
     [Fact]
     public async Task StartRealtimeListenersAsync_CancelledWhileARemoteDoesNotAnswer_PropagatesAndLogsNothing()
@@ -586,7 +614,7 @@ public class NocturneRemoteRealtimeListenerTests
     {
         var seen = new ConcurrentQueue<SeenRequest>();
         await using var remote = await StartRemoteAsync(
-            seen, HttpTransportType.LongPolling, silentDelete: true);
+            seen, HttpTransportType.LongPolling, silentMethod: "DELETE");
         using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
         var loader = new ChangingConfigLoader(new NocturneRemoteConnectorConfiguration
         {
@@ -1751,7 +1779,7 @@ public class NocturneRemoteRealtimeListenerTests
     /// <param name="intercept">
     /// Answers a transport request itself when it returns true, in place of the hub.
     /// </param>
-    /// <param name="silentDelete">Never answers the request that ends a connection.</param>
+    /// <param name="silentMethod">The method whose requests are never answered, but for the negotiation.</param>
     private static async Task<WebApplication> StartRemoteAsync(
         ConcurrentQueue<SeenRequest> seen,
         HttpTransportType transports =
@@ -1759,7 +1787,7 @@ public class NocturneRemoteRealtimeListenerTests
         Action<WebApplication>? routes = null,
         string? affinity = null,
         Func<HttpContext, Task<bool>>? intercept = null,
-        bool silentDelete = false)
+        string? silentMethod = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -1780,7 +1808,7 @@ public class NocturneRemoteRealtimeListenerTests
                 context.Request.Headers.Cookie.ToString());
             seen.Enqueue(request);
 
-            if (silentDelete && request.Method == "DELETE")
+            if (request.Method == silentMethod && !context.Request.Path.Value!.EndsWith("/negotiate", StringComparison.Ordinal))
                 return NeverAnsweredAsync(context);
 
             if (intercept is not null && request.Transport is not null)

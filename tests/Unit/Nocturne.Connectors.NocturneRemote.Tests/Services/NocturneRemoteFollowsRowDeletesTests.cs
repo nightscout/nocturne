@@ -242,6 +242,7 @@ public class NocturneRemoteFollowsRowDeletesTests
     public async Task ARowThatArrivesLate_IsCopiedByTheComparison_Once(SyncDataType type, CopiedRowKind kind)
     {
         var mirror = new Mirror(kind);
+        mirror.Both(Now.AddDays(-90));
         mirror.Both(Now.AddHours(-1));
         var today = mirror.OnlyThere(Now.AddHours(-9));
         var weeksAgo = mirror.OnlyThere(Now.AddDays(-20));
@@ -268,6 +269,7 @@ public class NocturneRemoteFollowsRowDeletesTests
     public async Task ARowAPersonDeletedOrMovedHere_StaysAsTheyLeftIt(SyncDataType type, CopiedRowKind kind)
     {
         var mirror = new Mirror(kind);
+        mirror.Both(Now.AddDays(-2));
         mirror.Both(Now.AddHours(-1));
         var deleted = mirror.OnlyThere(Now.AddHours(-9));
         mirror.DeletedByPerson.Add(deleted);
@@ -275,21 +277,85 @@ public class NocturneRemoteFollowsRowDeletesTests
 
         await mirror.SyncAsync(type);
 
-        // The store refuses the night that a person deleted, so the connector may send it there.
-        mirror.CopiedIds(kind).Except(kind == CopiedRowKind.SleepSession ? [deleted] : []).Should().BeEmpty();
+        mirror.CopiedIds(kind).Should().BeEquivalentTo(
+            kind == CopiedRowKind.SleepSession ? [deleted] : Array.Empty<string>(), "the store itself refuses a deleted night");
         mirror.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The remote shows another source's copy of a row that a person deleted or edited here, minutes from it. While the
+    /// remote finds the row by its id, the copy stands for it. Another row of the same time of day does not.
+    /// </summary>
+    [Theory]
+    [InlineData(CopiedRowKind.StateSpan, true)]
+    [InlineData(CopiedRowKind.StateSpan, false)]
+    [InlineData(CopiedRowKind.SleepSession, true)]
+    public async Task ACopyOfARowAPersonChangedHere_IsNotStored(CopiedRowKind kind, bool deletedHere)
+    {
+        var mirror = new Mirror(kind);
+        mirror.Both(Now.AddDays(-2));
+        mirror.Both(Now.AddHours(-1));
+        var changed = deletedHere ? mirror.OnlyThere(Now.AddHours(-9)) : mirror.Both(Now.AddHours(-9));
+        mirror.Remote.Hidden.Add(changed);
+        if (deletedHere)
+            mirror.DeleteAsPerson(changed, Now.AddHours(-9));
+        else
+            mirror.Move(changed, Now.AddHours(-7));
+        mirror.OnlyThere(Now.AddHours(-9).AddMinutes(4));
+        var another = mirror.OnlyThere(Now.AddHours(-9).AddMinutes(-9));
+
+        await mirror.SyncAsync(kind == CopiedRowKind.StateSpan ? SyncDataType.StateSpans : SyncDataType.Sleep);
+
+        mirror.CopiedIds(kind).Should().Equal(another);
+    }
+
+    /// <summary>A row the remote stored again under a new id has the time of the old one. One near it is another row.</summary>
+    [Fact]
+    public async Task ASpanTheRemoteStoredAgain_IsNotStoredBesideOneAPersonDeletedHere()
+    {
+        var mirror = new Mirror(CopiedRowKind.StateSpan);
+        mirror.Both(Now.AddDays(-2));
+        mirror.Both(Now.AddHours(-1));
+        mirror.DeleteAsPerson(Guid.CreateVersion7().ToString(), Now.AddHours(-9));
+        mirror.DeleteAsPerson(Guid.CreateVersion7().ToString(), Now.AddHours(-5));
+        mirror.OnlyThere(Now.AddHours(-9));
+        var near = mirror.OnlyThere(Now.AddHours(-5).AddMinutes(3));
+        var otherCategory = mirror.OnlyThere(Now.AddHours(-9), StateSpanCategory.PumpMode);
+
+        await mirror.SyncAsync(SyncDataType.StateSpans);
+
+        mirror.CopiedIds(CopiedRowKind.StateSpan).Should().BeEquivalentTo([near, otherCategory]);
+    }
+
+    /// <summary>The address can name another instance now, which shares no older row with the mirror.</summary>
+    [Theory]
+    [InlineData(SyncDataType.StateSpans, CopiedRowKind.StateSpan)]
+    [InlineData(SyncDataType.Sleep, CopiedRowKind.SleepSession)]
+    public async Task ALateRow_WithNoOlderOneThatBothHold_IsNotCopied(SyncDataType type, CopiedRowKind kind)
+    {
+        var mirror = new Mirror(kind);
+        mirror.OnlyThere(Now.AddDays(-20));
+        mirror.Both(Now.AddHours(-9));
+        var above = mirror.OnlyThere(Now.AddHours(-5));
+        mirror.Both(Now.AddHours(-1));
+
+        await mirror.SyncAsync(type);
+
+        mirror.CopiedIds(kind).Should().Equal(above);
     }
 
     [Fact]
     public async Task WithOnlyActivityOn_ALateOverrideIsNotCopied_AndNoProfileIsWithSpansOn()
     {
         var mirror = new Mirror(CopiedRowKind.StateSpan);
+        mirror.Both(Now.AddDays(-2));
         mirror.Both(Now.AddHours(-1));
         mirror.OnlyThere(Now.AddHours(-9), StateSpanCategory.Override);
         await mirror.SyncAsync(SyncDataType.Activity);
         mirror.CopiedIds(CopiedRowKind.StateSpan).Should().BeEmpty();
 
         var spans = new Mirror(CopiedRowKind.StateSpan);
+        spans.Both(Now.AddDays(-2));
         spans.Both(Now.AddHours(-1));
         spans.OnlyThere(Now.AddHours(-9), StateSpanCategory.Profile);
         await spans.SyncAsync(SyncDataType.StateSpans);
@@ -323,6 +389,7 @@ public class NocturneRemoteFollowsRowDeletesTests
     public async Task ANightTheRemoteFailsToGive_HoldsNoOther_AndIsAskedForAgain()
     {
         var mirror = new Mirror(CopiedRowKind.SleepSession);
+        mirror.Both(Now.AddDays(-9));
         mirror.Both(Now.AddHours(-1));
         var failing = mirror.OnlyThere(Now.AddHours(-30));
         var next = mirror.OnlyThere(Now.AddHours(-54));
@@ -624,10 +691,20 @@ public class NocturneRemoteFollowsRowDeletesTests
 
         private readonly HashSet<string> _heldBefore = [];
 
+        /// <summary>The rows a person edited or deleted here, with the time they were copied with.</summary>
+        private readonly List<CopiedRow> _changedByPerson = [];
+
+        public void DeleteAsPerson(string id, DateTime at)
+        {
+            DeletedByPerson.Add(id);
+            _changedByPerson.Add(Row(held, id, at, StateSpanCategory.Exercise));
+        }
+
         /// <summary>A person gives the stored row of <paramref name="id"/> another time.</summary>
         public void Move(string id, DateTime at)
         {
             var index = _stored.FindIndex(row => row.Row.Key.EndsWith(id, StringComparison.Ordinal));
+            _changedByPerson.Add(_stored[index].Row);
             _stored[index] = (_stored[index].Kind, _stored[index].Row with { At = at, EditedByPerson = true });
         }
 
@@ -696,6 +773,9 @@ public class NocturneRemoteFollowsRowDeletesTests
             copied.Setup(c => c.GetRowsAsync(It.IsAny<CopiedRowKind>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((CopiedRowKind kind, string _, DateTime from, DateTime to, CancellationToken _) =>
                     [.. _stored.Where(row => row.Kind == kind && (kind == CopiedRowKind.Food || (row.Row.At >= from && row.Row.At <= to))).Select(row => row.Row)]);
+            copied.Setup(c => c.GetRowsChangedByPersonAsync(It.IsAny<CopiedRowKind>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((CopiedRowKind _, string _, DateTime from, DateTime to, CancellationToken _) =>
+                    [.. _changedByPerson.Where(row => row.At >= from && row.At <= to)]);
             copied.Setup(c => c.GetHeldRowsAsync(It.IsAny<CopiedRowKind>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((CopiedRowKind kind, string _, IReadOnlyCollection<string> keys, CancellationToken _) =>
                     _stored.Where(row => row.Kind == kind && keys.Contains(row.Row.Key)).Select(row => row.Row.Key).ToHashSet());

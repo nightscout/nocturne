@@ -37,6 +37,10 @@ public sealed class NothingCopied : ICopiedRecords
         CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<CopiedRow>>([]);
 
+    public Task<IReadOnlyList<CopiedRow>> GetRowsChangedByPersonAsync(
+        CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<CopiedRow>>([]);
+
     public Task<IReadOnlySet<string>> GetHeldRowsAsync(
         CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());

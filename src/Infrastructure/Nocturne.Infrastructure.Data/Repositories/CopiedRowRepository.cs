@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -33,6 +34,58 @@ public sealed class CopiedRowRepository(
             CopiedRowKind.Food => await FoodsAsync(db, Foods(db, source), auditedSince, ct),
             _ => throw NotRead(kind),
         };
+    }
+
+    public async Task<IReadOnlyList<CopiedRow>> GetChangedByPersonAsync(
+        CopiedRowKind kind, string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        if (kind == CopiedRowKind.SleepSession)
+        {
+            var nights = Sessions(db, source).IncludingDeleted().WhereBlocksRecreation()
+                .Where(s => s.StartTime >= from && s.StartTime <= to);
+            return await ChangedAsync(nights, await SessionsAsync(db, nights, auditedSince, ct));
+        }
+
+        if (kind != CopiedRowKind.StateSpan)
+            throw NotRead(kind);
+
+        // A span is copied after it started, so one that a person moved out of the range was stored after the range began.
+        var spans = Spans(db, source).IncludingDeleted().WhereBlocksRecreation();
+        var moved = await MovedSpansAsync(db, spans.Where(s => s.SysCreatedAt >= from).WhereEdited(db, edited: true, auditedSince), ct);
+        Guid[] movedIds = [.. moved.Keys];
+        var candidates = spans.Where(s => (s.StartTimestamp >= from && s.StartTimestamp <= to) || movedIds.Contains(s.Id));
+        return [.. (await ChangedAsync(candidates, await SpansAsync(db, candidates, auditedSince, ct)))
+            .Select(row => moved.TryGetValue(row.Id, out var copiedAt) ? row with { At = copiedAt } : row)
+            .Where(row => row.At >= from && row.At <= to)];
+
+        async Task<List<CopiedRow>> ChangedAsync<T>(IQueryable<T> rows, List<CopiedRow> read) where T : class, IIdentified, ISoftDeletable
+        {
+            var deleted = (await rows.Where(row => row.DeletedAt != null).Select(row => row.Id).ToListAsync(ct)).ToHashSet();
+            return read.FindAll(row => row.EditedByPerson || deleted.Contains(row.Id));
+        }
+    }
+
+    /// <summary>The start each of <paramref name="edited"/> had before a person first moved it.</summary>
+    private static async Task<Dictionary<Guid, DateTime>> MovedSpansAsync(
+        NocturneDbContext db, IQueryable<StateSpanEntity> edited, CancellationToken ct)
+    {
+        Guid[] ids = [.. await edited.Select(s => s.Id).ToListAsync(ct)];
+        if (ids.Length == 0)
+            return [];
+
+        var type = MutationAuditInterceptor.EntityName(typeof(StateSpanEntity));
+        var edits = await db.MutationAuditLog.AsNoTracking()
+            .Where(a => a.EntityType == type && a.Action == "update" && a.EntityId != null && ids.Contains(a.EntityId.Value)
+                && a.ActorSubjectId != null && a.ChangesJson != null)
+            .OrderBy(a => a.CreatedAt)
+            .Select(a => new { Id = a.EntityId!.Value, a.ChangesJson })
+            .ToListAsync(ct);
+        return edits
+            .Select(a => (a.Id, At: PersonEdits.TimeReplacedBy(a.ChangesJson!, nameof(StateSpanEntity.StartTimestamp))))
+            .Where(a => a.At is not null)
+            .DistinctBy(a => a.Id)
+            .ToDictionary(a => a.Id, a => a.At!.Value);
     }
 
     public async Task<IReadOnlyList<CopiedRow>> GetByKeysAsync(

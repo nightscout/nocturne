@@ -261,11 +261,15 @@ public static class PersonEdits
     }
 
     /// <summary>The time an edit replaced, read from the changes <see cref="MutationAuditInterceptor"/> records, or null when it kept the time.</summary>
-    internal static DateTime? TimeReplacedBy(string changesJson)
+    internal static DateTime? TimeReplacedBy(string changesJson) =>
+        TimeReplacedBy(changesJson, nameof(V4RecordBase.Timestamp));
+
+    /// <summary>As <see cref="TimeReplacedBy(string)"/>, for a table that keeps its time under <paramref name="time"/>.</summary>
+    internal static DateTime? TimeReplacedBy(string changesJson, string time)
     {
         using var changes = JsonDocument.Parse(changesJson);
-        return changes.RootElement.TryGetProperty(nameof(V4RecordBase.Timestamp), out var time)
-               && time.TryGetProperty("old", out var old) && old.TryGetDateTime(out var at)
+        return changes.RootElement.TryGetProperty(time, out var change)
+               && change.TryGetProperty("old", out var old) && old.TryGetDateTime(out var at)
             ? DateTime.SpecifyKind(at, DateTimeKind.Utc)
             : null;
     }
@@ -280,7 +284,7 @@ public static class PersonEdits
         return BolusFields.SelectMany(field => field.Properties).Any(name => changes.RootElement.TryGetProperty(name, out _));
     }
 
-    /// <summary>As <see cref="TimeReplacedBy"/>, for the insulin of a bolus.</summary>
+    /// <summary>As <see cref="TimeReplacedBy(string)"/>, for the insulin of a bolus.</summary>
     internal static double? InsulinReplacedBy(string changesJson)
     {
         using var changes = JsonDocument.Parse(changesJson);

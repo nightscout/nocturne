@@ -132,15 +132,16 @@ public class NocturneRemoteConnectorBackgroundService
         foreach (var hubEvent in new[] { HubEvent.DataUpdate, HubEvent.Create, HubEvent.Update })
             connection.On<object>(EnumWireNames<HubEvent>.Of(hubEvent), _ => RequestImmediateSync(tenantId));
 
+        using var deadline = new CancellationTokenSource(ConnectTimeout, Clock);
+        using var connect = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        var starting = connection.StartAsync(connect.Token);
         try
         {
-            using var deadline = new CancellationTokenSource(ConnectTimeout, Clock);
-            using var connect = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
-            await connection.StartAsync(connect.Token);
+            await starting.WaitAsync(connect.Token);
         }
         catch (Exception ex)
         {
-            await connection.DisposeAsync();
+            _ = DisposeOnceStartEndsAsync(connection, starting, tenant.Slug);
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsFailedConnect(ex, cancellationToken))
                 throw;
@@ -161,6 +162,25 @@ public class NocturneRemoteConnectorBackgroundService
         Logger.LogInformation(
             "Started real-time listener for NocturneRemote tenant {TenantSlug}",
             tenant.Slug);
+    }
+
+    /// <summary>
+    /// Disposes a connection that did not start in time, once its start has ended. The SignalR client does not take the
+    /// token of a start to the requests it sends and ends a cancelled start with, so a remote that leaves one of them
+    /// open would hold the caller well past the token.
+    /// </summary>
+    private async Task DisposeOnceStartEndsAsync(HubConnection connection, Task starting, string tenantSlug)
+    {
+        await starting.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        try
+        {
+            await connection.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(
+                ex, "Error disposing a SignalR connection that did not start for tenant {TenantSlug}", tenantSlug);
+        }
     }
 
     /// <summary>
