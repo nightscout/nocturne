@@ -1,4 +1,5 @@
-import { ChannelType } from "@nocturne/api-client";
+import { ChannelType, ChannelUnavailableReason } from "@nocturne/api-client";
+import type { ChannelStatusEntry } from "@nocturne/api-client";
 import type { ChannelKind, ChannelMetaEntry } from "./channelMeta";
 
 export function channelLabel(kind: ChannelKind): string {
@@ -60,6 +61,61 @@ export function channelDescription(kind: ChannelKind): string {
       const unhandled: never = kind;
       return unhandled;
     }
+  }
+}
+
+/** What the server must have set up to send on this kind of channel, or undefined when it needs nothing. */
+function channelService(kind: ChannelKind): string | undefined {
+  switch (kind) {
+    case ChannelType.DiscordDm:
+    case ChannelType.DiscordChannel:
+      return "Discord";
+    case ChannelType.SlackDm:
+    case ChannelType.SlackChannel:
+      return "Slack";
+    case ChannelType.TelegramDm:
+    case ChannelType.TelegramGroup:
+      return "Telegram";
+    case ChannelType.WhatsAppDm:
+      return "WhatsApp";
+    case ChannelType.ResendEmail:
+      return "Email";
+    case ChannelType.InApp:
+    case ChannelType.Webhook:
+    case ChannelType.DeviceAction:
+      return undefined;
+    default: {
+      const unhandled: never = kind;
+      return unhandled;
+    }
+  }
+}
+
+export function relayStoppedText(): string {
+  return "This channel uses Nocturne Relay, which does not send alerts now. Alerts go to the fallback channels.";
+}
+
+/**
+ * Why the server does not deliver on this kind of channel now, or null when it does or when the
+ * server does not know. A fallback channel has no fallback of its own to name.
+ */
+export function channelUnavailableText(
+  kind: ChannelKind,
+  status: Pick<ChannelStatusEntry, "reason"> | undefined,
+  { asFallback = false }: { asFallback?: boolean } = {}
+): string | null {
+  const service = channelService(kind) ?? channelLabel(kind);
+  switch (status?.reason) {
+    case ChannelUnavailableReason.AdapterNotConfigured:
+      return `${service} is not set up on this server. Nothing is delivered.`;
+    case ChannelUnavailableReason.HeartbeatStale:
+      return "The Nocturne bot does not respond now. Alerts to this channel may not arrive.";
+    case ChannelUnavailableReason.RelayUnavailable:
+      return asFallback
+        ? "This channel uses Nocturne Relay, which does not send alerts now. Nothing is delivered."
+        : relayStoppedText();
+    default:
+      return null;
   }
 }
 

@@ -18,24 +18,54 @@ public class BotHealthServiceTests
         _sut = new BotHealthService(_time);
     }
 
-    [Fact]
-    public void GetChannelStatuses_NoHeartbeatReceived_BotChannelsAreUnavailable()
+    [Theory]
+    [InlineData(0, ChannelUnavailableReason.NotReportedYet)]
+    [InlineData(120, ChannelUnavailableReason.NotReportedYet)]
+    [InlineData(121, ChannelUnavailableReason.HeartbeatStale)]
+    public void GetChannelStatuses_NoHeartbeatReceived_NoPlatformCountsAsNotConfigured(
+        int secondsSinceStart, ChannelUnavailableReason expected)
     {
-        var statuses = _sut.GetChannelStatuses();
-        var discord = statuses.First(s => s.ChannelType == ChannelType.DiscordDm);
-        discord.Status.Should().Be(ChannelStatus.Unavailable);
-        discord.Reason.Should().Be(ChannelUnavailableReason.AdapterNotConfigured);
+        _time.Advance(TimeSpan.FromSeconds(secondsSinceStart));
+
+        var bot = _sut.GetChannelStatuses().Where(s => ChannelDestinations.PlatformOf(s.ChannelType) is not null).ToList();
+
+        bot.Should().NotBeEmpty().And.OnlyContain(s => s.Status == ChannelStatus.Degraded && s.Reason == expected);
+    }
+
+    [Fact]
+    public void GetChannelStatuses_AfterAHeartbeatWithNoPlatforms_EveryPlatformCountsAsNotConfigured()
+    {
+        _sut.Record([]);
+
+        _sut.GetChannelStatuses().Where(s => ChannelDestinations.PlatformOf(s.ChannelType) is not null)
+            .Should().NotBeEmpty().And.OnlyContain(s =>
+                s.Status == ChannelStatus.Unavailable && s.Reason == ChannelUnavailableReason.AdapterNotConfigured);
+    }
+
+    [Fact]
+    public void A_relayed_channel_names_the_relay_before_the_bot_has_reported()
+    {
+        var statuses = _sut.GetChannelStatuses(Health(RelayHold.NotReachable, "discord"));
+
+        statuses.First(s => s.ChannelType == ChannelType.DiscordDm).Reason
+            .Should().Be(ChannelUnavailableReason.RelayUnavailable);
+        statuses.First(s => s.ChannelType == ChannelType.SlackDm).Reason
+            .Should().Be(ChannelUnavailableReason.NotReportedYet);
     }
 
     [Fact]
     public void GetChannelStatuses_ServesTheLowercaseWireValuesTheClientLists()
     {
-        var discord = _sut.GetChannelStatuses().First(s => s.ChannelType == ChannelType.DiscordDm);
+        JsonElement Discord() => JsonSerializer.SerializeToElement(
+            _sut.GetChannelStatuses().First(s => s.ChannelType == ChannelType.DiscordDm));
 
-        var json = JsonSerializer.SerializeToElement(discord);
+        Discord().GetProperty("Status").GetString().Should().Be("degraded");
+        Discord().GetProperty("Reason").GetString().Should().Be("not_reported_yet");
 
-        json.GetProperty("Status").GetString().Should().Be("unavailable");
-        json.GetProperty("Reason").GetString().Should().Be("adapter_not_configured");
+        _sut.Record([]);
+
+        Discord().GetProperty("Status").GetString().Should().Be("unavailable");
+        Discord().GetProperty("Reason").GetString().Should().Be("adapter_not_configured");
     }
 
     [Fact]

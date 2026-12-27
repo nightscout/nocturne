@@ -58,6 +58,7 @@
     channelDestinationHelper,
     channelDestinationLabel,
     channelLabel,
+    channelUnavailableText,
     destinationError,
   } from "./channelText.svelte";
 
@@ -195,15 +196,18 @@
     return !opt.platform || !linkedPlatforms || linkedPlatforms.includes(opt.platform);
   }
 
-  /**
-   * Email needs a mail service on the server, and no account link or channel state says it is
-   * absent.
-   */
-  function lacksMailService(channelType: ChannelType | undefined): boolean {
-    return (
-      channelType === ChannelType.ResendEmail &&
-      statuses.get(channelType)?.reason === ChannelUnavailableReason.AdapterNotConfigured
-    );
+  function isNotSetUp(type: ChannelType): boolean {
+    return statuses.get(type)?.reason === ChannelUnavailableReason.AdapterNotConfigured;
+  }
+
+  function unavailableText(opt: ChannelMetaEntry): string | null {
+    return channelUnavailableText(opt.type, statuses.get(opt.type));
+  }
+
+  /** Why the server does not deliver on this channel, unless the channel's own state says it. */
+  function channelWarning(ch: ChannelDef, opt: ChannelMetaEntry | undefined): string | null {
+    const text = opt ? unavailableText(opt) : null;
+    return text === channelStateLine(currentChannelState(ch))?.text ? null : text;
   }
 
   function isOffered(opt: ChannelMetaEntry): boolean {
@@ -352,11 +356,16 @@
     {@const opt = findChannelMeta(ch.channelType)}
     {@const Glyph = opt?.icon ?? Bell}
     {@const line = channelStateLine(currentChannelState(ch))}
+    {@const warning = channelWarning(ch, opt)}
     <div
       class="flex items-start gap-2 rounded-md border bg-background p-3"
       role="group"
       aria-labelledby="channel-name-{i}"
-      aria-describedby={line ? `channel-state-${i}` : undefined}
+      aria-describedby={
+        [warning && `channel-unavailable-${i}`, line && `channel-state-${i}`]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
     >
       <span
         class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded bg-muted text-muted-foreground overflow-hidden"
@@ -385,14 +394,18 @@
             {#if opt}
               <div class="text-xs text-muted-foreground">{channelDescription(opt.type)}</div>
             {/if}
-            {#if opt?.platform && !isStoredChannel(ch) && !isLinked(opt)}
+            {#if opt?.platform && !isStoredChannel(ch) && !isLinked(opt) && !isNotSetUp(opt.type)}
               <div class="text-xs text-status-warning mt-0.5">
                 {platformName(opt.platform)} not linked. Nothing is delivered until it is connected.
               </div>
             {/if}
-            {#if lacksMailService(ch.channelType)}
-              <div class="text-xs text-status-warning mt-0.5">
-                Email is not set up on this server. Nothing is delivered.
+            {#if warning}
+              <div
+                id="channel-unavailable-{i}"
+                class="text-xs text-status-warning mt-0.5"
+                data-testid="channel-unavailable"
+              >
+                {warning}
               </div>
             {/if}
             {#if line}
@@ -634,14 +647,15 @@
     >
       {#each channelOptions as o (o.type)}
         {@const Glyph = o.icon ?? Bell}
-        {@const linked = isLinked(o)}
+        {@const notSetUp = isNotSetUp(o.type)}
+        {@const linked = notSetUp || isLinked(o)}
+        {@const warning = notSetUp ? null : unavailableText(o)}
         {@const catalogFailed =
           o.isDeviceAction === true && catalog === null && catalogQuery.error != null}
         {@const catalogPending = o.isDeviceAction === true && catalog === null && !catalogFailed}
         {@const pending = statusPending || catalogPending}
         {@const unavailable = statusFailed || catalogFailed}
         {@const waitsForNonRelay = needsNonRelayFirst(o.type)}
-        {@const noMailService = lacksMailService(o.type)}
         <DropdownMenu.Item
           class="items-start"
           disabled={pending || unavailable || waitsForNonRelay}
@@ -684,7 +698,7 @@
                 >
                   Not linked
                 </span>
-              {:else if noMailService}
+              {:else if notSetUp}
                 <span
                   class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
                 >
@@ -701,6 +715,9 @@
             <span class="text-xs text-muted-foreground leading-tight">
               {channelDescription(o.type)}
             </span>
+            {#if warning}
+              <span class="text-xs text-status-warning leading-tight">{warning}</span>
+            {/if}
             {#if waitsForNonRelay}
               <span class="text-xs text-status-warning leading-tight">
                 {#if hasNonRelayChannel}

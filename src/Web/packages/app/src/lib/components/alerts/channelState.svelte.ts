@@ -5,7 +5,7 @@ import { formatMediumDate } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 import { isStringEnumMember } from "#lib/utils/type-guards.js";
 import type { ChannelState } from "./types";
-import { channelLabel } from "./channelText.svelte";
+import { channelLabel, relayStoppedText } from "./channelText.svelte";
 import type { ChannelKind } from "./channelMeta";
 
 /** Whether the API says the channel does not send. A channel with no state says nothing. */
@@ -45,7 +45,7 @@ export function channelStateLine(channel: ChannelState): ChannelStateLine | null
   if (channel.state === AlertChannelState.RelayUnavailable) {
     return {
       tone: "warn",
-      text: "This channel uses Nocturne Relay, which does not send alerts now. Alerts go to the fallback channels.",
+      text: relayStoppedText(),
     };
   }
   if (channel.state === AlertChannelState.Active && date) {
