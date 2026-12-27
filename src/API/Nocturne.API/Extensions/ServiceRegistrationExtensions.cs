@@ -480,6 +480,7 @@ public static class ServiceRegistrationExtensions
         services.Configure<PageCountsOptions>(configuration.GetSection(PageCountsOptions.SectionName));
         services.AddSingleton<PageViewCounter>();
         services.AddHostedService<PageViewCountFlusher>();
+        services.AddUsageReports();
         services.AddScoped<IStoreSizeReader, StoreSizeReader>();
         services.AddScoped<IDDataService, DDataService>();
         services.AddScoped<IPropertiesService, PropertiesService>();
@@ -517,11 +518,6 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IErroneousReadingsService, ErroneousReadingsService>();
         services.AddScoped<GlucoseGapsService>();
 
-        // Analytics
-        services.Configure<AnalyticsConfiguration>(
-            configuration.GetSection(AnalyticsConfiguration.SectionName)
-        );
-        services.AddScoped<IAnalyticsService, AnalyticsService>();
         services.AddScoped<IConnectorHealthService, ConnectorHealthService>();
 
         // GitHub issue creation
@@ -1356,6 +1352,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IAlertSupersessionCheck, AlertSupersessionCheck>();
         services.AddScoped<IAlertRepeatCheck, AlertRepeatCheck>();
         services.AddScoped<IMutedAlertCheck, MutedAlertCheck>();
+        services.AddScoped<IChatRetryCheck, ChatRetryCheck>();
         services.AddScoped<IExcursionResolutionHandler, ExcursionResolutionHandler>();
         services.AddScoped<IWebhookFollowUps, WebhookFollowUps>();
         services.AddScoped<IExcursionOpenedHandler, ExcursionOpenedHandler>();

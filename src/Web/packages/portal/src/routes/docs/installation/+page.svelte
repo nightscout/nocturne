@@ -121,6 +121,20 @@
     Guides for GCP, Azure, Heroku, and other cloud platforms are coming soon.
   </p>
 
+  <h2 class="text-2xl font-bold mt-12 mb-4">What the server sends to the project</h2>
+  <p class="text-muted-foreground mb-4">
+    Once a day, the server sends a small
+    <a
+      href={resolve("/docs/[...slug]", { slug: "usage-report" })}
+      class="text-primary hover:underline"
+    >
+      usage report
+    </a>
+    to the Nocturne project. It has no health data and no personal data. You can opt out of usage
+    tracking on the Administration page. The version of the server and its number of active sites
+    are always sent.
+  </p>
+
   <h2 class="text-2xl font-bold mt-12 mb-4">After the installation</h2>
   <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
     <li>

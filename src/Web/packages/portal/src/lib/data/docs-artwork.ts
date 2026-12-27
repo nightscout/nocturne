@@ -66,6 +66,7 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   "alerts/email": { artwork: "alarm-bell", palette: "moonlight" },
   configuration: { artwork: "spanner", palette: "slate" },
   observability: { artwork: "distant-mountains", palette: "slate" },
+  "usage-report": { artwork: "shield", palette: "slate" },
   "page-counts": { artwork: "shield", palette: "slate" },
   sdks: { artwork: "magnifying-glass", palette: "water" },
   "ai-skills": { artwork: "linked-rings", palette: "moonlight" },
