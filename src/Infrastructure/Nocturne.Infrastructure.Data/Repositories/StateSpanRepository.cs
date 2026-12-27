@@ -2250,9 +2250,9 @@ public class StateSpanRepository : IStateSpanRepository
             .ToList();
         var gone = await DeletedAloneAsync(db, [.. statuses.Select(s => s.Opener)], cancellationToken);
         var unsupported = new List<string>();
-        foreach (var (key, at, _) in statuses.Where(s => gone.Contains(s.Opener)))
+        foreach (var (key, at, opener) in statuses.Where(s => gone.ContainsKey(s.Opener)))
         {
-            if (await AnyStatusAsync(at.AddDays(-1), at) && await AnyStatusAsync(at.AddMilliseconds(1), at.AddDays(1)))
+            if (await AnyStatusAsync(gone[opener], at.AddDays(-1), at) && await AnyStatusAsync(gone[opener], at.AddMilliseconds(1), at.AddDays(1)))
                 unsupported.Add(key);
         }
 
@@ -2271,27 +2271,23 @@ public class StateSpanRepository : IStateSpanRepository
 
         return (unsupported, page.Count < count ? null : (page[^1].StartTimestamp, page[^1].Id));
 
-        Task<bool> AnyStatusAsync(DateTime from, DateTime until) =>
-            db.PumpSnapshots.AsNoTracking().AnyAsync(p => p.Timestamp >= from && p.Timestamp < until, cancellationToken);
+        Task<bool> AnyStatusAsync(string? device, DateTime from, DateTime until) =>
+            db.PumpSnapshots.AsNoTracking().AnyAsync(p => p.Device == device && p.Timestamp >= from && p.Timestamp < until, cancellationToken);
     }
 
     /// <summary>
-    /// The deleted pump snapshots among <paramref name="ids"/>, less those the audit log says a delete of many device statuses
-    /// by a query took.
+    /// The pump snapshots among <paramref name="ids"/> that a person or an app deleted, with their device, less those the audit
+    /// log says a delete of many device statuses by a query took.
     /// </summary>
-    private static async Task<HashSet<Guid>> DeletedAloneAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
+    private static async Task<Dictionary<Guid, string?>> DeletedAloneAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
     {
         var name = MutationAuditInterceptor.EntityName(typeof(PumpSnapshotEntity));
-        return
-        [
-            .. await db.PumpSnapshots.IncludingDeleted().AsNoTracking()
-                .Where(p => p.DeletedAt != null && ids.Contains(p.Id))
+        return await db.PumpSnapshots.IncludingDeleted().AsNoTracking()
+                .Where(p => p.DeletedAt != null && EF.Property<bool>(p, NocturneDbContext.DeletedByUserProperty) && ids.Contains(p.Id))
                 .Where(p => !db.MutationAuditLog.Any(a => a.EntityType == name && a.EntityId == p.Id && a.Action == "delete"
                     && (a.Endpoint!.ToLower().EndsWith("/devicestatus") || a.Endpoint.ToLower().EndsWith("/devicestatus.json")
                         || a.Endpoint.ToLower().EndsWith("/devicestatus/*"))))
-                .Select(p => p.Id)
-                .ToListAsync(ct),
-        ];
+                .ToDictionaryAsync(p => p.Id, p => (string?)p.Device, ct);
     }
 
     /// <inheritdoc />

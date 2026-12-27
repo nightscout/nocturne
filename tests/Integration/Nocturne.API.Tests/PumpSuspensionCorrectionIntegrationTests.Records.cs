@@ -7,6 +7,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -633,5 +634,129 @@ public partial class PumpSuspensionCorrectionIntegrationTests
 
         (await SuspensionsAsync()).Should().Equal([(now.AddHours(-28), (DateTime?)now.AddHours(-1))]);
         (await limited.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain("Suspended").And.NotContain("hidden");
+    }
+
+    /// <summary>A person moved both ends of the suspension before the window, which the suspend itself is in.</summary>
+    [Fact]
+    public async Task A_limited_credential_that_deletes_a_suspend_takes_a_suspension_that_ended_before_the_window()
+    {
+        var now = AtMillisecond(DateTime.UtcNow);
+        var suspend = PumpEvent("Pump Suspend", now.AddHours(-2));
+        await SendAsync(suspend);
+        await EditOnlySuspensionAsync(new { startMills = Mills(now.AddHours(-30)), endMills = Mills(now.AddHours(-28)) });
+        using var limited = await CreateHistoryClampedClientAsync();
+
+        (await limited.DeleteAsync(
+            $"/api/v4/observations/device-events/{await RowIdAsync(suspend["_id"]!.GetValue<string>())}")).EnsureSuccessStatusCode();
+
+        (await SuspensionsAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("-5d 0s 5s 10d 15d", 1, 'd')]
+    [InlineData("-5d 0s 5s 10d 15d", 3, 's')]
+    public async Task A_status_uploaded_again_that_says_otherwise_gives_the_time_that_one_gives(string history, int at, char kind)
+    {
+        var records = History(history);
+        var changed = records[at] with { Kind = kind };
+        var expected = await SuspendedByAsync(records.Select((r, i) => i == at ? changed : r));
+        await SendAllAsync(records);
+
+        await SendAsync(changed);
+
+        (await SuspendedAsync()).Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task A_suspension_a_person_deleted_stays_deleted_when_its_first_status_is_deleted()
+    {
+        var records = History("-5d 0s 5s 10d");
+        await SendAllAsync(records);
+        await DeleteOnlySuspensionAsync();
+
+        await DeleteStatusAsync(records[1], StatusDelete.V1);
+
+        (await SuspensionsAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>The instance or source that reported a suspension with a key of its own ends it, not the statuses here.</summary>
+    [Fact]
+    public async Task Deleting_a_status_keeps_the_end_of_a_suspension_another_source_reported()
+    {
+        var records = History("-5d 0s 10d 20d");
+        await SendAllAsync(records);
+        await using (var conn = await OpenPostgresAsync())
+            await conn.ExecuteAsync(
+                "UPDATE state_spans SET original_id = 'other:1', source = 'other' WHERE tenant_id = @tenant AND category = 'PumpMode' AND state = 'Suspended'",
+                ("tenant", Fixture.TenantId));
+
+        await DeleteStatusAsync(records[2], StatusDelete.V1);
+
+        (await SuspensionsAsync()).Should().Contain((At(0), (DateTime?)At(10)));
+    }
+
+    /// <summary>A person's type stays on the event, so the source that sends the old one again reports no suspension.</summary>
+    [Fact]
+    public async Task An_event_a_person_gave_another_type_opens_nothing_when_its_source_sends_it_again()
+    {
+        var suspend = History("0S")[0];
+        await SendAsync(suspend);
+        await SetDataSourceAsync(BodyOf(suspend), "nightscout-connector");
+        using var person = await SignedInAsync();
+        (await person.PutAsJsonAsync(
+            $"/api/v4/observations/device-events/{await RowIdAsync(suspend.Id)}",
+            new { timestamp = At(0), eventType = "SiteChange", dataSource = "nightscout-connector" })).EnsureSuccessStatusCode();
+        (await SuspensionsAsync()).Should().BeEmpty();
+
+        await using (var scope = TenantJobScope.Open(Fixture.Services, Tenant, "test:pull"))
+        {
+            var sent = JsonSerializer.Deserialize<Treatment>(BodyOf(suspend).ToJsonString())!;
+            sent.Mills = Mills(At(0));
+            (sent.Notes, sent.DataSource) = ("again", "nightscout-connector");
+            await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync([sent], WriteOrigin.Live, default);
+        }
+
+        (await SuspensionsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_event_edited_again_by_another_way_still_takes_its_suspension_along()
+    {
+        var records = History("0S 60R");
+        await SendAllAsync(records);
+        using var person = await SignedInAsync();
+        (await person.PutAsJsonAsync(
+            $"/api/v4/observations/device-events/{await RowIdAsync(records[0].Id)}",
+            new { timestamp = At(10), eventType = "PumpSuspend" })).EnsureSuccessStatusCode();
+
+        (await person.PostAsJsonAsync("/api/v1/treatments", new[] { BodyOf(records[0] with { Minute = 20 }) })).EnsureSuccessStatusCode();
+
+        (await SuspensionsAsync()).Should().Equal([(At(20), (DateTime?)At(60))]);
+    }
+
+    /// <summary>The suspension is where the event is, whether or not the write that failed had committed.</summary>
+    [Theory]
+    [InlineData(true, 4)]
+    [InlineData(false, 0)]
+    public async Task An_edit_that_fails_leaves_the_suspension_with_its_event(bool committed, int start)
+    {
+        var records = History("0S 10R");
+        await SendAllAsync(records);
+        await using (var scope = TenantJobScope.Open(Fixture.Services, Tenant, "test:edit"))
+        {
+            var events = scope.ServiceProvider.GetRequiredService<Core.Contracts.V4.Repositories.IDeviceEventRepository>();
+            var stored = (await events.GetByIdAsync(await RowIdAsync(records[0].Id)))!;
+            var sent = (await events.GetByIdAsync(stored.Id))!;
+            sent.Timestamp = At(4);
+            var edit = () => scope.ServiceProvider.GetRequiredService<ITreatmentService>().EditPumpEventsAsync<bool>([(stored, sent)], async () =>
+            {
+                if (committed)
+                    await events.UpdateAsync(sent.Id, sent, WriteOrigin.Live);
+                throw new InvalidOperationException("the write failed");
+            });
+            await edit.Should().ThrowAsync<InvalidOperationException>();
+        }
+
+        (await SuspensionsAsync()).Should().Equal([(At(start), (DateTime?)At(10))]);
     }
 }

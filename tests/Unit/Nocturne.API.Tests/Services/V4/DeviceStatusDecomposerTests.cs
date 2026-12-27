@@ -4255,4 +4255,25 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     #endregion
+
+    /// <summary>The delete sent again finds no pump snapshot, so nothing else would settle its suspension.</summary>
+    [Fact]
+    public async Task DeleteStored_AFailureAfterThePumpWent_StillSettlesItsSuspension()
+    {
+        var gone = new PumpSnapshot { Id = Guid.CreateVersion7(), LegacyId = "status", Timestamp = DateTime.UtcNow, Suspended = true };
+        var pump = new Mock<IPumpSnapshotRepository>();
+        pump.Setup(r => r.GetByLegacyIdAsync("status", It.IsAny<CancellationToken>())).ReturnsAsync(gone);
+        pump.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([gone]);
+        pump.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        pump.Setup(r => r.DeleteByLegacyIdAsync("status", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+        var treatments = new Mock<Nocturne.Core.Contracts.Treatments.ITreatmentService>();
+
+        var delete = () => DeviceStatusDecomposerDoubles.Build(pump: pump.Object, treatments: treatments.Object)
+            .DeleteStoredAsync("status", WriteOrigin.Live);
+
+        await delete.Should().ThrowAsync<OperationCanceledException>();
+        treatments.Verify(t => t.SettleGonePumpStatusesAsync(
+            It.Is<IReadOnlyCollection<PumpSnapshot>>(p => p.Single() == gone), WriteOrigin.Live));
+    }
 }

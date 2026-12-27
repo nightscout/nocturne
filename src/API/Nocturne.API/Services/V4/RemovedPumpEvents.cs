@@ -42,6 +42,9 @@ internal sealed class RemovedPumpEvents(
     {
         public static Removed None { get; } = new([], [], []);
 
+        /// <summary>The keys the deleted suspends open a suspension under.</summary>
+        public IReadOnlyCollection<string> Keys { get; init; } = [];
+
         /// <summary>The suspensions that keep their end although a deleted resume may have given it, by row id.</summary>
         public IReadOnlySet<Guid> KeptEnds { get; init; } = new HashSet<Guid>();
     }
@@ -124,7 +127,25 @@ internal sealed class RemovedPumpEvents(
         var opened = db.StateSpans.Where(s => s.Category == nameof(StateSpanCategory.PumpMode) && keys.Contains(s.LegacyId!));
         var reopened = new HashSet<Guid>();
         var suspensions = await delete(opened, reopened);
-        return new(resumes, [.. suspensions.Select(StateSpanMapper.ToDomainModel)], reopened);
+        return new(resumes, [.. suspensions.Select(StateSpanMapper.ToDomainModel)], reopened) { Keys = keys };
+    }
+
+    /// <summary>
+    /// <paramref name="removed"/>, a history-clamped writer's delete, with the suspensions under its keys that the clamp hid
+    /// from it, which this deletes: a record in the window can have opened one that ended before it.
+    /// </summary>
+    /// <param name="db">A context with no clamp.</param>
+    /// <param name="removed">What the delete removed.</param>
+    /// <param name="scope">What names the delete in the audit log.</param>
+    /// <param name="ct">Cancels the write.</param>
+    public static async Task<Removed> WithHiddenAsync(NocturneDbContext db, Removed removed, string scope, CancellationToken ct)
+    {
+        var hidden = await DeleteKeyedAsync(
+            db, [], removed.Keys, (opened, reopened) => DeleteAsSystemAsync(db, opened, scope, DuplicateDelete.PromoteSurvivor, reopened, ct));
+        return removed with
+        {
+            Suspensions = [.. removed.Suspensions, .. hidden.Suspensions], Reopened = [.. removed.Reopened, .. hidden.Reopened],
+        };
     }
 
     /// <summary>
@@ -219,23 +240,32 @@ internal sealed class RemovedPumpEvents(
         await EndAtTheNextRecordAsync(
             resumes.SelectMany(r => r.ReadAt).Append(silentFrom).Min(),
             resumes.SelectMany(r => r.ReadAt).Append(gone.Timestamp).Max(),
-            s => PumpModeLines.IsSuspension(s.State) && s.SupersededById is null
+            s => PumpModeLines.IsSuspension(s.State) && s.SupersededById is null && OpenedByAFold(s)
                 && (OpenPastIt(s) || (s.EndTimestamp > s.StartTimestamp && (InTheSilence(s) || resumes.Any(r => r.Ended(s))))),
             origin, ct);
 
         await SettleAsync(removed, foldAgain, origin, ct);
-        if (after is not null)
+        if (after is null)
+            return;
+        // A person who deleted the suspension of its run said that the pump was not suspended then.
+        var key = PumpSuspensionSpanKeys.OfStatus(gone.Id);
+        if (after.SaysSuspended() != true || !(await spans.GetDeletedPumpSuspensionsAsync([key], ct)).Contains(key))
             await FoldStatusAsync(after, origin, ct);
     }
 
-    /// <summary>A stored suspend or resume that is about to be written at the time <paramref name="To"/>.</summary>
+    /// <summary>Whether a fold opened <paramref name="span"/>, not another source, whose span only it ends.</summary>
+    private static bool OpenedByAFold(StateSpan span) =>
+        PumpSuspensionSpanKeys.IsOfStatus(span)
+        || span.OriginalId?.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix, StringComparison.Ordinal) == true;
+
+    /// <summary>A suspend or resume, as it was, that is or is about to be stored at the time <paramref name="To"/>.</summary>
     internal readonly record struct Moved(DeviceEvent Stored, DateTime To);
 
     /// <summary>Time a suspension no longer covers, to its end or with none.</summary>
     internal readonly record struct Uncovered(DateTime From, DateTime? Until);
 
     /// <summary>
-    /// Moves what the events <paramref name="moved"/> gave the pump suspensions, before the events are written. The
+    /// Moves what the events <paramref name="moved"/> gave the pump suspensions, before or after the events are written. The
     /// suspension a suspend opened starts where the suspend now is, and ends at a stored record its earlier start now
     /// precedes. An end that a moved event gave, or that the new start is past, is given again by the first record after
     /// the start that ends it. A time a person set stays.

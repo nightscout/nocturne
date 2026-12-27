@@ -121,7 +121,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             if (group.Aps is { } aps && ds.OpenAps == null && ds.Loop == null)
                 await _apsRepo.DeleteAsync(aps.Id, origin, ct);
             if (group.Pump is { } pump && ds.Pump == null)
-                await _pumpRepo.DeleteAsync(pump.Id, origin, ct);
+                await DeletePumpsAsync([pump], () => _pumpRepo.DeleteAsync(pump.Id, origin, ct), origin);
             if (group.Uploader is { } uploader && !HasUploader(ds))
                 await _uploaderRepo.DeleteAsync(uploader.Id, origin, ct);
             if (!StaysAlone(group, ds))
@@ -1178,12 +1178,13 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         if (batch.Count == 0)
             return result;
 
+        var earlier = await EarlierPumpsAsync(batch, group, result, ct);
         await WriteSnapshotsAsync(models, group, source, result, origin, ct);
-        await StampLoopAsync(result, ct);
         // Before the fold, which reads what the earlier version did to the suspensions as this one's.
-        if (group?.Pump is { } was
-            && !result.StoredRecords.OfType<V4Models.PumpSnapshot>().Any(p => p.Id == was.Id && V4Models.PumpSnapshotSuspension.SaysSuspended(p) == V4Models.PumpSnapshotSuspension.SaysSuspended(was)))
-            await _treatments.SettleGonePumpStatusesAsync([was], origin);
+        var written = result.StoredRecords.OfType<V4Models.PumpSnapshot>().ToLookup(p => p.Id, SaysSuspended);
+        await _treatments.SettleGonePumpStatusesAsync(
+            [.. earlier.Where(was => written[was.Id].Any() && written[was.Id].Last() != SaysSuspended(was))], origin);
+        await StampLoopAsync(result, ct);
         var spans = await PreloadSpansAsync(batch, result, ct);
 
         await FoldOverridesAsync(batch, spans, result, result.SpanOwners, ct);
@@ -1198,6 +1199,39 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             var groups = models.Select(m => m.Extras?.CorrelationId).OfType<Guid>().ToHashSet();
             return _configurations.RecordAsync(
                 result.StoredRecords.OfType<V4Models.DeviceStatusExtras>().Where(e => groups.Contains(e.CorrelationId)), ct);
+        }
+    }
+
+    private static bool? SaysSuspended(V4Models.PumpSnapshot pump) => V4Models.PumpSnapshotSuspension.SaysSuspended(pump);
+
+    /// <summary>The stored pump snapshots that the write of <paramref name="batch"/> writes onto, as they are before it.</summary>
+    private async Task<IReadOnlyList<V4Models.PumpSnapshot>> EarlierPumpsAsync(
+        IReadOnlyList<BatchStatus> batch, StoredGroup? group, DeviceStatusDecomposition result, CancellationToken ct)
+    {
+        if (group is not null)
+            return group.Pump is { } pump ? [pump] : [];
+
+        string[] ids = [.. batch.Where(s => s.Status.Pump is not null && result.Stored.Contains(s.Status)).Select(s => s.LegacyId).OfType<string>()];
+        return ids.Length == 0 ? [] : [.. await _pumpRepo.GetByLegacyIdsAsync(ids, ct)];
+    }
+
+    /// <summary>
+    /// Runs <paramref name="delete"/>, which deletes <paramref name="pumps"/>, and settles the pump suspensions around those that
+    /// went, also when it throws or is cancelled: the same delete sent again no longer finds them.
+    /// </summary>
+    private async Task DeletePumpsAsync(IReadOnlyList<V4Models.PumpSnapshot> pumps, Func<Task> delete, WriteOrigin origin)
+    {
+        try
+        {
+            await delete();
+        }
+        finally
+        {
+            if (pumps.Count > 0)
+            {
+                var left = (await _pumpRepo.GetByIdsAsync([.. pumps.Select(p => p.Id)], CancellationToken.None)).Select(p => p.Id).ToHashSet();
+                await _treatments.SettleGonePumpStatusesAsync([.. pumps.Where(p => !left.Contains(p.Id))], origin);
+            }
         }
     }
 
@@ -2136,18 +2170,19 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             || group.Uploader?.LegacyId == group.LegacyId)
         {
             deleted += await _apsRepo.DeleteByLegacyIdAsync(group.LegacyId, origin, ct);
-            deleted += await _pumpRepo.DeleteByLegacyIdAsync(group.LegacyId, origin, ct);
+            await DeletePumpsAsync(
+                [.. pumps.Where(p => p.LegacyId == group.LegacyId)], async () => deleted += await _pumpRepo.DeleteByLegacyIdAsync(group.LegacyId, origin, ct), origin);
             deleted += await _uploaderRepo.DeleteByLegacyIdAsync(group.LegacyId, origin, ct);
         }
 
         deleted += await DeleteUnkeyedAsync(_apsRepo, group.Aps, group.LegacyId, origin, ct);
-        deleted += await DeleteUnkeyedAsync(_pumpRepo, group.Pump, group.LegacyId, origin, ct);
+        await DeletePumpsAsync(
+            [.. pumps.Where(p => p.Id == group.Pump?.Id && p.LegacyId != group.LegacyId)],
+            async () => deleted += await DeleteUnkeyedAsync(_pumpRepo, group.Pump, group.LegacyId, origin, ct), origin);
         deleted += await DeleteUnkeyedAsync(_uploaderRepo, group.Uploader, group.LegacyId, origin, ct);
         deleted += await _extrasRepo.DeleteByCorrelationIdAsync(group.CorrelationId, ct);
         deleted += await _sensorStateRepo.DeleteByCorrelationIdAsync(group.CorrelationId, origin, ct);
         deleted += (await RetractOverrideAsync(group, origin, ct)).Count;
-
-        await _treatments.SettleGonePumpStatusesAsync(pumps, origin);
 
         if (deleted > 0)
             Logger.LogDebug("Deleted {Count} v4 records for device status {StoredId}", deleted, storedId);
