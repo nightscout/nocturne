@@ -58,12 +58,17 @@ internal sealed class HeldTreatments
         }
     }
 
-    /// <summary>The treatments clients hold that have a part among the rows of <paramref name="read"/>, by id.</summary>
+    /// <summary>
+    /// The treatments clients hold that have a part among the rows of <paramref name="read"/>, by id, and those of its own:
+    /// a duplicate group keeps its id when another copy leads it.
+    /// </summary>
     public Dictionary<string, Treatment> Of(IReadOnlyCollection<ServedRows> read)
     {
+        var ids = read.SelectMany(r => r.Treatments).Select(t => t.Id).OfType<string>().ToHashSet();
         var rows = read.SelectMany(r => r.Around).Select(row => row.Id).ToHashSet();
         lock (_gate)
-            return _held.Where(held => PartsOf(held.Value.Treatment).Any(rows.Contains)).ToDictionary(held => held.Key, held => held.Value.Treatment, StringComparer.Ordinal);
+            return _held.Where(held => ids.Contains(held.Key) || PartsOf(held.Value.Treatment).Any(rows.Contains))
+                .ToDictionary(held => held.Key, held => held.Value.Treatment, StringComparer.Ordinal);
     }
 
     /// <summary>

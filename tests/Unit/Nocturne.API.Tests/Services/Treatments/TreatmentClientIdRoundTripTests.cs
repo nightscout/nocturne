@@ -153,13 +153,8 @@ public class TreatmentClientIdRoundTripTests : IDisposable
     private static string TrioCarb(string id, int carbs, string createdAt = MealTime, string? note = null, int? absorptionTime = null) =>
         JsonSerializer.Serialize(new Dictionary<string, object?>
         {
-            ["id"] = id,
-            ["enteredBy"] = "Trio",
-            ["eventType"] = "Carb Correction",
-            ["carbs"] = carbs,
-            ["fat"] = 0,
-            ["protein"] = 0,
-            ["notes"] = note,
+            ["id"] = id, ["enteredBy"] = "Trio", ["eventType"] = "Carb Correction",
+            ["carbs"] = carbs, ["fat"] = 0, ["protein"] = 0, ["notes"] = note,
             ["absorptionTime"] = absorptionTime,
             ["created_at"] = createdAt,
         });
@@ -337,12 +332,8 @@ public class TreatmentClientIdRoundTripTests : IDisposable
     {
         string Carb(string clientId) => JsonSerializer.Serialize(new Dictionary<string, object>
         {
-            [field] = identity,
-            ["id"] = clientId,
-            ["enteredBy"] = "Trio",
-            ["eventType"] = "Carb Correction",
-            ["carbs"] = 30,
-            ["created_at"] = MealTime,
+            [field] = identity, ["id"] = clientId, ["enteredBy"] = "Trio",
+            ["eventType"] = "Carb Correction", ["carbs"] = 30, ["created_at"] = MealTime,
         });
 
         await UploadAsync(Carb(CarbId));

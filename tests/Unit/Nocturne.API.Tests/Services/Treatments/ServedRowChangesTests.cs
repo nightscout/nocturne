@@ -336,6 +336,7 @@ public sealed class ServedRowChangesTests : IDisposable
     [InlineData(Setup.MealWithTwoCarbs)]
     [InlineData(Setup.MealOfTwoSources)]
     [InlineData(Setup.DoseWithNotes)]
+    [InlineData(Setup.DoseWithACopyThatIsWithdrawn)]
     [InlineData(Setup.DoseWithItsCalculation)]
     public async Task Two_writes_out_of_turn_are_told_as_reads_serve_them(Setup setup)
     {
@@ -403,14 +404,25 @@ public sealed class ServedRowChangesTests : IDisposable
         MealWithTwoCarbs,
         MealOfTwoSources,
         DoseWithNotes,
+
+        /// <summary>The notes came with the older copy. The leading one is taken back alone, by its source.</summary>
+        DoseWithACopyThatIsWithdrawn,
         DoseWithItsCalculation,
     }
 
     /// <summary>The rows of the treatment stored.</summary>
     private async Task<List<IRow>> StoreAsync(Setup setup)
     {
+        if (setup == Setup.DoseWithACopyThatIsWithdrawn)
+        {
+            var older = Dose("Correction Bolus", Second);
+            older.Notes = "before lunch";
+            await UploadAsync(older);
+        }
+
         var treatment = setup switch
         {
+            Setup.DoseWithACopyThatIsWithdrawn => Dose("Correction Bolus", First),
             Setup.DoseWithNotes => Dose("Correction Bolus", First),
             Setup.DoseWithItsCalculation => Wizard(),
             _ => Dose("Meal Bolus", First),
@@ -434,7 +446,11 @@ public sealed class ServedRowChangesTests : IDisposable
         await using var db = await _contexts.CreateAsync();
         List<IRow> rows =
         [
-            .. (await db.Boluses.Select(b => b.Id).ToListAsync()).Select(id => new Row<Bolus>(_boluses, id)),
+            .. (await db.Boluses.Select(b => new { b.Id, b.IsDuplicate }).ToListAsync()).Select(b => new Row<Bolus>(
+                _boluses, b.Id,
+                setup == Setup.DoseWithACopyThatIsWithdrawn && !b.IsDuplicate
+                    ? () => _boluses.InvalidateAsync([], [b.Id], WriteOrigin.Live)
+                    : null)),
             .. (await db.CarbIntakes.Select(c => c.Id).ToListAsync()).Select(id => new Row<CarbIntake>(_carbs, id)),
             .. (await db.Notes.Select(n => n.Id).ToListAsync()).Select(id => new Row<Note>(_notes, id)),
             .. (await db.BolusCalculations.Select(c => c.Id).ToListAsync()).Select(id => new Row<BolusCalculation>(_calculations, id)),
@@ -442,7 +458,7 @@ public sealed class ServedRowChangesTests : IDisposable
         rows.Should().HaveCount(setup switch
         {
             Setup.MealOfTwoSources => 4,
-            Setup.MealWithACopyOfItsBolus or Setup.MealWithACopyOfItsCarbs or Setup.MealWithTwoCarbs => 3,
+            Setup.MealWithACopyOfItsBolus or Setup.MealWithACopyOfItsCarbs or Setup.MealWithTwoCarbs or Setup.DoseWithACopyThatIsWithdrawn => 3,
             _ => 2,
         });
         await ReloadAsync();
@@ -514,7 +530,7 @@ public sealed class ServedRowChangesTests : IDisposable
         Task WriteAsync();
     }
 
-    private sealed class Row<T>(IV4Repository<T> repository, Guid id) : IRow
+    private sealed class Row<T>(IV4Repository<T> repository, Guid id, Func<Task>? withdraw = null) : IRow
         where T : class, IV4Record
     {
         public Type Model => typeof(T);
@@ -526,7 +542,7 @@ public sealed class ServedRowChangesTests : IDisposable
             if (await repository.GetByIdAsync(id) is null)
                 await repository.RestoreAsync(id, WriteOrigin.Live);
             else
-                await repository.DeleteAsync(id, WriteOrigin.Live);
+                await (withdraw?.Invoke() ?? repository.DeleteAsync(id, WriteOrigin.Live));
         }
     }
 

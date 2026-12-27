@@ -66,9 +66,7 @@ public class NightscoutJsonOptionsTests
     {
         var served = Serialize(new Treatment
         {
-            EventType = "Temporary Override",
-            DurationType = "indefinite",
-            Duration = 25,
+            EventType = "Temporary Override", DurationType = "indefinite", Duration = 25,
         });
 
         served["duration"]!.GetValue<double>().Should().Be(25);
