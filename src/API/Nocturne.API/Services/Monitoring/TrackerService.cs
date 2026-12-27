@@ -303,7 +303,7 @@ public sealed class TrackerService(
                     await tx.UpdateDefinitionAsync(revised, token)
                     ?? throw new InvalidOperationException($"Tracker definition {id} was deleted while it was updated"));
 
-                // A named threshold with no rule was replaced by another save since the person read it, or lost
+                // A named threshold with no rule was removed by another save since the person read it, or lost
                 // its rule, so what stays is not known for certain.
                 var namesEachRule = edit.NamesThresholds
                     && revised.NotificationThresholds.All(t => t.Id == Guid.Empty || t.AlertRuleId is not null);

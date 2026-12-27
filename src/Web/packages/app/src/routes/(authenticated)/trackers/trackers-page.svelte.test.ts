@@ -14,7 +14,7 @@ import {
   type TrackerPresetDto,
   type TrackerReplacementDto,
 } from "#lib/api/index.js";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const definitions: TrackerDefinitionDto[] = [
   { id: "pod", name: "Pod" },
@@ -73,7 +73,7 @@ const server = vi.hoisted(() => ({
 
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getDefinitions: () => {
-    const query = remoteQuery(() => definitions);
+    const query = remoteQuery(() => definitions, { refresh: () => {} });
     server.refreshDefinitions = vi.spyOn(query, "refresh");
     return query;
   },
@@ -96,6 +96,7 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getEndEventTypes: () => remoteQuery(() => []),
   getTriggerEventTypes: () => remoteQuery(() => []),
   getDeviceEventTypes: () => remoteQuery(() => []),
+  updateDefinition: remoteForm(),
   deleteDefinition: remoteCommand(() => server.deleteAnswer()),
   deleteInstance: remoteCommand(() => Promise.resolve()),
   deletePreset: remoteCommand(() => Promise.resolve()),
@@ -108,6 +109,7 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
 vi.mock("@nocturne/coach", () => ({ coachmark: () => () => {} }));
 
 import Harness from "#lib/stores/RealtimePageHarness.test.svelte";
+import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import TrackersPage from "./+page.svelte";
 
 const tab = (name: string) => page.getByRole("tab", { name });
@@ -163,6 +165,28 @@ describe("trackers settings page", () => {
     document.dispatchEvent(new Event("visibilitychange"));
 
     expect(server.refreshDefinitions).toHaveBeenCalledOnce();
+  });
+
+  it("clears the note of an open editor when its alert was turned on in another tab", async () => {
+    const [first] = definitions;
+    const threshold = { id: "t1", hours: 24, alertIsOff: true };
+    definitions[0] = { ...first, notificationThresholds: [threshold] };
+    try {
+      await render(WithTooltipProvider, { component: TrackersPage });
+      await tab("Definitions").click();
+      await page.getByTestId("tracker-definition-edit").first().click();
+      const note = page.getByText("The alert for this threshold is off.");
+      await expect.element(note).toBeVisible();
+      await page.getByLabelText("Name").fill("Pod, left arm");
+
+      definitions[0] = { ...first, notificationThresholds: [{ ...threshold, alertIsOff: false }] };
+      document.dispatchEvent(new Event("visibilitychange"));
+
+      await expect.element(note).not.toBeInTheDocument();
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Pod, left arm");
+    } finally {
+      definitions[0] = first;
+    }
   });
 
   it.each<[string, TrackerDefinitionDto, number]>([

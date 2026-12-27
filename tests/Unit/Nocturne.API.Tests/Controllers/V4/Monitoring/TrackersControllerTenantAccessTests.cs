@@ -245,6 +245,36 @@ public class TrackersControllerTenantAccessTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdateDefinition_PairsNoAlertByTimeWhenThePostNamesItsThresholds(bool named)
+    {
+        var rule = Guid.NewGuid();
+        var stored = new TrackerNotificationThreshold(Guid.NewGuid(), NotificationUrgency.Warn, 48, null, 0, rule);
+        var definition = TrackerDefinition.Restore(
+            Guid.NewGuid(), "Sensor", createdBy: CreatorId, notificationThresholds: [stored]);
+        _repository.Setup(r => r.GetDefinitionByIdAsync(definition.Id, It.IsAny<CancellationToken>())).ReturnsAsync(definition);
+        _repository.Setup(r => r.UpdateDefinitionAsync(It.IsAny<TrackerDefinition>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((TrackerDefinition d, CancellationToken _) => d);
+
+        await AsMember(scope: Scope.AlertsReadWrite).UpdateDefinition(definition.Id, new UpdateTrackerDefinitionRequest
+        {
+            NotificationThresholds =
+            [
+                new() { Id = named ? stored.Id : null, Hours = 60 },
+                new() { Id = named ? Guid.Empty : null, Hours = 12 },
+            ],
+        });
+
+        _repository.Verify(r => r.UpdateNotificationThresholdsAsync(
+            definition.Id,
+            It.Is<IReadOnlyList<TrackerNotificationThreshold>>(t =>
+                t[0].AlertRuleId == (named ? rule : null) && t[1].AlertRuleId == null),
+            It.IsAny<CancellationToken>()));
+        _ruleSync.Verify(s => s.SyncRulesAsync(It.IsAny<DbUnitOfWork>(), definition.Id, !named, It.IsAny<CancellationToken>()));
+    }
+
+    [Theory]
     [InlineData(Viewer.Guest)]
     [InlineData(Viewer.Share)]
     [InlineData(Viewer.NoCredential)]

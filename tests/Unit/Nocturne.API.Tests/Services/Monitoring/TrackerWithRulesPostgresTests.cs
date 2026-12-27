@@ -789,6 +789,10 @@ public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Databas
         var definition = await CreateAsync(ReservoirDraft(null, 48));
         await TurnOffAsync(definition);
         var stored = (await StoredTrackerAsync(definition)).NotificationThresholds.Single();
+        await Service().UpdateDefinitionAsync(
+            definition,
+            new TrackerDefinitionEdit { Name = "Renamed elsewhere", NotificationThresholds = [stored], NamesThresholds = true },
+            default);
 
         await Service().UpdateDefinitionAsync(definition, Named(null, At(12), stored with { Hours = 60 }), default);
 
@@ -817,7 +821,7 @@ public class TrackerWithRulesPostgresTests(TrackerWithRulesPostgresTests.Databas
         await TurnOffAsync(definition);
         var read = (await StoredTrackerAsync(definition)).NotificationThresholds.Single();
         if (replacedMeanwhile)
-            await Service().UpdateDefinitionAsync(definition, Named(null, read), default);
+            await Service().UpdateDefinitionAsync(definition, new TrackerDefinitionEdit { NotificationThresholds = [At(48)] }, default);
         var edit = replacedMeanwhile ? Named(null, read with { Hours = 60 }) : Named(null, read, read with { Hours = 60 });
 
         await Service().UpdateDefinitionAsync(definition, edit, default);
