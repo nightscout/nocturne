@@ -27,6 +27,8 @@ export interface InspectionContext {
   basalRate?: number;
   scheduledBasalRate?: number;
   basalOrigin?: BasalDeliveryOrigin;
+  /** The bolus that is the same insulin as the extended bolus in the basal. */
+  basalCountedByBolus?: ChartBasalPoint["countedByBolus"];
   pumpMode?: string;
   overrideState?: string;
   profileName?: string;
@@ -37,6 +39,7 @@ export interface InspectionContext {
     bolusType?: string;
     treatmentId?: string;
     dataSource?: string;
+    extendedPartInBasal?: boolean;
   };
   nearbyCarbs?: {
     carbs?: number;
@@ -99,8 +102,8 @@ export function createPointInspection(
    * than inspection there (logging an entry at that time).
    */
   alwaysPick: () => boolean = () => false,
-  /** The chart is on a public share. */
-  shared: () => boolean = () => false
+  /** `basalMayBeHidden` of the viewer. */
+  basalHidden: () => boolean = () => false
 ): PointInspection {
   let timestamp = $state<Date | null>(null);
   let glucosePoint = $state<InspectedGlucose | null>(null);
@@ -137,7 +140,7 @@ export function createPointInspection(
       opts.push({
         type: "delivery",
         label: "Delivery",
-        preview: noBasalScheduleLabel(shared()),
+        preview: noBasalScheduleLabel(basalHidden()),
       });
     }
 
@@ -196,6 +199,7 @@ export function createPointInspection(
       basalRate: basal ? basal.rate : basalDelivery?.rate,
       scheduledBasalRate: basal?.scheduledRate,
       basalOrigin: basal?.origin ?? basalDelivery?.origin,
+      basalCountedByBolus: basal?.countedByBolus,
       pumpMode: pumpMode?.state,
       overrideState: override?.state,
       profileName: profile?.state,
@@ -207,6 +211,7 @@ export function createPointInspection(
             bolusType: nearbyBol.bolusType,
             treatmentId: nearbyBol.treatmentId,
             dataSource: nearbyBol.dataSource,
+            extendedPartInBasal: nearbyBol.extendedPartInBasal,
           }
         : undefined,
       nearbyCarbs: nearbyCarb

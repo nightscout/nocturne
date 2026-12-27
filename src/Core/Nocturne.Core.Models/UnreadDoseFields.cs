@@ -15,6 +15,25 @@ public static class UnreadDoseFields
         | (HoldsUnreadRate(document, treatment) ? UnreadDoses.Rate : UnreadDoses.None);
 
     /// <summary>
+    ///     The doses a <paramref name="document"/> holds that no treatment could be read from at all. An amount of 0 is
+    ///     none, but a rate of 0 is one: the pump then gives less than its schedule, unless the length is 0 too, a cancel.
+    /// </summary>
+    public static UnreadDoses HeldBy(JsonElement document)
+    {
+        if (document.ValueKind != JsonValueKind.Object)
+            return UnreadDoses.None;
+
+        bool Holds(string name) => Given(document, name) is { } value && !IsZero(value);
+        return (Holds("insulin") || Holds("amount") ? UnreadDoses.Insulin : UnreadDoses.None)
+            | (Holds("carbs") ? UnreadDoses.Carbs : UnreadDoses.None)
+            | (HoldsRate() ? UnreadDoses.Rate : UnreadDoses.None);
+
+        bool HoldsRate() =>
+            !(Given(document, "duration") is { } length && IsZero(length))
+            && (Given(document, "absolute") is not null || Given(document, "rate") is not null || Holds("percent"));
+    }
+
+    /// <summary>
     /// The fields of <paramref name="treatment"/> that say how much was delivered or eaten and were sent as something that
     /// is no number, so it is stored without them. Empty when none of its dose is lost.
     /// </summary>
@@ -33,6 +52,56 @@ public static class UnreadDoseFields
         if (isTempBasal && treatment is { DurationIsUnread: true, DurationInMilliseconds: not > 0 })
             fields.Add("duration");
         return fields;
+    }
+
+    private static readonly HashSet<string> DoseFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "insulin", "amount", "carbs", "absolute", "percent", "rate", "duration", "durationInMilliseconds",
+    };
+
+    /// <summary>
+    /// Keeps the dose fields of <paramref name="document"/>, which <paramref name="treatment"/> was read from or changed
+    /// by, that are no number (<see cref="Treatment.UnreadDosesAsSent"/>).
+    /// </summary>
+    public static void KeepSent(Treatment treatment, JsonElement document)
+    {
+        Dictionary<string, JsonElement>? sent = null;
+        foreach (var property in document.EnumerateObject())
+        {
+            if (NameOf(property) is not { } name || !DoseFields.Contains(name))
+                continue;
+            if (IsNoNumber(property.Value))
+                (sent ??= new(StringComparer.OrdinalIgnoreCase))[name] = property.Value.Clone();
+            else if (IsGiven(property.Value))
+                sent?.Remove(name);
+        }
+
+        treatment.UnreadDosesAsSent = sent is { Count: > 0 } ? sent : null;
+    }
+
+    /// <summary>The name of <paramref name="property"/>, or null for one with half a surrogate pair, which cannot be read.</summary>
+    private static string? NameOf(JsonProperty property)
+    {
+        try
+        {
+            return property.Name;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsNoNumber(JsonElement value)
+    {
+        try
+        {
+            return IsGiven(value) && !IsRead(value);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return true;
+        }
     }
 
     /// <summary>Whether a temp basal read with no rate and no percent was sent one, or the insulin to work it out from, that is no number.</summary>
@@ -93,14 +162,16 @@ public static class UnreadDoseFields
     {
         foreach (var property in document.EnumerateObject())
         {
-            if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
-                && property.Value.ValueKind != JsonValueKind.Null
-                && !(property.Value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(property.Value.GetString())))
+            if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && IsGiven(property.Value))
                 return property.Value;
         }
 
         return null;
     }
+
+    private static bool IsGiven(JsonElement value) =>
+        value.ValueKind != JsonValueKind.Null
+        && !(value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()));
 
     private static bool IsZero(JsonElement value) => value.ValueKind switch
     {

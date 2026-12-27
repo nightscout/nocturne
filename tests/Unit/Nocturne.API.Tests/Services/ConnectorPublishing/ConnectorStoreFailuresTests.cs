@@ -195,6 +195,7 @@ public class ConnectorStoreFailuresTests
             Failing<IMetadataPublisher>.Of(failure),
             Failing<ICopiedRecords>.Of(failure),
             Failing<IConnectorStateStore>.Of(failure),
+            Failing<IUnreadRecordKeeper>.Of(failure),
             new PublishSkipTally());
 
         var handed = new (Type Store, object Held)[]
@@ -205,6 +206,7 @@ public class ConnectorStoreFailuresTests
             (typeof(IMetadataPublisher), publisher.Metadata),
             (typeof(ICopiedRecords), publisher.Copied),
             (typeof(IConnectorStateStore), publisher.State),
+            (typeof(IUnreadRecordKeeper), publisher.Unread),
         };
 
         foreach (var (store, held) in handed)

@@ -86,17 +86,27 @@ public class BatchResendMatchesSingleTests : IDisposable
 
         Treatment Carbs(double carbs) => new()
         {
-            Id = "6500000000000000000000c1", EventType = "Carb Correction", Mills = At,
-            Carbs = carbs, FoodType = "apple",
+            Id = "6500000000000000000000c1",
+            EventType = "Carb Correction",
+            Mills = At,
+            Carbs = carbs,
+            FoodType = "apple",
         };
         Treatment Note(string text) => new()
         {
-            Id = "6500000000000000000000n1", EventType = "Note", Mills = At, Notes = text,
+            Id = "6500000000000000000000n1",
+            EventType = "Note",
+            Mills = At,
+            Notes = text,
         };
         Treatment TempBasal(double rate) => new()
         {
-            Id = "6500000000000000000000t1", EventType = "Temp Basal", Mills = At,
-            Rate = rate, Absolute = rate, Duration = 30,
+            Id = "6500000000000000000000t1",
+            EventType = "Temp Basal",
+            Mills = At,
+            Rate = rate,
+            Absolute = rate,
+            Duration = 30,
         };
 
         await decomposer.DecomposeOneAsync(Carbs(20), WriteOrigin.Live);
@@ -124,7 +134,10 @@ public class BatchResendMatchesSingleTests : IDisposable
 
         DeviceStatus Status(int battery) => new()
         {
-            Id = "6500000000000000000000d1", Mills = At, Device = "phone", UploaderBattery = battery,
+            Id = "6500000000000000000000d1",
+            Mills = At,
+            Device = "phone",
+            UploaderBattery = battery,
         };
 
         await decomposer.DecomposeBatchAsync([Status(80)], source: null, WriteOrigin.Live);
@@ -144,7 +157,10 @@ public class BatchResendMatchesSingleTests : IDisposable
         const string legacyId = "6500000000000000000000d2";
         DeviceStatus Status(int battery) => new()
         {
-            Id = legacyId, Mills = At, Device = "phone", UploaderBattery = battery,
+            Id = legacyId,
+            Mills = At,
+            Device = "phone",
+            UploaderBattery = battery,
             ExtensionData = new Dictionary<string, JsonElement>
             {
                 ["configuration"] = JsonDocument.Parse("""{"version":1}""").RootElement,
@@ -176,7 +192,10 @@ public class BatchResendMatchesSingleTests : IDisposable
         const string legacyId = "6500000000000000000000d3";
         DeviceStatus Status() => new()
         {
-            Id = legacyId, Mills = At, Device = "phone", UploaderBattery = 80,
+            Id = legacyId,
+            Mills = At,
+            Device = "phone",
+            UploaderBattery = 80,
             ExtensionData = new Dictionary<string, JsonElement>
             {
                 ["configuration"] = JsonDocument.Parse("""{"version":1}""").RootElement,
@@ -204,7 +223,9 @@ public class BatchResendMatchesSingleTests : IDisposable
 
         DeviceStatus Status() => new()
         {
-            Id = "6500000000000000000000d4", Mills = At, Device = "xdrip",
+            Id = "6500000000000000000000d4",
+            Mills = At,
+            Device = "xdrip",
             XDripJs = new XDripJsStatus { State = 6, StateString = "OK" },
             ExtensionData = new Dictionary<string, JsonElement>
             {
@@ -218,6 +239,92 @@ public class BatchResendMatchesSingleTests : IDisposable
         resend.Wrote.Should().Equal(false);
         resend.UnchangedRecords.Should().ContainSingle().Which.Should().BeOfType<Nocturne.Core.Models.V4.DeviceStatusExtras>();
         _context.DeviceStatusExtras.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task DeviceStatus_ReadFromItsSourceAgain_FollowsWithItsExtrasAndSensorStateReport()
+    {
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
+        async Task<IReadOnlyList<bool>> Read(params string[] states) => (await decomposer.DecomposeBatchAsync(
+            [.. states.Select(CareLinkStatus)], "carelink-connector", WriteOrigin.Live)).Wrote;
+
+        await Read("WARM_UP");
+        (await Read("SENSOR_ERROR")).Should().Equal(true);
+
+        LiveSensorStateReports().Should().ContainSingle().Which.State.Should().Be(SensorState.Error);
+        LiveExtras().Should().ContainSingle().Which.ExtrasJson.Should().Contain("SENSOR_ERROR").And.NotContain("WARM_UP");
+
+        var before = LiveExtras().Single().Id;
+        (await Read("SENSOR_ERROR")).Should().Equal(false);
+        LiveExtras().Single().Id.Should().Be(before, "an unchanged status writes nothing");
+
+        await Read("SENSOR_ERROR", "WARM_UP");
+        LiveExtras().Should().ContainSingle().Which.ExtrasJson.Should().Contain("WARM_UP", "the last copy of a batch counts");
+        LiveSensorStateReports().Should().ContainSingle().Which.State.Should().Be(SensorState.WarmingUp);
+    }
+
+    [Fact]
+    public async Task DeviceStatus_ReadFromAnotherSource_WritesOntoTheStoredRowsAndKeepsTheirSource()
+    {
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], "carelink-connector", WriteOrigin.Live);
+        var (extras, report) = (LiveExtras().Single(), LiveSensorStateReports().Single());
+
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("SENSOR_ERROR")], "nightscout-import", WriteOrigin.Backfill);
+
+        LiveExtras().Single().Id.Should().Be(extras.Id);
+        var after = LiveSensorStateReports().Single();
+        (after.Id, after.State, after.DataSource).Should().Be((report.Id, SensorState.Error, "carelink-connector"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeviceStatus_ThatLosesItsSensorState_KeepsNoReportOfIt(bool otherExtras)
+    {
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
+        var without = CareLinkStatus("WARM_UP");
+        without.Cgm = null;
+        if (otherExtras)
+            without.ExtensionData = new Dictionary<string, JsonElement>
+            {
+                ["configuration"] = JsonDocument.Parse("""{"version":1}""").RootElement,
+            };
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], "carelink-connector", WriteOrigin.Live);
+
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("OK"), without], "carelink-connector", WriteOrigin.Live);
+
+        LiveSensorStateReports().Should().BeEmpty();
+        (LiveExtras().Single().ExtrasJson ?? "").Should().NotContain("cgm");
+        (await decomposer.DecomposeBatchAsync([without], "carelink-connector", WriteOrigin.Live)).Wrote.Should().Equal(false);
+
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], "carelink-connector", WriteOrigin.Live);
+        LiveSensorStateReports().Should().ContainSingle("the source states it again").Which.State.Should().Be(SensorState.WarmingUp);
+    }
+
+    [Fact]
+    public async Task DeviceStatus_SentAgainByAClient_KeepsItsStoredExtrasAndSensorStateReport()
+    {
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
+
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], source: null, WriteOrigin.Live);
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("SENSOR_ERROR")], source: null, WriteOrigin.Live);
+
+        LiveSensorStateReports().Should().ContainSingle().Which.State.Should().Be(SensorState.WarmingUp);
+        LiveExtras().Should().ContainSingle().Which.ExtrasJson.Should().Contain("WARM_UP");
+    }
+
+    [Fact]
+    public async Task DeviceStatus_APersonDeleted_StaysDeletedWhenItsSourceChangesIt()
+    {
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("WARM_UP")], "carelink-connector", WriteOrigin.Live);
+        await decomposer.DeleteStoredAsync(CareLinkStatusId, WriteOrigin.Live);
+
+        await decomposer.DecomposeBatchAsync([CareLinkStatus("SENSOR_ERROR")], "carelink-connector", WriteOrigin.Live);
+
+        LiveExtras().Should().BeEmpty();
+        LiveSensorStateReports().Should().BeEmpty();
     }
 
     [Fact]
@@ -251,13 +358,18 @@ public class BatchResendMatchesSingleTests : IDisposable
 
     private static DeviceStatus CareLinkStatus(string sensorState) => new()
     {
-        Id = CareLinkStatusId, Mills = At, Device = "CareLink MiniMed 780G",
+        Id = CareLinkStatusId,
+        Mills = At,
+        Device = "CareLink MiniMed 780G",
         Cgm = new CgmStatus { Manufacturer = "Medtronic", SensorState = sensorState },
         Uploader = new UploaderStatus { Battery = 80 },
     };
 
+    private List<Nocturne.Infrastructure.Data.Entities.V4.DeviceStatusExtrasEntity> LiveExtras() =>
+        [.. _context.DeviceStatusExtras.AsNoTracking().IgnoreQueryFilters().Where(e => e.DeletedAt == null)];
+
     private List<V4Models.SensorStateReport> LiveSensorStateReports() =>
-        [.. _context.SensorStateReports.IgnoreQueryFilters().Where(e => e.DeletedAt == null).AsEnumerable()
+        [.. _context.SensorStateReports.AsNoTracking().IgnoreQueryFilters().Where(e => e.DeletedAt == null).AsEnumerable()
             .Select(Nocturne.Infrastructure.Data.Mappers.V4.SensorStateReportMapper.ToDomainModel)];
 
     [Fact]
@@ -268,7 +380,9 @@ public class BatchResendMatchesSingleTests : IDisposable
 
         Activity HeartRate(int bpm) => new()
         {
-            Id = "6500000000000000000000a1", Mills = At, EnteredBy = "watch",
+            Id = "6500000000000000000000a1",
+            Mills = At,
+            EnteredBy = "watch",
             AdditionalProperties = new Dictionary<string, object> { ["bpm"] = bpm },
         };
 

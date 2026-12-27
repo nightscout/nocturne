@@ -532,6 +532,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Write<V4Models.CarbIntake>();
         }
 
+        if (treatment.HasDoseBeside)
+        {
+            Write<V4Models.Bolus>(hasInsulin);
+            Write<V4Models.CarbIntake>(hasNutrition);
+        }
+
         // Fallback: for unrecognized event types, produce records based on what data is present
         if (writes.Count == 0 && !delegateToStateSpan)
         {
@@ -4881,8 +4887,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 bolus.Kind = V4Models.BolusKind.Algorithm;
                 bolus.Automatic = true;
             }
-            if (edit)
-                KeepStoredDelivery(bolus, treatment, StoredUnder(stored.Of<V4Models.Bolus>(), id));
+            if (edit && StoredUnder(stored.Of<V4Models.Bolus>(), id) is { } edited)
+            {
+                KeepStoredDelivery(bolus, treatment, edited);
+                bolus.PumpRecordId = UploadedPumpFields.RecordIdAfterEdit(treatment, edited.AdditionalProperties, edited.PumpRecordId);
+            }
             BolusUploadedFields.MarkTakenAway(bolus, StoredUnder(stored.Of<V4Models.Bolus>(), id));
             Attributed(bolus, stored.Of<V4Models.Bolus>(), (m, d) => m.DeviceId = d);
             TakeStoredOrAddedKey(bolus);
@@ -4979,6 +4988,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var storedTempBasal = StoredUnder(stored.Of<V4Models.TempBasal>(), id);
             tempBasal = Added(Attributed(Mapped(() => MapToTempBasal(treatment, correlationId, storedTempBasal)), stored.Of<V4Models.TempBasal>(), (m, d) => m.DeviceId = d));
             SettleAgainstStored(tempBasal, treatment, storedTempBasal);
+            if (edit && storedTempBasal is not null)
+                tempBasal.PumpRecordId = UploadedPumpFields.RecordIdAfterEdit(
+                    treatment, storedTempBasal.AdditionalProperties, storedTempBasal.PumpRecordId);
         }
 
         var activation = c.Writes<V4Models.ProfileActivation>()
@@ -5550,15 +5562,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <inheritdoc />
-    public async Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds)
+    public Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds) =>
+        SettleDeletedPumpEventsAsync(async (db, token) => await RemovedPumpEvents.DeleteSuspensionsAsync(
+            db, await _repositories.DeviceEvents.WithCopiesAsync(deviceEventIds, token), "pump_events_deleted",
+            DuplicateDelete.EveryCopy, token));
+
+    /// <inheritdoc />
+    public Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince) =>
+        SettleDeletedPumpEventsAsync((db, token) => RemovedPumpEvents.WithdrawSuspensionsAsync(
+            db, deviceEventIds, "pump_events_withdrawn", auditedSince, token));
+
+    private async Task SettleDeletedPumpEventsAsync(Func<NocturneDbContext, CancellationToken, Task<RemovedPumpEvents.Removed>> delete)
     {
         try
         {
-            var ids = await _repositories.DeviceEvents.WithCopiesAsync(deviceEventIds, CancellationToken.None);
             await using var db = await _contexts.CreateAsync(CancellationToken.None);
-            var removed = await db.ExecuteInTransactionAsync(
-                token => RemovedPumpEvents.DeleteSuspensionsAsync(
-                    db, ids, "pump_events_deleted", DuplicateDelete.EveryCopy, token), ct: CancellationToken.None);
+            var removed = await db.ExecuteInTransactionAsync(token => delete(db, token), ct: CancellationToken.None);
             await SettlePumpEventsAsync(removed, WriteOrigin.Live);
         }
         catch (Exception ex)

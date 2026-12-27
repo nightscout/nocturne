@@ -29,6 +29,16 @@ export function clockTicks(
   return (scale.ticks?.(count) ?? []).filter((d): d is Date => d instanceof Date);
 }
 
+/**
+ * How many ticks a bottom axis has room for, or 0 without a pixel range. `spacing` mirrors Axis's
+ * own default for that placement.
+ */
+export function tickCount(scale: Pick<TickScale, "range">, spacing = 80): number {
+  const [start, end] = scale.range();
+  if (typeof start !== "number" || typeof end !== "number") return 0;
+  return Math.max(2, Math.round(Math.abs(end - start) / spacing));
+}
+
 function onTheHour(at: Date, timeZone: string | undefined): boolean {
   if (timeZone === undefined) return +timeHour.floor(at) === +at;
   const { minute, second, millisecond } = fromAbsolute(at.getTime(), timeZone);
@@ -41,16 +51,13 @@ function onTheHour(at: Date, timeZone: string | undefined): boolean {
  *
  * layerchart derives this itself from `format="hour"`, but only for its built-in format names:
  * `filterTicksByFormat` hands a custom formatter's ticks back untouched, so an hour label would
- * repeat on every sub-hour tick. `spacing` mirrors Axis's own default for a bottom placement.
+ * repeat on every sub-hour tick.
  *
  * Assumes a local-time scale, matching the chart's `scaleTime()`; a `scaleUtc()` would need
  * `utcHour`, whose UTC-midnight ticks local intervals never floor to.
  */
-export function hourTicks(scale: TickScale, timeZone?: string, spacing = 80): Date[] {
-  if (typeof scale.ticks !== "function") return [];
-
-  const [start, end] = scale.range();
-  if (typeof start !== "number" || typeof end !== "number") return [];
-  const count = Math.max(2, Math.round(Math.abs(end - start) / spacing));
+export function hourTicks(scale: TickScale, timeZone?: string): Date[] {
+  const count = tickCount(scale);
+  if (typeof scale.ticks !== "function" || count === 0) return [];
   return clockTicks(scale, count, timeZone).filter((at) => onTheHour(at, timeZone));
 }

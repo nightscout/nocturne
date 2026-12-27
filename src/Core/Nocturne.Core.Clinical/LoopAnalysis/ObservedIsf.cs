@@ -124,7 +124,7 @@ public static class ObservedIsf
         if (context.Series.GlucoseAt(start - SettingsEvidenceCalculator.StableSpanMs) is not { } beforeGlucose
             || GlucoseDrop.Over(context.Series, start, end) is not { } drop)
             return (null, SettingsEvidenceRule.MissingGlucose);
-        var (startGlucose, endGlucose) = drop;
+        var (startGlucose, endGlucose) = (drop.Start.Mgdl, drop.End.Mgdl);
         if (context.Inputs.Series.TargetAt?.Invoke(start) is not { } startTarget)
             return (null, SettingsEvidenceRule.NoTarget);
         if (context.TherapyAt(start).FindSensitivityAt(start) is not { } profileSensitivity)

@@ -2015,6 +2015,74 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("connector_reset_jobs");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.ConnectorUnreadRecordEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("AnnouncedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("announced_at");
+
+                    b.Property<Guid>("ConnectorConfigurationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("connector_configuration_id");
+
+                    b.Property<DateTime?>("DismissedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dismissed_at");
+
+                    b.Property<DateTime>("FirstLeftOutAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_left_out_at");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("KeepsEarlierVersion")
+                        .HasColumnType("boolean")
+                        .HasColumnName("keeps_earlier_version");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("RecordKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("record_key");
+
+                    b.Property<DateTime?>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_connector_unread_records_tenant_id");
+
+                    b.HasIndex("ConnectorConfigurationId", "RecordKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_connector_unread_records_configuration_key");
+
+                    b.ToTable("connector_unread_records");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.DataSourceMetadataEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9095,6 +9163,41 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("ui_settings");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.UsageReportStateEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly?>("AttemptedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("attempted_on");
+
+                    b.Property<string>("LastReport")
+                        .HasColumnType("text")
+                        .HasColumnName("last_report");
+
+                    b.Property<DateTime?>("LastSentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_sent_at");
+
+                    b.Property<DateOnly>("PageViewsSettledThrough")
+                        .HasColumnType("date")
+                        .HasColumnName("page_views_settled_through");
+
+                    b.Property<int>("SendSecond")
+                        .HasColumnType("integer")
+                        .HasColumnName("send_second");
+
+                    b.Property<Guid>("ServerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("server_id");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("usage_report_state");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.UserFoodFavoriteEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11351,6 +11454,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("device");
+
+                    b.Property<string>("EditedFields")
+                        .IsConcurrencyToken()
+                        .HasColumnType("text")
+                        .HasColumnName("edited_fields");
 
                     b.Property<string>("EventType")
                         .HasMaxLength(256)
@@ -14317,6 +14425,23 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Food");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.ConnectorUnreadRecordEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.ConnectorConfigurationEntity", "ConnectorConfiguration")
+                        .WithMany()
+                        .HasForeignKey("ConnectorConfigurationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ConnectorConfiguration");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.DataSourceMetadataEntity", b =>

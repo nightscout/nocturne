@@ -480,6 +480,7 @@ public static class ServiceRegistrationExtensions
         services.Configure<PageCountsOptions>(configuration.GetSection(PageCountsOptions.SectionName));
         services.AddSingleton<PageViewCounter>();
         services.AddHostedService<PageViewCountFlusher>();
+        services.AddUsageReports();
         services.AddScoped<IStoreSizeReader, StoreSizeReader>();
         services.AddScoped<IDDataService, DDataService>();
         services.AddScoped<IPropertiesService, PropertiesService>();
@@ -517,11 +518,6 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IErroneousReadingsService, ErroneousReadingsService>();
         services.AddScoped<GlucoseGapsService>();
 
-        // Analytics
-        services.Configure<AnalyticsConfiguration>(
-            configuration.GetSection(AnalyticsConfiguration.SectionName)
-        );
-        services.AddScoped<IAnalyticsService, AnalyticsService>();
         services.AddScoped<IConnectorHealthService, ConnectorHealthService>();
 
         // GitHub issue creation
@@ -1041,6 +1037,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IPatientDeviceStamper, PatientDeviceStamper>();
         services.AddScoped<DeviceDateClockResolver>();
         services.AddScoped<IDeviceReattributionService, DeviceReattributionService>();
+        services.AddScoped<IPatientDeviceHistory, PatientDeviceHistory>();
 
         // Canonical glucose stream (single-stream view for v1/v3, alarms, unfiltered analytics)
         services.AddScoped<ICanonicalGlucoseService, CanonicalGlucoseService>();
@@ -1475,6 +1472,9 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IDevicePublisher, DevicePublisher>();
         services.AddScoped<IMetadataPublisher, MetadataPublisher>();
         services.AddScoped<ICopiedRecords, CopiedRecords>();
+        services.AddScoped<ConnectorUnreadRecords>();
+        services.AddScoped<IUnreadRecordKeeper>(sp => sp.GetRequiredService<ConnectorUnreadRecords>());
+        services.AddScoped<IConnectorUnreadRecords>(sp => sp.GetRequiredService<ConnectorUnreadRecords>());
         services.AddScoped<IConnectorPublisher, InProcessConnectorPublisher>();
         services.AddConnectors(
             configuration,

@@ -223,25 +223,42 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// <summary>The look-back of the last carbs and the last bolus, with the millisecond a bound is cut by.</summary>
     private static readonly TimeSpan HeldDosesBefore = TimeSpan.FromHours(24) + TimeSpan.FromMilliseconds(1);
 
-    /// <param name="Rows">The boluses, carb intakes and bolus calculations as they are served.</param>
+    /// <param name="Rows">
+    /// The boluses, carb intakes and bolus calculations as they are stored: which of them a range serves a duplicate group
+    /// at depends on the range, and the record served there can lie outside it.
+    /// </param>
+    /// <param name="Serving">How each table serves any part of its rows.</param>
     /// <param name="Calculations">What the calculations beside them are served with, which no range changes.</param>
-    private sealed record DoseRecords(IReadOnlyList<FetchedRecord> Rows, PageCalculations Calculations);
+    private sealed record DoseRecords(
+        IReadOnlyList<FetchedRecord> Rows,
+        IReadOnlyDictionary<ILegacyTreatmentTable, Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>> Serving,
+        PageCalculations Calculations);
+
+    private static IReadOnlyList<FetchedRecord> Served(
+        IEnumerable<FetchedRecord> rows,
+        IReadOnlyDictionary<ILegacyTreatmentTable, Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>> serving) =>
+        [.. rows.GroupBy(r => r.Table).SelectMany(part => serving[part.Key]([.. part])).OfType<FetchedRecord>()];
 
     private async Task<DoseRecords> ReadDosesAsync(DateTime from, DateTime to, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
         var range = LegacyTreatmentRange.FromMills(from.ToMills(), to.ToMills(), int.MaxValue, descending: true);
         var rows = new List<FetchedRecord>();
+        var serving = new Dictionary<ILegacyTreatmentTable, Func<IReadOnlyList<FetchedRecord>, IReadOnlyList<FetchedRecord?>>>();
         foreach (var table in LegacyTreatmentTables.CorrelatedTables)
-            rows.AddRange(await table.InRangeAsync(_repositories, db, range, ct));
-        var served = await ServeAsync(db, rows, ct);
-        return new DoseRecords(served, await CalculationsBesideAsync(db, served, ct));
+        {
+            var read = await table.InRangeAsync(_repositories, db, range, ct);
+            serving[table] = await table.ServingOfAsync(db, read, ct);
+            rows.AddRange(read);
+        }
+
+        return new DoseRecords(rows, serving, await CalculationsBesideAsync(db, Served(rows, serving), ct));
     }
 
     /// <summary>The doses a read of the range gives: a meal is one only where its bolus and its carbs are both in it.</summary>
     private static IReadOnlyList<Treatment> DosesWithin(DoseRecords doses, DateTime from, DateTime to) =>
         LegacyTreatmentTables.Assemble(
-            [.. doses.Rows.Where(r => StartOf(r) >= from && StartOf(r) <= to && !doses.Calculations.Holds(r))],
+            [.. Served(doses.Rows.Where(r => StartOf(r) >= from && StartOf(r) <= to), doses.Serving).Where(r => !doses.Calculations.Holds(r))],
             CarbFoodIndex.Empty,
             calculations: doses.Calculations.Stored,
             carbsTakenAway: doses.Calculations.CarbsTakenAway);
@@ -617,7 +634,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var grouped = members.Select(RecordId).ToHashSet();
         var records = new HashSet<Guid>(grouped);
         var replaced = members
-            .Where(m => hidden.Contains(m.Id) && !write.Inserted.Contains(m.Id) && !write.Updated.Contains(m.Id))
+            .Where(m => write.Linked.Outranked.Contains(m.Id) && !write.Inserted.Contains(m.Id))
             .Select(m => m.Record)
             .OfType<IV4Record>()
             .Where(r => r.CorrelationId is not null)
@@ -702,17 +719,14 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     private static async Task<IReadOnlyList<Treatment>> CarbsTakenIntoMealsAsync(
         NocturneDbContext db, CopyWrite write, IReadOnlyList<ShownCopies> groups, IReadOnlyList<Treatment> served, CancellationToken ct)
     {
-        var hidden = write.Linked.Hidden.SelectMany(ids => ids).ToHashSet();
         var shownBefore = new Dictionary<Guid, FetchedRecord?>();
         foreach (var group in groups.Where(g => g.Shown.Record is Bolus or CarbIntake))
         {
-            // The write names a copy it wrote over as hidden too, so one it only replaced tells first what was shown.
             var replaced = group.Members
-                .Where(m => m.Id != group.Shown.Id && hidden.Contains(m.Id) && !write.Inserted.Contains(m.Id))
-                .OrderBy(m => write.Updated.Contains(m.Id))
+                .Where(m => m.Id != group.Shown.Id && write.Linked.Outranked.Contains(m.Id) && !write.Inserted.Contains(m.Id))
                 .Select(m => (FetchedRecord?)m)
                 .FirstOrDefault();
-            if (write.Inserted.Contains(group.Shown.Id) || (replaced is { } was && !write.Updated.Contains(was.Id)))
+            if (write.Inserted.Contains(group.Shown.Id) || replaced is not null)
                 shownBefore[group.Shown.Id] = replaced;
         }
 

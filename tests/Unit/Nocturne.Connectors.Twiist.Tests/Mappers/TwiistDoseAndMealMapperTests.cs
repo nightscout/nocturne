@@ -142,6 +142,81 @@ public class TwiistDoseAndMealMapperTests
         string.Join(' ', mapped.Select(meal => $"{ids.IndexOf(meal.LegacyId!) + 1}:{meal.Carbs}").Order()).Should().Be(expected);
     }
 
+    /// <summary>The cases of no amount that are passed over have no end that has passed, so the bolus can still run.</summary>
+    [Theory]
+    [InlineData(true, null, -1, true)]
+    [InlineData(true, null, 0, true)]
+    [InlineData(true, null, 1, null)]
+    [InlineData(true, null, null, null)]
+    [InlineData(true, -2, null, true)]
+    [InlineData(true, 0, null, false)]
+    [InlineData(true, 2, null, false)]
+    [InlineData(false, 2, null, true)]
+    [InlineData(false, 0, null, false)]
+    [InlineData(false, null, null, true)]
+    public void BolusRecords_TellABolusThatWasReadFromOneThatWasNot(bool timed, int? value, int? endsIn, bool? isUnread)
+    {
+        var now = At.AddMinutes(10);
+        var records = new TwiistInsulinMapper(NullLogger.Instance).BolusRecords(
+            [
+                new TwiistInsulinDose
+                {
+                    Identifier = "dose-1", DoseType = "Bolus", StartDate = timed ? At : null, Value = value,
+                    EndDate = endsIn is { } minutes ? now.AddMinutes(minutes) : null,
+                },
+                new TwiistInsulinDose { DoseType = "Suspend", StartDate = At },
+            ],
+            now);
+
+        records.Select(record => (bool?)record.IsUnread).Should().Equal(isUnread is null ? [] : [isUnread]);
+        records.Should().OnlyContain(record => record.Key == "bolus:dose-1" && record.At == (timed ? At : null));
+    }
+
+    [Theory]
+    [InlineData(59, null, 0)]
+    [InlineData(59, 1, 0)]
+    [InlineData(60, null, 1)]
+    [InlineData(60, 1, 0)]
+    public void BolusRecords_ABolusWithNoAmountIsNotTakenToRunForever(int startedAgo, int? endsIn, int reported)
+    {
+        var dose = new TwiistInsulinDose
+        {
+            Identifier = "dose-1",
+            DoseType = "Bolus",
+            StartDate = At,
+            EndDate = At.AddMinutes(startedAgo + endsIn ?? 0),
+        };
+        if (endsIn is null)
+            dose.EndDate = null;
+
+        new TwiistInsulinMapper(NullLogger.Instance).BolusRecords([dose], At.AddMinutes(startedAgo))
+            .Count(record => record.IsUnread).Should().Be(reported);
+    }
+
+    /// <summary>
+    /// As the meals: the stored amounts are under the first ids of one start time, 0 is a bolus that a person deleted, and
+    /// a person changed those that are negative.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 4 }, new[] { 3 }, "1:3")]
+    [InlineData(new[] { 4, 1 }, new[] { 1, 3 }, "1:3 2:1")]
+    [InlineData(new[] { 4 }, new[] { 4, 1 }, "1:4 2:1")]
+    [InlineData(new[] { 4 }, new[] { 3, 1 }, "2:3")]
+    [InlineData(new[] { 0, 1 }, new[] { 4 }, "1:4")]
+    [InlineData(new[] { -3, 1 }, new[] { 4 }, "1:4")]
+    [InlineData(new[] { -3 }, new[] { 4, 3 }, "1:4 2:3")]
+    public void MapBoluses_ABolusWithoutIdentifier_IsWrittenOverAnother_OnlyWhenAsManyAreStoredAsSent(int[] stored, int[] sent, string expected)
+    {
+        List<TwiistInsulinDose> doses = [.. sent.Select((units, i) => new TwiistInsulinDose { DoseType = "Bolus", StartDate = At, EndDate = At.AddSeconds(i), Value = units })];
+        var mapper = new TwiistInsulinMapper(NullLogger.Instance);
+        var ids = mapper.StoredIds(doses).ToList();
+
+        var mapped = mapper.MapBoluses(doses, stored.Select((units, i) => (Id: ids[i], units)).Where(row => row.units != 0)
+            .ToDictionary(row => row.Id, row => new Bolus { Insulin = Math.Abs(row.units), EditedFields = row.units < 0 ? [nameof(Bolus.Insulin)] : null }));
+
+        string.Join(' ', mapped.Select(bolus => $"{ids.IndexOf(bolus.LegacyId!) + 1}:{bolus.Insulin}").Order()).Should().Be(expected);
+    }
+
     private static List<Bolus> Boluses(params TwiistInsulinDose[] doses) =>
         [.. new TwiistInsulinMapper(NullLogger.Instance).MapBoluses([.. doses])];
 

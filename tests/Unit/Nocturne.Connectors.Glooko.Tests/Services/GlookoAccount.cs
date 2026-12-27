@@ -90,6 +90,7 @@ internal sealed class GlookoAccount
         publisher.SetupGet(p => p.Treatments).Returns(Capture.Of<ITreatmentPublisher>(this));
         publisher.SetupGet(p => p.Device).Returns(Capture.Of<IDevicePublisher>(this));
         publisher.SetupGet(p => p.Metadata).Returns(Capture.Of<IMetadataPublisher>(this));
+        publisher.SetupGet(p => p.Copied).Returns(Capture.Of<ICopiedRecords>(this));
 
         _glooko = new FakeHttpHandler(Answer);
         _service = new GlookoConnectorService(

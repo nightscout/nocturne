@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Health.GoogleHealth;
-using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Infrastructure.Data;
@@ -218,7 +217,8 @@ public class PlatformSettingsService
     }
 
     /// <summary>
-    /// Returns all decrypted platform credentials for bot initialization, excluding Google Health.
+    /// Returns all decrypted platform credentials for bot initialization, excluding Google Health and the
+    /// switches that keep a row of their own.
     /// Only callable via instance-key auth (server-to-server).
     /// </summary>
     public async Task<List<PlatformCredentials>> GetAllDecryptedAsync()
@@ -227,8 +227,9 @@ public class PlatformSettingsService
         if (!_encryption.IsConfigured)
             return [];
 
+        var categories = CategorySchemas.Keys.Where(c => c != GoogleHealthPlatformSettings.Category).ToArray();
         var entities = await db.PlatformSettings.AsNoTracking()
-            .Where(e => e.Category != GoogleHealthPlatformSettings.Category && e.Category != RelaySignInSwitch.Category)
+            .Where(e => categories.Contains(e.Category))
             .ToListAsync();
         var results = new List<PlatformCredentials>();
         foreach (var entity in entities)
