@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <inheritdoc />
-    [OverlapSafe]
+    [OverlapSafe("Only adds nullable columns. An older version reads and writes as before, and its nightly clean-up still erases the records that a sync deleted.")]
     public partial class KeepReleasedDeleteTimes : Migration
     {
         /// <inheritdoc />

@@ -307,6 +307,88 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
         (await ExpiredAsync(tenant, "heart_rates")).Should().Equal(live);
     }
 
+    /// <summary>
+    /// A person who deletes everything of a source claims what a sync had deleted of it: the row is erased, and
+    /// leaves no block, as the person never deleted that record itself.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PatientRecordTables))]
+    public async Task RunAsync_ErasesASyncDeleteThatAPersonClaimed(string table)
+    {
+        var tenant = Guid.NewGuid();
+        await SeedTenantAsync(tenant, retentionDays: null, deletedDaysAgo: 1);
+        var id = await SeedExpiredAsync(tenant, table, byUser: false);
+        await OnTableAsync(tenant, table, nameof(ClaimAsSystemAsync), id);
+        await RunForAsync(tenant);
+        (await ExpiredAsync(tenant, table)).Should().Equal([id], "a system actor claims nothing");
+
+        await OnTableAsync(tenant, table, nameof(ClaimAsync), id);
+        await RunForAsync(tenant);
+
+        (await ExpiredAsync(tenant, table)).Should().BeEmpty();
+        await using var db = Context();
+        db.TenantId = tenant;
+        (await db.RecreationBlocks.AnyAsync(b => b.RecordTable == table)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A source withdrew records before a person deletes all its data, with or without allowing a re-import:
+    /// those are erased too, but the source may still send them again. What another source withdrew stays, and a
+    /// person's delete of one record claims nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_ErasesWhatASourceWithdrewBeforeAPersonDeletedItsData(bool allowReimport)
+    {
+        const string source = "watch", other = "band";
+        var tenant = Guid.NewGuid();
+        await SeedTenantAsync(tenant, retentionDays: null, deletedDaysAgo: 1);
+        var contexts = new SuppliedContextFactory(() =>
+        {
+            var context = Context(new MutationAuditInterceptor());
+            context.TenantId = tenant;
+            return context;
+        });
+        var heartRates = new HeartRateRepository(contexts, TimeProvider.System);
+        var sources = new SourceOwnedDataRepository(
+            contexts, new TestAuditActor { SubjectName = "tester" }, Mock.Of<IStatusOverrideKeeper>());
+        HeartRate Sent(int bpm, string from) => new()
+        {
+            Id = $"0197a00000000000000000{bpm}", Mills = 1_780_000_000_000 + bpm * 60_000, Bpm = bpm, DataSource = from,
+        };
+        const int withdrawn = 61, resent = 62, live = 63, others = 64, single = 65;
+        await heartRates.UpsertAsync(
+            [Sent(withdrawn, source), Sent(resent, source), Sent(live, source), Sent(others, other), Sent(single, other)]);
+        Dictionary<int, Guid> ids;
+        await using (var db = Context())
+        {
+            db.TenantId = tenant;
+            ids = await db.HeartRates.ToDictionaryAsync(h => h.Bpm, h => h.Id);
+        }
+
+        (await heartRates.RetireAsync(source, [ids[withdrawn], ids[resent]], deletedAt: null)).Should().Be(2);
+        (await heartRates.RetireAsync(other, [ids[others]], deletedAt: null)).Should().Be(1);
+        await OnTableAsync(tenant, "heart_rates", nameof(UserDeleteAsync), ids[single]);
+
+        await sources.SoftDeleteAsync(RecordSelector.ForSource(source), CancellationToken.None);
+        if (allowReimport)
+            await sources.AllowReimportAsync(RecordSelector.ForSource(source), CancellationToken.None);
+
+        await heartRates.UpsertAsync([Sent(resent, source), Sent(live, source)]);
+        await using (var db = Context())
+        {
+            db.TenantId = tenant;
+            (await db.HeartRates.Select(h => h.Bpm).ToListAsync()).Should().BeEquivalentTo(
+                allowReimport ? [resent, live] : new[] { resent }, "the claim blocks no re-import");
+        }
+
+        await AgeAsync(tenant, "heart_rates");
+        await RunForAsync(tenant);
+
+        (await ExpiredAsync(tenant, "heart_rates")).Should().Equal(ids[others]);
+    }
+
     private async Task OnTableAsync(Guid tenant, string table, string operation, Guid id)
     {
         await using var db = Context(new MutationAuditInterceptor());
@@ -322,6 +404,15 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
 
     private static async Task ReleaseAsync<T>(NocturneDbContext db, Guid id) where T : class, ITenantScoped, ISoftDeletable =>
         (await db.AuditedAllowReimportAsync(Row<T>(db, id), new TestAuditActor { SubjectName = "tester" }, "test")).Should().Be(1);
+
+    private static async Task ClaimAsync<T>(NocturneDbContext db, Guid id) where T : class, ITenantScoped, ISoftDeletable =>
+        (await db.ClaimHiddenDeletesAsync(Row<T>(db, id), new TestAuditActor { SubjectName = "tester" }, "test")).Should().Be(1);
+
+    private static async Task ClaimAsSystemAsync<T>(NocturneDbContext db, Guid id) where T : class, ITenantScoped, ISoftDeletable =>
+        (await db.ClaimHiddenDeletesAsync(Row<T>(db, id), auditContext: null, "test")).Should().Be(0);
+
+    private static async Task UserDeleteAsync<T>(NocturneDbContext db, Guid id) where T : class, ISoftDeletable =>
+        (await db.AuditedSoftDeleteAsync(Row<T>(db, id), new TestAuditActor { SubjectName = "tester" }, "test")).Should().Be(1);
 
     private static async Task ReviveAsync<T>(NocturneDbContext db, Guid id) where T : class, ISoftDeletable
     {

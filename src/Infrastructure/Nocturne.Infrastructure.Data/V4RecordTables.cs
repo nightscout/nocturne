@@ -625,7 +625,8 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     public abstract IEnumerable<Expression> HoldsOwnedRow(NocturneDbContext db, Expression source);
 
     /// <summary>
-    /// Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>.
+    /// Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>, and
+    /// claims those a sync had deleted (<see cref="AuditedBulkDeleteExtensions.ClaimHiddenDeletesAsync{T}"/>), which are not counted.
     /// <paramref name="reopened"/> is as <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> takes it.
     /// </summary>
     public abstract Task<int> SoftDeleteAsync(
@@ -890,9 +891,13 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         }
     }
 
-    public override Task<int> SoftDeleteAsync(
-        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct) =>
-        DeleteWithholdingAsync(db, Selected(db, selector), audit, selector.Scope, reopened, ct);
+    /// <remarks>The claim runs first: a delete that then fails leaves live rows, by which the person finds the source again.</remarks>
+    public override async Task<int> SoftDeleteAsync(
+        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct)
+    {
+        await db.ClaimHiddenDeletesAsync(Selected(db, selector), audit, selector.Scope, ct);
+        return await DeleteWithholdingAsync(db, Selected(db, selector), audit, selector.Scope, reopened, ct);
+    }
 
     /// <summary>Soft-deletes <paramref name="rows"/> and marks those v3 clients are not told of (<see cref="LoopRecords"/>).</summary>
     internal static async Task<int> DeleteWithholdingAsync(

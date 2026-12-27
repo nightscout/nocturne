@@ -60,8 +60,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public const string LoopWithholdingProperty = "LoopWithholding";
 
     /// <summary>
-    /// Name of the shadow property holding the <see cref="ISoftDeletable.DeletedAt"/> of a user's delete that
-    /// was released for re-import, on the entities <see cref="PatientRecordRetention"/> covers.
+    /// Name of the shadow property holding the <see cref="ISoftDeletable.DeletedAt"/> of a delete that a person
+    /// asked for and that blocks no re-import, on the entities <see cref="PatientRecordRetention"/> covers.
     /// </summary>
     public const string ReleasedDeleteAtProperty = "ReleasedDeleteAt";
 

@@ -562,6 +562,39 @@ public static class AuditedBulkDeleteExtensions
         }, ct: ct);
 
     /// <summary>
+    /// Makes the rows of <paramref name="query"/> that a connector, a sync or a job deleted a person's delete for
+    /// the retention purge (<see cref="PatientRecordRetention"/>), for a person who deletes everything of their
+    /// source. They get the mark of a released delete and not <c>deleted_by_user</c>, so they still block no
+    /// re-import. Nothing is claimed for a system actor, or in a table <see cref="PatientRecordRetention"/> does
+    /// not cover.
+    /// </summary>
+    /// <returns>The number of rows claimed.</returns>
+    public static async Task<int> ClaimHiddenDeletesAsync<T>(
+        this NocturneDbContext context,
+        IQueryable<T> query,
+        IAuditContext? auditContext,
+        string scope,
+        CancellationToken ct = default) where T : class, ITenantScoped, ISoftDeletable
+    {
+        if (!PatientRecordRetention.Covers(typeof(T)) || auditContext.IsSystemMutation())
+            return 0;
+
+        return await context.ExecuteInTransactionAsync(async token =>
+        {
+            var claimed = await query.IncludingDeleted().AsNoTracking()
+                .Where(e => e.DeletedAt != null
+                    && !EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)
+                    && (EF.Property<DateTime?>(e, NocturneDbContext.ReleasedDeleteAtProperty) == null
+                        || EF.Property<DateTime?>(e, NocturneDbContext.ReleasedDeleteAtProperty) != e.DeletedAt))
+                .ExecuteUpdateAsync(
+                    s => s.SetProperty(e => EF.Property<DateTime?>(e, NocturneDbContext.ReleasedDeleteAtProperty), e => e.DeletedAt),
+                    token);
+            await context.RecordBulkDeleteSummaryAsync<T>(claimed, scope, auditContext, token);
+            return claimed;
+        }, ct: ct);
+    }
+
+    /// <summary>
     /// Records the <c>bulk_delete</c> summary row of a removal a person asked for whose rows were deleted
     /// system-attributed, so the deletes do not block a later import from writing the rows again: the row
     /// names <paramref name="count"/> rows of <typeparamref name="T"/>, <paramref name="scope"/> and the

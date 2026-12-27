@@ -9,9 +9,11 @@ namespace Nocturne.Infrastructure.Data;
 /// its <c>deleted_at</c>.
 /// </summary>
 /// <remarks>
-/// Allowing a re-import clears <c>deleted_by_user</c>, which blocks one, so the released delete is kept as
-/// its time rather than as a flag: once the row is live again and a sync deletes it, the two times differ and
-/// the row stays, whichever path or version of Nocturne wrote it.
+/// <c>deleted_by_user</c> also blocks a re-import, so two deletes a person asks for carry the time instead: one
+/// whose re-import was allowed, and that of a row a sync had already deleted when the person deleted all data of
+/// its source (<see cref="Extensions.AuditedBulkDeleteExtensions.ClaimHiddenDeletesAsync{T}"/>). It is a time
+/// rather than a flag so that it ends with its delete: once the row is live again and a sync deletes it, the two
+/// times differ and the row stays, whichever path or version of Nocturne wrote it.
 /// </remarks>
 public static class PatientRecordRetention
 {
