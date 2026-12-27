@@ -55,8 +55,8 @@ internal sealed class AnnouncementRecordChangeSubscriber(ISignalRBroadcastServic
     {
         var (row, legacyId) = record switch
         {
-            StateSpan span => (Guid.TryParse(span.Id, out var id) ? id : (Guid?)null, span.OriginalId),
-            IV4Record v4 => (v4.Id, v4.LegacyId),
+            StateSpan span => (span.RecordId, span.OriginalId),
+            IV4Record v4 => ((Guid?)v4.Id, v4.LegacyId),
             _ => (null, null),
         };
         return row is { } stored && !change.Joined.Contains(stored) && !change.Hidden.Contains(stored)
