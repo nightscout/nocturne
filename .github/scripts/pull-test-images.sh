@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # Pulls the container images of a test run beside the steps that come before it, so that the pull costs
 # no time of its own and ContainerStart limits little but the start of a container. `start` returns at
-# once. `wait` ends when no pull is left, however slow the downloads are, and names the images that are
-# not there yet each minute. An image that could not be pulled is a warning: the test that needs it
-# tries again, and fails by its name.
+# once. `wait` ends when no pull is left, and names the images that are not there yet each minute. An
+# image that could not be pulled is a warning: the test that needs it tries again, and fails by its name.
 #
 #   pull-test-images.sh start <image>...
 #   pull-test-images.sh wait
 set -uo pipefail
 
 state="${RUNNER_TEMP:?}/test-images"
-# For a connection that is dead. A layer that is complete is not downloaded again.
+# Each image has three tries of this length, for a connection that is dead. A layer that is complete is
+# not downloaded again.
 try_limit=${PULL_TRY_LIMIT:-10m}
 
 pull() {
   local try
   for try in 1 2 3; do
-    if timeout "$try_limit" docker pull --quiet "$1"; then return 0; fi
+    if timeout -k 30 "$try_limit" docker pull --quiet "$1"; then return 0; fi
     echo "Try $try of $1 failed."
     [ "$try" = 3 ] || sleep "${PULL_RETRY_SECONDS:-10}"
   done

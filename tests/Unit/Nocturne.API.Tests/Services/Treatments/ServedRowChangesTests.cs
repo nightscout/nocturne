@@ -847,7 +847,7 @@ public sealed class ServedRowChangesTests : IDisposable
 
         var next = () => DeleteAsync(typeof(Bolus), bolus, () => _boluses.DeleteAsync(bolus, WriteOrigin.Live));
 
-        // A turn that is never given back is passed over after 10 seconds, so a longer time would hide it.
+        // Below ServedRowChanges.TurnWithin, after which a turn that was never given back is passed over.
         await next.Should().CompleteWithinAsync(TimeSpan.FromSeconds(8));
     }
 
