@@ -7,8 +7,12 @@ namespace Nocturne.Tests.Shared.Connectors;
 /// <summary>
 ///     A loopback HTTP server that keeps the head of each request as the bytes it received, so a test
 ///     reads the header lines a client put on the wire and not a server's parse of them. It answers
-///     every request with one JSON body and closes the connection.
+///     every request with one JSON body, or a redirect to a path of its own, and closes the connection.
 /// </summary>
+/// <remarks>
+///     On a socket and not on <see cref="HttpListener"/>, whose <c>Stop</c> can miss a
+///     <c>GetContextAsync</c> that starts at the same moment, which then never ends.
+/// </remarks>
 public sealed class WireRecordingServer : IAsyncDisposable
 {
     private static readonly byte[] EndOfHead = "\r\n\r\n"u8.ToArray();
@@ -19,13 +23,14 @@ public sealed class WireRecordingServer : IAsyncDisposable
     private readonly byte[] _answer;
     private readonly Task _accepting;
 
-    public WireRecordingServer(string json = "{}")
+    public WireRecordingServer(string json = "{}", string? redirectTo = null)
     {
         var body = Encoding.UTF8.GetBytes(json);
         _answer =
         [
             .. Encoding.ASCII.GetBytes(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" +
+                (redirectTo is null ? "HTTP/1.1 200 OK\r\n" : $"HTTP/1.1 302 Found\r\nLocation: {redirectTo}\r\n") +
+                "Content-Type: application/json\r\n" +
                 $"Content-Length: {body.Length}\r\nConnection: close\r\n\r\n"),
             .. body,
         ];
@@ -94,8 +99,14 @@ public sealed class WireRecordingServer : IAsyncDisposable
                 }
 
                 await stream.WriteAsync(_answer, _stopping.Token);
+
+                // A close with a request body unread resets the connection, and the client can lose the answer.
+                client.Client.Shutdown(SocketShutdown.Send);
+                while (await stream.ReadAsync(buffer, _stopping.Token) > 0)
+                {
+                }
             }
-            catch (Exception ex) when (ex is IOException or OperationCanceledException)
+            catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException)
             {
             }
         }

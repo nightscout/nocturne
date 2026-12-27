@@ -1610,7 +1610,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         if (allowPrivateAddresses)
         {
             // Hangs up on the TLS handshake, which is as far as this needs the connection to get.
-            using var accepted = await listener.AcceptTcpClientAsync();
+            using var accepted = await listener.AcceptTcpClientAsync().WaitAsync(Eventually.DefaultPatience);
         }
 
         (await fetch).Failure.Should().Be(PeerIdentityFetchFailure.Unreachable);
