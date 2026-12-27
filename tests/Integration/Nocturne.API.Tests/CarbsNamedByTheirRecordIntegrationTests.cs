@@ -208,6 +208,20 @@ public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture f
     }
 
     [Fact]
+    public async Task Insulin_that_cannot_be_read_beside_carbs_a_person_deleted_is_told()
+    {
+        var carbs = await StoreMealAsync();
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{carbs}")).IsSuccessStatusCode.Should().BeTrue();
+        var sent = Carbs(NameOf(carbs, wholeUuid: false), 10);
+        sent["insulin"] = "abc";
+
+        await SendAsync("v1 post", sent, mayRefuse: true);
+
+        (await ServedAsync()).Should().Equal((1, null));
+        (await RejectedAsync()).Should().Be(1, "the owner is told of the dose that was not stored");
+    }
+
+    [Fact]
     public async Task Insulin_that_cannot_be_read_is_refused_and_leaves_the_bolus()
     {
         var carbs = await StoreMealAsync();
@@ -289,6 +303,13 @@ public class CarbsNamedByTheirRecordIntegrationTests(ApiIntegrationTestFixture f
     {
         await SendAsync("v1 post", Bolus(Meal, 1, 10));
         return await CarbRowAsync();
+    }
+
+    private async Task<long> RejectedAsync()
+    {
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        return await conn.ScalarAsync<long>("SELECT COUNT(*) FROM rejected_uploads WHERE tenant_id = @tenant", ("tenant", Fixture.TenantId));
     }
 
     private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)

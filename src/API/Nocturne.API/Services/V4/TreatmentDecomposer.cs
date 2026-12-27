@@ -683,6 +683,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 && p.Value is { Id: not null, DocumentId: not null } && (p.Value.Adopt || p.Value.Id != p.Value.DocumentId))
             .Select(p => (Treatment: p.Key, Key: p.Value.Adopt ? null : p.Value.Id, Name: p.Value.DocumentId!))
             .ToList();
+        if (named.Count == 0)
+            return;
+
         string[] keys = [.. named.Select(n => n.Key).OfType<string>().Distinct(StringComparer.Ordinal)];
         var (held, deletedByUser) = await _repositories.Boluses.GetHeldLegacyIdsAsync(keys, ct);
         named.RemoveAll(n => n.Key is { } key && (!held.Contains(key) || deletedByUser.Contains(key)));
