@@ -7,7 +7,8 @@ namespace Nocturne.Tests.Shared.Connectors;
 /// <summary>
 ///     A loopback HTTP server that keeps the head of each request as the bytes it received, so a test
 ///     reads the header lines a client put on the wire and not a server's parse of them. It answers
-///     every request with one JSON body, or a redirect to a path of its own, and closes the connection.
+///     every request with one JSON body, as a redirect when it is given a path to send the client to,
+///     and closes the connection.
 /// </summary>
 /// <remarks>
 ///     On a socket and not on <see cref="HttpListener"/>, whose <c>Stop</c> can miss a
@@ -63,17 +64,18 @@ public sealed class WireRecordingServer : IAsyncDisposable
 
     private async Task AcceptAsync()
     {
+        var stopping = _stopping.Token;
         try
         {
             while (true)
-                _ = ServeAsync(await _listener.AcceptTcpClientAsync(_stopping.Token));
+                _ = ServeAsync(await _listener.AcceptTcpClientAsync(stopping), stopping);
         }
         catch (OperationCanceledException)
         {
         }
     }
 
-    private async Task ServeAsync(TcpClient client)
+    private async Task ServeAsync(TcpClient client, CancellationToken stopping)
     {
         using (client)
         {
@@ -84,7 +86,7 @@ public sealed class WireRecordingServer : IAsyncDisposable
             {
                 while (head.Count < 4 || !EndsHead(head))
                 {
-                    var read = await stream.ReadAsync(buffer, _stopping.Token);
+                    var read = await stream.ReadAsync(buffer, stopping);
                     if (read == 0)
                         break;
 
@@ -98,11 +100,11 @@ public sealed class WireRecordingServer : IAsyncDisposable
                         _received.Add(Encoding.Latin1.GetString([.. head]));
                 }
 
-                await stream.WriteAsync(_answer, _stopping.Token);
+                await stream.WriteAsync(_answer, stopping);
 
                 // A close with a request body unread resets the connection, and the client can lose the answer.
                 client.Client.Shutdown(SocketShutdown.Send);
-                while (await stream.ReadAsync(buffer, _stopping.Token) > 0)
+                while (await stream.ReadAsync(buffer, stopping) > 0)
                 {
                 }
             }
