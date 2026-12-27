@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Reflection;
 using Microsoft.AspNetCore.Builder;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Extensions;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.RateLimiting;
 
@@ -18,8 +20,6 @@ namespace Nocturne.API.Tests.RateLimiting;
 [Trait("Category", "Unit")]
 public class CustomReportRunRateLimitTests
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
     [Fact]
     public void TheRunAction_CarriesTheRunPolicy_AndTheValidateActionDoesNot()
     {
@@ -45,29 +45,26 @@ public class CustomReportRunRateLimitTests
         using var runs = new HeldRuns();
         var client = (runs.Host = await StartAsync(runs)).GetTestClient();
 
-        var first = client.SendAsync(Run("tenant-a.example.com", "1"));
-        var second = client.SendAsync(Run("TENANT-A.example.com", "2"));
-        await runs.StartedAsync(2);
-        var third = client.SendAsync(Run("tenant-a.example.com", "3"));
-        await Task.Delay(TimeSpan.FromMilliseconds(200));
-        var fourth = client.SendAsync(Run("tenant-a.example.com", "4"));
-        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        var first = await runs.SendAsync(client, "tenant-a.example.com", "1");
+        var second = await runs.SendAsync(client, "TENANT-A.example.com", "2");
+        var third = await runs.SendAsync(client, "tenant-a.example.com", "3");
+        var fourth = await runs.SendAsync(client, "tenant-a.example.com", "4");
 
-        runs.Started.Should().BeEquivalentTo(["1", "2"], "the third and fourth wait for a place");
+        runs.Started.Should().Equal(["1", "2"], "the third and fourth wait for a place");
         third.IsCompleted.Should().BeFalse("a run past the limit waits rather than being refused");
+        fourth.IsCompleted.Should().BeFalse();
 
-        var other = client.SendAsync(Run("tenant-b.example.com", "b"));
-        await runs.StartedAsync(3);
-        runs.Started.Should().EndWith("b");
+        var other = await runs.SendAsync(client, "tenant-b.example.com", "b");
+        runs.Started.Should().Equal("1", "2", "b");
 
-        runs.Finish(1);
-        await runs.StartedAsync(4);
-        runs.Started.Skip(2).Should().Equal("b", "3");
+        runs.Finish("1");
+        await runs.HasStartedAsync("3");
+        runs.Started.Should().Equal("1", "2", "b", "3");
 
-        runs.Finish(10);
-        foreach (var finished in await Task.WhenAll(first, second, third, fourth, other))
+        runs.FinishAll();
+        foreach (var finished in await Task.WhenAll(first, second, third, fourth, other).WaitAsync(Eventually.DefaultPatience))
             finished.StatusCode.Should().Be(HttpStatusCode.OK);
-        runs.Started.Skip(2).Should().Equal("b", "3", "4");
+        runs.Started.Should().Equal("1", "2", "b", "3", "4");
     }
 
     [Fact]
@@ -78,73 +75,81 @@ public class CustomReportRunRateLimitTests
         using var runs = new HeldRuns();
         var client = (runs.Host = await StartAsync(runs)).GetTestClient();
 
-        var sent = Enumerable.Range(0, admitted + refused)
-            .Select(i => client.SendAsync(Run("tenant-a.example.com", i.ToString())))
-            .ToList();
-        await runs.StartedAsync(ServiceRegistrationExtensions.CustomReportRunConcurrency);
-        await Until(() => sent.Count(t => t.IsCompleted) == refused);
-        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        var sent = new List<Task<HttpResponseMessage>>();
+        for (var i = 0; i < admitted + refused; i++)
+            sent.Add(await runs.SendAsync(client, "tenant-a.example.com", i.ToString()));
 
-        var turnedAway = sent.Where(t => t.IsCompleted).ToList();
-        turnedAway.Should().HaveCount(refused, "the runs past the limit and the queue are answered at once and the others wait or run");
-        foreach (var response in turnedAway)
-            await response.Result.ShouldBeTheRateLimitProblemAsync();
+        foreach (var response in await Task.WhenAll(sent.Skip(admitted)).WaitAsync(Eventually.DefaultPatience))
+            await response.ShouldBeTheRateLimitProblemAsync();
+        sent.Take(admitted).Should().NotContain(run => run.IsCompleted, "the runs within the limit and the queue run or wait");
 
-        runs.Finish(admitted);
-        var answers = await Task.WhenAll(sent);
-        answers.Count(a => a.StatusCode == HttpStatusCode.OK).Should().Be(admitted);
-        answers.Count(a => a.StatusCode == HttpStatusCode.TooManyRequests).Should().Be(refused);
+        runs.FinishAll();
+        foreach (var response in await Task.WhenAll(sent.Take(admitted)).WaitAsync(Eventually.DefaultPatience))
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        runs.Finish(1);
-        (await client.SendAsync(Run("tenant-a.example.com", "later"))).StatusCode
+        var later = await runs.SendAsync(client, "tenant-a.example.com", "later");
+        (await later.WaitAsync(Eventually.DefaultPatience)).StatusCode
             .Should().Be(HttpStatusCode.OK, "the runs that ended have given their places back");
     }
 
-    private static async Task Until(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow + Patience;
-        while (!condition())
-        {
-            DateTime.UtcNow.Should().BeBefore(deadline, "the condition should hold within the time allowed");
-            await Task.Delay(TimeSpan.FromMilliseconds(10));
-        }
-    }
-
-    /// <summary>The runs a test endpoint has started, each held until the test finishes one.</summary>
+    /// <summary>The runs a test endpoint has started, each held until the test finishes it.</summary>
     private sealed class HeldRuns : IDisposable
     {
-        private readonly SemaphoreSlim _leave = new(0);
-        private readonly List<string> _started = [];
+        private readonly ConcurrentDictionary<string, Run> _runs = [];
+        private readonly ConcurrentQueue<string> _started = [];
+        private readonly TaskCompletionSource _allFinished = Signal();
 
         /// <summary>The host serving the runs, disposed with them so a test that fails does not wait on the runs it left held.</summary>
         public IHost? Host { get; set; }
 
-        public IReadOnlyList<string> Started
+        public IReadOnlyList<string> Started => [.. _started];
+
+        /// <summary>Sends a run and returns its answer to come, once the limiter has started, queued or refused the run.</summary>
+        public async Task<Task<HttpResponseMessage>> SendAsync(HttpClient client, string host, string id)
         {
-            get
-            {
-                lock (_started)
-                    return [.. _started];
-            }
+            var request = new HttpRequestMessage(HttpMethod.Post, "/run?id=" + id);
+            request.Headers.Host = host;
+            var answer = client.SendAsync(request);
+            await Of(id).Decided.Task.WaitAsync(Eventually.DefaultPatience);
+            return answer;
         }
 
-        public async Task RunAsync(string id)
+        /// <summary>
+        /// Stands before the limiter, which takes, queues or refuses a request before its first wait: once
+        /// <paramref name="next"/> has returned its task, the limiter has decided.
+        /// </summary>
+        public Task WatchAsync(HttpContext context, RequestDelegate next)
         {
-            lock (_started)
-                _started.Add(id);
-            await _leave.WaitAsync();
+            var served = next(context);
+            Of(context.Request.Query["id"]!).Decided.TrySetResult();
+            return served;
         }
 
-        public void Finish(int count) => _leave.Release(count);
+        public Task RunAsync(string id)
+        {
+            _started.Enqueue(id);
+            Of(id).Started.TrySetResult();
+            return Task.WhenAny(Of(id).Finished.Task, _allFinished.Task);
+        }
 
-        public Task StartedAsync(int count) => Until(() => Started.Count >= count);
+        public Task HasStartedAsync(string id) => Of(id).Started.Task.WaitAsync(Eventually.DefaultPatience);
+
+        public void Finish(string id) => Of(id).Finished.TrySetResult();
+
+        /// <summary>Finishes every run, those that start later included.</summary>
+        public void FinishAll() => _allFinished.TrySetResult();
 
         public void Dispose()
         {
-            _leave.Release(int.MaxValue / 2);
+            FinishAll();
             Host?.Dispose();
-            _leave.Dispose();
         }
+
+        private Run Of(string id) => _runs.GetOrAdd(id, _ => new Run(Signal(), Signal(), Signal()));
+
+        private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private sealed record Run(TaskCompletionSource Decided, TaskCompletionSource Started, TaskCompletionSource Finished);
     }
 
     private static string? PolicyOn(string action) =>
@@ -155,13 +160,6 @@ public class CustomReportRunRateLimitTests
         var context = new DefaultHttpContext();
         context.Request.Host = new HostString(host);
         return context;
-    }
-
-    private static HttpRequestMessage Run(string host, string id)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Post, "/run?id=" + id);
-        request.Headers.Host = host;
-        return request;
     }
 
     /// <summary>The registered limiter over a run endpoint that holds each request until the test finishes it.</summary>
@@ -178,6 +176,7 @@ public class CustomReportRunRateLimitTests
                 .Configure(app =>
                 {
                     app.UseRouting();
+                    app.Use(runs.WatchAsync);
                     app.UseRateLimiter();
                     app.UseEndpoints(endpoints => endpoints
                         .MapPost("/run", async (string id) =>

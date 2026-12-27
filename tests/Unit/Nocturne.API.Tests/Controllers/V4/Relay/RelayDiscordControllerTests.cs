@@ -34,7 +34,7 @@ public sealed class RelayDiscordControllerTests : IAsyncLifetime
         {
             foreach (var peer in _rig.Relay.OpenSockets)
                 await peer.CloseAsync(1000);
-            await session.WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { }, TaskScheduler.Default);
+            await session.WaitAsync(Eventually.DefaultPatience).ContinueWith(_ => { }, TaskScheduler.Default);
         }
 
         await _rig.DisposeAsync();

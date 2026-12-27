@@ -832,7 +832,7 @@ internal sealed class RelaySocketPeer(WebSocket socket, string instanceId, FakeR
     /// <summary>The next text frame the instance sent, as JSON.</summary>
     public async Task<JsonObject> ReceiveAsync(TimeSpan? timeout = null)
     {
-        using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(10));
+        using var cts = new CancellationTokenSource(timeout ?? Eventually.DefaultPatience);
         return await _frames.Reader.ReadAsync(cts.Token);
     }
 
