@@ -275,22 +275,28 @@ public static class LegacyWireIdLookups
         public Guid Id { get; init; }
 
         public required string LegacyId { get; init; }
+
+        /// <summary>Whether it is a carb intake, which can hold the legacy id of the bolus of its meal.</summary>
+        public bool IsCarbs { get; init; }
     }
 
     /// <summary>
     /// The rows of <paramref name="rows"/> with an id in <paramref name="ranges"/> that hold a legacy id and that the
-    /// system deleted. An edit that stores a treatment as another type leaves such a row: its document lives on under
-    /// the legacy id. A row the user deleted is none, though another record may hold its legacy id: the user deleted
+    /// system deleted. An edit that stores a treatment as another type leaves such a row, and stores the new one under
+    /// its legacy id. A row the user deleted is none, though another record may hold its legacy id: the user deleted
     /// only that part.
     /// </summary>
     public static IQueryable<KeyedRow> SystemDeleted<TEntity>(
         IQueryable<TEntity> rows, IReadOnlyCollection<(string Id, Guid Low, Guid High)> ranges)
-        where TEntity : class, ILegacyIdentified =>
-        rows.IncludingDeleted().AsNoTracking()
+        where TEntity : class, ILegacyIdentified
+    {
+        var isCarbs = typeof(TEntity) == typeof(CarbIntakeEntity);
+        return rows.IncludingDeleted().AsNoTracking()
             .Where(e => e.DeletedAt != null && !EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty))
             .Where(e => e.LegacyId != null)
             .Where(IdInAnyRange<TEntity>(ranges))
-            .Select(e => new KeyedRow { Id = e.Id, LegacyId = e.LegacyId! });
+            .Select(e => new KeyedRow { Id = e.Id, LegacyId = e.LegacyId!, IsCarbs = isCarbs });
+    }
 
     /// <summary>A row holding a legacy id, as <see cref="WriteBackMaySend"/> weighs it.</summary>
     public sealed record WriteBackCandidate(

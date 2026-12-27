@@ -53,6 +53,12 @@ internal interface ITreatmentStore
     Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default);
 
     /// <summary>
+    /// The id to reach the treatment <paramref name="id"/> named before an edit of its event type, which writes another
+    /// record and so serves it under another id; <paramref name="id"/> itself for every other one.
+    /// </summary>
+    Task<string> GetCurrentIdAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
     /// The deleted treatment records <paramref name="id"/> names, under any key
     /// <see cref="GetByIdAsync"/> resolves.
     /// </summary>

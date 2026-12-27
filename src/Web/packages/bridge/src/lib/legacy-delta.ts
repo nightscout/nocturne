@@ -90,6 +90,12 @@ export const DEFAULT_KEY: Readonly<Record<LegacyFamily, DeltaKey>> = {
 /** The keys whose documents a client merges by `_id`, reading `action` for an update or a removal. */
 const MERGED_BY_ID: Partial<Record<DeltaKey, true>> = { treatments: true, food: true };
 
+/**
+ * The keys whose documents replace all that upstream's client holds (`lib/client/receiveddata.js`),
+ * so one with every document held back is left out: an empty list would clear the client's.
+ */
+const REPLACED_WHOLE: Partial<Record<DeltaKey, true>> = { devicestatus: true, cals: true };
+
 /** The V4 record types a v1 client reads from another collection than their category's. */
 const V4_RECORD_KEY: Record<string, DeltaKey> = {
   meterGlucose: "mbgs",
@@ -255,20 +261,21 @@ function stillRuns(treatment: Payload, mills: number, now: number): boolean {
 /**
  * What a delta sent at `now` holds of `doc`: nothing of one older than the data a client holds,
  * since a client takes the last reading of a delta as the newest. The key stays in the delta, and
- * that is what makes LoopFollow read the collection again. An edit that dates a treatment before
- * that data is sent as its removal.
+ * that is what makes LoopFollow read the collection again. An edit is sent whatever its age: the
+ * full data on authorize can hold older treatments, and a client passes over an unknown id.
  *
- * NIGHTSCOUT-COMPAT: upstream sends no key for a record outside its data, and leaves out a
- * treatment that began before its window and still runs.
+ * NIGHTSCOUT-COMPAT: upstream sends no key for a record outside its data, leaves out a treatment
+ * that began before its window and still runs, and holds only the latest of each type in
+ * {@link LATEST_HELD_FOR_MS}. The bridge cannot tell which is the latest.
  */
 function heldDocument(key: DeltaKey, doc: Payload, now: number): Payload | undefined {
   const heldFor = HELD_FOR_MS[key];
   const mills = millsOf(doc);
+  if (doc.action === "update" && MERGED_BY_ID[key]) return doc;
   if (heldFor === undefined || mills === undefined || mills >= now - heldFor) return doc;
 
   const latestHeldFor = LATEST_HELD_FOR_MS[stringField(doc, "eventType") ?? ""] ?? 0;
-  if (mills >= now - latestHeldFor || stillRuns(doc, mills, now)) return doc;
-  return doc.action === "update" ? { _id: doc._id, action: "remove", mills } : undefined;
+  return mills >= now - latestHeldFor || stillRuns(doc, mills, now) ? doc : undefined;
 }
 
 /**
@@ -382,8 +389,11 @@ export class LegacyDeltaBuffer {
 
     const delta: Payload = { delta: true };
     for (const [key, records] of pending.records) {
-      delta[key] = deltaDocuments(key, records);
+      const documents = deltaDocuments(key, records);
+      const heldBack = documents.length === 0 && records.asSent.length > 0;
+      if (!(heldBack && REPLACED_WHOLE[key])) delta[key] = documents;
     }
+    if (Object.keys(delta).length === 1) return;
     this.emit(pending.tenantSlug, pending.family, delta);
   }
 }

@@ -358,8 +358,6 @@ describe("LegacyDeltaBuffer", () => {
     it.each([
       ["entries", "sgvs", { type: "sgv", sgv: 100 }, 2 * DAY],
       ["entries", "mbgs", { type: "mbg", mbg: 100 }, 2 * DAY],
-      ["entries", "cals", { type: "cal", slope: 1 }, 2 * DAY],
-      ["devicestatus", "devicestatus", { device: "phone" }, DAY],
       ["treatments", "treatments", { eventType: "Note" }, 60 * HOUR],
       ["treatments", "treatments", { eventType: "Site Change" }, 62 * DAY],
       ["treatments", "treatments", { eventType: "Insulin Change" }, 62 * DAY],
@@ -390,10 +388,34 @@ describe("LegacyDeltaBuffer", () => {
       expect(deltaOf("create", "profiles", 900 * DAY, {}).profiles).toHaveLength(1);
     });
 
-    it("sends the edit that dates a treatment there as its removal, and a removal as it is", () => {
-      const removed = [{ _id: "a", action: "remove", mills: NOW - 5 * DAY }];
-      expect(deltaOf("update", "treatments", 5 * DAY, { insulin: 1 }).treatments).toEqual(removed);
-      expect(deltaOf("delete", "treatments", 5 * DAY, {}).treatments).toEqual(removed);
+    it("sends an edit and a removal whatever the age", () => {
+      const mills = NOW - 5 * DAY;
+      expect(deltaOf("update", "treatments", 5 * DAY, { insulin: 1 }).treatments).toEqual([
+        { _id: "a", mills, insulin: 1, action: "update" },
+      ]);
+      expect(deltaOf("delete", "treatments", 5 * DAY, {}).treatments).toEqual([
+        { _id: "a", action: "remove", mills },
+      ]);
+    });
+
+    it.each([
+      ["devicestatus", { device: "phone" }, DAY + 1],
+      ["entries", { type: "cal", slope: 1 }, 2 * DAY + 1],
+    ])("sends no delta for an old %s: an empty list would clear", (colName, doc, age) => {
+      vi.useFakeTimers({ now: NOW });
+      const emit = vi.fn();
+      const buffer = new LegacyDeltaBuffer(emit);
+      buffer.add("demo", "create", {
+        colName,
+        doc: { _id: "a", mills: NOW + LEGACY_DELTA_WINDOW_MS - age, ...doc },
+      });
+      vi.advanceTimersByTime(LEGACY_DELTA_WINDOW_MS);
+      expect(emit).not.toHaveBeenCalled();
+    });
+
+    it("keeps a calibration for two days and a device status for one", () => {
+      expect(deltaOf("create", "entries", 2 * DAY, { type: "cal" }).cals).toHaveLength(1);
+      expect(deltaOf("create", "devicestatus", DAY, {}).devicestatus).toHaveLength(1);
     });
 
     it("sends the newer reading of a batch alone", () => {

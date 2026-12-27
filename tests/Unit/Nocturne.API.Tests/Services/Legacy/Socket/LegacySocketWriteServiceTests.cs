@@ -319,6 +319,8 @@ public class LegacySocketWriteServiceTests
     [InlineData(LegacySocketEvent.DbUpdate, """{"$set":{"name":"Rye"},"name":"Jam"}""", false)]
     [InlineData(LegacySocketEvent.DbUpdate, """{"name":"Jam","tags.$":1}""", false)]
     [InlineData(LegacySocketEvent.DbUpdate, """{"tags.$x":1}""", true)]
+    [InlineData(LegacySocketEvent.DbUpdate, """{"tags.$[]":1}""", false)]
+    [InlineData(LegacySocketEvent.DbUpdate, """{"tags.$[x]":1}""", false)]
     [InlineData(LegacySocketEvent.DbUpdate, """{"tags":{"$x":1}}""", true)]
     [InlineData(LegacySocketEvent.DbUpdate, """{"a$b":1}""", true)]
     [InlineData(LegacySocketEvent.DbUpdateUnset, """{"$set":1}""", true)]

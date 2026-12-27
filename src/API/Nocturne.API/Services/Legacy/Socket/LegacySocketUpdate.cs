@@ -24,7 +24,7 @@ public static class LegacySocketUpdate
     /// <summary>
     /// Sets each field of <paramref name="fields"/> on <paramref name="document"/>. False, with the
     /// document unchanged, when a path runs through a value that is not an object, changes the
-    /// <c>_id</c>, starts with an operator (<c>$set</c>) or names a position in an array (<c>$</c>), all of
+    /// <c>_id</c>, starts with an operator (<c>$set</c>) or names a position in an array (<c>$</c>, <c>$[]</c>), all of
     /// which MongoDB refuses.
     /// </summary>
     public static bool Set(JsonObject document, JsonObject fields)
@@ -48,7 +48,7 @@ public static class LegacySocketUpdate
     /// <summary>
     /// Removes each field <paramref name="paths"/> names that is not a server field; a missing one is
     /// passed over. False, with the document unchanged, when a path names the <c>_id</c> or a position
-    /// in an array (<c>$</c>), which MongoDB refuses to remove.
+    /// in an array (<c>$</c>, <c>$[]</c>), which MongoDB refuses to remove.
     /// </summary>
     public static bool Unset(JsonObject document, IEnumerable<string> paths)
     {
@@ -91,7 +91,7 @@ public static class LegacySocketUpdate
 
     private static bool NamesId(string path) => path == IdField || path.StartsWith(IdField + ".", StringComparison.Ordinal);
 
-    private static bool NamesPosition(string path) => path.Split('.').Contains("$");
+    private static bool NamesPosition(string path) => path.Split('.').Any(part => part == "$" || part.StartsWith("$[", StringComparison.Ordinal));
 
     private static (JsonObject Object, string Key)? Parent(JsonObject document, string path, bool create)
     {

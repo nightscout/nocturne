@@ -1262,26 +1262,18 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
-    public async Task<IEnumerable<WireLegacyId>> GetKeysOfFormerIdsAsync(
-        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    public async Task<LegacyWireIdLookups.KeyedRow?> GetSystemDeletedRowAsync(string id, CancellationToken ct = default)
     {
-        var ranges = LegacyWireIdLookups.OwnIdRanges(ids);
+        var ranges = LegacyWireIdLookups.OwnIdRanges([id]);
         if (ranges.Count == 0)
-            return [];
+            return null;
 
         await using var db = await _contexts.CreateAsync(ct);
-        var found = new List<WireLegacyId>();
-        foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.IdsPerStatement))
-        {
-            var rows = await LegacyTreatmentTables.All
-                .Select(table => table.SystemDeleted(db, chunk))
-                .Aggregate(Queryable.Concat)
-                .ToListAsync(ct);
-            found.AddRange(rows.OrderBy(row => row.Id).SelectMany(row =>
-                LegacyWireIdLookups.NamesOf(row.Id, chunk).Select(id => new WireLegacyId(id, row.LegacyId))));
-        }
-
-        return found.Where(former => former.WireId != former.LegacyId).DistinctBy(former => former.WireId);
+        return await LegacyTreatmentTables.All
+            .Select(table => table.SystemDeleted(db, ranges))
+            .Aggregate(Queryable.Concat)
+            .OrderBy(row => row.Id)
+            .FirstOrDefaultAsync(ct);
     }
 
     /// <inheritdoc />

@@ -157,6 +157,10 @@ internal class TreatmentService : ITreatmentService
         _store.GetLatestOfTypeAsync(eventType, fromMills, toMills, cancellationToken);
 
     /// <inheritdoc />
+    public Task<string> GetCurrentTreatmentIdAsync(string id, CancellationToken cancellationToken = default) =>
+        _store.GetCurrentIdAsync(id, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<bool> IsTreatmentDeletedByUserAsync(
         string id, CancellationToken cancellationToken = default)
         => (await _store.GetTombstonesAsync(id, cancellationToken)).Any(t => t.DeletedByUser);

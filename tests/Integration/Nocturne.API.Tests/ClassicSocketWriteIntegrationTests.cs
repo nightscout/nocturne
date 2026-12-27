@@ -137,39 +137,66 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         (await StoredAsync("treatments")).Should().ContainSingle().Which!["eventType"]!.GetValue<string>().Should().Be("Temp Basal");
     }
 
-    /// <summary>An app that sends a treatment again as it holds it names it by the id it was acked.</summary>
-    [Theory]
-    [InlineData("Note", "Exercise")]
-    [InlineData("Exercise", "Site Change")]
-    public async Task ATreatment_SentAgainByTheIdItWasAcked_IsStoredOnceAfterItsEventTypeChanged(string from, string to)
+    [Fact]
+    public async Task ATreatment_AddedAgainByTheIdItWasAcked_IsStoredOnceAfterItsEventTypeChanged()
     {
-        var id = (await AddAsync("treatments", Treatment(from)))[0]!["_id"]!.GetValue<string>();
-        await UpdateAsync("treatments", id, $$"""{"eventType":"{{to}}"}""");
-        var sent = Treatment(to);
-        sent["_id"] = id;
-        sent["notes"] = "again";
+        var id = (await AddAsync("treatments", Treatment("Note")))[0]!["_id"]!.GetValue<string>();
+        await UpdateAsync("treatments", id, """{"eventType":"Exercise"}""");
+        var again = Treatment("Exercise");
+        again["_id"] = id;
         // At another time, so that only the id says which treatment it is.
-        sent["created_at"] = _at.AddMinutes(-3).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+        again["created_at"] = _at.AddMinutes(-3).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
 
-        using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(sent));
+        (await AddAsync("treatments", again)).AsArray().Should().BeEmpty("Nightscout refuses an id it holds");
 
-        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
-        (await StoredAsync("treatments")).Should().ContainSingle().Which!["notes"]!.GetValue<string>().Should().Be("again");
+        (await StoredAsync("treatments")).Should().ContainSingle();
     }
 
+    /// <summary>A v3 client is told the old id is deleted, and may repeat that delete.</summary>
     [Fact]
-    public async Task ATreatmentRemovedAfterItsEventTypeChanged_IsNotStoredAgainByTheIdItWasAcked()
+    public async Task AV3DeleteOfTheOldId_LeavesTheTreatmentWhoseEventTypeChanged()
     {
-        var data = Treatment("Note");
-        var id = (await AddAsync("treatments", data))[0]!["_id"]!.GetValue<string>();
+        var id = (await AddAsync("treatments", Treatment("Note")))[0]!["_id"]!.GetValue<string>();
         await UpdateAsync("treatments", id, """{"eventType":"Exercise"}""");
-        await RemoveAsync("treatments", id);
-        data["_id"] = id;
-        data["eventType"] = "Exercise";
 
-        using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(data));
+        using var response = await AuthenticatedClient.DeleteAsync($"/api/v3/treatments/{id}");
 
-        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        (await StoredAsync("treatments")).Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Carbs that another source's joined are served under their own id, and leave when their meal is sent again
+    /// without them. They hold the legacy id of the bolus.
+    /// </summary>
+    [Fact]
+    public async Task TheIdOfCarbsTheirMealLost_DoesNotRemoveTheBolus()
+    {
+        var meal = Treatment("Correction Bolus");
+        meal["eventType"] = "Meal Bolus";
+        meal["carbs"] = 10;
+        meal["_id"] = MongoObjectId.NewObjectId();
+        await AddAsync("treatments", meal);
+        var carbs = await CarbsAsync();
+        await UpdateAsync("treatments", meal["_id"]!.GetValue<string>(), """{"carbs":null}""");
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v4/nutrition/carbs?limit=10"))!["data"]!
+            .AsArray().Should().BeEmpty();
+
+        await RemoveAsync("treatments", MongoObjectId.FromGuid(carbs));
+
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["insulin"]!.GetValue<double>().Should().Be(1);
+    }
+
+    private async Task<Guid> CarbsAsync() =>
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v4/nutrition/carbs?limit=10"))!["data"]!
+            .AsArray().Should().ContainSingle().Which!["id"]!.GetValue<Guid>();
+
+    [Fact]
+    public async Task ADoseThatIsNoNumber_IsNotAckedAsStored()
+    {
+        var bolus = Treatment("Correction Bolus");
+        bolus["insulin"] = "abc";
+
+        (await AddAsync("treatments", bolus)).AsArray().Should().BeEmpty();
         (await StoredAsync("treatments")).Should().BeEmpty();
     }
 
@@ -181,8 +208,7 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         meal["eventType"] = "Meal Bolus";
         meal["carbs"] = 10;
         await AddAsync("treatments", meal);
-        var carbs = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v4/nutrition/carbs?limit=10"))!["data"]!
-            .AsArray().Should().ContainSingle().Which!["id"]!.GetValue<Guid>();
+        var carbs = await CarbsAsync();
         using var deleted = await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{carbs}");
         deleted.IsSuccessStatusCode.Should().BeTrue();
 
@@ -252,6 +278,7 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
 
         acked[field]!.GetValue<string>().Should().Be("<b>hi</b>");
         acked["custom"]!["deep"]!.GetValue<string>().Should().Be("<b>hi</b>");
+        (await StoredAsync(collection)).Should().ContainSingle().Which![field]!.GetValue<string>().Should().Be("<b>hi</b>");
     }
 
     [Theory]
@@ -286,5 +313,14 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         byTime["date"] = _at.AddMinutes(-7).ToUnixTimeMilliseconds();
         byTime["created_at"] = _at.AddMinutes(-7).ToUnixTimeMilliseconds();
         (await AddAsync(collection, byTime)).AsArray().Should().ContainSingle($"{collection} by a number created_at");
+        if (collection is "treatments" or "devicestatus" or "activity")
+        {
+            (await StoredAsync(collection)).Select(stored => stored!["created_at"]!.GetValue<string>())
+                .Should().BeEquivalentTo(At, _at.AddMinutes(-7).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"));
+        }
+
+        (await UpdateAsync(collection, "12345", """{"custom":"x"}""")).Should().Be("success");
+        await RemoveAsync(collection, "12345");
+        (await StoredAsync(collection)).Should().ContainSingle("the number names the first");
     }
 }

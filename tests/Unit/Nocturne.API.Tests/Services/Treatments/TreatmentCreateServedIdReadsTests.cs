@@ -28,9 +28,8 @@ public class TreatmentCreateServedIdReadsTests
         var fifty = await ReadsAsync(50);
 
         fifty.Should().Be(one);
-        one.Should().Be(LegacyTreatmentTables.ByServedPrecedence.Count + 2,
-            "each table is read once for every served id, the state spans once for those no record holds, and the ids of "
-            + "treatments since stored as another type once for those neither holds");
+        one.Should().Be(LegacyTreatmentTables.ByServedPrecedence.Count + 1,
+            "each table is read once for every served id, and the state spans once for those no record holds");
     }
 
     [Fact]
