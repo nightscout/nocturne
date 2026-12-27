@@ -92,7 +92,6 @@
 <Button
   type="button"
   variant="overlay"
-  size="touch"
   class="relative overflow-hidden select-none touch-manipulation"
   {disabled}
   data-holding={progress > 0 ? "" : undefined}

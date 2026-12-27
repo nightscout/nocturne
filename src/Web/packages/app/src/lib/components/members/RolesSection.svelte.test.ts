@@ -1,17 +1,18 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import type { TenantRoleDto } from "@nocturne/api-client";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 let roles: TenantRoleDto[];
+let unread: unknown;
 let createImpl: (arg: unknown) => Promise<unknown>;
 let updateImpl: (arg: unknown) => Promise<unknown>;
 let deleteImpl: (arg: unknown) => Promise<unknown>;
 
 vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
-  getRoles: () => remoteQuery(() => roles),
+  getRoles: () => unread ?? remoteQuery(() => roles),
   createRole: (arg: unknown) => createImpl(arg),
   updateRole: (arg: unknown) => updateImpl(arg),
   deleteRole: (arg: unknown) => deleteImpl(arg),
@@ -422,5 +423,27 @@ describe("RolesSection what a caller may choose for a role a team holds", () => 
 
     await expect.element(option("Read & write")).toHaveAttribute("data-disabled");
     await expect.element(option("Read")).not.toHaveAttribute("data-disabled");
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(RolesSection);
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No roles configured").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(RolesSection);
+
+    await expect.element(page.getByText(/Could not load the roles/)).toBeVisible();
+    expect(page.getByText("No roles configured").elements()).toHaveLength(0);
   });
 });

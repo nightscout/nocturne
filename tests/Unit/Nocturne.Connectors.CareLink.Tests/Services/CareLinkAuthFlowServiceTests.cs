@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Services;
+using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
@@ -217,6 +218,17 @@ public class CareLinkAuthFlowServiceTests
         }
 
         logger.Messages.Should().Contain($"Requesting the authorize page of https://{CareLinkFakeHandler.LoginHost}");
+    public async Task FetchUserInfoAsync_ReadsTheUsernameAndCountryOfTheAccount()
+    {
+        var handler = new FakeHttpHandler().On(CareLinkConstants.Endpoints.UsersMe,
+            _ => FakeHttpHandler.Json("""{ "username": "carer@example.com", "country": "AU" }"""));
+        using var flow = new CareLinkAuthFlowService(NullLogger.Instance, handler);
+
+        var user = await flow.FetchUserInfoAsync("access-token", "EU", CancellationToken.None);
+
+        user!.Username.Should().Be("carer@example.com");
+        user.Country.Should().Be("AU");
+        handler.Requests.Should().ContainSingle().Which.Authorization.Should().Be("Bearer access-token");
     }
 
     [Fact]

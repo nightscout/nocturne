@@ -75,6 +75,37 @@ public class DataHubAuthorizeTests
         System.Text.Json.JsonSerializer.Serialize(result).Should().Contain("\"success\":true");
     }
 
+    [Theory]
+    [InlineData(HubCredentialKind.Subject, "authorized,user-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")]
+    [InlineData(HubCredentialKind.Infrastructure, "authorized,relay")]
+    [InlineData(HubCredentialKind.Restricted, "")]
+    public async Task Authorize_joins_the_tenant_wide_groups_of_the_credentials_kind_alone(
+        HubCredentialKind kind, string groupNames)
+    {
+        var (hub, groups, authorizer) = CreateHub();
+        authorizer
+            .Setup(a => a.AuthorizeTokenAsync("token", Tenant, Scope.GlucoseRead))
+            .ReturnsAsync(Authorized(Scope.GlucoseRead) with { Kind = kind });
+
+        var result = await hub.Authorize(new AuthorizeRequest { Token = "token" });
+
+        System.Text.Json.JsonSerializer.Serialize(result).Should().Contain("\"success\":true");
+        groups.Invocations.Select(i => (string)i.Arguments[1]!).Should().BeEquivalentTo(
+            groupNames.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(name => $"{Tenant}:{name}"));
+    }
+
+    [Fact]
+    public async Task Authorize_refuses_a_handshake_credential_that_may_not_read_glucose()
+    {
+        var (hub, groups, _) = CreateHub();
+        HubAuthorizationState.Grant(hub.Context, Authorized(Scope.TreatmentsRead));
+
+        var result = await hub.Authorize(new AuthorizeRequest());
+
+        System.Text.Json.JsonSerializer.Serialize(result).Should().Contain("\"success\":false");
+        groups.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task Authorize_with_rejected_token_does_not_join_group()
     {

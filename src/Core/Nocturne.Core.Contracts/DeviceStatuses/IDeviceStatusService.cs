@@ -37,6 +37,20 @@ public interface IDeviceStatusService
     Task<DeviceStatus?> GetDeviceStatusByIdAsync(string id, CancellationToken cancellationToken);
 
     /// <summary>
+    /// <see cref="GetDeviceStatusByIdAsync"/> for the id of an upload, which mostly names no status yet. It does not
+    /// find a status by the ObjectId a text id is served as, since that lookup hashes every stored id
+    /// (<see cref="SettleServedIdsAsync"/>).
+    /// </summary>
+    Task<DeviceStatus?> GetDeviceStatusByUploadedIdAsync(string id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives each of the uploaded <paramref name="statuses"/> whose id is the ObjectId a stored text id is served as
+    /// that stored id. <see cref="CreateDeviceStatusesAsync"/> does so itself for an upload; a caller that looks the
+    /// upload up before the create settles it first.
+    /// </summary>
+    Task SettleServedIdsAsync(IReadOnlyList<DeviceStatus> statuses, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Statuses modified after <paramref name="lastModified"/> (Unix milliseconds), for the v3
     /// history endpoint. A deleted status reads with <c>isValid: false</c>.
     /// </summary>
@@ -142,14 +156,15 @@ public interface IDeviceStatusService
     /// Whether the end a replaced row had moves by as much as the span's start moved from that row's, as
     /// <see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.KeepPumpModeSpanEndsAsync"/> moves it.
     /// </param>
+    /// <param name="rebuilt">
+    /// Given by a rebuild, the spans it reset: what the fold makes is written in one transaction, with what the rows
+    /// replaced held (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.WriteRefoldedPumpModeSpansAsync"/>).
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>
-    /// The keys of the spans the fold opened, each with when the record that opened it arrived
-    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
-    /// </returns>
-    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
-        bool moveEndsWithStarts = false, CancellationToken cancellationToken = default);
+    /// <returns>The keys of the spans the fold opened.</returns>
+    Task<IReadOnlySet<string>> ReplayPumpModesAsync(
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin, bool moveEndsWithStarts = false,
+        Nocturne.Core.Contracts.Repositories.PumpFoldSpans? rebuilt = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The stored pump snapshots dated from <paramref name="from"/> on and stored after
@@ -168,17 +183,26 @@ public interface IDeviceStatusService
 
     /// <summary>
     /// Writes the pump clock and pump IOB time of each misdated snapshot among the first <paramref name="count"/>
-    /// pump snapshots from the CareLink connector with a pump clock and a row id after <paramref name="afterId"/>,
-    /// by row id, as the connector writes them now: the instant they name, in the pump's offset.
+    /// pump snapshots from the CareLink connector after <paramref name="after"/> (the first when null), by date, as the connector writes them now: the instant they name, in the pump's offset.
     /// </summary>
-    /// <returns>The row id of the last snapshot read, null when there were fewer than <paramref name="count"/>,
+    /// <returns>The last snapshot read, null when there were fewer than <paramref name="count"/>,
     /// and how many were written.</returns>
-    Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(
-        Guid afterId, int count, CancellationToken cancellationToken = default);
+    Task<((DateTime At, Guid Id)? Last, int Written)> CorrectCareLinkClocksAsync(
+        (DateTime At, Guid Id)? after, int count, CancellationToken cancellationToken = default);
 
-    /// <summary>Deletes the stored status <paramref name="id"/> names.</summary>
+    /// <summary>
+    /// Deletes the stored status <paramref name="id"/> names, for a person or a client, and the copy of it that
+    /// write-back sent upstream.
+    /// </summary>
     /// <returns>Whether a status was deleted.</returns>
     Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// As <see cref="DeleteDeviceStatusAsync"/>, for a delete that no person asked for, such as a cleanup or a sweep of
+    /// what a source no longer has: it stays here, and upstream keeps its copy. The pump suspensions stay as they are, or a
+    /// cleanup of old statuses would change the basal totals of their time.
+    /// </summary>
+    Task<bool> DeleteDeviceStatusHereAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>The deleted snapshots and extras <paramref name="id"/> names, under any key a read by id resolves.</summary>
     Task<IReadOnlyList<StoredTombstone>> GetDeviceStatusTombstonesAsync(string id, CancellationToken cancellationToken = default);

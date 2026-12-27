@@ -48,12 +48,21 @@ internal sealed class InAppProvider(
     private static InAppNotificationType NotificationTypeFor(AlertPayloadKind kind) => kind switch
     {
         AlertPayloadKind.Unevaluable or AlertPayloadKind.PartlyUnevaluable or AlertPayloadKind.RepeatUnevaluable
-            or AlertPayloadKind.NoLevelZeroChannel or AlertPayloadKind.ForecastOff => InAppNotificationType.AlertUnevaluable,
+            or AlertPayloadKind.NoLevelZeroChannel or AlertPayloadKind.ForecastOff or AlertPayloadKind.OpenState => InAppNotificationType.AlertUnevaluable,
         AlertPayloadKind.Held or AlertPayloadKind.HeldClosed => InAppNotificationType.AlertHeld,
         _ => InAppNotificationType.AlertFiring,
     };
 
-    private static string? NoticeSubtitle(AlertPayloadKind kind) => kind switch
+    private static string? OpenStateSubtitle(AlertOpenState? state) => (state switch
+    {
+        { Category: StateSpanCategory.Exercise, RuleCannotAlert: true } => NotificationLabel.AlertOpenExerciseSilentSubtitle,
+        { Category: StateSpanCategory.Exercise } => NotificationLabel.AlertOpenExerciseSubtitle,
+        { Category: StateSpanCategory.PumpConnectivity, RuleCannotAlert: true } => NotificationLabel.AlertOpenPumpConnectionSilentSubtitle,
+        { Category: StateSpanCategory.PumpConnectivity } => NotificationLabel.AlertOpenPumpConnectionSubtitle,
+        _ => (NotificationLabel?)null,
+    })?.ToWireString();
+
+    private static string? NoticeSubtitle(AlertPayload payload) => payload.Kind switch
     {
         AlertPayloadKind.Unevaluable => NotificationLabel.AlertUnevaluableSubtitle.ToWireString(),
         AlertPayloadKind.PartlyUnevaluable => NotificationLabel.AlertPartlyUnevaluableSubtitle.ToWireString(),
@@ -61,6 +70,7 @@ internal sealed class InAppProvider(
         AlertPayloadKind.NoLevelZeroChannel => NotificationLabel.AlertNoLevelZeroChannelSubtitle.ToWireString(),
         AlertPayloadKind.Held => NotificationLabel.AlertHeldSubtitle.ToWireString(),
         AlertPayloadKind.HeldClosed => NotificationLabel.AlertHeldClosedSubtitle.ToWireString(),
+        AlertPayloadKind.OpenState => OpenStateSubtitle(payload.OpenState),
         AlertPayloadKind.ForecastOff => NotificationLabel.AlertForecastOffSubtitle.ToWireString(),
         _ => null,
     };
@@ -118,7 +128,7 @@ internal sealed class InAppProvider(
             title: payload.RuleName,
             category: NotificationCategory.Alert,
             urgency: urgency,
-            subtitle: notice ? NoticeSubtitle(payload.Kind) : await BuildSubtitleAsync(subjectId, payload, ct),
+            subtitle: notice ? NoticeSubtitle(payload) : await BuildSubtitleAsync(subjectId, payload, ct),
             sourceId: payload.ExcursionId.ToString(),
             actions: notice ? null : AlertActions,
             metadata: notice ? NoticeMetadata(payload) : AlertMetadata(payload),
@@ -147,17 +157,16 @@ internal sealed class InAppProvider(
     /// </summary>
     private async Task<string> GlucoseTextAsync(Guid subjectId, decimal mgdl, CancellationToken ct)
     {
-        var inMgdl = mgdl.ToString("0", CultureInfo.InvariantCulture);
         try
         {
             return glucoseUnits is not null && await glucoseUnits.UsesMmolAsync(subjectId, ct)
-                ? $"{GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.Mmol).ToString("0.0", CultureInfo.InvariantCulture)} mmol/L"
-                : inMgdl;
+                ? GlucoseUnits.ToText(mgdl, GlucoseUnit.Mmol)
+                : mgdl.ToString("0", CultureInfo.InvariantCulture);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             logger.LogWarning(ex, "The glucose units of {UserId} could not be read; the alert is sent in mg/dL", subjectId);
-            return $"{inMgdl} mg/dL";
+            return GlucoseUnits.ToText(mgdl, GlucoseUnit.MgDl);
         }
     }
 

@@ -36,6 +36,15 @@ public class BwpSandboxTests
         Assert.True(preview.BelowLowTarget);
     }
 
+    [Fact]
+    public void AGlucoseInTargetThatInsulinWillTakeLow_IsNotBelowTargetNow()
+    {
+        var preview = Preview(mgdl: 110, iob: 1);
+
+        Assert.Equal(-0.8, preview.BolusEstimate, 9);
+        Assert.False(preview.BelowLowTarget);
+    }
+
     [Theory]
     [InlineData(100)]
     [InlineData(120)]

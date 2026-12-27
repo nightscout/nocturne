@@ -12,7 +12,13 @@
   import { getGlucoseChartContext } from "../context.svelte.js";
   import type { GlucosePoint } from "../view/chart-data-view.svelte.js";
   import { glucoseText, glucoseTickText } from "../format.js";
-  import { glucoseMarks, isDrawn, pointsFit } from "../view/glucose-runs.js";
+  import {
+    dotScale,
+    isDrawn,
+    loneRunPoints,
+    pointsFit,
+    withRunBreaks,
+  } from "../view/glucose-runs.js";
   import {
     distinctRangeStops,
     getGlucoseColor,
@@ -106,12 +112,17 @@
 
   const glucoseData = $derived(ctx.view.glucoseData);
   const bisectTime = bisector((d: GlucosePoint) => d.time);
-  function inView(series: GlucosePoint[]): GlucosePoint[] {
-    if (!visibleOnly) return series;
-    const [from, to] = chartCtx.xScale.domain();
-    const start = Math.max(0, bisectTime.left(series, from) - 2);
-    return series.slice(start, bisectTime.right(series, to) + 2);
+  // Numbers, because a mark that is given new data makes the chart build a new x scale: data that
+  // depended on the scale itself, and not on the values of its domain, would never settle.
+  const domainStart = $derived(Number(chartCtx.xScale.domain()[0]));
+  const domainEnd = $derived(Number(chartCtx.xScale.domain()[1]));
+  function inWindow(series: GlucosePoint[], marginMs = 0): GlucosePoint[] {
+    const first = new Date(domainStart - marginMs);
+    const last = new Date(domainEnd + marginMs);
+    const start = Math.max(0, bisectTime.left(series, first) - 2);
+    return series.slice(start, bisectTime.right(series, last) + 2);
   }
+  const inView = (series: GlucosePoint[]) => (visibleOnly ? inWindow(series) : series);
   const drawnData = $derived(inView(glucoseData));
   const drawnInvalid = $derived(inView(ctx.view.invalidGlucoseData));
   const glucoseScale = $derived(ctx.layout.glucose.scale);
@@ -119,9 +130,23 @@
   const thresholds = $derived(ctx.view.thresholds);
 
   const effectiveShowPoints = $derived(showPoints ?? pointsFit(glucoseData.length, chartCtx.width));
-  const marks = $derived(glucoseMarks(drawnData, effectiveShowPoints));
-  const lineData = $derived(marks.line);
-  const pointData = $derived(effectiveShowPoints || showLine ? marks.dots : []);
+  const lineData = $derived(withRunBreaks(drawnData));
+  let drawnLoneRuns: GlucosePoint[] = [];
+  // A run too short for a line keeps its points wherever points are hidden.
+  const loneRuns = $derived.by(() => {
+    const dots = dotScale(domainStart, domainEnd, chartCtx.width, pointRadius);
+    // Two dot widths past each edge, a run that the slice cuts and that reaches the plot is still
+    // longer than a dot is wide.
+    const marginMs = 4 * dots.radius * dots.msPerPixel;
+    const found = loneRunPoints(inWindow(glucoseData, marginMs), (d) => d.sgv, dots);
+    // The same array for the same readings, so a pan does not register the points with the chart
+    // again on each frame.
+    const unchanged =
+      found.length === drawnLoneRuns.length && found.every((d, i) => d === drawnLoneRuns[i]);
+    if (!unchanged) drawnLoneRuns = found;
+    return drawnLoneRuns;
+  });
+  const pointData = $derived(effectiveShowPoints ? drawnData : showLine ? loneRuns : []);
 
   const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
   const points = $derived(

@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
@@ -44,6 +46,12 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
     private static readonly JsonSerializerOptions DocumentOptions = NightscoutJsonOptions.Create();
 
+    private static readonly JsonSerializerOptions FilterOptions = new(DocumentOptions)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        TypeInfoResolver = DocumentOptions.TypeInfoResolver!.WithAddedModifier(FoodAmounts.WriteAll),
+    };
+
     /// <summary>
     /// Initializes the base V3 controller with shared services.
     /// </summary>
@@ -59,7 +67,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
-    /// Parse V3 query parameters from the request, including limit, offset, fields, sort, filter, and the conditional parameters.
+    /// Parse V3 query parameters from the request, including limit, offset, fields, sort and filter.
     /// </summary>
     /// <returns>Parsed <see cref="V3QueryParameters"/> populated from the current request's query string.</returns>
     /// <exception cref="V3ParameterOutOfToleranceException">Thrown when limit is negative, matching Nightscout V3 behavior.</exception>
@@ -85,8 +93,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
             Fields = ParseStringArrayParameter(query, "fields"),
             Sort = isSearch ? ParseSort(query) : V3Sort.Default,
             Filter = ParseJsonParameter(query, "filter"),
-            IfModifiedSince = ParseDateTimeParameter(query, "if-modified-since"),
-            IfNoneMatch = ParseStringParameter(query, "if-none-match"),
             FilterCriteria = isSearch ? ParseV3FilterCriteria(query) : [],
         };
 
@@ -128,6 +134,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
             "fields",
             "now",
             "filter",
+            // Not Nightscout's: a search ignores them and sends the data. Read as filters, they match no document.
             "if-modified-since",
             "if-none-match",
         };
@@ -209,6 +216,18 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
     private static readonly HashSet<string> DateFields = ["date", "srvModified", "srvCreated", "created_at"];
 
+    /// <summary>The top-level fields of a document that hold text, by wire name: the ids, the names of the uploader and every string of the record.</summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 (<c>lib/api3/shared/stringTools.js</c>) reads a value as a number or a
+    /// boolean whatever field it is for, so there a food named <c>007</c> is found only by a value in quotes. Here the
+    /// value of a text field is always text.
+    /// </remarks>
+    private static readonly HashSet<string> TextFields =
+    [
+        "_id", "identifier", "app", "device",
+        .. DocumentOptions.GetTypeInfo(typeof(T)).Properties.Where(p => p.PropertyType == typeof(string)).Select(p => p.Name),
+    ];
+
     /// <summary>
     /// Parse and convert filter value to appropriate type
     /// </summary>
@@ -219,6 +238,9 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
         if (DateFields.Contains(field) && V3UploadTime.Read(rawValue.Trim('\'')) is { } time)
             return time.Mills;
+
+        if (TextFields.Contains(field))
+            return Unquoted(rawValue);
 
         // A whole number stays whole: a double this large serialises as 1E+17, which is no instant.
         if (long.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var wholeValue))
@@ -236,12 +258,12 @@ public abstract class BaseV3Controller<T> : ControllerBase
         if (rawValue.Equals("false", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        // Unwrap string in single quotes
-        if (rawValue.StartsWith('\'') && rawValue.EndsWith('\'') && rawValue.Length >= 2)
-            return rawValue[1..^1];
-
-        return rawValue;
+        return Unquoted(rawValue);
     }
+
+    /// <summary><paramref name="value"/> without the single quotes around it, if it has them.</summary>
+    private static string Unquoted(string value) =>
+        value.Length >= 2 && value.StartsWith('\'') && value.EndsWith('\'') ? value[1..^1] : value;
 
     /// <summary>
     /// Every operator on a field lands in one operator object, as Nightscout's storage layer builds
@@ -294,6 +316,10 @@ public abstract class BaseV3Controller<T> : ControllerBase
         return JsonSerializer.Serialize(conditions);
     }
 
+    /// <summary>The filters of a search as a find query, or null when it names none.</summary>
+    protected static string? FindOf(V3QueryParameters parameters) =>
+        ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria) ?? ConvertV3FilterToV1Find(parameters.Filter);
+
     /// <summary><paramref name="document"/> in the Nightscout wire shape.</summary>
     protected static JsonObject ToServedDocument<TDocument>(TDocument document) =>
         JsonSerializer.SerializeToNode(document, DocumentOptions)!.AsObject();
@@ -302,9 +328,19 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// Serializes <paramref name="document"/> as the Nightscout wire shape and stamps the v3
     /// <c>identifier</c>, also served as <c>_id</c>, as the 24-hex ObjectId a by-id read resolves.
     /// </summary>
-    protected static JsonObject ToV3Document<TDocument>(TDocument document, string? id)
+    protected static JsonObject ToV3Document<TDocument>(TDocument document, string? id) =>
+        WithIdentifier(ToServedDocument(document), id);
+
+    /// <summary>
+    /// <see cref="ToV3Document"/> as a search filters and orders it: with the zeros the wire form leaves out, which
+    /// <c>fat$eq=0</c> would otherwise not find.
+    /// </summary>
+    protected static JsonObject ToFilterDocument<TDocument>(TDocument document, string? id) =>
+        WithIdentifier(JsonSerializer.SerializeToNode(document, FilterOptions)!.AsObject(), id);
+
+    /// <summary><paramref name="node"/> with <paramref name="id"/>, in its wire form, as its <c>_id</c> and <c>identifier</c>.</summary>
+    protected static JsonObject WithIdentifier(JsonObject node, string? id)
     {
-        var node = ToServedDocument(document);
         if (MongoObjectId.Coerce(id) is { } identifier)
         {
             node["_id"] = identifier;
@@ -428,41 +464,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
-    /// Whether a search is answered 304: its <c>if-none-match</c> or <c>if-modified-since</c> query parameter
-    /// names what would be served. The headers of those names are not read, as Nightscout reads neither on a search.
-    /// The current ETag is derived from <paramref name="lastModified"/> with
-    /// <see cref="FormatCursorETag"/>, matching what the response headers carry.
-    /// </summary>
-    /// <param name="lastModified">Last modified timestamp of the response data</param>
-    /// <param name="parameters">Query parameters</param>
-    /// <returns>True if 304 should be returned</returns>
-    protected bool ShouldReturn304(DateTimeOffset lastModified, V3QueryParameters parameters)
-    {
-        // Tolerates weak markers and quoting variations.
-        if (!string.IsNullOrEmpty(parameters.IfNoneMatch))
-        {
-            var clientETag = NormalizeETag(parameters.IfNoneMatch);
-            var currentETag = NormalizeETag(
-                FormatCursorETag(lastModified.ToUnixTimeMilliseconds())
-            );
-            if (clientETag == currentETag)
-            {
-                return true;
-            }
-        }
-
-        if (parameters.IfModifiedSince.HasValue)
-        {
-            if (lastModified <= parameters.IfModifiedSince.Value)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
     /// The 304 a read of one document is answered when its <c>If-Modified-Since</c> names the second of
     /// <paramref name="srvModified"/> or a later one, else null, with the caching headers set
     /// (<see cref="NotModifiedExtensions.NotModifiedSinceWrite"/>). A missing or deleted document is answered first.
@@ -502,16 +503,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
         )
             ? parsed.ToUnixTimeMilliseconds()
             : null;
-    }
-
-    private static string NormalizeETag(string etag)
-    {
-        var value = etag.Trim();
-        if (value.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            value = value[2..];
-        }
-        return value.Trim('"');
     }
 
     /// <summary>
@@ -793,12 +784,12 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
     /// <summary>
     /// The sent immutable text fields as Nightscout 15.0.9 compares them, which purifies the body before it
-    /// checks it (<c>lib/api3/shared/writePurifier.js</c>): through the sanitize rule the write applies, in the
-    /// collections whose write stores the sanitized text.
+    /// checks it (<c>lib/api3/shared/writePurifier.js</c>): through the sanitize rule the write applies. A settings
+    /// write stores the text as sent.
     /// </summary>
     private void Purify(V3Collection collection, JsonObject sent)
     {
-        if (collection is not (V3Collection.Treatments or V3Collection.Entries or V3Collection.DeviceStatus))
+        if (collection == V3Collection.Settings)
             return;
 
         var text = new JsonObject();
@@ -825,7 +816,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     {
         try
         {
-            return text.Deserialize<T>(DocumentOptions) is IProcessableDocument and T probe ? probe : null;
+            return text.Deserialize<T>(DocumentOptions);
         }
         catch (JsonException)
         {
@@ -1070,8 +1061,11 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// reads a stored page.
     /// </summary>
     /// <param name="collection">Collection name for the request log.</param>
-    /// <param name="lastModified">The request cursor, in Unix milliseconds.</param>
-    /// <param name="limit">The requested page size, clamped to 1 through <paramref name="maxLimit"/>.</param>
+    /// <param name="lastModified">
+    /// The request cursor, in Unix milliseconds. Null for a read that names it in the <c>Last-Modified</c> header
+    /// (<see cref="HeaderCursor"/>), which also gets the changes made at that time.
+    /// </param>
+    /// <param name="limit">The requested page size, clamped to 1 through <see cref="MaxLimit"/>.</param>
     /// <param name="read">
     /// Reads the page that follows a cursor. Its <see cref="ModifiedSincePage{T}.CursorMills"/> is the
     /// collection's history clock, the same stamp the body's <c>srvModified</c> carries, which the
@@ -1083,27 +1077,29 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// throw on a missing <c>ETag</c>; the other collections send no cursor header when nothing
     /// changed, and AAPS keeps its cursor.
     /// </param>
-    /// <param name="maxLimit">The most one page holds.</param>
     protected async Task<ActionResult> CreateV3HistoryResponseAsync<TRecord>(
         string collection,
-        long lastModified,
+        long? lastModified,
         int limit,
         Func<long, int, Task<ModifiedSincePage<TRecord>>> read,
         Func<IReadOnlyList<TRecord>, object> project,
-        bool echoRequestCursorWhenEmpty = false,
-        int maxLimit = MaxLimit
+        bool echoRequestCursorWhenEmpty = false
     )
     {
+        if ((lastModified ?? HeaderCursor()) is not { } requested)
+            return CreateV3ErrorResponse(400, "Bad or missing Last-Modified header/parameter");
+
         _logger.LogDebug(
             "V3 {Collection} history requested since {LastModified} with limit {Limit}",
             collection,
-            lastModified,
+            requested,
             limit
         );
 
-        var page = await read(lastModified, Math.Clamp(limit, 1, maxLimit));
+        // The read takes what follows a time.
+        var page = await read(lastModified is null ? requested - 1 : requested, Math.Clamp(limit, 1, MaxLimit));
 
-        var cursor = page.CursorMills ?? (echoRequestCursorWhenEmpty ? lastModified : null);
+        var cursor = page.CursorMills ?? (echoRequestCursorWhenEmpty ? requested : null);
         if (cursor is { } cursorMills)
         {
             Response.Headers["Last-Modified"] = FormatHttpDate(cursorMills);
@@ -1118,6 +1114,15 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
+    /// The time of the request's <c>Last-Modified</c> header in Unix milliseconds, cut to the whole second as an HTTP
+    /// date is, or null when the header is missing or gives none that a stored time can have.
+    /// </summary>
+    private long? HeaderCursor() =>
+        V3UploadTime.Read(Request.Headers.LastModified.ToString()) is { } time
+        && RepresentableInstant.Holds(time.Mills)
+            ? time.Mills - time.Mills % 1000 : null;
+
+    /// <summary>
     /// A V3 history read of a collection whose service returns the records alone: the cursor is the
     /// newest record's <paramref name="clock"/>, its history clock in Unix milliseconds, or none for an
     /// empty page. <paramref name="read"/> reads the records modified after a cursor, up to a limit, oldest
@@ -1126,7 +1131,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// <inheritdoc cref="CreateV3HistoryResponseAsync{TRecord}"/>
     protected Task<ActionResult> CreateV3ClockHistoryResponseAsync<TRecord>(
         string collection,
-        long lastModified,
+        long? lastModified,
         int limit,
         Func<long, int, Task<IEnumerable<TRecord>>> read,
         Func<TRecord, long> clock,
@@ -1249,22 +1254,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
                         key,
                         value
                     );
-                }
-            }
-        }
-        return null;
-    }
-
-    private DateTimeOffset? ParseDateTimeParameter(IQueryCollection query, string key)
-    {
-        if (query.TryGetValue(key, out var values))
-        {
-            var value = values.FirstOrDefault();
-            if (!string.IsNullOrEmpty(value))
-            {
-                if (UploaderTimestamp.TryParse(value, out var result))
-                {
-                    return result;
                 }
             }
         }

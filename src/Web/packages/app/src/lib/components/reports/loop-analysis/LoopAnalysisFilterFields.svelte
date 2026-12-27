@@ -89,10 +89,17 @@
   const maskChecked = (key: MaskKey) => value.masks[key] ?? applied?.[key] ?? false;
 
   const ALL_PROFILES = "__all__";
-  const profiles = $derived(
+  /**
+   * The profile chosen. A name that is not offered came with the link, and the API applied its own
+   * name for it.
+   */
+  const profile = $derived(
     value.profileName && !profileNames.includes(value.profileName)
-      ? [value.profileName, ...profileNames]
-      : profileNames
+      ? (applied?.profileName ?? value.profileName)
+      : value.profileName
+  );
+  const profiles = $derived(
+    profile && !profileNames.includes(profile) ? [profile, ...profileNames] : profileNames
   );
 </script>
 
@@ -165,12 +172,12 @@
     <Label for="loop-analysis-profile">Profile</Label>
     <Select.Root
       type="single"
-      value={value.profileName ?? ALL_PROFILES}
+      value={profile ?? ALL_PROFILES}
       onValueChange={(next) => update({ profileName: next === ALL_PROFILES ? null : next })}
       disabled={!usable("profileName")}
     >
       <Select.Trigger id="loop-analysis-profile" class="w-full" size="sm">
-        {value.profileName ?? "All profiles"}
+        {profile ?? "All profiles"}
       </Select.Trigger>
       <Select.Content>
         <Select.Item value={ALL_PROFILES} label="All profiles">All profiles</Select.Item>

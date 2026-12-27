@@ -33,6 +33,10 @@
     <Textarea id="note-text" bind:value={note.text} placeholder="Enter note..." rows={3} />
   </div>
 
+  {#if note.author}
+    <p class="text-xs text-muted-foreground wrap-anywhere">Note from {note.author}</p>
+  {/if}
+
   <div class="flex items-center gap-2">
     <Checkbox
       id="note-announcement"

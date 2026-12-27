@@ -5,27 +5,31 @@ namespace Nocturne.API.Services.V4;
 
 /// <summary>
 /// The stored pump snapshots around a batch that say whether the pump is suspended, and which of those that say so
-/// expired: what <see cref="PumpSuspensionFold"/> says a snapshot that does not say, an unset
-/// <see cref="PumpSnapshot.Suspended"/>, does to a suspension. Of those dated alike, the one with the lowest id
-/// stands for all.
+/// expired: no later one said so for <see cref="PumpSuspensionFold.Expiry"/>, as <see cref="PumpSuspensionFold"/>
+/// describes. Of those dated alike, the one with the lowest id stands for all.
 /// </summary>
 internal sealed class ReportedSuspensions
 {
     /// <summary>
     /// A suspension <see cref="Status"/> reported that no later snapshot confirmed or ended in time, and
-    /// <see cref="First"/>, the first snapshot after it, which gives its end (<see cref="PumpModeSpanClock"/>).
+    /// <see cref="First"/>, the first snapshot after it, whatever it says, which gives its end
+    /// (<see cref="PumpModeSpanClock"/>).
     /// </summary>
-    public sealed record Expiry(PumpSnapshot Status, PumpSnapshot First);
+    public sealed record Expiry(PumpSnapshot Status, PumpSnapshot First)
+    {
+        /// <summary>The snapshot that ended the silence, when it says the pump delivers.</summary>
+        public PumpSnapshot? Delivering { get; init; }
+    }
 
     private readonly List<PumpSnapshot> _dated;
     private readonly HashSet<Guid> _expired;
 
-    private ReportedSuspensions(List<PumpSnapshot> snapshots, List<PumpSnapshot> dated, List<Expiry> expiries, List<Expiry> replaced)
+    private ReportedSuspensions(
+        List<PumpSnapshot> snapshots, List<PumpSnapshot> dated, List<Expiry> expiries)
     {
         Snapshots = snapshots;
         _dated = dated;
         Expiries = expiries;
-        Replaced = replaced;
         _expired = [.. expiries.Select(e => e.Status.Id)];
     }
 
@@ -33,12 +37,6 @@ internal sealed class ReportedSuspensions
     public List<PumpSnapshot> Snapshots { get; }
 
     public IReadOnlyList<Expiry> Expiries { get; }
-
-    /// <summary>
-    /// The expiries there may have been before the batch arrived: it holds the first snapshot after a status that says
-    /// suspended, or one that says, so that status no longer expired. A span one of these ended was ended by a record.
-    /// </summary>
-    public IReadOnlyList<Expiry> Replaced { get; }
 
     /// <summary>
     /// The snapshots around <paramref name="batch"/>. It reads past <paramref name="timeline"/> only when the snapshots
@@ -55,8 +53,8 @@ internal sealed class ReportedSuspensions
         IPumpSnapshotRepository repository, IReadOnlyList<PumpSnapshot> batch, IReadOnlyList<PumpSnapshot> timeline,
         bool holdsASuspension, DateTime? storedBy, CancellationToken ct)
     {
-        if (!holdsASuspension && batch.All(p => p.Suspended is null))
-            return new([], [], [], []);
+        if (!holdsASuspension && batch.All(p => p.SaysSuspended() is null))
+            return new([], [], []);
 
         var from = batch.Min(p => p.Timestamp);
         var through = batch.Max(p => p.Timestamp);
@@ -65,18 +63,16 @@ internal sealed class ReportedSuspensions
         IReadOnlyList<PumpSnapshot> further = before is null && after is null
             ? []
             : await repository.GetNearestReportingAsync(before, after, storedBy, ct);
-        var snapshots = timeline.Concat(further).Where(p => p.Suspended is not null).DistinctBy(p => p.Id)
+        var snapshots = timeline.Concat(further).Where(p => p.SaysSuspended() is not null).DistinctBy(p => p.Id)
             .OrderBy(p => p.Timestamp).ThenBy(p => p.Id).ToList();
         var dated = snapshots.DistinctBy(p => p.Timestamp).ToList();
 
-        var batched = batch.Select(p => p.Id).ToHashSet();
         var newest = timeline.Select(p => p.Timestamp).Append(through).Max();
         var expiries = new List<Expiry>();
-        var replaced = new List<Expiry>();
         for (var i = 0; i < dated.Count; i++)
         {
             var status = dated[i];
-            if (status.Suspended != true)
+            if (status.SaysSuspended() != true)
                 continue;
 
             var expiresAt = status.Timestamp + PumpSuspensionFold.Expiry;
@@ -86,20 +82,20 @@ internal sealed class ReportedSuspensions
                 ? null
                 : await repository.GetFirstOfSilenceAsync(status.Timestamp, expiresAt, storedBy, ct);
             if (first is not null)
-                expiries.Add(new(status, first));
-            if ((first ?? next) is { } arrived && batched.Contains(arrived.Id)
-                && timeline.Where(p => p.Timestamp > status.Timestamp && p.Suspended is null && !batched.Contains(p.Id))
-                    .MinBy(p => p.Timestamp) is { } firstBefore)
-                replaced.Add(new(status, firstBefore));
+            {
+                var endsTheSilence = next?.SaysSuspended() == false
+                    && !timeline.Any(p => p.Timestamp > expiresAt && p.Timestamp < next.Timestamp);
+                expiries.Add(new(status, first) { Delivering = endsTheSilence ? next : null });
+            }
         }
 
-        return new(snapshots, dated, expiries, replaced);
+        return new(snapshots, dated, expiries);
     }
 
     private static bool SaysNothing(IEnumerable<PumpSnapshot> beside)
     {
         var snapshots = beside.ToList();
-        return snapshots.Count > 0 && snapshots.All(p => p.Suspended is null);
+        return snapshots.Count > 0 && snapshots.All(p => p.SaysSuspended() is null);
     }
 
     /// <summary>
@@ -107,12 +103,15 @@ internal sealed class ReportedSuspensions
     /// whether it is, when that one says suspended and has not expired.
     /// </summary>
     public PumpSnapshot? SuspendedBefore(DateTime at) =>
-        NewestBefore(_dated, at) is { Suspended: true } status && !_expired.Contains(status.Id) ? status : null;
+        NewestBefore(_dated, at) is { } status && status.SaysSuspended() == true && !_expired.Contains(status.Id) ? status : null;
+
+    /// <summary>Whether <paramref name="snapshot"/> says that the pump delivers and ended a silence that expired a suspension.</summary>
+    public bool EndsASilence(PumpSnapshot snapshot) => Expiries.Any(e => e.Delivering?.Id == snapshot.Id);
 
     /// <summary>The snapshots that say suspended where the one before them does not, or expired.</summary>
     public IEnumerable<PumpSnapshot> Suspends() =>
-        Snapshots.Where((p, i) => p.Suspended == true && i > 0
-            && (Snapshots[i - 1].Suspended != true || _expired.Contains(Snapshots[i - 1].Id)));
+        Snapshots.Where((p, i) => p.SaysSuspended() == true && i > 0
+            && (Snapshots[i - 1].SaysSuspended() != true || _expired.Contains(Snapshots[i - 1].Id)));
 
     /// <summary>The last of <paramref name="dated"/>, one snapshot a date in date order, dated before <paramref name="at"/>.</summary>
     public static PumpSnapshot? NewestBefore(List<PumpSnapshot> dated, DateTime at)

@@ -192,9 +192,10 @@ describe("v1 treatment finds with field filters", () => {
     expect(notes(await v1Treatments(tenant))).toEqual([old.notes, recent.notes].sort());
   });
 
-  it("window the count route the same way", async () => {
-    const windowed = await tenant.api.ok<unknown>("GET", "/api/v1/count/treatments/where?find[eventType]=Note");
-    expect(windowed).toEqual([{ _id: null, count: 1 }]);
+  it("window every count, one with no find included", async () => {
+    for (const query of ["", "?find[eventType]=Note"]) {
+      expect(await tenant.api.ok<unknown>("GET", `/api/v1/count/treatments/where${query}`)).toEqual([{ _id: null, count: 1 }]);
+    }
     const since = encodeURIComponent(new Date(Date.now() - 7 * DAY).toISOString());
     const named = await tenant.api.ok<unknown>("GET", `/api/v1/count/treatments/where?find[eventType]=Note&find[created_at][$gte]=${since}`);
     expect(named).toEqual([{ _id: null, count: 2 }]);

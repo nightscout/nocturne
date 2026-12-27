@@ -131,14 +131,22 @@ public class TempBasalRateReresolverTests
         _tempBasals
             .Setup(r => r.SetScheduleDerivedRateAsync(It.IsAny<Guid>(), -50, It.IsAny<double?>(), 0.5, 1.0, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
+        var writtenBeforeClear = new List<int>();
+        _cache
+            .Setup(c => c.RemoveFamilyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => writtenBeforeClear.Add(_tempBasals.Invocations.Count(
+                i => i.Method.Name == nameof(ITempBasalRepository.SetScheduleDerivedRateAsync))))
+            .Returns(Task.CompletedTask);
 
         await Reresolver().AfterSchedulesWrittenAsync([("Day", VersionStart)], CancellationToken.None);
 
+        writtenBeforeClear.Should().NotBeEmpty().And.OnlyContain(written => written == 2);
         _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(stale.Id, -50, 0.4, 0.5, 1.0, It.IsAny<CancellationToken>()), Times.Once);
         _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(unknown.Id, -50, null, 0.5, 1.0, It.IsAny<CancellationToken>()), Times.Once);
         _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(current.Id, It.IsAny<double>(), It.IsAny<double?>(),
             It.IsAny<double?>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()), Times.Never);
         _cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Once);
+        _cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Wrapped, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -217,7 +225,7 @@ public class TempBasalRateReresolverTests
                 temps.Where(t => after is null || t.StartTimestamp > after.Value.Start).Take(limit).ToList());
         _tempBasals
             .Setup(r => r.SetScheduleDerivedRateAsync(It.IsAny<Guid>(), -50, 0.4, 0.5, 1.0, It.IsAny<CancellationToken>()))
-            .Callback((Guid id, double _, double? _, double? _, double? _, CancellationToken _) => written.Add(id))
+            .Callback((Guid id, double? _, double? _, double? _, double? _, CancellationToken _) => written.Add(id))
             .ReturnsAsync(true);
         _basalRates.AnswersBasalRates(_ => 1.0);
 
