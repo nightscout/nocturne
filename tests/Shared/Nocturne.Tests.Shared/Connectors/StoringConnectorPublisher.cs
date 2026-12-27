@@ -304,6 +304,27 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
             return Task.FromResult<IReadOnlyList<DateTime>>([.. _stored.Values.OfType<SensorGlucose>()
                 .Select(reading => reading.Timestamp).Where(at => at >= from && at <= to)]);
     }
+
+    /// <summary>The legacy ids of the sensor readings that a person deleted.</summary>
+    public HashSet<string> ReadingsDeletedByPerson { get; } = [];
+
+    /// <summary>Each delete of sensor readings, with how it was announced.</summary>
+    public List<(IReadOnlySet<string> LegacyIds, WriteOrigin Origin)> DeletedReadings { get; } = [];
+
+    public Task<HeldLegacyIds> GetHeldSensorGlucoseIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+    {
+        var deleted = legacyIds.Where(ReadingsDeletedByPerson.Contains).ToHashSet();
+        lock (_gate)
+            return Task.FromResult(new HeldLegacyIds(
+                legacyIds.Where(id => deleted.Contains(id) || _stored.ContainsKey((nameof(SensorGlucose), id))).ToHashSet(), deleted));
+    }
+
+    public Task<int> DeleteSensorGlucoseAsync(string source, IReadOnlySet<string> legacyIds, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        DeletedReadings.Add((legacyIds, origin));
+        return Remove(key => key.Type == nameof(SensorGlucose) && legacyIds.Contains(key.Key));
+    }
+
     public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(SensorGlucose) && legacyIds.Contains(key.Key));
     public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<DateTime?> GetLatestEntryTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);

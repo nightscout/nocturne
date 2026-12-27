@@ -553,6 +553,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<IDatabaseDisk, DatabaseDisk>();
         services.AddScheduledJob<LowDiskNoticeJob>();
         services.AddScheduledJob<MyLifeEndingNoticeJob>();
+        services.AddScheduledJob<FingerSticksOnlyNoticeJob>();
 
         services.AddScoped<ITranslationDraftService, TranslationDraftService>();
 

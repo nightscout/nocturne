@@ -521,7 +521,7 @@ public partial class TidepoolConnectorService
         }
 
         // After the treatments, so a look-back that is slow or fails holds back no new dose.
-        if (request.Resume.Scheduled)
+        if (request.Resume.Scheduled && (request.DataTypes.Count == 0 || request.DataTypes.Contains(SyncDataType.ManualBG)))
         {
             try
             {
