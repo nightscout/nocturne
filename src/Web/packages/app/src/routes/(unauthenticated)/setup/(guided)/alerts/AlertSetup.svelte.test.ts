@@ -10,6 +10,8 @@ const api = vi.hoisted(() => ({
   send: vi.fn(),
   confirm: vi.fn(),
   test: undefined as unknown,
+  /** What the setup is once a test was sent; the page keeps what it had without it. */
+  setup: undefined as unknown,
   listen: vi.fn(),
   requestPermission: vi.fn(),
 }));
@@ -20,6 +22,7 @@ vi.mock("#lib/api/generated/setupAlerts.generated.remote.js", () => ({
   sendSetupTestAlert: remoteCommand(() => api.send()),
   confirmSetupTestAlertReceived: remoteCommand((arg) => api.confirm(arg)),
   setUrgentLowRecipient: remoteCommand(() => undefined),
+  getAlertSetup: () => remoteQuery(() => api.setup),
   getSetupTestAlert: () => remoteQuery(() => api.test),
 }));
 vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
@@ -102,6 +105,7 @@ describe("alerts guided page", () => {
     api.listen.mockReset().mockReturnValue(() => {});
     api.requestPermission.mockReset().mockResolvedValue("granted");
     api.test = sentTest;
+    api.setup = undefined;
   });
 
   it("offers the four starter rules at the common starting points, in the owner's units", async () => {
@@ -261,7 +265,7 @@ describe("alerts guided page", () => {
     await render(AlertSetup, { status: status(), voice: self });
 
     await page.getByRole("button", { name: "Send a test alert" }).click();
-    await page.getByRole("button", { name: "No" }).click();
+    await page.getByRole("button", { name: "No", exact: true }).click();
 
     await expect.element(page.getByTestId("troubleshoot-permission")).toMatchTextContent(/blocked/);
     await expect.element(page.getByText(/Do Not Disturb/)).toBeVisible();
@@ -560,6 +564,7 @@ describe("alerts guided page", () => {
         .toMatchTextContent(
           "Discord channel (1234567890123456789): This channel has stopped. Keep it or remove it."
         );
+      expect(page.getByTestId("alerts-needs-closed-channel").elements()).toHaveLength(0);
       await expect.element(page.getByRole("button", { name: "Yes" })).toBeDisabled();
 
       await keepButton().click();
@@ -583,8 +588,9 @@ describe("alerts guided page", () => {
       await expect
         .element(page.getByTestId("alert-test-not-sent"))
         .toMatchTextContent(
-          /Nocturne Relay does not send alerts now\. Send another test when it sends alerts again, or remove this channel\./
+          /Nocturne Relay does not send alerts now\. Wait until it does, or remove this channel\./
         );
+      expect(page.getByTestId("alerts-needs-closed-channel").elements()).toHaveLength(0);
       await expect.element(page.getByRole("button", { name: "Yes" })).toBeDisabled();
     });
 
@@ -624,8 +630,47 @@ describe("alerts guided page", () => {
         expect(yes().elements()).toHaveLength(0);
       });
 
-      it("asks for a new test after a save", async () => {
+      it("still asks about the test after a save that leaves the channels as they were", async () => {
         api.save.mockResolvedValue(savedTo(active));
+        render(AlertSetup, { status: savedTo(active), voice: self });
+        await page.getByRole("button", { name: "Send a test alert" }).click();
+        await expect.element(yes()).toBeEnabled();
+
+        await urgentLowSwitch().click();
+        await page.getByRole("button", { name: "Save changes" }).click();
+
+        await vi.waitFor(() => expect(api.save).toHaveBeenCalledOnce());
+        await expect.element(yes()).toBeEnabled();
+      });
+
+      it("takes the state each channel has when the test is sent, and keeps the edits", async () => {
+        const relayDown = stopped({ state: AlertChannelState.RelayUnavailable, typedIn: false });
+        api.setup = savedTo(active);
+        api.save.mockResolvedValue(savedTo(relayDown));
+        render(AlertSetup, { status: savedTo(relayDown), voice: self });
+        await expect.element(channelState()).toBeVisible();
+        await page.getByLabelText("Label (optional)").fill("Family");
+
+        await page.getByRole("button", { name: "Send a test alert" }).click();
+
+        await expect.element(yes()).toBeEnabled();
+        await expect.element(channelState()).not.toBeInTheDocument();
+        expect(page.getByTestId("alert-test-not-sent").elements()).toHaveLength(0);
+
+        api.setup = savedTo(relayDown);
+        await page.getByLabelText("Label (optional)").fill("Work");
+        await page.getByRole("button", { name: "No", exact: true }).click();
+        api.save.mockResolvedValue(savedTo({ ...active, destinationLabel: "Work" }));
+        await page.getByRole("button", { name: "Send another test" }).click();
+
+        // The relay stopped again: the reason shows, and another test needs no answer first.
+        await expect.element(page.getByTestId("alert-test-not-sent")).toBeVisible();
+        await expect.element(page.getByRole("button", { name: "Send another test" })).toBeEnabled();
+        await expect.element(page.getByLabelText("Label (optional)")).toHaveValue("Work");
+      });
+
+      it("asks for a new test after a save that changes a channel", async () => {
+        api.save.mockResolvedValue(savedTo({ ...active, destination: "987654321098765432" }));
         render(AlertSetup, { status: savedTo(active), voice: self });
         await page.getByRole("button", { name: "Send a test alert" }).click();
         await expect.element(yes()).toBeEnabled();
@@ -669,7 +714,7 @@ describe("alerts guided page", () => {
       [AlertChannelState.NoRecipient, "This channel has no recipient. Replace it or remove it."],
       [
         AlertChannelState.RelayUnavailable,
-        "Nocturne Relay does not send alerts now. Send another test when it sends alerts again, or remove this channel.",
+        "Nocturne Relay does not send alerts now. Wait until it does, or remove this channel.",
       ],
     ])(
       "says what to do about the one channel that is %s, beside a Yes that is off",
@@ -691,7 +736,7 @@ describe("alerts guided page", () => {
           .element(page.getByTestId("alert-test-not-sent"))
           .toHaveTextContent(`Discord channel (Family): ${what}`);
         await expect.element(page.getByRole("button", { name: "Yes" })).toBeDisabled();
-        expect(page.getByTestId("alerts-test-failed").elements()).toHaveLength(0);
+        await expect.element(page.getByTestId("alerts-test-failed")).toBeVisible();
       }
     );
 

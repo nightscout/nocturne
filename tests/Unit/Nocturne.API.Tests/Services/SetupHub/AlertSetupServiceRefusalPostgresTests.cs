@@ -298,8 +298,26 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
 
         await Refused<ConflictRefusedException>(
             () => service.ConfirmReceivedAsync(Caller, test, null, true, CancellationToken.None),
-            "This test did not reach a place where alerts now go. Telegram has no recipient. Webhook (Family) has stopped. "
-            + "Nocturne Relay does not send to Slack now. Correct or remove what does not send, then send another.");
+            "This test did not reach a place where alerts now go. Telegram has no recipient: replace it or remove it. "
+            + "Webhook (Family) has stopped: keep it or remove it. "
+            + "Nocturne Relay does not send to Slack now: wait until it does, or remove the channel. Then send another.");
+    }
+
+    [Fact]
+    public async Task ATestThatReachedNothing_DoesNotNameAMemberChannelThatNoTestGoesTo()
+    {
+        var (service, tenant) = await CreateAsync();
+        await using var db = Context(tenant);
+        var caller = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Owner");
+        var partner = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Partner");
+        await service.SaveAsync(caller, null, Request(null), CancellationToken.None);
+        await service.SetUrgentLowRecipientAsync(caller, partner, true, CancellationToken.None);
+        await db.TenantMembers.Where(m => m.SubjectId == partner).ExecuteDeleteAsync();
+        var test = await SeedTestAsync(tenant, deliveredTo: null);
+
+        await Refused<ConflictRefusedException>(
+            () => service.ConfirmReceivedAsync(caller, test, null, true, CancellationToken.None),
+            "This test did not reach a place where alerts now go. Send another.");
     }
 
     [Fact]

@@ -472,12 +472,9 @@ public class AlertSetupService(
             throw new ConflictRefusedException("Nocturne did not send this test to every channel you chose. Send another.");
         var reached = sent.Where(d => arrived?.Contains(d.Id) ?? true).ToList();
         var destinations = reached.Select(d => ChannelDestinations.Key(d.ChannelType, d.Destination)).ToHashSet();
-        var current = (await rules.GetStarterRulesAsync(ct)).Values
-            .Where(r => r.IsEnabled)
-            .SelectMany(r => r.Channels)
-            .ToList();
-        if (!current.Exists(c => destinations.Contains(ChannelDestinations.Key(c.ChannelType, c.Destination))))
-            throw new ConflictRefusedException(await NotReachedDetailAsync(current, db.TenantId, ct));
+        var enabled = (await rules.GetStarterRulesAsync(ct)).Values.Where(r => r.IsEnabled).ToList();
+        if (!enabled.SelectMany(r => r.Channels).Any(c => destinations.Contains(ChannelDestinations.Key(c.ChannelType, c.Destination))))
+            throw new ConflictRefusedException(await NotReachedDetailAsync([.. enabled.SelectMany(r => PrimaryChannels(r, callerId))], db.TenantId, ct));
 
         var whileClosed = reached.Exists(d => AlertDeliveryCheck.DeliversWhileClosed(d.ChannelType));
         if (!whileClosed && routing == AlertRouting.ToYouAsCaregiver)
@@ -505,20 +502,20 @@ public class AlertSetupService(
         var states = await AlertChannelStates.LoadAsync(
             channels, tenantId, time.GetUtcNow().UtcDateTime, members, contexts, relay, ct);
         var notSending = channels
-            .Where(c => states.Of(c) is { IsActive: false, Unknown: false })
+            .Where(c => !states.Of(c).IsActive)
             .Select(c => (Name: ChannelName(c), states.Of(c).State))
             .Distinct()
             .Select(c => c.State switch
             {
-                AlertChannelState.Stopped => $"{c.Name} has stopped.",
-                AlertChannelState.NoRecipient => $"{c.Name} has no recipient.",
-                AlertChannelState.RelayUnavailable => $"Nocturne Relay does not send to {c.Name} now.",
-                _ => $"{c.Name} does not send.",
+                AlertChannelState.Stopped => $"{c.Name} has stopped: keep it or remove it.",
+                AlertChannelState.NoRecipient => $"{c.Name} has no recipient: replace it or remove it.",
+                AlertChannelState.RelayUnavailable => $"Nocturne Relay does not send to {c.Name} now: wait until it does, or remove the channel.",
+                _ => $"{c.Name} does not send: replace it or remove it.",
             })
             .ToList();
         return notSending.Count == 0
             ? $"{notReached} Send another."
-            : $"{notReached} {string.Join(" ", notSending)} Correct or remove what does not send, then send another.";
+            : $"{notReached} {string.Join(" ", notSending)} Then send another.";
     }
 
     private static string ChannelName(AlertRuleChannelSnapshot channel)

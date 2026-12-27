@@ -72,7 +72,7 @@ export function channelRepairText(channel: Pick<ChannelState, "state" | "typedIn
     case AlertChannelState.NoRecipient:
       return "This channel has no recipient. Replace it or remove it.";
     case AlertChannelState.RelayUnavailable:
-      return "Nocturne Relay does not send alerts now. Send another test when it sends alerts again, or remove this channel.";
+      return "Nocturne Relay does not send alerts now. Wait until it does, or remove this channel.";
     default:
       return "This channel does not send. Replace it or remove it.";
   }

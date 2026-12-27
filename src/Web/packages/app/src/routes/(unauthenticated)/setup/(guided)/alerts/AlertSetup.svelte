@@ -17,6 +17,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import {
     confirmSetupTestAlertReceived,
+    getAlertSetup,
     getSetupTestAlert,
     keepSetupChannel,
     saveAlertSetup,
@@ -37,7 +38,12 @@
   import { findChannelMeta } from "#lib/components/alerts/channelMeta.js";
   import { channelRepairText, isNotSending } from "#lib/components/alerts/channelState.svelte.js";
   import { channelLabel as channelKindLabel } from "#lib/components/alerts/channelText.svelte.js";
-  import { toChannelDef, toChannelRequest, type ChannelDef } from "#lib/components/alerts/types.js";
+  import {
+    channelStateOf,
+    toChannelDef,
+    toChannelRequest,
+    type ChannelDef,
+  } from "#lib/components/alerts/types.js";
   import {
     getNotificationPermission,
     requestNotificationPermission,
@@ -96,11 +102,13 @@
         : status.deliversWhileClosed || sent.some((d) => d.deliversWhileClosed))
   );
   /** What to do about each saved channel that does not send, so that the next test reaches it. */
-  const channelRepairs = $derived(
-    (status.channels ?? [])
-      .map(toChannelDef)
-      .filter(isNotSending)
-      .map((c) => `${channelName(c)}: ${channelRepairText(c)}`)
+  const channelsToRepair = $derived((status.channels ?? []).map(toChannelDef).filter(isNotSending));
+  /**
+   * A channel that would work while Nocturne is closed, if it did send, needs its repair and no
+   * other place.
+   */
+  const closedChannelToRepair = $derived(
+    channelsToRepair.some((c) => c.channelType !== ChannelType.InApp)
   );
   const needsAcknowledgement = $derived(
     !status.needsDeliveryWhileClosed && arrived.length > 0 && !arrivedWhileClosed
@@ -173,7 +181,15 @@
 
   let unedited = JSON.stringify(edits());
 
+  /** The channels a test goes to, as far as the page knows them. */
+  const places = (of: AlertSetupStatus) =>
+    JSON.stringify([
+      of.toThisDevice,
+      (of.channels ?? []).map((c) => [c.channelType, c.destination, c.state]),
+    ]);
+
   async function save() {
+    const testedPlaces = places(status);
     saving = true;
     try {
       status = await saveAlertSetup(edits());
@@ -188,7 +204,7 @@
     elsewhere = !status.toThisDevice;
     unedited = JSON.stringify(edits());
     // A test sent before went to the channels as they were, so its arrival is not asked about.
-    answer = null;
+    if (places(status) !== testedPlaces) answer = null;
   }
 
   async function keepChannel(channelId: string) {
@@ -214,8 +230,21 @@
       test = await sendSetupTestAlert();
       ticked = [];
       answer = "asking";
+      await readChannelStates();
       void followTest(test.instanceId!);
     }, "We could not send a test alert.");
+
+  /** Takes the state of each channel as it was when the test was sent, and leaves the edits alone. */
+  async function readChannelStates() {
+    // The send refreshed the query, so this is the new answer. Without one the test still stands.
+    const read = await Promise.resolve(getAlertSetup()).catch(() => null);
+    if (!read) return;
+    status = read;
+    for (const row of channels) {
+      const stored = read.channels?.find((c) => c.id !== undefined && c.id === row.id);
+      if (stored) Object.assign(row, channelStateOf(stored));
+    }
+  }
 
   /**
    * Follows the test's deliveries until none is still sending, while the page stays usable. A read
@@ -443,19 +472,19 @@
           </fieldset>
         {:else}
           <p class="text-base font-medium">Did it arrive?</p>
-          {#if sent.length === 0 && channelRepairs.length === 0}
+          {#if sent.length === 0}
             <p class="text-sm text-warning" data-testid="alerts-test-failed">
               Nocturne could not send it.
             </p>
           {/if}
         {/if}
-        {#if channelRepairs.length > 0}
+        {#if channelsToRepair.length > 0}
           <ChannelsNotSent
-            heading="Not every channel sends alerts now. To test a channel in this list, correct it and send another test."
-            messages={channelRepairs}
+            heading="These channels do not send alerts now. When they can send again, send another test."
+            messages={channelsToRepair.map((c) => `${channelName(c)}: ${channelRepairText(c)}`)}
           />
         {/if}
-        {#if needsClosedChannel}
+        {#if needsClosedChannel && !closedChannelToRepair}
           <p class="text-sm text-muted-foreground" data-testid="alerts-needs-closed-channel">
             To finish, send alerts somewhere that works while Nocturne is closed, then send another
             test.
@@ -527,7 +556,7 @@
       {/if}
 
       <div class="flex flex-wrap items-center gap-3">
-        {#if answer !== "asking"}
+        {#if answer !== "asking" || channelsToRepair.length > 0 || sent.length === 0}
           <Button disabled={busy || !anyOn} onclick={sendTest}>
             {test ? "Send another test" : "Send a test alert"}
           </Button>

@@ -1628,6 +1628,23 @@ describe("markChannelsSaved", () => {
     expect(state.channels.map((c) => c.id)).toEqual([undefined, "stored-2"]);
   });
 
+  it("moves the state with the address when two rows swapped theirs", () => {
+    const active = {
+      ...stopped,
+      id: "stored-2",
+      destination: "https://b.example",
+      state: AlertChannelState.Active,
+    };
+    const state = withChannels(toChannelDef(stopped), toChannelDef(active));
+    applyChannelDestination(state.channels[0], active.destination);
+    applyChannelDestination(state.channels[1], SITE);
+    markChannelsSaved(state, structuredClone(state), [active, stopped]);
+    expect(state.channels.map((c) => [c.id, currentChannelState(c).state])).toEqual([
+      ["stored-2", AlertChannelState.Active],
+      ["stored-1", AlertChannelState.Stopped],
+    ]);
+  });
+
   it("keeps what was edited while the save ran", () => {
     const sent = withChannels(added());
     const edits: Partial<ChannelDef> = {
