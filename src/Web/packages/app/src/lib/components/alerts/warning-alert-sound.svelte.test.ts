@@ -187,11 +187,22 @@ describe("soundWarningAlerts", () => {
     ["muted", { mutedByCaller: true }],
     ["snoozed", { snoozedUntil: "2026-10-04T00:00:00Z" }],
     ["silent", { silencedAt: "2026-10-04T00:00:00Z" }],
+    ["held back by Do Not Disturb", { heldByDoNotDisturb: true }],
   ])("plays nothing for an alert that is %s", async (_name, overrides) => {
     await mount([warning(overrides)]);
 
     expect(calls.reads).toEqual([]);
     expect(calls.sounds).toEqual([]);
+  });
+
+  it("plays an alert that Do Not Disturb held back once, when it is sent", async () => {
+    const alert = warning();
+    await mount([{ ...alert, heldByDoNotDisturb: true }]);
+    await show([{ ...alert, heldByDoNotDisturb: false }]);
+    calls.end();
+    await show([{ ...alert, heldByDoNotDisturb: false }]);
+
+    expect(calls.sounds).toEqual(["bell"]);
   });
 
   it("plays nothing for a viewer without an account", async () => {

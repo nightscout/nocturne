@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseChatAlertDispatch } from "./parse-dispatch.js";
+import { parseChatAlertDispatch, parseChatRelayNotice } from "./parse-dispatch.js";
 
 const payload = {
   alertType: null,
@@ -230,5 +230,36 @@ describe("parseChatAlertDispatch", () => {
   it("refuses a body that is not an object", () => {
     expect(parseChatAlertDispatch(null)).toBeUndefined();
     expect(parseChatAlertDispatch("alert")).toBeUndefined();
+  });
+});
+
+describe("parseChatRelayNotice", () => {
+  const notice = {
+    deliveryId: "n-1",
+    channelType: "resend_email",
+    destination: "alerts@example.org",
+    tenantSlug: "acme",
+    kind: "relay_stopped",
+    site: "Alex at home",
+    since: "2026-12-25T08:01:00Z",
+    timeZone: "America/New_York",
+    timeFormat: "24",
+  };
+
+  it("reads a notice the API sends", () => {
+    const { timeZone, timeFormat: _, ...rest } = notice;
+    expect(parseChatRelayNotice(notice)).toEqual({
+      ...rest,
+      clock: { timeZone, hourCycle: "h23" },
+    });
+    expect(parseChatRelayNotice({ ...rest, timeZone: null, timeFormat: null })?.clock).toEqual({});
+  });
+
+  it.each([
+    ["a kind it cannot word", { kind: "fire" }],
+    ["no destination", { destination: undefined }],
+    ["no time", { since: "soon" }],
+  ])("refuses one with %s", (_, over) => {
+    expect(parseChatRelayNotice({ ...notice, ...over })).toBeUndefined();
   });
 });
