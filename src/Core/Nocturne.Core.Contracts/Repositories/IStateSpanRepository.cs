@@ -280,6 +280,17 @@ public interface IStateSpanRepository
         IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The suspensions no stored record supports among the first <paramref name="count"/> the folds opened after
+    /// <paramref name="after"/>, by start then row id: those whose device status or Pump Suspend is stored deleted, or is an
+    /// event of another type now. One a person edited, as far back as the audit log goes, is not among them. Nor is one of a
+    /// status that a cleanup took: a delete of many by date, or one that left no status within a day before or after the
+    /// suspension's start.
+    /// </summary>
+    /// <returns>Their keys, and the last suspension read, null when there are no more.</returns>
+    Task<(IReadOnlyList<string> Keys, (DateTime Start, Guid Id)? Last)> GetUnsupportedPumpSuspensionsAsync(
+        (DateTime Start, Guid Id)? after, int count, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Restores the suspension last stored under each of <paramref name="keys"/> when the system deleted it, a person had
     /// edited it, and nothing is stored under the key since.
     /// </summary>

@@ -5741,6 +5741,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <inheritdoc />
+    public async Task<int> RemovePumpSuspensionsAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var removed = await db.ExecuteInTransactionAsync(
+            token => RemovedPumpEvents.DeleteUneditedAsync(db, keys, "pump_suspensions_without_a_record", token), ct: ct);
+        await SettlePumpEventsAsync(removed, WriteOrigin.Backfill);
+        return removed.Suspensions.Count;
+    }
+
+    /// <inheritdoc />
     public async Task<T> EditPumpEventsAsync<T>(
         IReadOnlyCollection<(V4Models.DeviceEvent Stored, V4Models.DeviceEvent Sent)> edits, Func<Task<T>> write)
     {

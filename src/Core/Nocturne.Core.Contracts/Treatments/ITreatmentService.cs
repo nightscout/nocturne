@@ -427,6 +427,13 @@ public interface ITreatmentService
     Task SettleWithdrawnPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, DateTime? auditedSince);
 
     /// <summary>
+    /// Deletes the pump suspensions stored under <paramref name="keys"/>, less those a person edited, and gives their time to
+    /// the stored records.
+    /// </summary>
+    /// <returns>How many were deleted.</returns>
+    Task<int> RemovePumpSuspensionsAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Runs <paramref name="write"/>, which writes a person's or an app's <paramref name="edits"/> of stored device events,
     /// and moves what a suspend or resume among them gave the pump suspensions to its new time, or takes it back when it
     /// has another type.

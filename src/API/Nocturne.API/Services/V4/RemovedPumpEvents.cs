@@ -138,6 +138,14 @@ internal sealed class RemovedPumpEvents(
             events.Where(e => e.EventType == DeviceEventType.PumpSuspend).Select(e => PumpSuspensionSpanKeys.OfDeviceEvent(e.LegacyId!)),
             (opened, reopened) => DeleteAsSystemAsync(db, opened, scope, DuplicateDelete.EveryCopy, reopened, ct));
 
+    /// <summary>As <see cref="DeleteSuspensionsAsync"/>, for the suspensions under <paramref name="keys"/>, less those a person edited.</summary>
+    public static Task<Removed> DeleteUneditedAsync(
+        NocturneDbContext db, IReadOnlyCollection<string> keys, string scope, CancellationToken ct) =>
+        DeleteKeyedAsync(
+            db, [], keys,
+            (opened, reopened) => StateSpanWithdrawal.DeleteUneditedAsync(
+                db, opened, auditedSince: null, new SystemAuditContext(), scope, reopened, ct));
+
     /// <summary>As <see cref="DeleteSuspensionsAsync"/>, for the pump snapshots <paramref name="statuses"/>.</summary>
     public static Task<Removed> DeleteStatusSuspensionsAsync(
         NocturneDbContext db, IEnumerable<PumpSnapshot> statuses, string scope, CancellationToken ct) =>

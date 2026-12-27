@@ -90,6 +90,9 @@ internal interface ITreatmentDecomposer
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     Task SettleGonePumpStatusesAsync(IReadOnlyCollection<PumpSnapshot> statuses, WriteOrigin origin);
 
+    /// <inheritdoc cref="ITreatmentService.RemovePumpSuspensionsAsync"/>
+    Task<int> RemovePumpSuspensionsAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.EditPumpEventsAsync"/>
     Task<T> EditPumpEventsAsync<T>(IReadOnlyCollection<(DeviceEvent Stored, DeviceEvent Sent)> edits, Func<Task<T>> write);
 

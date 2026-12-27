@@ -15,6 +15,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Logging;
@@ -2223,6 +2224,74 @@ public class StateSpanRepository : IStateSpanRepository
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         return await UserDeletedKeysAsync(db, keys, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<(IReadOnlyList<string> Keys, (DateTime Start, Guid Id)? Last)> GetUnsupportedPumpSuspensionsAsync(
+        (DateTime Start, Guid Id)? after, int count, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var suspensions = PumpSuspensions(db.StateSpans.AsNoTracking());
+        if (after is var (start, id))
+            suspensions = suspensions.Where(s => s.StartTimestamp > start || (s.StartTimestamp == start && s.Id > id));
+        var page = await suspensions.OrderBy(s => s.StartTimestamp).ThenBy(s => s.Id).Take(count)
+            .Select(s => new { s.Id, Key = s.LegacyId!, s.StartTimestamp })
+            .ToListAsync(cancellationToken);
+        if (page.Count == 0)
+            return ([], null);
+
+        Guid[] ids = [.. page.Select(s => s.Id)];
+        await db.PlanForEachArrayAsync(ids.Length, cancellationToken);
+        var edited = (await AuditRowsOf(db, ids).Where(IsEditByAPerson).Select(a => a.EntityId!.Value).ToListAsync(cancellationToken)).ToHashSet();
+        var unedited = page.Where(s => !edited.Contains(s.Id)).ToList();
+
+        var statuses = unedited.Where(s => s.Key.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal))
+            .Select(s => (s.Key, s.StartTimestamp, Opener: Guid.TryParse(s.Key[PumpSuspensionSpanKeys.StatusPrefix.Length..], out var opener) ? opener : Guid.Empty))
+            .ToList();
+        var gone = await DeletedAloneAsync(db, [.. statuses.Select(s => s.Opener)], cancellationToken);
+        var unsupported = new List<string>();
+        foreach (var (key, at, _) in statuses.Where(s => gone.Contains(s.Opener)))
+        {
+            if (await AnyStatusAsync(at.AddDays(-1), at) && await AnyStatusAsync(at.AddMilliseconds(1), at.AddDays(1)))
+                unsupported.Add(key);
+        }
+
+        var suspends = unedited.Where(s => s.Key.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix, StringComparison.Ordinal))
+            .Select(s => (s.Key, Event: LegacyIdCase.Stored(s.Key[PumpSuspensionSpanKeys.DeviceEventPrefix.Length..])!))
+            .ToList();
+        var forms = LegacyIdCase.LookupForms(suspends.Select(s => s.Event));
+        const string suspend = nameof(DeviceEventType.PumpSuspend);
+        var events = (await db.DeviceEvents.IncludingDeleted().AsNoTracking()
+                .Where(DeviceEventRepository.ReadByTheSuspensionFold)
+                .Where(e => forms.Contains(e.LegacyId!))
+                .Select(e => new { e.LegacyId, Suspends = e.DeletedAt == null && e.EventType == suspend })
+                .ToListAsync(cancellationToken))
+            .ToLookup(e => LegacyIdCase.Stored(e.LegacyId)!, e => e.Suspends, StringComparer.Ordinal);
+        unsupported.AddRange(suspends.Where(s => events[s.Event].Any() && !events[s.Event].Any(held => held)).Select(s => s.Key));
+
+        return (unsupported, page.Count < count ? null : (page[^1].StartTimestamp, page[^1].Id));
+
+        Task<bool> AnyStatusAsync(DateTime from, DateTime until) =>
+            db.PumpSnapshots.AsNoTracking().AnyAsync(p => p.Timestamp >= from && p.Timestamp < until, cancellationToken);
+    }
+
+    /// <summary>
+    /// The deleted pump snapshots among <paramref name="ids"/>, less those the audit log says a delete of many device statuses
+    /// by a query took.
+    /// </summary>
+    private static async Task<HashSet<Guid>> DeletedAloneAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
+    {
+        var name = MutationAuditInterceptor.EntityName(typeof(PumpSnapshotEntity));
+        return
+        [
+            .. await db.PumpSnapshots.IncludingDeleted().AsNoTracking()
+                .Where(p => p.DeletedAt != null && ids.Contains(p.Id))
+                .Where(p => !db.MutationAuditLog.Any(a => a.EntityType == name && a.EntityId == p.Id && a.Action == "delete"
+                    && (a.Endpoint!.ToLower().EndsWith("/devicestatus") || a.Endpoint.ToLower().EndsWith("/devicestatus.json")
+                        || a.Endpoint.ToLower().EndsWith("/devicestatus/*"))))
+                .Select(p => p.Id)
+                .ToListAsync(ct),
+        ];
     }
 
     /// <inheritdoc />
