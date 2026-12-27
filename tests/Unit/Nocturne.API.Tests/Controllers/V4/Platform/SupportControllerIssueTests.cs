@@ -105,10 +105,10 @@ public class SupportControllerIssueTests : IDisposable
             null, null, form.DiagnosticInfo, form.Images, CancellationToken.None);
 
     private static Task<ActionResult<CreateIssueResponse>> Direct(
-        SupportController controller, Form form, string? contactEmail = null, bool? shareReporter = null) =>
+        SupportController controller, Form form, string? contactEmail = null, Guid? shownAccountId = null) =>
         controller.CreateIssue(
             form.Template, form.Title, form.Description, "1. Open", "Works", "Blank",
-            null, null, form.DiagnosticInfo, form.Images, contactEmail, shareReporter, CancellationToken.None);
+            null, null, form.DiagnosticInfo, form.Images, contactEmail, shownAccountId, CancellationToken.None);
 
     private IFormFile Image(
         string contentType = "image/png", long size = 64, byte[]? header = null, string name = "shot.png")
@@ -492,7 +492,7 @@ public class SupportControllerIssueTests : IDisposable
     {
         var controller = SignedIn(CreateController(pat: null, relayReporter: true, subject: Reporter), Session());
 
-        StatusOf(await Direct(controller, new Form(), $" {ContactEmail} ", shareReporter: true)).Should().Be(201);
+        StatusOf(await Direct(controller, new Form(), $" {ContactEmail} ", shownAccountId: Reporter.Id)).Should().Be(201);
 
         var body = _sent.Should().ContainSingle().Subject.Body;
         FieldOf(body, "reporterName").Should().Be("Ada Example");
@@ -508,7 +508,7 @@ public class SupportControllerIssueTests : IDisposable
         var subject = Reporter with { EmailConfirmedAt = null };
         var controller = SignedIn(CreateController(pat: null, relayReporter: true, subject: subject), Session());
 
-        await Direct(controller, new Form(), shareReporter: true);
+        await Direct(controller, new Form(), shownAccountId: Reporter.Id);
 
         var body = _sent.Should().ContainSingle().Subject.Body;
         FieldOf(body, "reporterEmail").Should().Be("ada@example.test");
@@ -522,7 +522,7 @@ public class SupportControllerIssueTests : IDisposable
         var subject = Reporter with { Email = null, EmailConfirmedAt = null };
         var controller = SignedIn(CreateController(pat: null, relayReporter: true, subject: subject), Session());
 
-        await Direct(controller, new Form(), shareReporter: true);
+        await Direct(controller, new Form(), shownAccountId: Reporter.Id);
 
         var body = _sent.Should().ContainSingle().Subject.Body;
         FieldOf(body, "reporterName").Should().Be("Ada Example");
@@ -535,19 +535,27 @@ public class SupportControllerIssueTests : IDisposable
     {
         var controller = SignedIn(CreateController(pat: null, subject: Reporter), Session());
 
-        await Direct(controller, new Form(), ContactEmail, shareReporter: true);
+        await Direct(controller, new Form(), ContactEmail, shownAccountId: Reporter.Id);
 
         AssertTheReportNamesNobody();
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData(false)]
-    public async Task Reporter_IsNotSent_WhenTheFormGaveNoNotice(bool? shareReporter)
+    [Fact]
+    public async Task Reporter_IsNotSent_WhenTheFormGaveNoNotice()
     {
         var controller = SignedIn(CreateController(pat: null, relayReporter: true, subject: Reporter), Session());
 
-        await Direct(controller, new Form(), ContactEmail, shareReporter);
+        await Direct(controller, new Form(), ContactEmail);
+
+        AssertTheReportNamesNobody();
+    }
+
+    [Fact]
+    public async Task Reporter_IsNotSent_WhenTheFormShowedAnotherAccount()
+    {
+        var controller = SignedIn(CreateController(pat: null, relayReporter: true, subject: Reporter), Session());
+
+        await Direct(controller, new Form(), ContactEmail, shownAccountId: Guid.CreateVersion7());
 
         AssertTheReportNamesNobody();
     }
@@ -563,7 +571,7 @@ public class SupportControllerIssueTests : IDisposable
     {
         var controller = SignedIn(CreateController(pat: null, relayReporter: true, subject: Reporter), Session(type));
 
-        await Direct(controller, new Form(), ContactEmail, shareReporter: true);
+        await Direct(controller, new Form(), ContactEmail, shownAccountId: Reporter.Id);
 
         AssertTheReportNamesNobody();
         (await ReadReporterAsync(controller)).Should().BeEquivalentTo(new SupportReporterResponse());
@@ -575,7 +583,7 @@ public class SupportControllerIssueTests : IDisposable
         var controller = SignedIn(
             CreateController(pat: null, relayReporter: true, subject: Reporter), Session(handedOff: true));
 
-        await Direct(controller, new Form(), ContactEmail, shareReporter: true);
+        await Direct(controller, new Form(), ContactEmail, shownAccountId: Reporter.Id);
 
         AssertTheReportNamesNobody();
         (await ReadReporterAsync(controller)).Should().BeEquivalentTo(new SupportReporterResponse());
@@ -587,7 +595,7 @@ public class SupportControllerIssueTests : IDisposable
         var controller = SignedIn(
             CreateController(pat: null, relayReporter: true, subject: Reporter with { IsDemoSubject = true }), Session());
 
-        await Direct(controller, new Form(), ContactEmail, shareReporter: true);
+        await Direct(controller, new Form(), ContactEmail, shownAccountId: Reporter.Id);
 
         AssertTheReportNamesNobody();
         (await ReadReporterAsync(controller)).Should().BeEquivalentTo(new SupportReporterResponse());
@@ -598,7 +606,7 @@ public class SupportControllerIssueTests : IDisposable
     {
         var controller = SignedIn(CreateController(relayReporter: true, subject: Reporter), Session());
 
-        await Direct(controller, new Form(), ContactEmail, shareReporter: true);
+        await Direct(controller, new Form(), ContactEmail, shownAccountId: Reporter.Id);
 
         AssertTheReportNamesNobody();
         (await ReadReporterAsync(controller)).Should().BeEquivalentTo(new SupportReporterResponse());
@@ -621,6 +629,7 @@ public class SupportControllerIssueTests : IDisposable
         (await ReadReporterAsync(controller)).Should().BeEquivalentTo(new SupportReporterResponse
         {
             Identified = true,
+            AccountId = Reporter.Id,
             Name = "Ada Example",
             Email = "ada@example.test",
             EmailConfirmed = true,

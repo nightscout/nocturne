@@ -45,6 +45,11 @@
     open: boolean;
     template: string;
     useOperatorSupport?: boolean;
+    /**
+     * Whether the support settings of this server are known. Until they are, the form cannot say
+     * where a report goes, and it opens no public page.
+     */
+    supportConfigRead: boolean;
     /** Whether this server tells the support team who sent a report. */
     reporterShared?: boolean;
     /** Where to send a report that Nocturne could not. No public GitHub issue is offered then. */
@@ -55,6 +60,7 @@
     open = $bindable(false),
     template = "bug",
     useOperatorSupport = false,
+    supportConfigRead,
     reporterShared = false,
     supportContactEmail,
   }: Props = $props();
@@ -110,6 +116,8 @@
 
   // UI state
   let formState = $state<"idle" | "preview" | "submitting" | "success" | "error">("idle");
+  let publicFormOpened = $state(false);
+  let signedOut = $state(false);
   let issueUrl = $state("");
   let issueNumber = $state(0);
   let isDragging = $state(false);
@@ -153,8 +161,9 @@
 
   const MEGABYTE = 1024 * 1024;
   // The API refuses more than this on a report it forwards, which is where every shared report goes.
+  const forwarded = $derived(reporterShared || !supportConfigRead);
   const imageLimits = $derived(
-    reporterShared
+    forwarded
       ? { each: 5 * MEGABYTE, total: 10 * MEGABYTE }
       : { each: 10 * MEGABYTE, total: 40 * MEGABYTE }
   );
@@ -357,7 +366,15 @@
     await copy.copy(generatePreviewMarkdown());
   }
 
+  /** The page reads the same query, so the props above follow what this gets. */
+  async function readSupportConfigAgain() {
+    await getSupportConfig()
+      .refresh()
+      .catch(() => {});
+  }
+
   async function openFallback() {
+    if (!supportConfigRead) return await readSupportConfigAgain();
     if (supportContactEmail) return;
 
     try {
@@ -369,16 +386,16 @@
         })
       );
       if (fallback?.url) {
+        publicFormOpened = true;
         window.open(fallback.url, "_blank");
       }
     } catch (err) {
       if (errorStatus(err) === 404) {
         // This server gives a support address, and the page had not read it.
-        await getSupportConfig()
-          .refresh()
-          .catch(() => {});
+        await readSupportConfigAgain();
         return;
       }
+      publicFormOpened = true;
       // Last resort: open generic issue page
       window.open("https://github.com/nightscout/nocturne/issues/new", "_blank");
     }
@@ -387,7 +404,9 @@
 
 {#snippet reporterNotice()}
   <div class="space-y-2 rounded-md border p-3 text-sm">
-    {#if reporter && !reporter.identified}
+    {#if !reporter}
+      <p>Your name and email address are sent only if they are shown here.</p>
+    {:else if !reporter.identified}
       <p>
         Your name and email address are not sent with this report, because this session is not your
         own sign-in. The support team cannot reply to you.
@@ -397,22 +416,20 @@
         Your name, email address and site are sent to the support team with this report, so that
         they can reply to you.
       </p>
-      {#if reporter}
-        <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-          <dt class="text-muted-foreground">Name</dt>
-          <dd class="min-w-0 break-words">{reporter.name}</dd>
-          <dt class="text-muted-foreground">Email</dt>
-          <dd class="min-w-0 break-all">{reporter.email || "No email address on your account"}</dd>
-          {#if reporter.site}
-            <dt class="text-muted-foreground">Site</dt>
-            <dd class="min-w-0 break-all">{reporter.site}</dd>
-          {/if}
-          {#if formState !== "idle" && asksContactEmail && contactEmail.trim()}
-            <dt class="text-muted-foreground">Email for replies</dt>
-            <dd class="min-w-0 break-all">{contactEmail.trim()}</dd>
-          {/if}
-        </dl>
-      {/if}
+      <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+        <dt class="text-muted-foreground">Name</dt>
+        <dd class="min-w-0 break-words">{reporter.name}</dd>
+        <dt class="text-muted-foreground">Email</dt>
+        <dd class="min-w-0 break-all">{reporter.email || "No email address on your account"}</dd>
+        {#if reporter.site}
+          <dt class="text-muted-foreground">Site</dt>
+          <dd class="min-w-0 break-all">{reporter.site}</dd>
+        {/if}
+        {#if formState !== "idle" && asksContactEmail && contactEmail.trim()}
+          <dt class="text-muted-foreground">Email for replies</dt>
+          <dd class="min-w-0 break-all">{contactEmail.trim()}</dd>
+        {/if}
+      </dl>
     {/if}
   </div>
 {/snippet}
@@ -450,6 +467,8 @@
           <p class="text-sm text-muted-foreground text-center">
             Your issue was submitted to the support team.
           </p>
+        {:else if !supportConfigRead}
+          <p class="text-sm text-muted-foreground text-center">Your report was sent.</p>
         {:else}
           <p class="text-sm text-muted-foreground text-center">
             Your issue #{issueNumber} was created successfully.
@@ -468,7 +487,12 @@
       <div class="flex flex-col items-center gap-4 py-8">
         <AlertTriangle class="h-12 w-12 text-warning" />
         <h3 class="text-lg font-semibold">Could not create issue</h3>
-        {#if supportContactEmail}
+        {#if signedOut}
+          <p class="text-sm text-muted-foreground text-center">
+            You are signed out. Open Nocturne in a new tab and sign in. Then go back here and send
+            your report again. Your entries stay here.
+          </p>
+        {:else if supportContactEmail}
           <p class="text-sm text-muted-foreground text-center">
             Nocturne could not send your report. Send it by email to
             <span class="font-medium break-all text-foreground select-all">
@@ -480,6 +504,11 @@
             it there. Attach your screenshots to the email. Your entries stay here if you want to
             try again.
           </p>
+        {:else if !publicFormOpened}
+          <p class="text-sm text-muted-foreground text-center">
+            Nocturne could not send your report. Your entries stay here. Go back and try again, or
+            copy the report to keep it.
+          </p>
         {:else}
           <p class="text-sm text-muted-foreground text-center">
             A pre-filled GitHub issue form is open in a new tab as a fallback. You can paste your
@@ -487,7 +516,7 @@
           </p>
         {/if}
         <div class="flex flex-wrap items-center justify-center gap-2">
-          {#if supportContactEmail}
+          {#if supportContactEmail && !signedOut}
             <Button
               href={reportMailto(supportContactEmail, title, generatePreviewMarkdown())}
               onclick={copyPreview}
@@ -495,6 +524,8 @@
               <Mail class="h-4 w-4 mr-2" />
               Open email
             </Button>
+          {/if}
+          {#if signedOut || supportContactEmail || !publicFormOpened}
             <Button variant="outline" onclick={copyPreview}>
               {#if copy.isCopied()}
                 <CheckCircle class="h-4 w-4 mr-2" />
@@ -530,9 +561,19 @@
           }
 
           formState = "submitting";
+          publicFormOpened = false;
+          signedOut = false;
           try {
-            await submit();
-            const result: CreateIssueResponse | undefined = submitIssue.result;
+            // `updates()` stops the refresh of the page after a submit. Its queries send an expired
+            // session to sign in, which loses the draft.
+            await submit().updates();
+            const result: CreateIssueResponse | { signedOut: true } | undefined =
+              submitIssue.result;
+            if (result && "signedOut" in result) {
+              signedOut = true;
+              formState = "error";
+              return;
+            }
             if (!result) {
               // A redirect (e.g. expired session -> login) resolves submit()
               // without a result; the navigation is already underway.
@@ -664,7 +705,7 @@
                 <Upload class="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
                 <p class="text-sm text-muted-foreground">Drop images here or select to browse</p>
                 <p class="text-xs text-muted-foreground mt-1">
-                  {reporterShared
+                  {forwarded
                     ? "PNG, JPEG, WebP, GIF - max 5 MB each, 10 MB in total"
                     : "PNG, JPEG, WebP, GIF - max 10 MB each"}
                 </p>
@@ -743,7 +784,10 @@
                 below:
               </p>
               <p class="text-xs text-muted-foreground">
-                {#if reporterShared}
+                {#if !supportConfigRead}
+                  Everything you enable here is sent with your report. Check the preview before you
+                  send.
+                {:else if reporterShared}
                   Your report goes to the support team with everything you enable here.
                   {#if supportContactEmail}
                     If Nocturne cannot send it, you can copy it or send it by email.
@@ -835,8 +879,8 @@
             <input {...submitIssue.fields.timeRange.as("hidden", timeRange)} />
           {/if}
           <input {...submitIssue.fields.diagnosticInfo.as("hidden", diagnosticInfo)} />
-          {#if reporterShared}
-            <input {...submitIssue.fields.shareReporter.as("hidden", "true")} />
+          {#if reporterShared && reporter?.identified}
+            <input {...submitIssue.fields.shownAccountId.as("hidden", reporter.accountId ?? "")} />
             {#if asksContactEmail}
               <input {...submitIssue.fields.contactEmail.as("hidden", contactEmail.trim())} />
             {/if}

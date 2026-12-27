@@ -92,6 +92,9 @@ public class SupportReporterResponse
 {
     /// <summary>False when the report would name nobody. The other fields are then empty.</summary>
     public bool Identified { get; set; }
+
+    /// <summary>The form sends this back to say whose details it showed.</summary>
+    public Guid? AccountId { get; set; }
     public string? Name { get; set; }
     public string? Email { get; set; }
     public bool EmailConfirmed { get; set; }

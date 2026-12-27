@@ -32,8 +32,8 @@ type IssueFormInput = {
   diagnosticInfo: string;
   images?: File[];
   contactEmail?: string;
-  /** "true" when the form said that the name, email and site of the person are sent. */
-  shareReporter?: string;
+  /** The account whose name, email and site the form showed as sent. */
+  shownAccountId?: string;
 };
 
 /**
@@ -99,7 +99,8 @@ export const submitIssue = form("unchecked", async (data: IssueFormInput) => {
 });
 
 async function submitThroughApi(data: IssueFormInput, images: File[]) {
-  const { apiClient } = getRequestEvent().locals;
+  const { locals } = getRequestEvent();
+  const { apiClient } = locals;
 
   try {
     // The generated remote can't model this endpoint's multipart file upload,
@@ -116,11 +117,15 @@ async function submitThroughApi(data: IssueFormInput, images: File[]) {
       data.diagnosticInfo,
       images.map((file) => ({ data: file, fileName: file.name })),
       data.contactEmail || undefined,
-      data.shareReporter === "true"
+      data.shownAccountId || undefined
     );
   } catch (err) {
     const status = errorStatus(err);
-    if (status === 401) getRequestEvent().locals.answerUnauthorizedCommand();
+    if (status === 401) {
+      if (locals.guestLinkExpired) locals.answerUnauthorizedCommand();
+      // A thrown 401 sends the browser to sign in, and the report that the person wrote is lost.
+      return { signedOut: true as const };
+    }
     if (status === 403) throw error(403, "Forbidden");
     console.error("Error in support.submitIssue:", err);
     throw error(502, issueNotSent());

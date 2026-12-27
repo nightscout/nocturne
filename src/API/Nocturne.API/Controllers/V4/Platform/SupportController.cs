@@ -58,10 +58,11 @@ public class SupportController(
     /// Validated against <see cref="RelayImageLimits"/> when this instance will relay, so a
     /// submission the relay would refuse is refused here instead of after the upload.
     /// <para>
-    /// <paramref name="shareReporter"/> is true when the form told the person that their name, email
-    /// and site are sent. Without it the report names nobody and <paramref name="contactEmail"/>, the
-    /// address they typed for replies, is not used, so a client that shows no such notice cannot share
-    /// them unannounced.
+    /// <paramref name="shownAccountId"/> is the <see cref="SupportReporterResponse.AccountId"/> of the
+    /// person whose details the form showed as sent. It is only compared: the report names the
+    /// signed-in account, and names nobody unless that is the account shown. So a client that shows no
+    /// such notice, or a sign-in changed in another tab, shares nobody unannounced. The address typed
+    /// for replies, <paramref name="contactEmail"/>, is sent only with the name.
     /// </para>
     /// </remarks>
     // No [RemoteCommand]: command arguments are devalue-serialised and cannot
@@ -85,7 +86,7 @@ public class SupportController(
         [FromForm] string diagnosticInfo,
         [FromForm] List<IFormFile>? images,
         [FromForm] string? contactEmail,
-        [FromForm] bool? shareReporter,
+        [FromForm] Guid? shownAccountId,
         CancellationToken ct)
     {
         var request = new CreateIssueRequest
@@ -110,7 +111,7 @@ public class SupportController(
 
         return relay
             ? await SubmitAsync(
-                () => RelayAsync(request, images, shareReporter == true, contactEmail, ct), "support issue (relayed)")
+                () => RelayAsync(request, images, shownAccountId, contactEmail, ct), "support issue (relayed)")
             : await SubmitAsync(() => CreateLocallyAsync(request, images, ct), "support issue");
     }
 
@@ -248,7 +249,7 @@ public class SupportController(
     private async Task<CreateIssueResponse> RelayAsync(
         CreateIssueRequest request,
         IReadOnlyList<IFormFile> images,
-        bool shareReporter,
+        Guid? shownAccountId,
         string? contactEmail,
         CancellationToken ct)
     {
@@ -270,7 +271,9 @@ public class SupportController(
             content.Add(streamContent, "images", image.FileName);
         }
 
-        if (shareReporter && await FindReporterAsync(ct) is { } reporter)
+        if (shownAccountId is not null
+            && await FindReporterAsync(ct) is { } reporter
+            && reporter.Id == shownAccountId)
             AddReporter(content, reporter, contactEmail);
 
         return await githubService.RelayAsync(content, ct);
@@ -328,6 +331,7 @@ public class SupportController(
         return Ok(new SupportReporterResponse
         {
             Identified = true,
+            AccountId = reporter.Id,
             Name = reporter.Name,
             Email = reporter.Email,
             EmailConfirmed = reporter.Email is not null && reporter.EmailConfirmedAt is not null,

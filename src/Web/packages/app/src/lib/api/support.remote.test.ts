@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isHttpError, isRedirect } from "@sveltejs/kit";
+import { isHttpError } from "@sveltejs/kit";
 import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 const createIssue = vi.fn();
@@ -45,14 +45,15 @@ beforeEach(() => {
 });
 
 describe("submitIssue", () => {
-  it("fails an issue the API refuses with 401 with a plain 401, for the browser to send the person to sign in", async () => {
-    createIssue.mockRejectedValue({ status: 401 });
+  it.each(["github", "operator"])(
+    "answers a %s report from an expired session without a 401, which would lose the draft",
+    async (channel) => {
+      getSupportConfig.mockResolvedValue({ reporterShared: true });
+      createIssue.mockRejectedValue({ status: 401 });
 
-    const thrown = await submit();
-
-    expect(isHttpError(thrown) && thrown.status).toBe(401);
-    expect(isRedirect(thrown)).toBe(false);
-  });
+      expect(await submit({ channel })).toEqual({ signedOut: true });
+    }
+  );
 
   it("reports another refusal as its own failure", async () => {
     createIssue.mockRejectedValue({ status: 403 });
@@ -66,15 +67,15 @@ describe("submitIssue", () => {
 describe("who sent the issue", () => {
   const accountBilling = { mode: "api", url: "https://operator.example/support" };
 
-  /** The two arguments after the images: the typed address, and whether the form gave its notice. */
+  /** The two arguments after the images: the typed address, and the account that the form showed. */
   const reporterArguments = () => createIssue.mock.calls[0].slice(10);
 
-  it("passes the typed address and the notice of the form to the API", async () => {
+  it("passes the typed address and the account that the form showed to the API", async () => {
     createIssue.mockResolvedValue({ issueNumber: 1 });
 
-    await submit({ contactEmail: "ada@example.test", shareReporter: "true" });
+    await submit({ contactEmail: "ada@example.test", shownAccountId: "account-1" });
 
-    expect(reporterArguments()).toEqual(["ada@example.test", true]);
+    expect(reporterArguments()).toEqual(["ada@example.test", "account-1"]);
   });
 
   it("asks the API to name nobody when the form gave no notice", async () => {
@@ -82,18 +83,18 @@ describe("who sent the issue", () => {
 
     await submit();
 
-    expect(reporterArguments()).toEqual([undefined, false]);
+    expect(reporterArguments()).toEqual([undefined, undefined]);
   });
 
   it("sends an account report through the API when the server shares the reporter", async () => {
     getSupportConfig.mockResolvedValue({ accountBilling, reporterShared: true });
     createIssue.mockResolvedValue({ issueNumber: 1 });
 
-    await submit({ channel: "operator", template: "account", shareReporter: "true" });
+    await submit({ channel: "operator", template: "account", shownAccountId: "account-1" });
 
     expect(createIssue).toHaveBeenCalledOnce();
     expect(createIssue.mock.calls[0][0]).toBe("account");
-    expect(reporterArguments()).toEqual([undefined, true]);
+    expect(reporterArguments()).toEqual([undefined, "account-1"]);
     expect(fetchStub).not.toHaveBeenCalled();
   });
 
@@ -105,13 +106,13 @@ describe("who sent the issue", () => {
       channel: "operator",
       template: "account",
       contactEmail: "ada@example.test",
-      shareReporter: "true",
+      shownAccountId: "account-1",
     });
 
     expect(createIssue).not.toHaveBeenCalled();
     expect(fetchStub.mock.calls[0][0]).toBe(accountBilling.url);
     const sent = fetchStub.mock.calls[0][1].body as FormData;
     expect(sent.has("contactEmail")).toBe(false);
-    expect(sent.has("shareReporter")).toBe(false);
+    expect(sent.has("shownAccountId")).toBe(false);
   });
 });
