@@ -104,11 +104,11 @@
   /** What to do about each saved channel that does not send, so that the next test reaches it. */
   const channelsToRepair = $derived((status.channels ?? []).map(toChannelDef).filter(isNotSending));
   /**
-   * A channel that would work while Nocturne is closed, if it did send, needs its repair and no
-   * other place.
+   * Whether the test arrived nowhere and a channel that works while Nocturne is closed does not
+   * send: it then needs its repair, not another place.
    */
   const closedChannelToRepair = $derived(
-    channelsToRepair.some((c) => c.channelType !== ChannelType.InApp)
+    arrived.length === 0 && channelsToRepair.some((c) => c.channelType !== ChannelType.InApp)
   );
   const needsAcknowledgement = $derived(
     !status.needsDeliveryWhileClosed && arrived.length > 0 && !arrivedWhileClosed
@@ -236,7 +236,7 @@
 
   /** Takes the state of each channel as it was when the test was sent, and leaves the edits alone. */
   async function readChannelStates() {
-    // The send refreshed the query, so this is the new answer. Without one the test still stands.
+    // The send refreshed the query, so this is the new answer.
     const read = await Promise.resolve(getAlertSetup()).catch(() => null);
     if (!read) return;
     status = read;

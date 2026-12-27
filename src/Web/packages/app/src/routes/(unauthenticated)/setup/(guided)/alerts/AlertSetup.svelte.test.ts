@@ -410,6 +410,16 @@ describe("alerts guided page", () => {
       ...over,
     });
 
+    /** A test whose only channel does not send. */
+    const failedTest: AlertSetupTest = {
+      ...sentTest,
+      deliveries: [{ id: "delivery-1", channelType: ChannelType.DiscordChannel, status: "failed" }],
+    };
+    function failTest() {
+      api.send.mockResolvedValue(failedTest);
+      api.test = failedTest;
+    }
+
     function savedTo(...channels: AlertRuleChannelResponse[]): AlertSetupStatus {
       return status({ saved: true, toThisDevice: false, channels });
     }
@@ -549,6 +559,7 @@ describe("alerts guided page", () => {
       };
       const before = { ...savedTo(stopped()), ...caregiver };
       api.save.mockResolvedValue(before);
+      failTest();
       api.keep.mockResolvedValue({
         ...savedTo(stopped({ state: AlertChannelState.Active, stopsAt: undefined })),
         ...caregiver,
@@ -581,6 +592,7 @@ describe("alerts guided page", () => {
         needsDeliveryWhileClosed: true,
       };
       api.save.mockResolvedValue(waiting);
+      failTest();
       render(AlertSetup, { status: waiting, voice: self });
 
       await page.getByRole("button", { name: "Send a test alert" }).click();
@@ -719,14 +731,7 @@ describe("alerts guided page", () => {
     ])(
       "says what to do about the one channel that is %s, beside a Yes that is off",
       async (state, what) => {
-        const failed = {
-          ...sentTest,
-          deliveries: [
-            { id: "delivery-1", channelType: ChannelType.DiscordChannel, status: "failed" },
-          ],
-        };
-        api.send.mockResolvedValue(failed);
-        api.test = failed;
+        failTest();
         const channel = stopped({ state, destinationLabel: "Family" });
         render(AlertSetup, { status: savedTo(channel), voice: self });
 
@@ -755,14 +760,7 @@ describe("alerts guided page", () => {
     });
 
     it("does not ask to accept alerts on an open page only when the channel does not send", async () => {
-      const failed = {
-        ...sentTest,
-        deliveries: [
-          { id: "delivery-1", channelType: ChannelType.DiscordChannel, status: "failed" },
-        ],
-      };
-      api.send.mockResolvedValue(failed);
-      api.test = failed;
+      failTest();
       api.save.mockResolvedValue(savedTo(stopped()));
       render(AlertSetup, { status: savedTo(stopped()), voice: self });
 
@@ -945,7 +943,19 @@ describe("alerts guided page", () => {
     });
 
     it("needs a caregiver's test to arrive where it works while Nocturne is closed", async () => {
-      await sendFrom({ routing: AlertRouting.ToYouAsCaregiver, needsDeliveryWhileClosed: true });
+      await sendFrom({
+        routing: AlertRouting.ToYouAsCaregiver,
+        needsDeliveryWhileClosed: true,
+        channels: [
+          {
+            id: "c2",
+            channelType: ChannelType.ResendEmail,
+            destination: "two@example.invalid",
+            state: AlertChannelState.Stopped,
+            typedIn: true,
+          },
+        ],
+      });
 
       await thisDevice().click();
       await expect.element(page.getByTestId("alerts-needs-closed-channel")).toBeVisible();
