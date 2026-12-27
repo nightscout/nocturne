@@ -15,7 +15,7 @@ public class CalibrationControllerTests
 
     private CalibrationController CreateController()
     {
-        var controller = new CalibrationController(_repoMock.Object);
+        var controller = new CalibrationController(_repoMock.Object, TimeProvider.System);
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         return controller;
     }

@@ -10,11 +10,11 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// <summary>
 /// The latest-by-source reads probe <c>ix_state_spans_tenant_source_category_start</c> once per
 /// category. The query the repository actually sends is captured and explained as
-/// <c>nocturne_app</c>, over enough rows that a scan would be the planner's choice without the index.
+/// <c>nocturne_app</c>, over enough rows that a scan would be the planner's choice without the index. The tenant has
+/// several sources: with one, <c>ix_state_spans_tenant_category_start</c> answers as fast.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class StateSpanLatestStartPlanTests(RlsCompletenessFixture fx)
+public class StateSpanLatestStartPlanTests() : MigratedDatabase("span_latest_start_plan")
 {
     private const int Rows = 20_000;
     private const string Source = "aaps";
@@ -37,12 +37,12 @@ public class StateSpanLatestStartPlanTests(RlsCompletenessFixture fx)
     {
         var tenant = Guid.NewGuid();
         await PlanTestSupport.SeedAsync(
-            fx, tenant, "state_spans",
+            this, tenant, "state_spans",
             "(id, tenant_id, category, state, start_timestamp, source, created_at, updated_at)",
-            $"gen_random_uuid(), @tid, (ARRAY['PumpMode','PumpConnectivity','Override','Profile','Exercise','Illness','Travel','DataExclusion','TemporaryTarget','Motion','LoopSuspension'])[1 + g % 11], 's', now() - make_interval(mins => g), '{Source}', now(), now()",
+            $"gen_random_uuid(), @tid, (ARRAY['PumpMode','PumpConnectivity','Override','Profile','Exercise','Illness','Travel','DataExclusion','TemporaryTarget','Motion','LoopSuspension'])[1 + g % 11], 's', now() - make_interval(mins => g), CASE WHEN g % 4 = 0 THEN '{Source}' ELSE 'other-' || g % 4 END, now(), now()",
             Rows);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();

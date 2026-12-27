@@ -345,6 +345,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
           fingerprint(realtimeStore.bgChecks),
           fingerprint(realtimeStore.notes),
           fingerprint(realtimeStore.deviceEvents),
+          fingerprint(realtimeStore.basalInjections),
           fingerprint(realtimeStore.deviceStatuses),
         ].join("|")
       : null

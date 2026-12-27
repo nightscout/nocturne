@@ -18,7 +18,7 @@ public enum LoopCardTone
     /// <summary>The loop runs open, or is late.</summary>
     Warning,
 
-    /// <summary>The loop is urgently late.</summary>
+    /// <summary>The loop is urgently late, or its cycle failed.</summary>
     Urgent,
 }
 
@@ -47,6 +47,9 @@ public sealed record LoopCard(string Word, LoopCardTone Tone, long AgeMills, dou
 
     private static (string Word, LoopCardTone Tone) StateOf(ApsSnapshot cycle, long age, V4LoopStatus? served)
     {
+        if (Failed(cycle, served))
+            return ("Error", LoopCardTone.Urgent);
+
         var (lateAfter, urgentAfter) = Limits(served);
         if (age >= lateAfter)
             return ("Not recent", age >= urgentAfter ? LoopCardTone.Urgent : LoopCardTone.Warning);
@@ -59,6 +62,14 @@ public sealed record LoopCard(string Word, LoopCardTone Tone, long AgeMills, dou
             null => ("", LoopCardTone.None),
         };
     }
+
+    /// <summary>
+    /// Whether <paramref name="cycle"/> failed, by its own status, since the summary can hold another cycle. For the
+    /// same cycle the server's word counts too: a newer server can know a failure that this client does not.
+    /// </summary>
+    private static bool Failed(ApsSnapshot cycle, V4LoopStatus? served) =>
+        ApsStoredColumns.LoopFailure(cycle.LoopJson) is not null
+        || (served is { Failure: not null } && served.CycleMills == cycle.Mills);
 
     /// <summary>
     /// The ages the server calls late. The summary can hold another cycle than the page, so the limits are taken as

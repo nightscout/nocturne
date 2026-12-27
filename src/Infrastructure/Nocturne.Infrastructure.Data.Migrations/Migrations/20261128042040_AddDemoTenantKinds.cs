@@ -1,5 +1,4 @@
-﻿using System;
-using Microsoft.EntityFrameworkCore.Migrations;
+﻿using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
@@ -7,39 +6,27 @@ namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <summary>
     /// Gives each demo tenant a kind, the existing one being the host, and the host the demo clinic's team. The index
-    /// goes through <see cref="ConcurrentIndexBuilder"/>.
+    /// goes through <see cref="ConcurrentIndexBuilder"/>, so every step before it can run twice.
     /// </summary>
     public partial class AddDemoTenantKinds : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<Guid>(
-                name: "clinic_team_id",
-                table: "tenant_demo_config",
-                type: "uuid",
-                nullable: true);
+            migrationBuilder.Sql("""
+                ALTER TABLE tenant_demo_config
+                    ADD COLUMN IF NOT EXISTS clinic_team_id uuid,
+                    ADD COLUMN IF NOT EXISTS kind character varying(16) NOT NULL DEFAULT 'host';
 
-            migrationBuilder.AddColumn<string>(
-                name: "kind",
-                table: "tenant_demo_config",
-                type: "character varying(16)",
-                maxLength: 16,
-                nullable: false,
-                defaultValue: "host");
+                ALTER TABLE tenant_demo_config
+                    DROP CONSTRAINT IF EXISTS ck_tenant_demo_config_kind,
+                    ADD CONSTRAINT ck_tenant_demo_config_kind CHECK (kind IN ('host', 'person'));
 
-            migrationBuilder.AddCheckConstraint(
-                name: "ck_tenant_demo_config_kind",
-                table: "tenant_demo_config",
-                sql: "kind IN ('host', 'person')");
-
-            migrationBuilder.AddForeignKey(
-                name: "FK_tenant_demo_config_teams_clinic_team_id",
-                table: "tenant_demo_config",
-                column: "clinic_team_id",
-                principalTable: "teams",
-                principalColumn: "id",
-                onDelete: ReferentialAction.SetNull);
+                ALTER TABLE tenant_demo_config
+                    DROP CONSTRAINT IF EXISTS "FK_tenant_demo_config_teams_clinic_team_id",
+                    ADD CONSTRAINT "FK_tenant_demo_config_teams_clinic_team_id"
+                        FOREIGN KEY (clinic_team_id) REFERENCES teams (id) ON DELETE SET NULL;
+                """);
 
             ConcurrentIndexBuilder.Build(
                 migrationBuilder, "ix_tenant_demo_config_clinic_team_id", "ON tenant_demo_config (clinic_team_id)");

@@ -226,12 +226,12 @@ public class AlertReplayReadScopeTests
         service
             .Setup(s => s.ReplayAsync(
                 It.IsAny<DateOnly?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OneTimelinePerCategory());
         service
             .Setup(s => s.ReplayDryRunAsync(
                 It.IsAny<DateOnly?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<ReplayRuleOverride>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ReplayRuleOverride>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OneTimelinePerCategory());
 
         var httpContext = new DefaultHttpContext();

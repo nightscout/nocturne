@@ -38,7 +38,20 @@ internal sealed record ServedRows(
     IReadOnlyCollection<StoredTreatmentRow> Written, IReadOnlyCollection<StoredTreatmentRow> Around, IReadOnlyList<Treatment> Treatments);
 
 /// <summary>A treatment as reads serve it after a write, and whether a client that held what reads served before holds none under its id.</summary>
-internal sealed record ServedChange(Treatment Served, bool Created);
+internal sealed record ServedChange(Treatment Served, bool Created)
+{
+    /// <summary>
+    /// Whether only the time it was last modified changed, by a move of its records or its note to another group: clients
+    /// hold that time, and upstream is not told.
+    /// </summary>
+    public bool OnlyStamped { get; init; }
+
+    /// <summary>
+    /// Whether a client may hold a document under the id of a created treatment after all: its record left a duplicate
+    /// group that can have been joined without a word to clients (<see cref="Nocturne.Core.Contracts.Events.RecordTypeChange.Separated"/>).
+    /// </summary>
+    public bool MayBeHeld { get; init; }
+}
 
 /// <summary>What clients are to be told of a write, each treatment once.</summary>
 internal sealed record ToldChanges(IReadOnlyList<ServedChange> Changes)
@@ -71,6 +84,12 @@ internal sealed record ServedCopies(
 {
     /// <summary>The rows of each duplicate group that was read.</summary>
     public IReadOnlyList<IReadOnlyList<Guid>> Groups { get; init; } = [];
+
+    /// <summary>
+    /// The carbs that were a treatment of their own before the write and are served in a meal of
+    /// <see cref="Changes"/> since, marked deleted.
+    /// </summary>
+    public IReadOnlyList<Treatment> Removed { get; init; } = [];
 }
 
 /// <summary>The treatments reads serve some rows as, and the rows of each duplicate group they are in.</summary>
@@ -78,14 +97,16 @@ internal sealed record ServedCopies(
 /// <param name="Groups">The groups.</param>
 /// <param name="Gone">The ids the deleted ones of the rows were served under, but for those a record shown in their place is served under.</param>
 /// <param name="InPlaceOf">
-/// The rows reads show in place of a deleted one, or a Note or calculation that was part of its treatment, with the ids that one
+/// The rows reads show in place of a deleted one, or a Note or part of a dose that was part of its treatment, with the ids that one
 /// can have been served under.
 /// </param>
-/// <param name="Folded">The carb intakes, Notes and calculations among the rows that are served in the treatment of another record.</param>
-/// <param name="Calculations">The calculations written with the dose that leads a treatment, by that dose.</param>
+/// <param name="Folded">The carb intakes, Notes and parts of doses among the rows that are served in the treatment of another record.</param>
+/// <param name="DoseParts">
+/// The parts (<see cref="LegacyTreatmentTables.IsPartOfDose"/>) written with the dose that leads a treatment, by that dose.
+/// </param>
 internal sealed record ServedByRows(
     IReadOnlyList<Treatment> Served, IReadOnlyList<IReadOnlyList<Guid>> Groups, IReadOnlySet<string> Gone,
-    IReadOnlyDictionary<Guid, IReadOnlySet<string>> InPlaceOf, IReadOnlySet<Guid> Folded, ILookup<Guid, Guid> Calculations)
+    IReadOnlyDictionary<Guid, IReadOnlySet<string>> InPlaceOf, IReadOnlySet<Guid> Folded, ILookup<Guid, Guid> DoseParts)
 {
     /// <summary>The carb intakes served in a meal, as the treatment each is when it is served apart.</summary>
     public IReadOnlyDictionary<Guid, Treatment> CarbsApart { get; init; } = new Dictionary<Guid, Treatment>();
@@ -111,4 +132,11 @@ internal sealed record ServedReshape(
 /// The temp basals among them, by row, that are a hidden copy or start close enough to one to be its duplicate. One
 /// is read back by its own row, so <paramref name="Served"/> shows it apart from its duplicate group.
 /// </param>
-internal sealed record TreatmentReadBack(IReadOnlyList<Treatment?> Served, IReadOnlySet<Guid> BesideCopies);
+internal sealed record TreatmentReadBack(IReadOnlyList<Treatment?> Served, IReadOnlySet<Guid> BesideCopies)
+{
+    /// <summary>
+    /// The boluses among <see cref="Served"/>, by index, without the carbs of another time that upstream holds in a
+    /// document of their own: sent with the bolus, those carbs would count twice there.
+    /// </summary>
+    public IReadOnlyDictionary<int, Treatment> WithoutCarbsApart { get; init; } = new Dictionary<int, Treatment>();
+}

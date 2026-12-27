@@ -87,21 +87,15 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         return entities.Select(PatientDeviceMapper.ToDomainModel);
     }
 
-    /// <summary>
-    /// Gets patient devices that were active within a date range.
-    /// </summary>
-    /// <param name="from">The start of the date range.</param>
-    /// <param name="to">The end of the date range.</param>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>A collection of patient devices active in the range.</returns>
+    /// <inheritdoc />
     public async Task<IEnumerable<PatientDevice>> GetByDateRangeAsync(
         DateTime from,
         DateTime to,
         CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var fromDate = DateOnly.FromDateTime(from);
-        var toDate = DateOnly.FromDateTime(to);
+        var fromDate = ShiftDay(from, -1);
+        var toDate = ShiftDay(to, 1);
 
         var entities = await ctx.PatientDevices
             .AsNoTracking()
@@ -114,6 +108,11 @@ public class PatientDeviceRepository : IPatientDeviceRepository
 
         return entities.Select(PatientDeviceMapper.ToDomainModel);
     }
+
+    /// <summary>The UTC day of <paramref name="utc"/> moved by <paramref name="days"/>, within the days a date can hold.</summary>
+    private static DateOnly ShiftDay(DateTime utc, int days) =>
+        DateOnly.FromDayNumber(Math.Clamp(
+            DateOnly.FromDateTime(utc).DayNumber + days, DateOnly.MinValue.DayNumber, DateOnly.MaxValue.DayNumber));
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<PatientDevice>> GetByDeviceIdsAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken ct = default)
@@ -207,6 +206,61 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         entity.DeletedAt = _time.GetUtcNow().UtcDateTime;
         await SaveAsync(ctx, IsCgm(entity.DeviceCategory), ct);
     }
+
+    /// <inheritdoc />
+    public async Task<MirroredDevices> MirrorAsync(
+        IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        if (await ctx.FindOrAddCopiesAsync([.. devices.Select(PatientDeviceMapper.ToEntity)], copiedBefore, ct) is not { } mirrored)
+            return new MirroredDevices(MirroredRows.None, 0, []);
+
+        var reranked = false;
+        var written = new List<(Guid SourceId, PatientDevice? Previous, PatientDeviceEntity Copy)>();
+        foreach (var device in devices)
+        {
+            if (!mirrored.Copies.TryGetValue(device.Id, out var copy))
+                continue;
+
+            var added = mirrored.Added.Contains(copy);
+            var previous = added ? null : PatientDeviceMapper.ToDomainModel(copy);
+            var order = EntityPriorityKeys.Snapshot(copy);
+            var rank = copy.Rank;
+            PatientDeviceMapper.UpdateEntity(copy, device);
+            if (copy.IsPrimary)
+                copy.Rank = rank;
+            copy.DeviceId = previous is not null && IsSameHardware(previous, device) ? previous.DeviceId : null;
+            reranked |= added
+                ? IsCgm(device.DeviceCategory)
+                : (IsCgm(previous!.DeviceCategory) || IsCgm(device.DeviceCategory))
+                    && (previous.DeviceCategory != device.DeviceCategory || !order.SequenceEqual(EntityPriorityKeys.Snapshot(copy)));
+            written.Add((device.Id, previous, copy));
+        }
+
+        await ctx.ExecuteInTransactionAsync(async token =>
+        {
+            await ctx.SaveChangesAsync(token);
+
+            // Devices with no rank and one start date go by when they were created, the newest first, and then by
+            // an id, which a copy does not keep.
+            var place = 0;
+            foreach (var (_, _, copy) in written.Where(w => mirrored.Added.Contains(w.Copy)))
+                copy.SysCreatedAt = copy.SysCreatedAt.AddMicroseconds(-place++);
+            if (place > 1)
+                await ctx.SaveChangesAsync(token);
+
+            if (reranked)
+                await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
+        }, ct);
+
+        return new MirroredDevices(
+            mirrored.Rows, mirrored.SkippedDeleted,
+            [.. written.Select(w => new MirroredDevice(w.SourceId, w.Previous, PatientDeviceMapper.ToDomainModel(w.Copy)))]);
+    }
+
+    private static bool IsSameHardware(PatientDevice stored, PatientDevice sent) =>
+        (stored.DeviceCategory, stored.Manufacturer, stored.Model, stored.SerialNumber)
+        == (sent.DeviceCategory, sent.Manufacturer, sent.Model, sent.SerialNumber);
 
     /// <inheritdoc />
     public async Task<IEnumerable<PatientDevice>> ReorderAsync(

@@ -28,6 +28,10 @@ export interface ChartLabels {
   extendedBolus: string;
   /** Said under an insulin on board that holds an extended bolus of which the details are not known. */
   extendedBolusCountedWhole: string;
+  /** Said of an extended bolus in the basal area: which bolus marker is the same insulin. */
+  basalCountedByBolus: (units: string, time: string) => string;
+  /** Said of a bolus whose extended part the basal area shows too. */
+  extendedPartInBasal: string;
   scheduled: string;
   scheduledBasal: string;
   suspended: string;
@@ -132,6 +136,7 @@ type ChartLabelFunction =
   | "carbAmount"
   | "fluidAmount"
   | "basalRate"
+  | "basalCountedByBolus"
   | "noteFrom"
   | "basalInjection"
   | "rangeLimits"
@@ -158,6 +163,7 @@ export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels
     carbAmount,
     fluidAmount,
     basalRate,
+    basalCountedByBolus,
     noteFrom,
     basalInjection,
     rangeLimits,
@@ -179,6 +185,7 @@ export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels
       carbAmount: carbAmount(FIRST),
       fluidAmount: fluidAmount(FIRST),
       basalRate: basalRate(FIRST),
+      basalCountedByBolus: basalCountedByBolus(FIRST, SECOND),
       noteFrom: noteFrom(FIRST),
       basalInjection: basalInjection(FIRST, SECOND),
       rangeLimits: rangeLimits(FIRST, SECOND),
@@ -213,6 +220,7 @@ export function deserializeChartLabels(data: SerializedChartLabels): ChartLabels
     carbAmount: (grams) => fill(data.templates.carbAmount, grams),
     fluidAmount: (milliliters) => fill(data.templates.fluidAmount, milliliters),
     basalRate: (rate) => fill(data.templates.basalRate, rate),
+    basalCountedByBolus: (units, time) => fill(data.templates.basalCountedByBolus, units, time),
     noteFrom: (author) => fill(data.templates.noteFrom, author),
     basalInjection: (units, name) => fill(data.templates.basalInjection, units, name ?? ""),
     rangeLimits: (low, high) => fill(data.templates.rangeLimits, low, high),

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -20,6 +21,7 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// changed included.
 /// </summary>
 public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
+    where T : class
 {
     private readonly HttpClient _httpClient;
     private readonly IConnectorConfigurationLoader<NightscoutConnectorConfiguration> _configLoader;
@@ -30,6 +32,8 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     // Cached per sink instance. Sinks are transient (resolved from a scope per request),
     // so this avoids repeated DB reads within a single request that writes multiple entities.
     private NightscoutConnectorConfiguration? _cachedConfig;
+
+    private readonly ConditionalWeakTable<T, object> _accepted = [];
 
     protected NightscoutWriteBackSink(
         HttpClient httpClient,
@@ -44,9 +48,6 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         _tenant = tenant;
         _logger = logger;
     }
-
-    /// <inheritdoc cref="ITreatmentUpstreamDeletion.HasSentLately"/>
-    public bool HasSentLately => _circuitBreaker.HasWrittenLately(_tenant.TenantId);
 
     /// <summary>
     /// The Nightscout API v1 endpoint path (e.g. "/api/v1/entries").
@@ -82,7 +83,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         {
             var batch = items.Skip(i).Take(batchSize).ToList();
             if (await SendCreatedAsync(config, batch, ct) is { Count: > 0 } accepted)
-                await AfterWrittenAsync(config, accepted, ct);
+                await AcceptedAsync(config, accepted, ct);
         }
     }
 
@@ -92,7 +93,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             return;
 
         if (await SendCreatedAsync(config, [item], ct) is { Count: > 0 } accepted)
-            await AfterWrittenAsync(config, accepted, ct);
+            await AcceptedAsync(config, accepted, ct);
     }
 
     /// <summary>Sends each created item <paramref name="asUpdate"/> picks as an update, and the rest as creates.</summary>
@@ -103,14 +104,21 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             await OnUpdatedAsync(item, ct);
     }
 
-    public async Task OnUpdatedAsync(T item, CancellationToken ct = default)
+    public virtual async Task OnUpdatedAsync(T item, CancellationToken ct = default)
     {
         if (NightscoutPull.IsUnderWay || await ResolveIfReadyAsync(ct) is not { } config)
             return;
 
         item = await AsHeldUpstreamAsync(item, ct);
         if (await SendUpdatedAsync(config, item, ct))
-            await AfterWrittenAsync(config, [item], ct);
+            await AcceptedAsync(config, [item], ct);
+    }
+
+    private Task AcceptedAsync(NightscoutConnectorConfiguration config, IReadOnlyList<T> items, CancellationToken ct)
+    {
+        foreach (var item in items)
+            _accepted.AddOrUpdate(item, item);
+        return AfterWrittenAsync(config, items, ct);
     }
 
     /// <summary>An updated record as the document upstream holds for it: the record itself, unless a sink knows otherwise.</summary>
@@ -235,6 +243,112 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         await ExchangeAsync(
             config, HttpMethod.Delete,
             copy.IsStringId ? $"{Endpoint}/?{In("_id", [copy.Id]).TrimEnd('&')}" : $"{Endpoint}/{copy.Id}", ct) is not null;
+
+    /// <summary>
+    /// Every copy upstream holds of the record <paramref name="id"/> names (<see cref="FindHeldAsync"/>), or null when it
+    /// could not say.
+    /// </summary>
+    protected virtual Task<IReadOnlyList<UpstreamCopy>?> FindEveryCopyAsync(
+        NightscoutConnectorConfiguration config, string id, CancellationToken ct) => FindHeldAsync(config, id, _ => false, ct);
+
+    /// <summary>Whether a delete the collection offers reaches <paramref name="copy"/>.</summary>
+    protected virtual bool CanRemove(UpstreamCopy copy) => true;
+
+    /// <summary>
+    /// Removes <paramref name="document"/>: the copies that hold its id as their <c>identifier</c>, or every copy of the
+    /// record when an edit wrote onto the original upstream held (<see cref="SentDocument.IsNocturnes"/> is false). A food
+    /// or a profile is deleted by its <c>_id</c> instead. For a record an app uploaded, a copy held by its <c>_id</c> alone
+    /// is that app's own.
+    /// </summary>
+    /// <returns>Whether upstream holds none of them now, as far as it answered.</returns>
+    protected virtual async Task<bool> RemoveSentAsync(NightscoutConnectorConfiguration config, SentDocument document, CancellationToken ct)
+    {
+        if (await FindEveryCopyAsync(config, document.Id, ct) is not { } held)
+            return false;
+
+        var removed = true;
+        foreach (var copy in held.Where(copy => !document.IsNocturnes || LegacyIdCase.NamesUpstream(copy.Identifier, document.Id)))
+        {
+            if (CanRemove(copy))
+            {
+                removed &= await RemoveAsync(config, copy, ct);
+                continue;
+            }
+
+            removed = false;
+            _logger.LogWarning(
+                    "Nightscout holds {CopyId} under an id its {Endpoint} delete cannot reach, so it stays there", copy.Id, Endpoint);
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// <see cref="IUpstreamDeletion{T}.DeletingAsync{TResult}"/>, with <paramref name="readSent"/> giving the documents the
+    /// records were sent as.
+    /// </summary>
+    protected async Task<TResult> DeletingAsync<TResult>(
+        Func<Task<IEnumerable<SentDocument>>> readSent, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct)
+    {
+        IReadOnlyCollection<SentDocument> sent = [];
+        await LoggingUnsentDeleteAsync(async () =>
+        {
+            if (!NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is not null)
+                sent = [.. await readSent()];
+        }, ct);
+
+        var result = await delete();
+        if (sent.Count > 0 && deleted(result))
+            // The delete stands by now, so its caller giving up must not keep it from being answered and announced.
+            await RemoveAsync(sent, CancellationToken.None);
+        return result;
+    }
+
+    /// <inheritdoc cref="IUpstreamDeletion{T}.RemoveAsync"/>
+    public Task RemoveAsync(IReadOnlyCollection<string> sentIds, CancellationToken ct = default) =>
+        RemoveAsync(OwnDocuments(sentIds), ct);
+
+    /// <summary>The documents under <paramref name="sentIds"/>, each proven to be one write-back stored.</summary>
+    protected static IReadOnlyCollection<SentDocument> OwnDocuments(IEnumerable<string> sentIds) =>
+        [.. sentIds.Select(id => new SentDocument(id, IsNocturnes: true))];
+
+    /// <inheritdoc cref="IUpstreamDeletion{T}.RemoveAcceptedAsync"/>
+    public async Task RemoveAcceptedAsync(T sent, CancellationToken ct = default)
+    {
+        if (!_accepted.TryGetValue(sent, out _))
+            return;
+
+        IReadOnlyCollection<SentDocument> documents = [];
+        await LoggingUnsentDeleteAsync(async () => documents = await OwnDocumentsOfAsync(sent, ct), ct);
+        await RemoveAsync(documents, ct);
+    }
+
+    /// <summary>The documents upstream may hold of <paramref name="sent"/> that only write-back can have stored; none unless a sink names them.</summary>
+    protected virtual Task<IReadOnlyCollection<SentDocument>> OwnDocumentsOfAsync(T sent, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyCollection<SentDocument>>([]);
+
+    private Task RemoveAsync(IReadOnlyCollection<SentDocument> documents, CancellationToken ct) =>
+        LoggingUnsentDeleteAsync(async () =>
+        {
+            foreach (var document in documents)
+            {
+                if (await ResolveIfReadyAsync(ct) is not { } config)
+                    return;
+                await RemoveSentAsync(config, document, ct);
+            }
+        }, ct);
+
+    private async Task LoggingUnsentDeleteAsync(Func<Task> act, CancellationToken ct)
+    {
+        try
+        {
+            await act();
+        }
+        catch (Exception ex) when (ex is UnusableConnectorAddressException || ConnectorFaults.IsStoreFailure(ex, ct))
+        {
+            LogNotSent(ex, HttpMethod.Delete);
+        }
+    }
 
     /// <returns>The response body, or null when the request failed (counted against the breaker) or write-back is paused.</returns>
     protected async Task<string?> ExchangeAsync(

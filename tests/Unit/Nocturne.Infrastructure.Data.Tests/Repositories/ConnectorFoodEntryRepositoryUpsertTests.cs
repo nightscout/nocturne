@@ -6,6 +6,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
@@ -56,6 +57,36 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         Carbs = 10,
         Food = new ConnectorFoodImport { ExternalId = "food-1", Name = foodName, Carbs = 10 },
     };
+
+    [Fact]
+    public async Task OnlyTheEntriesTheSourceNamesAsDeletedAreMarked_AndOneWithLiveCarbsStays()
+    {
+        await _repository.UpsertAsync([Import(entryId: "gone"), Import(entryId: "matched"), Import(entryId: "left"), Import(entryId: "kept")]);
+        var intake = new CarbIntakeEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = DateTime.UtcNow, Carbs = 10 };
+        _context.CarbIntakes.Add(intake);
+        await _context.SaveChangesAsync();
+        await _repository.SetResolutionAsync(
+            [(await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.ExternalEntryId == "matched")).Id],
+            ConnectorFoodEntryStatus.Matched, intake.Id);
+        await _repository.SetResolutionAsync(
+            [(await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.ExternalEntryId == "left")).Id],
+            ConnectorFoodEntryStatus.Matched, Guid.NewGuid());
+        var at = new DateTimeOffset(2026, 7, 21, 8, 0, 0, TimeSpan.Zero);
+
+        (await _repository.MarkDeletedAsync("another-connector", ["gone"], at)).Should().BeEmpty();
+        var marked = await _repository.MarkDeletedAsync(Source, ["gone", "matched", "left", "unknown"], at);
+
+        var entries = await _context.ConnectorFoodEntries.AsNoTracking().ToDictionaryAsync(e => e.ExternalEntryId);
+        marked.Should().BeEquivalentTo([entries["gone"].Id, entries["left"].Id]);
+        entries["left"].MatchedCarbIntakeId.Should().BeNull();
+        entries.ToDictionary(e => e.Key, e => e.Value.Status).Should().BeEquivalentTo(new Dictionary<string, ConnectorFoodEntryStatus>
+        {
+            ["gone"] = ConnectorFoodEntryStatus.Deleted,
+            ["matched"] = ConnectorFoodEntryStatus.Matched,
+            ["left"] = ConnectorFoodEntryStatus.Deleted,
+            ["kept"] = ConnectorFoodEntryStatus.Pending,
+        });
+    }
 
     private async Task SoftDeleteFoodAsync(bool byUser)
     {
@@ -406,6 +437,37 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         (await _repository.UpsertAsync([Import("soup")])).EntriesToMatch.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(10, null)]
+    public async Task AnAmountTheSourceNoLongerSends_IsUnknownButAStored0Stays(int stored, int? kept)
+    {
+        var first = Import();
+        (first.Carbs, first.Protein, first.Fat, first.Energy) = (stored, stored, stored, stored);
+        await _repository.UpsertAsync([first]);
+
+        var upsert = await _repository.UpsertAsync([Unmeasured()]);
+
+        var entry = upsert.Entries.Single();
+        (entry.Carbs, entry.Protein, entry.Fat, entry.Energy)
+            .Should().Be(((decimal?)kept, (decimal?)kept, (decimal?)kept, (decimal?)kept));
+        upsert.EntriesToMatch.Count.Should().Be(kept is null ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task AnEntryStoredUnderItsUnmeasuredId_TakesItsIdOnceTheCarbsAreKnown()
+    {
+        var id = (await _repository.UpsertAsync([Unmeasured("unmeasured")])).Entries.Single().Id;
+        var known = Import("soup", "with-carbs");
+        known.UnmeasuredEntryIds = ["never-stored", "unmeasured"];
+
+        await _repository.UpsertAsync([known]);
+        await _repository.UpsertAsync([known]);
+
+        (await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync())
+            .Should().Match<ConnectorFoodEntryEntity>(e => e.Id == id && e.ExternalEntryId == "with-carbs" && e.Carbs == 10);
+    }
+
     [Fact]
     public async Task AnImportThatLeavesOutTheFood_KeepsTheStoredName()
     {
@@ -426,5 +488,186 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
             Armed && eventData.Context!.ChangeTracker.Entries<ConnectorFoodEntryEntity>().Any(e => e.State == EntityState.Added)
                 ? throw new InvalidOperationException("save refused")
                 : base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+
+    private static readonly DateTimeOffset Breakfast = new(2026, 7, 20, 8, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Dinner = Breakfast.AddHours(11);
+
+    private static ConnectorFoodEntryImport Toast(string entryId, DateTimeOffset at, decimal carbs = 20) => new()
+    {
+        ConnectorSource = Source,
+        ExternalEntryId = entryId,
+        FormerExternalEntryId = "shared",
+        ConsumedAt = at,
+        MealName = "Meal",
+        Carbs = carbs,
+    };
+
+    private async Task<ConnectorFoodEntryEntity> StoreSharedAsync(DateTimeOffset at, decimal carbs = 20)
+    {
+        var import = Toast("shared", at, carbs);
+        import.FormerExternalEntryId = null;
+        await _repository.UpsertAsync([import]);
+        _context.ChangeTracker.Clear();
+        return await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync();
+    }
+
+    private async Task<Dictionary<string, Guid>> IdsAsync() =>
+        await _context.ConnectorFoodEntries.AsNoTracking().ToDictionaryAsync(entry => entry.ExternalEntryId, entry => entry.Id);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEntryWhoseCarbsBecomeKnown_IsMatchedOnlyWhenItsCarbsAreNotStoredWithIt(bool bringsItsCarbs)
+    {
+        ConnectorFoodEntryImport WithCarbs(decimal? carbs)
+        {
+            var import = Import();
+            import.Carbs = carbs;
+            import.BringsItsCarbs = bringsItsCarbs;
+            return import;
+        }
+        await _repository.UpsertAsync([WithCarbs(null)]);
+
+        var upsert = await _repository.UpsertAsync([WithCarbs(20)]);
+
+        upsert.EntriesToMatch.Should().HaveCount(bringsItsCarbs ? 0 : 1);
+        upsert.Recorrected.Should().HaveCount(bringsItsCarbs ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APurgedMatchThatWaitsAgain_IsMatchedOnlyWhenItsCarbsAreNotStoredWithIt(bool bringsItsCarbs)
+    {
+        _context.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
+        {
+            Id = Guid.CreateVersion7(),
+            ConnectorSource = Source,
+            ExternalEntryId = "entry-1",
+            Carbs = 10,
+            Status = ConnectorFoodEntryStatus.Deleted,
+            MatchedCarbIntakeId = Guid.CreateVersion7(),
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        var import = Import();
+        import.BringsItsCarbs = bringsItsCarbs;
+
+        var upsert = await _repository.UpsertAsync([import]);
+
+        upsert.Entries.Should().ContainSingle().Which.Status.Should().Be(ConnectorFoodEntryStatus.Pending);
+        upsert.EntriesToMatch.Should().HaveCount(bringsItsCarbs ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task ARowUnderASharedId_TakesTheIdOfTheMealAtItsTime()
+    {
+        var shared = await StoreSharedAsync(Dinner);
+
+        await _repository.UpsertAsync([Toast("breakfast", Breakfast), Toast("dinner", Dinner)]);
+
+        var ids = await IdsAsync();
+        ids.Keys.Should().BeEquivalentTo("breakfast", "dinner");
+        ids["dinner"].Should().Be(shared.Id);
+    }
+
+    [Fact]
+    public async Task ARowUnderASharedId_GoesToTheMealWithItsCarbs_WhenTwoAreAtItsTime()
+    {
+        var shared = await StoreSharedAsync(Dinner, carbs: 25);
+
+        await _repository.UpsertAsync([Toast("first", Dinner, 20), Toast("second", Dinner, 25)]);
+
+        (await IdsAsync())["second"].Should().Be(shared.Id);
+    }
+
+    [Fact]
+    public async Task ARowUnderASharedId_GoesToTheFirstMealAtItsTime_WhenNoneHasItsCarbs()
+    {
+        var shared = await StoreSharedAsync(Dinner, carbs: 1);
+
+        await _repository.UpsertAsync([Toast("first", Dinner, 20), Toast("second", Dinner, 25)]);
+
+        (await IdsAsync())["first"].Should().Be(shared.Id);
+    }
+
+    [Fact]
+    public async Task ARowUnderASharedId_StaysAsItIs_WhenNoMealIsAtItsTime()
+    {
+        var shared = await StoreSharedAsync(Dinner.AddDays(-1));
+
+        await _repository.UpsertAsync([Toast("dinner", Dinner, 25)]);
+
+        var ids = await IdsAsync();
+        ids["shared"].Should().Be(shared.Id);
+        ids.Should().ContainKey("dinner");
+        (await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(entry => entry.Id == shared.Id)).Carbs.Should().Be(20);
+    }
+
+    [Fact]
+    public async Task ARowUnderASharedId_StaysAsItIs_WhenTheOwnIdIsStored()
+    {
+        await _repository.UpsertAsync([Toast("dinner", Dinner)]);
+        var own = await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync();
+        var shared = Toast("shared", Dinner);
+        shared.FormerExternalEntryId = null;
+        await _repository.UpsertAsync([shared]);
+        _context.ChangeTracker.Clear();
+
+        await _repository.UpsertAsync([Toast("dinner", Dinner, 25)]);
+
+        var ids = await IdsAsync();
+        ids.Keys.Should().BeEquivalentTo("dinner", "shared");
+        ids["dinner"].Should().Be(own.Id);
+    }
+
+    [Fact]
+    public async Task ABlockUnderASharedId_KeepsOutOnlyWhatWasEatenBeforeThePurge()
+    {
+        await StoreSharedAsync(Dinner);
+        await _repository.PurgeSourceAsync(Source, keepOut: true);
+        _context.ChangeTracker.Clear();
+
+        await _repository.UpsertAsync([Toast("before", Dinner), Toast("after", DateTimeOffset.UtcNow.AddDays(1))]);
+
+        (await IdsAsync()).Keys.Should().Equal("after");
+    }
+
+    [Fact]
+    public async Task ARowUnderASharedIdThatAPurgeKeepsOut_IsNotTakenOver()
+    {
+        await StoreSharedAsync(Dinner);
+        await _repository.PurgeSourceAsync(Source, keepOut: true);
+        _context.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
+        {
+            Id = Guid.CreateVersion7(),
+            ConnectorSource = Source,
+            ExternalEntryId = "shared",
+            ConsumedAt = Dinner,
+            Status = ConnectorFoodEntryStatus.Deleted,
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        await _repository.UpsertAsync([Toast("dinner", Dinner)]);
+
+        (await IdsAsync()).Keys.Should().Equal("shared");
+    }
+
+    [Fact]
+    public async Task TheTakenIds_HaveTheirNames_AndNoneForAPurgedOne()
+    {
+        await _repository.UpsertAsync([Import(entryId: "purged")]);
+        await _repository.PurgeSourceAsync(Source, keepOut: true);
+        var named = Import(entryId: "named");
+        named.MealName = "Rice";
+        await _repository.UpsertAsync([named, Import(entryId: "nameless"), Import(entryId: "withdrawn")]);
+        await _context.ConnectorFoodEntries.Where(entry => entry.ExternalEntryId == "withdrawn")
+            .ExecuteUpdateAsync(s => s.SetProperty(entry => entry.Status, ConnectorFoodEntryStatus.Deleted));
+
+        (await _repository.GetTakenIdsAsync(Source, ["purged", "named", "nameless", "withdrawn", "free"]))
+            .Should().BeEquivalentTo(new Dictionary<string, string?> { ["purged"] = null, ["named"] = "Rice", ["nameless"] = "" });
+        (await _repository.GetTakenIdsAsync("glooko-connector", ["purged", "named"])).Should().BeEmpty();
     }
 }

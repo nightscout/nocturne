@@ -1,5 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { hoursText } from "#lib/utils/count-phrases.svelte.js";
   import { InsulinActionTimeSource, type InsulinActionTime } from "#lib/api/index.js";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
@@ -14,27 +16,37 @@
 
   const duration = $derived(hoursText(actionTime.hours ?? 0));
   const insulin = $derived(actionTime.primaryInsulinName);
+  const canChange = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "therapy.readwrite")
+  );
   const patientSettingsHref = resolve("/(authenticated)/settings/patient");
 </script>
+
+{#snippet whereToChange()}
+  {#if canChange}
+    You can change the time in
+    <a class="underline" href={patientSettingsHref}>patient settings</a>.
+  {/if}
+{/snippet}
 
 <p class="text-xs text-muted-foreground" data-testid="action-time" data-source={actionTime.source}>
   {#if actionTime.source === InsulinActionTimeSource.PrimaryInsulin}
     {#if voice.kind === "self"}
       Nocturne uses the action time of {insulin}, {duration}, for insulin on board and predictions,
-      in place of the value in your profile. It does not change your pump or AID app. You can change
-      the time in <a class="underline" href={patientSettingsHref}>patient settings</a>. Check it
-      with your care team.
+      in place of the value in your profile. It does not change your pump or AID app.
+      {@render whereToChange()}
+      Check the time with your care team.
     {:else if voice.kind === "named"}
       Nocturne uses the action time of {insulin}, {duration}, for insulin on board and predictions,
       in place of the value in {voice.name}'s profile. It does not change {voice.name}'s pump or AID
-      app. You can change the time in
-      <a class="underline" href={patientSettingsHref}>patient settings</a>. Check it with the care
-      team.
+      app.
+      {@render whereToChange()}
+      Check the time with the care team.
     {:else}
       Nocturne uses the action time of {insulin}, {duration}, for insulin on board and predictions,
-      in place of the profile's value. It does not change the pump or AID app. You can change the
-      time in <a class="underline" href={patientSettingsHref}>patient settings</a>. Check it with
-      the care team.
+      in place of the profile's value. It does not change the pump or AID app.
+      {@render whereToChange()}
+      Check the time with the care team.
     {/if}
   {:else if actionTime.source === InsulinActionTimeSource.ExternalProfile}
     {#if voice.kind === "self"}

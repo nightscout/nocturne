@@ -236,6 +236,10 @@ public class Connection
     [JsonPropertyName("errorReason")]
     public ConnectorSyncReason? ErrorReason { get; set; }
 
+    /// <summary>The read that <see cref="ErrorReason"/> is about, when it is about one.</summary>
+    [JsonPropertyName("errorRead")]
+    public ConnectorFailedRead? ErrorRead { get; set; }
+
     /// <summary>The shutdown of the source that can be behind the error, if any.</summary>
     [JsonPropertyName("sourceEnd")]
     public ConnectorSourceEnd? SourceEnd { get; set; }
@@ -246,6 +250,13 @@ public class Connection
     /// <summary>The zone a connector read its source's timestamps in on its last sync, when it records one.</summary>
     [JsonPropertyName("timeZone")]
     public ConnectorTimeZone? TimeZone { get; set; }
+
+    /// <summary>
+    /// The data types a connector does not copy because its token has no right to read them, by <c>SyncDataType</c>
+    /// name. Its syncs are good without them.
+    /// </summary>
+    [JsonPropertyName("typesNotPermitted")]
+    public List<string> TypesNotPermitted { get; set; } = [];
 
     /// <summary>When the connector last completed a sync.</summary>
     [JsonPropertyName("lastSyncAt")]

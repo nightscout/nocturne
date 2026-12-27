@@ -39,7 +39,7 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/components/wrapped/slides/slide-payloads.fixtures.ts": [NOT_SHOWN, 4],
   "env.ts": [NOT_SHOWN, 1],
   "hooks.server.ts": [NOT_SHOWN, 2],
-  "routes/api/v4/bot/dispatch/+server.ts": [NOT_SHOWN, 2],
+  "lib/server/bot/instance-dispatch.ts": [NOT_SHOWN, 2],
   "routes/api/otel/errors/+server.ts": [NOT_SHOWN, 2],
   "lib/api/shell-session.remote.ts": [NOT_SHOWN, 2],
   "lib/api/summary-read.remote.ts": [NOT_SHOWN, 2],

@@ -14,14 +14,16 @@
 
   interface Props {
     snapshot: ApsSnapshot | null;
+    /** The zone its times are read in; the viewer's when not given. */
+    timeZone?: string;
   }
 
-  let { snapshot }: Props = $props();
+  let { snapshot, timeZone }: Props = $props();
 
   const units = $derived(glucoseUnits.current);
   const unitLabel = $derived(getUnitLabel(units));
 
-  const snapshotTime = $derived(snapshot?.mills ? formatClock(snapshot.mills) : null);
+  const snapshotTime = $derived(snapshot?.mills ? formatClock(snapshot.mills, { timeZone }) : null);
 
   const isEnacted = $derived(snapshot?.enacted ?? false);
 

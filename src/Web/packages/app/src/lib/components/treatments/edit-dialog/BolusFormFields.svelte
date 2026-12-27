@@ -1,6 +1,11 @@
 <script lang="ts">
   import { enumValue } from "#lib/components/ui/enum-value.js";
-  import { BolusType, InsulinRole, type PatientInsulin } from "#lib/api/index.js";
+  import {
+    BolusType,
+    InsulinRole,
+    type PatientInsulin,
+    type TreatmentInsulinContext,
+  } from "#lib/api/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -22,8 +27,11 @@
       patientInsulinId: string | undefined;
     };
     patientInsulins?: PatientInsulin[];
-    /** The insulin the bolus is stored with, which it keeps also when that is used only as basal. */
-    storedInsulinId?: string;
+    /**
+     * The insulin the bolus is stored with, which it keeps also when that is no longer in use, or
+     * is used only as basal.
+     */
+    storedInsulin?: TreatmentInsulinContext;
     /** Set for a stored bolus: its update request has no type. */
     typeLocked?: boolean;
     onAddInsulin?: () => void;
@@ -32,7 +40,7 @@
   let {
     form = $bindable(),
     patientInsulins = [],
-    storedInsulinId,
+    storedInsulin,
     typeLocked = false,
     onAddInsulin,
   }: Props = $props();
@@ -45,9 +53,17 @@
 
   const roleOrder: Record<string, number> = { Bolus: 0, Both: 1, Basal: 2 };
   let sortedInsulins = $derived(
-    currentInsulins
-      .filter((i) => !isBasalOnly(i) || i.id === storedInsulinId)
+    patientInsulins
+      .filter((i) => (i.isCurrent && !isBasalOnly(i)) || i.id === storedInsulin?.patientInsulinId)
       .sort((a, b) => (roleOrder[a.role ?? ""] ?? 3) - (roleOrder[b.role ?? ""] ?? 3))
+  );
+
+  /** A deleted insulin is not in the list, and its name is only on the record. */
+  const linkedName = $derived(
+    patientInsulins.find((i) => i.id === form.patientInsulinId)?.name ||
+      (form.patientInsulinId === storedInsulin?.patientInsulinId
+        ? storedInsulin?.insulinName
+        : undefined)
   );
 
   function handleInsulinSelect(value: string) {
@@ -169,11 +185,7 @@
     onValueChange={handleInsulinSelect}
   >
     <Select.Trigger>
-      {#if form.patientInsulinId}
-        {sortedInsulins.find((i) => i.id === form.patientInsulinId)?.name ?? "Select insulin..."}
-      {:else}
-        Select insulin...
-      {/if}
+      {(form.patientInsulinId && linkedName) || "Select insulin..."}
     </Select.Trigger>
     <Select.Content>
       {#each sortedInsulins as insulin (insulin.id)}

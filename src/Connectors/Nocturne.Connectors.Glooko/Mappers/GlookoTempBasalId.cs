@@ -6,8 +6,9 @@ using Nocturne.Connectors.Glooko.Configurations;
 namespace Nocturne.Connectors.Glooko.Mappers;
 
 /// <summary>
-///     The kinds of legacy id a Glooko temp basal is stored under. Each holds the start as Glooko sent it, before
-///     the time zone history is applied: in Unix seconds from the V3 graph, in ticks from the V2 feeds.
+///     The kinds of legacy id a Glooko temp basal is stored under. Each holds a time as Glooko sent it, before the
+///     time zone history is applied, which in V2 can differ from the start (<see cref="GlookoTimeMapper.BasalTimes"/>):
+///     in Unix seconds from the V3 graph, in ticks from the V2 feeds.
 /// </summary>
 public sealed class GlookoTempBasalId
 {
@@ -23,7 +24,7 @@ public sealed class GlookoTempBasalId
     public static readonly GlookoTempBasalId V2Temporary = Ticks("v2_tempbasal");
     public static readonly GlookoTempBasalId V2Suspend = Ticks("v2_suspend_basal");
 
-    /// <summary>Ends the id of a span whose raw start another span of its feed holds the id of (<see cref="GlookoV2Spans"/>).</summary>
+    /// <summary>Ends the id of a span whose raw start another span of its feed holds the id of (<see cref="GlookoRepeatedHour"/>).</summary>
     public const string Again = "_again";
 
     private readonly string _kind;
@@ -39,6 +40,14 @@ public sealed class GlookoTempBasalId
     /// <param name="start">The raw start, in the unit of the kind.</param>
     /// <param name="again">Whether the id ends in <see cref="Again"/>.</param>
     public string Of(long start, bool again = false) => LegacyIds.Of(_kind, start) + (again ? Again : "");
+
+    /// <summary>The ids ending in <see cref="Again"/> that would belong to <paramref name="ids"/> and are not among them.</summary>
+    public static IReadOnlySet<string> WithoutSecond(IEnumerable<string> ids)
+    {
+        var sent = ids.ToHashSet(StringComparer.Ordinal);
+        return sent.Where(id => !id.EndsWith(Again, StringComparison.Ordinal)).Select(id => id + Again)
+            .Where(id => !sent.Contains(id)).ToHashSet(StringComparer.Ordinal);
+    }
 
     /// <summary>
     ///     The raw start an id of any kind holds, in ticks, or null for any other id. All kinds are one sequence,

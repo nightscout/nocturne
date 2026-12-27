@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Treatments;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -37,10 +38,12 @@ public class DataSourceService : IDataSourceService
     private readonly ISourceOwnedDataReader _sourceData;
     private readonly ISourceOwnedDataPurge _sourcePurge;
     private readonly IDemoDataPurge _demoPurge;
+    private readonly ITreatmentService _treatments;
     private readonly IConnectorConfigurationRepository _configurations;
     private readonly ISensorGlucoseRepository _sensorGlucose;
     private readonly IMeterGlucoseRepository _meterGlucose;
     private readonly ICalibrationRepository _calibrations;
+    private readonly ITherapySettingsRepository _therapySettings;
     private readonly IRemoteControlRegistrationPurge _remoteControl;
     private readonly IAuditContext _auditContext;
     private readonly IConnectorConfigurationService _connectorConfiguration;
@@ -54,10 +57,12 @@ public class DataSourceService : IDataSourceService
         ISourceOwnedDataReader sourceData,
         ISourceOwnedDataPurge sourcePurge,
         IDemoDataPurge demoPurge,
+        ITreatmentService treatments,
         IConnectorConfigurationRepository configurations,
         ISensorGlucoseRepository sensorGlucose,
         IMeterGlucoseRepository meterGlucose,
         ICalibrationRepository calibrations,
+        ITherapySettingsRepository therapySettings,
         IRemoteControlRegistrationPurge remoteControl,
         IAuditContext auditContext,
         IConnectorConfigurationService connectorConfiguration,
@@ -70,12 +75,14 @@ public class DataSourceService : IDataSourceService
     {
         _sourceData = sourceData ?? throw new ArgumentNullException(nameof(sourceData));
         _sourcePurge = sourcePurge ?? throw new ArgumentNullException(nameof(sourcePurge));
+        _treatments = treatments ?? throw new ArgumentNullException(nameof(treatments));
         _demoPurge = demoPurge ?? throw new ArgumentNullException(nameof(demoPurge));
         _configurations = configurations ?? throw new ArgumentNullException(nameof(configurations));
         _profileActivationWriter = profileActivationWriter;
         _sensorGlucose = sensorGlucose;
         _meterGlucose = meterGlucose;
         _calibrations = calibrations;
+        _therapySettings = therapySettings;
         _remoteControl = remoteControl;
         _auditContext = auditContext;
         _connectorConfiguration = connectorConfiguration;
@@ -463,7 +470,10 @@ public class DataSourceService : IDataSourceService
                     ? await _connectorConfiguration.GetHistoryReachAsync(connectorId, cancellationToken)
                     : null)
                 ?? registration.HistoryReach,
-            SupportsManualSync = registration.SupportsManualSync
+            SupportsManualSync = registration.SupportsManualSync,
+            NoProfileCame = readsConfiguration
+                && await _connectorConfiguration.NoProfileCameAsync(connectorId, cancellationToken)
+                && !(await _therapySettings.GetAsync(null, null, null, null, limit: 1, ct: cancellationToken)).Any()
         };
     }
 
@@ -942,7 +952,12 @@ public class DataSourceService : IDataSourceService
         Add(nameof(SyncDataType.Glucose), sensorGlucoseDeleted);
         Add(nameof(SyncDataType.ManualBG), meterGlucoseDeleted);
         Add(nameof(SyncDataType.Calibrations), calibrationsDeleted);
-        var purged = await _sourcePurge.SoftDeleteAsync(selector, cancellationToken);
+        var purged = await _treatments.AnnouncingPurgeAsync(
+            _time.GetUtcNow().UtcDateTime,
+            (since, now) => _sourcePurge.CurrentTreatmentRowsAsync(selector, since, now, cancellationToken),
+            () => _sourcePurge.SoftDeleteAsync(selector, cancellationToken),
+            result => _sourceData.TreatmentDataTypes.Append(SourceDataTypes.StateSpans).Sum(type => result.DeletedCounts.GetValueOrDefault(type)),
+            cancellationToken);
         foreach (var (type, deleted) in purged.DeletedCounts)
             Add(type, deleted);
         await _remoteControl.PurgeAsync(selector, cancellationToken);

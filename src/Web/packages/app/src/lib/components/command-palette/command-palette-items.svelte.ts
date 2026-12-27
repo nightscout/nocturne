@@ -132,7 +132,7 @@ const ENGLISH_PALETTE_KEYWORDS = {
     "integrations",
     "alerts",
   ],
-  settingsDataQuality: ["data quality", "gaps", "thresholds"],
+  settingsDataQuality: ["data quality", "gaps", "thresholds", "steps", "heart rate", "source"],
   settingsTherapy: ["therapy", "treatment", "insulin type"],
   settingsPatient: ["patient", "demographic", "details", "target group", "consensus"],
   settingsSharingPrivacy: [
@@ -238,7 +238,7 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
       "alerts",
     ],
     // @wc-include
-    settingsDataQuality: ["data quality", "gaps", "thresholds"],
+    settingsDataQuality: ["data quality", "gaps", "thresholds", "steps", "heart rate", "source"],
     // @wc-include
     settingsTherapy: ["therapy", "treatment", "insulin type"],
     // @wc-include
@@ -744,4 +744,17 @@ export function paletteItemsFor(
 ): CommandPaletteItem[] {
   const all = [...paletteItems(words, stats), ...reportItems(viewer)];
   return tenantless ? filterTenantlessNav(all) : all;
+}
+
+/**
+ * Whether a viewer who may only read is offered an entry: one that their menu leads to
+ * (`readOnlyMenu`), or a setting of their own device. Every action writes.
+ */
+export function offeredReadOnly(
+  item: CommandPaletteItem,
+  inMenu: (href: string) => boolean
+): boolean {
+  if (item.group === "actions") return false;
+  const destination = item.href ?? item.linkedHref;
+  return destination === undefined || inMenu(destination);
 }

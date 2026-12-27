@@ -1,5 +1,3 @@
-using Microsoft.EntityFrameworkCore;
-
 namespace Nocturne.API.Services.Analytics;
 
 internal enum YearMetricSource
@@ -20,7 +18,15 @@ internal sealed class YearMetricReads
     private readonly Dictionary<(YearMetricSource Source, Type Projection), object> _rows = [];
     private readonly object _gate = new();
 
-    internal async Task<T> ReadAsync<T>(
+    /// <summary><paramref name="read"/>, or its rows the other report of <paramref name="reads"/> has already read.</summary>
+    internal static Task<T> ReadAsync<T>(
+        YearMetricReads? reads,
+        Func<Task<T>> read,
+        YearMetricSource source,
+        CancellationToken cancellationToken) =>
+        reads is null ? read() : reads.ReadAsync(read, source, cancellationToken);
+
+    private async Task<T> ReadAsync<T>(
         Func<Task<T>> read,
         YearMetricSource source,
         CancellationToken cancellationToken)
@@ -52,14 +58,4 @@ internal sealed class YearMetricReads
             throw;
         }
     }
-}
-
-internal static class YearMetricQueryExtensions
-{
-    internal static Task<List<T>> ReadMetricRowsAsync<T>(
-        this IQueryable<T> query,
-        YearMetricReads? reads,
-        YearMetricSource source,
-        CancellationToken cancellationToken) =>
-        reads is null ? query.ToListAsync(cancellationToken) : reads.ReadAsync(() => query.ToListAsync(cancellationToken), source, cancellationToken);
 }

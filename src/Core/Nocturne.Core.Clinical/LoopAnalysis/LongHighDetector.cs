@@ -37,6 +37,7 @@ public static class LongHighDetector
             var readings = c.ReadingsBetween(high.Start, high.End - 1).ToList();
             var occurrence = c.Occurrence(high.Start);
             occurrence.Mean = readings.Count > 0 ? SlotSummary.Round(readings.Average(r => r.Mgdl)) : null;
+            occurrence.MeanIsEstimate = readings.Any(r => r.OutsideSensorRange is not null);
             occurrence.Minutes = SlotSummary.Round(high.Minutes);
             occurrence.SetPeak(high.Extreme);
             if (c.LastSiteChange(high.Start) is { } change && high.Start - change < SiteChangeLookbackMs)

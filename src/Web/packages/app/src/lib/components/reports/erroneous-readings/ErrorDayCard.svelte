@@ -4,6 +4,7 @@
    * its episodes, and the day's chart when it is the expanded day. A caller with glucose write
    * marks a period by dragging the chart's handles, and changes or removes a mark the same way.
    */
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { toast } from "svelte-sonner";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
@@ -66,6 +67,8 @@
     limitedToLastDay = false,
     onMarksChanged,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   /** The period the chart's handles select: a new mark when id is null, else the mark being changed. */
   let editing = $state<{ id: string | null; domain: [Date, Date] } | null>(null);
@@ -207,7 +210,8 @@
   function period(episode: ErroneousReadingEpisode): string {
     const start = new Date(episode.startMills ?? 0);
     const end = episode.endMills != null ? new Date(episode.endMills) : null;
-    return end && end.getTime() !== start.getTime() ? `${time(start)}–${time(end)}` : time(start);
+    const at = (date: Date) => time(date, { timeZone: zone.current });
+    return end && end.getTime() !== start.getTime() ? `${at(start)}–${at(end)}` : at(start);
   }
 
   function values(episode: ErroneousReadingEpisode): string {
